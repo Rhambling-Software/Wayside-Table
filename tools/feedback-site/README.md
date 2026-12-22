@@ -1,17 +1,19 @@
 # Quest Board redesign feedback site
 
-A small, self-hosted site for the v4.4.0 design review (#361, #362, #535):
-round one's players' and GMs' concept pages with a short form under each
-concept, round two's two full-scale mockups with a much shorter reaction
-form, an admin readout, and a JSON-file store. It exists because the beta
-testers do not have claude.ai accounts and so cannot open the review
-artifacts. It is not part of Quest Board and shares nothing with it.
+A small, self-hosted site for collecting feedback from beta testers. It began
+as the v4.4.0 design review (#361, #362, #535). It has round one's players' and
+GMs' concept pages with a short form under each concept, round two's two
+full-scale mockups with a much shorter reaction form, a page for rating the
+name generator and a page for rating the "Fill it in" company recipes. It also
+has an admin readout and a JSON-file store. It exists because the beta testers
+don't have claude.ai accounts and so can't open the review artifacts. It isn't
+part of Quest Board and shares nothing with it.
 
-Round one asked people to rate eight wireframe concepts and mostly went
-unfinished — the wireframes were too abstract. Round two replaces them with
-two complete-screen mockups and five questions instead of eight ratings plus
-four essay questions. Round one's data and pages are unchanged and keep
-working; the two rounds are stored, validated, and read back separately.
+Round one asked people to rate eight wireframe concepts, and most didn't finish
+because the wireframes were too abstract. Round two replaces them with two
+complete-screen mockups and five questions, instead of eight ratings plus four
+essay questions. Round one's data and pages are unchanged and still work. The
+site stores, validates and reads back the two rounds separately.
 
 ## Run it
 
@@ -25,32 +27,18 @@ curl -s http://localhost:18090/health   # → ok
 
 Then send testers the link with the share key on it:
 
-- round two (send this one — it's the active round): `https://<host>/mockups?k=<SHARE_KEY>`
+- round two (send this one, it's the active round): `https://<host>/mockups?k=<SHARE_KEY>`
 - players (round one): `https://<host>/players?k=<SHARE_KEY>`
 - GMs (round one): `https://<host>/gms?k=<SHARE_KEY>`
 - names (the name generator, #1257): `https://<host>/names?k=<SHARE_KEY>`
 - companies (the "fill it in" recipes, #1328): `https://<host>/companies?k=<SHARE_KEY>`
 - or the front page, which passes the key on to whichever page they pick: `https://<host>/?k=<SHARE_KEY>`
 
-The page keeps the key on the tester's device after the first visit and strips
-it from the address bar. Without a key the page still renders, but cannot save
-and offers "Copy my answers" instead.
+The page keeps the key on the tester's device after the first visit and strips it from the address bar. Without a key the page still renders, but it can't save and offers "Copy my answers" instead.
 
-**Sending the link to a different group of people** (outside reviewers, say)
-without mixing their answers with your own group's: add a labelled key to
-`.env`, as `SHARE_KEYS=external:<openssl rand -hex 16>` (comma-separate more
-than one), recreate the container, and send them the same URL with that key
-instead. Every response records the label of the key that saved it, set by
-the server rather than the page, so nobody can relabel their own answers.
-Responses through `SHARE_KEY`, including every one saved before labels
-existed, read as `group`. Removing a labelled key later switches that one
-link off without touching the others.
+**To send the link to a different group of people**, such as outside reviewers, without mixing their answers with your own group's, add a labelled key to `.env`, as `SHARE_KEYS=external:<openssl rand -hex 16>` (comma-separate more than one). Recreate the container, and send them the same URL with that key instead. The server records the label of the key that saved each response, not the page, so nobody can relabel their own answers. Responses through `SHARE_KEY`, including every one saved before labels existed, read as `group`. Removing a labelled key later turns that one link off without touching the others.
 
-The two round-two mockups themselves need **no key at all** — they are static
-pages at `/mockups/a` and `/mockups/b`, meant to be opened in their own tab
-(the CSP's `frame-ancestors 'none'` means they can never be iframed) by
-anyone the link reaches, including people outside the project. Only *saving*
-the reaction form is gated by the share key, same as round one.
+The two round-two mockups themselves need **no key at all**. They're static pages at `/mockups/a` and `/mockups/b`, meant to be opened in their own tab by anyone the link reaches, including people outside the project. The CSP's `frame-ancestors 'none'` means they can never be iframed. Only *saving* the reaction form needs the share key, as in round one.
 
 ## Read the answers
 
@@ -58,7 +46,7 @@ the reaction form is gated by the share key, same as round one.
   ratings by concept (count, average, distribution, top-two picks), a filter
   by audience, every response in full. Round two: A-vs-B preference counts,
   the three ratings per mockup (count, average, distribution), and every
-  response in full — in its own section, so it never mixes with round one's
+  response in full, in its own section so it never mixes with round one's
   view. A link filter above both sections narrows everything to one link
   (`group`, `external`, …), and each response carries its link as a badge.
   One CSV download covers both rounds (see below).
@@ -86,12 +74,12 @@ the reaction form is gated by the share key, same as round one.
 One JSON file per respondent, `<audience>-<id>.json`. The id is minted by the
 browser and kept in its localStorage so the same person can come back on the
 same device and edit. No accounts, no cookies, no IP addresses. Writes are
-rate-limited per client address, capped in size, and validated per audience —
-an unknown rating key is rejected either way, but the allowed set differs:
+rate-limited per client address, capped in size, and validated per audience.
+An unknown rating key is rejected either way, but the allowed set differs:
 
 - **`players` / `gms`** (round one): name, ratings 1–5 per concept
   (`C0`–`C7`), per-concept comments, up to two top picks, four answers.
-- **`round2`** (round two): name, `choice` (`a`, `b`, or `both` — the one
+- **`round2`** (round two): name, `choice` (`a`, `b`, or `both`; the one
   required pick alongside the name), ratings 1–5 for `a_find`, `a_table`,
   `b_find`, `b_table` (*"I could find what I needed"* / *"I would want to use
   this at the table"*, once per mockup), one comment per mockup (`a`, `b`),
@@ -101,8 +89,8 @@ an unknown rating key is rejected either way, but the allowed set differs:
 ## Names
 
 `/names` (#1257) is a rating page for the built-in name generator, which is
-plain word lists and rules with no AI. A tester draws sets of twelve names in
-one of five styles (`hearth`, `elf`, `dwarf`, `town`, `inn`), marks each name
+plain word lists and rules with no AI. A tester draws sets of 12 names in
+one of 5 styles (`hearth`, `elf`, `dwarf`, `town`, `inn`), marks each name
 👍 (sounds right) or 👎 (sounds wrong), and leaves a note per style. The
 generator is a straight port of the prototype, running in the browser; the page
 needs no key to open or to draw, and only saving is gated by the share key, as
@@ -150,9 +138,9 @@ Board makes. Each reading is drawn with its family word, so Northmarch shows
 ## Companies
 
 `/companies` (#1328, slice 1 of "Fill it in") is a rating page for the company
-recipes that will fill in a Business page offline. A tester picks a trade and a
+recipes that fill in a Business page offline. A tester picks a trade and a
 size (or "Surprise me" and "Any"), rolls a company, and marks the **trade** 👍
-(rings true) or 👎 (does not), with an optional note. The recipes are data, in
+(rings true) or 👎 (doesn't), with an optional note. The recipes are data, in
 `static/fill-data.js` (jobs first: every job once, with the trades it works in;
 a trade says its sizes, headcount, who runs it and which jobs it must have), and
 the roller is `static/fill-engine.js`. People's and places' names come from the
@@ -181,9 +169,7 @@ pages share them. Nothing here reaches Quest Board until the owner has rated it.
 
 ## Exposing it
 
-Today it is reached at **`https://questboard-dev.rhoving.com/feedback/`**: a
-Caddy `handle_path /feedback/*` on the dev hostname strips the prefix and
-proxies to this container, so the app itself serves at its root. The pages
+It's reached at **`https://questboard-dev.rhoving.com/feedback/`**. A Caddy `handle_path /feedback/*` on the dev hostname strips the prefix and proxies to this container, so the app itself serves at its root. The pages
 derive their base path from the address they are served at, so the same build
 works at a root or under a prefix.
 
@@ -198,20 +184,20 @@ are honoured for the rate limit.
 ## The prototype area
 
 The redesign proper lives under `/prototype`, alongside round two, sharing
-nothing with it. Like `/mockups`, none of it needs a key — these are static
-review pages, and only the reaction form's write endpoint is gated.
+nothing with it. Like `/mockups`, none of it needs a key. These are static
+review pages, and only the reaction form's write endpoint needs one.
 
-- `/prototype` — a short landing page explaining the area, linking to the
+- `/prototype`: a short landing page explaining the area, linking to the
   look switcher below.
-- `/prototype/look` — the three look directions for Design A (colour, icons,
+- `/prototype/look`: the three look directions for Design A (color, icons,
   type, shape), side by side with a switcher for look, theme and a contrast
   panel that computes WCAG ratios live from the CSS. See
   `docs/design/redesign-surfaces/look/DIRECTIONS.md` for what the three
   directions are and why.
-- `/prototype/shared/{name}` — static assets for the pages above (`.css`,
+- `/prototype/shared/{name}`: static assets for the pages above (`.css`,
   `.js`, `.svg`, `.json` only; the file must exist directly inside
   `static/prototype/shared/`). One route rather than one per file, because
-  this folder grows as the redesign does — unlike `/mockups/shared/`, which
+  this folder grows as the redesign does, unlike `/mockups/shared/`, which
   is frozen at round two's two files.
 
 ## Rebuilding the pages
@@ -225,7 +211,7 @@ fetch-based save script. Do not edit the built pages by hand.
 hand-written, not generated. The two mockups themselves live at
 `static/mockups/a-book-and-table.html` and `static/mockups/b-session-first.html`,
 with `static/mockups/shared/kit.css` and `static/mockups/shared/data.js`
-shared between them via relative links — which is why they are served at
+shared between them via relative links. That's why they're served at
 `/mockups/a` and `/mockups/b` (no trailing slash): the relative path
 `shared/kit.css` only resolves to `/mockups/shared/kit.css` from there.
 
@@ -243,7 +229,7 @@ docker run --rm -v "$PWD:/app" -w /app python:3.12-slim \
 `requirements.txt` holds the pinned runtime versions and is what the image
 installs; `requirements-dev.txt` adds pytest and httpx on top. Installing
 unpinned here would mean CI, the image and a local run were three different
-environments — which is how #673 shipped a lane page with no route.
+environments, which is how #673 shipped a lane page with no route.
 
 Covers: a round-one document (as already on disk in production) still loads
 and exports; a round-one write still succeeds; a round-two write with a valid
@@ -254,7 +240,7 @@ is rejected; and `/mockups`, `/mockups/a`, `/mockups/b`, and the two shared
 assets answer GET and HEAD with no key.
 
 Also, for the prototype area: every `static/prototype/*.html` answers at its
-route and every file in `static/prototype/shared/` is reachable — both derived
+route and every file in `static/prototype/shared/` is reachable. Both checks are derived
 from the folder rather than a list, so adding a page without its route fails
 here instead of 404ing in front of a reviewer. Plus the path-traversal and
 name-whitelist cases on `/prototype/shared/{name}`.

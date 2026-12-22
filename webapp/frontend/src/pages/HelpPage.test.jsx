@@ -62,9 +62,9 @@ describe("reading a guide's own headings", () => {
     expect(sectionsOf(md)).toEqual(["One", "Two"]);
   });
 
-  it("finds twenty sections across the two guides (SH-098 to SH-119)", () => {
+  it("finds the sections across the guides (SH-098 to SH-119)", () => {
     expect(GUIDES.player.sections).toHaveLength(10);
-    expect(GUIDES.gm.sections).toHaveLength(10);
+    expect(GUIDES.gm.sections).toHaveLength(11);
   });
 
   it("ships both guides with real content", () => {
@@ -192,7 +192,7 @@ describe("a guide that does not exist (SH-093)", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Help" })).toBeInTheDocument();
     expect(
-      screen.getByText("There is no guide by that name. These are the two there are."),
+      screen.getByText("There is no guide by that name. These are the 3 guides."),
     ).toBeInTheDocument();
     // And it describes them, rather than listing sections of guides the
     // reader has just failed to find.
@@ -205,7 +205,7 @@ describe("a guide that does not exist (SH-093)", () => {
     renderAt("/help");
 
     expect(
-      screen.getByText("Two guides, both readable before you have an account."),
+      screen.getByText("3 guides. You can read them before you have an account."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/no guide by that name/)).not.toBeInTheDocument();
   });

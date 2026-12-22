@@ -1,25 +1,25 @@
-# Quest Board — Developer Guide
+# Quest Board developer guide
 
-This guide covers everything you need to get a local development environment running, make changes, run tests, and understand the project conventions.
+This guide covers how to run a local development environment, make changes, run tests, and follow the project's conventions.
 
-For production deployment and update workflows, use [../README.md](../README.md) and [OPERATIONS.md](OPERATIONS.md).
+For production deployment and updates, see [../README.md](../README.md) and [OPERATIONS.md](OPERATIONS.md).
 
 ---
 
-## Table of Contents
+## Table of contents
 
 1. [Prerequisites](#prerequisites)
-2. [First-time Setup](#first-time-setup)
-3. [Running in Development](#running-in-development)
-4. [Environment Variables](#environment-variables)
-5. [Database Migrations](#database-migrations)
-6. [Project Structure](#project-structure)
-7. [Backend Conventions](#backend-conventions)
-8. [Frontend Conventions](#frontend-conventions)
-9. [Bot Conventions](#bot-conventions)
+2. [First-time setup](#first-time-setup)
+3. [Running in development](#running-in-development)
+4. [Environment variables](#environment-variables)
+5. [Database migrations](#database-migrations)
+6. [Project structure](#project-structure)
+7. [Backend conventions](#backend-conventions)
+8. [Frontend conventions](#frontend-conventions)
+9. [Bot conventions](#bot-conventions)
 10. [Testing](#testing)
-11. [Pre-commit Hooks](#pre-commit-hooks)
-12. [Adding a New Feature — End-to-End Walkthrough](#adding-a-new-feature--end-to-end-walkthrough)
+11. [Pre-commit hooks](#pre-commit-hooks)
+12. [Adding a new feature: an example](#adding-a-new-feature-an-example)
 13. [Troubleshooting](#troubleshooting)
 
 ---
@@ -30,13 +30,13 @@ For production deployment and update workflows, use [../README.md](../README.md)
 |------|----------------|---------|
 | Docker Desktop | 24+ | https://docs.docker.com/get-docker/ |
 | Docker Compose | v2 (bundled with Docker Desktop) | — |
-| Node.js | 20+ | https://nodejs.org/ (for local JS tooling only; not required if using Docker) |
-| Python | 3.12+ | https://python.org/ (for local Python tooling only) |
+| Node.js | 24+ | https://nodejs.org/ (for local JS tooling only; not needed if you use Docker) |
+| Python | 3.12 | https://python.org/ (for local Python tooling only; the images and CI use 3.12) |
 | pre-commit | any | `pip install pre-commit` |
 
 ---
 
-## First-time Setup
+## First-time setup
 
 ```bash
 # 1. Clone the repository
@@ -64,7 +64,7 @@ The app is now available at:
 
 ---
 
-## Running in Development
+## Running in development
 
 ```bash
 # Start all services (detached)
@@ -84,28 +84,28 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 ### Hot-reload
 
-- **Backend** — Uvicorn runs with `--reload`, so Python file changes are picked up automatically.
-- **Frontend** — Vite's HMR updates the browser instantly on `.jsx`/`.css` changes.
-- **Bot** — Does **not** hot-reload. Restart after code changes:
+- **Backend:** Uvicorn runs with `--reload`, so it picks up Python file changes by itself.
+- **Frontend:** Vite's hot module replacement updates the browser when you change a `.jsx` or `.css` file.
+- **Bot:** doesn't hot-reload. Restart it after code changes:
   ```bash
   docker compose -f docker-compose.yml -f docker-compose.dev.yml restart bot
   ```
-- **Celery worker/beat** — Does **not** hot-reload. Restart after task code changes:
+- **Celery worker and beat:** don't hot-reload. Restart them after task code changes:
   ```bash
   docker compose -f docker-compose.yml -f docker-compose.dev.yml restart worker beat
   ```
 
 ---
 
-## Environment Variables
+## Environment variables
 
-Copy `.env.example` to `.env` and fill in the values. The complete reference is in `.env.example`, but the most important settings are:
+Copy `.env.example` to `.env` and fill in the values. `.env.example` has the complete reference. The most important settings are:
 
 | Variable | Description |
 |----------|-------------|
 | `APP_URL` | Public URL of the frontend (e.g. `http://localhost:5173` in dev) |
-| `SECRET_KEY` | Random secret — generate with `openssl rand -hex 32` |
-| `INVITE_CODE` | Optional registration gate. Leave blank for open registration. When set, a new account needs this code or a working campaign invite link (#643) |
+| `SECRET_KEY` | A random secret. Generate it with `openssl rand -hex 32` |
+| `INVITE_CODE` | An optional sign-up gate. Leave it blank for open sign-up. When it's set, a new account needs this code or a working campaign invite link (#643) |
 | `DATABASE_URL` | asyncpg connection string for FastAPI |
 | `DATABASE_MIGRATE_URL` | asyncpg connection string for Alembic (uses the privileged migrate user) |
 | `OIDC_DISCOVERY_URL` | URL of the OIDC provider's `.well-known/openid-configuration` |
@@ -114,14 +114,13 @@ Copy `.env.example` to `.env` and fill in the values. The complete reference is 
 | `OIDC_REDIRECT_URI` | Must match the callback URL registered with the provider: `{APP_URL}/auth/callback` |
 | `QUESTBOARD_API_URL` | URL the bot uses to call the webapp API (e.g. `http://backend:8000` in Docker) |
 | `QUESTBOARD_BOT_URL` | URL the webapp uses to call the bot (e.g. `http://bot:8080` in Docker) |
-| `BOT_API_KEY` | Shared secret for webapp ↔ bot calls. Must be identical on both sides |
+| `BOT_API_KEY` | Shared secret for calls between the web app and the bot. It must be identical on both sides |
 
-> **Note:** Whisper/LLM configuration (URLs, API keys, model names) is managed through the
-> **Admin → Bot Settings** panel at runtime, not via environment variables.
+> **Note:** An administrator sets the Whisper and LLM configuration (URLs, API keys, model names) at runtime under **Admin → AI models**, not in environment variables.
 
 ---
 
-## Database Migrations
+## Database migrations
 
 Migrations use [Alembic](https://alembic.sqlalchemy.org/).
 
@@ -139,7 +138,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic revision --autogenerate -m "add xyz column"
 ```
 
-> **Note:** Always review autogenerated migrations before applying them. Alembic cannot detect all changes (e.g. column type changes may need manual adjustment).
+> **Note:** Always review autogenerated migrations before you apply them. Alembic can't detect every change. A column type change, for example, may need a manual edit.
 
 ### Migration conventions
 
@@ -149,7 +148,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 
 ---
 
-## Project Structure
+## Project structure
 
 ```
 quest-board/
@@ -162,8 +161,12 @@ quest-board/
 ├── Dockerfile                # Unified multi-stage (backend/frontend/bot × dev/prod)
 ├── docs/
 │   ├── API.md                # API endpoint reference
+│   ├── CONTENT-PACKS.md      # Importing and exporting content packs
 │   ├── DEVELOPMENT.md        # This file
-│   └── ROADMAP-COMPLETED.md  # Condensed archive of shipped roadmap items
+│   ├── INTEGRATIONS.md       # OIDC, Discord and Foundry setup
+│   ├── OPERATIONS.md         # Running and updating production
+│   ├── ROADMAP-COMPLETED.md  # Condensed archive of shipped roadmap items
+│   └── design/               # Contracts and decisions for each feature
 │
 ├── webapp/
 │   ├── backend/              # FastAPI application + Celery tasks
@@ -183,8 +186,13 @@ quest-board/
 │   │       ├── routers/      # FastAPI route handlers (one file per resource)
 │   │       ├── schemas/      # Pydantic request/response models
 │   │       ├── services/     # Business logic (no HTTP concerns)
-│   │       ├── notifications/ # Discord webhook + email backends
-│   │       └── tasks/        # Celery app + reminder/audio tasks
+│   │       ├── notifications/ # Discord webhook and email backends
+│   │       ├── providers/    # ASR and LLM adapters
+│   │       ├── reference/    # Content-pack import, export and search
+│   │       ├── sheets/       # Character sheet definitions and evaluator
+│   │       ├── foundry/      # The Foundry module and its adapters
+│   │       └── tasks/        # Celery app, reminder, audio and room-recording tasks
+│   │       # (and more: names/, fill/, game_systems/, and others)
 │   │
 │   ├── frontend/             # React SPA
 │   │   ├── nginx.conf        # Production: serves SPA + proxies /api and /auth
@@ -193,8 +201,12 @@ quest-board/
 │   │       ├── main.jsx      # React entry point
 │   │       ├── App.jsx       # Router + AuthProvider setup
 │   │       ├── api/          # Fetch wrappers (one file per resource)
-│   │       ├── components/   # Shared components (AuthGuard, VotingGrid, etc.)
-│   │       ├── hooks/        # useAuth, useTheme context hooks
+│   │       ├── components/   # Shared components (AuthGuard, VotingGrid and others)
+│   │       ├── hooks/        # useAuth, useTheme and other hooks
+│   │       ├── help/         # The in-app guides, as Markdown
+│   │       ├── sheets/       # The character sheet evaluator, in JavaScript
+│   │       ├── shell/        # The signed-in app frame and navigation
+│   │       ├── ui/           # The shared interface components
 │   │       └── pages/        # Full-page route components
 │   │
 │   └── postgres/
@@ -208,18 +220,18 @@ quest-board/
         ├── main.py           # Entry point: Discord client + aiohttp HTTP server
         ├── config.py         # Pydantic Settings (reads .env)
         ├── api_client.py     # Typed async httpx wrapper for all Quest Board endpoints
-        ├── cogs/             # Discord cogs (notifications, voting, linking, recording, sessions)
-        └── utils/
-            └── audio.py      # FFmpeg WAV→MP3 mixer
+        ├── cogs/             # Discord cogs (notifications, voting, linking, recording, sessions, safety, help)
+        ├── services/         # Recording state and the Redis event bus
+        └── utils/            # Audio conversion, resampling, capture checks, the ready chime
 ```
 
 ---
 
-## Backend Conventions
+## Backend conventions
 
-### Layer separation
+### Layers
 
-The backend follows a strict three-layer architecture:
+The backend has three layers:
 
 ```
 Router (HTTP) → Service (business logic) → Database (SQLAlchemy)
@@ -228,62 +240,45 @@ Router (HTTP) → Service (business logic) → Database (SQLAlchemy)
 - **Routers** (`app/routers/`) handle HTTP specifics: request parsing, response codes, `HTTPException`. They call services and translate `ValueError` → `HTTPException(400)`.
 - **Services** (`app/services/`) contain all business logic. They take `AsyncSession` and domain objects; they raise `ValueError` for invalid operations. No `HTTPException` here.
 - **Models** (`app/models/`) are pure SQLAlchemy ORM definitions.
-- **Schemas** (`app/schemas/`) are Pydantic models for API input validation and output serialisation.
+- **Schemas** (`app/schemas/`) are Pydantic models that validate API input and serialize output.
 
 ### Database sessions
 
-The `get_db` dependency (in `database.py`) provides a session per request, commits on success, and rolls back on exception. Always declare it as `Depends(get_db, scope="function")`: at FastAPI's default scope its commit would run after the response had been sent (#851), and `tests/test_commit_before_response.py` fails the build on one that is not function-scoped. Services should call `await db.flush()` to get auto-generated IDs before creating related rows, then `await db.commit()` at the end of a logical operation.
+The `get_db` dependency (in `database.py`) provides a session per request, commits on success, and rolls back on exception. Always declare it as `Depends(get_db, scope="function")`. At FastAPI's default scope, its commit would run after the response was sent (#851), and `tests/test_commit_before_response.py` fails the build on one that isn't function-scoped. Services should call `await db.flush()` to get auto-generated IDs before creating related rows, then `await db.commit()` at the end of a logical operation.
 
-### Adding a new model
+### Adding a model
 
 1. Create `app/models/your_model.py` with the SQLAlchemy class.
 2. Import it in `app/models/__init__.py` so Alembic autogenerate picks it up.
 3. Generate a migration: `alembic revision --autogenerate -m "add your_model table"`.
 4. Review and apply: `alembic upgrade head`.
 
-### Adding a new endpoint
+### Adding an endpoint
 
 1. Add the route to the relevant router in `app/routers/`.
 2. Create or extend the schema in `app/schemas/`.
 3. Implement business logic in `app/services/`.
-4. Register the router in `app/main.py` if it's a new file.
+4. If the router is in a new file, register it in `app/main.py`.
 
 ### Adding a provider adapter
 
-Quest Board must run on self-hosted CPU, self-hosted GPU, or any of several
-managed APIs without a rewrite. `app/providers/` is what makes that true, and
-**`webapp/backend/tests/conformance/` is the bar** — an adapter is finished
-when it passes that suite, not when it works once against your endpoint.
+Quest Board has to run on a self-hosted CPU, a self-hosted GPU or any of several managed APIs without a rewrite. `app/providers/` makes that possible, and **`webapp/backend/tests/conformance/` is the bar**. An adapter is finished when it passes that suite, not when it works once against your endpoint.
 
 1. Write the adapter in `app/providers/`. ASR adapters implement `submit` /
    `poll` and declare an `AsrCapabilities`; LLM adapters declare an
    `LlmCapabilities`, spell a JSON schema, and read their own usage shape.
-   Declare honestly: a capability you overstate becomes a silent wrong answer,
-   which is the failure this package exists to prevent.
+   Declare them honestly. A capability you overstate becomes a silent wrong answer, which is the failure this package exists to prevent.
 2. Register it in `app/providers/registry.py` (`ASR_PROVIDERS` /
-   `LLM_PROVIDERS`). The name you use there is what an admin selects in
-   Admin → Bot Settings. **Name it for the wire shape, not the vendor** — the
-   ASR `openai` entry is OpenAI, Groq and every self-hostable server speaking
-   `POST /v1/audio/transcriptions`, and three registry entries pointing at one
-   class would imply differences that do not exist and need a fourth the next
+   `LLM_PROVIDERS`). The name you use there is what an administrator selects in
+   Admin → AI models. **Name it for the wire shape, not the vendor.** The
+   ASR `openai` entry covers OpenAI, Groq and every self-hostable server that speaks
+   `POST /v1/audio/transcriptions`. Three registry entries pointing at one
+   class would suggest differences that don't exist, and would need a fourth the next
    time somebody ships a clone.
-3. Add a **case** to `tests/conformance/cases.py` — a factory for your adapter
-   and, if it speaks HTTP, a fake for its wire format in
-   `tests/conformance/stubs.py`. You do not write new tests: every existing
-   conformance test now runs against your adapter too.
-4. Run the suite. Anything your adapter genuinely cannot do should *skip with a
-   reason* (the case's `require_*` guards do this), never be deleted.
+3. Add a **case** to `tests/conformance/cases.py`: a factory for your adapter and, if it speaks HTTP, a fake for its wire format in `tests/conformance/stubs.py`. You don't write new tests. Every existing conformance test now runs against your adapter too.
+4. Run the suite. Anything your adapter genuinely can't do should *skip with a reason* (the case's `require_*` guards do this). Never delete the test.
 
-What the suite asserts, and why each one is there, is documented in the test
-docstrings. In short: an ASR result comes back under the exact `track_id` it
-was submitted with and carries no speaker field (speaker identity is ours, from
-Discord track ownership — #342); word spans are monotonic and inside their
-segment; an adapter that interpolates word timings says so; declared vocabulary
-and size limits are actually applied client-side; and a 429 is a distinct,
-typed, non-swallowed error. On the LLM side: a positive declared context
-window, the schema spelled the way the transport spells it, usage normalised
-from that provider's own shape, and the deliberate asymmetry where a truncated
-*structured* response raises while truncated *prose* returns flagged.
+The test docstrings say what the suite asserts and why. In short, for ASR: a result comes back under the exact `track_id` it was submitted with. An ordinary request's result carries no speaker field, because speaker identity comes from Discord track ownership (#342). Only a diarized request, which room recording makes (#1541), keeps one. word spans are monotonic and inside their segment; an adapter that interpolates word timings says so; declared vocabulary and size limits are applied on the client; and a 429 is a distinct, typed error that isn't swallowed. For the LLM: a positive declared context window, the schema spelled the way the transport spells it, usage normalized from that provider's own shape, and one deliberate asymmetry. A truncated *structured* response raises, and truncated *prose* returns flagged.
 
 ```bash
 cd webapp/backend
@@ -296,11 +291,7 @@ pytest tests/conformance -q
 pytest tests/conformance -q -rs
 ```
 
-**Live mode** runs the same suite against a real endpoint. Cases that need a
-scripted response (a 429, a `max_tokens` stop) or that would send a large
-prompt to a metered provider skip themselves with a reason; the rest make real
-requests. It never runs in CI — the flag is opt-in and the suite refuses it
-outright when `CI` is set.
+**Live mode** runs the same suite against a real endpoint. Cases that need a scripted response (a 429, a `max_tokens` stop) or would send a large prompt to a metered provider skip themselves with a reason. The rest make real requests. Live mode never runs in CI: the flag is opt-in, and the suite refuses it when `CI` is set.
 
 ```bash
 export QB_CONFORMANCE_ASR_URL=https://whisper.example.net
@@ -314,11 +305,7 @@ export QB_CONFORMANCE_API_KEY=...             # optional
 make conformance-live
 ```
 
-Both live cases build their adapter through `app.providers.registry`, exactly
-as the pipeline does, so `--live` can drive the **managed** ASR adapter as well
-as the bundled server — which is the configuration whose wire format Quest
-Board has only ever checked against a fake built from the vendors' docs. To put
-a real Groq or OpenAI response through it:
+Both live cases build their adapter through `app.providers.registry`, exactly as the pipeline does. So `--live` can drive the **managed** ASR adapter as well as the bundled server. Quest Board has only ever checked the managed adapter's wire format against a fake built from the vendors' docs. To put a real Groq or OpenAI response through it:
 
 ```bash
 export QB_CONFORMANCE_ASR_URL=https://api.groq.com/openai/v1
@@ -327,32 +314,19 @@ export QB_CONFORMANCE_ASR_MODEL=whisper-large-v3-turbo
 export QB_CONFORMANCE_API_KEY=gsk_...
 ```
 
-`QB_CONFORMANCE_ASR_PROVIDER` takes the names the settings form stores —
-`local_whisper` for the bundled server and `openai` for anything speaking
-`POST /v1/audio/transcriptions` — and accepts `local` as a shorthand for the
-first. The model may be left blank on OpenAI and Groq, which have per-host
-defaults; on any other host the case skips and says so rather than failing
-mid-suite.
+`QB_CONFORMANCE_ASR_PROVIDER` takes the names the settings form stores: `local_whisper` for the bundled server and `openai` for anything that speaks `POST /v1/audio/transcriptions`. It also accepts `local` as a shorthand for the first. You can leave the model blank on OpenAI and Groq, which have a default for each host. On any other host the case skips and says so, instead of failing mid-suite.
 
-Unset variables *skip* rather than fail, and the skip names the variable — a
-live run that silently tested nothing is the outcome worth avoiding.
+An unset variable makes the case *skip* instead of fail, and the skip names the variable. A live run that silently tested nothing is the outcome to avoid.
 
-**The monthly canary** (`app/tasks/canary_tasks.py`, Celery beat entry
-`provider-canary`) is the deployed half of the same idea. Once every 30 days it
-transcribes one second of synthesized silence through the configured ASR
-adapter and asks the configured LLM to reply with "OK", then writes
-`{ran_at, asr_ok, llm_ok, asr_provider, llm_provider, error}` to the
-`provider_canary` key in `app_settings` and logs at WARNING on failure. It
-grades nothing and retries nothing: it exists so that an endpoint which quietly
-stopped answering in April is not discovered by a GM in July.
+**The monthly canary** (`app/tasks/canary_tasks.py`, Celery beat entry `provider-canary`) is the deployed half of the same idea. Every 30 days it transcribes one second of synthesized silence through the configured ASR adapter and asks the configured LLM to reply with "OK". It then writes `{ran_at, asr_ok, llm_ok, asr_provider, llm_provider, error}` to the `provider_canary` key in `app_settings`, and logs at WARNING on failure. It grades nothing and retries nothing. It exists so that a GM doesn't find out in July that an endpoint stopped answering in April.
 
 ---
 
-## Frontend Conventions
+## Frontend conventions
 
 ### State management
 
-There is no global state library. State is managed with React's `useState` and `useEffect`:
+There's no global state library. State lives in React's `useState` and `useEffect`:
 
 - Authentication state is provided by `AuthProvider` / `useAuth` (context).
 - Page-local state (campaign data, form fields, errors) is co-located in the page component.
@@ -362,66 +336,76 @@ There is no global state library. State is managed with React's `useState` and `
 
 Each resource has a dedicated file in `src/api/`:
 
-- `auth.js` — `/api/me`, `PATCH /api/me`, admin user management
-- `campaigns.js` — campaign CRUD, members, joining by invite, milestones, lore entries
-- `invites.js` — the public invite preview, and a GM's invite links and join requests (#643)
-- `sessions.js` — sessions, time slots, votes, attendance, notes, audio pipeline
-- `users.js` — platform links, bot settings (admin)
+- `auth.js`: `/api/me`, `PATCH /api/me`, admin user management
+- `campaigns.js`: campaign CRUD, members, joining by invite, milestones, wiki pages
+- `invites.js`: the public invite preview, and a GM's invite links and join requests (#643)
+- `sessions.js`: sessions, time slots, votes, attendance, notes, the audio pipeline
+- `roomRecording.js`, `screens.js`, `turns.js`: room recording, the shared screen and turns (5.4.0)
+- `foundry.js`, `sheets.js`, `contentPacks.js`: Foundry, character sheets and content packs
+- `users.js`: platform links and bot settings (admin)
+
+There are more files in `src/api/`, one for each resource.
 
 All files use a private `request()` helper that:
 - Sends credentials (the cookie) with every request
-- Throws an `Error` with the backend's `detail` message on non-OK responses
+- Throws an `Error` with the backend's `detail` message on a non-OK response
 - Returns `null` for `204 No Content`
 
 ### Route structure
 
 ```
-/login                        → Login.jsx           (public)
-/auth-error                   → AuthError.jsx       (public)
-/dashboard                    → Dashboard.jsx       (protected)
-/profile                      → Profile.jsx         (protected)
-/admin                        → Admin.jsx           (protected, admin only)
-/campaigns/:id                → CampaignDetail.jsx  (protected)
-/campaigns/:id/notes          → CampaignNotes.jsx   (protected)
-/campaigns/:id/analytics      → CampaignAnalytics.jsx (protected)
-/campaigns/:id/wiki           → CampaignStoryline.jsx (protected)
-/campaigns/:id/wiki/entries   → redirect to /campaigns/:id/wiki (legacy)
-/campaigns/:id/wiki/:entryId/edit → WikiArticle.jsx (protected, edit mode)
-/campaigns/:id/wiki/:entryId  → WikiArticle.jsx     (protected)
+/                             → Front.jsx           (public front page)
+/login, /auth-error           → Login.jsx, AuthError.jsx (public)
+/join/:code                   → JoinCampaign.jsx    (public)
+/help, /help/:guide           → HelpPage.jsx        (public)
+/screen                       → SharedScreen        (no sign-in, paired by a code)
+/dashboard                    → Home.jsx            (protected)
+/campaigns/:id                → ThisWeek.jsx        (protected)
+/campaigns/:id/sessions       → Sessions.jsx        (protected)
+/campaigns/:id/members        → Members.jsx         (protected)
+/campaigns/:id/wiki           → WikiFrontPage.jsx   (protected)
+/campaigns/:id/wiki/:entryId  → WikiArticlePage.jsx (protected; /edit, /history, /sheet beside it)
+/campaigns/:id/settings/*     → the campaign settings pages (protected)
 /sessions/:id                 → session/SessionPage.jsx (protected; drawn by status, Read tab once played)
 /sessions/:id/review          → session/SessionPage.jsx (protected; the GM's Review tab)
-/sessions/:id/recording       → redirect to /sessions/:id#recording (legacy)
-*                             → redirect to /dashboard
+/sessions/:id/table           → TableMode           (protected; the GM's table, with Turns and the shared screen)
+/sessions/:id/print           → PrintHandouts       (protected; one handout per page)
+/profile                      → Profile.jsx         (protected)
+/admin, /admin/*              → the admin pages     (protected, admin only)
+/campaigns/:id/lore, /sessions/:id/recording → redirects (legacy)
+*                             → NotFound
 ```
 
-All protected routes are wrapped in `<AuthGuard>` which redirects unauthenticated users to `/login`.
+`webapp/frontend/src/App.jsx` has the full route table.
+
+All protected routes are wrapped in `<AuthGuard>`, which sends signed-out users to `/login`.
 
 ### Styling
 
-Tailwind CSS (v3) with JIT mode. All classes are applied directly in JSX — no separate CSS files except `index.css` which imports Tailwind's base layers.
+Most pages and components have a CSS file beside them, built on the shared components and design tokens in `src/ui/` (`ui/tokens.css`). Tailwind CSS v4 is also available (`index.css` imports it), and a few components use its classes. Reuse a component from `src/ui/` before you write new styles.
 
 ---
 
-## Bot Conventions
+## Bot conventions
 
-The bot is a thin Discord I/O layer. All business logic, transcription, and summarisation live in the backend. The bot owns Discord in/out and audio capture only.
+The bot is a thin layer for Discord and audio capture. All business logic, transcription and summaries live in the backend. The bot only sends and receives Discord messages and captures audio.
 
 ### Key patterns
 
-- Full async/await — no blocking I/O on the event loop.
+- Full async/await, with no blocking I/O on the event loop.
 - All outbound API calls go through `api_client.py` (`QuestBoardClient`).
-- Inbound calls from Quest Board arrive via the aiohttp HTTP server (`main.py`) and are dispatched as bot events (e.g. `bot.dispatch("bot_notify", payload)`).
+- Calls from Quest Board arrive through the aiohttp HTTP server (`main.py`) and are dispatched as bot events (for example `bot.dispatch("bot_notify", payload)`).
 - Slash command responses: ephemeral for private/error messages, public for shared embeds.
-- One active voice recording per guild — enforced via `_active` dict in `RecordingCog`.
-- Redis is optional — all cogs fall back to in-memory state if `REDIS_URL` is blank.
+- One active voice recording per guild, enforced by the `_active` dict in `RecordingCog`.
+- Redis is optional. Every cog falls back to in-memory state if `REDIS_URL` is blank.
 
-### Adding a new slash command
+### Adding a slash command
 
 1. Add the handler to the appropriate cog in `cogs/` (or create a new cog).
 2. Decorate with `@app_commands.command()` and `@app_commands.describe()`.
 3. Register the cog in `main.py`.
 
-### Adding a new notification event
+### Adding a notification event
 
 1. Add a handler method `_handle_<event_type>` in `cogs/notifications.py`, taking `(channel, session_id, extra)`.
 2. Register it in the `_handlers` dispatch dict inside `NotificationsCog.on_bot_notify`.
@@ -429,9 +413,9 @@ The bot is a thin Discord I/O layer. All business logic, transcription, and summ
 4. If the event is about a session, splat `**session_url_extra(session_id)` into its `extra` (also `app/services/bot_pubsub.py`) and call `_add_quest_board_link(embed, extra)` in the handler, so the embed carries a link back to Quest Board. The helper omits the field when `APP_URL` is unset, so the handler needs no condition of its own.
 5. Document it in the event table in `docs/INTEGRATIONS.md`.
 
-Events go onto a **durable Redis stream** (`qb:bot:events`), with the HTTP `/notify` endpoint as an optional fast path — both are deduplicated by `event_id`, so an event raised while the bot is down is delivered on restart rather than lost. Do not write a new event as a direct `POST <bot_url>/notify` only; that path alone is lossy.
+Events go onto a **durable Redis stream** (`qb:bot:events`), with the HTTP `/notify` endpoint as an optional fast path. Both are deduplicated by `event_id`, so an event raised while the bot is down is delivered on restart instead of lost. Don't send a new event only as a direct `POST <bot_url>/notify`. That path alone loses events.
 
-Adding an event is **additive** and does not need a `BOT_CONTRACT_VERSION` bump — that governs `/api/bot/*` request/response shapes, not the event vocabulary. An older bot logs and ignores an unknown event type.
+Adding an event is **additive** and doesn't need a `BOT_CONTRACT_VERSION` bump. That version covers the `/api/bot/*` request and response shapes, not the event names. An older bot logs and ignores an unknown event type.
 
 ---
 
@@ -439,7 +423,7 @@ Adding an event is **additive** and does not need a `BOT_CONTRACT_VERSION` bump 
 
 ### Backend
 
-The backend test suite uses `pytest-asyncio` with a real PostgreSQL database (asyncpg). Tests run inside per-test transactions that are rolled back on teardown — no data persists between tests.
+The backend test suite uses `pytest-asyncio` with a real PostgreSQL database (asyncpg). Each test runs in its own transaction, which is rolled back on teardown, so no data carries over between tests.
 
 ```bash
 # Run all backend tests (inside the container)
@@ -459,13 +443,11 @@ pytest tests/test_campaigns.py -v
 pytest tests/conformance -q -rs
 ```
 
-> **Important:** The backend tests require a live PostgreSQL instance. `TEST_DATABASE_URL` must be
-> set if the default `postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test`
-> doesn't match your setup.
+> **Important:** The backend tests need a live PostgreSQL instance. Set `TEST_DATABASE_URL` if the default `postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test` doesn't match your setup.
 
 ### Bot
 
-The bot test suite is pure unit tests — no Discord gateway, no real HTTP connections. All Discord objects and the Quest Board API client are mocked.
+The bot test suite is pure unit tests, with no Discord gateway and no real HTTP connections. It mocks every Discord object and the Quest Board API client.
 
 ```bash
 # Run all bot tests (inside the container)
@@ -491,7 +473,7 @@ npm run test:watch
 npx vitest run src/pages/SessionShelf.test.jsx
 ```
 
-Tests sit next to the code they cover as `*.test.jsx`. Page tests mock the `src/api/*` modules and `react-router-dom`'s `useParams`/`useNavigate` rather than hitting a server — see `src/pages/SessionShelf.test.jsx` for the pattern.
+Tests sit next to the code they cover as `*.test.jsx`. Page tests mock the `src/api/*` modules and `react-router-dom`'s `useParams` and `useNavigate` instead of hitting a server. `src/pages/SessionShelf.test.jsx` shows the pattern.
 
 Lint runs separately and is gated in CI:
 
@@ -501,15 +483,7 @@ npm run lint
 
 ### Synthetic session harness (transcription end to end)
 
-`webapp/backend/evals/synthetic_session/` holds a fully invented 30-minute
-session — six speaker tracks of committed TTS audio, a manifest that is the
-ground truth for every scoreable thing in it, and an assembler that turns the
-two into exactly the directory the bot hands the backend. It is how the
-per-speaker transcription pipeline gets tested end to end without a GPU, a real
-recording, or anybody's voice. Read
-[`evals/synthetic_session/README.md`](../webapp/backend/evals/synthetic_session/README.md)
-before changing anything under it — particularly the re-authoring order, since
-piper has no `--seed` and a re-render changes every committed hash.
+`webapp/backend/evals/synthetic_session/` holds a fully invented 30-minute session. It has six speaker tracks of committed TTS audio, a manifest that is the ground truth for everything it scores, and an assembler that turns the two into exactly the directory the bot hands the backend. It tests the per-speaker transcription pipeline end to end without a GPU, a real recording or anybody's voice. Read [`evals/synthetic_session/README.md`](../webapp/backend/evals/synthetic_session/README.md) before you change anything under it. Pay particular attention to the re-authoring order: piper has no `--seed`, so a re-render changes every committed hash.
 
 ```bash
 # Everything that needs no GPU and no LLM (what CI's synthetic-session job runs).
@@ -522,13 +496,9 @@ pytest tests/test_synthetic_session_assembly.py               # ~40 s, needs ffm
 pytest tests/test_synthetic_session_guards.py                 # ~1½ min, needs ffmpeg
 ```
 
-The audio tests skip when `ffmpeg` is not on `PATH`. In CI that would be a green
-run proving nothing, so the dedicated job sets `QB_SYNTHETIC_REQUIRE_AUDIO=1`,
-which turns the skip into a failure.
+The audio tests skip when `ffmpeg` isn't on `PATH`. In CI that would be a green run that proves nothing, so the dedicated job sets `QB_SYNTHETIC_REQUIRE_AUDIO=1`, which turns the skip into a failure.
 
-The live leg is run by hand, needs the Whisper server, and is also the rig for
-A/B-ing a transcription setting on real audio with ground truth to score
-against:
+You run the live leg by hand. It needs the Whisper server, and it's also the rig for comparing a transcription setting on audio that has a ground truth to score against:
 
 ```bash
 # The pipeline as shipped, then the same audio with #355's vocabulary bias on.
@@ -536,18 +506,11 @@ python -m evals.synthetic_session asr-leg --vocabulary none    --record
 python -m evals.synthetic_session asr-leg --vocabulary markers --record
 ```
 
-`--record` writes `fixtures/synthetic_session/calibration.json` — the control
-into `legs`, which every band constant in `scorers.py` cites, and a biased run
-into `vocabulary_legs` keyed by mode so it can never re-derive a floor from the
-best case — and appends a line per assembly to `evals/results/history.jsonl`.
-`--asr-provider` and `--asr-model` name the adapter to resolve. The first
-comparison run of this rig measured vocabulary bias moving marker recall from
-72.2% to 96.3% with no WER cost; see the harness README's "Vocabulary bias,
-measured".
+`--record` writes `fixtures/synthetic_session/calibration.json`. The control run goes into `legs`, which every band constant in `scorers.py` cites. A biased run goes into `vocabulary_legs`, keyed by mode, so a floor can never be re-derived from the best case. `--record` also appends a line per assembly to `evals/results/history.jsonl`. `--asr-provider` and `--asr-model` name the adapter to resolve. The first comparison run of this rig measured vocabulary bias raising marker recall from 72.2% to 96.3% with no WER cost. See "Vocabulary bias, measured" in the harness README.
 
 ---
 
-## Pre-commit Hooks
+## Pre-commit hooks
 
 Pre-commit hooks run automatically on `git commit`. To run them manually:
 
@@ -566,10 +529,9 @@ Configured hooks (see `.pre-commit-config.yaml`):
 | `ruff` | Python linting (PEP 8, import sorting, common errors) |
 | `ruff-format` | Python code formatting |
 | `pip-audit` | Known vulnerabilities in `requirements.txt` |
+| File checks | Trailing whitespace, a final newline, valid YAML, large added files, merge conflict markers and private keys |
 
-CI additionally runs a cross-component check that the backend and bot version
-constants agree — `BOT_CONTRACT_VERSION` on both sides, and `APP_VERSION` against
-the bot's `BOT_EXPECTED_APP_VERSION`. Run it locally with:
+CI also checks that the backend and bot version constants agree: `BOT_CONTRACT_VERSION` on both sides, and `APP_VERSION` against the bot's `BOT_EXPECTED_APP_VERSION`. Run the check locally with:
 
 ```bash
 make check-versions
@@ -579,7 +541,7 @@ See `docs/OPERATIONS.md` → "Cutting a Release" for when each constant moves.
 
 ---
 
-## Adding a New Feature — End-to-End Walkthrough
+## Adding a new feature: an example
 
 This example adds a `color` field to campaigns.
 
@@ -602,11 +564,11 @@ Add `color` to `CampaignCreate`, `CampaignUpdate`, and `CampaignResponse` in `we
 
 ### 3. Service
 
-`update_campaign` already uses `data.model_dump(exclude_unset=True)` so no changes needed there. `create_campaign` needs `color=data.color` added to the `Campaign(...)` constructor.
+`update_campaign` already uses `data.model_dump(exclude_unset=True)`, so it needs no change. Add `color=data.color` to the `Campaign(...)` constructor in `create_campaign`.
 
 ### 4. Router
 
-No changes needed if the schema changes are sufficient.
+The router needs no change if the schema change covers it.
 
 ### 5. Frontend
 
@@ -618,9 +580,9 @@ No changes needed if the schema changes are sufficient.
 
 ## Troubleshooting
 
-### "Session expired or invalid" immediately after login
+### "Session expired or invalid" right after login
 
-Check that `APP_URL` in `.env` matches the origin the browser is connecting from. If they don't match, the CORS middleware rejects the callback redirect and the session cookie is not set.
+Check that `APP_URL` in `.env` matches the origin the browser connects from. If they don't match, the CORS middleware rejects the callback redirect and the session cookie isn't set.
 
 ### Celery tasks not executing
 
@@ -634,16 +596,14 @@ Run `alembic upgrade head`. If the migration history is corrupt, check `alembic 
 
 ### OIDC "Invalid or expired state parameter"
 
-The PKCE state token has a 10-minute TTL. If the user takes longer than 10 minutes on the provider's login page, the callback will fail. This is expected behaviour — click "Sign in" again.
+The PKCE state token expires after 10 minutes. If the user takes longer than that on the provider's login page, the callback fails. This is expected behavior. Choose "Sign in" again.
 
 ### Discord webhook not sending
 
 1. Verify the webhook URL starts with `https://discord.com/api/webhooks/`.
 2. Check the Celery worker logs for HTTP errors.
 3. Confirm the worker is connected to the correct Redis broker.
-4. Ensure the campaign has its own webhook configured. There is no instance-wide
-   fallback (D67): a campaign with neither its own webhook nor a bot guild gets
-   no Discord post from this path.
+4. Make sure the campaign has its own webhook. There's no instance-wide fallback (D67). A campaign with neither its own webhook nor a bot guild gets no Discord post from this path.
 
 ### Vite dev server blocks requests from a custom hostname
 
@@ -664,4 +624,4 @@ commit hostnames directly into `vite.config.js`.
 1. Check `QUESTBOARD_BOT_URL` is set correctly (e.g. `http://bot:8080` in Docker Compose).
 2. Check `BOT_API_KEY` matches on both the webapp and bot sides.
 3. Check bot logs: `docker compose -f docker-compose.yml -f docker-compose.dev.yml logs bot`.
-4. Use **Admin → Bot Settings → Send Test Message** to verify connectivity.
+4. Under **Admin → Discord**, choose **Check it** to test the connection. Quest Board asks the bot who it's signed in to Discord as, and reports whether the key matches.

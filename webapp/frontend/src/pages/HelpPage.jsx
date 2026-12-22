@@ -85,7 +85,7 @@ export const GUIDES = {
   ),
   gm: guide(
     gmGuide,
-    "For GMs: making a campaign, inviting people, Discord, recording, and what comes out the other side.",
+    "For GMs: making a campaign, inviting people, Discord, recording, playing at the table, and what a session produces.",
   ),
   foundry: guide(
     foundryGuide,
@@ -174,8 +174,8 @@ function Index({ unknown }) {
       <h1>{HELP}</h1>
       <p className="pub__lead">
         {unknown
-          ? "There is no guide by that name. These are the two there are."
-          : "Two guides, both readable before you have an account."}
+          ? "There is no guide by that name. These are the 3 guides."
+          : "3 guides. You can read them before you have an account."}
       </p>
       <ul className="glist">
         {ORDER.map((key) => (

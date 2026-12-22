@@ -141,6 +141,20 @@ keep everyone's audio forever). `trash_after_approval` is the mode that waits
 for approval. Every mode reaches deletion through the audio trash and its grace
 (#427), never in one step.
 
+**Room recording (#1541, D392–D396)** is the second source, for a table in one
+room, and involves no bot. The browser uploads one mixed track in parts, from the
+device's microphone or from a file, to
+`{audio_temp}/{session_id}/room/part-NNN.<ext>`. On stop, the worker joins the
+parts into `room/room.wav` (16 kHz mono) and sends it to the ASR server with
+`diarize=true` (WhisperX API v3, iac-repo #1271). The transcript is labeled
+Voice 1, Voice 2 and so on. A GM names each voice from 2 clips (no voiceprints,
+GMs only), and the summary waits until they do (`sessions.voices_named_at`).
+After that it is the same summary stage as above (`_summarise_and_publish`),
+with the same D96 rule for Discord. `sessions.recording_source` is `room` for
+these sessions. "Process again" refuses them, and erasing a member deletes any
+room recording they are named in, since a shared track can't lose one voice.
+The contract is `docs/design/room-recording.md`.
+
 **"Test the bot" (D124, #824)** uses the same capture path and the same invariants
 (one t0, absolute placement, streamed to disk), but writes under
 `{audio_temp}/tests/{test_id}/` and hands off to `POST /api/bot/recording-tests/{id}/audio`.

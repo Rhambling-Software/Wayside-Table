@@ -1,38 +1,34 @@
 # The dev demo campaign seed (#821)
 
-One rich, invented campaign — **The Amberwake Accord**, the prototype's fiction — written into the **dev**
-database so the redesign can be reviewed against data that looks like a real table's: twenty-one played
+One rich, invented campaign, **The Amberwake Accord** (the prototype's fiction), is written into the **dev**
+database so the redesign can be reviewed against data that looks like a real table's. It has 21 played
 hour-long sessions with transcripts, recaps and events, upcoming sessions in every state, loot, gold, XP,
-quests, 106 wiki articles (as they are written), the shelf, the bell, invites and the rest. The owner's own
-dev account is one of the eight players.
+quests, 106 wiki pages (as they're written), the shelf, the bell, invites and the rest. The owner's own
+dev account is one of the 8 players.
 
 Alongside it, a small second campaign, **The Tuesday Tide**, which the owner's account **owns** and plays in
 (D93: a player-owner sees Settings with only Ownership, and Archive, export & delete).
 
-And **The Amberwake Accord (GM copy)** (#951): the whole of The Amberwake Accord again, row for row, with two
-seats swapped — **the owner's account owns and runs it**, in Dana's GM seat, and **Dana plays the owner's
-character** in the owner's player seat. Everything the GM did in Amberwake (confirmed and cancelled sessions,
+There's also **The Amberwake Accord (GM copy)** (#951): the whole of The Amberwake Accord again, row for row, with two
+seats swapped. **The owner's account owns and runs it**, in Dana's GM seat, and **Dana plays the owner's
+character** in the owner's player seat. Everything the GM did in Amberwake (confirmed and canceled sessions,
 approvals, reveals, prep sheets, the shelf, GM notes, the wiki's GM-side authorship, bot tests, the house rules
 pack…) is the owner's in the copy; everything the owner's seat did (RSVPs, notes, loot, XP, the downtime entry,
-the map note, "shown to you by name") is Dana's. It exists so every GM-only surface — the table board, prep,
-Planning and History, the GM's Review of a played session, the wiki's GM views, drafts, health, suggestions and
-bin, taking a handout back, discussion moderation and the safety queue, bot tests, Settings — can be reviewed
-with Amberwake's data, which Dana's invented account could never sign in to see. It is written by the same code
-as the original (`engine.Variant`), under its own ids, so the two never share a row.
+the map note, "shown to you by name") is Dana's. It exists so every GM-only surface can be reviewed with Amberwake's data, which Dana's invented account could never sign in to see. Those surfaces are the table board, prep, Planning and History, the GM's Review of a played session, the wiki's GM views, drafts, health, suggestions and trash, taking a handout back, discussion moderation and the safety queue, bot tests, and Settings. The same code writes it as the original (`engine.Variant`), under its own ids, so the two never share a row.
 
-And two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown** (archived) and **Brinewatch**
-(a one-shot, binned), both owned and GM'd by an invented person, Rook Tallis, who has not signed in since. Admin's
-Campaigns, Users, Recording & retention, Instance health, the audit log and Content notices otherwise have only
-Amberwake and the Tuesday Tide to show, and neither is archived, binned, stale-owned or has a failed recording.
-Nobody plays these two tables — no wiki, shelf, quests or discussions for either.
+Two thin campaigns exist only for Admin's own pages (#879, D145): **The Salt Crown** (archived) and **Brinewatch**
+(a one-shot, in the trash). An invented person, Rook Tallis, owns and runs both and hasn't signed in since. Without them, Admin's
+Campaigns, Users, Recording & retention, Instance health, the audit log and Content notices have only
+Amberwake and the Tuesday Tide to show, and neither is archived, in the trash, stale-owned or has a failed recording.
+Nobody plays these two tables, and neither has a wiki, shelf, quests or discussions.
 
-And one thin one for the second sheet definition (lane 11, #737, D248) — **Hollow & Ash**, the prototype's D&D 5e
-table, which Tomás runs and where **the owner's account plays Tam Ridley**, the drawing's 5e sheet. Five
-characters with their pages and sheets, two blocks, the SRD 5.2.1 mini pack; no sessions, shelf, quests or
+One more thin campaign covers the second sheet definition (lane 11, #737, D248): **Hollow & Ash**, the prototype's D&D 5e
+table. Tomás runs it, and **the owner's account plays Tam Ridley**, the drawing's 5e sheet. It has 5
+characters with their pages and sheets, 2 blocks and the SRD 5.2.1 mini pack, and no sessions, shelf, quests or
 discussions. Every campaign above plays Pathfinder 2e, so without it the 5e sheet would have nothing to show.
 
 Everything is fiction. The invented people have `@demo.invalid` addresses and the `demo-seed` issuer, so none
-can ever sign in. No audio exists anywhere.
+of them can sign in. No audio exists anywhere.
 
 | File | What |
 |---|---|
@@ -49,7 +45,7 @@ can ever sign in. No audio exists anywhere.
 | `packs/` | Sample content packs for the owner to import by hand (below). |
 | `BIBLE.md`, `CONTENT.md` | The fiction, and the file formats, for writers. |
 
-It lives outside `app/` and the root `.dockerignore` excludes it, so it is **never in an image**; on dev it is
+It lives outside `app/`, and the root `.dockerignore` excludes it, so it's **never in an image**. On dev, it's
 bind-mounted into a one-off backend container.
 
 ## Running it on dev
@@ -86,7 +82,7 @@ and session scripts still to write.
   your two characters (Hollis, Tam), and the saves on them written as yours.
 - **It makes you the GM and owner of the GM copy** (#951). There, the rows above that are about your seat are
   Dana's instead, and every row Dana wrote as Amberwake's GM is written as yours: sessions you made, confirmed,
-  cancelled and approved, the shelf and its reveals, prep sheets and Workbench runs, GM notes, wiki pages,
+  canceled and approved, the shelf and its reveals, prep sheets and Workbench runs, GM notes, wiki pages,
   versions and drafts, handout reveals, map drawings, downtime approvals, invites and ownership offers, the
   house rules pack (its import affirmation names you), bot tests, and the copy's audit trail. Its bell is a
   GM's: transcript to review, recording that failed, wiki suggestions, a member joined, an ownership answer,
@@ -176,7 +172,7 @@ across the database is about twice what is written here for Amberwake's own rows
 
 | Feature | Model(s) | Seeded |
 |---|---|---|
-| Campaigns | `campaigns` | 6: The Amberwake Accord (Dana owns and runs it; you play), **The Amberwake Accord (GM copy)** (you own and run it; Dana plays your character, #951), The Tuesday Tide (you own it and play; Dana and Priya co-run it), and two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown**, archived, and **Brinewatch**, a one-shot in the bin; and **Hollow & Ash** (lane 11, D248), the thin D&D 5e table Tomás runs, where you play Tam Ridley |
+| Campaigns | `campaigns` | 6: The Amberwake Accord (Dana owns and runs it; you play), **The Amberwake Accord (GM copy)** (you own and run it; Dana plays your character, #951), The Tuesday Tide (you own it and play; Dana and Priya co-run it), and two thin ones purely for Admin's own pages (#879, D145) — **The Salt Crown**, archived, and **Brinewatch**, a one-shot in the trash; and **Hollow & Ash** (lane 11, D248), the thin D&D 5e table Tomás runs, where you play Tam Ridley |
 | Members and roles | `campaign_members` | 36: 1 GM + 8 players, and the same in the GM copy with you and Dana swapped; 2 GMs + 3 players (Priya co-runs the Tuesday Tide too); the Salt Crown's 1 GM + 3 players; Brinewatch's 1 GM + 2 players; Hollow & Ash's 1 GM (Tomás) + 5 players (you too) |
 | The GM copy (#951) | every Amberwake table | The Amberwake Accord again, row for row under its own ids (`engine.Variant`: salted `did` keys), its files in its own media folder. **You**: owner and GM, credited with everything Dana did as GM. **Dana**: a player, holding your character (Hollis) and everything your seat did; the `:::for` block for Hollis reads for her, and for you as GM. Its bell adds a GM's **session short of players** and **recording about to be deleted** (D151). Not mirrored: the Tuesday Tide's share of lanes 6 and 8 (its sheet, party, suggestions), and the two Admin audit events that name Amberwake's pack |
 | Characters | `campaign_characters` | 17, including a **retired** one (Brother Aldous Penn, inactive) and a second character for the same player; Hollow & Ash's five, each with a page (you play Tam Ridley) |
@@ -184,10 +180,10 @@ across the database is about twice what is written here for Amberwake's own rows
 | Invented people | `users` | 12 (GM, 7 players, a former player, 2 applicants, and Rook Tallis); pronouns, timezones. Every one has `last_login_at` NULL except Rook (below); Saoirse's account is a week old rather than the usual thirty days, so Users has one row that never signed in *and* joined recently |
 | Weekly availability, time away | `user_weekly_availability`, `user_absences` | 23 windows, 5 absences, placed so the vote shows clash names |
 | Sessions: played | `sessions` | **21 played**, hour-long (60 min, transcripts 0–3600 s), weekly into the past, numbered (D86) |
-| … after-states | `sessions` | approved with audio deleted (18); **awaiting the GM's review** (23: transcribed, summary draft, answers from the table, pending corrections, wiki suggestions, attendance proposals, an unmatched speaker); audio still **in the bin** (22); **rewritten after corrections** (2); erasure notes (1–6) |
-| Sessions: cancelled past | `sessions` | 2 (5, 9) with reasons (D101) |
-| Sessions: upcoming | `sessions` | confirmed (24, reinstated after a cancellation, D101); confirmed **at risk below quorum** (25); **vote** (26); **pencilled in** with soft answers (27); **cancelled with a reason and notes to move** (28) |
-| Admin's own surfaces (#879, D145) | `campaigns`, `campaign_members`, `sessions`, `session_usage`, `audit_logs`, `content_packs`, `reference_entries`, `content_notices` | The Salt Crown (archived) and Brinewatch (a one-shot, binned), both owned and GM'd by Rook Tallis, who has not signed in since. 6 played sessions on the Salt Crown, 3 of them with transcripts **older than 12 months** (for the retention cap-confirm to name) and the transcript side kept **"for good"** as a campaign override; the latest session's audio is **failed** ("The transcriber answered with an error: model not loaded"), with a `session_usage` row **failed after 2 tries**. The hosted-rate dollar estimate is on neither table: it sits on The Tuesday Tide's latest played session, because AI usage & speed shows only the last 30 days. A second, small campaign pack (Salt Crown marginalia, 2 entries) is **disabled** after a content notice named it. 9 more `audit_logs` events (archived, trashed, an ownership reassignment, a member leaving, the pack disable/enable pair, a notice create/update, and a `retention.enforced` row from "the system"), none about Amberwake or the Tuesday Tide. Nobody plays these tables: deliberately no wiki, shelf, quests or discussions for either — they exist only so Admin's own pages (Campaigns, Users, Recording & retention, Instance health, the audit log, Content notices) have more than one live row, not to be reviewed as campaigns in their own right |
+| … after-states | `sessions` | approved with audio deleted (18); **awaiting the GM's review** (23: transcribed, summary draft, answers from the table, pending corrections, wiki suggestions, attendance proposals, an unmatched speaker); audio still **in the trash** (22); **rewritten after corrections** (2); erasure notes (1–6) |
+| Sessions: canceled past | `sessions` | 2 (5, 9) with reasons (D101) |
+| Sessions: upcoming | `sessions` | confirmed (24, reinstated after a cancellation, D101); confirmed **at risk below quorum** (25); **vote** (26); **pencilled in** with soft answers (27); **canceled with a reason and notes to move** (28) |
+| Admin's own surfaces (#879, D145) | `campaigns`, `campaign_members`, `sessions`, `session_usage`, `audit_logs`, `content_packs`, `reference_entries`, `content_notices` | The Salt Crown (archived) and Brinewatch (a one-shot, in the trash), both owned and GM'd by Rook Tallis, who has not signed in since. 6 played sessions on the Salt Crown, 3 of them with transcripts **older than 12 months** (for the retention cap-confirm to name) and the transcript side kept **"for good"** as a campaign override; the latest session's audio is **failed** ("The transcriber answered with an error: model not loaded"), with a `session_usage` row **failed after 2 tries**. The hosted-rate dollar estimate is on neither table: it sits on The Tuesday Tide's latest played session, because AI usage & speed shows only the last 30 days. A second, small campaign pack (Salt Crown marginalia, 2 entries) is **disabled** after a content notice named it. 9 more `audit_logs` events (archived, trashed, an ownership reassignment, a member leaving, the pack disable/enable pair, a notice create/update, and a `retention.enforced` row from "the system"), none about Amberwake or the Tuesday Tide. Nobody plays these tables: deliberately no wiki, shelf, quests or discussions for either — they exist only so Admin's own pages (Campaigns, Users, Recording & retention, Instance health, the audit log, Content notices) have more than one live row, not to be reviewed as campaigns in their own right |
 | Sessions: being played (D116) | `sessions.status`, `sessions.started_at` | 1: The Tuesday Tide's Session 4, **in progress** since 40 minutes before the run, `started_at` three minutes after its time and no end time; and Session 23's `started_at`, six minutes late, which its quick-note stamps count from |
 | The recording start window (D123) | `campaigns.recording_start_window_minutes` | The Amberwake Accord's is **45** minutes; The Tuesday Tide keeps the default 30 |
 | Weekly series | `session_series` | 1, weekly, 8 occurrences: Sessions 18–25 were made by it |
@@ -205,10 +201,10 @@ across the database is about twice what is written here for Amberwake's own rows
 | Notes (D97, D98, D106) | `session_notes`, `session_note_versions` | 91 notes, 73 versions: players' private notes (yours too), the table note with history, the GM-only note |
 | The quick note (IS-381, D112) | `session_notes` (the GMs'), `session_note_versions.source = quick_note` | Session 23's GMs' note ends with 5 lines from Table mode: 4 stamped with the time into the recording (`[0:12:40] …`, all inside its hour) and 1 written before the recording started, unstamped; one `quick_note` version |
 | Usage | `session_usage` | 1 per scripted session (self-hosted compute time), plus the Salt Crown's **failed after 2 tries** (#879, D145) and a **hosted-rate dollar estimate** on the Tuesday Tide's latest played session (inside the 30-day usage window); and 5 bot-test rows (below) |
-| Loot | `loot_entries` | 35: weapons, armour, consumables, treasure and **custom/homebrew** (5+ each), held by a character (yours too), the pool, **an NPC** (the amber brooch, sold to Jory Callander) and **a place** (the Accord-year coins, behind the Drowned Lantern's charter) (IS-120); 5 with their own page (IS-119); **the unidentified ring** (IS-122: players read "A tarnished silver ring"); one deleted |
+| Loot | `loot_entries` | 35: weapons, armor, consumables, treasure and **custom/homebrew** (5+ each), held by a character (yours too), the pool, **an NPC** (the amber brooch, sold to Jory Callander) and **a place** (the Accord-year coins, behind the Drowned Lantern's charter) (IS-120); 5 with their own page (IS-119); **the unidentified ring** (IS-122: players read "A tarnished silver ring"); one deleted |
 | Who has had it (IS-121) | `loot_custody` | 9 on 5 items: found, given, taken, sold; to the pool, a character, an NPC and a place |
 | Parties (D168) | `parties`, `party_members` | 4: **The Lowmoor Irregulars** (the main party, its own page, **home base** Lowmoor) and **The Tuesday Watch** on the Amberwake Accord, the Tuesday Tide's one, and Hollow & Ash's (The Kiln Street lot). 19 spans: everyone in play (yours too), **retired** (Aldous, Session 15), **swapped** (Hesper, to the Tuesday Watch at Session 7), **died** (Garrow, hireling, at Nobody's Bridge), **left** (Wick, hireling), Pike the **companion** (Wren's), Sim Ashgrove hired at Session 21; each with its session and place |
-| Reputation (IS-088) | `reputation_changes` | 8 across 5 organisations (the Tidewatch Company three times, the ferrymen twice): table, **party-only** and **GM-only** changes, on Pathfinder's seven levels |
+| Reputation (IS-088) | `reputation_changes` | 8 across 5 organizations (the Tidewatch Company three times, the ferrymen twice): table, **party-only** and **GM-only** changes, on Pathfinder's seven levels |
 | Downtime (IS-218 to IS-221) | `downtime_entries` | 6: approved, one **approved after Dana edited it**, and two pending — **one yours** (Hollis copying the twelfth landing) |
 | Gold | `gold_ledger_entries` | 31: income and spend per session, gp and sp, party and member |
 | XP | `xp_awards` | 34: party per session, member awards (yours too). A Pathfinder sheet's XP **is** this ledger (D204): every award to the character or their party since the sheet was made, less what its levels have spent (1,800 each). Wren stands at 900 of 1,000, Bastian and Quill at 930, Hollis at 980, and **Ossian at exactly 1,000**, carried there by his own award at Session 23 |
@@ -218,7 +214,7 @@ across the database is about twice what is written here for Amberwake's own rows
 | Milestones | `milestones` | 9, across the marks (people, lore, xp, good, loot, map, places); and in Hollow & Ash, **"Tam Ridley reached level 3"**, made by Level up itself (D210) — with no session to sit on, since that campaign has none |
 | Arcs | `campaign_arcs` | 6: concluded, active, planned; in the GM's order on Planning (IS-351), which is not the order they were made in; one **soft-deleted** (its Undo would bring it back) |
 | Storyline | `campaign_storylines` | 1 per campaign (the model's limit), five chapters |
-| Wiki articles | `lore_entries` | **one per written article** (all 106), across 13 kinds; plus the ring, three handout pages, **two trashed** (one **going soon**) and the proposals below |
+| Wiki articles | `lore_entries` | **one per written article** (all 106), across 13 kinds; plus the ring, three handout pages, **two trashed** (one **going soon**) and the suggestions below |
 | Wiki versions | `lore_entry_versions` | 1–3 earlier versions per article, and **one GM-only change** on Odile Marsh (only inside a GM block), so your History and Recent changes show one fewer change than Dana's |
 | Wiki suggestions | `lore_entries` (proposed) | 6 from Session 23: new entries and updates to existing ones |
 | Wiki drafts | `lore_entry_drafts` | 5: ready (rephrase, expand backstory, promote), failed, generating |
@@ -227,7 +223,7 @@ across the database is about twice what is written here for Amberwake's own rows
 | GM-only wiki content | blocks in `lore_entries.body` (lane 8), sidebar and timeline visibility | GM notes as a `:::gm` block at the top, a character page's private notes as a `:::for <character>` block at the foot, `gm` and `private` sidebar fields and timeline events on every written article |
 | Blocks mid-text (IS-028, IS-127) | `lore_entries.body` | Written in the articles themselves (`CONTENT.md` now allows them, and the validator checks every name): **10 mid-text `:::gm` blocks** (Odile, the ledger, the Drowned Halls, Tamsin, the Tidewright, Jory, Petronella, Mott, the sea wall, Sabine); **5 `:::for` blocks** — **one for Hollis Fenwright, which only you and the GMs read** — and Wren's, Ossian's, Idra's and Quill's; **2 `:::party`** (Lowmoor, the Drowned Lantern) |
 | Who sees a page (D166, D167) | `lore_entries.audience_kind`, `lore_entry_audience_people` | Every audience: **5 GM-only pages** (the first survey, the customs-house fire, the great flood of 640, Halvard Crane, Dagny Holm), 29 quest pages' hidden ones too; **2 party-only** (the Lowmoor Irregulars, the twelve landings); **1 for you and Priya** (a marker returned). Mercy Adlam stays the table's: lane 7's "Theories: who is Mercy Adlam?" is a table thread about her page |
-| Page pictures (#894) | `lore_entries.image_url` + files | 6, drawn at seed time, stored **privately** (`media/private/campaigns/<id>/lore/<page>/image.png`) and addressed by the authorised route — one on a page of each audience (table, party, chosen, GM-only) |
+| Page pictures (#894) | `lore_entries.image_url` + files | 6, drawn at seed time, stored **privately** (`media/private/campaigns/<id>/lore/<page>/image.png`) and addressed by the authorized route — one on a page of each audience (table, party, chosen, GM-only) |
 | Handouts (§3.8, W7, W8, #916) | `lore_attachments`, `shelf_reveals` (`lore_entry_id`, `piece_label`, audiences), `shelf_reveal_audience_people` | 6 handouts, each a file and each shown by a reveal with its session: **an image** (the ledger's map), **a four-page PDF** (the Accord), **a text file shown and taken back** the same night, **a torn letter in three pieces** (the top half to everyone, the middle strip **to Wren alone**, the bottom corner never shown), **one for you alone** (a note left at the chandlery), and **one Priya uploaded** (the wanted poster). 7 reveals. No Discord: no targets, no message ids |
 | "Based on …" (IS-068) | `lore_entries.source_reference_entry_id` | the surveyor's warrant, made from the house rules' *Survey warrant* |
 | Links and references (IS-033, IS-130 to IS-134) | `lore_links`, `lore_references` | 485 links, indexed from every page's text with the save path's own parser and name index (so "Mentioned in" and Wiki health have something to count), each with the block it sits in; 9 footnotes: 3 web links, a **"decided in"** on the canon answer in lane 7's ledger thread, 3 session moments and 2 rules |
@@ -246,8 +242,8 @@ across the database is about twice what is written here for Amberwake's own rows
 | Planning (PREP-4, D41) | the rows above | Sessions ahead in every sheet state (24–27), everything pinned and the pins that ended, the scene library with "Made for Session 24", the arcs in order, For later, and **two arc suggestions** waiting in a run |
 | Reference entries | `content_packs`, `reference_entries` | 3 campaign packs — Amberwake house rules (7 entries: rule, condition, action, item, hazard, feat, and a creature with its stats and block fields, D207), the Salt Crown's marginalia (2 entries, **disabled** after a content notice, #879/D145), and lane 11's **mini character packs** (`tests/fixtures/packs/`) as campaign packs: the Pathfinder 2e one on the Amberwake Accord (68 entries, ORC) and the D&D 5e SRD 5.2.1 one on Hollow & Ash (63 entries, CC BY 4.0), which the sheets' rows come from |
 | Invites (#643) | `campaign_invites`, `invite_redemptions`, `campaign_join_requests` | 5 invites (**never expires**, D92; active; used up; expired; revoked), 7 redemptions, 2 join requests waiting |
-| Ownership offers (#644) | `campaign_ownership_offers` | 5: accepted, declined, cancelled, expired, one open |
-| The bell (#655) | `notifications` | 32 rows, 13 kinds; **yours**: confirmed, "are you in?" ×2, vote opened, scheduled, cancelled, recap ready, calendar invite (6 unread), and 13 older read write-ups, so the owner's bell runs past one page of twenty (#1000); and lane 7's 7 below |
+| Ownership offers (#644) | `campaign_ownership_offers` | 5: accepted, declined, canceled, expired, one open |
+| The bell (#655) | `notifications` | 32 rows, 13 kinds; **yours**: confirmed, "are you in?" ×2, vote opened, scheduled, canceled, recap ready, calendar invite (6 unread), and 13 older read write-ups, so the owner's bell runs past one page of twenty (#1000); and lane 7's 7 below |
 | Discussions (#733, #654) | `discussion_threads`, `discussion_posts` | 15 threads and 51 posts on the Amberwake Accord: questions (open with **2 unread for you**; answered and **made canon** into *The Tidewatch Ledger*; **Dana's question to you, Priya and Tomás**, which is Home's "A question for you"), discussions (table-wide, the party's, **yours with Dana**, Priya's and Tomás's own, the GMs'), rumours on quests (open, **confirmed**, **denied**); about Session 23 (its Talk tab has a count), Session 13, Session 4 and two articles; one **locked**, one **deleted**, one **hidden post**, a **GM note** for GMs only and one for you and Priya, an edited post, and a thread started by Jun, who has left. **You cannot see four**: Priya's and Tomás's own, the GMs', and the deleted one |
 | … audiences, follows, reads | `discussion_audience_people`, `discussion_follows`, `discussion_reads` | the chosen people; you follow one thread and have unfollowed one; you are read up to date on all but two, so the Contents says 2 |
 | … the bell | `notifications` | yours: 2 replies and "a question for you" (unread), a verdict (read); Dana's: a new question and a new rumour |

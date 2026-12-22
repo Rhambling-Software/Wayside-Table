@@ -1,8 +1,14 @@
-# Quest Board — API Reference
+# Quest Board API reference
 
-All API routes are served under the `/api` prefix (proxied by Nginx to the FastAPI backend). Authentication routes live under `/auth`. Bot routes live under `/api/bot/`.
+All API routes are served under the `/api` prefix (proxied by Nginx to the FastAPI backend). Authentication routes live under `/auth`. Bot routes live under `/api/bot/`. Public routes live under `/public`.
 
-Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a successful OIDC login. All `/api/*` endpoints (except `/api/bot/*`) require this cookie. Bot endpoints require an `X-Bot-Key` header instead.
+Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a successful OIDC login. Most `/api/*` endpoints require this cookie. These don't:
+
+- Bot endpoints (`/api/bot/*`) require an `X-Bot-Key` header instead.
+- A shared screen (`GET /api/screens/me`) sends an `X-Screen-Token` header. `POST /api/screens` needs no credential. See [Shared screens](#shared-screens).
+- Public routes: `/public/*`, `/api/invites/*`, `/api/email/*`, the calendar feed, `/api/meta`, `/health` and `/ready`.
+
+Each section names the dependency that guards a route: `get_current_user` (any signed-in user), `require_campaign_member`, `require_gm`, `require_owner`, `require_admin`, or `require_bot_auth`. A route that lists none needs a signed-in user.
 
 ---
 
@@ -13,34 +19,39 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Users](#users)
 - [Notifications](#notifications)
 - [Plan & billing](#plan--billing)
-- [Platform Links](#platform-links)
+- [Platform links](#platform-links)
 - [Campaigns](#campaigns)
-- [Campaign Members](#campaign-members)
+- [Campaign members](#campaign-members)
 - [Availability](#availability)
 - [Sessions](#sessions)
-- [Recurring Series](#recurring-series)
-- [Session Notes](#session-notes)
-- [Session Shelf](#session-shelf)
+- [Recurring series](#recurring-series)
+- [Session notes](#session-notes)
+- [Session shelf](#session-shelf)
 - [Scenes](#scenes)
 - [Discussions](#discussions)
-- [Prep Sheets](#prep-sheets)
+- [Prep sheets](#prep-sheets)
 - [Planning](#planning)
 - [Table rules & safety](#table-rules--safety)
 - [Attendance](#attendance)
 - [RSVP](#rsvp)
-- [Time Slots](#time-slots)
+- [Time slots](#time-slots)
 - [Votes](#votes)
 - [Milestones](#milestones)
-- [Lore Entries](#lore-entries)
+- [Pages](#pages)
 - [Recording](#recording)
+- [Room recording](#room-recording)
+- [Shared screens](#shared-screens)
+- [Turns](#turns)
+- [Handout printing](#handout-printing)
 - [The in-world calendar](#the-in-world-calendar)
 - [Calendar](#calendar)
 - [Admin](#admin)
-- [Content Packs](#content-packs)
-- [Rightsholder Notices](#rightsholder-notices)
+- [Content packs](#content-packs)
+- [Rightsholder notices](#rightsholder-notices)
+- [Foundry](#foundry)
 - [Bot API](#bot-api)
 - [Health](#health)
-- [Error Responses](#error-responses)
+- [Error responses](#error-responses)
 
 ---
 
@@ -48,7 +59,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 
 List endpoints accept optional `limit` and `offset` query parameters and return
 the total number of matching rows in the **`X-Total-Count`** response header. The
-response body is always a plain JSON array — pagination adds a header only, so
+response body is always a plain JSON array; pagination adds a header only, so
 existing clients that ignore it keep working unchanged.
 
 | Parameter | Type | Default | Notes |
@@ -59,7 +70,7 @@ existing clients that ignore it keep working unchanged.
 - Invalid values (negative, zero `limit`, or non-integer) return **`422 Unprocessable Entity`**.
 - Every paginated query uses a stable `ORDER BY` with a unique tiebreaker, so
   pages never overlap or shuffle between requests.
-- With no query parameters, behaviour matches the pre-pagination API for result
+- With no query parameters, behavior matches the pre-pagination API for result
   sets of 200 rows or fewer (the default `limit` is 200).
 
 **Example**
@@ -78,14 +89,14 @@ To page through a list, request successive `offset` values (`0`, `limit`,
 **Paginated endpoints:** `GET /api/campaigns/{id}/sessions`,
 `GET /api/campaigns/{id}/members`, `GET /api/campaigns/{id}/npcs`,
 `GET /api/campaigns/{id}/lore`, `GET /api/campaigns/{id}/lore/proposals`,
-`GET /api/campaigns/{id}/planning/arcs`, `GET /api/campaigns/{id}/planning/threads`,
+`GET /api/campaigns/{id}/planning/arcs`,
 `GET /api/sessions/{id}/votes`, and `GET /api/bot/sessions/upcoming`.
 
 > Note: on `GET /api/campaigns/{id}/lore`, the `?search=` filter is applied in
 > the application layer (it spans structured fields and aliases), so
 > `X-Total-Count` reflects the post-filter total and pagination slices that
-> filtered result set. The filtered set is ordered before it is sliced — see
-> [Search order](#search-order) — so the page a query names is on the first
+> filtered result set. The filtered set is ordered before it is sliced; see
+> [Search order](#search-order): so the page a query names is on the first
 > page whatever `limit` is.
 
 ### Search order
@@ -98,7 +109,7 @@ once in `app/services/search_rank.py`:
 3. a word in the name starts with it;
 4. an alias is the query, starts with it, or has a word that starts with it,
    in that order;
-5. everything else — a match in the text, the summary or the facts.
+5. everything else: a match in the text, the summary or the facts.
 
 Inside a tier the rows keep the order that search had before: the wiki's kind
 then title, a session's date, the rules' full-text rank. Case, accents and
@@ -111,7 +122,7 @@ and it is applied **before** any limit, cap or page.
 
 "The name" is the one the reader knows. An unidentified item is matched and
 ranked by what the party calls it for a player, and by its true name only for
-a GM; its aliases are a GM's too. A page the reader may not see is not in the
+a GM; its aliases are a GM's too. A page the reader may not see isn't in the
 results, and nothing about the order or the counts says it matched.
 
 ---
@@ -129,7 +140,7 @@ Initiates the OIDC PKCE authorization flow. Redirects the browser to the identit
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `invite_code` | string | No | The instance `INVITE_CODE`, if set. Admits a first-time user by itself. Not needed when `next` is a campaign invite link that can still be redeemed (#643). |
-| `next` | string | No | Path to redirect to after login. Allowlisted, not merely same-origin checked: either a path starting with `/auth/` (the Discord linking flow, returning to `/auth/link?token=…`) or exactly `/join/<code>` (the invite link, returning to the acceptance page). Anything else is dropped and login falls back to `/dashboard`. For a `/join/<code>` next, the code is also kept in the OIDC state, because with `INVITE_CODE` set it is what admits a new user. A code anywhere else — a query string, a refused `next` — is ignored. |
+| `next` | string | No | Path to redirect to after login. Allowlisted, not merely same-origin checked: either a path starting with `/auth/` (the Discord linking flow, returning to `/auth/link?token=…`) or exactly `/join/<code>` (the invite link, returning to the acceptance page). Anything else is dropped and login falls back to `/dashboard`. For a `/join/<code>` next, the code is also kept in the OIDC state, because with `INVITE_CODE` set it is what admits a new user. A code anywhere else (a query string, a refused `next`) is ignored. |
 
 **Response:** `302 Redirect` to the provider's authorization endpoint.
 
@@ -150,12 +161,12 @@ Handles the redirect from the OIDC provider after successful authentication.
 
 **Response:** `302 Redirect` with the `qb_session` cookie set, to:
 - `/campaigns/<id>` for a new user admitted by a campaign invite, which the callback redeems in the same transaction that creates the account;
-- `/join/<code>?requested=1` for the same, when the campaign needs the GM's approval (the account exists; the membership does not yet);
+- `/join/<code>?requested=1` for the same, when the campaign needs the GM's approval (the account exists; the membership doesn't yet);
 - otherwise `next` (if provided and valid) or `/dashboard`.
 
 **Registration gate (#643).** When `INVITE_CODE` is set, a first-time user is created only if the `invite_code` passed to login matches it, or the `/join/<code>` they followed is a campaign invite that can be redeemed right now. A refused sign-up creates no `users` row. Existing users are never gated.
 
-**Errors.** Handled failures are a `302 Redirect` to `{APP_URL}/auth-error?message=…`, not a 4xx status — the browser is mid-redirect from the identity provider and has nowhere to show a JSON body. That includes an invalid or expired `state`, a failed token exchange, an invalid ID token or failed profile fetch, and the registration gate: "Signing up to this Quest Board needs an invite…" when nothing admits a new user, and "That invite link is no longer valid…" when the invite they followed is revoked, expired, used up, or its campaign is archived or deleted.
+**Errors.** Handled failures are a `302 Redirect` to `{APP_URL}/auth-error?message=…`, not a 4xx status; the browser is mid-redirect from the identity provider and has nowhere to show a JSON body. That includes an invalid or expired `state`, a failed token exchange, an invalid ID token or failed profile fetch, and the registration gate: "Signing up to this Quest Board needs an invite…" when nothing admits a new user, and "That invite link is no longer valid…" when the invite they followed is revoked, expired, used up, or its campaign is archived or deleted.
 
 ---
 
@@ -189,7 +200,7 @@ If the user is **not logged in**, they are redirected to `/auth/login?next=/auth
 
 **Response:** `302 Redirect` to `{APP_URL}/profile?linked=discord` on success, or to `/auth/login` if not authenticated.
 
-Two outcomes render a small self-contained HTML page instead, because a browser opened this and `{"detail": "..."}` is not an answer a player can act on (#392):
+Two outcomes render a small self-contained HTML page instead, because a browser opened this and `{"detail": "..."}` isn't an answer a player can act on (#392):
 
 | Status | Page | Says |
 |--------|------|------|
@@ -199,8 +210,8 @@ Two outcomes render a small self-contained HTML page instead, because a browser 
 Both outcomes are also recorded for the bot, so its poller reports the right one (see `GET /api/bot/link-status/{token}`) rather than waiting out the window and calling every failure an expiry.
 
 **Error responses:**
-- `400` — Token missing, expired (10-minute TTL), or already used
-- `409` — The Discord ID in the token is already linked to a different Questboard account
+- `400`: Token missing, expired (10-minute TTL), or already used
+- `409`: The Discord ID in the token is already linked to a different Questboard account
 
 ---
 
@@ -208,7 +219,7 @@ Both outcomes are also recorded for the bot, so its poller reports the right one
 
 ### `GET /api/me`
 
-Returns the currently authenticated user's profile.
+Returns the authenticated user's profile.
 
 **Response `200`:**
 ```json
@@ -231,14 +242,14 @@ Returns the currently authenticated user's profile.
 ```
 
 `is_server_owner` (D68, IS-397) is `true` for at most one account on the whole
-instance — narrower than `is_admin`. See "The server's own owner" under Admin.
+instance; narrower than `is_admin`. See "The server's own owner" under Admin.
 
 `pronouns` is free text of at most 40 characters, or `null` for "not said"
 (#653). It is shown wherever the person is named.
 
 `calendar_invite_opt_in` controls whether the user additionally receives an
 emailed iCalendar (iTIP) invite when a session is confirmed, rescheduled, or
-cancelled (#189) — independent of the subscribable feed below.
+canceled (#189); independent of the subscribable feed below.
 
 `recap_email_opt_in` is the `(sessions, email)` cell of the notification grid
 under its older name (#655). It is still read and written here for the Profile
@@ -261,7 +272,7 @@ Updates the current user's profile. Only provided fields are changed.
 }
 ```
 
-`pronouns` longer than 40 characters is rejected with `422` — the column has a
+`pronouns` longer than 40 characters is rejected with `422`; the column has a
 CHECK to match.
 
 **Response `200`:** Updated `UserResponse`.
@@ -274,12 +285,12 @@ Deletes an account (#117): personal data is removed and authored history is
 reassigned to the reserved "Deleted user". The admin route runs the same
 cascade on someone else's account.
 
-Refused while the user **owns** any campaign, trashed ones included (#644) —
+Refused while the user **owns** any campaign, trashed ones included (#644) (
 ownership has to move first, by transfer or by
 `PUT /api/admin/campaigns/{id}/owner`. Before #644 the block was being a
-campaign's *only GM*; that no longer blocks, and the campaign is simply left
+campaign's *only GM*; that no longer blocks, and the campaign is left
 with no GM. Also refused while the user is the only administrator (#835), or
-is the server's owner (D68) — the owner has to hand the server on first (see
+is the server's owner (D68)) the owner has to hand the server on first (see
 "The server's own owner" below), whether or not another administrator exists.
 And refused while a campaign import the user started is waiting or being read
 (#1054): it is making a campaign they will own, and it ends within the hour.
@@ -287,14 +298,14 @@ And refused while a campaign import the user started is waiting or being read
 **Response `204 No Content`**
 
 **Error responses:**
-- `409` — The user owns campaigns. Body:
+- `409`: The user owns campaigns. Body:
   ```json
   {
     "detail": "You own one or more campaigns. Transfer ownership of each to another member first.",
     "campaigns": [{ "id": "uuid", "name": "string" }]
   }
   ```
-- `409` — The user is the only administrator, is the server's owner, or has
+- `409`: The user is the only administrator, is the server's owner, or has
   an import in progress (`"This account has a campaign import in progress.
   Wait for it to finish before deleting the account."`). Body:
   `{ "detail": "string" }`
@@ -303,8 +314,8 @@ And refused while a campaign import the user started is waiting or being read
 
 ### `GET /api/me/attention`
 
-Everything currently waiting on the signed-in user, across every campaign they
-belong to (#368). One aggregate rather than a call per campaign per kind — the
+Everything waiting on the signed-in user, across every campaign they
+belong to (#368). One aggregate rather than a call per campaign per kind; the
 dashboard has to know whether *anything* is pending before it can decide to
 render a section at all.
 
@@ -331,22 +342,22 @@ Archived and trashed campaigns contribute nothing.
 | Kind | Who sees it | Meaning | `when` |
 |------|-------------|---------|--------|
 | `in_progress` | any member | A session is being played right now | session time |
-| `vote` | any member | A vote-mode proposed session this user has not voted on | earliest proposed slot |
+| `vote` | any member | A vote-mode proposed session this user hasn't voted on | earliest proposed slot |
 | `rsvp` | any member | A confirmed session in the next 14 days with no RSVP from this user | session time |
-| `approve_transcript` | GM only | A summary awaiting sign-off (`content_approved_at` null) whose audio is `ready`, or `trashed` and still in the bin — "bin once transcribed" bins it before the GM has looked | when the transcript landed |
+| `approve_transcript` | GM only | A summary awaiting sign-off (`content_approved_at` null) whose audio is `ready`, or `trashed` and still in the trash (a retention mode can move the audio to the trash before the GM has looked) | when the transcript landed |
 | `wiki_suggestions` | GM only | Pending suggested wiki updates, one row per campaign with a `count` | null |
 | `question_for_you` | a player | A GM's open question chosen for them (by name or by character), that they haven't posted in; `title` is the question, `href` the thread (IS-152) | when it was asked |
 | `question_for_party` | a player | The same, for a question to the table or the party | when it was asked |
-| `rumours_to_decide` | GM only | Rumours not yet confirmed or denied, one row per campaign with a `count`; `href` the board filtered to them | null |
+| `rumours_to_decide` | GM only | Rumors not yet confirmed or denied, one row per campaign with a `count`; `href` the board filtered to them | null |
 | `questions_waiting` | GM only | Players' open questions no GM has posted in, one row per campaign with a `count` | null |
 | `server_owner_offer` | the offer's recipient | D68/D141: the server itself has been offered to this administrator; `href` is `/admin`, where the index draws the accept/decline banner | null |
 
 `title` is the *subject* (a session title, or the campaign name for
-`wiki_suggestions`), not a rendered sentence — the per-kind label is the
+`wiki_suggestions`), not a rendered sentence; the per-kind label is the
 client's, so that the app keeps one name per concept (#379).
 
-`campaign_id`/`campaign_name` are `null` only for `server_owner_offer` — every
-other kind is a campaign's own. It is not scoped by campaign membership, so it
+`campaign_id`/`campaign_name` are `null` only for `server_owner_offer`: every
+other kind is a campaign's own. It isn't scoped by campaign membership, so it
 can appear even for an administrator in no campaigns at all.
 
 `href` is a client-side route, not an absolute URL.
@@ -358,13 +369,13 @@ An empty `items` is the ordinary answer, not an error.
 ### `GET /api/me/home`
 
 Everything Home draws about the signed-in person's campaigns (#727, HOME-1 and
-HOME-4): a card per active campaign, the archived ones, and the bin. A read
+HOME-4): a card per active campaign, the archived ones, and the trash. A read
 model shaped to the page rather than to the tables.
 
 It replaces `GET /api/campaigns` + one
 [`GET /api/campaigns/{id}/next-session`](#get-apicampaignscampaign_idnext-session)
-per campaign + `GET /api/campaigns/trash/mine` — N+2 round trips that still
-could not say "being played now" or "voting on a time", because next-session
+per campaign + `GET /api/campaigns/trash/mine`; N+2 round trips that still
+couldn't say "being played now" or "voting on a time", because next-session
 only ever answers about confirmed sessions.
 
 **Response `200`:**
@@ -420,13 +431,13 @@ only ever answers about confirmed sessions.
 }
 ```
 
-Three empty lists is the ordinary answer for somebody who has just signed up,
-and is not an error.
+Three empty lists is the ordinary answer for somebody who has signed up,
+and isn't an error.
 
 **Membership is the whole of the permission.** Every list is scoped to the
-campaigns the caller belongs to; nothing here is GM-only. The bin is listed to
-every member who was in a trashed campaign, not only to its owner — a player
-whose campaign vanished is owed the name of the person who can bring it back —
+campaigns the caller belongs to; nothing here is GM-only. The trash is listed to
+every member who was in a trashed campaign, not only to its owner (a player
+whose campaign vanished is owed the name of the person who can bring it back)
 and `can_restore` is true only for the owner, which
 [`POST /api/campaigns/{id}/undelete`](#post-apicampaignscampaign_idundelete)
 enforces again.
@@ -435,7 +446,7 @@ enforces again.
 and none of its sessions is looked at (#479). `can_unarchive` is the owner's,
 matching [`POST /api/campaigns/{id}/restore`](#post-apicampaignscampaign_idrestore),
 so the fold draws Un-archive only where it can work rather than where it would
-answer `403`. An instance admin may also un-archive and is not counted here.
+answer `403`. An instance admin may also un-archive and isn't counted here.
 
 `this_week` is **one** session chosen by priority, not a list:
 
@@ -448,10 +459,10 @@ answer `403`. An instance admin may also un-archive and is not counted here.
 
 `timezone` is the *campaign's*, not the reader's: the card says "Mon 22 Sep,
 8:00 PM CDT" because that is the night the table agreed, and a player
-travelling should still read the same one.
+traveling should still read the same one.
 
 `vote.closes_at` is an **estimate**: the campaign's `vote_auto_close_hours`
-measured from the session's creation, and null when the campaign does not
+measured from the session's creation, and null when the campaign doesn't
 auto-close (the default). The real deadline is a Celery eta held in
 `sessions.vote_close_task_id` and readable nowhere, so a vote whose times were
 re-proposed closes later than this says.
@@ -486,7 +497,7 @@ Not required, and gone from here tomorrow either way."*
 ```
 
 `prompt` is `null` whenever there is nothing to ask, which is the ordinary
-answer — Home renders nothing at all rather than an empty card. At most one
+answer; Home renders nothing at all rather than an empty card. At most one
 prompt is ever returned. A session qualifies when **all** of these hold:
 
 | Condition | Why |
@@ -496,17 +507,17 @@ prompt is ever returned. A session qualifies when **all** of these hold:
 | The person is a member of the campaign | |
 | The person is **not** a GM of it | A GM is asked nothing about their own session |
 | The campaign is neither archived nor trashed | A group that has stopped playing stops being prompted |
-| No `session_feedback` row from this person | Asked once (IS-216) — an answer *or* a decline ends it |
+| No `session_feedback` row from this person | Asked once (IS-216); an answer *or* a decline ends it |
 
 "Held" is `end_time`, falling back to `confirmed_time`. There is no
 `completed_at` column and this is deliberately not `updated_at`: any unrelated
 edit moves that, so a GM fixing a typo a fortnight later would re-open a window
-that had closed. A completed session with no time at all is therefore never
+that had closed. A played session with no time at all is therefore never
 asked about.
 
 Newest first, so a group that played twice in a day is asked about the one they
-have just finished. `gm_name` is the longest-standing GM, and `null` for a
-campaign with no GM (#644) — never the owner, who may not have run anything.
+have finished. `gm_name` is the longest-standing GM, and `null` for a
+campaign with no GM (#644), never the owner, who may not have run anything.
 
 The prompt is never re-raised and has no notification kind: nothing chases it.
 Answering it is [`POST /api/sessions/{id}/feedback`](#post-apisessionssession_idfeedback).
@@ -583,8 +594,8 @@ somebody else.
 
 ### `POST /api/me/notifications/read-all`
 
-**Response `200`:** `{ "marked": 7 }` — every unread row, including ones the
-badge does not count.
+**Response `200`:** `{ "marked": 7 }`: every unread row, including ones the
+badge doesn't count.
 
 ---
 
@@ -620,14 +631,14 @@ threads, replies to you, and questions for you").
 The discussion kinds (#654, lane 7) are about a thread (`subject_type:
 "discussion_thread"`) or a post (`"discussion_post"`), and each is rendered
 through the thread's audience and the post's: a row about something the reader
-can no longer see — narrowed, deleted, a note not for them — reads "No longer
+can no longer see (narrowed, deleted, a note not for them) reads "No longer
 available". Who hears (T5(a)):
 
 | Kind | To | Sentence |
 |---|---|---|
 | `thread_started` | everyone who can see the new thread | "Priya asked you something: …" (a player's question to the GMs), "A question for you from Dana: …" (a GM's question chosen for the reader), "Dana asked a question: …", "Tomás started a thread: …", "Marcus posted a rumour: …" |
 | `thread_reply` | the thread's followers who can see that post | "Dana replied to Did anyone keep the brass split-key?" (`href` ends `#post-{id}`) |
-| `rumour_decided` | the rumour's followers | "Confirmed: …" / "Denied: …"; unavailable once the verdict is taken back |
+| `rumour_decided` | the rumor's followers | "Confirmed: …" / "Denied: …"; unavailable once the verdict is taken back |
 | `thread_widened` | the one who started it, when a GM lets more people see it | "More people can see … now" |
 
 Followers are the explicit Follows plus, by default, the starter, everyone who
@@ -637,27 +648,27 @@ default.
 
 `safety_waiting` (#121) is "Something is waiting in Table rules & safety",
 about the campaign (`subject_type: "campaign"`), to every GM of it and nobody
-else. It carries nothing of what was sent or who sent it — see
-[Table rules & safety](#table-rules--safety). A GM with an unread one is not
+else. It carries nothing of what was sent or who sent it; see
+[Table rules & safety](#table-rules--safety). A GM with an unread one isn't
 sent another, and every GM's unread row is marked read once the queue is empty.
 
-`transcript_failed` (D96) is a recording that could not be transcribed or
-summarised, or never got a turn on the transcriber. It goes to the campaign's
+`transcript_failed` (D96) is a recording that couldn't be transcribed or
+summarized, or never got a turn on the transcriber. It goes to the campaign's
 GMs only. Until D96 it was a notice in the campaign's Discord channel.
 
 `recaps` is the post-session write-up on its own row (D48, #727). It was inside
 `sessions` until migration `b8c9d0e1f2a3`, which moved every
-`(sessions, email)` row into it — every such row was the carried-over
+`(sessions, email)` row into it; every such row was the carried-over
 `recap_email_opt_in` and nothing else, so nobody's mail changed.
 
-In-app is not a channel and has no column: writing the row is not optional. Only
+In-app isn't a channel and has no column: writing the row isn't optional. Only
 what leaves the instance is configurable.
 
 Every cell is returned with its default resolved. The default is off, except
-`(recaps, email)`, whose default is the older `users.recap_email_opt_in` — so
+`(recaps, email)`, whose default is the older `users.recap_email_opt_in`, so
 an instance upgrading to #655 keeps mailing exactly the people it mailed before.
 
-`available: false` means the channel cannot be used and `why` says so. Email is
+`available: false` means the channel can't be used and `why` says so. Email is
 the instance's answer alone (SMTP configured or not).
 
 **`discord_dm`** (lane 10, #736) is the instance's answer *and* the caller's,
@@ -677,46 +688,46 @@ gets the generic "Discord couldn't deliver your last message" sentence), and
 `warning_at` is when, as ISO 8601. All three are `null` when there is nothing to
 say, and on every other channel. The next DM that lands clears them.
 
-Two defaults are not "off" (#736): `(gm_tasks, discord_dm)` is on (D151), so a
+Two defaults aren't "off" (#736): `(gm_tasks, discord_dm)` is on (D151), so a
 GM who links Discord gets their warnings privately; and for a campaign with no
 Discord channel, its session news (`vote_opened`, `session_confirmed`,
 `session_reminder`, `session_cancelled`) is emailed to every member unless they
 have an explicit `(sessions, email)` row saying otherwise (D153). The second
-depends on the campaign, so the grid cannot show it; it shows the person's own
+depends on the campaign, so the grid can't show it; it shows the person's own
 choice.
 
 Lane 10's kinds: `session_reminder` (sessions; "Tomorrow: Session 14 at 8:00 PM ·
-You said you're in", or "· Are you in?" to someone with no answer — only the
+You said you're in", or "· Are you in?" to someone with no answer (only the
 last reminder before a session is in the bell), `feedback_requested` (sessions;
 the star-and-wish ask, D161, never in the bell), and the GM-only
 `session_at_risk` and `audio_deletion_pending` (gm_tasks, D151).
 `audio_deletion_pending` also carries the warning for a transcript in the
-bin (#680): one row per session, whose sentence names what is about to go —
+trash (#680): one row per session, whose sentence names what is about to go)
 “…'s recording”, “…'s transcript” or “…'s recording and transcript will be
 deleted soon”.
 
 `calendar_invites` is the grid's mail-only row (SH-133): the self-updating
 `.ics` a confirmed or rescheduled session sends, stored as
 `users.calendar_invite_opt_in` because it attaches a file to an email rather
-than raising a notification. It is `null` on an instance that cannot send mail
-— there is no choice to offer then — and has no in-app or Discord form.
+than raising a notification. It is `null` on an instance that can't send mail
+(there is no choice to offer then) and has no in-app or Discord form.
 
 ---
 
 ### `PUT /api/me/notification-settings`
 
-**Request body:** `{ "grid": { "wiki": { "email": true } } }` — partial; only
+**Request body:** `{ "grid": { "wiki": { "email": true } } }`: partial; only
 the cells present, and of those only the ones whose value **changes**, are
-written (#736). An echoed default is not a decision: saving the whole grid back
-does not turn D153's "emailed unless you've turned Sessions email off" into an
+written (#736). An echoed default isn't a decision: saving the whole grid back
+doesn't turn D153's "emailed unless you've turned Sessions email off" into an
 explicit off. `calendar_invites` may ride along in the same body
 (`{ "calendar_invites": { "email": true } }`) and is likewise left alone when
 absent.
 
 **Response `200`:** the same shape as `GET`.
 
-**Errors:** `400` for a category or channel that does not exist, and `400` with
-the channel's `why` for switching **on** a channel this instance cannot use.
+**Errors:** `400` for a category or channel that doesn't exist, and `400` with
+the channel's `why` for switching **on** a channel this instance can't use.
 Switching one *off* is always allowed, and a cell sent back unchanged is never
 refused (GM tasks × Discord DM is on by default whether or not DMs are
 available), so a client may echo the whole grid back.
@@ -728,9 +739,9 @@ available), so a client may echo the whole grid back.
 
 Go quiet on one campaign. Members only; idempotent. **Response `204`.**
 
-A muted campaign still writes its in-app rows — the history is the truth — but
-sends nothing on any external channel and does not raise the bell's badge.
-Muting is not unsubscribing.
+A muted campaign still writes its in-app rows (the history is the truth) but
+sends nothing on any external channel and doesn't raise the bell's badge.
+Muting isn't unsubscribing.
 
 ### `DELETE /api/me/notification-settings/mutes/{campaign_id}`
 
@@ -759,17 +770,17 @@ names a reader and a session; a `GET` only describes and never records.
 
 `state` is `open` (the time is still ahead), `started` (it has passed) or
 `cancelled`. `cancelled_by` (a display name) and `cancel_reason` are set only
-when cancelled. `when` is `null` for a session with no time set.
+when canceled. `when` is `null` for a session with no time set.
 
-`404` (`"This link has run out. ..."`) is kept for a link that cannot be
+`404` (`"This link has run out. ..."`) is kept for a link that can't be
 trusted: a bad or old token, a missing user or session, a reader who is no
 longer a member of the campaign (checked before any state is revealed), or a
-session with no time that is not cancelled.
+session with no time that isn't canceled.
 
 **`POST` body** `{"t": "<token>", "rsvp": "yes|maybe|no"}` records the answer
 only while `state` is `open` (`200`, `{"session_number", "rsvp"}`). A started or
-cancelled session answers `409` (`"Session 14 has started"` / `"Session 14 was
-cancelled"`) and records nothing. `400` for an unknown `rsvp`.
+canceled session answers `409` (`"Session 14 has started"` / `"Session 14 was
+canceled"`) and records nothing. `400` for an unknown `rsvp`.
 
 ---
 
@@ -778,8 +789,8 @@ cancelled"`) and records nothing. `400` for an unknown `rsvp`.
 What this person is entitled to, and whether anything is owed for it (#642
 phase 1, HOME-7, D49). **Every instance that exists today answers
 `{"hosted": false}`**, and that is the contract rather than a caveat on it: the
-frame asks once and shows or hides the whole surface — the account menu's row,
-the Contents entry and the page — on the answer, so a self-hoster is never
+frame asks once and shows or hides the whole surface (the account menu's row,
+the Contents entry and the page) on the answer, so a self-hoster is never
 shown a price, a slot or a credit anywhere in the product. Everything is
 unlimited because there is nobody to bill.
 
@@ -796,12 +807,12 @@ recording.
 
 ### `GET /api/me/plan`
 
-**Response `200`, self-hosted — exactly this, and nothing else:**
+**Response `200`, self-hosted: exactly this, and nothing else:**
 ```json
 { "hosted": false }
 ```
 
-A key that does not apply is absent rather than null: "no slots" and "no such
+A key that doesn't apply is absent rather than null: "no slots" and "no such
 thing as slots" are different facts, and this is the second.
 
 **Response `200`, hosted:**
@@ -836,30 +847,30 @@ been charged, not what can be derived.
 
 `payment` is present only when a payment has failed (IS-375): the provider
 retries and emails, the campaigns carry on to `grace_until` and then go
-read-only — nothing is deleted and export still works — and it is fixed on the
+read-only (nothing is deleted and export still works) and it is fixed on the
 provider's page.
 
-`return` is the **server's** word on a payment just come back (IS-373):
-`confirming` while the provider has not confirmed, `added` once it has, `left`
+`return` is the **server's** word on a payment that has come back (IS-373):
+`confirming` while the provider hasn't confirmed, `added` once it has, `left`
 when somebody returned without paying. The page also reads `?return=` off its
 own address, because that is what the redirect carries; this field is what lets
-the server disagree, which it must be able to do — "you are back" is not "you
+the server disagree, which it must be able to do; "you are back" isn't "you
 have paid".
 
 ### `POST /api/me/plan/slots`
 
 Add one campaign slot (IS-376).
 
-**Response `200`, a first slot** — nothing at the provider to charge yet, so
+**Response `200`, a first slot**: nothing at the provider to charge yet, so
 this leaves: `{ "ok": false, "checkout_url": "https://…", "monthly_total": null }`
 
-**Response `200`, a later slot** — charged to the details already held:
+**Response `200`, a later slot**: charged to the details already held:
 `{ "ok": true, "checkout_url": null, "monthly_total": 12.0 }`
 
 ### `DELETE /api/me/plan/slots`
 
-**Request body:** `{ "keep": ["campaign-uuid", …] }` — which campaigns stay
-active when the plan drops a slot (IS-194). What is not kept becomes read-only:
+**Request body:** `{ "keep": ["campaign-uuid", …] }`: which campaigns stay
+active when the plan drops a slot (IS-194). What isn't kept becomes read-only:
 nothing is deleted, everyone can still read it, export still works, and adding
 the slot back picks up where it was. An empty list is legal.
 
@@ -868,26 +879,26 @@ the slot back picks up where it was. An empty list is legal.
 ### `POST /api/me/plan/credits/checkout`
 
 **Request body:** `{ "credits": 600 }`. Credits are sold in blocks of 5, 10 and
-20 times the configured block size — 300, 600 and 1,200 with the default
+20 times the configured block size; 300, 600 and 1,200 with the default
 60-credit block. Anything else is `400` naming the three.
 
-**Response `200`:** `{ "checkout_url": "https://…" }` — a URL to navigate to,
+**Response `200`:** `{ "checkout_url": "https://…" }`: a URL to navigate to,
 never a charge. The credits appear once the provider confirms (IS-373).
 
 ### Errors
 
 All three actions answer **`501`** on a self-hosted instance:
-`{ "detail": "This instance is not a hosted one." }`. Not `404` — the route
-exists and is documented — and not `403`, because nobody is being refused;
-there is simply nothing there to do.
+`{ "detail": "This instance is not a hosted one." }`. Not `404`: the route
+exists and is documented, and not `403`, because nobody is being refused;
+there is nothing there to do.
 
 ### `GET /api/admin/settings/plan-pricing` / `PUT /api/admin/settings/plan-pricing`
 
 The prices `GET /api/me/plan` and the plan page quote (A7, D144, IS-398).
 Admin-only. The `GET` answers on every instance, hosted or not, with D49's
-provisional defaults for anything unset — reading them back is not a request
+provisional defaults for anything unset; reading them back isn't a request
 to price anything. The `PUT` is hosted only: `501` (the same body as the three
-actions above) on a self-hosted instance, so a self-hoster cannot set a price
+actions above) on a self-hosted instance, so a self-hoster can't set a price
 nobody will ever read.
 
 **Request/response body (both directions):**
@@ -900,13 +911,13 @@ nobody will ever read.
 }
 ```
 
-All four fields are written together — D71's whole point is that these numbers
+All four fields are written together: D71's whole point is that these numbers
 live in one place. `PUT` is audited
 (`admin.settings.plan_pricing.updated`).
 
 ---
 
-## Platform Links
+## Platform links
 
 ### `GET /api/me/platform-links`
 
@@ -948,13 +959,13 @@ Links (or re-links) a platform account to the current user. If the platform is a
 
 Unlinks the given platform account from the current user.
 
-**Path parameters:** `platform` — `discord` or `matrix`
+**Path parameters:** `platform`: `discord` or `matrix`
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Unknown platform value
-- `404` — No link exists for this platform
+- `400`: Unknown platform value
+- `404`: No link exists for this platform
 
 ---
 
@@ -1021,10 +1032,10 @@ Creates a new campaign. The creator becomes its owner and is assigned the GM rol
 - `discord_webhook_url` must start with `https://discord.com/api/webhooks/` or the request will be rejected with `422`.
 - `guild_id` and `notification_channel_id` must be numeric Discord snowflake strings if provided.
 - `reminder_offsets_minutes` is an array of integers (minutes before session); up to 4 values.
-- **Every setting listed above is applied** (#743). Eight of them —
+- **Every setting listed above is applied** (#743). Eight of them (
   `guild_id`, `notification_channel_id`, `vote_notification_mode`,
   `vote_auto_close_hours`, `recap_email_enabled`, `journal_entry_enabled`,
-  `narrative_style`, `transcription_language` — were accepted and validated but
+  `narrative_style`, `transcription_language`) were accepted and validated but
   silently dropped until this release, so a GM who set the notification channel
   on the create form had to set it again in Settings. Each is validated by the
   same rules `PATCH` uses. An explicit `null` for `recap_email_enabled` or
@@ -1041,7 +1052,7 @@ there is no one-shot weekly campaign. With neither, creation behaves exactly
 as it always has.
 
 A preset is applied first and **anything the request names explicitly then
-overrides it** — a field you send is a field you get.
+overrides it**; a field you send is a field you get.
 
 | `template` | Sets |
 |-----------|------|
@@ -1054,7 +1065,7 @@ inventing "Thursdays at 8" would be a guess the GM then has to find and undo.
 Setting up the recurrence is a step in Settings, against
 [`POST /api/campaigns/{campaign_id}/series`](#post-apicampaignscampaign_idseries).
 
-"The setup of one of yours" is not a `template` any more (#1223): New campaign
+"The setup of one of yours" isn't a `template` any more (#1223): New campaign
 opens the copy dialog and calls
 `POST /api/campaigns/{campaign_id}/clone`
 instead, which copies the same settings and whatever else the GM ticks.
@@ -1062,18 +1073,18 @@ A `template` object naming `from_campaign_id` is now a `422`.
 
 `one_shot` is the preset behind "A one-shot". It sets `is_one_shot = true`,
 `reminder_offsets_minutes = [120]`, `journal_entry_enabled = false` ("no arcs")
-and `default_scheduling_mode = "tentative"` — **and creates one session
+and `default_scheduling_mode = "tentative"`: **and creates one session
 immediately**, pencilled in:
 
 - `when` given → a `tentative` session holding that time.
 - otherwise → a `tentative` session with no time at all, and `when_text` kept
   verbatim in its description as `"When, roughly: Sat 4 Oct, afternoon"`. A
-  free-text date is not a date, and storing a guessed timestamp would put a
+  free-text date isn't a date, and storing a guessed timestamp would put a
   reminder on the calendar for a moment nobody chose. The GM fills the real
   time in later with the ordinary `proposed_times` PATCH.
 
-Either way the session is `proposed` — "pencilled in, not fixed: the table can
-still move it" — titled after the campaign, and created through the ordinary
+Either way the session is `proposed`: "pencilled in, not fixed: the table can
+still move it"; titled after the campaign, and created through the ordinary
 session path, so it notifies the campaign like any other.
 
 ---
@@ -1112,7 +1123,7 @@ It is also on each row of `GET /api/campaigns`, so the dashboard can say what a
 campaign is without a second request.
 
 `default_scheduling_mode` is what a *new* session in this campaign should
-default to. Sessions carry their own `scheduling_mode` and always have — this
+default to. Sessions carry their own `scheduling_mode` and always have: this
 is the campaign's preference, written by the templates above. `null` means "no
 preference", which is every campaign created before #727. **Nothing in the
 backend reads it yet**, and there is no way to set it on its own until the New
@@ -1151,14 +1162,14 @@ only, for now: "Where" on posts, DMs and calendar events, and which channel a
 recording started from the web joins, are built by later lane 10 PRs.
 
 `recording_start_window_minutes` (D123, #731) is how many minutes before a
-session's confirmed start a recording may begin — see
+session's confirmed start a recording may begin; see
 [`POST /api/sessions/{session_id}/record/start`](#post-apisessionssession_idrecordstart).
 Default `30`; `0` means not before the start; at most a day. Outside 0–1440, or
 `null`, is a `422`. It comes back on `CampaignResponse` as
 `recording_start_window_minutes` (always an integer), and copies when a campaign is cloned.
 
-`template` and `one_shot` are creation-time choices and are not accepted here —
-a campaign is started from something once. `default_scheduling_mode` is not
+`template` and `one_shot` are creation-time choices and aren't accepted here;
+a campaign is started from something once. `default_scheduling_mode` isn't
 settable here either; see `GET` above.
 
 **Retention is capped (D24, `IS-312`).** A retention override that would keep
@@ -1166,11 +1177,11 @@ audio or transcripts longer than the instance's cap is refused with `400` and a
 sentence naming the cap, rather than being quietly narrowed to fit. The check
 is on the pair the campaign would end up with, so a lone `audio_retention_days`
 over a stored mode is refused too. Only a field whose value **changes** is
-checked (#778): one sent equal to what the campaign stores is not a change, so
+checked (#778): one sent equal to what the campaign stores isn't a change, so
 a campaign whose override predates the cap can still save everything else
 (the stored value is clamped on read, and that is what the sweep obeys). An
-instance that has not set a cap refuses
-nothing — an absent cap means "keep it as long as you like", which is what
+instance that hasn't set a cap refuses
+nothing; an absent cap means "keep it as long as you like", which is what
 every instance did before D24. The cap itself comes back read-only on
 `CampaignResponse.retention_caps`:
 
@@ -1188,20 +1199,20 @@ every instance did before D24. The cap itself comes back read-only on
 
 What a retention pair would take **before it is saved** (#778, `IS-313`). GM
 only. The query is the four retention fields exactly as the PATCH above would
-carry them — `audio_mode`, `audio_days`, `transcript_mode`,
-`transcript_months` — and one left out means "the instance's", as a null does
+carry them (`audio_mode`, `audio_days`, `transcript_mode`,
+`transcript_months`) and one left out means "the instance's", as a null does
 on the campaign. Nothing is written.
 
 The answer is the nightly `enforce_retention` sweep's **own selection**, run
 with that pair (resolved and clamped to the cap exactly as the sweep resolves
-a stored one): the sessions whose audio would go to the bin, and those whose
+a stored one): the sessions whose audio would go to the trash, and those whose
 transcript would (#680), the next time it runs. Audio or a transcript already
-in its bin, and transcripts already gone, are not in it. `bin_days` is how
-long either bin keeps what goes into it before the sweep deletes it for good:
+in the trash, and transcripts already gone, aren't in it. `bin_days` is how
+long either trash keeps what goes into it before the sweep deletes it for good:
 the instance's `audio_trash_retention_days`, one grace for both. Under `trash_after_approval` the
 audio side is every already-approved recording regardless of age (#834); a
 recording nobody has approved yet is never in it, however old, and neither is
-a failed run inside its usual `audio_days` debug grace — only one older than
+a failed run inside its usual `audio_days` debug grace, only one older than
 that is. Newest first; `date` is when the session was played, or when it was
 made if it never had a time.
 
@@ -1211,15 +1222,15 @@ made if it never had a time.
   "bin_days": 7 }
 ```
 
-**Error responses:** `400` — the pair is over the instance cap; the `detail` is
-the same sentence the PATCH gives · `403` — not a GM · `422` — an unknown mode
+**Error responses:** `400`: the pair is over the instance cap; the `detail` is
+the same sentence the PATCH gives · `403`: not a GM · `422`: an unknown mode
 
 ---
 
 ### `DELETE /api/campaigns/{campaign_id}?confirm_name=…`
 
 Moves the campaign to the trash (#405); it is purged once the grace period
-ends. **Owner only** (#644) — any GM could before. `confirm_name` must match the
+ends. **Owner only** (#644): any GM could before. `confirm_name` must match the
 campaign's name exactly (`400` otherwise).
 
 **Response `204 No Content`** · `403` for anyone but the owner.
@@ -1237,7 +1248,7 @@ campaign's name exactly (`400` otherwise).
 
 ---
 
-### Ownership — `/api/campaigns/{campaign_id}/ownership` (#644)
+### Ownership: `/api/campaigns/{campaign_id}/ownership` (#644)
 
 The owner is a property of the campaign, not a role: always a member, as a GM
 or a player, and owning grants no content access. Ownership moves only when the
@@ -1261,13 +1272,13 @@ transfer is written to the audit log.
 #### `GET /api/campaigns/{campaign_id}/ownership/offer`
 
 The pending offer, for the owner and the recipient. **Response `200`:** the
-offer, or `null` — also `null` for any other member, so the page can ask on
+offer, or `null`: also `null` for any other member, so the page can ask on
 every load.
 
 #### `POST /api/campaigns/{campaign_id}/ownership/offer`
 
 **Owner only.** `{ "user_id": "uuid" }`. **Response `201`:** the offer.
-`400` if the recipient is not a member or is the owner; `409` if an offer is
+`400` if the recipient isn't a member or is the owner; `409` if an offer is
 already open (cancel it first).
 
 #### `DELETE /api/campaigns/{campaign_id}/ownership/offer`
@@ -1277,7 +1288,7 @@ already open (cancel it first).
 #### `POST /api/campaigns/{campaign_id}/ownership/accept`
 
 **The recipient only.** Sets the owner in the same transaction, under a row
-lock, so a double accept transfers once. Roles are not changed.
+lock, so a double accept transfers once. Roles aren't changed.
 **Response `200`:** the updated `CampaignResponse`. `404` if there is no open
 offer to the caller; `409` if it has expired, if the caller is no longer a
 member, or if the offer was made by someone who no longer owns the campaign.
@@ -1293,9 +1304,9 @@ member, or if the offer was made by someone who no longer owns the campaign.
 Resolves an invite code to the campaign it opens, so a `/join/<code>` link can
 say what it is an invite *to* before the visitor signs in.
 
-**No authentication.** The only unauthenticated route under `/api` — the code is
+**No authentication.** The only unauthenticated route under `/api`: the code is
 the secret, exactly as the public analytics share token is. Rate limited to 30
-requests/minute per IP so the code space cannot be walked.
+requests/minute per IP so the code space can't be walked.
 
 **Response `200`:**
 ```json
@@ -1317,8 +1328,8 @@ gone for the same reason: telling the holder of a dead link *why* it is dead
 confirms it once opened something, and names the campaign.
 
 **Error responses:**
-- `404` — `{"detail": "This invite link is no longer valid. Ask your GM for a new one."}`
-  for every code that does not open anything, whatever the reason.
+- `404`: `{"detail": "This invite link is no longer valid. Ask your GM for a new one."}`
+  for every code that doesn't open anything, whatever the reason.
 
 ---
 
@@ -1327,7 +1338,7 @@ confirms it once opened something, and names the campaign.
 Redeems an invite code (#643). The dashboard Join box and the `/join/<code>`
 page both call this; so, internally, does the OIDC callback when an invite
 admits a new user. All three share `invite_service.redeem_invite`, which locks
-the invite row so two people cannot both take its last use.
+the invite row so two people can't both take its last use.
 
 **Request body:**
 ```json
@@ -1343,31 +1354,31 @@ the invite row so two people cannot both take its last use.
 }
 ```
 
-- `joined` — now a player. One use of the invite is consumed and a redemption recorded.
-- `requested` — the campaign's GM approves new members. A join request is queued
+- `joined`: now a player. One use of the invite is consumed and a redemption recorded.
+- `requested`: the campaign's GM approves new members. A join request is queued
   and one use consumed; the caller is **not** a member and gets no campaign details.
   Redeeming again while still waiting consumes nothing.
-- `already_member` — nothing happened and no use was consumed.
+- `already_member`: nothing happened and no use was consumed.
 
 An invite never makes anyone a GM.
 
 **Error responses:**
-- `400` — the same generic dead-invite `detail` as the preview, for unknown,
+- `400`: the same generic dead-invite `detail` as the preview, for unknown,
   revoked, expired and used-up invites and for archived or deleted campaigns.
 
 ---
 
-### Invite links (GM) — `/api/campaigns/{campaign_id}/invites`
+### Invite links (GM): `/api/campaigns/{campaign_id}/invites`
 
-Issued, listed and revoked by whoever may manage the campaign's membership —
+Issued, listed and revoked by whoever may manage the campaign's membership;
 its GMs and its owner, even when the owner is a player (#644). Every route
 below, the join-request routes after them, and `POST /members` and
-`GET /members/search`, are authorised by the one helper
+`GET /members/search`, are authorized by the one helper
 `invite_service.can_manage_membership`, and answer `403` otherwise.
 
 #### `GET /api/campaigns/{campaign_id}/invites`
 
-Every invite not revoked, newest first — dead ones included, so a GM can see
+Every invite not revoked, newest first: dead ones included, so a GM can see
 that a link has stopped working.
 
 **Response `200`:** a list of
@@ -1403,7 +1414,7 @@ belongs to another campaign.
 
 ---
 
-### Join approval — `/api/campaigns/{campaign_id}/join-approval` and `/join-requests`
+### Join approval: `/api/campaigns/{campaign_id}/join-approval` and `/join-requests`
 
 #### `PUT /api/campaigns/{campaign_id}/join-approval`
 
@@ -1412,7 +1423,7 @@ belongs to another campaign.
 ```
 
 The "New members need my approval" setting. Its own route, not a `PATCH` field,
-because it is authorised as membership management rather than GM-only.
+because it is authorized as membership management rather than GM-only.
 Requests already waiting stay waiting when it is turned off.
 **Response `200`:** updated `CampaignResponse`.
 
@@ -1441,7 +1452,7 @@ Adds the requester as a player and clears the request. **Response `204`.**
 Clears the request without adding anyone. The use it consumed stays consumed.
 **Response `204`.** Both return `404` for a request belonging to another campaign.
 
-A requester is not in `campaign_members`, so every campaign, session, transcript
+A requester isn't in `campaign_members`, so every campaign, session, transcript
 and wiki read refuses them with `403` until they are approved.
 
 ---
@@ -1480,19 +1491,19 @@ Redis and **never** by calling the bot.
 
 `session` is the campaign's session with status `in_progress`, or `null`.
 `started_at` is when it began (D116, #731): the moment the GM started the
-recording, or its confirmed time when the lifecycle poller put it in progress —
+recording, or its confirmed time when the lifecycle poller put it in progress,
 and the confirmed time for a session live before the stamp existed. `number` is
 the session's own number, "Session 14" (#760, D86): given when the session is
-created, never changed or reused, so it is not an ordinal and a cancelled
+created, never changed or reused, so it isn't an ordinal and a canceled
 session leaves a gap rather than shifting the rest.
 
 `recording` is:
 
-- **`recording`** — the bot said so within the last 90 seconds.
-- **`stale`** — it said so, but not recently enough to believe, *or* it stopped
+- **`recording`**: the bot said so within the last 90 seconds.
+- **`stale`**: it said so, but not recently enough to believe, *or* it stopped
   saying anything at all while a recording was running. `last_heard_at` is when
   it last said something; `since` is when that recording started.
-- **`none`** — it said it is not recording, or nothing is known.
+- **`none`**: it said it isn't recording, or nothing is known.
 
 `stale` is the state that matters, and it is why the backend keeps its own memo
 of the last active status (`qb:bot:recording:last_active:<guild_id>`, 10-minute
@@ -1500,12 +1511,12 @@ TTL, written whenever the backend sees an active payload and deleted the moment
 it sees an inactive one). The bot's own status key lives 15 seconds and is
 republished every two, so a bot that dies mid-recording would otherwise be
 indistinguishable from one that stopped cleanly, and the live bar would say
-nothing is being recorded over a session nobody is capturing — the one answer
-IS-001 forbids when the answer is not known.
+nothing is being recorded over a session nobody is capturing; the one answer
+IS-001 forbids when the answer isn't known.
 
-The memo is not part of the bot contract: the bot neither writes nor reads it,
+The memo isn't part of the bot contract: the bot neither writes nor reads it,
 and it can only record what the backend actually saw. One residual gap, erring
-the safe way — if the bot publishes its stop while nobody has the app open,
+the safe way, if the bot publishes its stop while nobody has the app open,
 that payload expires unseen and the memo survives its ten minutes, so a clean
 stop can read as `stale` for a few minutes.
 
@@ -1517,9 +1528,9 @@ One search box over a whole campaign (SH-9, #667). Members only.
 
 > **The name is transitional.** `GET /api/campaigns/{id}/search` is taken by the
 > older session-memory search, which returns a bare JSON array and is still what
-> today's Campaign page calls. This endpoint supersedes it — its `session` kind
-> with `transcripts=1` covers everything that one does — but two response shapes
-> cannot share a path. When the Campaign page moves onto this endpoint, the old
+> today's Campaign page calls. This endpoint supersedes it: its `session` kind
+> with `transcripts=1` covers everything that one does, but two response shapes
+> can't share a path. When the Campaign page moves onto this endpoint, the old
 > handler goes and this moves to `/search`.
 
 | Parameter | Type | Default | Meaning |
@@ -1527,7 +1538,7 @@ One search box over a whole campaign (SH-9, #667). Members only.
 | `q` | string | — | At least 2 characters after trimming |
 | `kinds` | string | all | Comma-separated: `session,person,wiki,rule` |
 | `transcripts` | 0 or 1 | 0 | Also search transcripts. **GM only** |
-| `full` | 0 or 1 | 0 | Every match of each kind, up to **200** a kind, instead of 10; `limit` is not applied. The results page's (#1033) |
+| `full` | 0 or 1 | 0 | Every match of each kind, up to **200** a kind, instead of 10; `limit` isn't applied. The results page's (#1033) |
 | `limit` | integer 1–50 | 20 | Cap on the returned list |
 
 **Response `200`:**
@@ -1562,19 +1573,19 @@ same transcript rule. The capped list is always the start of the full one. A
 kind with more than 200 matches returns its first 200, and `by_kind` still
 carries how many there are, so a client can say "the first 200 of 340".
 
-- **session** — title and summary. `line` is the date and the first matching
+- **session**: title and summary. `line` is the date and the first matching
   phrase.
-- A **session** or **wiki** hit found by its own title does not repeat the
-  title in `line` (#1020): the phrase is how its text starts instead — the
-  summary's first words, or the page's text as this reader may read it — and
-  is left out when there is none, so `line` can be just the date or the kind.
-- **person** — members, their characters, the names a character is heard as, and
+- A **session** or **wiki** hit found by its own title doesn't repeat the
+  title in `line` (#1020): the phrase is how its text starts instead (the
+  summary's first words, or the page's text as this reader may read it) and
+  is left out when there is none, so `line` can be only the date or the kind.
+- **person**: members, their characters, the names a character is heard as, and
   their wiki aliases. `line` is `"Tidecaller · he/him · played by Priya"`.
-- **wiki** — entries by title, body, aliases and the structured fields the
+- **wiki**: pages by title, body, aliases and the structured fields the
   reader may see, through the same helper the wiki page uses. Pending bot
   suggestions are in nobody's search. `gm: true` marks a hit found only in
   material a GM can read.
-- **rule** — content-pack entries the campaign's game system has loaded, through
+- **rule**: content-pack entries the campaign's game system has loaded, through
   the reference search (#553), so pack visibility and GM-only records are that
   module's rules and not a second copy of them. `href` is `null`: the app has no
   page for a rules entry, and opens one in place from its `id`
@@ -1585,7 +1596,7 @@ carries how many there are, so a client can say "the first 200 of 340".
 `href` = `/sessions/{id}#t=<seconds>`.
 
 **Errors:**
-- `400` `{"detail": "One more letter."}` for a query under two characters
+- `400` `{"detail": "Type at least 1 more letter."}` for a query under two characters
   (CA-095).
 - `400` for an unknown value in `kinds`.
 - `403` for a player asking for `transcripts=1`.
@@ -1636,8 +1647,8 @@ reads over twelve months, and the 30-day figure is what today's page shows.
 Everything the campaign's front page draws, in one read (#729, CAMP-1): when,
 who is coming, and what still needs doing. Requires campaign membership.
 
-Replaces five or six requests — the next session, its RSVP roster, the at-risk
-evaluation, the open vote's options, and the last session played — none of
+Replaces five or six requests (the next session, its RSVP roster, the at-risk
+evaluation, the open vote's options, and the last session played) none of
 which the page could draw without.
 
 **Response `200`:**
@@ -1705,14 +1716,14 @@ which the page could draw without.
 
 - `session` is chosen exactly as Home chooses it: being played now, then the
   next confirmed one, then an open vote. `null` when the campaign has none of
-  the three — a new campaign, or an archived one, whose sessions are
+  the three; a new campaign, or an archived one, whose sessions are
   deliberately not looked at (#479).
 - `session.timezone` is the **campaign's** zone, for the line that reconciles a
   reader whose day differs from the table's (D17). The time itself is an
   instant; the reader's own zone is the client's.
-- `roster` is every member, answered or not: `status: null` is "has not
+- `roster` is every member, answered or not: `status: null` is "hasn't
   answered", which is not "no". With no session, every `status` is `null`.
-- `at_risk` is present only when the session actually is — the same evaluation
+- `at_risk` is present only when the session actually is; the same evaluation
   the at-risk Discord warning is sent on. `null` when the campaign has set no
   quorum, which is the default.
 - `gm` is `null` for a player. Nothing in it is available anywhere else on this
@@ -1753,13 +1764,13 @@ The old campaign journal (D47 retired it), kept until the old campaign page stop
 
 ---
 
-## Campaign Members
+## Campaign members
 
 ### `GET /api/campaigns/{campaign_id}/members`
 
 Lists all members of a campaign. Requires campaign membership.
 
-`email` is a member's account address and is not every reader's to see (#677,
+`email` is a member's account address and isn't every reader's to see (#677,
 D275, amended by D285): it is present for a campaign's **GMs** (the GM role),
 for its **owner** (`campaigns.owner_id`, whatever their role; a former owner
 no longer) and for each person's **own** row, and `null` for every other
@@ -1812,7 +1823,7 @@ Updates a member's character name. Members can only update their own record.
 **Response `200`:** Updated `MemberResponse`.
 
 **Error responses:**
-- `403` — Attempting to update another member's record
+- `403`: Attempting to update another member's record
 
 ---
 
@@ -1848,18 +1859,18 @@ and the member themselves is the reverse.
 `heard_as` is what the transcriber writes when somebody says this character's
 name (#579). Every whole-word, case-insensitive match in a session's transcript
 is snapped to `name` after transcription, possessives included ("Vic's" becomes
-"Viq's"); a word that merely starts with an alias is not touched, so "Victor"
-survives "Vic". It exists because the campaign vocabulary cannot fix this:
-Whisper will not overturn a common English word the audio genuinely matches,
+"Viq's"); a word that merely starts with an alias isn't touched, so "Victor"
+survives "Vic". It exists because the campaign vocabulary can't fix this:
+Whisper won't overturn a common English word the audio genuinely matches,
 whether the names are sent as an initial prompt or as hotwords. What each run
-corrected is reported as `name_snaps` on its summarisation run.
+corrected is reported as `name_snaps` on its summarization run.
 
-Always a list, never null — `[]` means nothing is listed. On `PATCH`, omitting
+Always a list, never null (`[]` means nothing is listed. On `PATCH`, omitting
 it or sending `null` leaves the stored list alone and `[]` clears it. Rejected
 with `422` for more than 20 entries, an entry that is blank or longer than 50
 characters after trimming, or the same entry twice (case-insensitively); with
 `400` for an entry equal to the character's own name, or to another character's
-name in the same campaign — that is a typo, not a rule, and honouring it would
+name in the same campaign) that is a typo, not a rule, and honouring it would
 rewrite every mention of the other character.
 
 ---
@@ -1871,7 +1882,7 @@ waiting**, so its player can run Level up themselves (#1007). One level at a
 time: the mark names the level after the sheet's own and counts only while it
 does. No request body.
 
-It is table state, not sheet content: the sheet's `version` does not move, no
+It is table state, not sheet content: the sheet's `version` doesn't move, no
 sheet version is recorded, and no export carries it. The character's player
 gets a `level_waiting` notification in the bell and nowhere else (no email, no
 Discord). Calling it again while that level is already waiting changes nothing
@@ -1882,28 +1893,28 @@ existing row unread and dates it now, rather than adding another.
 **Response `200`:** the sheet, as the reader sees it. `advancement.level_waiting`
 is `true` for the GM and for the player; the player's `access.can_level` is then
 `true` unless the GM has locked Level, and `advancement.level_why` says why not
-when it is not. `access.can_offer_level` tells a client whether this reader may
+when it isn't. `access.can_offer_level` tells a client whether this reader may
 call this route at all.
 
 Reaching the level clears the mark, whether the player does it or a GM does
 (`POST …/level-up/apply`).
 
 **Error responses:**
-- `403` — not a GM: `"Only a GM says when a character can level up."`
-- `409` — the campaign levels by XP; the character is at its last level; nobody
-  plays the character; or the sheet is not a finished character's
+- `403`: not a GM: `"Only a GM says when a character can level up."`
+- `409`: the campaign levels by XP; the character is at its last level; nobody
+  plays the character; or the sheet isn't a finished character's
 
 ### `DELETE /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-waiting`
 
 The GM takes the mark back. Nothing is waiting, the player's Level up is
 refused again (`403`, `"In this campaign the GM says when a character reaches a
 level."`), and the bell's unread row about it is marked read. Taking back what
-is not waiting is a `200` too.
+isn't waiting is a `200` too.
 
 **Response `200`:** the sheet.
 
 **Error responses:**
-- `403` — not a GM
+- `403`: not a GM
 
 ---
 
@@ -1932,7 +1943,7 @@ Pathbuilder code, kept as provenance: `^[A-Za-z0-9_-]{1,40}$`.
 
 **Query:** `commit=1` saves; without it nothing is saved (a **preview**).
 `expected_version` (the `version` the preview answered) is required to commit
-over an existing sheet. `replace=1` confirms replacing a sheet that did not come
+over an existing sheet. `replace=1` confirms replacing a sheet that didn't come
 from this character (see `mode`).
 
 **Response `200`:**
@@ -1968,7 +1979,7 @@ from this character (see `mode`).
   `replace=1` to commit, and its earlier state stays in the sheet's history).
 - An update replaces the rows an earlier import made and every value the
   import reads, and leaves rows a person added and everything the import does
-  not read. The hot half (current hit points, conditions) is not touched.
+  not read. The hot half (current hit points, conditions) isn't touched.
 - Feats, class features, items and spells are matched **by name** to the
   campaign's rules records (its system, the packs it may use, what the reader
   may see). `status: "matched"` rows carry the record's `ref`; `text` rows are
@@ -1979,15 +1990,15 @@ from this character (see `mode`).
   they are and listed in `not_read` (a GM is never locked out).
 
 **Error responses:**
-- `403` — not a GM or the character's player
-- `404` — no such page
-- `409` — `replace=1` is needed (`detail` says so); or a stale
+- `403`: not a GM or the character's player
+- `404`: no such page
+- `409`: `replace=1` is needed (`detail` says so); or a stale
   `expected_version` (`{detail, current}`, as autosave's)
-- `413` — the JSON is over 1 MB
-- `422` — not JSON; not a Pathbuilder 2e build (`detail` says what is missing);
-  the page is not a player character's; the campaign does not play Pathfinder 2e
+- `413`: the JSON is over 1 MB
+- `422`: not JSON; not a Pathbuilder 2e build (`detail` says what is missing);
+  the page isn't a player character's; the campaign doesn't play Pathfinder 2e
   (`detail` says which game it does); `expected_version` missing on a commit
-- `503` — the server is busy reading other files; try again
+- `503`: the server is busy reading other files; try again
 
 ### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder/pdf`
 
@@ -2003,8 +2014,8 @@ names. The sheet has room for two Lore skills; a build with more should be
 imported from its JSON.
 
 **Error responses:** as above, and
-- `413` — over 10 MB
-- `422` — not a PDF, an encrypted PDF, or a PDF that isn't a filled-in
+- `413`: over 10 MB
+- `422`: not a PDF, an encrypted PDF, or a PDF that isn't a filled-in
   Pathfinder character sheet (`"This PDF isn't a filled-in Pathfinder character sheet."`)
 
 ---
@@ -2049,14 +2060,14 @@ direct v1 to v3 if the pack ships one: the fewest steps).
   "sheet_version": 7
 }
 ```
-Only what applies to this sheet is listed: an op with nothing to do here is not.
+Only what applies to this sheet is listed: an op with nothing to do here isn't.
 `rows` counts list rows that move or go. A value that a rename or move would put
-on one that is already there is not written over: it is listed as `dropped`.
+on one that is already there isn't written over: it is listed as `dropped`.
 
 **Error responses:**
-- `403` — not a GM (`"Only a GM can update a sheet to a new version."`)
-- `404` — no active version `to` of this sheet's rules
-- `422` — `to` is not above the sheet's version; the definition does not say
+- `403`: not a GM (`"Only a GM can update a sheet to a new version."`)
+- `404`: no active version `to` of this sheet's rules
+- `422`: `to` isn't above the sheet's version; the definition doesn't say
   how to update from the sheet's version (the sheet reads as it is); the sheet
   is still being started; or an expression in a migration can't be worked out
   on this sheet (`errors: [{path, message}]`)
@@ -2067,11 +2078,11 @@ on one that is already there is not written over: it is listed as `dropped`.
 
 Does it. The sheet as it was is kept as a `migration` version first (so a
 value a `drop` removes is recoverable), then the migrated source half, the new
-definition, and a second `migration` version summarised as "Updated to version
+definition, and a second `migration` version summarized as "Updated to version
 n: …". Putting either back from the versions list puts the old definition back
 too (`POST …/versions/{id}/restore`; **GM only** across a definition version,
 `403` for a player). Migrations touch the source half (`data`, `entries`,
-`overrides`, audiences, locks); the table's hot half is not versioned and is
+`overrides`, audiences, locks); the table's hot half isn't versioned and is
 left as it is.
 
 The ops, in a definition's `migrations: [{from, to, note?, ops: [...]}]` (a
@@ -2092,7 +2103,7 @@ writes against the new definition, reads against the version it migrates from.
 **Response `200`:** the sheet (`SheetOut`), now on the new definition.
 
 **Error responses:** as above, and
-- `409` — `{detail, current}`: the sheet moved on since `expected_version`;
+- `409`: `{detail, current}`: the sheet moved on since `expected_version`;
   `current` is the sheet as it is now
 
 ---
@@ -2137,7 +2148,7 @@ lists, and the new definition's writable fields (key, label, what each takes:
 type, range, choices, rank names) and lists (the kinds each takes). The request
 asks for a `json_schema`: `values` (`path` limited to the new fields, `value` as
 text, `confidence` high/medium/low, `note`, `from`) and `entries` (`field`,
-`kind`, `name`, `confidence`, `note`, `from`). A model answer that cannot be read
+`kind`, `name`, `confidence`, `note`, `from`). A model answer that can't be read
 is asked for once more with the reason, then refused.
 
 `200`:
@@ -2169,21 +2180,21 @@ is asked for once more with the reason, then refused.
 Every value is held to the new definition with the importer's `fit`: what its
 field refuses (type, range, choices, an unknown field, a list that takes no such
 kind) is in `not_converted` with the reason, never saved. A value for a field
-the GM locked is not taken for anyone but a GM (`kept` has the locked values as
+the GM locked isn't taken for anyone but a GM (`kept` has the locked values as
 they were). Old values nothing took are in `not_converted` too. Entries are
 matched by name to the new system's loaded rules (`status: matched`) or kept as
 text. `locks.blocked` is true when a **non-GM** would shed a lock the new sheet
-cannot keep (see apply); the draft is still shown.
+can't keep (see apply); the draft is still shown.
 
 **Error responses:** `403` not the GM or the character's player; `404` no sheet;
 `422` no AI (`"Converting a sheet needs the campaign's AI, and none is set up. …"`),
 the sheet is already for the campaign's system, the campaign has no system or
 the system has no sheet of this kind; `503` the model is unavailable or its
-answer could not be read (`"The AI could not convert this sheet. Nothing has changed. Try again."`).
+answer couldn't be read (`"The AI could not convert this sheet. Nothing has changed. Try again."`).
 
 #### `POST …/sheet/convert/apply`
 
-Converts the page's sheet to the draft the person accepted. **The model is not
+Converts the page's sheet to the draft the person accepted. **The model isn't
 asked again**: every value and entry is checked afresh.
 
 **Request body:** `{ "data": {path: value}, "entries": [{field, kind, name, fields}], "expected_version": 7, "replace": true }`
@@ -2201,10 +2212,10 @@ original `locked_paths` and `locks_not_kept`.
 **Response `200`:** `{ "committed": true, "sheet": SheetOut, "sheet_id", "version", "counts" }`
 
 **Error responses:** `403`; `409` `{detail, current}` when `expected_version` is
-stale; `409` when `replace` is not true (`"…Confirm to go on."`); `409` when a
-non-GM would shed a GM lock the new sheet cannot keep (a locked path or group
+stale; `409` when `replace` isn't true (`"…Confirm to go on."`); `409` when a
+non-GM would shed a GM lock the new sheet can't keep (a locked path or group
 the new definition lacks, a whole-sheet lock, or a definition-level lock the new
-definition does not declare): `"A GM locked parts of this sheet (…) that a … sheet
+definition doesn't declare): `"A GM locked parts of this sheet (…) that a … sheet
 can't keep. Ask your GM to convert it."` (a GM may); `422` a value no longer
 fits (`errors: [{path, message}]`) or nothing is left to convert.
 
@@ -2220,19 +2231,19 @@ change is written to the audit log (`campaign.member.role_changed`, with
 **Request body:** `{ "role": "gm | player" }`
 
 **Response `200`:** the updated `MemberResponse`. `403` for anyone but the
-owner; `404` if the user is not a member.
+owner; `404` if the user isn't a member.
 
 ---
 
 ### `DELETE /api/campaigns/{campaign_id}/members/me`
 
-Leave a campaign voluntarily. Anyone but the owner may leave — the last GM
-included, since #644. An open ownership offer to the leaver is cancelled.
+Leave a campaign voluntarily. Anyone but the owner may leave: the last GM
+included, since #644. An open ownership offer to the leaver is canceled.
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Caller owns the campaign (transfer ownership first)
+- `400`: Caller owns the campaign (transfer ownership first)
 
 ---
 
@@ -2245,22 +2256,22 @@ Removes a member from the campaign (#644):
 - **Nobody** removes the owner, or themselves (use `members/me`).
 
 There is no last-GM rule. An open ownership offer to the removed member is
-cancelled.
+canceled.
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Removing yourself, removing the owner, or not a member
-- `403` — Caller is neither a GM nor the owner, or a GM removing another GM
+- `400`: Removing yourself, removing the owner, or not a member
+- `403`: Caller is neither a GM nor the owner, or a GM removing another GM
 
 ---
 
 ### `GET /api/campaigns/{campaign_id}/members/{user_id}/recordings`
 
 What `POST …/members/{user_id}/erase-recordings` would remove if it ran now
-(#778, `CA-203`), counted by **the erase's own plan** — the erase applies that
+(#778, `CA-203`), counted by **the erase's own plan**; the erase applies that
 same plan, so this is its number rather than an estimate. Counts only. Same
-authorisation as the erase: this campaign's GM, or an instance admin.
+authorization as the erase: this campaign's GM, or an instance admin.
 
 ```json
 { "sessions": 11, "recordings": 11, "transcripts": 9, "quotes": 2 }
@@ -2270,9 +2281,9 @@ authorisation as the erase: this campaign's GM, or an instance admin.
 member's per-speaker WAV is on disk) and `transcripts` (their lines would be
 redacted) split it, and one session can be in both. `quotes` is the quote
 highlights it would delete. A member with no verified Discord link has no WAV
-that is theirs, so `recordings` is `0` — the erase skips audio for them too.
+that is theirs, so `recordings` is `0`; the erase skips audio for them too.
 
-**Error responses:** `403` — not the GM or an admin · `404` — not a member
+**Error responses:** `403`: not the GM or an admin · `404`: not a member
 
 ---
 
@@ -2316,10 +2327,10 @@ weekly availability windows and dated absences.
 | `available` | Inside a declared weekly window |
 | `absent` | A dated absence overlaps the session's local date |
 | `unavailable` | Has weekly windows declared, but none cover this instant |
-| `unknown` | No weekly availability declared — no constraint |
+| `unknown` | No weekly availability declared: no constraint |
 
 **Error responses:**
-- `422` — No `times` values provided, or more than 50
+- `422`: No `times` values provided, or more than 50
 
 ---
 
@@ -2399,7 +2410,7 @@ Deletes one of the caller's absences.
 **Response `204 No Content`**
 
 **Error responses:**
-- `404` — Absence not found (or belongs to another user)
+- `404`: Absence not found (or belongs to another user)
 
 ---
 
@@ -2451,9 +2462,9 @@ For `direct` mode, the session is immediately `confirmed` and Discord notificati
 one-shot pencilled in as "Sat 4 Oct, afternoon" has a description of a date and
 no date, and it still has to be a session on the board. It is `proposed` with
 no time slots; `POST …/confirm` refuses it until a time exists, and the GM adds
-one with the ordinary `proposed_times` PATCH. The other two modes cannot —
+one with the ordinary `proposed_times` PATCH. The other two modes can't:
 `direct` confirms the session at `proposed_times[0]` as it creates it, and a
-vote with nothing to vote on is not a vote.
+vote with nothing to vote on isn't a vote.
 
 **Response `201`:** Full `SessionResponse` object.
 
@@ -2518,7 +2529,7 @@ report through `audio_processing_status` and `lore_generation_status`, and are
 deliberately not duplicated here.
 
 It is `null` when this session's fan-out predates the column, and a **missing
-key** means "no record" — never "failed". `skipped` is a deliberate no-op (the
+key** means "no record", never "failed". `skipped` is a deliberate no-op (the
 campaign is archived, journal entries are off, the storyline was hand-edited)
 and is distinct from `failed`, whose `error` says what went wrong.
 
@@ -2526,23 +2537,23 @@ and is distinct from `failed`, whose `error` says what went wrong.
 about the summary (D96, see
 [`PUT …/transcript-feedback`](#put-apisessionssession_idtranscript-feedback)).
 It is **GM-only**: a counts object for a GM (zeros before anyone has answered)
-and `null` for everyone else. `my_feedback` is the caller's own answer —
-`"accurate" | "issues" | "wrong"`, or `null` if they have not given one — for
+and `null` for everyone else. `my_feedback` is the caller's own answer (
+`"accurate" | "issues" | "wrong"`, or `null` if they haven't given one) for
 any member. Both are set on the session **detail** endpoint only.
 
-**A transcript in the bin (#680).** The retention sweep puts an expired
-transcript in a bin instead of destroying it. While it is there `transcript`
+**A transcript in the trash (#680).** The retention sweep puts an expired
+transcript in the trash instead of destroying it. While it is there `transcript`
 is null for everyone, GMs included; a GM also gets `transcript_trashed_at`
 (since when) and `transcript_permanent_deletion_at` (when the sweep destroys
 it, unless it is restored or the campaign's window is lengthened first).
-Both are null for anyone who is not a GM of the campaign, and for a
-transcript that is not in the bin. A binned transcript is in no search, no
+Both are null for anyone who isn't a GM of the campaign, and for a
+transcript that isn't in the trash. A trashed transcript is in no search, no
 export and no prompt, and `PATCH /api/sessions/{id}` answers `409` to a
 non-null `transcript` while it is there. The summary, the highlights and the
 event log are unaffected.
 
 `processing_wait` is null except while this session's processing is queued
-behind a provider's concurrency cap (#356) — the ordinary case is null. It is
+behind a provider's concurrency cap (#356); the ordinary case is null. It is
 set only on the session **detail** endpoint, not in list responses. See
 docs/OPERATIONS.md → "AI Concurrency Caps".
 
@@ -2577,7 +2588,7 @@ Updates editable session fields. Requires GM role.
 **Response `200`:** Updated `SessionResponse`.
 
 **Error responses:**
-- `400` — Using `proposed_times` on a confirmed session, or `reschedule_time` on a non-confirmed session
+- `400`: Using `proposed_times` on a confirmed session, or `reschedule_time` on a non-confirmed session
 
 ---
 
@@ -2585,25 +2596,25 @@ Updates editable session fields. Requires GM role.
 persisted as its own row in `transcript_segments`; the `transcript` field
 above is a rendered *view* of those rows
 (`audio_service.render_transcript_from_rows`). Writing `transcript` through
-this endpoint does not write back to the rows — a GM's hand edit and the rows
+this endpoint doesn't write back to the rows; a GM's hand edit and the rows
 can diverge, and nothing here reconciles them automatically.
 
 That divergence is detected, not prevented, at the point where it matters: a
-row-derived operation (currently, member erasure) compares the stored
+row-derived operation (member erasure) compares the stored
 `transcript` byte-for-byte against a fresh render of the rows before it acts.
-If they still match — nobody has hand-edited this transcript since it was
-last generated or reprocessed — the rows are redacted and the transcript is
+If they still match: nobody has hand-edited this transcript since it was
+last generated or reprocessed; the rows are redacted and the transcript is
 re-rendered from them, so the two stay identical. If a GM *has* edited the
 transcript, the rows are still redacted (so they remain an accurate record for
 any future query or reprocessing), but the visible text is redacted in place
-instead of being overwritten by a fresh render — using the speaker labels
+instead of being overwritten by a fresh render; using the speaker labels
 resolved from the rows, so a speaker renamed since the edit is still caught,
-not just whatever label a plain string match against the current text would
+not only whatever label a plain string match against the current text would
 find. Either way, both the rows and the visible text are updated by every
 erasure; neither is authoritative and left to drift.
 
 This is a deliberate third option, distinct from the two #335 originally
-weighed — "edits write back to rows" and "the blob overrides the rows, which
+weighed; "edits write back to rows" and "the blob overrides the rows, which
 are then frozen as provenance". The rows are never discarded to protect a
 hand edit, and a hand edit is never silently thrown away by a re-render from
 rows.
@@ -2612,12 +2623,12 @@ rows.
 
 ### `DELETE /api/sessions/{session_id}`
 
-Cancels a session (sets status to `cancelled`). Requires GM role. A cancelled session is no longer selected by the reminder poller, so no further reminders fire. On bot-connected campaigns, the bot is notified.
+Cancels a session (sets status to `cancelled`). Requires GM role. A canceled session is no longer selected by the reminder poller, so no further reminders fire. On bot-connected campaigns, the bot is notified.
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Session is already cancelled
+- `400`: Session is already canceled
 
 ---
 
@@ -2630,49 +2641,47 @@ Confirms a proposed session. Requires GM role. Schedules Discord reminder notifi
 { "time_slot_id": "uuid | null" }
 ```
 
-- **Vote mode:** `time_slot_id` is required (the winning slot).
-- **Tentative mode:** omit `time_slot_id`; the single slot is used automatically.
+- **Any mode:** `time_slot_id` names the time to confirm. A GM can name any of the session's times, including one that isn't the leading time (#1567, v5.4.0).
+- **Vote mode:** `time_slot_id` is required.
+- **Direct and tentative modes:** omit `time_slot_id` and Quest Board uses the single slot.
 
 **Response `200`:** Updated `SessionResponse` with `status=confirmed` and `confirmed_time` set.
 
 **Error responses:**
-- `400` — Session is not in `proposed` state, slot not found, or vote mode missing `time_slot_id`
+- `400`: the session isn't `proposed` (`"Cannot confirm a session with status '<status>'"`), the slot isn't one of the session's (`"Time slot not found for this session"`), a vote-mode session has no `time_slot_id` (`"Vote-mode sessions require a time_slot_id to confirm"`), or a tentative session has no time (`"No time slots found for this session"`)
 
 ---
 
 ### `POST /api/sessions/{session_id}/lore-proposals/generate`
 
-Generates or refreshes pending AI lore proposals for a session using its stored
-summary and/or transcript. Requires GM role.
+Queues generation of AI page suggestions for a session from its stored
+summary and transcript. Requires GM role. Quest Board runs it in the background.
+Poll `lore_generation_status` on the session to see when the suggestions are
+ready.
 
-This can be used on already completed sessions as long as transcript context is
+This works on sessions already played, as long as transcript context is
 available.
 
-**Response `200`:**
+**Response `202`:**
 ```json
-{
-  "detail": "Generated 3 lore proposal(s) (1 new, 2 updates).",
-  "count": 3,
-  "new_count": 1,
-  "updated_count": 2,
-  "skipped_existing": 1
-}
+{ "detail": "Lore generation queued." }
 ```
 
 **Error responses:**
-- `400` — Session has no summary/transcript context yet
-- `503` — LLM endpoint is not configured or the model call failed
+- `400`: `"This session doesn't have a summary or transcript to analyze yet."`
+- `409`: `"Quest Board is already generating lore for this session."` A run is in progress.
+- `503`: `"Quest Board couldn't start lore generation. Nothing was lost. Try again in a few minutes."` The task queue was unreachable.
 
 ---
 
 ### `GET /api/sessions/{session_id}/summarisation-runs`
 
-Every summarisation of this session, newest first, with the beats (extracted
+Every summarization of this session, newest first, with the beats (extracted
 events) each run produced and the code validator's verdict on each one
 (#332, #333, #424). Requires GM role.
 
 Reprocessing a session appends a new run rather than replacing the old one,
-so a session can have more than one entry here — comparing two runs over the
+so a session can have more than one entry here; comparing two runs over the
 same audio is a real use case, not noise to be collapsed away.
 
 **Response `200`:**
@@ -2722,45 +2731,45 @@ same audio is a real use case, not noise to be collapsed away.
 ]
 ```
 
-`used_beats: false` means this run fell back to prose — chronology and
+`used_beats: false` means this run fell back to prose: chronology and
 attribution were trusted rather than checked, and `beats` is empty because
 there were none, not because none were found. A beat's `problems` can quote
 transcript content, including a line another member has since had erased, so
-this is not player-visible.
+this isn't player-visible.
 
 `hallucinations_dropped` is how many segments the hallucination filter removed
-before this run read the transcript (#569) — Whisper's caption credits, bare
+before this run read the transcript (#569) (Whisper's caption credits, bare
 "Thank you.", lone dots, decoder loops, and terms echoed back out of the
 vocabulary prompt. `hallucination_drops` is the same figure split by rule
 (`artefact`, `repetition`, `prompt_echo`, `script_mismatch`, `no_speech`); it is
-`null` for a run that did not transcribe, where `{}` would claim the filter ran
-and found nothing. Counts only — the dropped lines are never stored or logged.
+`null` for a run that didn't transcribe, where `{}` would claim the filter ran
+and found nothing. Counts only) the dropped lines are never stored or logged.
 
 `name_snaps` is which character names this run's transcript had to be corrected
-to, and how often (#579) — `{"Viq": 22}` means 22 mentions were written as one
+to, and how often (#579); `{"Viq": 22}` means 22 mentions were written as one
 of the misspellings listed in that character's `heard_as` and snapped back. A
 large number is a name the transcriber never once got right; a name that stops
 appearing is one it has learned to hear, or an alias worth deleting. `null` for
-a run that did not transcribe (a re-summarisation reads a transcript that was
+a run that didn't transcribe (a re-summarization reads a transcript that was
 corrected on the run that produced it); `{}` means the step ran and found
 nothing to fix.
 
 `vocabulary_style` is which mechanism the campaign's proper nouns were sent to
 the transcriber in (#577): `"initial_prompt"`, `"hotwords"`, or `"none"` for a
 run that transcribed with no vocabulary bias at all. `null` means the run
-recorded nothing — it predates the column, or it did not transcribe, since a
-re-summarisation reads a transcript somebody else's ASR produced. Treat it as a
+recorded nothing (it predates the column, or it didn't transcribe, since a
+re-summarization reads a transcript somebody else's ASR produced. Treat it as a
 free-form string rather than a closed set: the styles belong to the provider
 layer and a client written against three of them must not break on a fourth.
-The count of terms is not carried here, so a run whose campaign wiki was empty
+The count of terms isn't carried here, so a run whose campaign wiki was empty
 records the style it would have used. Which style a deployment sends is set with
-`QB_ASR_VOCABULARY_STYLE` — see `docs/OPERATIONS.md` → "Which field the campaign
+`QB_ASR_VOCABULARY_STYLE`) see `docs/OPERATIONS.md` → "Which field the campaign
 names ride in on".
 
-`windows_failed` is which extraction windows the summariser never returned
+`windows_failed` is which extraction windows the summarizer never returned
 anything for, by index (#572). Beat extraction reads a session in consecutive
 windows, and one that failed every call in every pass is a stretch of the
-session the summary does not cover — on the run that motivated this it was
+session the summary doesn't cover, on the run that motivated this it was
 window 4 of 5, the payoff, and the only trace was a worker log line ending in
 the provider's empty error message. The summary itself now says so in a plain
 sentence naming the time range; this is the same fact in a form a client can
@@ -2773,41 +2782,41 @@ the stronger claim that every window was read.
 carries `recomposed_from_run_id` (the run whose beats were corrected),
 `corrected_by_id` (who asked) and `previous_summary` (the session summary it
 replaced, hand edits included). Its beats are copies of that run's beats; each
-one a GM corrected has `gm_action` — `"struck"` or `"rewritten"` — and
+one a GM corrected has `gm_action` (`"struck"` or `"rewritten"`) and
 `gm_original_summary`, the model's wording. A rewritten beat keeps the
 validator's `problems` and `verified` exactly as they were, even though it is
-narrated: the GM vouched for it, the machine did not. Struck beats appear in
+narrated: the GM vouched for it, the machine didn't. Struck beats appear in
 `beats` but anchor nothing. All five fields are `null` on a pipeline run.
 
 Two more per beat since #607, independent of `gm_action`: `gm_original_kind` is
-the model's kind on a beat a GM relabelled (its `kind` is then the GM's; `null`
+the model's kind on a beat a GM relabeled (its `kind` is then the GM's; `null`
 when the kind is the model's own), and `gm_emphasised` is `true` on a beat a GM
-marked as one the summary must include — narrated whatever `verified` says,
+marked as one the summary must include; narrated whatever `verified` says,
 like a rewrite, with its `problems` kept. `null` and `false` on a pipeline run.
 
-Sessions summarised before beats were persisted (before #332) return an empty
-list, not an error — nothing was recorded for them and a plausible
-re-derivation would produce rows that look authoritative and are not.
+Sessions summarized before beats were persisted (before #332) return an empty
+list, not an error; nothing was recorded for them and a plausible
+re-derivation would produce rows that look authoritative and aren't.
 
 ---
 
 ### `GET /api/sessions/{session_id}/summarisation-runs/latest`
 
-The run behind the summary currently on the session — the common "what is
+The run behind the summary on the session; the common "what is
 this summary made of" case, without a client fetching every historical run
 to answer it. Requires GM role.
 
 **Response `200`:** One run object, same shape as an entry in the list above.
 
 **Error responses:**
-- `404` — No summarisation run has been recorded for this session (sessions summarised before this was tracked have none)
+- `404`: No summarization run has been recorded for this session (sessions summarized before this was tracked have none)
 
 ---
 
 ### `GET /api/sessions/{session_id}/event-log`
 
-Every **verified** event of this session's most recent summarisation, timestamped
-and in chronological order (#568). Requires campaign membership — see the
+Every **verified** event of this session's most recent summarization, timestamped
+and in chronological order (#568). Requires campaign membership: see the
 visibility note below.
 
 This is the complete counterpart to `sessions.summary`. The summary is composed
@@ -2820,7 +2829,7 @@ is only acceptable because nothing is lost by it, and this is where the rest of
 them are.
 
 Computed on read from the stored `session_beats` rows rather than rendered once
-and stored, so it cannot drift from the beats the run actually recorded.
+and stored, so it can't drift from the beats the run actually recorded.
 
 **Response `200`:**
 ```json
@@ -2839,13 +2848,13 @@ and stored, so it cannot drift from the beats the run actually recorded.
 }
 ```
 
-`timestamp` is the first transcript line the event cited — where to go and look,
+`timestamp` is the first transcript line the event cited, where to go and look,
 not where the model claimed it was. After #333's re-anchoring the two usually
-agree, and where they do not the citation is the value that was checked.
+agree, and where they don't the citation is the value that was checked.
 `range_label` covers the whole event and repeats `timestamp` on both sides for a
 point event. `kind` is one of `combat`, `decision`, `reveal`, `travel`, `social`,
 `other`; treat it as a presentation hint, since anything else the extractor
-returned was normalised to `other`. `actors` is empty for an event with no
+returned was normalized to `other`. `actors` is empty for an event with no
 attributable actor, which a client should render as "unclear" rather than as
 nobody.
 
@@ -2856,24 +2865,24 @@ have had erased, which is why the run detail is GM-only. This endpoint surfaces
 neither the rejected beats nor the run's internals.
 
 **Visibility mirrors the summary's, deliberately.**
-`build_session_response` returns `summary` to every campaign member with no gate
-— unlike `transcript` and `beat_notes`, which it nulls for non-GMs, and unlike
+`build_session_response` returns `summary` to every campaign member with no gate;
+unlike `transcript` and `beat_notes`, which it nulls for non-GMs, and unlike
 `content_approved_at`, which gates the Discord repost and the published quotes
 rather than the API read. So this endpoint is member-readable too. A rule that
 showed a player the prose about an event but withheld the line saying when it
 happened would be an accident rather than a policy.
 
-`events: []` with a null `run_id` for a session that was never summarised,
-including every session summarised before beats were persisted (#332); `events:
-[]` with a `run_id` for a run whose every beat failed validation — there *was* a
-summarisation, it just produced nothing anyone could confirm. Either way a client
+`events: []` with a null `run_id` for a session that was never summarized,
+including every session summarized before beats were persisted (#332); `events:
+[]` with a `run_id` for a run whose every beat failed validation; there *was* a
+summarization, it produced nothing anyone could confirm. Either way a client
 should render nothing at all rather than an empty heading. Deliberately not a
 404: "no log" is a fact about the session, and a client that had to catch a
-rejection to learn it could not tell it from a request that went wrong.
+rejection to learn it couldn't tell it from a request that went wrong.
 
 **After a GM's corrections (#424)** the log is rendered for the reader. Every
 entry carries `beat_id`, which is what a correction names. A player sees a
-rewritten event as its corrected text and never receives a struck one — not
+rewritten event as its corrected text and never receives a struck one, not
 the event, and not the words a rewrite replaced. A GM additionally gets
 `gm_action` (`"struck"`, `"rewritten"` or `null`) and `original_summary` (the
 model's wording of a rewritten event); struck events are listed for a GM only
@@ -2882,11 +2891,11 @@ for a player. A rewritten event is listed even if the model's version failed
 validation, because it is in the summary now.
 
 **Relabels and emphasis (#607)** follow the same split. Everyone gets the
-result: `kind` is the GM's label, so an event relabelled as a table note comes
-back as `table_admin` (and is folded like any table note) and one relabelled as
-story comes back as its story kind. An emphasised event is listed even if the
+result: `kind` is the GM's label, so an event relabeled as a table note comes
+back as `table_admin` (and is folded like any table note) and one relabeled as
+story comes back as its story kind. An emphasized event is listed even if the
 model's version failed validation. A GM additionally gets `original_kind` (the
-model's kind, on a relabelled event, else `null`) and `emphasised` (`true` or
+model's kind, on a relabeled event, else `null`) and `emphasised` (`true` or
 `false`); both are always `null` for a player.
 
 ---
@@ -2917,7 +2926,7 @@ An empty `corrections` list is a plain regenerate from the same events.
 **Or apply the saved corrections (D31):** `{"use_pending": true}` in place of
 the list composes from the session's saved corrections
 (`…/pending-corrections`, below). The job deletes them in the same transaction
-as it writes the new summary, and only then — a failed, superseded or
+as it writes the new summary, and only then; a failed, superseded or
 overtaken job leaves them saved. `use_pending` with a non-empty `corrections`
 list is a `422`, as is `use_pending` with nothing saved; saved corrections made
 against a run other than this one, or other than the session's latest, are a
@@ -2925,23 +2934,23 @@ against a run other than this one, or other than the session's latest, are a
 
 The actions:
 
-- `strike` — keep the event out of the summary.
-- `rewrite` (with `summary`, at most 500 characters) — the event's corrected text.
-- `relabel` (with `kind`, #607) — switch the event between story and table note:
+- `strike`: keep the event out of the summary.
+- `rewrite` (with `summary`, at most 500 characters): the event's corrected text.
+- `relabel` (with `kind`, #607): switch the event between story and table note:
   `table_admin` makes it a table note, which is never narrated; any other kind
   in `combat`, `decision`, `reveal`, `travel`, `social`, `other` makes it story.
   The model's kind is kept as `gm_original_kind`.
-- `emphasise` (#607) — the summary must include this event. It is composed **on
+- `emphasise` (#607): the summary must include this event. It is composed **on
   top of** the compose cap (it never takes one of the time-stratified slots),
   marked as essential in the compose input, and required by the dropped-event
   retry.
-- `unemphasise` (#607) — take off an emphasis carried over from an earlier
+- `unemphasise` (#607): take off an emphasis carried over from an earlier
   regenerate.
 
 One event may be named by several entries when they go together: **at most one
 of each action**, a **`strike` alone** (it excludes every other action), and
-**no emphasis on an event that ends up a table note** — whether this request
-relabels it or it already is one — or on a struck event not rewritten back. A
+**no emphasis on an event that ends up a table note** (whether this request
+relabels it or it already is one) or on a struck event not rewritten back. A
 `strike` or a relabel to `table_admin` drops an emphasis the event carried over,
 since it can no longer be narrated. `summary` is for `rewrite` only and `kind`
 for `relabel` only.
@@ -2954,41 +2963,41 @@ What the job does, asynchronously in a Celery task:
 - **The named run is never changed.** A new run is written: a copy of its beats
   with the corrections applied, `recomposed_from_run_id` and `corrected_by_id`
   set, and `previous_summary` holding the summary being replaced.
-- **Compose only** — no re-extraction and no transcription — with the header
+- **Compose only**: no re-extraction and no transcription, with the header
   built exactly as `process_audio` builds it, from the *source run's* stored
   speaker legend, through the same compose step the pipeline uses.
 - Struck beats are copied with `gm_action: "struck"` and never reach compose. A
   rewritten beat is composed from its new text even if the original failed
   validation.
-- A relabelled beat is copied with its new `kind` and `gm_original_kind`; an
-  emphasised one with `gm_emphasised: true`, and it is composed even if it failed
+- A relabeled beat is copied with its new `kind` and `gm_original_kind`; an
+  emphasized one with `gm_emphasised: true`, and it is composed even if it failed
   validation. Both carry over to the next regenerate, as strikes and rewrites do.
 - On success `sessions.summary` is replaced, the status becomes `done` with the
   new run's id, and the same downstream tasks a hand edit fires (storyline,
   journal, title suggestions) are queued. On failure `sessions.summary` is left
   exactly as it was and the status becomes `failed` with the reason.
-- If the session is summarised again (an admin reprocess) while the job runs,
+- If the session is summarized again (an admin reprocess) while the job runs,
   the job fails rather than overwriting the newer summary.
 
-**Approval does not block this.** It mirrors a hand edit: `PATCH` can change an
+**Approval doesn't block this.** It mirrors a hand edit: `PATCH` can change an
 approved summary without withdrawing approval, so a regenerate can too. As with
-a hand edit, the summary already posted to Discord is not changed — withdraw
+a hand edit, the summary already posted to Discord isn't changed; withdraw
 approval (`POST …/unapprove`) and approve again to repost it.
 
 **Error responses:**
-- `404` — The run does not belong to this session
-- `409` — A recompose is already pending for this session and is not yet stale
+- `404`: The run doesn't belong to this session
+- `409`: A recompose is already pending for this session and isn't yet stale
   (30 minutes). A pending job older than that may be superseded; its worker
   discards its result if it ever finishes.
-- `422` — A correction names a beat that is not this run's, gives one beat the
+- `422`: A correction names a beat that isn't this run's, gives one beat the
   same action twice, pairs a strike with anything else, pairs `emphasise` with
-  `unemphasise`, emphasises an event that ends up a table note or stays struck,
+  `unemphasise`, emphasizes an event that ends up a table note or stays struck,
   rewrites with empty text or more than 500 characters, sends `summary` on any
   action but `rewrite` or `kind` on any action but `relabel`, relabels to an
-  unknown kind or the kind the event already has, emphasises what is already
-  emphasised or un-emphasises what is not, strikes a beat already struck, or
+  unknown kind or the kind the event already has, emphasizes what is already
+  emphasized or un-emphasizes what isn't, strikes a beat already struck, or
   leaves nothing narratable at all
-- `503` — The task broker was unreachable; the status is set to `failed` and
+- `503`: The task broker was unreachable; the status is set to `failed` and
   nothing else changes
 
 ---
@@ -3022,7 +3031,7 @@ reply, while `SessionResponse` is read by every member.
 ### `POST /api/sessions/{session_id}/summarisation-runs/{run_id}/restore-previous-summary`
 
 Put back the summary a recompose replaced (#424). Requires GM role. Sets
-`sessions.summary` to that run's `previous_summary`; the run itself is not
+`sessions.summary` to that run's `previous_summary`; the run itself isn't
 changed. Queues the same downstream tasks as a hand edit. The same approval
 rule as the recompose: none. Recorded as a `put_back` summary version (below).
 Kept for the old session page; `…/summary-versions/{id}/put-back` replaces it.
@@ -3030,14 +3039,14 @@ Kept for the old session page; `…/summary-versions/{id}/put-back` replaces it.
 **Response `200`:** `{"detail": "The summary from before was restored."}`
 
 **Error responses:**
-- `404` — The run kept no earlier summary (every pipeline run), or is not this session's
-- `409` — A recompose is pending for this session
+- `404`: The run kept no earlier summary (every pipeline run), or isn't this session's
+- `409`: A recompose is pending for this session
 
 ---
 
 ### `GET /api/sessions/{session_id}/pending-corrections`
 
-The session's saved corrections (D31) — the pending set a regenerate will
+The session's saved corrections (D31): the pending set a regenerate will
 apply, kept on the server so a reload, another device or another GM of the
 campaign sees the same list. One set per session, shared by every GM; each
 correction says who made it. Requires GM role.
@@ -3062,7 +3071,7 @@ correction says who made it. Requires GM role.
 }
 ```
 
-Oldest first. `base_run_id` is the run the corrections were made against — the
+Oldest first. `base_run_id` is the run the corrections were made against; the
 session's latest when the first was saved. `stale` is `true` once the session
 has a newer run (a reprocess, or another regenerate): the corrections belong
 to an older summary, and can be seen and discarded but not added to or
@@ -3081,7 +3090,7 @@ Replace one beat's saved corrections (D31). Requires GM role.
 ```
 
 The same fields as a recompose correction, less `beat_id` (the URL's). An empty
-list clears the beat — that is Undo. A correction already saved with the same
+list clears the beat, that is Undo. A correction already saved with the same
 action and text keeps its maker and time; a changed one takes the editor as
 its maker.
 
@@ -3091,10 +3100,10 @@ recompose applies, so the saved set is always one a regenerate would accept.
 **Response `200`:** the whole set, as `GET` returns it.
 
 **Error responses:**
-- `404` — The session has no summarisation run
-- `409` — A recompose is running; or the saved set is stale (only clearing a
+- `404`: The session has no summarization run
+- `409`: A recompose is running; or the saved set is stale (only clearing a
   beat, or `DELETE`, is allowed then)
-- `422` — The set with this change is one a recompose would refuse; `detail`
+- `422`: The set with this change is one a recompose would refuse; `detail`
   says why (the same sentences as the recompose's `422`)
 
 ---
@@ -3113,7 +3122,7 @@ GM role. `sessions.summary` stays the one text every reader uses; this is its
 history. Every writer of it records a version in the same transaction: the
 pipeline (`pipeline`), a regenerate (`rewrite`), a hand edit that changed the
 words (`gm_edit`), a put-back (`put_back`), an import (`import`); texts from
-before versions were kept are `legacy`. A member's erasure does not touch
+before versions were kept are `legacy`. A member's erasure doesn't touch
 versions (D94).
 
 **Response `200`:**
@@ -3143,7 +3152,7 @@ and `rewrite`; `restored_from_id` on `put_back`, when the original is known.
 ### `GET /api/sessions/{session_id}/summary-versions/{version_id}`
 
 One version, with the same fields plus its whole `text`. Requires GM role.
-`404` if it is not this session's.
+`404` if it isn't this session's.
 
 ---
 
@@ -3151,7 +3160,7 @@ One version, with the same fields plus its whole `text`. Requires GM role.
 
 Show an earlier version again (IS-379, D51). Requires GM role.
 
-**Request body:** `{"expected_updated_at": "datetime"}` — required; the
+**Request body:** `{"expected_updated_at": "datetime"}`: required; the
 session's `updated_at` as the page last saw it (#403).
 
 Writes the version's text to `sessions.summary`, appends a `put_back` version
@@ -3168,9 +3177,9 @@ an older copy of the same words) is a no-op: nothing is written or queued.
 for the page's next write.
 
 **Error responses:**
-- `404` — The version is not this session's
-- `409` — A recompose is running; or `expected_updated_at` is stale
-- `422` — `expected_updated_at` is missing
+- `404`: The version isn't this session's
+- `409`: A recompose is running; or `expected_updated_at` is stale
+- `422`: `expected_updated_at` is missing
 
 ---
 
@@ -3180,10 +3189,10 @@ Per-speaker statistics read from this session's persisted `transcript_segments`
 rows (#335): segment count, total spoken duration, and first/last timestamp,
 one entry per `(track_owner_id, speaker_label)` pair. Requires GM role.
 
-Answers "how much did each speaker's transcript contain" — useful for
+Answers "how much did each speaker's transcript contain" (useful for
 spotting a track with a suspiciously low segment count or spoken duration
 next to the others. It does **not** answer "was this track transcribed at
-all when it had speech" — the audio duration captured per track is not
+all when it had speech") the audio duration captured per track isn't
 stored alongside the rows, so confirming that requires listening to (or
 reprocessing) the source audio; this endpoint can only raise the suspicion,
 not resolve it on its own.
@@ -3217,11 +3226,11 @@ The event spans 4 hours from the confirmed time (no actual end-time data is stor
 **Response `200`:** `text/calendar` file download.
 
 **Error responses:**
-- `400` — Session is not confirmed
+- `400`: Session isn't confirmed
 
 ---
 
-## Recurring Series
+## Recurring series
 
 Recurring session series (#98). A series generates future sessions
 automatically via the `materialize_session_series` Celery Beat task (hourly,
@@ -3272,7 +3281,7 @@ Creates a recurring series for a campaign. Requires GM role.
 ```
 
 **Error responses:**
-- `422` — Both `until_date` and `count` supplied, or `until_date` before `start_date`
+- `422`: Both `until_date` and `count` supplied, or `until_date` before `start_date`
 
 ---
 
@@ -3306,11 +3315,11 @@ these sessions one by one on the Sessions list.
 ```
 
 `rescheduled` means this occurrence's time no longer matches the one the rule
-computes for its date — somebody moved it by hand, and a `PATCH` with
+computes for its date; somebody moved it by hand, and a `PATCH` with
 `scope=future_all` will deliberately leave it alone. It is the one thing a GM
-editing the rule cannot work out from `status` and `confirmed_time`.
+editing the rule can't work out from `status` and `confirmed_time`.
 
-**Errors:** `404` if the series does not exist; `403` if the caller is not a
+**Errors:** `404` if the series doesn't exist; `403` if the caller isn't a
 member of its campaign.
 
 ---
@@ -3336,8 +3345,8 @@ Updates a series definition. Requires GM role of the series' campaign.
 
 - Unset fields leave the series definition unchanged.
 - `scope` (default `future_unmaterialized`):
-  - `future_unmaterialized` — only the series definition changes; already-materialized occurrences are left as-is, and only future materializations use the new rule.
-  - `future_all` — also recomputes future materialized occurrences that haven't been individually rescheduled.
+  - `future_unmaterialized`: only the series definition changes; already-materialized occurrences are left as-is, and only future materializations use the new rule.
+  - `future_all`: also recomputes future materialized occurrences that haven't been individually rescheduled.
 
 **Response `200`:** Updated `SeriesResponse`.
 
@@ -3368,16 +3377,16 @@ Detaches a single materialized session from its series, so future series edits o
 
 ---
 
-## Session Notes
+## Session notes
 
 One notes model with three audiences (D30, D97, D106). Nothing is ever hidden
 from the GMs.
 
 | Audience | Who writes it | Who reads it | How many |
 |---|---|---|---|
-| `mine` — "Just me and the GM" | a player | that player and every GM | one per player per session |
-| `table` — "The table" | anyone at the table | everyone at the table | one per session |
-| `gm` — "GMs only" | a GM | the GMs | one per session |
+| `mine`: "Just me and the GM" | a player | that player and every GM | one per player per session |
+| `table`: "The table" | anyone at the table | everyone at the table | one per session |
+| `gm`: "GMs only" | a GM | the GMs | one per session |
 
 A GM has no `mine`. Every save of a `table` or `gm` note is kept as a version,
 with who and when, and any version can be put back. `mine` keeps no history.
@@ -3428,20 +3437,20 @@ was no note". `source: "moved"` marks the Sessions list's "Move these notes".
 **Response `200`:** the note.
 
 **Errors:**
-- `403` — a player writing `gm`.
-- `409` — someone saved it since; the body carries theirs:
+- `403`: a player writing `gm`.
+- `409`: someone saved it since; the body carries theirs:
   ```json
   { "detail": "Marcus saved this note while you were writing. Nothing was saved over it.",
     "current": "Note | null" }
   ```
-- `422` — a GM writing `mine`: `"A GM's notes are for GMs only or the table."`
+- `422`: a GM writing `mine`: `"A GM's notes are for GMs only or the table."`
 
 ---
 
 ### `GET /api/sessions/{session_id}/notes/{audience}/versions`
 
 `table` for any member, `gm` for GMs (`403` otherwise); `mine` is a `422`.
-Every save, newest — the one showing — first; `[]` when there is no note.
+Every save, newest (the one showing) first; `[]` when there is no note.
 
 **Response `200`:**
 ```json
@@ -3460,7 +3469,7 @@ Every save, newest — the one showing — first; `[]` when there is no note.
 ```
 `legacy` is a text from before versions were kept (the old session notes, or
 an import); `migrated` is what the D97 upgrade assembled from older notes;
-`quick_note` is lines added by the quick note (below) — a run of them by one
+`quick_note` is lines added by the quick note (below); a run of them by one
 person, each within 30 minutes of the last, is one version.
 
 ---
@@ -3469,7 +3478,7 @@ person, each within 30 minutes of the last, is one version.
 
 Table mode's quick note (IS-381, D112, #731). Any member. Adds one line to the
 end of a note: a GM's to the GMs' note (`gm`), a player's to their own
-(`mine`). No concurrency token — nothing already written is replaced.
+(`mine`). No concurrency token: nothing already written is replaced.
 
 **The server stamps it.** While the bot's status says it is recording *this*
 session, the line is prefixed `[h:mm:ss] ` (hours always shown) with the time
@@ -3491,7 +3500,7 @@ spaces become single spaces, so each quick note is one line of the note.
 note now (`{content, updated_at, updated_by}`), whose lines are the aside's
 running log.
 
-**Errors:** `403` — not a member; `422` — blank: `"Write something to note first."`
+**Errors:** `403`: not a member; `422`: blank: `"Write something to note first."`
 
 ---
 
@@ -3509,12 +3518,12 @@ version by the caller.
 `changed: false` when the version already reads as the note does: nothing is
 written.
 
-**Errors:** `404` — no such note, or the version is not its; `409` — as for
+**Errors:** `404`: no such note, or the version isn't its; `409`: as for
 `PUT`, with `current`.
 
 ---
 
-### `GET /api/sessions/{session_id}/my-notes` — the old page's
+### `GET /api/sessions/{session_id}/my-notes`
 
 Kept until lane 4's pages replace the old session page. Returns the reader's
 notes in the old shape, mapped onto D97's audiences: a player's `private` is
@@ -3538,7 +3547,7 @@ note.
 
 ---
 
-### `PUT /api/sessions/{session_id}/my-note` — the old page's
+### `PUT /api/sessions/{session_id}/my-note`
 
 Saves one of those, mapped as above. A player's `public` is saved as their
 own note, as it always was. `expected_updated_at` is optional here (#403): a
@@ -3576,14 +3585,14 @@ campaign, **once**. The prompt itself comes from
 ```
 
 - At least one of `star` / `wish` must be non-empty after trimming, or `422`.
-  An empty submission is not a refusal — `…/feedback/dismiss` is.
+  An empty submission isn't a refusal: `…/feedback/dismiss` is.
 - `signed` is what puts a name on it. It defaults to `false`: a client that
-  omits it has not opted in on the person's behalf.
+  omits it hasn't opted in on the person's behalf.
 
 **Response `201`:** `{"ok": true}`
 
 `409` if the session is outside the 36-hour window (`"That session is no longer
-asking."`) or if this person has already answered or declined — including a
+asking."`) or if this person has already answered or declined, including a
 second attempt after `…/dismiss`, because declining was an answer to the prompt
 and the prompt is asked once. `403` for a non-member.
 
@@ -3602,7 +3611,7 @@ campaign.
 
 Idempotent, and never an error: a second call, or one made after the 36 hours
 have run out, is still `204` and leaves any existing row exactly as it was.
-Saying no is not something to be told off for. The refusal is *stored* rather
+Saying no isn't something to be told off for. The refusal is *stored* rather
 than forgotten because no row and a declined prompt would otherwise be
 indistinguishable, and the card would come back on the next page load.
 
@@ -3633,7 +3642,7 @@ otherwise).
   yours in", and that promise is kept here rather than left to the client.
   There is deliberately no `user_id` in the shape: an unsigned line must not be
   attributable by joining this response against the member list.
-- Dismissals are not listed. A refusal is feedback about the prompt, not about
+- Dismissals aren't listed. A refusal is feedback about the prompt, not about
   the session.
 - Ordered by `created_at`.
 
@@ -3641,7 +3650,7 @@ otherwise).
 
 ### `PUT /api/sessions/{session_id}/transcript-feedback`
 
-"Does this look right?" — the caller's answer about this session's AI summary
+"Does this look right?": the caller's answer about this session's AI summary
 (D96). Any member of the campaign; one answer per member, and answering again
 replaces it.
 
@@ -3663,12 +3672,12 @@ A separate path from `…/feedback`, which is the star-and-wish prompt's.
 **Response `200`:** `{"rating": "accurate | issues | wrong"}`
 
 **Error responses:**
-- `403` — not a member of the campaign
-- `409` — the session has no summary yet (`"This session has no summary to
+- `403`: not a member of the campaign
+- `409`: the session has no summary yet (`"This session has no summary to
   rate yet."`), or the GM has approved it (`"The GM has already approved this
   summary."`): approval closes the question, and the tally stays as it was
   when the GM approved
-- `422` — any other `rating`
+- `422`: any other `rating`
 
 ---
 
@@ -3676,13 +3685,13 @@ A separate path from `…/feedback`, which is the star-and-wish prompt's.
 
 Takes the caller's answer back. Only ever the caller's own.
 
-**Response `204 No Content`** — also when there was no answer to take back.
+**Response `204 No Content`**: also when there was no answer to take back.
 
 `403` and `409` on the same terms as `PUT`.
 
 ---
 
-## Session Shelf
+## Session shelf
 
 The Session Reference Shelf (v3.11.0) is a per-session board of reference cards a
 GM keeps open during play. **Every endpoint here is GM-only** except
@@ -3702,7 +3711,7 @@ often the shelf is read.
 ### `GET /api/sessions/{session_id}/shelf`
 
 Returns the session's cards, oldest first, leaving out any taken off. Reading
-the shelf also materialises any active carry-forward pins onto it (idempotent);
+the shelf also materializes any active carry-forward pins onto it (idempotent);
 a pin never puts back a card the GM took off this shelf.
 
 **Response `200`:**
@@ -3730,18 +3739,18 @@ a pin never puts back a card the GM took off this shelf.
 ]
 ```
 
-For `lore` cards `snapshot` is rendered **live** from the current wiki entry;
+For `lore` cards `snapshot` is rendered **live** from the current wiki page;
 `generation` and `rule` cards stay frozen to the snapshot captured when they
 were added. By kind, `snapshot` is:
 
 | `card_kind` | `snapshot` |
 |---|---|
-| `lore` | `{kind, entry_type, title, summary, pronouns, stats}` — `pronouns` is the entry's (`null` when unset); `stats` its whole stat envelope `{system, schema_version, values, visibility}` or `null` |
-| `rule` | `{kind, title, summary, entry_kind, level, traits, stats, system, source, pack_id, slug, scope, gm}` — `entry_kind` is the record's kind (`rule`, `condition`, `spell`, `creature`…), `system` the game system's short name, `source` the pack's name; `pack_id` + `slug` find the record again after a re-import; `scope` is the pack's (`campaign` or `instance`) and `gm` whether the record is GM-only (lane 6, for the prep sheet), both frozen with the rest |
-| `note` | `{kind, title?, summary?}` — the note's title and text; its text is `summary`, the key a wiki card's text has |
+| `lore` | `{kind, entry_type, title, summary, pronouns, stats}`: `pronouns` is the entry's (`null` when unset); `stats` its whole stat envelope `{system, schema_version, values, visibility}` or `null` |
+| `rule` | `{kind, title, summary, entry_kind, level, traits, stats, system, source, pack_id, slug, scope, gm}`: `entry_kind` is the record's kind (`rule`, `condition`, `spell`, `creature`…), `system` the game system's short name, `source` the pack's name; `pack_id` + `slug` find the record again after a re-import; `scope` is the pack's (`campaign` or `instance`) and `gm` whether the record is GM-only (lane 6, for the prep sheet), both frozen with the rest |
+| `note` | `{kind, title?, summary?}`: the note's title and text; its text is `summary`, the key a wiki card's text has |
 | `generation` | `{kind, tool_id, title, output}` |
 
-`summary` is at most 500 characters: a wiki entry's or a record's summary,
+`summary` is at most 500 characters: a wiki page's or a record's summary,
 falling back to the start of its body. The shelf is the GM's alone, so `stats`
 is never filtered; a reveal shows only the card's player-safe text.
 
@@ -3791,11 +3800,11 @@ reveal needs `player_text`.
 `text` (up to 10,000), both optional and trimmed, a blank one left out. `title`
 and `text` are refused for any other kind.
 
-`scene_id` files the new card in a live [scene](#scenes) of this campaign —
+`scene_id` files the new card in a live [scene](#scenes) of this campaign;
 "Add a card to it" in a scene, or Find's "Add to the shelf" while a scene is
 showing. Leave it out for Unfiled.
 
-Adding a wiki entry or a rule already on this session's shelf is idempotent —
+Adding a wiki page or a rule already on this session's shelf is idempotent;
 the existing card is returned, since a session holds at most one card per wiki
 entry and one per record. If the GM had taken that card off the shelf, adding
 it again puts it back as it was (filed in `scene_id` when one is sent); a card
@@ -3804,7 +3813,7 @@ already on the shelf keeps its filing.
 **Response `201`:** `ShelfCard`.
 
 **Error responses:**
-- `422` — Missing source id; a source of a different campaign; a rule the caller
+- `422`: Missing source id; a source of a different campaign; a rule the caller
   can't read, from a disabled pack or from another campaign's pack
   (`"Rule not found for this campaign."`); `title`/`text` on a card that isn't a
   note; a scene of another campaign or a deleted one
@@ -3815,7 +3824,7 @@ already on the shelf keeps its filing.
 
 Repositions a card, edits its tonight-notes, files it in a scene, or edits its
 player-safe layer. Every field is optional; **`null` means "leave unchanged"**,
-so `player_text` is cleared by sending an empty string — except `scene_id`, where
+so `player_text` is cleared by sending an empty string; except `scene_id`, where
 an explicit `null` unfiles the card and leaving the key out leaves it alone.
 
 **Request body:**
@@ -3844,8 +3853,8 @@ A card taken off the shelf is a `404` until it is restored, here and on `pin`,
 **Response `200`:** Updated `ShelfCard`.
 
 **Error responses:**
-- `404` — Not on this shelf, or taken off it
-- `422` — A scene of another campaign or a deleted one, both `scene_id` and
+- `404`: Not on this shelf, or taken off it
+- `422`: A scene of another campaign or a deleted one, both `scene_id` and
   `scene`, or `title`/`text` on a card that isn't a note
   (`"Only a note card's title and text can be edited here."`)
 
@@ -3866,7 +3875,7 @@ naming the card (see below).
 **Response `204`.**
 
 **Error responses:**
-- `404` — The card was never on this session's shelf
+- `404`: The card was never on this session's shelf
 
 ---
 
@@ -3878,7 +3887,7 @@ whether it is revealed. Restoring a card that is on the shelf changes nothing.
 **Response `200`:** `ShelfCard`.
 
 **Error responses:**
-- `404` — The card was never on this session's shelf
+- `404`: The card was never on this session's shelf
 
 ---
 
@@ -3902,7 +3911,7 @@ on one, and then only from that session on: earlier shelves never change.
 ### `POST /api/sessions/{session_id}/shelf/{card_id}/unpin`
 
 Ends carry-forward at this session. Later sessions lose the card; any tonight-notes
-on those dropped cards are appended to the wiki entry's GM notes rather than lost.
+on those dropped cards are appended to the wiki page's GM notes rather than lost.
 
 **Response `200`:** Updated `ShelfCard`.
 
@@ -3911,23 +3920,23 @@ on those dropped cards are appended to the wiki entry's GM notes rather than los
 ### `POST /api/sessions/{session_id}/shelf/copy-from/{source_id}`
 
 Copies another session's cards onto this shelf as one-off cards. Same campaign
-only. Respects one card per wiki entry and per rule, and skips generations
-already present. Copies carry their notes but not their pin — a copy is a fresh
+only. Respects one card per wiki page and per rule, and skips generations
+already present. Copies carry their notes but not their pin: a copy is a fresh
 card. Cards taken off the source shelf aren't copied, and a source the GM took
 off *this* shelf stays off: a bulk copy doesn't undo a removal.
 
 **Response `200`:** This session's full merged shelf (`ShelfCard[]`).
 
 **Error responses:**
-- `422` — Source missing, in another campaign, or the target itself
+- `422`: Source missing, in another campaign, or the target itself
 
 ---
 
 ### `POST /api/sessions/{session_id}/shelf/{card_id}/promote`
 
 End-of-session sweep: promotes a card to the campaign wiki via an AI-cleaned
-draft. A card matching an existing approved entry drafts into it, merging the
-card's material and tonight-notes; otherwise a stub entry is created and the
+draft. A card matching an existing approved page drafts into it, merging the
+card's material and tonight-notes; otherwise a stub page is created and the
 draft cleans it up. Nothing is written to canon without the GM approving the
 draft.
 
@@ -3939,17 +3948,17 @@ draft.
 Link the GM to `/campaigns/{campaign_id}/wiki/{entry_id}/draft` to review.
 
 **Error responses:**
-- `422` — That wiki entry already has an open draft, or a wiki card's entry has
-  gone. The body carries the entry it is about, so a page can offer to open it:
+- `422`: That wiki page already has an open draft, or a wiki card's page has
+  gone. The body carries the page it is about, so the app can offer to open it:
   `{ "detail": "…", "entry_id": "uuid" }` (`entry_id` is `null` when there is no
-  entry to point at).
+  page to point at).
 
 ---
 
 ### `GET /api/sessions/{session_id}/shelf/cold-open`
 
-What the GM needs to start the session warm. Entirely derived on read — nothing
-is materialised, so it never goes stale against the campaign.
+What the GM needs to start the session warm. Entirely derived on read: nothing
+is materialized, so it never goes stale against the campaign.
 
 **Response `200`:**
 ```json
@@ -3974,10 +3983,10 @@ is materialised, so it never goes stale against the campaign.
 ```
 
 `previously_on` is `null` when no earlier session has a recap; it walks back in
-play order, stepping over cancelled and unsummarised sessions to find the last
+play order, stepping over canceled and unsummarized sessions to find the last
 one that has something to say. `summary` is capped at 1200 characters with
 `truncated` flagging the cut. `carried_count` counts only cards that rode in from
-an *earlier* session — a card pinned from this one originated here.
+an *earlier* session; a card pinned from this one originated here.
 
 ---
 
@@ -3995,10 +4004,10 @@ GM-only.
 ```
 
 Omit `player_text` (or send `null`) to use the card's saved player-safe layer,
-falling back to a conservative server-derived default: a wiki entry's public
+falling back to a conservative server-derived default: a wiki page's public
 `summary` (never `gm_notes`), or a generation card's read-aloud fields only;
 a note or rule card has none. That
-derivation is a strict allowlist — when it yields nothing, the reveal is
+derivation is a strict allowlist, when it yields nothing, the reveal is
 **refused** rather than guessed at. Whatever is shown is saved back onto the card
 as its `player_text`.
 
@@ -4025,15 +4034,15 @@ all-or-nothing: if any target fails, no reveal is recorded.
 ```
 
 **Error responses:**
-- `422` — No player-safe text to show, an unknown target, or a target that
-  cannot be dispatched to (e.g. `discord` with no channel configured)
+- `422`: No player-safe text to show, an unknown target, or a target that
+  can't be dispatched to (e.g. `discord` with no channel configured)
 
 ---
 
 ### `GET /api/sessions/{session_id}/revealed`
 
 This session's live reveals, newest first. **Requires campaign membership, not
-GM** — this is the players' surface, backing the "At the table" view. Only
+GM**: this is the players' surface, backing the "At the table" view. Only
 explicitly revealed, un-revoked content appears; the shelf itself stays GM-only.
 
 **Response `200`:** `ShelfReveal[]`.
@@ -4050,7 +4059,7 @@ session's carried card, or a cancellation pruning an untouched carried one.
 ### `POST /api/sessions/{session_id}/revealed/{reveal_id}/revoke`
 
 Takes a reveal back down. The row stays as history of it having been shown.
-Idempotent — revoking again keeps the original timestamp. Requires GM role.
+Idempotent: revoking again keeps the original timestamp. Requires GM role.
 
 **Response `200`:** Updated `ShelfReveal` with `revoked_at` set.
 
@@ -4095,21 +4104,21 @@ stored or returned (D113, and lane 6's P2) until the v5.0.0 connection exists.
 
 The live scenes, in the scene bar's order (`sort`, then when made).
 
-**Query:** `session_id` (optional) — each scene's `card_count` is then how many
+**Query:** `session_id` (optional): each scene's `card_count` is then how many
 of that session's cards are filed in it; without it `card_count` is `null`. The
-count is of cards on the shelf now: carried cards are materialised by
+count is of cards on the shelf now: carried cards are materialized by
 `GET /api/sessions/{session_id}/shelf`, not here.
 
-**Response `200`:** `Scene[]`. **`404`** if `session_id` is not this campaign's.
+**Response `200`:** `Scene[]`. **`404`** if `session_id` isn't this campaign's.
 
 ### `POST /api/campaigns/{campaign_id}/scenes`
 
 **Request body:** `{ "name": "string", "sort": "integer | null", "session_id":
-"uuid | null" }` — without `sort` the scene goes at the end of the bar.
+"uuid | null" }`. Without `sort`, the scene goes at the end of the bar.
 `session_id` is the session it is made for, when it is made from that session's
 prep sheet.
 
-**Response `201`:** `Scene`. **`404`** `session_id` is not this campaign's;
+**Response `201`:** `Scene`. **`404`** `session_id` isn't this campaign's;
 **`409`** name taken; **`422`** blank, or longer than 120 characters.
 
 ### `PATCH /api/campaigns/{campaign_id}/scenes/{scene_id}`
@@ -4139,7 +4148,7 @@ still pointing at it is filed there again. Restoring a live scene is a no-op.
 
 ## Discussions
 
-A campaign's questions, discussions and rumours (lane 7, #733, #654). The board
+A campaign's questions, discussions and rumors (lane 7, #733, #654). The board
 and starting a thread are campaign-scoped and need membership (`403` otherwise).
 Everything about one thread or post is addressed by its own id, and **a thread or
 post the caller can't see is a `404` with the same body as one that doesn't
@@ -4168,7 +4177,7 @@ post's. A player chooses from `table`, `party`, `mine` and `chosen`; a GM from
 { "kind": "chosen", "people": [{ "user_id": "uuid" }, { "character_id": "uuid" }], "by": "players | characters" }
 ```
 
-**`Audience`** (what a page reads — `gms` is every GM, always included, but
+**`Audience`** (what a page reads: `gms` is every GM, always included, but
 never named in the words a page shows: "Just you and the GM", T10(b), D174):
 ```json
 {
@@ -4203,7 +4212,7 @@ never named in the words a page shows: "Just you and the GM", T10(b), D174):
 }
 ```
 `about` is `null` when the thread is about nothing, or about something this
-reader can't see (a quest players can't see, a bot's proposal, an article in
+reader can't see (a quest players can't see, a bot's suggestion, an article in
 the trash). `reply_count` counts the posts this reader can see, less the
 opening post. **`Author`** is
 `{ user_id, name, pronouns, character: { name, pronouns } | null, is_gm }`;
@@ -4230,7 +4239,7 @@ opening post. **`Author`** is
 thread: written after their read position, not their own, and not hidden from
 them. Only `GET /api/discussions/{thread_id}` is meaningful (a write has
 already moved the position, so its answer carries `false`). `audience` is `null` for a post that reaches the whole thread. A hidden post's
-`body` is `null` for anyone but a GM — withheld by the server. `edited.by` is
+`body` is `null` for anyone but a GM; withheld by the server. `edited.by` is
 `null` when the writer edited it ("Edited") and names the GM otherwise ("Edited
 by Dana"); no history is kept (T9).
 
@@ -4254,9 +4263,9 @@ for a player, hidden ones). The Talk tabs are this list filtered.
   "audience": "AudienceIn | null", "about": { "kind": "session | wiki | quest", "id": "uuid" } }
 ```
 Without `audience`, a player's thread is `mine` and a GM's is `table`. A
-question or discussion may be about a session that isn't cancelled (T1) or an
-article; a rumour must be about a quest the writer can see (T6), and only a
-rumour is about a quest.
+question or discussion may be about a session that isn't canceled (T1) or an
+article; a rumor must be about a quest the writer can see (T6), and only a
+rumor is about a quest.
 
 **Response `201`:** the thread (as `GET /api/discussions/{id}`). **`422`** blank
 title or body (title ≤ 200, body ≤ 20 000 characters), an audience the writer
@@ -4269,7 +4278,7 @@ can't choose, or an `about` that isn't allowed.
 **Response `200`:** `{ "discussions_unread": 3, "about": { "threads": 2, "open": 1 } | null, "safety_waiting": 2 | null }`.
 `discussions_unread` is how many threads have something new for this reader
 (the Contents count). `about`, given a session or article, counts its visible
-threads and the open ones (an unanswered question, an undecided rumour, an
+threads and the open ones (an unanswered question, an undecided rumor, an
 unlocked discussion). `safety_waiting` is how many things wait in Table rules &
 safety, for a GM; `null` for a player (#121: a number, nothing else).
 
@@ -4277,7 +4286,7 @@ safety, for a GM; `null` for a player (#121: a number, nothing else).
 
 The `Thread` plus
 `{ campaign_id, answer_post_id, verdict: { verdict, at, by } | null, seen_by: [{ user_id, name }], you_are_gm, read_through: datetime | null, posts: Post[] }`,
-posts oldest first. A read, nothing more: it does not mark the thread read
+posts oldest first. A read, nothing more: it doesn't mark the thread read
 (#1163). `read_through` is the reader's position as they opened it (`null` if
 they never had), and each post's `is_new` is judged against it (#1020).
 
@@ -4285,7 +4294,7 @@ they never had), and each post's `is_new` is judged against it (#1020).
 
 Marks the thread read for the caller, up to now (the page calls it once, when it
 shows the thread). No body. Idempotent. **Response `204`.** **`404`** for a
-thread the caller cannot see, the same as `GET`. Only the caller's own position
+thread the caller can't see, the same as `GET`. Only the caller's own position
 moves.
 
 ### `PATCH /api/discussions/{thread_id}`
@@ -4325,7 +4334,7 @@ thread.
 ### `POST /api/discussions/{thread_id}/verdict`
 
 **Request body:** `{ "verdict": "confirmed | denied | null" }`. A GM, on a
-rumour. The quest itself is never changed. **Response `200`:** the thread.
+rumor. The quest itself is never changed. **Response `200`:** the thread.
 
 ### `POST /api/discussions/{thread_id}/lock` · `/unlock`
 
@@ -4361,11 +4370,11 @@ thread instead).
 
 ### `POST /api/discussion-posts/{post_id}/canon`
 
-A GM makes a marked answer, or a confirmed rumour's opening post, canon (IS-146).
-**Request body:** `{ "target": "new", "title": "The twelfth landing", "entry_type": "historical_event" }`
-— a new article whose text is the post — or
-`{ "target": "section", "lore_entry_id": "uuid", "heading": "The twelfth landing" }`
-— appended to that article as `## heading` and the post, recorded as a version
+A GM makes a marked answer, or a confirmed rumor's opening post, canon (IS-146).
+**Request body:** `{ "target": "new", "title": "The twelfth landing", "entry_type": "historical_event" }`:
+a new article whose text is the post, or
+`{ "target": "section", "lore_entry_id": "uuid", "heading": "The twelfth landing" }`;
+appended to that article as `## heading` and the post, recorded as a version
 through the wiki's own path. **Response `201`:** `{ "lore_entry_id": "uuid" }`;
 the post then carries `canon`.
 
@@ -4374,18 +4383,18 @@ article is read by everyone at the table, so a party answer would reach members
 outside the party: the party's, and anything narrower, have to go in as a block
 with the same audience (IS-148), which is the wiki lane's, so until then it is a
 **`422`** rather than made public. **`422`** also for anything that isn't a
-marked answer or a confirmed rumour, a missing title or heading, or an article
+marked answer or a confirmed rumor, a missing title or heading, or an article
 that isn't a live one of this campaign; **`409`** when it is canon already;
 **`403`** a player.
 
 ---
 
-## Prep Sheets
+## Prep sheets
 
 A session's prep sheet (lane 6, #732, D38–D41) is the GM's document for that
 session. **Both endpoints are for the campaign's GMs**, every one of them, not
 only whoever wrote the sheet first (P7, "GMs only"): `404` if the session is
-missing, `403` for anyone who is not a GM of its campaign. Two GMs' saves meet
+missing, `403` for anyone who isn't a GM of its campaign. Two GMs' saves meet
 through the sheet's version, as two windows do.
 
 A sheet is made on its first save. Until then it reads at `version` 0, with
@@ -4493,18 +4502,18 @@ A GM's edit of the plan is their typing, and does move it.
 - `updated_by` is `null` until someone saves the sheet.
 - `where_we_left` is the end of the last recap, the same object as the cold
   open's `previously_on` ([`GET …/shelf/cold-open`](#get-apisessionssession_idshelfcold-open));
-  `null` before anything has been played and summarised.
+  `null` before anything has been played and summarized.
 - `carried` is every pin riding onto this sheet from an earlier session's (D39,
   IS-333–IS-335), oldest first. A pin rides every later sheet from its `start`
-  whether or not it ever reached a shelf; one pinned on this session is not
+  whether or not it ever reached a shelf; one pinned on this session isn't
   *carried* here. `end` is where it was unpinned (so `pinned` is false: "pinned
   until Session 11"); `shelf_start` is where it reached the shelves (`null` for a
   pin on the sheets only, P3). `on_shelf` is whether this session's shelf has it
   now, as its carried card or a card of the same source; a card the GM took off
-  the shelf is not on it. A wiki pin's `snapshot` is live, as its card's is. A
-  cancelled session carries nothing.
+  the shelf isn't on it. A wiki pin's `snapshot` is live, as its card's is. A
+  canceled session carries nothing.
 
-Reading the sheet materialises the shelf's pins onto this session, as reading
+Reading the sheet materializes the shelf's pins onto this session, as reading
 the shelf does, so `on_shelf` is right even for a shelf nobody has opened.
 
 ### `PATCH /api/sessions/{session_id}/prep`
@@ -4525,13 +4534,13 @@ alone.
 
 `expected_version` is **required**: the `version` the page loaded (0 for a sheet
 nobody has saved). `want` is trimmed, and blank clears it. A save that changes
-nothing keeps the version, so autosaving what is already there cannot set off a
+nothing keeps the version, so autosaving what is already there can't set off a
 conflict in another window.
 
 **Editing the plan** (D38). `plan` is the plan as the GM edited it: the five
 parts, as `GET` returns them (`on_shelf` is ignored; `shelf_card_id` and an
 NPC's `lore_entry_id` are kept as sent). A plan edit is the GM's typing, so it
-saves under `version`; it is not a change to what the plan was drafted from, so
+saves under `version`; it isn't a change to what the plan was drafted from, so
 it never makes it stale. It must also send **`plan_drafted_at`**, the draft it
 was made on, as the page read it (`null` for a plan written by hand): a draft
 that lands while the GM edits doesn't move the version (it isn't their typing),
@@ -4601,7 +4610,7 @@ Every route here is for the campaign's GMs. `404` for an item, session, scene
 or pin that isn't there (or isn't on this sheet), `403` for anyone else, and
 `422` with a sentence for what can't be done as asked.
 
-#### `POST /api/sessions/{session_id}/prep/items` — Insert into sheet
+#### `POST /api/sessions/{session_id}/prep/items` (Insert into sheet)
 
 ```json
 {
@@ -4620,7 +4629,7 @@ campaign. **One item per source per sheet:** inserting a run, article or rule
 the sheet already has returns that item, put back if it had been removed.
 **Response `201`:** the item.
 
-#### `POST /api/campaigns/{campaign_id}/prep/later` — Keep for later
+#### `POST /api/campaigns/{campaign_id}/prep/later` (Keep for later)
 
 The same body; the item has no session. Nothing made on Planning is kept unless
 the GM keeps it (P11): an unkept run clears from History in 30 days like any
@@ -4630,7 +4639,7 @@ other. **Response `201`:** the item.
 
 What is kept For later, live only. **Response `200`:** `[PrepItem]`.
 
-#### `PATCH /api/prep-items/{item_id}` — Move to a session's sheet
+#### `PATCH /api/prep-items/{item_id}` (Move to a session's sheet)
 
 `{"session_id": "uuid"}`, a session of the item's campaign. Only something kept
 For later moves (`422` otherwise); it lands at the bottom of its section.
@@ -4655,7 +4664,7 @@ the table's Unpin keeps them).
 
 An item kept For later can't be pinned (`422`). **Response `200`:** the item.
 
-#### `POST /api/prep-items/{item_id}/shelf` — Add to shelf
+#### `POST /api/prep-items/{item_id}/shelf` (Add to shelf)
 
 `{"scene_id": "uuid | null"}`: the scene to file it in ("Add to the shelf, in",
 TB-085), or none. A **pinned** item's card is its pin's: the pin rides the
@@ -4669,7 +4678,7 @@ item, `on_shelf` true.
 The same three on a **Carried forward** block, at this sheet: `404` unless the
 pin rides this sheet.
 
-- `unpin` ends it here: "He stays on Sessions 11 to 14 and will not be carried
+- `unpin` ends it here: "He stays on Sessions 11 to 14 and won't be carried
   to Session 15."
 - `pin-again` is Unpin's undo: the same pin, open-ended again.
 - `shelf` (`{"scene_id"}`) is Add to shelf: the pin rides the shelves from this
@@ -4685,20 +4694,20 @@ Draft the plan (and Redraft, and Try again). Queues the `session_prep` tool
 with the sheet's `want` as its direction, and names the run on the sheet.
 **The worker writes the plan into the sheet** when it finishes, if the sheet
 still names that run: a GM who closes the tab finds it there, and a redraft
-simply replaces the run before it. Poll `GET …/prep` (or the run) until
+replaces the run before it. Poll `GET …/prep` (or the run) until
 `plan_run.status` is no longer `pending`; nothing here moves `version`.
 
 **Response `202`:** the sheet, with `plan_run` pending. **`503`** when no model
 is configured, or when the queue can't be reached (the run is then marked
 failed, so it never reads "Drafting…" for ever).
 
-#### `POST /api/sessions/{session_id}/prep/plan/use` — Use this draft
+#### `POST /api/sessions/{session_id}/prep/plan/use` (Use this draft)
 
 `{"result_id": "uuid"}`: a finished `session_prep` run made for this session.
 Its plan goes back into the sheet, dated by the run, so it reads stale if the
 beats changed since. **`422`** for anything else. **Response `200`:** the sheet.
 
-#### `POST /api/sessions/{session_id}/prep/plan/shelf` — one part onto the shelf
+#### `POST /api/sessions/{session_id}/prep/plan/shelf` (one part onto the shelf)
 
 ```json
 { "part": "scenes | secrets | npcs", "index": 0, "scene_id": "uuid | null" }
@@ -4893,10 +4902,10 @@ nobody has opened is counted, not put there.
   aren't counted), in play order, and `total_cards` counts them. `made_for` is
   the session whose sheet it was made on.
 - **`arcs`**: the live arcs, in their order. **`quests`**: the open quests
-  (rumoured or active). **`later`**: what is kept For later (the same
+  (rumored or active). **`later`**: what is kept For later (the same
   `PrepItem` as `GET /api/campaigns/{campaign_id}/prep/later`).
 
-### `POST /api/campaigns/{campaign_id}/pins/{pin_id}/unpin` — Unpin from Planning
+### `POST /api/campaigns/{campaign_id}/pins/{pin_id}/unpin` (Unpin from Planning)
 
 P8(a): the pin **stops at the last session played or being played**. The
 played sessions keep it; every upcoming sheet and shelf drops it (the dropped
@@ -4910,10 +4919,10 @@ A pin that has already ended keeps its end.
 { "stopped_at": "SessionRef", "pin": "PlanningPin" }
 ```
 
-`stopped_at` is the session the undo banner names. **`404`** a pin that is not
+`stopped_at` is the session the undo banner names. **`404`** a pin that isn't
 this campaign's.
 
-### `POST /api/campaigns/{campaign_id}/pins/{pin_id}/pin-again` — its Undo
+### `POST /api/campaigns/{campaign_id}/pins/{pin_id}/pin-again` (Undo)
 
 The same pin, carried forward again (D39's one pin). The later shelves get its
 cards back when they are next read. **Response `200`:** `PlanningPin`.
@@ -4931,15 +4940,15 @@ cards back when they are next read. **Response `200`:** `PlanningPin`.
 }
 ```
 
-- `GET /api/campaigns/{campaign_id}/planning/arcs` — the live arcs in their
+- `GET /api/campaigns/{campaign_id}/planning/arcs`: the live arcs in their
   order (paginated). A deleted arc is left out, and so it is from the arc
   suggester's prompt.
-- `POST /api/campaigns/{campaign_id}/planning/arcs` — `{title, status?, notes?}`;
+- `POST /api/campaigns/{campaign_id}/planning/arcs`: `{title, status?, notes?}`;
   a new arc goes after every arc, deleted ones included, so an Undo never lands
   on top of it. **`201`:** `Arc`.
-- `PATCH /api/campaigns/{campaign_id}/planning/arcs/{arc_id}` —
-  `{title?, status?, notes?, sort_order?}`. **`404`** a deleted arc.
-- `DELETE /api/campaigns/{campaign_id}/planning/arcs/{arc_id}` — **a soft delete**
+- `PATCH /api/campaigns/{campaign_id}/planning/arcs/{arc_id}`:
+`{title?, status?, notes?, sort_order?}`. **`404`** a deleted arc.
+- `DELETE /api/campaigns/{campaign_id}/planning/arcs/{arc_id}`: **a soft delete**
   (IS-351: undone from a banner, not confirmed first, PR-019). Deleting again
   changes nothing. **`204`**.
 
@@ -4958,7 +4967,7 @@ Puts the arcs in this order, either way (PR-053: the drag handle, and the
 keyboard's Move up and Move down). Tolerant of another window: an arc deleted
 since is skipped, and a live arc the list doesn't name keeps its place after
 the ones it does. **Response `200`:** `Arc[]`, the live arcs in their new order.
-**`422`** an id that is not this campaign's arc, or one named twice.
+**`422`** an id that isn't this campaign's arc, or one named twice.
 
 ---
 
@@ -4970,8 +4979,8 @@ off-screen"), and the one queue of things sent to its GMs anonymously (CAMP-18,
 the queue. Anyone in the campaign, a GM included, can send something.
 
 **What "anonymous" means here, and what makes it true:**
-- A submission is stored with **no user column and no request metadata** — not
-  the sender, not an address, not a session id — so nothing can be recovered
+- A submission is stored with **no user column and no request metadata** (not
+  the sender, not an address, not a session id) so nothing can be recovered
   later by any query, export or backup.
 - It is dated with a **day** in the campaign's timezone (`submitted_on`), never
   a time. Inside a day, rows are listed by their random id.
@@ -4982,7 +4991,7 @@ the queue. Anyone in the campaign, a GM included, can send something.
 - The GMs' bell row, `safety_waiting`, is written with **no actor**, to **every**
   GM (a co-GM who sent it is told like the others), and says only "Something is
   waiting in Table rules & safety".
-- The response is `{"sent": true}` — not even the row's id.
+- The response is `{"sent": true}`: not even the row's id.
 - Nothing expires a submission; it waits until a GM adds it or dismisses it
   (T11). Account deletion leaves the queue untouched, since nothing in it could
   find the account. Export never includes it.
@@ -5030,13 +5039,13 @@ member.
 
 ### `GET /api/campaigns/{campaign_id}/safety/waiting`
 
-A GM's. Table mode's quiet count (T4): **Response `200`:** `{ "waiting": 2 }` —
+A GM's. Table mode's quiet count (T4): **Response `200`:** `{ "waiting": 2 }`:
 a number, with no text, kind or day. **`403`** for a player.
 
 ### `POST /api/campaigns/{campaign_id}/safety/entries`
 
 A GM's. **Request body:** `{ "kind": "line | veil", "text": "string", "sort":
-"integer | null" }` — without `sort`, the end of its list. Text is trimmed.
+"integer | null" }`. Without `sort`, it goes at the end of its list. Text is trimmed.
 
 **Response `201`:** `SafetyEntry`. **`422`** blank, longer than 500 characters,
 or an unknown kind.
@@ -5076,7 +5085,7 @@ past the hour).
 ### `POST /api/campaigns/{campaign_id}/safety/submissions/{submission_id}/accept`
 
 A GM's. Adds it to the lists and deletes it, in one transaction. **Request
-body:** `{ "kind": "line | veil", "text": "string | null" }` — `text` is the
+body:** `{ "kind": "line | veil", "text": "string | null" }`: `text` is the
 GM's wording; `null` uses the submission's own.
 
 **Response `201`:** the new `SafetyEntry`, which carries nothing of where it came
@@ -5123,7 +5132,7 @@ Marks a member as attended or not attended. Requires GM role.
 **Response `200`:** Updated `AttendanceEntry`.
 
 **Error responses:**
-- `404` — User is not a member of this campaign
+- `404`: User isn't a member of this campaign
 
 ---
 
@@ -5132,13 +5141,13 @@ Marks a member as attended or not attended. Requires GM role.
 Attendance above is the GM's retrospective record ("who turned up"). RSVP is the
 prospective one ("who is coming"), owned by each member for themselves. Both live
 on the same `session_attendance` row, and the RSVP field is also what a ✅ / ❌
-reaction on the Discord `session_confirmed` embed writes — so the two paths never
+reaction on the Discord `session_confirmed` embed writes, so the two paths never
 diverge.
 
 ### `GET /api/sessions/{session_id}/rsvps`
 
 Returns the RSVP roster: one entry per campaign member, including members who
-have not answered. Requires campaign membership. Readable whatever the session's
+haven't answered. Requires campaign membership. Readable whatever the session's
 status.
 
 **Response `200`:**
@@ -5153,7 +5162,7 @@ status.
 ]
 ```
 
-`status: null` means that member has not answered yet.
+`status: null` means that member hasn't answered yet.
 
 ---
 
@@ -5164,10 +5173,10 @@ no `{user_id}` in the path, so nobody can answer on another member's behalf.
 Rate limited to 60/minute.
 
 Open only on `confirmed` sessions and on `tentative`-mode sessions that are still
-`proposed`. A vote-mode proposed session is excluded — its time-slot vote already
+`proposed`. A vote-mode proposed session is excluded: its time-slot vote already
 asks the same question.
 
-Does not touch `attended`.
+Doesn't touch `attended`.
 
 **Request body:**
 ```json
@@ -5177,13 +5186,13 @@ Does not touch `attended`.
 **Response `200`:** The caller's `RsvpEntry`.
 
 **Error responses:**
-- `400` — RSVPs are only open on confirmed or tentative sessions
-- `403` — Not a member of this campaign
-- `404` — Session not found
+- `400`: RSVPs are only open on confirmed or tentative sessions
+- `403`: Not a member of this campaign
+- `404`: Session not found
 
 ---
 
-## Time Slots
+## Time slots
 
 ### `GET /api/sessions/{session_id}/timeslots`
 
@@ -5205,7 +5214,7 @@ Adds a time slot to a vote-mode session. Requires GM role. Maximum 5 slots per s
 **Response `201`:** `TimeSlotResponse` for the created slot.
 
 **Error responses:**
-- `400` — Session not in proposed state, not vote mode, or already at 5 slots
+- `400`: Session not in proposed state, not vote mode, or already at 5 slots
 
 ---
 
@@ -5368,11 +5377,11 @@ membership.
 - `400` for an unknown value in `kinds`, as with
   [`search-all`](#get-apicampaignscampaign_idsearch-all).
 - `at` is the thing's own date if it has one, else the time of the session it
-  belongs to, else when it was created — so a milestone recorded against a
+  belongs to, else when it was created, so a milestone recorded against a
   session with no date of its own sits against that session.
 - `id` is a string because only two of the three kinds have a primary key. A
-  wiki event is `"{entry_id}:{event_id}"`; a *generated* milestone — an NPC's
-  repeat appearance, which has no row at all — is `"npc:{npc_id}:{session_id}"`.
+  wiki event is `"{entry_id}:{event_id}"`; a *generated* milestone (an NPC's
+  repeat appearance, which has no row at all) is `"npc:{npc_id}:{session_id}"`.
   Neither can be written back to, and neither is offered as if it could.
 - `editable` is whether **this reader** can edit **this line here**: true only
   for a GM, and only for a stored milestone. Sessions and wiki events are
@@ -5382,18 +5391,18 @@ membership.
 - `source` is present only for `wiki`.
 - A wiki event whose `visibility` is `gm` is never returned to a player, and
   one whose visibility is `player_private` only to a GM or the entry's primary
-  owner — the same rule the wiki itself applies.
+  owner; the same rule the wiki itself applies.
 - Sessions appear once they have been played (`completed` or `in_progress`).
 
 ---
 
-## Lore Entries
+## Pages
 
-Campaign wiki entries (NPCs, locations, factions, items, events, etc.). All lore endpoints require campaign membership; write operations require GM role.
+Campaign wiki pages (NPCs, locations, factions, items, events, etc.). All `/lore` endpoints require campaign membership; write operations require GM role.
 
 ### `GET /api/campaigns/{campaign_id}/lore`
 
-Returns all approved lore entries for a campaign.
+Returns all approved pages for a campaign.
 
 **Query parameters:**
 
@@ -5401,7 +5410,7 @@ Returns all approved lore entries for a campaign.
 |-----------|------|----------|-------------|
 | `search` | string | No | Case- and accent-insensitive filter over the title, the text, the facts and the aliases the reader may see (max 200 chars). Results come back in the [search order](#search-order): best name match first |
 
-**Response `200`:** Array of lore entry objects:
+**Response `200`:** Array of page objects:
 ```json
 [
   {
@@ -5425,7 +5434,7 @@ Returns all approved lore entries for a campaign.
 
 ### `POST /api/campaigns/{campaign_id}/lore`
 
-Creates a new lore entry. Requires GM role.
+Creates a new page. Requires GM role.
 
 **Request body:**
 ```json
@@ -5437,23 +5446,23 @@ Creates a new lore entry. Requires GM role.
 }
 ```
 
-**Response `201`:** Created lore entry object.
+**Response `201`:** Created page object.
 
 ---
 
 ### `PATCH /api/campaigns/{campaign_id}/lore/{entry_id}`
 
-Updates a lore entry. Saves the previous version to history before applying changes. Requires GM role.
+Updates a page. Saves the previous version to history before applying changes. Requires GM role.
 
 **Request body:** Any subset of `entry_type`, `title`, `body`, `linked_session_id`.
 
-**Response `200`:** Updated lore entry object.
+**Response `200`:** Updated page object.
 
 ---
 
 ### `DELETE /api/campaigns/{campaign_id}/lore/{entry_id}`
 
-Deletes a lore entry and its version history. Requires GM role.
+Deletes a page and its version history. Requires GM role.
 
 **Response `204 No Content`**
 
@@ -5461,30 +5470,30 @@ Deletes a lore entry and its version history. Requires GM role.
 
 ### `GET /api/campaigns/{campaign_id}/lore/proposals`
 
-Returns pending bot-proposed lore entries awaiting GM review. Requires GM role.
+Returns pages the bot suggested, awaiting GM review. Requires GM role.
 
-**Response `200`:** Array of lore entry objects (same shape as above, `proposed_by_bot: true`).
+**Response `200`:** Array of page objects (same shape as above, `proposed_by_bot: true`).
 
 ---
 
 ### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/approve`
 
-Approves a bot-proposed lore entry, making it visible to all members. Requires GM role.
+Approves a bot-proposed page, making it visible to all members. Requires GM role.
 
-If `proposed_for_entry_id` is set, approval updates that existing lore entry
+If `proposed_for_entry_id` is set, approval updates that existing page
 and records the previous version in lore history instead of creating a
 duplicate entry.
 
-**Response `200`:** Updated lore entry object (`proposed_by_bot` becomes `false`).
+**Response `200`:** Updated page object (`proposed_by_bot` becomes `false`).
 
 ---
 
-### Fill it in — `/api/campaigns/{campaign_id}/wiki/fill/…` (#1328)
+### Fill it in: `/api/campaigns/{campaign_id}/wiki/fill/…` (#1328)
 
 Dice for the wiki editor and the company template. Design: `docs/design/fill-it-in.md`.
 All three routes are for **whoever may make pages** (`wiki_edit.create_right`): a GM
 always; a player where the campaign lets players write, and where it says "players
-suggest" Save makes **proposals** for the GMs' queue, as a hand-made page does. Where
+suggest" Save makes **suggestions** for the GMs' queue, as a hand-made page does. Where
 the GMs write the wiki, a player gets `403` with the campaign's sentence. Errors are
 `{"detail": "..."}`. Rate limits (per client address, the app's limiter): rolls and
 the company `60/minute`, save `10/minute` (`429`).
@@ -5538,9 +5547,9 @@ business page's draft:
                           { "label": "Want", "value": "…", "visibility": "gm" },
                           { "label": "Fear", "value": "…", "visibility": "gm" } ] } ] }
 ```
-What it does is the business page's text; the owner's secret and each rumour are
+What it does is the business page's text; the owner's secret and each rumor are
 `:::gm` blocks on the page they are about; want and fear are GM-only facts on the
-owner. A **player's** draft leaves the GM-only parts out (a player could not save
+owner. A **player's** draft leaves the GM-only parts out (a player couldn't save
 them). `Staff` is one fact per person.
 
 **`POST …/wiki/fill/save`** → `201`. One transaction.
@@ -5560,7 +5569,7 @@ them). `Staff` is one fact per person.
 - A fact points at another page of the save by `page_key` (its value is that page's
   title), or at a page the campaign has by `related_entry_id`. That page must be in
   this campaign and visible to the reader, else `422` (a page elsewhere and one the
-  reader can't see are not told apart).
+  reader can't see aren't told apart).
 - Limits: 12 new pages (counting the editor's own new page), 40 facts per page, the
   existing title (200) and value (300) lengths; the text goes through the wiki's text
   checks (a player can't write a `:::gm` block or a non-public fact: `403`/`422`).
@@ -5571,17 +5580,17 @@ them). `Staff` is one fact per person.
   (`key` is `"page"` for the editor's page; `existing_id` is null when the clash is
   between two pages of the save). Nothing is renamed.
 - A page's one-line AI summary is queued after the commit, **only for a page the
-  request gave text** (and not for a proposal).
+  request gave text** (and not for a suggestion).
 
 **Response `201`:** `{ "page": {…lore entry…}, "made": [ { "key": "p1", "id": "uuid", "title": "…" } ] }`.
 Under "players suggest": **`202`** `{ "detail": "…", "suggested": true, "page_id": "uuid", "made": […] }`,
-the pages being proposals (`proposed_by_bot`), and `403` for facts on an existing page.
+the pages being suggestions (`proposed_by_bot`), and `403` for facts on an existing page.
 
 ---
 
 ### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/versions`
 
-Returns the edit history for a lore entry, newest first. Requires GM role.
+Returns the edit history for a page, newest first. Requires GM role.
 
 **Response `200`:**
 ```json
@@ -5605,19 +5614,19 @@ Three routes take a picture as `multipart/form-data` with one part, `file`:
 
 | Route | Who | Size cap | Most pixels |
 |-------|-----|----------|-------------|
-| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image` — a page's picture. **`200`** `{ "image_url": "string" }` | anyone who may edit the page directly | `MEDIA_MAX_UPLOAD_BYTES` (8 MB) | 4080×3072, about 12.5 million; a JPEG over that is stored smaller (below) |
-| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/attachments` — a file on a page (an image, a PDF or plain text). **`201`** the attachment | the same | the same | the same, for an image |
-| `POST /api/campaigns/{campaign_id}/maps/{map_id}/image` — a map's picture. **`200`** the map | GM | `MAP_MAX_UPLOAD_BYTES` (75 MB) | 8192×6144, about 50 million, and one frame |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image`: a page's picture. **`200`** `{ "image_url": "string" }` | anyone who may edit the page directly | `MEDIA_MAX_UPLOAD_BYTES` (8 MB) | 4080×3072, about 12.5 million; a JPEG over that is stored smaller (below) |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/attachments`: a file on a page (an image, a PDF or plain text). **`201`** the attachment | the same | the same | the same, for an image |
+| `POST /api/campaigns/{campaign_id}/maps/{map_id}/image`: a map's picture. **`200`** the map | GM | `MAP_MAX_UPLOAD_BYTES` (75 MB) | 8192×6144, about 50 million, and one frame |
 
 `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image/from-url` (GM only, body `{ "url": "https://…" }`) fetches a picture and puts it through the same check as the first row.
 
-A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips every scrap of metadata on every path — EXIF (a phone photo's **GPS** above all), XMP, ICC profiles, JPEG and GIF comments, and PNG text chunks — keeping only what a format needs to render (transparency, and an animation's frame timing). Before the EXIF goes, the orientation it carries is applied to the pixels (#1079): a photograph a phone stored as landscape pixels with `Orientation` 6 is stored upright, as every viewer showed it, and so for each of the eight orientations in a JPEG, a PNG or a WebP. A size told in a refusal, and a map's `width` and `height`, are the upright ones. An orientation that is not 1 to 8, or an EXIF block that cannot be read, is ignored and the picture is stored as its pixels lie. A picture stored before this is not changed: its orientation went with its EXIF, so one that is on its side is put right by uploading it again. A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
+A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips every scrap of metadata on every path (EXIF (a phone photo's **GPS** above all), XMP, ICC profiles, JPEG and GIF comments, and PNG text chunks) keeping only what a format needs to render (transparency, and an animation's frame timing). Before the EXIF goes, the orientation it carries is applied to the pixels (#1079): a photograph a phone stored as landscape pixels with `Orientation` 6 is stored upright, as every viewer showed it, and so for each of the eight orientations in a JPEG, a PNG or a WebP. A size told in a refusal, and a map's `width` and `height`, are the upright ones. An orientation that isn't 1 to 8, or an EXIF block that can't be read, is ignored and the picture is stored as its pixels lie. A picture stored before this isn't changed: its orientation went with its EXIF, so one that is on its side is put right by uploading it again. A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
 
-**The pixels are counted from the picture's header, before anything is decoded (#1074).** Memory to decode a picture goes by its pixels and not by the size of its file: a 450 KB PNG of 12000×12000 in one flat colour used to end the backend. The count is width × height × frames, and each side may be at most 16,384. Two kinds cost more to check and count for more, and an animated GIF has a rule of its own:
+**The pixels are counted from the picture's header, before anything is decoded (#1074).** Memory to decode a picture goes by its pixels and not by the size of its file: a 450 KB PNG of 12000×12000 in one flat color used to end the backend. The count is width × height × frames, and each side may be at most 16,384. Two kinds cost more to check and count for more, and an animated GIF has a rule of its own:
 
 | Kind | Counts | Largest page picture or attachment | Largest map |
 |------|--------|------------------------------------|-------------|
-| JPEG (RGB or grey, baseline), PNG, a GIF of one frame | once | 12.53 million pixels; a JPEG over that is made smaller, up to 108 million (below) | 50.33 million |
+| JPEG (RGB or gray, baseline), PNG, a GIF of one frame | once | 12.53 million pixels; a JPEG over that is made smaller, up to 108 million (below) | 50.33 million |
 | A CMYK JPEG | twice | 6.27 million as it is; over that, made smaller (below) | 25.17 million |
 | A progressive JPEG | twice for a page picture or attachment; **once** for a map | 6.27 million as it is; over that, made smaller up to 8.95 million (below) | 50.33 million |
 | An animated GIF | 6 × one frame + all its frames ÷ 4, and at most 1,000 frames | see below | not taken: a map is one picture |
@@ -5635,31 +5644,31 @@ A JPEG that says it holds more than one picture (a phone's HDR photograph, with 
 
 | Kind of JPEG | Stored as it is, up to | Made smaller, up to | Decoded to |
 |--------------|-----------------------:|--------------------:|------------|
-| Baseline, RGB or grey | 12.53 million pixels | 108 million (12000×9000) | at most 12.53 million |
+| Baseline, RGB or gray | 12.53 million pixels | 108 million (12000×9000) | at most 12.53 million |
 | Baseline, CMYK | 6.27 million | 108 million | at most 6.27 million (it is held twice) |
 | Progressive, or with more than one scan | 6.27 million | 8.95 million | a half each way |
 | Progressive and CMYK | 4.18 million (it counts three times) | 6.96 million | a half each way |
 
 A progressive JPEG's ceiling is low because the decoder holds the whole picture as coefficients before it scales anything, whatever scale it is asked for. The same photograph saved as a baseline ("standard") JPEG may be 108 million pixels.
 
-- **Only a JPEG.** The image library cannot decode a PNG or a WebP smaller than it is, so one over the bound is refused as before, and the sentence says a JPEG of the same picture may be larger. An arithmetic-coded or lossless JPEG (no camera writes one) is not made smaller either. **A map is never made smaller**: it has its own bound and is decoded whole in the worker.
+- **Only a JPEG.** The image library can't decode a PNG or a WebP smaller than it is, so one over the bound is refused as before, and the sentence says a JPEG of the same picture may be larger. An arithmetic-coded or lossless JPEG (no camera writes one) isn't made smaller either. **A map is never made smaller**: it has its own bound and is decoded whole in the worker.
 - **Nothing in the response says the picture was made smaller.** The page-picture route answers `{ "image_url": "…" }` and the attachment route the attachment (`bytes` is the size of the stored file); neither carries a width or a height, and nothing stores one for a page's picture or an attachment. The picture served at `image_url`, or at the attachment's file route, is the smaller one.
 - **The size cap comes first.** A JPEG over `MEDIA_MAX_UPLOAD_BYTES` (8 MB) is refused for its size whatever its pixels, and a phone's 48 MP photograph is often larger than that.
 
 **A GIF's frames may not reach past the logical screen.** A GIF carries a screen size and a size and position per frame; a frame that reaches past the screen makes the image library grow its buffer and allocate at the larger size on decode. Every frame's extent is checked from the raw bytes before anything is decoded, and a GIF with a frame larger than the screen is refused.
 
-**A picture's metadata is removed before it is opened, not only before it is stored (#1087).** Opening a picture makes the image library parse its metadata in full — a JPEG's EXIF is read to find the resolution, following every directory entry to the bytes it names — and that cost is the file's to set, not the picture's: a 70 kB JPEG could take the open alone to over a gigabyte, before the pixel check above. So every metadata segment (EXIF, the MPF multi-picture directory, ICC, Photoshop, XMP and comment segments in a JPEG; text, ICC and EXIF chunks in a PNG; EXIF, XMP and ICC chunks in a WebP; comment, plain-text and application extensions in a GIF) is stripped from the bytes before the library is handed them, leaving the structure and the pixels. The JFIF `APP0` and a 12-byte Adobe `APP14` are kept, because the JPEG decoder reads them (the Adobe transform byte tells YCCK from CMYK and RGB from YCbCr; dropping it would change the stored colours), not for any metadata they carry. A file built from more than a few thousand such segments is refused with `This picture is built from far more pieces than any ordinary one, which would be slow to read. It was not read.`; a picture's own image data (a PNG's `IDAT`/`fdAT`, a WebP's image chunks — an honest large picture has thousands) is not counted towards that limit. Honest files keep working: a phone photo with an embedded thumbnail and a maker note, an HDR/MPO with a second image, and an edited photo with a large XMP block are all taken, and a photo's EXIF orientation is still honoured (its tag is read as the metadata is dropped).
+**A picture's metadata is removed before it is opened, not only before it is stored (#1087).** Opening a picture makes the image library parse its metadata in full; a JPEG's EXIF is read to find the resolution, following every directory entry to the bytes it names, and that cost is the file's to set, not the picture's: a 70 kB JPEG could take the open alone to over a gigabyte, before the pixel check above. So every metadata segment (EXIF, the MPF multi-picture directory, ICC, Photoshop, XMP and comment segments in a JPEG; text, ICC and EXIF chunks in a PNG; EXIF, XMP and ICC chunks in a WebP; comment, plain-text and application extensions in a GIF) is stripped from the bytes before the library is handed them, leaving the structure and the pixels. The JFIF `APP0` and a 12-byte Adobe `APP14` are kept, because the JPEG decoder reads them (the Adobe transform byte tells YCCK from CMYK and RGB from YCbCr; dropping it would change the stored colors), not for any metadata they carry. A file built from more than a few thousand such segments is refused with `This picture is built from far more pieces than any ordinary one, which would be slow to read. It was not read.`; a picture's own image data (a PNG's `IDAT`/`fdAT`, a WebP's image chunks; an honest large picture has thousands) isn't counted towards that limit. Honest files keep working: a phone photo with an embedded thumbnail and a maker note, an HDR/MPO with a second image, and an edited photo with a large XMP block are all taken, and a photo's EXIF orientation is still honored (its tag is read as the metadata is dropped).
 
-**An animated GIF** is held to what it costs to write again, which goes mostly by the size of one frame: `6 × width × height + width × height × frames ÷ 4` may be at most 12.53 million, and it may have at most 1,000 frames. Many small frames are cheap and two large ones are not: 480×270 may have 362 frames, 800×600 may have 80, 1280×720 may have 30, and the largest frame an animation may have is 1.93 million pixels (1851×1041, with two frames). The total over all frames is at most 50 million pixels, which also keeps the check to a few seconds. A GIF is written again from its decoded frames, and one that would come out at more than twice the size cap (16 MB) is refused while it is being written. An animated PNG or WebP is not kept as an animation (its first frame is stored), and is counted by the plain rule above.
+**An animated GIF** is held to what it costs to write again, which goes mostly by the size of one frame: `6 × width × height + width × height × frames ÷ 4` may be at most 12.53 million, and it may have at most 1,000 frames. Many small frames are cheap and two large ones aren't: 480×270 may have 362 frames, 800×600 may have 80, 1280×720 may have 30, and the largest frame an animation may have is 1.93 million pixels (1851×1041, with two frames). The total over all frames is at most 50 million pixels, which also keeps the check to a few seconds. A GIF is written again from its decoded frames, and one that would come out at more than twice the size cap (16 MB) is refused while it is being written. An animated PNG or WebP isn't kept as an animation (its first frame is stored), and is counted by the plain rule above.
 
 **Refusals**, all `422` with `{ "detail": "…" }`, and all before the picture is decoded:
 
 | When | `detail` |
 |------|----------|
-| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` A PNG, a WebP or a GIF of one frame that a JPEG could be larger than is told so (#1096): `This picture is 5712 × 4284 pixels, 24.47 million pixels in all. The largest picture taken here is 12.53 million pixels. A JPEG of the same picture may be larger, up to 108 million pixels: it is made smaller as it is stored.` A JPEG past the ceiling of its kind: `This picture is 12000 × 9001 pixels, 108.01 million pixels in all. The largest JPEG taken here is 108 million pixels.` (`The largest CMYK JPEG …` for a CMYK one), and a progressive one: `This picture is 3600 × 2700 pixels, 9.72 million pixels in all. The largest progressive JPEG taken here is 8.95 million pixels. As a baseline JPEG it may be 108 million pixels.` A map's progressive or CMYK JPEG, and a JPEG of a kind that is not made smaller, keep the earlier wording (`… The largest CMYK picture taken here is 25.17 million pixels. As an RGB JPEG or a PNG it may be 50.33 million pixels.`). With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
+| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` A PNG, a WebP or a GIF of one frame that a JPEG could be larger than is told so (#1096): `This picture is 5712 × 4284 pixels, 24.47 million pixels in all. The largest picture taken here is 12.53 million pixels. A JPEG of the same picture may be larger, up to 108 million pixels: it is made smaller as it is stored.` A JPEG past the ceiling of its kind: `This picture is 12000 × 9001 pixels, 108.01 million pixels in all. The largest JPEG taken here is 108 million pixels.` (`The largest CMYK JPEG …` for a CMYK one), and a progressive one: `This picture is 3600 × 2700 pixels, 9.72 million pixels in all. The largest progressive JPEG taken here is 8.95 million pixels. As a baseline JPEG it may be 108 million pixels.` A map's progressive or CMYK JPEG, and a JPEG of a kind that isn't made smaller, keep the earlier wording (`… The largest CMYK picture taken here is 25.17 million pixels. As an RGB JPEG or a PNG it may be 50.33 million pixels.`). With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
 | A GIF with a frame larger than the screen | `This GIF has a frame larger than the picture itself, which no ordinary GIF does. It was not read.` |
-| A JPEG with no picture in it, or whose header is not one a decoder reads: no scan, an end-of-image or a second start-of-image before the scan, a segment whose length is under two or runs past the end of the file (#1096) | `Could not decode image: this JPEG has no picture in it`, `Could not decode image: bad JPEG segment length` or `Could not decode image: bad JPEG marker 0x…` |
-| A JPEG over the bound whose smaller decode did not take (not expected: it would mean the image library changed) | `This picture is larger than this server keeps, and it could not be made smaller on the way in. A smaller copy of it will be taken.` |
+| A JPEG with no picture in it, or whose header isn't one a decoder reads: no scan, an end-of-image or a second start-of-image before the scan, a segment whose length is under two or runs past the end of the file (#1096) | `Could not decode image: this JPEG has no picture in it`, `Could not decode image: bad JPEG segment length` or `Could not decode image: bad JPEG marker 0x…` |
+| A JPEG over the bound whose smaller decode didn't take (not expected: it would mean the image library changed) | `This picture is larger than this server keeps, and it could not be made smaller on the way in. A smaller copy of it will be taken.` |
 | A JPEG with too many scans | `This JPEG has more than 32 scans, which no ordinary one does and which would be slow to read. It was not read.` |
 | An animated GIF with too many frames for its size | `This picture is 800 × 600 pixels in 100 frames, 48 million pixels in all. At 800 × 600 an animated GIF may have 80 frames here.` |
 | An animated GIF whose frames are too large | `This picture is 1920 × 1080 pixels in 30 frames. The largest frame an animated GIF may have here is 1.93 million pixels.` |
@@ -5671,7 +5680,7 @@ A progressive JPEG's ceiling is low because the decoder holds the whole picture 
 | Not a picture this takes | `Unsupported image type: <type>. Allowed: JPEG, PNG, WebP, GIF.` |
 | A page's picture or an attachment that is damaged | `This image is damaged or incomplete, so it could not be read.` |
 
-**A map's picture is checked after the route has answered, in the worker.** Decoding a large map does not fit in the backend whatever its pixel bound. So the map route stores the upload on disk in pieces, refuses at once what the table above can tell from the header, and answers `200` with the map as it now stands:
+**A map's picture is checked after the route has answered, in the worker.** Decoding a large map doesn't fit in the backend whatever its pixel bound. So the map route stores the upload on disk in pieces, refuses at once what the table above can tell from the header, and answers `200` with the map as it now stands:
 
 ```json
 { "id": "uuid", "tiles_status": "cutting", "tiles_failure_reason": null, "has_image": false, "width": null, "height": null, "…": "…" }
@@ -5680,7 +5689,7 @@ A progressive JPEG's ceiling is low because the decoder holds the whole picture 
 Poll `GET /api/campaigns/{campaign_id}/maps/{map_id}` until `tiles_status` is no longer `cutting`:
 
 - `has_image` turns `true`, with `width` and `height`, as soon as the picture has passed; `tiles_status` turns `ready` when its tiles are cut. `GET …/maps/{map_id}/image` is `404` until the picture has passed.
-- If the picture does not pass, `tiles_status` is `failed` and `tiles_failure_reason` says why, in a sentence for the GM: the pixel sentence above, `That picture couldn't be read as an image.`, `This image is damaged or incomplete, so it could not be read.`, `The server couldn't finish checking that picture.` (the check ended its worker; it is not tried again) or `The server couldn't start checking that picture.` (the task could not be queued; this one is in the upload's own `200`). Each is followed by what the map has now: `The map has no picture. Add its picture again.` or `The map keeps the picture it had.`
+- If the picture doesn't pass, `tiles_status` is `failed` and `tiles_failure_reason` says why, in a sentence for the GM: the pixel sentence above, `That picture couldn't be read as an image.`, `This image is damaged or incomplete, so it could not be read.`, `The server couldn't finish checking that picture.` (the check ended its worker; it isn't tried again) or `The server couldn't start checking that picture.` (the task couldn't be queued; this one is in the upload's own `200`). Each is followed by what the map has now: `The map has no picture. Add its picture again.` or `The map keeps the picture it had.`
 - **A map that already had a picture keeps it, and keeps serving it and its size, until the new one has passed.** Only then are the old picture and the tiles cut from it removed. If the new one fails, nothing of the old one is touched.
 - A second upload before the first has been checked takes its place; so does an upload over a picture that came in an import and is still waiting.
 
@@ -5693,17 +5702,17 @@ The worker must be running for a map to get its picture (`docs/OPERATIONS.md`, "
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json` — everything, for `POST /api/campaigns/import` (schema version 20: a sheet holds no id of a content pack or a record, and names each record it came from as `rule_ref`, described below (#1095); since 19, a rule names its content pack and its record in it, as `rule_ref` on a shelf card, a pin and a prep item and `based_on_rule` on a page, described below (#1070); since 18, each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
-- `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
-- `wiki/<type>_<title>.md` — one file per approved lore entry that is not in the bin. A quest's file has a `## Quest` section (status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives), and a page with a sheet a `## Stat block` section (the block as the page prints it). Both are the GM's own view: an objective or a line the table does not read is there, followed by `  - Visibility: <kind>`, as a fact is
-- `media/lore/<key>.<ext>` — a live page's picture; `media/bin/lore/<key>.<ext>` — the picture of a page in the bin
-- `media/files/<key>_<n>.<ext>` — a live page's attachments (a handout's PDF, an image, a text file), in the order they were added; `media/bin/files/<key>_<n>.<ext>` — those of a page in the bin (schema 18)
-- `media/maps/<key>.<ext>` — each map's original image (schema 18). A map's tiles are not in the archive: they are cut again on the server that imports it
-- `milestones.md` — all milestones in chronological order
-- `members.md` — member roster: each member's name and role on one line, and their character under it (`  - Character: *Name* (the character's pronouns: …)`), then sheet URL and notes. The pronouns are the character's and say so; a player's own pronouns are never in the archive
-- `README.md` — campaign overview; it counts the live pages, says how many pages are in the bin, and under `## Files left out` lists each file the archive had no room for, with its page or its map (see "Files and the map", below)
+- `data.json`: everything, for `POST /api/campaigns/import` (schema version 20: a sheet holds no id of a content pack or a record, and names each record it came from as `rule_ref`, described below (#1095); since 19, a rule names its content pack and its record in it, as `rule_ref` on a shelf card, a pin and a prep item and `based_on_rule` on a page, described below (#1070); since 18, each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the trash, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references: not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121): never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility`: `mine`, `table` or `gm`: and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
+- `sessions/YYYY-MM-DD_<title>.md`: one file per non-canceled session (title, date, summary, transcript if present, the table note under `## Notes`)
+- `wiki/<type>_<title>.md`: one file per approved page that isn't in the trash. A quest's file has a `## Quest` section (status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives), and a page with a sheet a `## Stat block` section (the block as the page prints it). Both are the GM's own view: an objective or a line the table doesn't read is there, followed by `  - Visibility: <kind>`, as a fact is
+- `media/lore/<key>.<ext>`: a live page's picture; `media/bin/lore/<key>.<ext>`: the picture of a page in the trash
+- `media/files/<key>_<n>.<ext>`: a live page's attachments (a handout's PDF, an image, a text file), in the order they were added; `media/bin/files/<key>_<n>.<ext>`: those of a page in the trash (schema 18)
+- `media/maps/<key>.<ext>`: each map's original image (schema 18). A map's tiles aren't in the archive: they are cut again on the server that imports it
+- `milestones.md`: all milestones in chronological order
+- `members.md`: member roster: each member's name and role on one line, and their character under it (`  - Character: *Name* (the character's pronouns: …)`), then sheet URL and notes. The pronouns are the character's and say so; a player's own pronouns are never in the archive
+- `README.md`: campaign overview; it counts the live pages, says how many pages are in the trash, and under `## Files left out` lists each file the archive had no room for, with its page or its map (see "Files and the map", below)
 
-The Workbench's run history (the prompts, the provider, the model and the cost of each run) is not carried by an export (D283); what a GM kept from a run is.
+The Workbench's run history (the prompts, the provider, the model and the cost of each run) isn't carried by an export (D283); what a GM kept from a run is.
 
 **Response `200`:** `application/zip` with `Content-Disposition: attachment; filename="<campaign-name>_export.zip"` and a `Content-Length`. The archive is built in a temporary file on the server and sent from it (#991 part 2), so it is the server's disk that an export needs room on, not its memory: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". Pictures, attachments and maps are stored in the archive as they are, copied from their files and never held in memory; the text is deflated. **The archive is made to fit this server's own import limit** (`GET /api/admin/settings/import-limit`): a file that would take it past the limit is left out and listed, so an export can always be imported where it was made. The web app follows a link to this route, so the browser makes the download itself.
 
@@ -5715,32 +5724,32 @@ Any signed-in user. `multipart/form-data` with one field, `file`: the export's `
 
 **Response `202`:** the import's job, `{ "id": "uuid", "status": "waiting", "created_at": "datetime", "result": null, "status_code": null, "detail": null }`. Follow it with `GET /api/campaigns/import/jobs/{id}`, below. (`status` is `waiting` unless the worker has already got to it by the time the answer is written.)
 
-**What the import answers, once it is done** (the job's `result`; before #1054 this was the body of a `201`): `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }], "files_left_out": [{ "kind": "picture|attachment|map", "name": "string", "reason": "export|limit|pixels|too_large|count", "size_bytes": 0 }], "rule_links": { "relinked": 0, "other_version": 0, "left_alone": 0, "no_pack": 0, "no_entry": 0 } }`. `files_left_out` (schema 18) is each file that did not come, with the page or the map it belongs to: see "Files and the map", below. Both lists are `[]` when everything came. `rule_links` (schema 19) counts the rules that found their content pack on this server and the ones that did not: see "Rules and their content packs", below. Every count is `0` for a file with no rules and for a file older than schema 19.
+**What the import answers, once it is done** (the job's `result`; before #1054 this was the body of a `201`): `{ "id": "uuid", "name": "string", "unlinked_member_count": 0, "sheets_left_out": [{ "page": "string", "rules": "string" }], "files_left_out": [{ "kind": "picture|attachment|map", "name": "string", "reason": "export|limit|pixels|too_large|count", "size_bytes": 0 }], "rule_links": { "relinked": 0, "other_version": 0, "left_alone": 0, "no_pack": 0, "no_entry": 0 } }`. `files_left_out` (schema 18) is each file that didn't come, with the page or the map it belongs to: see "Files and the map", below. Both lists are `[]` when everything came. `rule_links` (schema 19) counts the rules that found their content pack on this server and the ones that didn't: see "Rules and their content packs", below. Every count is `0` for a file with no rules and for a file older than schema 19.
 
 **The file's size.** The largest file an import takes is an instance setting, **1 GB unless an administrator has changed it** (`GET|PUT /api/admin/settings/import-limit`, 100 MB to 4 GB). The limit is the file's own size, and the same number bounds what the archive may unpack to.
 
-- `413` `{"detail": "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign."}`: the file is over the limit. A request with a `Content-Length` over it is refused before any of the file is read; one without (a chunked upload) is refused the moment the bytes received pass it. Nothing over the limit is written to disk. The server may answer while the client is still sending.
+- `413` `{"detail": "This file is larger than the 1,024 MB limit on imports. An administrator can raise it in Admin → Import a campaign."}`: the file is over the limit. A request with a `Content-Length` over it is refused before any of the file is read; one without (a chunked upload) is refused the moment the bytes received pass it. Nothing over the limit is written to disk. The server may answer while the client is still sending.
 - `507` `{"detail": "This server ran out of room while receiving the file. Nothing was imported."}`: the disk the upload is held on filled up.
 - A job that ends `failed` with `status_code` `507` and `"This server ran out of room while storing the campaign's files. Nothing was imported."`: the media volume filled up as a picture, an attachment or a map was stored (schema 18). What the import had stored is removed.
 
-**When the import is refused before its body is read** (#991 part 2, so that a slow or many-at-once upload cannot exhaust the server's disk or memory):
+**When the import is refused before its body is read** (#991 part 2, so that a slow or many-at-once upload can't exhaust the server's disk or memory):
 
 - `503` `{"detail": "Another import is in progress on this server. Try again in a few minutes."}`, with a `Retry-After` header: two imports are already under way on this server. Retry shortly.
 - `429` `{"detail": "You already have an import in progress. Wait for it to finish before starting another."}`: this user already has an import under way; one person has one at a time.
 
 An import is **under way** from the moment its upload begins until its job ends: while the file arrives, while it waits for the worker, and while it is read. The two limits are counted from the jobs themselves, so they hold for the whole server however many backend processes it runs (before #1054 they were counted in each process, of uploads only). An upload that has sent nothing for five minutes no longer counts.
 
-- `503` `{"detail": "This server could not start reading the file. Nothing was imported. Try again in a few minutes."}`: the file was received and the worker could not be asked to read it (its queue is unreachable). The file is removed.
-- `408` `{"detail": "The upload stopped partway and was not received in time. Nothing was imported. Try again."}`: no bytes of the body arrived for 120 seconds while it was being received.
-- `408` `{"detail": "The upload was arriving too slowly to finish and was stopped. Nothing was imported. Try again on a faster connection."}`: more than 120 seconds in, the upload had averaged under 64 KiB a second (about 0.5 Mbit/s) since it began. A floor on progress, not only on silence, so that a client sending a byte now and then cannot hold one of the server's two places.
+- `503` `{"detail": "This server could not start reading the file. Nothing was imported. Try again in a few minutes."}`: the file was received and the worker couldn't be asked to read it (its queue is unreachable). The file is removed.
+- `408` `{"detail": "The upload stopped partway. Nothing was imported. Try again."}`: no bytes of the body arrived for 120 seconds while it was being received.
+- `408` `{"detail": "Quest Board stopped the upload because it was too slow. Nothing was imported. Try again on a faster connection, or later."}`: more than 120 seconds in, the upload had averaged under 64 KiB a second (about 0.5 Mbit/s) since it began. A floor on progress, not only on silence, so that a client sending a byte now and then can't hold one of the server's two places.
 
 **What is refused, each in words and with nothing imported** (#1054). The file is held on disk and read one named entry at a time; an entry's declared size is checked before it is read, and the bytes it really unpacks to are counted as they are read, so a file that lies about a size is refused without being unpacked. The first eight rows are refused by the request itself, as a `422` `{"detail": "…"}`. The rest need the file read, so they are the job's end: `status` `failed`, `status_code` `422`, and the sentence in `detail`.
 
 | The file | `detail` |
 |----------|----------|
-| Its name does not end in `.zip` | `Uploaded file must be a .zip archive.` |
+| Its name doesn't end in `.zip` | `Uploaded file must be a .zip archive.` |
 | The form has no `file` | `No file was uploaded. Choose the export's .zip file.` |
-| It is not a zip, or is cut short | `Uploaded file is not a valid zip archive.` |
+| It isn't a zip, or is cut short | `Uploaded file is not a valid zip archive.` |
 | It has no `data.json` | `This archive does not contain a data.json file. …` |
 | It has more than 20,000 entries | `This archive has more than 20,000 files in it, which is more than a Quest Board export holds. Nothing was imported.` |
 | Two entries share a name | `This archive holds two files named '<name>'. A Quest Board export never does. Nothing was imported.` |
@@ -5749,18 +5758,18 @@ An import is **under way** from the moment its upload begins until its job ends:
 | `data.json` unpacks to more than 24 MB | `'data.json' in this archive is larger than an import takes (24 MB). Nothing was imported.` |
 | `data.json` holds more than 1,200,000 values (its commas, colons and opening brackets outside strings: every value and every key) | `data.json holds more than an import reads (1,200,000 values). Nothing was imported.` |
 | It holds more of one kind of thing than an import takes: more than 5,000 sessions, 50,000 wiki pages, 500 members or 500,000 transcript lines, or more of a smaller thing than its own bound (#1105). Counted before anything is built, and the first kind over is the one named | `This file has 80,000 sessions; the most taken in one import is 5,000. Nothing was imported.` |
-| Reading it grows the worker's process by more than 400 MB all the same: the backstop, for what a count does not see (the size of the text inside the rows). A file at the bounds above does not reach it | `This file holds more than this server can read in one import. Nothing was imported.` |
-| `data.json` is not JSON, or is nested too deeply to parse | `data.json is not valid JSON: …` / `data.json is nested too deeply to read.` |
+| Reading it grows the worker's process by more than 400 MB all the same: the backstop, for what a count doesn't see (the size of the text inside the rows). A file at the bounds above doesn't reach it | `This file holds more than this server can read in one import. Nothing was imported.` |
+| `data.json` isn't JSON, or is nested too deeply to parse | `data.json is not valid JSON: …` / `data.json is nested too deeply to read.` |
 | `data.json` is JSON but not an object | `data.json is not a Quest Board export: it must hold one object.` |
 | In a file older than schema 18, a page's picture unpacks to more than the picture limit (`MEDIA_MAX_UPLOAD_BYTES`, 8 MB). In a schema 18 file it is left out and listed instead (`too_large`) | `Lore entry '<title>' has an invalid bundled image: '<path>' in this archive is larger than an import takes (8 MB). Nothing was imported.` |
 | Two files in `data.json` (attachments or maps' pictures) name one entry (schema 18) | `This archive names '<path>' as more than one file. A Quest Board export never does. Nothing was imported.` |
-| An attachment is not an image, a PDF or plain text, or is one that cannot be read (schema 18) | `Lore entry '<title>' has an invalid bundled file: Unsupported file type: <type>. Allowed: an image, a PDF or plain text.` (or the upload route's own words for a damaged image or PDF) |
-| A map's picture is not a JPEG, PNG, WebP or GIF, or its header cannot be read (schema 18) | `Map '<name>' has an invalid bundled image: Unsupported image type: <type>. Allowed: JPEG, PNG, WebP, GIF.` |
-| `data.json` names a file that is not in the archive, and does not say it was left out | `Lore entry '<title>' references missing file '<path>'.` / `Map '<name>' references missing image asset '<path>'.` |
-| An entry is larger than its header says, or does not match its checksum | `'<name>' in this archive is damaged and could not be read. Nothing was imported.` (or `… is not the size the archive says it is.`) |
+| An attachment isn't an image, a PDF or plain text, or is one that can't be read (schema 18) | `Lore entry '<title>' has an invalid bundled file: Unsupported file type: <type>. Allowed: an image, a PDF or plain text.` (or the upload route's own words for a damaged image or PDF) |
+| A map's picture isn't a JPEG, PNG, WebP or GIF, or its header can't be read (schema 18) | `Map '<name>' has an invalid bundled image: Unsupported image type: <type>. Allowed: JPEG, PNG, WebP, GIF.` |
+| `data.json` names a file that isn't in the archive, and doesn't say it was left out | `Lore entry '<title>' references missing file '<path>'.` / `Map '<name>' references missing image asset '<path>'.` |
+| An entry is larger than its header says, or doesn't match its checksum | `'<name>' in this archive is damaged and could not be read. Nothing was imported.` (or `… is not the size the archive says it is.`) |
 | Everything read from it, together, is over the import limit | `This archive unpacks to more than the 1,024 MB this server takes in an import. Nothing was imported.` In a schema 18 file this is `data.json` alone going over: a picture, an attachment or a map that would go over is **left out and listed** instead (`files_left_out`), and the import goes on |
 
-The fixed bounds (`data.json`'s 24 MB and 1,200,000 values, 20,000 entries, how many of each kind of thing one import takes, and the 400 MB an import may grow the worker by while it is read) are not settings. Every kind and its bound is listed in `docs/OPERATIONS.md`, "How much one import takes"; the numbers live in `app/services/import_bounds.py`. `data.json` is the one part of the archive that is read into memory, and parsing it costs many times its size, so its bounds are set by the worker's 1 GB and not by how large an export might be: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". They were 8 MB and 400,000 values until the worker took over the reading from the backend, which has half the memory (#1054).
+The fixed bounds (`data.json`'s 24 MB and 1,200,000 values, 20,000 entries, how many of each kind of thing one import takes, and the 400 MB an import may grow the worker by while it is read) aren't settings. Every kind and its bound is listed in `docs/OPERATIONS.md`, "How much one import takes"; the numbers live in `app/services/import_bounds.py`. `data.json` is the one part of the archive that is read into memory, and parsing it costs many times its size, so its bounds are set by the worker's 1 GB and not by how large an export might be: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". They were 8 MB and 400,000 values until the worker took over the reading from the backend, which has half the memory (#1054).
 
 The `campaign` object carries `rsvp_nudge_minutes`, the lead time of the automatic "who hasn't answered" nudge (#1158); `null` is "off" and imports as off, and a file without the key (one made before it existed) imports with the default of 2880. It is an optional setting like the others in that object, so the schema version is unchanged.
 
@@ -5768,13 +5777,13 @@ An import of a file whose `schema_version` is newer than this server reads is re
 
 #### An import's job: `GET /api/campaigns/import/jobs/{id}`
 
-Where an import has got to (#1054). **The person who started it, and an instance administrator.** To anyone else it is the same `404` as a job that does not exist (a refusal's sentence can name what is in the file), and so is a job whose file is still arriving.
+Where an import has got to (#1054). **The person who started it, and an instance administrator.** To anyone else it is the same `404` as a job that doesn't exist (a refusal's sentence can name what is in the file), and so is a job whose file is still arriving.
 
 **Response `200`:** `{ "id": "uuid", "status": "waiting|working|done|failed", "created_at": "datetime", "result": {…}|null, "status_code": 422|null, "detail": "string"|null }`.
 
 | `status` | Means | Carries |
 |----------|-------|---------|
-| `waiting` | The file is on the server and the worker has not started on it. The worker reads one import at a time, and not while it is checking a map's picture | |
+| `waiting` | The file is on the server and the worker hasn't started on it. The worker reads one import at a time, and not while it is checking a map's picture | |
 | `working` | The worker is reading it | |
 | `done` | The campaign exists | `result`: what the import answers, above |
 | `failed` | Nothing was imported | `detail`, the sentence for the person importing, and `status_code`, the HTTP status the import would have been refused with when it was one request |
@@ -5783,17 +5792,17 @@ A job that fails, beyond the `422`s and the `507` above:
 
 | `status_code` | `detail` | When |
 |---|---|---|
-| `500` | `The server stopped while it was reading this file. Nothing was imported. Try again; if it stops again, the file holds more than this server can read.` | The worker process died while reading (out of memory, a restart). **The file is not read a second time**; what it had stored is removed |
+| `500` | `The server stopped while it was reading this file. Nothing was imported. Try again; if it stops again, the file holds more than this server can read.` | The worker process died while reading (out of memory, a restart). **The file isn't read a second time**; what it had stored is removed |
 | `500` | `Reading this file took longer than this server allows an import. Nothing was imported.` | 45 minutes of reading, whatever the import was in the middle of |
 | `500` | `Something went wrong on this server while it was reading the file. Nothing was imported. Try again.` | An error of the server's own |
 | `500` | `The uploaded file was no longer on this server when it came to be read. Nothing was imported. Try again.` | The upload was removed from under the job |
 | `503` | `This server was busy for too long to read the file. Nothing was imported. Try again.` | About an hour of asking for the worker's turn |
 | `503` | `This server did not get to the file in time. Nothing was imported. Try again.` | Eight hours waiting with no worker taking it |
-| `503` | `This server could not start reading the file. Nothing was imported. Try again in a few minutes.` | The job could not be queued (also the request's own `503`, above) |
+| `503` | `This server could not start reading the file. Nothing was imported. Try again in a few minutes.` | The job couldn't be queued (also the request's own `503`, above) |
 
 A job's row is kept for seven days after it ends, then removed. The uploaded file is removed as soon as the job ends, however it ends.
 
-`422` for an `id` that is not a UUID.
+`422` for an `id` that isn't a UUID.
 
 #### My latest import: `GET /api/campaigns/import/jobs/latest`
 
@@ -5803,23 +5812,23 @@ The signed-in person's own newest import (#1054): one that is `waiting` or `work
 
 A GM of a campaign (an archived one too; an owner who is only a player is refused, as ownership grants no content, #644) can copy its **setup and world, without its history**. Three routes under `/api/campaigns/{id}`, all `require_gm`:
 
-- `GET /setup`: what the dialog draws. `{source_name, groups: [{kind, pages: [{id, title, kind, audience, default_ticked}]}], has_maps, map_count, safety_entries, packs: [{id, name}], affirmation: {version, text, text_sha256}, members: {players, gms}}`. The world's kinds (settlement, country, geography, organization, deity, business, historical_event, artifact, creature, concept, document, npc) come first and start ticked; `player_character`, `quest` and any page made from a session (`linked_session_id`, which the AI's proposals keep once approved) start unticked. `members` counts everyone but the caller.
-- `POST /setup-file`: "Save the setup as a file". Body `{pages: [uuid], maps: bool, include_safety: bool}`. Answers the zip (`<name>_setup.zip`). `422` `{"detail": "A page you chose is not in this campaign."}` for any id that is not a live page of this campaign. It holds no content packs (a pack travels as its own `.qbpack`).
-- `POST /clone`: "Start a new campaign from this one". Body `{name, pages, maps, include_packs, affirmed, affirmation_version, include_safety, invite_same_people}`. Answers `202` with the import's job (`ImportJobResponse`); follow it with `GET /api/campaigns/import/jobs/{id}` until `done`, whose `result.id` is the new campaign. The caller owns the new campaign and is its GM, and the import's one-at-a-time limits apply (`429`/`503`). `include_packs` copies the campaign's own content packs and needs the current affirmation, else `422` with `{"detail": …, "affirmation": {version, text}}` as the pack import answers; instance packs are untouched. `include_safety` (the table's lines and veils) is honoured only together with `invite_same_people`.
+- `GET /setup`: what the dialog draws. `{source_name, groups: [{kind, pages: [{id, title, kind, audience, default_ticked}]}], has_maps, map_count, safety_entries, packs: [{id, name}], affirmation: {version, text, text_sha256}, members: {players, gms}}`. The world's kinds (settlement, country, geography, organization, deity, business, historical_event, artifact, creature, concept, document, npc) come first and start ticked; `player_character`, `quest` and any page made from a session (`linked_session_id`, which the AI's suggestions keep once approved) start unticked. `members` counts everyone but the caller.
+- `POST /setup-file`: "Save the setup as a file". Body `{pages: [uuid], maps: bool, include_safety: bool}`. Answers the zip (`<name>_setup.zip`). `422` `{"detail": "A page you chose isn't in this campaign."}` for any id that isn't a live page of this campaign. It holds no content packs (a pack travels as its own `.qbpack`).
+- `POST /clone`: "Start a new campaign from this one". Body `{name, pages, maps, include_packs, affirmed, affirmation_version, include_safety, invite_same_people}`. Answers `202` with the import's job (`ImportJobResponse`); follow it with `GET /api/campaigns/import/jobs/{id}` until `done`, whose `result.id` is the new campaign. The caller owns the new campaign and is its GM, and the import's one-at-a-time limits apply (`429`/`503`). `include_packs` copies the campaign's own content packs and needs the current affirmation, else `422` with `{"detail": …, "affirmation": {version, text}}` as the pack import answers; instance packs are untouched. `include_safety` (the table's lines and veils) is honored only together with `invite_same_people`.
 
-With `invite_same_people`, each other member of the source gets an **ordinary invitation** in the new campaign (single use, 7 days, labelled with their name; listed by `GET /campaigns/{new}/invites`, whose items now carry `invited_role`). A GM of the source is invited as a GM (`invited_role: "gm"`, honoured when the invitation is redeemed or approved); the invites page itself still only makes players. Nobody is added directly.
+With `invite_same_people`, each other member of the source gets an **ordinary invitation** in the new campaign (single use, 7 days, labeled with their name; listed by `GET /campaigns/{new}/invites`, whose items now carry `invited_role`). A GM of the source is invited as a GM (`invited_role: "gm"`, honored when the invitation is redeemed or approved); the invites page itself still only makes players. Nobody is added directly.
 
 Each of the clone and the file writes `campaign.setup.copied_out` / `campaign.setup.file_saved` on the source and, for a clone, `campaign.setup.copied_from` on the new campaign (what was left unticked is counted there, not in the file).
 
-**The file** is `data.json` of the same schema version (21) with `"setup_only": true`, `"setup": {"copied_from": name}` and `campaign.setup_settings` (the settings a template copies: reminder offsets, scheduling default, quorum, retention overrides and so on), so any 4.6 server's ordinary import reads it. It is built from an allowlist: the settings, the game system, the calendar's definition (no dates), the wiki's templates and reputation levels, the chosen pages (and the maps, without the trail or any reveal) and, if asked, the lines and veils. Inside a copied page GM-only text stays GM-only, the page starts at its current text with no history, links to pages that were not copied are plain words, learned-in/appearances/timeline session links and footnotes citing a session or thread are dropped (a timeline event keeps its in-world date), a quest is `rumored` with no progress, and a character page carries no sheet.
+**The file** is `data.json` of the same schema version (21) with `"setup_only": true`, `"setup": {"copied_from": name}` and `campaign.setup_settings` (the settings a template copies: reminder offsets, scheduling default, quorum, retention overrides and so on), so any 4.6 server's ordinary import reads it. It is built from an allowlist: the settings, the game system, the calendar's definition (no dates), the wiki's templates and reputation levels, the chosen pages (and the maps, without the trail or any reveal) and, if asked, the lines and veils. Inside a copied page GM-only text stays GM-only, the page starts at its current text with no history, links to pages that weren't copied are plain words, learned-in/appearances/timeline session links and footnotes citing a session or thread are dropped (a timeline event keeps its in-world date), a quest is `rumored` with no progress, and a character page carries no sheet.
 
-**A one-shot** (`POST /api/campaigns` with `one_shot: true`, or the object form) has one pencilled-in session named from the campaign, one reminder a day before (`[1440]`), the nudge off (`rsvp_nudge_minutes: null`) and no series. Once its session is `completed` and the campaign is not archived, `GET /api/me/attention` carries one item of kind `archive_one_shot` for its GMs (`href: /campaigns/{id}/settings/archive`); `POST /api/campaigns/{id}/archive-suggestion/dismiss` (`204`, GM only, idempotent) ends it for good, and archiving ends it too.
+**A one-shot** (`POST /api/campaigns` with `one_shot: true`, or the object form) has one pencilled-in session named from the campaign, one reminder a day before (`[1440]`), the nudge off (`rsvp_nudge_minutes: null`) and no series. Once its session is `completed` and the campaign isn't archived, `GET /api/me/attention` carries one item of kind `archive_one_shot` for its GMs (`href: /campaigns/{id}/settings/archive`); `POST /api/campaigns/{id}/archive-suggestion/dismiss` (`204`, GM only, idempotent) ends it for good, and archiving ends it too.
 
-#### A wiki page in the bin travels, into the bin (schema 16, #1009)
+#### A wiki page in the trash travels, into the trash (schema 16, #1009)
 
-A GM who bins a wiki page has 30 days (the instance's `trash_retention_days`) to restore it. Moving the campaign does not end that: the page is in the archive, and an import puts it **straight into the new campaign's bin**, for the GMs only until one restores it, with the days it had left.
+A GM who moves a wiki page to the trash has 30 days (the instance's `trash_retention_days`) to restore it. Moving the campaign doesn't end that: the page is in the archive, and an import puts it **straight into the new campaign's trash**, for the GMs only until one restores it, with the days it had left.
 
-**In the archive** a binned page is in `data.json` and in nothing a person reads. It has no `wiki/*.md` file and is in no count; its picture is under `media/bin/lore/`. In `data.json` it is under `wiki_bin`, never under `lore_entries`:
+**In the archive** a trashed page is in `data.json` and in nothing a person reads. It has no `wiki/*.md` file and is in no count; its picture is under `media/bin/lore/`. In `data.json` it is under `wiki_bin`, never under `lore_entries`:
 
 ```json
 "wiki_bin": {
@@ -5836,9 +5845,9 @@ A GM who bins a wiki page has 30 days (the instance's `trash_retention_days`) to
 }
 ```
 
-Each page has every field a page in `lore_entries` has, plus `deleted_at` (when it went in the bin) and `deleted_by_member_key` (who put it there, or `null`). Its `key` is in the same space as the live pages' keys, so the rest of the file names it as it would a live page. A pending or rejected proposal is not a page and does not travel, in the bin or out of it.
+Each page has every field a page in `lore_entries` has, plus `deleted_at` (when it went in the trash) and `deleted_by_member_key` (who put it there, or `null`). Its `key` is in the same space as the live pages' keys, so the rest of the file names it as it would a live page. A pending or rejected suggestion isn't a page and doesn't travel, in the trash or out of it.
 
-**What hangs off a binned page travels as it stands in the old campaign**, where binning a page changes that one row and nothing else:
+**What hangs off a trashed page travels as it stands in the old campaign**, where trashing a page changes that one row and nothing else:
 
 | Travels, naming the page by its key | Where |
 |---|---|
@@ -5851,19 +5860,19 @@ Each page has every field a page in `lore_entries` has, plus `deleted_at` (when 
 | a wiki card, a pin and a prep item of it; a plan NPC's page | `shelf.cards`, `shelf.pins`, `prep.items`, `plan.npcs[].lore_key` |
 | a reveal of it, and a reveal of its card | `shelf.reveals` |
 
-What a wiki page has that no page's export carries stays behind, for a binned page as for a live one: its history, drafts and suggestions, attached files, map pins, the wiki's feed, and each person's own notes; and of its sheet, the sheet's own history and a character still being started (below).
+What a wiki page has that no page's export carries stays behind, for a trashed page as for a live one: its history, drafts and suggestions, attached files, map pins, the wiki's feed, and each person's own notes; and of its sheet, the sheet's own history and a character still being started (below).
 
-**On import** every page in `wiki_bin.pages` is written with `deleted_at` already set, in the same INSERT as the row. It is never live and then binned, and the import is one transaction, so a failed import leaves no row at all, and no file: what it had written to the private store is removed with it (#991 part 2; before that a page's picture stayed there, with no row behind it). Then:
+**On import** every page in `wiki_bin.pages` is written with `deleted_at` already set, in the same INSERT as the row. It is never live and then in the trash, and the import is one transaction, so a failed import leaves no row at all, and no file: what it had written to the private store is removed with it (#991 part 2; before that a page's picture stayed there, with no row behind it). Then:
 
-- **It keeps its time.** `deleted_at` is the file's, so the bin counts down from where it was. A time in the future, one that cannot be read, or none at all, becomes the moment of the import: being listed in `wiki_bin` is what bins a page, and a file cannot buy one longer in the bin than the bin gives. `deleted_by_member_key` is read by nobody: members come in as placeholders, so who binned it is `null`.
-- **A page already past the bin's days when it arrives gets seven days from the import (#1055, D270).** One whose time is already up (`deleted_at` plus the instance's bin days is no later than the moment of the import) is not destroyed by the import and is not left to the next daily purge either: it is in the bin with a `purge_at` seven days away, and a GM can restore it until then. It is stored as `deleted_at` = the import's moment + 7 days - the bin's days (never later than the import, since the bin's days are never under 7), so the bin's list and `purge_trashed_lore_entries` both count `deleted_at` plus the bin's days and agree on the date; the list's `deleted_at` for such a page is therefore earlier than the day the page was really binned in either campaign. A page with any time left, even one day, keeps its own `deleted_at` and its own `purge_at`. Exporting an imported campaign writes the stored time as it stands, so an extended page imported again at once has about seven days left and is not extended a second time, and no stored time is ever in the future.
-- **Everything else is as it is beside a binned page in the old campaign.** A link to its name finds no page; its own links are recorded for when it comes back. A relationship to it, a fact that points at it, a thread about it and an answer made canon in it are kept and read as they do there: a player is shown no relationship, a fact whose page they cannot open, a thread about nothing. Its card and prep item read from their snapshot. A reveal of it opens nothing until the page is restored and is not in a player's handouts list; but **what was shown at the table stays shown** until a GM takes it back (D265). That is a card shown from it, and also the page's own reveal when it has a session on it (a handout shown with a session, a stat block shown during play): `GET /api/sessions/{session_id}/revealed` lists it for the people it was shown to while the page is in the bin, in the old campaign and in the new one, by the title it was shown with (the table's name for it, never an unidentified item's true one).
+- **It keeps its time.** `deleted_at` is the file's, so the trash counts down from where it was. A time in the future, one that can't be read, or none at all, becomes the moment of the import: being listed in `wiki_bin` is what puts a page in the trash, and a file can't buy one longer in the trash than the trash gives. `deleted_by_member_key` is read by nobody: members come in as placeholders, so who in the trash it is `null`.
+- **A page already past the trash's days when it arrives gets seven days from the import (#1055, D270).** One whose time is already up (`deleted_at` plus the instance's trash days is no later than the moment of the import) isn't destroyed by the import and isn't left to the next daily purge either: it is in the trash with a `purge_at` seven days away, and a GM can restore it until then. It is stored as `deleted_at` = the import's moment + 7 days - the trash's days (never later than the import, since the trash's days are never under 7), so the trash's list and `purge_trashed_lore_entries` both count `deleted_at` plus the trash's days and agree on the date; the list's `deleted_at` for such a page is therefore earlier than the day the page was really in the trash in either campaign. A page with any time left, even one day, keeps its own `deleted_at` and its own `purge_at`. Exporting an imported campaign writes the stored time as it stands, so an extended page imported again at once has about seven days left and isn't extended a second time, and no stored time is ever in the future.
+- **Everything else is as it is beside a trashed page in the old campaign.** A link to its name finds no page; its own links are recorded for when it comes back. A relationship to it, a fact that points at it, a thread about it and an answer made canon in it are kept and read as they do there: a player is shown no relationship, a fact whose page they can't open, a thread about nothing. Its card and prep item read from their snapshot. A reveal of it opens nothing until the page is restored and isn't in a player's handouts list; but **what was shown at the table stays shown** until a GM takes it back (D265). That is a card shown from it, and also the page's own reveal when it has a session on it (a handout shown with a session, a stat block shown during play): `GET /api/sessions/{session_id}/revealed` lists it for the people it was shown to while the page is in the trash, in the old campaign and in the new one, by the title it was shown with (the table's name for it, never an unidentified item's true one).
 - **Restore** is the ordinary `POST /api/campaigns/{campaign_id}/lore/{entry_id}/restore`, and brings back what it would have in the old campaign.
-- A file from before schema 16 has no `wiki_bin`; a `wiki_bin` in a file that says it is older is not read.
+- A file from before schema 16 has no `wiki_bin`; a `wiki_bin` in a file that says it is older isn't read.
 
 #### A page's quest details and its sheet (schema 17, #991)
 
-Before schema 17 a quest came back as a plain page (no status, giver, reward or objectives, and so not in the quest log), and a character or a stat block as the block its page printed, with no sheet behind it. Both now travel **on the page's own object**, in `lore_entries` or, for a page in the bin, in `wiki_bin.pages`. So each goes where its page goes (into the bin with a binned page, where no player reads it), and a page has one of each and never two.
+Before schema 17 a quest came back as a plain page (no status, giver, reward or objectives, and so not in the quest log), and a character or a stat block as the block its page printed, with no sheet behind it. Both now travel **on the page's own object**, in `lore_entries` or, for a page in the trash, in `wiki_bin.pages`. So each goes where its page goes (into the trash with a trashed page, where no player reads it), and a page has one of each and never two.
 
 ```json
 {
@@ -5900,17 +5909,17 @@ Before schema 17 a quest came back as a plain page (no status, giver, reward or 
 
 `quest` and `sheet` are `null` on a page that has none. Beside them, at the top of the file: `sheet_definitions`, one `{system, system_name, entity_kind, version, key, name, source, digest, licence, document}` for each definition a sheet in the file was made under (`document` is `null` for a built-in one, and the whole definition for a pack's or a generated one); and on `campaign`, `game_system_key` (the registry system it is linked to, or `null`) and `advancement` (`xp` or `milestone`).
 
-**A quest.** Its giver, sessions and arc are named by the file's keys; a key that names nothing comes back as no link. A giver in the bin is kept: the quest reads as having no giver while that page is binned, and has it again when a GM restores the page. Whoever may read the page reads the quest's facts, in the old campaign and the new. **An objective keeps its own audience only if it was the table's or the main party's**; a hidden one comes back hidden, and one for named people or for one person comes back as `gm` (D263). `posted_by` (who started the rumour the quest was made from) is in the file and is not imported: members arrive as placeholders with no account.
+**A quest.** Its giver, sessions and arc are named by the file's keys; a key that names nothing comes back as no link. A giver in the trash is kept: the quest reads as having no giver while that page is in the trash, and has it again when a GM restores the page. Whoever may read the page reads the quest's facts, in the old campaign and the new. **An objective keeps its own audience only if it was the table's or the main party's**; a hidden one comes back hidden, and one for named people or for one person comes back as `gm` (D263). `posted_by` (who started the rumor the quest was made from) is in the file and isn't imported: members arrive as placeholders with no account.
 
 **A sheet.**
 
 - **What travels**: the sheet as it stands (`data`, `entries`, `overrides`, the audiences and the locks), the hot half (`resources`: hit points, conditions, slots), the kept rolls (`rolls_log`), and where it came from (`source_ref`: an old stat block's envelope, what creation and each level-up chose, and the page a creature was made from, by its key). `created_at` travels because a character's XP is the ledger's awards since the sheet was made, and for the same reason an import of a schema 17 file keeps each XP award's `created_at` (never later than now).
 - **Whose it is.** A character's sheet is its player's through the character's page, which a member's placeholder already carries (`characters[].lore_entry_key`): when the GM gives the placeholder to an account, that person owns the sheet again. Whoever added a row, made a roll or levelled the character is a member key in the file and nobody in the new campaign; `created_by` and `updated_by` are the importer.
 - **Audiences are never widened.** A field's audience is `{kind, member_keys?, characters?}`. `table` and `party` (the main party) come back as they were, so what "Show the table" showed stays shown. `mine`, `chosen` and a party other than the main one come back as `gm` (D263). A narrowed audience is written as `gm`, never dropped: dropping it would hand the field back to its default, which for a character is the party's. The page's printed block (`stats`) carries each line's audience the same way and is narrowed the same way, in a file of any schema version; it is then written again from the sheet.
-- **A sheet's version history does not travel.** The sheet arrives with one version, "Imported with the campaign" (kind `import`), and "Put back" has nothing older to offer. No history in a campaign's export travels (not a page's, a summary's or a note's); `history.versions_left_behind` says how many versions stayed on the old server.
-- **A character still being started does not travel** (`status: creating`): it is its player's unfinished work and is tied to their account. Its player starts it again in the new campaign.
-- **Rows from content** keep their `ref` and `snapshot`, and since schema 20 name their record instead of holding its id: see "A sheet's rows and their content packs", below. A row whose record this server does not have reads from its snapshot and its name, marked as removed, as it does when a pack is taken away.
-- **The definition is matched, never substituted.** A built-in definition is found by system, kind, version and key. Any other is found by system, kind, version and **digest**: only the same document (a generated one is made first if this server has that system's schema). **The import installs no definition**: only an administrator's content pack may bring one to a server. A sheet whose definition is not found is left out; its page arrives with the block it printed, as it did before schema 17, and the import's response names it:
+- **A sheet's version history doesn't travel.** The sheet arrives with one version, "Imported with the campaign" (kind `import`), and "Put back" has nothing older to offer. No history in a campaign's export travels (not a page's, a summary's or a note's); `history.versions_left_behind` says how many versions stayed on the old server.
+- **A character still being started doesn't travel** (`status: creating`): it is its player's unfinished work and is tied to their account. Its player starts it again in the new campaign.
+- **Rows from content** keep their `ref` and `snapshot`, and since schema 20 name their record instead of holding its id: see "A sheet's rows and their content packs", below. A row whose record this server doesn't have reads from its snapshot and its name, marked as removed, as it does when a pack is taken away.
+- **The definition is matched, never substituted.** A built-in definition is found by system, kind, version and key. Any other is found by system, kind, version and **digest**: only the same document (a generated one is made first if this server has that system's schema). **The import installs no definition**: only an administrator's content pack may bring one to a server. A sheet whose definition isn't found is left out; its page arrives with the block it printed, as it did before schema 17, and the import's response names it:
 
 ```json
 {"id": "…", "name": "…", "unlinked_member_count": 3,
@@ -5938,17 +5947,17 @@ Before schema 17 a quest came back as a plain page (no status, giver, reward or 
 ]
 ```
 
-- **Every party comes back**, the main one as the new campaign's main party and each other by name, with every span of every member. An import makes no characters (members arrive as placeholders), so a character's spans are written against **the character's page**, which is what a sheet's total looks at. When the GM gives a placeholder to an account the character is made and those spans become the character's, *before* it is made active: it is in the party it was in, and a character who had left or retired is not put back in the main party. A member with no page, or a second current span for one page, is left out.
+- **Every party comes back**, the main one as the new campaign's main party and each other by name, with every span of every member. An import makes no characters (members arrive as placeholders), so a character's spans are written against **the character's page**, which is what a sheet's total looks at. When the GM gives a placeholder to an account the character is made and those spans become the character's, *before* it is made active: it is in the party it was in, and a character who had left or retired isn't put back in the main party. A member with no page, or a second current span for one page, is left out.
 - **An award to a party is that party's**, by `party_key` (`null`: no party's, as it was). One whose `party_key` names no party in the file is nobody's (`member` scope, nobody named), never the main party's.
 - **An award to one character stays one character's** (`member` scope). Until the character's placeholder is claimed it names nobody and counts toward no sheet; on the claim it is the character's again, if the character's page has a sheet (the sheet keeps the list until then). An award to a character with no page, or to somebody not in the file, stays in the ledger as a `member` award to nobody.
 - Being in a party as a page gives nobody anything to read. A page, post or field whose audience was a party other than the main one still comes back as `gm`.
 - A file from before schema 17 has no `parties`, and its awards all come back as the party's, as they did.
 
-**A part that is not what it should be refuses the import** with the ordinary `422` `{"detail": "…"}` naming the page: a page's `stats` whose lines are not lines or whose values are not a map (in a file of any schema version: it is stored as it arrives, and used to come in and then fail whenever the page was opened); `parties` that is not a list of named parties; a `quest` or `sheet` that is not an object, a status no quest has, rows that are not objects, two rows of a sheet with one `id`, text PostgreSQL cannot hold (a NUL, half a surrogate pair), a number JSON cannot (`NaN`, `Infinity`), or nesting deeper than 64. Each sheet that comes in is also read once, as a GM's page reads it, before the import answers; one that cannot be read refuses the import. A file from before schema 17 has neither key, and a `quest` or `sheet` in a file that says it is older is not read.
+**A part that isn't what it should be refuses the import** with the ordinary `422` `{"detail": "…"}` naming the page: a page's `stats` whose lines aren't lines or whose values aren't a map (in a file of any schema version: it is stored as it arrives, and used to come in and then fail whenever the page was opened); `parties` that isn't a list of named parties; a `quest` or `sheet` that isn't an object, a status no quest has, rows that aren't objects, two rows of a sheet with one `id`, text PostgreSQL can't hold (a NUL, half a surrogate pair), a number JSON can't (`NaN`, `Infinity`), or nesting deeper than 64. Each sheet that comes in is also read once, as a GM's page reads it, before the import answers; one that can't be read refuses the import. A file from before schema 17 has neither key, and a `quest` or `sheet` in a file that says it is older isn't read.
 
 #### Files and the map (schema 18, #991 part 2)
 
-Before schema 18 an export carried a page's picture and no other file. A handout came back without its PDF, and no part of the map travelled at all.
+Before schema 18 an export carried a page's picture and no other file. A handout came back without its PDF, and no part of the map traveled at all.
 
 **A page's attachments** are on the page's own object, in upload order:
 
@@ -5958,7 +5967,7 @@ Before schema 18 an export carried a page's picture and no other file. A handout
 ]
 ```
 
-So they go where the page goes: a page in the bin is in `wiki_bin.pages` and nowhere else, and its files are under `media/bin/files/`. On import each file is read within the upload's cap (`MEDIA_MAX_UPLOAD_BYTES`) and put through the check its upload went through (type by content; an image re-encoded clean; a PDF's pages counted), which stores it under a new random name in the new campaign's **private** store. `kind`, `bytes` and `pages` in the file are not trusted: the stored row says what the check found. `asset_path` is only the name of an entry to look up in the archive. It is never used as a path: where a file lands is built from ids the importing server has just made. **Who may read a file is its page's to say**, as it is for an upload: the page's audience, or a live showing of it. Both come back narrowed (a page for named people is the GMs'), so a file is never open to anyone its page is not.
+So they go where the page goes: a page in the trash is in `wiki_bin.pages` and nowhere else, and its files are under `media/bin/files/`. On import each file is read within the upload's cap (`MEDIA_MAX_UPLOAD_BYTES`) and put through the check its upload went through (type by content; an image re-encoded clean; a PDF's pages counted), which stores it under a new random name in the new campaign's **private** store. `kind`, `bytes` and `pages` in the file aren't trusted: the stored row says what the check found. `asset_path` is only the name of an entry to look up in the archive. It is never used as a path: where a file lands is built from ids the importing server has just made. **Who may read a file is its page's to say**, as it is for an upload: the page's audience, or a live showing of it. Both come back narrowed (a page for named people is the GMs'), so a file is never open to anyone its page isn't.
 
 **The map** is one section, `atlas`, with five lists. Rows name each other by keys the export gives them; no id of the old server is in it.
 
@@ -5966,26 +5975,26 @@ So they go where the page goes: a page in the bin is in `wiki_bin.pages` and now
 |------|----------|
 | `atlases` | `{key, name, audience: {kind}, root_map_key, created_at}` |
 | `maps` | `{key, atlas_key, name, scale_label, audience: {kind}, parent_marker_key, created_at, image_asset_path}`. `image_asset_path` is the map's original image in the archive (`media/maps/<key>.<ext>`), or `null` for a map with none |
-| `markers` | `{key, map_key, x, y, kind, label, line, lore_key, org_lore_key, child_map_key, audience: {kind}, revealed_at, created_at}`: the page it is about, its organisation's page and the map it zooms into, by their keys |
+| `markers` | `{key, map_key, x, y, kind, label, line, lore_key, org_lore_key, child_map_key, audience: {kind}, revealed_at, created_at}`: the page it is about, its organization's page and the map it zooms into, by their keys |
 | `links` | `{from_marker_key, to_marker_key, note, audience: {kind}}`: a travel link, which may join markers on two maps |
 | `trail` | `{party_key, session_key, marker_key, map_key, x, y, days_on_road, created_at}`: each party's stops, oldest first |
 
 What an import does with it:
 
-- **Audiences narrow, and never widen.** `table` and `party` are kept. Everything else (`mine`, `chosen`, a kind this server does not know, and a row with no `audience` at all: the export always writes one) comes back as `gm`, for an atlas, a map, a marker and a link alike. A party other than the main one is already written as `gm` by the export.
-- **A marker that comes back as the GMs' is not revealed.** `revealed_at` means "widened from GM-only, and can be narrowed back"; a marker narrowed to `gm` has it dropped, whatever the file says. One the table or the party kept keeps it (never later than now), so its Undo still works.
-- **References are remapped or dropped.** A marker's page, organisation and child map, a map's parent marker, an atlas's first map, a stop's session and marker are looked up among the rows this import made; a key that finds nothing leaves the reference empty. A row that cannot exist without what it names is left out: a map with no atlas, a marker with no map, a link missing an end, a stop with no party or no place. No reference is ever left pointing at a row of another campaign.
-- **Tiles are cut again.** A map's picture is copied in, in pieces, and checked by the worker once the import has committed (it has the memory to decode a map; the backend does not: `docs/OPERATIONS.md`). Until then the map has no image and `tiles_status` is `cutting`, as it is after an upload. The worker puts the file through the upload's own check, makes it the map's image, and cuts its tiles. If the check fails there, the import has already answered: the map has no picture, `tiles_status` is `failed`, and `tiles_failure_reason` says why in words. A picture the map was given by an upload in the meantime is kept, and the import's is dropped. A map whose check was never queued or was lost (the server stopped between the import's commit and the hand-off) is failed the same way by the hourly sweep, once it has waited 8 hours.
-- **A part that is not what it should be refuses the import**, with the ordinary `422` naming it: `atlas` that is not an object, a list in it that is not a list of objects, a name that is not text or is longer than the map's own forms allow (200 characters for a name, a scale or a marker's label, 2,000 for a marker's line, 500 for a link's note), a marker of no known kind, a position that is not a finite number, days on the road that is not a whole number of zero or more.
-- **In a file that says it is older than 18**, `atlas` and every page's `attachments` are not read, and no file of theirs is unpacked.
+- **Audiences narrow, and never widen.** `table` and `party` are kept. Everything else (`mine`, `chosen`, a kind this server doesn't know, and a row with no `audience` at all: the export always writes one) comes back as `gm`, for an atlas, a map, a marker and a link alike. A party other than the main one is already written as `gm` by the export.
+- **A marker that comes back as the GMs' isn't revealed.** `revealed_at` means "widened from GM-only, and can be narrowed back"; a marker narrowed to `gm` has it dropped, whatever the file says. One the table or the party kept keeps it (never later than now), so its Undo still works.
+- **References are remapped or dropped.** A marker's page, organization and child map, a map's parent marker, an atlas's first map, a stop's session and marker are looked up among the rows this import made; a key that finds nothing leaves the reference empty. A row that can't exist without what it names is left out: a map with no atlas, a marker with no map, a link missing an end, a stop with no party or no place. No reference is ever left pointing at a row of another campaign.
+- **Tiles are cut again.** A map's picture is copied in, in pieces, and checked by the worker once the import has committed (it has the memory to decode a map; the backend doesn't: `docs/OPERATIONS.md`). Until then the map has no image and `tiles_status` is `cutting`, as it is after an upload. The worker puts the file through the upload's own check, makes it the map's image, and cuts its tiles. If the check fails there, the import has already answered: the map has no picture, `tiles_status` is `failed`, and `tiles_failure_reason` says why in words. A picture the map was given by an upload in the meantime is kept, and the import's is dropped. A map whose check was never queued or was lost (the server stopped between the import's commit and the hand-off) is failed the same way by the hourly sweep, once it has waited 8 hours.
+- **A part that isn't what it should be refuses the import**, with the ordinary `422` naming it: `atlas` that isn't an object, a list in it that isn't a list of objects, a name that isn't text or is longer than the map's own forms allow (200 characters for a name, a scale or a marker's label, 2,000 for a marker's line, 500 for a link's note), a marker of no known kind, a position that isn't a finite number, days on the road that isn't a whole number of zero or more.
+- **In a file that says it is older than 18**, `atlas` and every page's `attachments` aren't read, and no file of theirs is unpacked.
 
 **A file with no room is left out, and listed.** Five things can leave a file out:
 
 | `reason` | When | Where it is said |
 |----------|------|------------------|
-| `export` | The archive, with the file, would be larger than the exporting server's import limit. Files are asked in turn (pictures, then attachments, then maps), so a large file with no room does not keep out a smaller one after it. In `data.json` the file's object keeps its place with its path `null` and `"left_out": true` (`"image_left_out": true` for a page's or a map's picture) | The archive's `README.md`, under `## Files left out`, each with its page or its map and its size (a page in the bin is not named); and `files_left_out` when the archive is imported |
-| `limit` | The archive is within the importing server's limit as a file, but with this file the import would unpack to more than it. The file is not read, so what is left of the limit stays for the files after it | `files_left_out` |
-| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). The bounds are the ones an upload has ("Picture uploads: what is taken", above; #1074). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4080×3072 (about 12.5 million), in a file of any schema version. A WebP counts four times and a CMYK JPEG twice, and an animated GIF has the rule it has on upload. **A JPEG over the bound that an upload would make smaller is not left out** (#1096): it is restored made smaller, exactly as an upload of it is stored, and is not listed. Only a JPEG past the ceiling of its kind is left out for its pixels | `files_left_out` |
+| `export` | The archive, with the file, would be larger than the exporting server's import limit. Files are asked in turn (pictures, then attachments, then maps), so a large file with no room doesn't keep out a smaller one after it. In `data.json` the file's object keeps its place with its path `null` and `"left_out": true` (`"image_left_out": true` for a page's or a map's picture) | The archive's `README.md`, under `## Files left out`, each with its page or its map and its size (a page in the trash isn't named); and `files_left_out` when the archive is imported |
+| `limit` | The archive is within the importing server's limit as a file, but with this file the import would unpack to more than it. The file isn't read, so what is left of the limit stays for the files after it | `files_left_out` |
+| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). The bounds are the ones an upload has ("Picture uploads: what is taken", above; #1074). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4080×3072 (about 12.5 million), in a file of any schema version. A WebP counts four times and a CMYK JPEG twice, and an animated GIF has the rule it has on upload. **A JPEG over the bound that an upload would make smaller isn't left out** (#1096): it is restored made smaller, exactly as an upload of it is stored, and isn't listed. Only a JPEG past the ceiling of its kind is left out for its pixels | `files_left_out` |
 | `too_large` | The file is larger than the server takes for one file of its kind (`MEDIA_MAX_UPLOAD_BYTES` for a page's picture or an attachment, `MAP_MAX_UPLOAD_BYTES` for a map's picture). A stored file can be over the cap its own upload passed, because what is stored is the upload re-encoded; and two servers' caps can differ. The export leaves such a file out by its own server's caps (`"left_out_reason": "too_large"`, or `"image_left_out_reason"`), and the import by the importing server's. Only for a size the entry declares honestly: one that holds more than it says is refused | The README, in a paragraph of its own; `files_left_out` |
 | `count` | The file holds more than an import brings: a picture for at most **200 maps**, and at most **5,000 attachments**. The maps and pages past that still come, without those files | `files_left_out` |
 
@@ -5996,15 +6005,15 @@ What an import does with it:
 ]
 ```
 
-`name` is the page's title or the map's name. `size_bytes` is `null` where the file does not say (a picture the export left out). The page or the map itself always comes; only the file does not. Raising the limit (Admin → Import a campaign) and exporting or importing again brings it.
+`name` is the page's title or the map's name. `size_bytes` is `null` where the file doesn't say (a picture the export left out). The page or the map itself always comes; only the file doesn't. Raising the limit (Admin → Import a campaign) and exporting or importing again brings it.
 
 **Left out is only for a file that is honestly too big.** An entry that is larger than it says, damaged, encrypted, compressed in a way an export never uses, named as more than one file, or not a file of an allowed type refuses the whole import, as before.
 
-**A refused or failed import leaves no file behind.** Files are written as the import reads them, under the new campaign's id. If the import does not commit, for any reason and at any point (a refusal on the last map as much as on the first page, an error, the client going away), everything stored under that id is removed. Before this a page's picture written by a failed import stayed in the private store, with no row to serve it by.
+**A refused or failed import leaves no file behind.** Files are written as the import reads them, under the new campaign's id. If the import doesn't commit, for any reason and at any point (a refusal on the last map as much as on the first page, an error, the client going away), everything stored under that id is removed. Before this a page's picture written by a failed import stayed in the private store, with no row to serve it by.
 
 #### Rules and their content packs (schema 19, #1070)
 
-Four of a campaign's rows point at a record of a content pack: a shelf card, a pin and a prep item of kind `rule`, and a wiki page made from a record with "Make it ours" (the page's "Based on …"). Each keeps its own copy of what it shows (a card's `snapshot`, a page's text), so it reads without the record. The link is what opens the record again, and what tells a pin that a shelf already has its rule. Before schema 19 no link travelled and every rule came back standing alone.
+Four of a campaign's rows point at a record of a content pack: a shelf card, a pin and a prep item of kind `rule`, and a wiki page made from a record with "Make it ours" (the page's "Based on …"). Each keeps its own copy of what it shows (a card's `snapshot`, a page's text), so it reads without the record. The link is what opens the record again, and what tells a pin that a shelf already has its rule. Before schema 19 no link traveled and every rule came back standing alone.
 
 A content pack is loaded per server by an administrator, so a record's id means nothing anywhere else. The file names the record the way a person would:
 
@@ -6022,29 +6031,29 @@ A content pack is loaded per server by an administrator, so a record's id means 
 | `pack.key` | The pack's key: one per server for an instance pack, and the same whenever the same source is loaded | 200 |
 | `pack.scope` | `instance` (an administrator's pack, which every campaign may search) or `campaign` (the campaign's own) | |
 | `pack.system_key` | The game system the pack is loaded for | 100 |
-| `pack.version` | What the pack calls its version; `null` when its format does not say | 100 |
-| `pack.sha256` | The hash of the file the pack was loaded from; `null` when it was not recorded | 64 |
+| `pack.version` | What the pack calls its version; `null` when its format doesn't say | 100 |
+| `pack.sha256` | The hash of the file the pack was loaded from; `null` when it wasn't recorded | 64 |
 | `kind`, `slug` | The record in the pack: a kind (`creature`, `spell`, …) and a slug, unique together in a pack and unchanged when the pack is loaded again | slug 200 |
 
-A shelf card, a pin and a prep item carry it as `rule_ref`, and a page as `based_on_rule`; each is `null` on a row that is not a rule's. **No id is written, and none is read**: `entry_id`, `pack_id` or any other key beside these is ignored. (A rule card's `snapshot` still holds the old server's `pack_id`, as it did; nothing reads it, and an import that makes the link writes this server's over it.)
+A shelf card, a pin and a prep item carry it as `rule_ref`, and a page as `based_on_rule`; each is `null` on a row that isn't a rule's. **No id is written, and none is read**: `entry_id`, `pack_id` or any other key beside these is ignored. (A rule card's `snapshot` still holds the old server's `pack_id`, as it did; nothing reads it, and an import that makes the link writes this server's over it.)
 
 What an import does with one, looking only among this server's instance packs that are in use:
 
 | This server has | The row |
 |-----------------|---------|
 | The pack, with a record of that kind and slug, and the same `sha256` (or, where either side has no hash, the same stated `version`) | Linked to that record. Counted in `relinked` |
-| The pack at another version, or one that does not say, with a record of that kind and slug | Linked to that record, which may read differently. Counted in `relinked` and in `other_version` |
+| The pack at another version, or one that doesn't say, with a record of that kind and slug | Linked to that record, which may read differently. Counted in `relinked` and in `other_version` |
 | The pack, without a record of that kind and slug | Stands alone. Counted in `left_alone` and `no_entry` |
 | No such pack | Stands alone. Counted in `left_alone` and `no_pack` |
 
-"No such pack" is also: a pack that is **disabled**, still loading or failed; a pack of that key loaded for another game system than the file names; a pack named by a rightsholder's notice that is **received or being reviewed** (one nobody has decided; a notice that was turned down, or one that has been acted on, leaves the pack's own status to say); and a **campaign's own pack** (`"scope": "campaign"`), which stays behind with the old campaign and is never matched to an instance pack of the same key. The answer does not say which of these it was, so it never says that a pack an administrator took down exists.
+"No such pack" is also: a pack that is **disabled**, still loading or failed; a pack of that key loaded for another game system than the file names; a pack named by a rightsholder's notice that is **received or being reviewed** (one nobody has decided; a notice that was turned down, or one that has been acted on, leaves the pack's own status to say); and a **campaign's own pack** (`"scope": "campaign"`), which stays behind with the old campaign and is never matched to an instance pack of the same key. The answer doesn't say which of these it was, so it never says that a pack an administrator took down exists.
 
 - **A row that stands alone is whole.** It is what every imported rule was before schema 19: the card shows what it kept, and its hit points and conditions are its own.
-- **A reference that is not one is ignored**, and the row stands alone without being counted: a part missing, text where an object belongs, a name longer than the lengths above, a kind that is not a record's, text with a NUL or half a surrogate pair. It is never a reason to refuse the import. A reference on a card, a pin or an item that is not a `rule` is not read.
+- **A reference that isn't one is ignored**, and the row stands alone without being counted: a part missing, text where an object belongs, a name longer than the lengths above, a kind that isn't a record's, text with a NUL or half a surrogate pair. It is never a reason to refuse the import. A reference on a card, a pin or an item that isn't a `rule` isn't read.
 - **Nothing of a reference is stored.** It is compared with what this server holds, and that is all.
 - **A shelf holds one card of a record.** If the file has two cards of one record on one session, the second comes in as a card of its own, standing alone (counted in `left_alone` with neither reason).
 - **An import looks for at most 5,000 different records.** Rules past that stand alone.
-- **A file older than schema 19 is read as it always was**: a `rule_ref` or `based_on_rule` in one is not read, and every rule stands alone.
+- **A file older than schema 19 is read as it always was**: a `rule_ref` or `based_on_rule` in one isn't read, and every rule stands alone.
 
 ```json
 "rule_links": {"relinked": 6, "other_version": 2, "left_alone": 3, "no_pack": 2, "no_entry": 1}
@@ -6082,17 +6091,17 @@ A place has no `rule_ref` when the exporting server no longer has the record, or
 **What an import does**, by the same look as the shelf's rules, in the same pass and under the same bound of 5,000 different records for the whole file (the shelf's and the pages' are looked for first):
 
 - **The record is here** (an instance pack in use, of that key and game system, with a record of that kind and slug): the place gets **this server's** `entry_id` and `pack_id`. A row then reads its live record, and with the same pack every number the sheet works out is the one it was.
-- **It is not** (no such pack; a pack that is disabled, of another game system, under a notice that is received or being reviewed, or a campaign's own; a pack without that record; a `rule_ref` that is not one): the place gets no id. A row keeps the rest of its `ref` and its `snapshot`, and reads from them, marked as removed. The sheet still works out, from the row's own copy.
+- **It isn't** (no such pack; a pack that is disabled, of another game system, under a notice that is received or being reviewed, or a campaign's own; a pack without that record; a `rule_ref` that isn't one): the place gets no id. A row keeps the rest of its `ref` and its `snapshot`, and reads from them, marked as removed. The sheet still works out, from the row's own copy.
 - **`rule_ref` is never stored**, and **no id a file gives is ever stored**: an `entry_id` or `pack_id` that is an id, anywhere in a sheet's `data`, `entries`, `resources` or `source_ref`, is dropped, in a file of any version.
 - **Only rows are counted** in `rule_links`. A condition and a kept choice name a record a row usually does too, and are linked without being counted.
 - **The sheet's one version** (kind `import`) is written from the sheet as stored, so it holds this server's ids or none.
-- Text the database cannot hold (a NUL, half a surrogate pair) anywhere in a sheet still refuses the import, as it always has, a `rule_ref` included.
+- Text the database can't hold (a NUL, half a surrogate pair) anywhere in a sheet still refuses the import, as it always has, a `rule_ref` included.
 
-**A file older than schema 20** carries the old server's ids. They are dropped, a `rule_ref` in one is not read, and every row comes in standing alone, with its name, kind, slug and snapshot. That is how such a row has always read on another server. **On the server the file came from it used to find its record again by the id, and no longer does**: export the campaign again from a Quest Board with schema 20 to keep the links.
+**A file older than schema 20** carries the old server's ids. They are dropped, a `rule_ref` in one isn't read, and every row comes in standing alone, with its name, kind, slug and snapshot. That is how such a row has always read on another server. **On the server the file came from it used to find its record again by the id, and no longer does**: export the campaign again from a Quest Board with schema 20 to keep the links.
 
-#### What is in any other bin does not travel (#990)
+#### What is in the trash does not travel (#990)
 
-A soft-deleted row other than a wiki page is left out of the archive, `data.json` and the Markdown files alike, and so is everything in the file that hangs off it. An import cannot put those rows in a bin, so one in a file could only come back live.
+A soft-deleted row other than a wiki page is left out of the archive, `data.json` and the Markdown files alike, and so is everything in the file that hangs off it. An import can't put those rows in the trash, so one in a file could only come back live.
 
 | Left out | And with it |
 |----------|-------------|
@@ -6100,16 +6109,16 @@ A soft-deleted row other than a wiki page is left out of the archive, `data.json
 | A deleted story arc, a deleted scene | (a card filed in the scene goes unfiled) |
 | A removed prep item, a removed line or veil | |
 | A deleted loot, XP or gold entry | |
-| A proposal in the wiki's bin | every wiki card, pin and prep item of it, because their `snapshot` is a copy of its title, text and stat block |
-| A transcript in the bin (#680) | (its session travels, with `transcript: null`) |
+| A suggestion in the wiki's trash | every wiki card, pin and prep item of it, because their `snapshot` is a copy of its title, text and stat block |
+| A transcript in the trash (#680) | (its session travels, with `transcript: null`) |
 
-No key in the file names a row the file does not hold.
+No key in the file names a row the file doesn't hold.
 
-What is **ended but not binned** travels as what it is, and an import keeps it ended: a cancelled session, a hidden post (as hidden), a reveal taken back (as taken back), a card taken off a shelf (with `removed_at`), a relationship or alias whose span has closed.
+What is **ended but not in the trash** travels as what it is, and an import keeps it ended: a canceled session, a hidden post (as hidden), a reveal taken back (as taken back), a card taken off a shelf (with `removed_at`), a relationship or alias whose span has closed.
 
-**On import**, a row that says it was deleted is skipped rather than imported live: any object carrying a truthy `deleted_at` or `deleted` (and `removed_at` on a prep item or a table rule; on a shelf card `removed_at` still means "off this shelf"). That includes a wiki page under `lore_entries`: `wiki_bin` is the only way into the bin. Whatever names the skipped row by key finds nothing, as a missing key always has. A thread whose opening post is marked deleted is skipped whole; `answer_post` counts posts as the file lists them, so skipping one does not move the answer. A post with a `hidden_at` comes in hidden whether or not `hidden` is set. The export never writes such a row — this is for a file made by hand.
+**On import**, a row that says it was deleted is skipped rather than imported live: any object carrying a truthy `deleted_at` or `deleted` (and `removed_at` on a prep item or a table rule; on a shelf card `removed_at` still means "off this shelf"). That includes a wiki page under `lore_entries`: `wiki_bin` is the only way into the trash. Whatever names the skipped row by key finds nothing, as a missing key always has. A thread whose opening post is marked deleted is skipped whole; `answer_post` counts posts as the file lists them, so skipping one doesn't move the answer. A post with a `hidden_at` comes in hidden whether or not `hidden` is set. The export never writes such a row: this is for a file made by hand.
 
-> **Archives made before #990 (schema 15 and earlier, from a Quest Board older than that fix) may contain binned wiki pages**, with nothing to mark them: such a page cannot be told from a live one and **imports live**, with the audience it had when it was binned. Export the campaign again rather than importing an older archive; if the old archive is all there is, review the imported wiki and delete those pages before anyone joins.
+> **Archives made before #990 (schema 15 and earlier, from a Quest Board older than that fix) may contain wiki pages that are in the trash**, with nothing to mark them: such a page can't be told from a live one and **imports live**, with the audience it had when it was in the trash. Export the campaign again rather than importing an older archive; if the old archive is all there is, review the imported wiki and delete those pages before anyone joins.
 
 #### Prep, story arcs and the shelf in `data.json` (schema 15, #830)
 
@@ -6117,23 +6126,23 @@ Three sections, each an object carrying `"audience": {"kind": "gm"}`. They are t
 
 | Section | Holds |
 |---------|-------|
-| `story_arcs.arcs` | `{key, title, status, sort_order, notes, created_at}` for each arc that is not deleted. `key` (schema 17) is what a quest names its arc by |
+| `story_arcs.arcs` | `{key, title, status, sort_order, notes, created_at}` for each arc that isn't deleted. `key` (schema 17) is what a quest names its arc by |
 | `prep.sheets` | one per session with a sheet or beats: `{session_key, want, beat_notes, plan, plan_drafted_at, inputs_changed_at, version, updated_at}`. `plan` is `{strong_start, scenes[], secrets[], npcs[], loose_ends[]}`; a part names its card as `shelf_card_key` and an NPC its page as `lore_key`. `version` is `null` for a session that has beats and no sheet yet |
-| `prep.items` | every live item: `{session_key, section, kind, lore_key, snapshot, pin_key, sort, created_at}`. `session_key: null` is For later. An item of a wiki page in the bin travels with its page (#1009); one of a binned proposal does not (#990) |
+| `prep.items` | every live item: `{session_key, section, kind, lore_key, snapshot, pin_key, sort, created_at}`. `session_key: null` is For later. An item of a wiki page in the trash travels with its page (#1009); one of a trashed suggestion doesn't (#990) |
 | `shelf.scenes` | live scenes: `{key, name, sort, made_for_session_key, created_at}` |
-| `shelf.pins` | `{key, card_kind, lore_key, snapshot, scene_key, start_session_key, shelf_start_session_key, end_session_key, created_at}`. A pin of a wiki page in the bin travels with its page (#1009); one of a binned proposal does not (#990) |
-| `shelf.cards` | every card, on its session: `{key, session_key, card_kind, lore_key, snapshot, resources, position, tonight_notes, scene_key, player_text, pin_key, notes_harvested_at, removed_at, created_at}`. A card of a wiki page in the bin travels with its page (#1009); one of a binned proposal does not (#990) |
+| `shelf.pins` | `{key, card_kind, lore_key, snapshot, scene_key, start_session_key, shelf_start_session_key, end_session_key, created_at}`. A pin of a wiki page in the trash travels with its page (#1009); one of a trashed suggestion doesn't (#990) |
+| `shelf.cards` | every card, on its session: `{key, session_key, card_kind, lore_key, snapshot, resources, position, tonight_notes, scene_key, player_text, pin_key, notes_harvested_at, removed_at, created_at}`. A card of a wiki page in the trash travels with its page (#1009); one of a trashed suggestion doesn't (#990) |
 | `shelf.reveals` | `{session_key, card_key, lore_key, piece_label, kind, audience, title, player_text, targets, revealed_at, taken_back, taken_back_at}` |
 
 Sessions, pages, scenes, pins and cards are named by the file's own keys, and an import gives each a new id. A key that names nothing comes back as no link.
 
 What an import does with them:
 
-- **A reveal is never wider than it was shown.** `audience` is `{kind, member_keys, characters}`. `table` and `party` (the main party) come back as they were; `chosen`, `mine`, and a party other than the main one come back as `gm`, because nobody they name has an account in the new campaign. `taken_back: true` comes back taken back. A page's reveal is dropped when its page is not in the file (a reveal of a page in the bin comes back, beside its page in the bin: #1009), and a card's reveal marked for anybody but the table is dropped: a card's reveal is always read by the whole table.
-- **A card taken off a shelf travels, with `removed_at`.** It still stands for its pin on that session, so the pin does not put it back.
+- **A reveal is never wider than it was shown.** `audience` is `{kind, member_keys, characters}`. `table` and `party` (the main party) come back as they were; `chosen`, `mine`, and a party other than the main one come back as `gm`, because nobody they name has an account in the new campaign. `taken_back: true` comes back taken back. A page's reveal is dropped when its page isn't in the file (a reveal of a page in the trash comes back, beside its page in the trash: #1009), and a card's reveal marked for anybody but the table is dropped: a card's reveal is always read by the whole table.
+- **A card taken off a shelf travels, with `removed_at`.** It still stands for its pin on that session, so the pin doesn't put it back.
 - **A pin's three session keys are its whole span**, so it rides the later sheets and shelves as it did. Where a pin would have taken up a hand-added card of the same source on the next read of a shelf, that card's `pin_key` already says so.
-- **A Workbench run does not travel.** A `generation` card, pin or item comes back with no live link and reads from its `snapshot`, as it does when a run is swept. The plan keeps its text, not the run that drafted it.
-- **A content pack's record does not travel either, but its name does (schema 19, #1070).** A `rule` card, pin or item carries `rule_ref`, and is linked to the record again where this server has the pack and the record: see "Rules and their content packs", above. Otherwise, and in every file older than 19, it comes back with no live link and reads from its `snapshot`, as it does when a pack is re-imported. A rules creature's hit points and conditions (`resources`) are kept either way.
+- **A Workbench run doesn't travel.** A `generation` card, pin or item comes back with no live link and reads from its `snapshot`, as it does when a run is swept. The plan keeps its text, not the run that drafted it.
+- **A content pack's record doesn't travel either, but its name does (schema 19, #1070).** A `rule` card, pin or item carries `rule_ref`, and is linked to the record again where this server has the pack and the record: see "Rules and their content packs", above. Otherwise, and in every file older than 19, it comes back with no live link and reads from its `snapshot`, as it does when a pack is re-imported. A rules creature's hit points and conditions (`resources`) are kept either way.
 
 What is left out: Discord message and channel ids (a reveal comes back shown in Quest Board only, with `discord` dropped from `targets`), Workbench runs and History, removed prep items, deleted arcs and deleted scenes (a card filed in one comes back unfiled).
 
@@ -6172,15 +6181,15 @@ or, when a recording is running:
 ```
 The bot's payload is passed through, with two keys the backend adds (#731):
 
-- `here` (D120) — while *this* session is being recorded: how many of the
+- `here` (D120): while *this* session is being recorded: how many of the
   campaign's players are in the voice channel, out of how many players it has.
   Discord ids are matched to players through verified Discord links; the GMs
-  are not counted. Absent (never "0 of N" for want of data) when no player has
+  aren't counted. Absent (never "0 of N" for want of data) when no player has
   a linked account. A speaker the bot marks `"in_channel": false` has left and
-  is not counted; a speaker without the key (an older bot) is.
-- `other` (SE-033) — while the bot is recording a *different* session in the
+  isn't counted; a speaker without the key (an older bot) is.
+- `other` (SE-033): while the bot is recording a *different* session in the
   same Discord server: that session's number, title, campaign name and the
-  campaign owner's name (only the bot's `session_title` when the session is not
+  campaign owner's name (only the bot's `session_title` when the session isn't
   found). No `here` then.
 
 `GET /api/sessions/{session_id}/record/stream` (SSE, event `recording`) sends
@@ -6190,7 +6199,7 @@ the same shape.
 
 ### `POST /api/sessions/{session_id}/record/start`
 
-Tells the bot to start recording for this session. The bot joins the most-populated non-AFK voice channel in the guild. The session ID is passed to the bot automatically — no manual entry needed.
+Tells the bot to start recording for this session. The bot joins the most-populated non-AFK voice channel in the guild. The session ID is passed to the bot automatically; no manual entry needed.
 
 At least one person must be in a voice channel when this is called.
 
@@ -6212,7 +6221,7 @@ in-progress session keeps its start. A start the bot refuses changes nothing.
 }
 ```
 
-**The refusal (`409`, checked first; the bot is not asked):**
+**The refusal (`409`, checked first; the bot isn't asked):**
 ```json
 {
   "detail": "Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT.",
@@ -6221,24 +6230,24 @@ in-progress session keeps its start. A start the bot refuses changes nothing.
 }
 ```
 `detail` says the times in the campaign's timezone (UTC when it has none), with
-the zone's abbreviation, and the day as well when it is not today there ("7:00
+the zone's abbreviation, and the day as well when it isn't today there ("7:00
 PM CDT on Thu 1 Oct"). `starts_at` and `opens_at` are the same moments in ISO,
 for a page that wants to count down or say them in the reader's own zone; both
 are `null` for the other refusals:
-- not confirmed or in progress — `"Recording is only for a session that is confirmed or being played."`
-- confirmed with no time — `"Session 14 has no start time yet, so recording has not opened. Set its time first."`
+- not confirmed or in progress: `"Recording is only for a session that is confirmed or being played."`
+- confirmed with no time: `"Session 14 has no start time yet, so recording has not opened. Set its time first."`
 
 **Error responses:**
-- `409` — Refused as above
-- `400` — Campaign has no Discord guild configured
-- `409` — A recording is already in progress, or no one is in a voice channel
-- `503` — Bot URL not configured or bot unreachable
+- `409`: Refused as above
+- `400`: Campaign has no Discord guild configured
+- `409`: A recording is already in progress, or no one is in a voice channel
+- `503`: Bot URL not configured or bot unreachable
 
 ---
 
 ### `POST /api/sessions/{session_id}/record/stop`
 
-Tells the bot to stop the active recording and begin processing (transcription + summarisation).
+Tells the bot to stop the active recording and begin processing (transcription + summarization).
 
 **Request body:** _(empty)_
 
@@ -6248,9 +6257,9 @@ Tells the bot to stop the active recording and begin processing (transcription +
 ```
 
 **Error responses:**
-- `400` — Campaign has no Discord guild configured
-- `409` — No recording is currently active
-- `503` — Bot URL not configured or bot unreachable
+- `400`: Campaign has no Discord guild configured
+- `409`: No recording is active
+- `503`: Bot URL not configured or bot unreachable
 
 ---
 
@@ -6264,16 +6273,16 @@ Approves a processed transcript, moving the audio file to trash (recoverable for
 
 ### `POST /api/sessions/{session_id}/transcript/restore`
 
-Takes the session's transcript back out of the bin (#680). **GMs of the
-campaign** — not an administrator, as restoring trashed audio is: the window
-that binned it is the campaign's own setting. The transcript comes back as it
+Takes the session's transcript back out of the trash (#680). **GMs of the
+campaign**: not an administrator, as restoring trashed audio is: the window
+that trashed it is the campaign's own setting. The transcript comes back as it
 was (text, structured lines, search, citations); nothing is rebuilt. Audited
 as `session.transcript_restored`.
 
-A restore does not change the window. `returns_to_bin` is `true` when the
+A restore doesn't change the window. `returns_to_bin` is `true` when the
 campaign still keeps transcripts for less time than this one is old, in which
-case the next nightly sweep bins it again with a fresh grace; lengthening the
-window is what keeps it (and lets every binned transcript the new window no
+case the next nightly sweep moves it to the trash again with a fresh grace; lengthening the
+window is what keeps it (and lets every trashed transcript the new window no
 longer reaches back out by itself, on the next sweep).
 
 **Response `200`:**
@@ -6281,8 +6290,8 @@ longer reaches back out by itself, on the next sweep).
 { "detail": "The transcript was restored.", "returns_to_bin": false }
 ```
 
-**Error responses:** `403` — not a GM of the campaign · `409` — the
-transcript is not in the bin
+**Error responses:** `403`: not a GM of the campaign · `409`: the
+transcript isn't in the trash
 
 ---
 
@@ -6297,8 +6306,8 @@ Re-queues a failed audio processing job. Requires `audio_processing_status` to b
 ### Test the bot (D124)
 
 A full-pipeline check attached to no session: the bot records 30 seconds (D150) in the
-campaign's voice channel, then the backend transcribes and summarises it. GMs of the
-campaign only (never Admin, D146). A test is not a session: no number, no analytics, not in
+campaign's voice channel, then the backend transcribes and summarizes it. GMs of the
+campaign only (never Admin, D146). A test isn't a session: no number, no analytics, not in
 exports, and it notifies nobody. **Its audio is deleted as soon as it is transcribed**; `keep`
 is about the results (transcript, summary, who was heard).
 
@@ -6327,13 +6336,13 @@ is about the results (transcript, summary, who was heard).
 }
 ```
 
-`announced_in: null` means the bot recorded but could not post the announcement anywhere
+`announced_in: null` means the bot recorded but couldn't post the announcement anywhere
 (D171). `stopped` is a test stopped early before anyone spoke: nothing went wrong.
 
 #### `POST /api/campaigns/{campaign_id}/recording-tests`
 
 Body `{"keep": false}`. **`202`** with the `RecordingTest`. Refusals, each with a `detail`
-sentence: `400` no Discord server; `503` the bot is not set up (naming the server's
+sentence: `400` no Discord server; `503` the bot isn't set up (naming the server's
 administrator) or unreachable; `409` already recording in that server (a session or a test,
 and whose), nobody in a voice channel, or a bot too old to run tests.
 
@@ -6357,6 +6366,501 @@ Irreversible.
 
 ---
 
+## Room recording
+
+Records a table that plays in one room, from a device microphone or from an audio file (#1541, v5.4.0). The design is `docs/design/room-recording.md`. Every route here needs `require_gm` on the session (`get_session_for_gm`). Errors are `{"detail": "..."}`.
+
+The browser sends the audio in pieces, so a closed page costs minutes, not the session. A recording is a list of numbered parts. One part can be open at a time. Each piece is at most `chunk_bytes` (8 MB), and the whole recording is at most `max_bytes` (2 GB). A file part accepts `.mp3`, `.m4a`, `.wav`, `.opus`, `.ogg`, `.flac`, `.webm`, `.mp4` and `.aac`.
+
+### `GET /api/sessions/{session_id}/room-recording`
+
+Lists the parts recorded so far. Requires GM role.
+
+**Response `200`:**
+```json
+{
+  "parts": [
+    {
+      "seq": 1,
+      "kind": "mic | file",
+      "filename": "string | null",
+      "content_type": "string",
+      "bytes_received": 0,
+      "seconds_received": "number | null",
+      "created_at": "datetime",
+      "closed_at": "datetime | null"
+    }
+  ],
+  "open_seq": "integer | null",
+  "total_bytes": 0,
+  "total_seconds": 0.0,
+  "max_bytes": 2147483648,
+  "chunk_bytes": 8388608
+}
+```
+
+---
+
+### `POST /api/sessions/{session_id}/room-recording/parts`
+
+Starts a new part. Requires GM role.
+
+**Request body:**
+```json
+{
+  "kind": "mic | file",
+  "content_type": "string",
+  "filename": "string | null",
+  "size": "integer | null"
+}
+```
+
+`content_type` is 1 to 200 characters. `size` is the file's size in bytes, when known.
+
+**Response `201`:** the part, in the shape of `parts[]` above.
+
+- `409`: the session already has a transcript, a recording or a Discord recording, a part is still open, or the session's status doesn't allow it. A `mic` part needs a confirmed or in-progress session. A `file` part also takes a played one.
+- `413`: the recording is too large.
+- `415`: the file or the browser's format isn't one Quest Board can use.
+
+---
+
+### `PUT /api/sessions/{session_id}/room-recording/parts/{seq}`
+
+Adds one piece to an open part. Requires GM role.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Notes |
+|-----------|------|----------|-------|
+| `offset` | integer | Yes | How many bytes of this part Quest Board already has. Must be 0 or more. |
+| `seconds` | number | No | The part's length so far, from 0 to 604,800. |
+
+**Request body:** the raw audio bytes, at most 8 MB.
+
+**Response `200`:** the part.
+
+- `409`: the part is closed, the recording was already sent, or `offset` doesn't match. For a mismatch, the body also carries the part, so the client can resend from `bytes_received`:
+```json
+{
+  "detail": "Quest Board has 1048576 bytes of this part. Send from 1048576.",
+  "part": { "seq": 1, "bytes_received": 1048576 }
+}
+```
+- `413`: the piece or the recording is too large.
+- `415`: the first piece isn't audio. Quest Board deletes the part.
+
+---
+
+### `POST /api/sessions/{session_id}/room-recording/parts/{seq}/close`
+
+Closes a part. Closing a closed part returns it unchanged. Requires GM role.
+
+**Response `200`:** the part. **`404`** if the part doesn't exist.
+
+---
+
+### `POST /api/sessions/{session_id}/room-recording/finish`
+
+Sends the recording for transcription. Quest Board closes any open part, then queues the `process_room_audio` task. Requires GM role.
+
+**Request body:**
+```json
+{ "end_session": false }
+```
+
+`end_session: true` also marks a confirmed or in-progress session as played.
+
+**Response `202`:**
+```json
+{ "status": "processing" }
+```
+
+- `409`: nothing is recorded yet, the recording was already sent, or the session already has a transcript or a Discord recording.
+
+---
+
+### `DELETE /api/sessions/{session_id}/room-recording`
+
+Discards the recording and its parts before it is sent, or after it failed. Requires GM role.
+
+**Response `204`.** **`409`** if the recording was already sent, the session has a transcript, or the recording came from Discord.
+
+---
+
+### `GET /api/sessions/{session_id}/voices`
+
+Lists the voices the transcription server told apart in a room recording. Requires GM role.
+
+**Response `200`:**
+```json
+{
+  "voices": [
+    {
+      "number": 1,
+      "seconds": 0.0,
+      "turns": 0,
+      "may_be_several": false,
+      "clips": [ { "start": 0.0, "end": 0.0, "text": "string" } ],
+      "assignment": "member | guest | several | noise | null",
+      "user_id": "uuid | null"
+    }
+  ],
+  "named_at": "datetime | null",
+  "can_write": false
+}
+```
+
+`may_be_several` marks a voice that may be 2 people. `can_write` is true when the GM can name the voices and write the summary. `409` while the transcript is in the trash.
+
+---
+
+### `PUT /api/sessions/{session_id}/voices`
+
+Saves who each voice is, without writing the summary. Requires GM role.
+
+**Request body:**
+```json
+{
+  "voices": [
+    { "number": 1, "assignment": "member | guest | several | noise | null", "user_id": "uuid | null" }
+  ]
+}
+```
+
+`user_id` names a member of the campaign, for `assignment: "member"`. At most 100 voices.
+
+**Response `200`:** the same body as `GET …/voices`. `409` when the session has no voices to name, is approved, or is still processing.
+
+---
+
+### `POST /api/sessions/{session_id}/voices/write-summary`
+
+Saves the names, applies them to the transcript and queues the `summarise_session` task. Requires GM role.
+
+**Request body:** the same as `PUT …/voices`.
+
+**Response `202`:**
+```json
+{ "status": "summarising" }
+```
+
+`409` in the same cases as `PUT …/voices`.
+
+---
+
+### `GET /api/sessions/{session_id}/voices/{number}/clips/{index}`
+
+Returns one short clip of a voice, to help the GM name it. Requires GM role.
+
+**Response `200`:** `audio/mpeg`, with `Cache-Control: private, max-age=600`. **`404`** if the voice or clip doesn't exist, or if the audio is gone (approved, trashed or deleted).
+
+---
+
+### `GET /api/sessions/{session_id}/transcript-segments?voice={number}`
+
+Lists the lines of one voice, in order, with who each line is named as. The transcript's per-line picker uses it for a voice marked "More than one person". Requires GM role. `voice` is required.
+
+**Response `200`:**
+```json
+{
+  "segments": [
+    {
+      "seq": 1,
+      "start": 0.0,
+      "text": "string",
+      "assignment": "member | guest | null",
+      "user_id": "uuid | null"
+    }
+  ]
+}
+```
+
+`409` when the session isn't a room recording or its transcript is in the trash.
+
+---
+
+### `PATCH /api/sessions/{session_id}/transcript-segments/{seq}`
+
+Names one line of a voice marked "More than one person". Requires GM role.
+
+**Request body:**
+```json
+{ "assignment": "member | guest | noise | null", "user_id": "uuid | null" }
+```
+
+`null` puts the line back to its voice ("Voice N"). `member` needs `user_id`. `noise` removes the line from the transcript.
+
+**Response `200`:**
+```json
+{
+  "seq": 1,
+  "start": 0.0,
+  "end": 0.0,
+  "text": "string",
+  "speaker": "string | null",
+  "voice_number": 1,
+  "removed": false
+}
+```
+
+- `404`: no line with that `seq`.
+- `409`: the session isn't a room recording, is approved, is processing, or the voice isn't marked "More than one person". Also when the member was erased from this session.
+- `422`: `member` without a member of this campaign.
+
+---
+
+## Shared screens
+
+A TV or tablet that the table reads, paired to a session by a code (#1552, v5.4.0). The design is `docs/design/shared-screen.md`. The screen has no user. It sends the `X-Screen-Token` header the server gave it. The GM's routes use `get_session_for_gm`. Quest Board never logs a token or a code.
+
+### `POST /api/screens`
+
+Creates a screen and its first pairing code. **Public**, no sign-in. Limited to 10 a minute and 30 an hour for each address.
+
+**Response `201`:**
+```json
+{
+  "screen_id": "uuid",
+  "token": "string",
+  "code": "string",
+  "code_expires_at": "datetime"
+}
+```
+
+`token` is shown once. The screen keeps it and sends it as `X-Screen-Token`. A code has 6 characters and lasts 10 minutes. `429` when too many screens are waiting to be paired.
+
+---
+
+### `GET /api/screens/me`
+
+What this screen shows now. Requires the `X-Screen-Token` header. It also marks the screen as seen. The body holds nothing for GMs only, and no member names. `401` with `"This screen is not paired any more."` when the token is unknown or the screen was unpaired.
+
+**Response `200`, before pairing:**
+```json
+{ "paired": false, "code": "string", "code_expires_at": "datetime" }
+```
+
+**Response `200`, once paired:**
+```json
+{
+  "paired": true,
+  "campaign_name": "string",
+  "session_title": "string | null",
+  "showing": {
+    "id": "uuid",
+    "kind": "handout | stat_block",
+    "title": "string",
+    "player_text": "string",
+    "revealed_at": "datetime"
+  },
+  "turns": { "round": 1, "current": "string | null", "next": ["string"] },
+  "lines": { "lines": ["string"], "veils": ["string"] }
+}
+```
+
+`showing` is the newest thing shown to the screen, or `null`. `turns` is `null` when no fight is running. It holds names only, and leaves out hidden creatures. `next` has at most 5 names. `lines` is `null` until the GM puts lines and veils up.
+
+---
+
+### `POST /api/sessions/{session_id}/screens`
+
+Pairs a screen to the session with the code it shows. Requires GM role. Limited to 10 a minute for each user.
+
+**Request body:**
+```json
+{ "code": "string" }
+```
+
+`code` is 1 to 32 characters.
+
+**Response `201`:**
+```json
+{ "id": "uuid", "number": 1, "paired_at": "datetime", "last_seen_at": "datetime | null" }
+```
+
+`number` is the lowest number no paired screen of the session holds.
+
+- `404`: `"Quest Board can't find a screen showing that code. Check the code on the screen."`
+- `409`: `"A screen can be paired once the session is confirmed."`
+
+---
+
+### `GET /api/sessions/{session_id}/screens`
+
+Lists the session's paired screens. Requires GM role.
+
+**Response `200`:**
+```json
+{
+  "screens": [
+    { "id": "uuid", "number": 1, "paired_at": "datetime", "last_seen_at": "datetime | null" }
+  ],
+  "lines_shown": false
+}
+```
+
+---
+
+### `DELETE /api/sessions/{session_id}/screens/{screen_id}`
+
+Unpairs a screen. Requires GM role. When the last screen goes, the lines and veils come down. A screen is also unpaired 12 hours after its session is played or canceled.
+
+**Response `204`.** **`404`** with `"Quest Board can't find that screen."` if the screen isn't paired to this session.
+
+---
+
+### `POST /api/sessions/{session_id}/screens/lines`
+
+Puts the campaign's lines and veils on the paired screens. Requires GM role. Only what a player already reads on Table rules & safety is shown.
+
+**Response `200`:**
+```json
+{ "lines_shown": true }
+```
+
+`409` with `"No screen is paired with this session."` when no screen is paired.
+
+---
+
+### `DELETE /api/sessions/{session_id}/screens/lines`
+
+Takes the lines and veils down. Requires GM role.
+
+**Response `204`.**
+
+---
+
+## Turns
+
+The fight a session is running (#1553, v5.4.0). The design is `docs/design/turns-and-lines.md`. Any member of the campaign can read it, and a player's view leaves out hidden entries. Only a GM changes it, and not while Foundry runs the fight.
+
+A fight has a `source`: `quest_board` for a fight a GM starts here, or `foundry`. While the connected Foundry world runs a combat, Quest Board keeps the fight with `source: "foundry"` and refuses changes with `409`. See [The socket](#the-socket-apifoundryws) for the `combat` event.
+
+### `GET /api/sessions/{session_id}/turns`
+
+Returns the fight. Requires campaign membership (`get_session_for_member`).
+
+**Response `200`, no fight:**
+```json
+{ "active": false }
+```
+
+**Response `200`, a fight:**
+```json
+{
+  "active": true,
+  "source": "quest_board | foundry",
+  "round": 1,
+  "current": "string | null",
+  "entries": [
+    {
+      "id": "string",
+      "name": "string",
+      "initiative": "number | null",
+      "hidden": false,
+      "kind": "character | creature | name",
+      "character_id": "uuid"
+    }
+  ]
+}
+```
+
+For a player, `entries` leaves out hidden entries and `character_id`, and `current` is `null` when it points at a hidden entry.
+
+---
+
+### `POST /api/sessions/{session_id}/turns`
+
+Starts a fight with the party's active characters, with no initiative. Requires GM role.
+
+**Response `201`:** the fight, as above.
+
+- `409`: `"A fight is already running."`, `"A fight can be run once the session is confirmed."` (the session must be confirmed or in progress), or `"Foundry is running this fight. Change it in Foundry."`
+
+---
+
+### `PUT /api/sessions/{session_id}/turns`
+
+Replaces the whole fight. Requires GM role.
+
+**Request body:**
+```json
+{
+  "entries": [
+    {
+      "id": "string | null",
+      "name": "string",
+      "initiative": "number | null",
+      "hidden": false,
+      "kind": "character | creature | name",
+      "character_id": "uuid | null"
+    }
+  ],
+  "round": 1,
+  "current": "string | null"
+}
+```
+
+Entries stay in the order sent, and "Next turn" follows that order. At most 100 entries. `name` is at most 100 characters. `round` is from 1 to 100,000. `current` must be the `id` of an entry. An `id` that isn't a UUID, or that repeats, gets a new one. `initiative` is a number from -1,000,000 to 1,000,000, or `null`; any other value becomes `null`. `character_id` is kept only for `kind: "character"`.
+
+**Response `200`:** the fight.
+
+- `404`: `"There is no fight running."`
+- `409`: as for `POST`.
+- `422`: `"Every entry needs a name."` or `"The current turn must be one of the entries."`
+
+---
+
+### `POST /api/sessions/{session_id}/turns/next`
+
+Moves to the next entry in the list. Requires GM role. After the last entry, it goes back to the first and the round goes up by 1. With no current entry, it goes to the first.
+
+**Response `200`:** the fight.
+
+- `404`: `"There is no fight running."`
+- `409`: `"Add someone to the fight first."`, or as for `POST`.
+
+---
+
+### `DELETE /api/sessions/{session_id}/turns`
+
+Ends the fight. Requires GM role.
+
+**Response `204`.** `409` as for `POST`.
+
+---
+
+## Handout printing
+
+### `GET /api/sessions/{session_id}/handouts/print`
+
+Returns what the players were shown, for paper (#1554, v5.4.0). Only each handout's title and player text come back, so nothing for GMs only can reach a printed page. Requires GM role. The design is `docs/design/printing-handouts.md`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Notes |
+|-----------|------|----------|-------|
+| `reveal` | uuid, repeatable | No | Print only these shown items. With none, every item shown in the session that wasn't taken back prints, oldest first. |
+| `card` | uuid | No | Print one shelf card's player text, before it is shown. Overrides `reveal`. |
+
+**Response `200`:**
+```json
+{
+  "campaign_name": "string",
+  "session_number": "integer | null",
+  "session_title": "string | null",
+  "handouts": [
+    { "id": "uuid", "kind": "handout | stat_block", "title": "string", "player_text": "string" }
+  ]
+}
+```
+
+- `404`: `"Quest Board can't find that card on this session's shelf."` or `"Quest Board can't find anything shown in this session to print."`
+- `409`: `"There's nothing for the players to see on this card yet."`
+
+---
+
 ## The in-world calendar
 
 A campaign's calendar for dating its story (#126; design `docs/design/in-world-calendar.md`). Not the iCal feed below: that is real-world time. One calendar per campaign at most; **every member reads it, only a GM writes it**. The definition format (months, festival and leap days, week, moons, era, how a date reads) is validated by `app/schemas/world_calendar.py`.
@@ -6370,7 +6874,7 @@ A **date** is `{"y", "m", "d", "precision": "day" | "month" | "year", "about": b
 | `PUT` | `/api/campaigns/{id}/calendar` | GM | `{definition, source?: preset key \| "custom", expected_revision?}`: create or replace |
 | `POST` | `/api/campaigns/{id}/calendar/check` | GM | `{definition}` → `{can_save, invalid: [{kind, label, date, reason, session_id, entry_id}], moved, in_use}`: what saving would refuse, and how many stored dates would move in the sort order. Writes nothing |
 | `DELETE` | `/api/campaigns/{id}/calendar` | GM | `204`; `409` while any session or wiki event is dated |
-| `POST` | `/api/campaigns/{id}/calendar/copy-from/{other_id}` | GM of both | copies the other campaign's calendar (`source: "copied"`); `404` for a campaign the caller does not GM, or one with no calendar |
+| `POST` | `/api/campaigns/{id}/calendar/copy-from/{other_id}` | GM of both | copies the other campaign's calendar (`source: "copied"`); `404` for a campaign the caller doesn't GM, or one with no calendar |
 | `GET` | `/api/campaigns/{id}/calendar/file` | member | the calendar as a JSON download `{format: "questboard-calendar", version: 1, definition}` |
 | `PUT` | `/api/campaigns/{id}/calendar/file` | GM | the same document back (`source: "file"`), under the same checks as `PUT .../calendar` |
 
@@ -6378,13 +6882,13 @@ A **date** is `{"y", "m", "d", "precision": "day" | "month" | "year", "about": b
 
 ### Sessions' dates
 
-`PATCH /api/sessions/{id}` (GM only) takes `world_start` (a day-precision date, or `null` to clear every date of the session), `world_span_amount` (1 or more), `world_span_unit` (`"hours"` | `"days"`) and `world_past_midnight`. A start with no span means one day. **Days count the start day** (2 days from the 3rd ends on the 4th). **Under 24 hours stays on the start day**; `world_past_midnight` moves the end to the next day, and each full 24 hours adds a day. A cancelled session cannot carry dates (and cancelling one clears them); a campaign with no calendar, or a date the calendar does not have, is a `400`.
+`PATCH /api/sessions/{id}` (GM only) takes `world_start` (a day-precision date, or `null` to clear every date of the session), `world_span_amount` (1 or more), `world_span_unit` (`"hours"` | `"days"`) and `world_past_midnight`. A start with no span means one day. **Days count the start day** (2 days from the 3rd ends on the 4th). **Under 24 hours stays on the start day**; `world_past_midnight` moves the end to the next day, and each full 24 hours adds a day. A canceled session can't carry dates (and canceling one clears them); a campaign with no calendar, or a date the calendar doesn't have, is a `400`.
 
 The session response (`GET`/`PATCH /api/sessions/{id}`) gains `world_start`, `world_span_amount`, `world_span_unit`, `world_past_midnight`, `world_end` (a day date), `world_range` (`"3–5 Mirtul, 1492 DR"`), `world_moons` (`[{name, phase, fraction}]` on the start day), `world_calendar` (whether the campaign has one) and, for a GM on an undated session, `world_default_start` (the day the previous dated session ended, by session number, or `null`). Every other response that carries a session has the four stored fields only. `GET /api/campaigns/{id}/sessions` items gain `world_range`. `GET /api/campaigns/{id}` gains `world_today` (as `today` above): the end of the latest dated played session.
 
 ### Wiki timeline events
 
-An event in a wiki entry's `timeline_events` (`PATCH .../lore/{entry_id}`) may carry **one of**: `world_date` (a date as above, at any precision; `422` if the campaign has no calendar or the calendar does not have the date), or `named_age` `{label, sort}`: a label of at most 60 characters of plain text (control characters are removed, whitespace collapses) placed by hand at `sort` on the same number line. `GET /api/campaigns/{id}/timeline` lines gain `world_label`, `world_sort`, `world_end_sort` (sessions: the last day), and `world_age` (true for a named age). All are `null`/`false` for an undated line. Sessions and events on the same day share a `world_sort`.
+An event in a wiki page's `timeline_events` (`PATCH .../lore/{entry_id}`) may carry **one of**: `world_date` (a date as above, at any precision; `422` if the campaign has no calendar or the calendar doesn't have the date), or `named_age` `{label, sort}`: a label of at most 60 characters of plain text (control characters are removed, whitespace collapses) placed by hand at `sort` on the same number line. `GET /api/campaigns/{id}/timeline` lines gain `world_label`, `world_sort`, `world_end_sort` (sessions: the last day), and `world_age` (true for a named age). All are `null`/`false` for an undated line. Sessions and events on the same day share a `world_sort`.
 
 ### Discord
 
@@ -6392,7 +6896,7 @@ The `session_summary_approved` bot event's `extra` gains `world_range` (the form
 
 ### Export
 
-`schema_version` is `"21"`. The file carries `world_calendar` (`{name, source, definition}` or `null`), a session's `world_start`, `world_span_amount`, `world_span_unit` and `world_past_midnight`, and a timeline event's `world_date` (without `sort`) and `named_age`. No sort number travels: an import works them out from the calendar it carries. A file from schema 20 or older imports with no calendar and no dates. A calendar that is not valid, or a date the file's own calendar does not have, refuses the import with a `422`.
+`schema_version` is `"21"`. The file carries `world_calendar` (`{name, source, definition}` or `null`), a session's `world_start`, `world_span_amount`, `world_span_unit` and `world_past_midnight`, and a timeline event's `world_date` (without `sort`) and `named_age`. No sort number travels: an import works them out from the calendar it carries. A file from schema 20 or older imports with no calendar and no dates. A calendar that isn't valid, or a date the file's own calendar doesn't have, refuses the import with a `422`.
 
 ---
 
@@ -6419,7 +6923,7 @@ Both fields are `null` if the caller has never generated a feed.
 ### `POST /api/me/calendar-feed`
 
 Generates (or rotates) the caller's calendar feed token. Rotating invalidates
-the previous `feed_url` — any calendar app still using the old URL stops
+the previous `feed_url`: any calendar app still using the old URL stops
 receiving updates.
 
 **Response `200`:** `CalendarFeedResponse` (same shape as GET), token/URL populated.
@@ -6436,7 +6940,7 @@ Revokes the caller's calendar feed. The previously subscribed URL immediately st
 
 ### `GET /calendar/feed/{token}.ics`
 
-**Unauthenticated** — no session cookie is sent or required, so calendar
+**Unauthenticated**: no session cookie is sent or required, so calendar
 clients can subscribe directly (`webcal://` / "Add by URL"). The token itself
 is the credential; treat a `feed_url` as a secret. Mounted at the application
 root (no `/api` prefix), so the subscription URL is a clean
@@ -6444,14 +6948,14 @@ root (no `/api` prefix), so the subscription URL is a clean
 
 **Rate limit:** 30 requests/minute per IP.
 
-**Response `200`:** `text/calendar` — a multi-event feed of the user's
-sessions (confirmed, in-progress, completed, or cancelled) across every
+**Response `200`:** `text/calendar`: a multi-event feed of the user's
+sessions (confirmed, in progress, played or canceled) across every
 campaign they're a member of, whose `confirmed_time` falls within the last 90
 days. Older sessions age out of the feed naturally as clients re-poll; there
 is no explicit tombstone event.
 
 **Error responses:**
-- `404` — Unknown or revoked token (returned instead of `403`, so as not to leak which tokens exist)
+- `404`: Unknown or revoked token (returned instead of `403`, so as not to leak which tokens exist)
 
 ---
 
@@ -6480,8 +6984,8 @@ Grants or revokes admin status for a user.
 **Response `200`:** Updated `UserResponse`.
 
 **Error responses:**
-- `409` — Revoking would leave zero administrators (#835), or the target is
-  the server's owner (D68) — the owner cannot stop being an administrator
+- `409`: Revoking would leave zero administrators (#835), or the target is
+  the server's owner (D68): the owner can't stop being an administrator
   without first handing the server on, whether or not another administrator
   exists
 
@@ -6512,13 +7016,13 @@ Returns a user's profile, campaign memberships, and attendance stats.
 
 ### `GET /api/admin/recordings`
 
-Every session with audio on disk (processing, ready, failed or in the bin),
-admin only. Besides the status and bin fields, each row says when the nightly
-retention sweep will bin the audio (#872):
+Every session with audio on disk (processing, ready, failed or in the trash),
+admin only. Besides the status and trash fields, each row says when the nightly
+retention sweep will trash the audio (#872):
 
 | Field | Meaning |
 |---|---|
-| `audio_expires_at` | The instant the sweep's window catches this audio, from `retention.audio_expires_at` (the function `audio_window_catches` itself uses). `null` when the mode keeps audio for good, when it bins on approval and the session is not approved, when it is already in the bin, in flight, has no audio, or its campaign is in the bin |
+| `audio_expires_at` | The instant the sweep's window catches this audio, from `retention.audio_expires_at` (the function `audio_window_catches` itself uses). `null` when the mode keeps audio for good, when it moves to the trash on approval and the session isn't approved, when it is already in the trash, in flight, has no audio, or its campaign is in the trash |
 | `audio_retention_mode` | The campaign's effective mode (after the instance cap): `trash_after_approval`, `retain_days` or `retain_indefinitely` |
 | `audio_retention_days` | The effective number of days (meaningful for `retain_days`) |
 | `audio_retention_source` | Whose setting that is: `campaign` (its own), `instance` (it uses the instance's) or `cap` (its own was longer than the instance cap and was narrowed) |
@@ -6532,13 +7036,13 @@ The five fields are additive; existing fields are unchanged.
 
 Every campaign on the instance, regardless of the caller's membership. Campaign
 visibility is scoped to membership everywhere else, so before this there was no
-way for an operator to answer "what campaigns exist here and who runs them" —
+way for an operator to answer "what campaigns exist here and who runs them",
 and a restored database that left the operator's own login with no memberships
 made the instance look empty.
 
 **Metadata only, deliberately:** the response says that a campaign exists and
-who runs it, and carries no campaign content — no notes, summaries, wiki
-entries, transcripts or descriptions. Admins do not open a campaign from here;
+who runs it, and carries no campaign content; no notes, summaries, wiki
+entries, transcripts or descriptions. Admins don't open a campaign from here;
 drill-through would be a separate decision, with an audit entry.
 
 Unpaginated, like `GET /api/admin/users`. Sorted by name, case-insensitively.
@@ -6580,27 +7084,27 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
 | Field | Notes |
 |-------|-------|
-| `owner` | The campaign's owner (#644) — the account accountable for it, who may be a player rather than a GM |
+| `owner` | The campaign's owner (#644): the account accountable for it, who may be a player rather than a GM |
 | `gms` | Members holding the `gm` role, in join order. `gm_count > 1` is the co-GM shape worth spotting; `0` is allowed since #644 |
-| `session_count` | Every session in the campaign, cancelled ones included |
-| `has_guild` / `has_notification_channel` | Booleans, not IDs — this answers "is it wired up", not "to what" |
-| `discord_delivery_failing` | `true` only when the bot's last delivery report was `state: "failing"`. A campaign nothing has been tried against yet reads `false` — untested is not the same as failing |
+| `session_count` | Every session in the campaign, canceled ones included |
+| `has_guild` / `has_notification_channel` | Booleans, not IDs: this answers "is it wired up", not "to what" |
+| `discord_delivery_failing` | `true` only when the bot's last delivery report was `state: "failing"`. A campaign nothing has been tried against yet reads `false`; untested isn't the same as failing |
 | `delivery_failing_since` | The failing status blob's own timestamp; `null` unless `discord_delivery_failing` is `true` |
 | `owner_last_seen_at` | The owner's `users.last_login_at`; `null` if they have never signed in |
-| `uses_own_ai` | `true` when a `campaign_ai_settings` row gives this campaign its own LLM or ASR endpoint, independent of whether `allow_campaign_ai_overrides` currently makes that endpoint effective |
+| `uses_own_ai` | `true` when a `campaign_ai_settings` row gives this campaign its own LLM or ASR endpoint, independent of whether `allow_campaign_ai_overrides` makes that endpoint effective |
 | `retention_overrides` | Only the per-campaign retention fields that are actually set (`audio_retention_mode`, `audio_retention_days`, `transcript_retention_mode`, `transcript_retention_months`). `{}` means the campaign inherits the instance defaults |
 | `deleted_at` | Always present; `null` unless `include_deleted` surfaced a trashed campaign |
-| `purge_at` | Always present; when a campaign in the bin goes for good (`deleted_at` plus the bin's days, from `retention.trash_purge_at`, the purge's own arithmetic); `null` unless the campaign is in the bin (#872) |
+| `purge_at` | Always present; when a campaign in the trash goes for good (`deleted_at` plus the trash's days, from `retention.trash_purge_at`, the purge's own arithmetic); `null` unless the campaign is in the trash (#872) |
 
 **Error responses:**
-- `403` — Caller is not an admin
+- `403`: Caller isn't an admin
 
 ---
 
 ### `GET /api/admin/campaigns/{campaign_id}/members`
 
 A campaign's members, metadata only, for the "hand it on" picker (IS-397). Not
-the campaign's own member list — no content, no private notes, just who
+the campaign's own member list: no content, no private notes, only who
 belongs to it.
 
 **Response `200`:**
@@ -6611,8 +7115,8 @@ belongs to it.
 ```
 
 **Error responses:**
-- `403` — Caller is not an admin
-- `404` — No such campaign
+- `403`: Caller isn't an admin
+- `404`: No such campaign
 
 ---
 
@@ -6621,7 +7125,7 @@ belongs to it.
 Recovery for a campaign whose owner has disappeared (#644): hands ownership to
 another member without an offer. The target must already be a member, so this
 never gives a campaign to someone outside its group. Any open ownership offer is
-cancelled, both the previous and new owner are notified (`campaign_handed_on`),
+canceled, both the previous and new owner are notified (`campaign_handed_on`),
 and the change is written to the audit log (`campaign.owner.reassigned`).
 Reaches trashed campaigns too.
 
@@ -6633,9 +7137,9 @@ Reaches trashed campaigns too.
 ```
 
 **Error responses:**
-- `400` — The target is not a member of the campaign
-- `403` — Caller is not an admin
-- `404` — No such campaign
+- `400`: The target isn't a member of the campaign
+- `403`: Caller isn't an admin
+- `404`: No such campaign
 
 API only; there is no admin UI control for it yet.
 
@@ -6643,8 +7147,8 @@ API only; there is no admin UI control for it yet.
 
 ### The server's own owner (D68, IS-397)
 
-Exactly one account (or none) may be the server's owner — narrower than being
-an administrator: an owner cannot be demoted, deleted, or delete their own
+Exactly one account (or none) may be the server's owner; narrower than being
+an administrator: an owner can't be demoted, deleted, or delete their own
 account without first handing the server on. See `docs/OPERATIONS.md`'s admin
 section for what a self-hoster does when the owner has vanished.
 
@@ -6676,9 +7180,9 @@ Offer the server to another administrator. Owner only.
 **Response `201`:** the offer, in the same shape as `open_offer` above.
 
 **Error responses:**
-- `400` — The target is not an administrator, or is the caller
-- `403` — Caller is not the server's owner
-- `409` — An offer is already pending
+- `400`: The target isn't an administrator, or is the caller
+- `403`: Caller isn't the server's owner
+- `409`: An offer is already pending
 
 #### `DELETE /api/admin/server-owner/offers/{offer_id}`
 
@@ -6687,8 +7191,8 @@ The owner withdraws the pending offer.
 **Response `204`.**
 
 **Error responses:**
-- `403` — Caller is not the server's owner
-- `404` — No pending offer with that id
+- `403`: Caller isn't the server's owner
+- `404`: No pending offer with that id
 
 #### `POST /api/admin/server-owner/offers/{offer_id}/accept`
 
@@ -6697,8 +7201,8 @@ The recipient accepts. `is_server_owner` moves in the same transaction.
 **Response `200`:** the accepting `UserResponse`.
 
 **Error responses:**
-- `404` — No pending offer for the caller with that id
-- `409` — The offer expired, the caller is no longer an administrator, or the
+- `404`: No pending offer for the caller with that id
+- `409`: The offer expired, the caller is no longer an administrator, or the
   offer was made by someone who no longer owns the server
 
 #### `POST /api/admin/server-owner/offers/{offer_id}/decline`
@@ -6711,7 +7215,7 @@ The recipient declines. The owner is unchanged.
 
 ### `GET|PUT /api/admin/settings/about`
 
-About this server (ADMIN-15, IS-389) — the front door's identity and the
+About this server (ADMIN-15, IS-389): the front door's identity and the
 administrator's own words above the standard privacy text.
 
 **`PUT` request body:**
@@ -6726,7 +7230,7 @@ administrator's own words above the standard privacy text.
 }
 ```
 `contact` is filed into `contact_email` unless it contains `://`, in which case
-it goes into `contact_url` instead — the drawing has one field; storage keeps
+it goes into `contact_url` instead; the drawing has one field; storage keeps
 the two apart. An empty string clears both.
 
 **Response `200`** (both verbs):
@@ -6765,8 +7269,8 @@ The largest export file `POST /api/campaigns/import` takes (#991 part 2, D273, I
 **Response `200`:** the same shape as the `GET`, with the number that was stored. One outside 100 to 4096 is stored as the nearer end, not refused, so read `mb` back.
 
 **Error responses:**
-- `403` — not an administrator
-- `422` — `mb` is missing or not a whole number
+- `403`: not an administrator
+- `422`: `mb` is missing or not a whole number
 
 The backend is the only place the limit is enforced; the frontend image's nginx sets no body limit on the import route. A reverse proxy in front of the stack has a limit of its own to raise: see `docs/OPERATIONS.md`.
 
@@ -6776,7 +7280,7 @@ Audited as `admin.settings.import_limit.updated`, with the stored `mb`.
 
 ### `GET /api/admin/settings/member-search-scope`
 
-Who a GM's member search can find (D56, IS-382) — the radio cards' current
+Who a GM's member search can find (D56, IS-382); the radio cards' current
 setting. The getter has existed since #855; this is its first admin-facing
 read (lane 9 page 4a).
 
@@ -6793,7 +7297,7 @@ Who a GM's member search can find (D56, IS-382).
 **Response `200`:** `{ "scope": "anyone" | "played_with" }`
 
 **Error responses:**
-- `400` — Unknown scope value
+- `400`: Unknown scope value
 
 Audited as `admin.member_search_scope.updated`.
 
@@ -6802,7 +7306,7 @@ Audited as `admin.member_search_scope.updated`.
 ### `GET /api/admin/overview`
 
 Everything Admin's index shows a status line for, in one request (§2.1 of the
-lane 9 design) — cheap reads only, plus the bot's own status, which is cached
+lane 9 design); cheap reads only, plus the bot's own status, which is cached
 for 60 seconds behind a 2-second timeout so the index never waits on a dead
 bot.
 
@@ -6836,8 +7340,8 @@ bot.
   "bot_key_ok": true
 }
 ```
-`bot_reachable`/`bot_key_ok` are `null` when no bot URL is configured at all —
-distinct from `false`, which means one is set and did not answer (or answered
+`bot_reachable`/`bot_key_ok` are `null` when no bot URL is configured at all;
+distinct from `false`, which means one is set and didn't answer (or answered
 with the wrong key) within the timeout.
 
 ---
@@ -6856,7 +7360,7 @@ comes back in the `X-Total-Count` response header.
 | `campaign_id` | uuid | Exact match on the scoped campaign |
 | `actor` | string | Case-insensitive contains-match on the actor's current name (AD-134) |
 | `campaign` | string | Case-insensitive contains-match on the campaign's current name |
-| `category` | string | One of `accounts`, `content`, `retention_and_backup`, `settings` — omit for "Anything" |
+| `category` | string | One of `accounts`, `content`, `retention_and_backup`, `settings`; omit for "Anything" |
 | `since` / `until` | datetime | Inclusive bounds on `created_at` |
 | `limit` | integer | Default 200, max 1000 |
 | `offset` | integer | Rows to skip |
@@ -6881,15 +7385,15 @@ comes back in the `X-Total-Count` response header.
 ]
 ```
 `actor_name` is `"The system"` when `actor_id` is null, `"Deleted user"` when
-it is set but no longer resolves (`actor_id` is not a foreign key, on purpose —
+it is set but no longer resolves (`actor_id` isn't a foreign key, on purpose;
 a hard-deleted account must not break the log), and otherwise the actor's
 current display name. `target_label` resolves the same way when `target_type`
 is `"user"` or `"campaign"`; `null` for any other target type or an
-unresolvable id. Both are resolved per page — two queries regardless of how
-many rows are on it — not stored.
+unresolvable id. Both are resolved per page: two queries regardless of how
+many rows are on it, not stored.
 
 **Error responses:**
-- `403` — Caller is not an admin
+- `403`: Caller isn't an admin
 
 ---
 
@@ -6954,24 +7458,24 @@ form, saved or not:
 
 The stored password is only reused when `host` is unchanged from what is
 stored; with a different host, a blank `password` sends **no password at
-all** rather than falling back to the stored one — the send is still
+all** rather than falling back to the stored one; the send is still
 attempted, keyless, the way a self-hosted relay with no auth in front of it
 actually is. The response then carries an extra
 `"detail": "No key was sent — type it to test this address."`, whether the
 send succeeds or fails.
 
 **Response `200`:** `{ "sent": true, "error": null }`, or
-`{ "sent": false, "error": "<reason, including the SMTP server's own reply>" }`
-— either with `"detail"` added when a stored password was withheld.
+`{ "sent": false, "error": "<reason, including the SMTP server's own reply>" }`:
+either with `"detail"` added when a stored password was withheld.
 
 **Error responses:**
-- `400` — Admin has no email address, or (with no body) SMTP is not configured
+- `400`: Admin has no email address, or (with no body) SMTP isn't configured
 
 ---
 
 ### `GET /api/admin/settings/bot`
 
-Returns bot configuration status. Secrets are never returned — only presence flags.
+Returns bot configuration status. Secrets are never returned, only presence flags.
 
 **Response `200`:**
 ```json
@@ -7005,9 +7509,9 @@ Updates bot settings. Blank fields preserve existing stored secrets.
 ```
 
 There is no `bot_token` field (D139): the bot signs in with its own
-environment, never with anything Admin stores. `GET/POST
+environment, never with anything Admin stores. `GET
 /api/admin/settings/bot/identity` is how Admin proves the bot is actually
-signed in — see below.
+signed in; see below.
 
 **Response `200`:** Updated `BotSettingsResponse`.
 
@@ -7015,7 +7519,7 @@ signed in — see below.
 
 ### `POST /api/admin/settings/bot/regenerate-key`
 
-Generates a new bot API key. The key is returned once in this response only — subsequent `GET /api/admin/settings/bot` calls only confirm whether a key is configured.
+Generates a new bot API key. The key is returned once in this response only; subsequent `GET /api/admin/settings/bot` calls only confirm whether a key is configured.
 
 **Response `200`:** `{ "api_key": "hex-string" }`
 
@@ -7023,9 +7527,9 @@ Generates a new bot API key. The key is returned once in this response only — 
 
 ### `GET /api/admin/settings/bot/identity`
 
-Whether the bot is actually signed in to Discord (IS-394), not just answering
+Whether the bot is actually signed in to Discord (IS-394), not only answering
 HTTP. `GET /api/admin/settings/bot/ping` only proves the bot's unauthenticated
-`/health` responds — it says nothing about whether *this server's* key still
+`/health` responds: it says nothing about whether *this server's* key still
 works or whether the bot ever logged in to Discord. This calls through to the
 bot's own authenticated internal `/identity` route (`X-Bot-Key`, 5 s timeout);
 `/api/bot/*` and `BOT_CONTRACT_VERSION` are untouched.
@@ -7043,18 +7547,18 @@ bot's own authenticated internal `/identity` route (`X-Bot-Key`, 5 s timeout);
 ```
 
 - Unreachable or timed out: `{"reachable": false, "key_ok": null, "detail": "The bot didn't answer."}`
-- The bot answered `401` (it does not hold this server's key): `{"reachable": true, "key_ok": false, "detail": "The bot answered but does not have this server's key."}`
+- The bot answered `401` (it doesn't hold this server's key): `{"reachable": true, "key_ok": false, "detail": "The bot answered but does not have this server's key."}`
 - The bot answered `404` (an older bot with no `/identity` route): `{"reachable": true, "key_ok": null, "detail": "This bot is older than the server."}`
 
 A successful check (`key_ok: true, discord: "ready"`) settles first-run setup's
-"Discord" step (D139/A2) — there is no token any more, so this is what settling
+"Discord" step (D139/A2); there is no token any more, so this is what settling
 reads instead.
 
 ---
 
 ### `POST /api/admin/settings/llm/test`
 
-Probes an LLM and reports what it can and cannot do (#358, #484). An absent
+Probes an LLM and reports what it can and can't do (#358, #484). An absent
 body probes the stored config, as before. A body probes exactly what is typed
 in the form, saved or not (A10, D147):
 
@@ -7071,7 +7575,7 @@ The saving URL policy and SSRF guard apply to `endpoint_url` the same way they
 do on `PUT /api/admin/settings/bot`. The stored key is only reused when
 `endpoint_url` is unchanged from what is stored; with a different address, a
 blank `api_key` sends **no key at all** rather than falling back to the stored
-one — the probe still runs, keyless, since that is what a self-hosted Ollama
+one; the probe still runs, keyless, since that is what a self-hosted Ollama
 or llama.cpp server usually is. The response then carries an extra
 `"detail": "No key was sent — type it to test this address."`, on success and
 on failure alike, so a GM testing a fresh address is told why rather than
@@ -7084,7 +7588,7 @@ being refused the test outright.
 ### `POST /api/admin/settings/whisper/test`
 
 Sends a 1-second silent clip through an ASR adapter (#128, #488). Same shape
-and rules as `POST /api/admin/settings/llm/test` above — an absent body probes
+and rules as `POST /api/admin/settings/llm/test` above: an absent body probes
 the stored config, a body probes what is typed, and a different typed address
 withholds the stored key the same way (probed keyless, with the same `detail`
 note).
@@ -7097,7 +7601,7 @@ note).
 ### `GET /api/admin/ai/queue`
 
 What is running against each configured AI endpoint right now, and what is
-waiting behind it (#356). Reads Redis only — it never contacts a provider, so it
+waiting behind it (#356). Reads Redis only: it never contacts a provider, so it
 still answers when a provider is what has gone wrong.
 
 **Response `200`:**
@@ -7124,13 +7628,13 @@ recently, not that the queue is empty. `last_finished_at` is null until a lease
 against that endpoint has been released at least once. `verdict` is computed
 server-side (ADMIN-14, §3.2): `free` when nothing is in use or waiting,
 `stuck` when something is in use or waiting *and* something has finished
-before, more than 40 minutes ago, and `busy` otherwise — including a provider
+before, more than 40 minutes ago, and `busy` otherwise, including a provider
 that has never yet finished anything, so a first-ever request in flight is
 never reported stuck for lack of history. See docs/OPERATIONS.md → "AI
 Concurrency Caps".
 
 **Error responses:**
-- `503` — Redis is unreachable, so the queue cannot be described
+- `503`: Redis is unreachable, so the queue can't be described
 
 ---
 
@@ -7153,13 +7657,13 @@ Returns the current database backup configuration.
 }
 ```
 
-`include_media` (#795, IS-396, A6) defaults to `true`, unlike `include_audio` —
+`include_media` (#795, IS-396, A6) defaults to `true`, unlike `include_audio`;
 see `settings_service.get_backup_config` for why the two defaults differ.
 
 **`remote` is write-only for its credentials (#795), the same pattern as the
 per-campaign AI keys.** If the configured remote carries an inline connection
 string (`:s3,access_key_id=…,secret_access_key=…:bucket`, or a named remote
-with a parameter block), only the parameter block comes back redacted — see
+with a parameter block), only the parameter block comes back redacted; see
 `redact_remote`. `credentials_set` is `true` only when the remote actually had
 a parameter block to redact; a named remote with no inline parameters (its
 credentials live in rclone's own config) reports `false` even though a remote
@@ -7174,12 +7678,12 @@ Updates the database backup configuration. `remote`, `include_audio` and
 that omits them leaves whatever is stored unchanged rather than clearing it.
 
 **`remote` write-only round-trip (#795):**
-- Omitted (`null`) — keep the stored value.
-- Sent back exactly as `GET` returned it (the redacted form) — keep the stored
+- Omitted (`null`): keep the stored value.
+- Sent back exactly as `GET` returned it (the redacted form); keep the stored
   value, credentials included. This is what a normal form save does when the
   admin never touched the field.
-- `""` — clear it.
-- Anything else — validated (`redact_remote`'s shape rules) and stored as
+- `""`: clear it.
+- Anything else: validated (`redact_remote`'s shape rules) and stored as
   typed.
 
 **Request body:**
@@ -7198,11 +7702,11 @@ that omits them leaves whatever is stored unchanged rather than clearing it.
 and `credentials_set`.
 
 The audit log entry for this endpoint (`admin.settings.backup.updated`) never
-carries the remote's value, redacted or not — only whether it changed or was
+carries the remote's value, redacted or not, only whether it changed or was
 cleared (`remote_changed`, `remote_cleared`).
 
 **Error responses:**
-- `400` — Invalid `destination_path` or `remote`
+- `400`: Invalid `destination_path` or `remote`
 
 ---
 
@@ -7248,10 +7752,10 @@ Immediately queues a backup run, bypassing the schedule check.
 ### `POST /api/admin/backup/verify`
 
 Reads back the newest successful backup (or one by id) with `pg_restore
---list`, and the audio archive beside it if there is one. Read-only — this
-does not restore.
+--list`, and the audio archive beside it if there is one. Read-only: this
+doesn't restore.
 
-**Request body (optional):** `{ "log_id": "uuid | null" }` — `null`/omitted
+**Request body (optional):** `{ "log_id": "uuid | null" }`: `null`/omitted
 means the newest successful backup.
 
 **Response `200`:**
@@ -7275,35 +7779,35 @@ means the newest successful backup.
 ```
 
 `path` is only populated when `verified: true`. `detail` is always a single
-sentence explaining a `false` — never `pg_restore`'s raw stderr or the
+sentence explaining a `false`, never `pg_restore`'s raw stderr or the
 archive's real filesystem path.
 
 **The audio and media archive fields are each independent of the dump's own,
 and of each other (#795, IS-396, A6):** a row can have a fine dump and a
 missing archive, or vice versa, for either side. All four fields on a side are
-`null` when there is nothing to find for it — the common case for audio, since
-`include_audio` is off by default — which is not itself an error.
+`null` when there is nothing to find for it; the common case for audio, since
+`include_audio` is off by default, which isn't itself an error.
 `audio_archive_path` is read from the row's own column when present; a row
 from before that column existed has it derived from the dump's own name
 instead (`questboard_audio_<timestamp>.tar.gz`), and a dump not named on that
 scheme (a manual backup) resolves to nothing rather than guessing.
 `media_archive_path` is read from its own column the same way, but is never
-derived — a media snapshot did not exist before that column did, so there is
+derived; a media snapshot didn't exist before that column did, so there is
 no older naming scheme to reverse-engineer.
 
 ---
 
-## Content Packs
+## Content packs
 
 Imported rules and bestiary reference material. Quest Board ships no game
-content of its own — see **docs/CONTENT-PACKS.md** for the file formats, the
+content of its own; see **docs/CONTENT-PACKS.md** for the file formats, the
 affirmation, and what export withholds.
 
 Three audiences: any authenticated user may search and read; administrators own
 instance-scope packs and may disable, enable or remove **any** pack including a
 campaign's; GMs own their own campaign's packs. Campaign-scoped routes answer
-`404` for a pack that is not in that campaign — including an instance pack —
-because the pack genuinely is not there.
+`404` for a pack that isn't in that campaign (including an instance pack)
+because the pack genuinely isn't there.
 
 ### `GET /api/content-packs/affirmation`
 
@@ -7342,7 +7846,7 @@ The list grows as adapter lanes land; read it rather than hard-coding it.
 
 ### `GET /api/content-packs`
 
-List packs. Read-only — importing and removing live on the scoped routes below.
+List packs. Read-only: importing and removing live on the scoped routes below.
 
 **Query parameters:**
 
@@ -7385,8 +7889,8 @@ List packs. Read-only — importing and removing live on the scoped routes below
 ```
 
 **Error responses:**
-- `400` — `scope=campaign` with no `campaign_id`, from a non-admin
-- `403` — Caller is not a member of `campaign_id`
+- `400`: `scope=campaign` with no `campaign_id`, from a non-admin
+- `403`: Caller isn't a member of `campaign_id`
 
 ---
 
@@ -7397,9 +7901,9 @@ Search the reference content visible to the caller for one game system.
 Considers active instance packs for that system, plus the campaign's own active
 packs when `campaign_id` is given and the caller is a member. Records with
 `visibility: "gm"` are returned only to that campaign's GM. Ordered by the
-[search order](#search-order) on the record's name — the record called exactly
+[search order](#search-order) on the record's name (the record called exactly
 that, then a name that starts with the query, then a name with a word that
-starts with it — then full-text rank, then name; where a campaign pack and an
+starts with it) then full-text rank, then name; where a campaign pack and an
 instance pack define the same kind and slug, both are returned adjacently with
 the campaign's first, at the better of their two tiers. A record is matched by
 the start of its name, the start of a word in its name, or full-text search of
@@ -7439,11 +7943,11 @@ the rest. The order is applied before `limit`.
 ]
 ```
 
-An unknown `system_key` returns `[]`, not a 404 — the answer to "what PF2e
-content is there for a system this instance does not have" is "none".
+An unknown `system_key` returns `[]`, not a 404: the answer to "what PF2e
+content is there for a system this instance doesn't have" is "none".
 
 **Error responses:**
-- `403` — Caller is not a member of `campaign_id`
+- `403`: Caller isn't a member of `campaign_id`
 
 ---
 
@@ -7464,7 +7968,7 @@ system's order: spells, creatures, feats, equipment, actions, conditions,
 ancestries, heritages, backgrounds, classes, hazards, rules, other. `label` is
 the plural name to show (`dnd5e` calls `ancestry` "Species"). `gm_only` and
 `gm_only_total` count the GM-only records within the counts, and are always `0`
-for a caller who is not that campaign's GM. `packs` are the visible active packs
+for a caller who isn't that campaign's GM. `packs` are the visible active packs
 with at least one visible record for the system, by name.
 ```json
 {
@@ -7479,7 +7983,7 @@ with at least one visible record for the system, by name.
 ```
 
 An unknown `system_key` returns empty lists. **Error responses:** `403` when the
-caller is not a member of `campaign_id`.
+caller isn't a member of `campaign_id`.
 
 ---
 
@@ -7518,7 +8022,7 @@ no levels.
 }
 ```
 
-**Error responses:** `403` when the caller is not a member of `campaign_id`;
+**Error responses:** `403` when the caller isn't a member of `campaign_id`;
 `422` for `page` < 1 or `per_page` outside 1 to 100.
 
 ---
@@ -7550,7 +8054,7 @@ the pack's) and its `source`.
 ```
 
 **Error responses:**
-- `404` — No such entry, its pack is not active, or the caller may not see it.
+- `404`: No such entry, its pack isn't active, or the caller may not see it.
   Deliberately not `403`: a GM-only record must not be discoverable by the
   difference between two status codes
 
@@ -7568,7 +8072,7 @@ Accepts either a **multipart** upload or a **JSON** body carrying a URL.
 | `url` | string | one of | Fetched server-side: `http`/`https`, ≤ 3 redirects each re-checked, 30 s, ≤ 50 MiB, content type JSON/zip/octet-stream, private and loopback addresses refused |
 | `affirmed` | boolean | Yes | Must be `true` |
 | `affirmation_version` | string | Yes | Must equal the current version |
-| `system_key` | string | No | Overrides the pack's own `system_key`. Required when the pack does not declare one |
+| `system_key` | string | No | Overrides the pack's own `system_key`. Required when the pack doesn't declare one |
 | `format` | string | No | Overrides format detection |
 | `default_visibility` | `members` \| `gm` | No | Default `members` for instance scope |
 
@@ -7586,10 +8090,10 @@ row exists with `status: "importing"` and its real `key`, and no records are
 written yet. Poll `GET /api/admin/content-packs/{id}`.
 
 **Error responses:**
-- `400` — Neither a file nor a URL; unreadable file; unknown format or system key; the URL was refused
-- `403` — Caller is not an admin
-- `413` — The upload is larger than 50 MiB
-- `422` — Missing or stale affirmation. `detail` is the message, as everywhere
+- `400`: Neither a file nor a URL; unreadable file; unknown format or system key; the URL was refused
+- `403`: Caller isn't an admin
+- `413`: The upload is larger than 50 MiB
+- `422`: Missing or stale affirmation. `detail` is the message, as everywhere
   else; the wording to agree to is beside it under `affirmation`:
   ```json
   {
@@ -7644,7 +8148,7 @@ Put a disabled pack back into search results. **Admin only.**
 
 Export a pack of any scope as a native `.qbpack`. **Admin only.**
 
-Records are included only when their own licence, or the manifest licence of a
+Records are included only when their own license, or the manifest license of a
 `questboard`-format pack, says `redistributable: true`; everything else is
 listed in the archive's `manifest.json` under `withheld` with a reason.
 
@@ -7656,8 +8160,8 @@ listed in the archive's `manifest.json` under `withheld` with a reason.
 
 ### `GET /api/admin/content-packs/starters`
 
-Starter packs an administrator may fetch — packs built by a repo script from a
-source whose licence permits redistribution and published as release assets.
+Starter packs an administrator may fetch: packs built by a repo script from a
+source whose license permits redistribution and published as release assets.
 Nothing is bundled in the image. **Admin only.**
 
 **Response `200`:** Array of `{key, name, system_key, licence, url, description}`.
@@ -7667,13 +8171,13 @@ Empty until a release publishes them.
 
 ### `POST /api/admin/content-packs/starters/{starter_key}`
 
-Fetch and import a starter pack. The affirmation is still required — the
-administrator affirms the starter's licence terms. **Admin only.**
+Fetch and import a starter pack. The affirmation is still required: the
+administrator affirms the starter's license terms. **Admin only.**
 
 **Response `201`:** As `POST /api/admin/content-packs`.
 
 **Error responses:**
-- `404` — No starter pack with that key
+- `404`: No starter pack with that key
 
 ---
 
@@ -7696,7 +8200,7 @@ One of this campaign's packs, including `status` while it imports. **GM only.**
 **Response `200`:** A `ContentPack` object.
 
 **Error responses:**
-- `404` — The pack is not a campaign pack of this campaign
+- `404`: The pack isn't a campaign pack of this campaign
 
 ---
 
@@ -7717,16 +8221,16 @@ Withholding works exactly as for the admin export.
 
 ---
 
-## Rightsholder Notices
+## Rightsholder notices
 
 The operator's file of claims made about imported content, and the actions
 taken on them (#555). Quest Board records and applies; it decides nothing. No
 endpoint here disables anything by itself, none judges a claim or a
-counter-notice, and applying an action does not close a notice. See
+counter-notice, and applying an action doesn't close a notice. See
 **docs/OPERATIONS.md → Handling a rightsholder notice** for what an operator
 does with these.
 
-Everything under `/api/admin/content-notices` is **admin only** — a notice
+Everything under `/api/admin/content-notices` is **admin only**: a notice
 carries the reporter's name and contact details. The one open route is
 `GET /api/content-packs/notice-contact`.
 
@@ -7761,7 +8265,7 @@ file it would be the wrong answer to a letter that has already arrived.
 ### `GET /api/content-packs/notice-contact`
 
 Where a rightsholder should write about content on this instance. Readable by
-**any authenticated user**, so a licences page can print it.
+**any authenticated user**, so a licenses page can print it.
 
 **Response `200`:**
 ```json
@@ -7770,7 +8274,7 @@ Where a rightsholder should write about content on this instance. Readable by
   "email": "notices@example.org",
   "url": "https://example.org/licences",
   "postal_address": "",
-  "instructions": "Say which pack, and how we can check.",
+  "instructions": "Say which pack, and how to check.",
   "is_set": true,
   "published": true
 }
@@ -7780,8 +8284,8 @@ Every field is `""`, `is_set` is `false` and `published` is `true` until an
 administrator publishes one. Quest Board never sends mail here and never
 validates it; it is a string the operator chose to publish.
 
-**`published: false` (§3.2) answers this route as fully withdrawn** — every
-field blank, `is_set: false` — while keeping the address in storage. The two
+**`published: false` (§3.2) answers this route as fully withdrawn** (every
+field blank, `is_set: false`) while keeping the address in storage. The two
 admin routes below always see the real values; this is the only route that
 masks them.
 
@@ -7791,7 +8295,7 @@ masks them.
 
 The rightsholder-notice contact as stored, published or not. **Admin only.**
 Same response shape as the public `GET` above, but never masked by
-`published` — this is where an admin form reads the address back even while
+`published`; this is where an admin form reads the address back even while
 it is hidden from `GET /api/content-packs/notice-contact`.
 
 ---
@@ -7803,7 +8307,7 @@ field defaults empty).
 
 **Request body:** any of `name`, `email`, `url`, `postal_address`,
 `instructions`, `published`. Missing fields are stored empty (or, for
-`published`, `true`) — this is a replace, not a merge. `published: false`
+`published`, `true`); this is a replace, not a merge. `published: false`
 keeps the address stored but hides it from the public `GET` above, for an
 operator who wants to stop showing it without retyping it later.
 
@@ -7813,7 +8317,7 @@ operator who wants to stop showing it without retyping it later.
 
 ### `POST /api/admin/content-notices`
 
-File a notice. **Admin only.** Recording it commits the operator to nothing —
+File a notice. **Admin only.** Recording it commits the operator to nothing;
 no content changes and no status moves.
 
 **Request body:**
@@ -7849,7 +8353,7 @@ Notices, most recently received first. **Admin only.**
 **Response `200`:** Array of `Notice`.
 
 **Error responses:**
-- `400` — `status` is not one of the five
+- `400`: `status` isn't one of the five
 
 ---
 
@@ -7875,13 +8379,13 @@ not impose one.
 **Response `200`:** The updated `Notice`.
 
 **Error responses:**
-- `400` — `status` is not one of the five, or `reviewer_id` names no user
+- `400`: `status` isn't one of the five, or `reviewer_id` names no user
 
 ---
 
 ### `POST /api/admin/content-notices/{notice_id}/actions`
 
-Act on a notice, across **every scope on the instance** — an instance pack, a
+Act on a notice, across **every scope on the instance**; an instance pack, a
 campaign's pack in any campaign, or individual records in either. **Admin
 only.**
 
@@ -7909,7 +8413,7 @@ filter.
 Three things happen for every action:
 
 - an **audit row** is written carrying `notice_id`, the pack's scope, key,
-  `imported_by` and the affirmation version — so the log answers "why did this
+  `imported_by` and the affirmation version, so the log answers "why did this
   go?" after the pack itself no longer exists;
 - the pack's **`status_detail`** is set to a message naming the notice and the
   affirmation that importer made, e.g. *"Disabled on 2026-09-08 following
@@ -7918,8 +8422,8 @@ Three things happen for every action:
   `remove_pack` is the exception: there is no row left to carry a message;
 - the notice's `actions_taken` grows and `actioned_at` is set.
 
-The notice's **`status` is not changed.** Whether having acted answers the
-claim is the operator's judgement, made with a `PATCH`.
+The notice's **`status` isn't changed.** Whether having acted answers the
+claim is the operator's judgment, made with a `PATCH`.
 
 The batch is **all-or-nothing**: if any action fails, none of them is applied.
 
@@ -7929,10 +8433,10 @@ The batch is **all-or-nothing**: if any action fails, none of them is applied.
 ```
 
 **Error responses:**
-- `400` — unknown `op`, a missing `pack_id`, no record ids, more than 1000 of
+- `400`: unknown `op`, a missing `pack_id`, no record ids, more than 1000 of
   them, or records spanning more than one pack
-- `404` — the notice, a named pack, or every named record does not exist
-- `422` — `actions` is empty
+- `404`: the notice, a named pack, or every named record doesn't exist
+- `422`: `actions` is empty
 
 ---
 
@@ -7950,10 +8454,10 @@ are `{"detail": "..."}`.
 | `GET /api/campaigns/{id}/foundry` | GM | `200` `{world, link, gms, module, can_unpair, waiting, world_system_mismatch, can_send}`. `can_send` is true when a world is paired, the campaign's game system has a Foundry adapter, and the two systems match: the Send to Foundry buttons show only then. `world` is `null` until paired. `waiting` counts commands queued or sent; `world_system_mismatch` is `null` or `{campaign, world}` system keys. `link.state` is `connected` or `not_connected`, `link.holder` names the Foundry GM whose browser holds the link, `link.standby` counts the others waiting. `can_unpair` is true for the campaign's owner. No token is ever in this body. |
 | `POST /api/campaigns/{id}/foundry/pairing-code` | GM | `201` `{code: "ABCD-EFGH", expires_at}`. Valid 10 minutes, used once. Several may be live. Limited to 10 a minute. |
 | `DELETE /api/campaigns/{id}/foundry/gms/{token_id}` | The owner, or the person whose code paired that GM | `204`. Revokes that GM's token; their open socket closes with 4401 within a heartbeat. `404` if it isn't paired, `403` otherwise. |
-| `DELETE /api/campaigns/{id}/foundry` | Owner | `204`. Unpairs the world: every token goes, its links go, and what was waiting for it is cancelled. |
-| `POST /api/campaigns/{id}/foundry/push` | GM | Send one thing as an actor (#9). Body `{source_type: "generation_result" \| "lore_entry" \| "reference_entry", source_id, source_index?: 0, force?: false}`. `202` `{command: {id, kind, label, status, created_at}, delivery: "now" \| "waiting", warning?}`; `kind` is `create_actor`, or `update_actor` when the source was sent before. `200` with the command already queued or sent for that source (a double click), or `200` `{command: null, delivery: "unchanged"}` when nothing changed since the last send (`force: true` sends anyway). `404` if the source is not this campaign's (or not visible to it); `409` with no paired world, or when the world's game system is not the campaign's; `422` when there is no adapter for the campaign's system or the source cannot be an actor, or the actor is over 256 KiB. `warning` is set for a rules-library creature sent without its attacks. Limited to 30 a minute. |
+| `DELETE /api/campaigns/{id}/foundry` | Owner | `204`. Unpairs the world: every token goes, its links go, and what was waiting for it is canceled. |
+| `POST /api/campaigns/{id}/foundry/push` | GM | Send one thing as an actor (#9). Body `{source_type: "generation_result" \| "lore_entry" \| "reference_entry", source_id, source_index?: 0, force?: false}`. `202` `{command: {id, kind, label, status, created_at}, delivery: "now" \| "waiting", warning?}`; `kind` is `create_actor`, or `update_actor` when the source was sent before. `200` with the command already queued or sent for that source (a double click), or `200` `{command: null, delivery: "unchanged"}` when nothing changed since the last send (`force: true` sends anyway). `404` if the source isn't this campaign's (or not visible to it); `409` with no paired world, or when the world's game system isn't the campaign's; `422` when there is no adapter for the campaign's system or the source can't be an actor, or the actor is over 256 KiB. `warning` is set for a rules-library creature sent without its attacks. Limited to 30 a minute. |
 | `GET /api/campaigns/{id}/foundry/commands?status=waiting\|recent` | GM | `200` `{commands: [{id, kind, label, status, attempts, error_code, error, created_at, done_at}]}`. `waiting` is queued or sent, oldest first; `recent` is the last 20 of any status. |
-| `DELETE /api/campaigns/{id}/foundry/commands/{command_id}` | GM | `204`. Cancels a command still `queued`. `404` if it is not this campaign's, `409` once it has been sent. |
+| `DELETE /api/campaigns/{id}/foundry/commands/{command_id}` | GM | `204`. Cancels a command still `queued`. `404` if it isn't this campaign's, `409` once it has been sent. |
 | `GET /api/campaigns/{id}/foundry/push-status?source_type=&source_id=&source_index=0` | GM | `200` `{linked, last_pushed_at, command}` where `command` is the source's latest command or `null`; for the button's state after a reload. |
 
 ### The module (public)
@@ -7973,7 +8477,7 @@ protocol, 4401 unpaired or bad code, 4403 not a Gamemaster, 4409 another world
 is paired, 1009 too big. Behind a proxy the path needs the WebSocket upgrade
 headers (the bundled `nginx.conf` has them).
 
-Slice 2 fills the reserved frames. Server to module: `command` `{id, kind: "create_actor" \| "update_actor", payload, label, created_at}` (to the holder only), and `notice` `{kind: "paired" \| "unpaired", data}`. Module to server: `result` `{id, ok, result?: {document_id, duplicate, created, from_compendium}, error_code?, error?}` (trusted only from the holder, for a command it was sent) and `event` `{name, data}` (its name is logged, nothing is stored). A command not answered in 60 seconds goes back to the queue, as does every command a closing holder had sent; after 5 attempts it fails with `no_answer`, and after 14 days waiting it fails with `expired`.
+Slice 2 fills the reserved frames. Server to module: `command` `{id, kind: "create_actor" \| "update_actor", payload, label, created_at}` (to the holder only), and `notice` `{kind: "paired" \| "unpaired", data}`. Module to server: `result` `{id, ok, result?: {document_id, duplicate, created, from_compendium}, error_code?, error?}` (trusted only from the holder, for a command it was sent) and `event` `{name, data}`. Quest Board reads these event names: `actors`, `play`, `combat`, `scenes`, `scene_activated`, `clock`, `handout_shown`, `portrait`, `portrait_unavailable`, `character_build`, `character_play` and `character_gone`. It logs the name of any other event and stores nothing. The `combat` event (#1553, v5.4.0, D398) is trusted only from the holder. It reports the world's combat as `{combat_id, round, turn, combatants: [{id, name, initiative, hidden, defeated}]}`, or an empty combat when it ends. While a session is being played, Quest Board keeps it as that session's fight with `source: "foundry"`, without defeated combatants, and `turn` moves to the next combatant still standing. See [Turns](#turns). A report with no combat ends a Foundry fight. A frame in any other shape is refused. A command not answered in 60 seconds goes back to the queue, as does every command a closing holder had sent; after 5 attempts it fails with `no_answer`, and after 14 days waiting it fails with `expired`.
 
 ---
 
@@ -8039,7 +8543,7 @@ Casts or updates a vote on behalf of a Discord user. The Discord user is resolve
 **Response `200`:** `VoteResponse`.
 
 **Error responses:**
-- `404` — Discord user has no linked Questboard account, or slot not found
+- `404`: Discord user has no linked Questboard account, or slot not found
 
 ---
 
@@ -8047,7 +8551,7 @@ Casts or updates a vote on behalf of a Discord user. The Discord user is resolve
 
 Records a ✅ / ❌ reaction on a `session_confirmed` embed. The Discord user is resolved via their linked platform account.
 
-Despite the endpoint's name this is the Discord **RSVP** path, so it writes both facts on the `session_attendance` row: `attended` exactly as before, and `rsvp_status` (`true` → `yes`, `false` → `no`) so the reaction appears in the web RSVP roster (#370). Purely additive — the request and response shapes are unchanged and the bot contract version is not affected.
+Despite the endpoint's name this is the Discord **RSVP** path, so it writes both facts on the `session_attendance` row: `attended` exactly as before, and `rsvp_status` (`true` → `yes`, `false` → `no`) so the reaction appears in the web RSVP roster (#370). Purely additive: the request and response shapes are unchanged and the bot contract version isn't affected.
 
 **Request body:**
 ```json
@@ -8057,21 +8561,21 @@ Despite the endpoint's name this is the Discord **RSVP** path, so it writes both
 **Response `200`:** Updated `AttendanceEntry`.
 
 **Error responses:**
-- `404` — Discord user has no linked account
+- `404`: Discord user has no linked account
 
 ---
 
 ### `POST /api/bot/users/discord/{discord_user_id}/dm-status`
 
 What Discord did with the last notification DM the bot tried to send this person
-(#736). Additive — a new route, so the contract version is unchanged; an older
+(#736). Additive: a new route, so the contract version is unchanged; an older
 backend answers `404` and the bot logs it.
 
 **Request body:** `{ "status": "ok" | "closed" | "no_shared_server" }`
 
-- `closed` — they share a server with the bot but take no DMs from its members
-- `no_shared_server` — they share none (or Discord does not know the account)
-- `ok` — a DM landed, which clears either
+- `closed`: they share a server with the bot but take no DMs from its members
+- `no_shared_server`: they share none (or Discord doesn't know the account)
+- `ok`: a DM landed, which clears either
 
 A failure sets `platform_links.dm_failed_at` and `dm_failed_reason`; the
 notification settings then carry
@@ -8081,7 +8585,7 @@ the GM's warnings go to the campaign's channel instead (D151).
 
 **Response `200`:** `{"detail": "DM status recorded", "recorded": true}`, or
 `{"detail": "No linked account", "recorded": false}` for a Discord id no account
-is linked to (reported back rather than raised: the bot cannot act on a 404).
+is linked to (reported back rather than raised: the bot can't act on a 404).
 
 **Error responses:** `422` for any other `status`.
 
@@ -8095,7 +8599,7 @@ before the bot joins the voice channel. The same rules as the web page's
 session can be recorded (D10), a confirmed one only from the campaign's
 recording window before its start (D123), and a confirmed one becomes
 `in_progress`, stamped `started_at` (D116); an in-progress one keeps its start.
-Additive — an
+Additive: an
 older backend answers FastAPI's bare `404 {"detail": "Not Found"}`, which the
 bot reads as "record as before".
 
@@ -8103,7 +8607,7 @@ bot reads as "record as before".
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `dry_run` | boolean | No | `true` runs the same D10/D123 checks and 409 without flipping the session (#843). The bot calls this before joining voice, then calls again without `dry_run` once it has actually joined and started capture, so a voice join that then fails never leaves a session `in_progress` with nothing being recorded. A dry run's `200` reports the session's current, unchanged `status` and `started_at`. Defaults to `false` (today's check-then-flip behaviour); additive, no contract bump. |
+| `dry_run` | boolean | No | `true` runs the same D10/D123 checks and 409 without flipping the session (#843). The bot calls this before joining voice, then calls again without `dry_run` once it has actually joined and started capture, so a voice join that then fails never leaves a session `in_progress` with nothing being recorded. A dry run's `200` reports the session's current, unchanged `status` and `started_at`. Defaults to `false` (today's check-then-flip behavior); additive, no contract bump. |
 
 **Request body:** `{ "guild_id": "string" }`
 
@@ -8113,16 +8617,16 @@ bot reads as "record as before".
 ```
 
 **Error responses:**
-- `404` — `"Session not found"`: no such session, or its campaign is not bound to `guild_id`
-- `409` — the same body as the web path's refusal (`detail`, `starts_at`, `opens_at`), for example `"Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."`; the bot shows `detail` to the GM as it is
+- `404`: `"Session not found"`: no such session, or its campaign isn't bound to `guild_id`
+- `409`: the same body as the web path's refusal (`detail`, `starts_at`, `opens_at`), for example `"Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."`; the bot shows `detail` to the GM as it is
 
 ---
 
 ### `POST /api/bot/sessions/{session_id}/audio`
 
-Notifies the backend that audio files for this session are ready on the shared `audio_temp` volume. Queues a Celery task that transcribes each speaker's WAV with Whisper, merges an attributed transcript, summarises with the configured LLM, and saves the result to the session.
+Notifies the backend that audio files for this session are ready on the shared `audio_temp` volume. Queues a Celery task that transcribes each speaker's WAV with Whisper, merges an attributed transcript, summarizes with the configured LLM, and saves the result to the session.
 
-The session's campaign must belong to `guild_id`; a mismatch returns `404` (indistinguishable from a non-existent session, so foreign session IDs cannot be probed) and queues no task.
+The session's campaign must belong to `guild_id`; a mismatch returns `404` (indistinguishable from a non-existent session, so foreign session IDs can't be probed) and queues no task.
 
 **Request body:**
 ```json
@@ -8137,15 +8641,15 @@ The session's campaign must belong to `guild_id`; a mismatch returns `404` (indi
 **Response `202`:** `{ "detail": "processing queued" }`
 
 **Error responses:**
-- `404` — Session not found, or its campaign does not belong to `guild_id`
+- `404`: Session not found, or its campaign doesn't belong to `guild_id`
 
 ---
 
 ### `POST /api/bot/recording-tests/{test_id}/audio`
 
 Test the bot's handoff (D124). Additive; no contract bump. The bot has written one 16 kHz
-mono WAV per speaker and a `speakers.json` to `{audio_temp}/tests/{test_id}` — that folder and
-no other — and the backend queues `process_recording_test`, which notifies nobody.
+mono WAV per speaker and a `speakers.json` to `{audio_temp}/tests/{test_id}` (that folder and
+no other) and the backend queues `process_recording_test`, which notifies nobody.
 
 **Request body:**
 ```json
@@ -8166,7 +8670,7 @@ when nobody was heard (the test then ends `failed` at recording, or `stopped` if
 stopped early).
 
 **Error responses:** `400` a path other than this test's folder; `404` no such test (the GM
-closed it), or not this guild's — the bot then deletes what it captured; `409` already handed
+closed it), or not this guild's; the bot then deletes what it captured; `409` already handed
 over.
 
 ---
@@ -8199,7 +8703,7 @@ Read by the slash command's session autocomplete (#393), so the command no longe
 
 ### `GET /api/bot/guilds/{guild_id}/campaigns`
 
-Returns the campaigns bound to a Discord guild. Unlike `/gms`, an unlinked guild is an **empty list, not a 404** — "no campaign is linked here" is an ordinary state of a server the bot was just invited to, and the bot turns it into setup instructions rather than an error. Soft-deleted campaigns are excluded, matching `/gms`.
+Returns the campaigns bound to a Discord guild. Unlike `/gms`, an unlinked guild is an **empty list, not a 404**; "no campaign is linked here" is an ordinary state of a server the bot was invited to, and the bot turns it into setup instructions rather than an error. Soft-deleted campaigns are excluded, matching `/gms`.
 
 Used by `/next`, `/quests` and `/history` on their empty path, so they can tell "nothing is scheduled" apart from "nobody has linked a campaign to this server yet" (#373).
 
@@ -8224,13 +8728,13 @@ Returns the GMs of the guild's campaign(s) who have a verified Discord link. The
 ```
 
 **Error responses:**
-- `404` — No campaign is linked to this guild
+- `404`: No campaign is linked to this guild
 
 ---
 
 ### `POST /api/bot/guilds/{guild_id}/sessions/ask`
 
-Answers a natural-language question about a campaign's history using session summaries and approved lore entries as LLM context.
+Answers a natural-language question about a campaign's history using session summaries and approved pages as LLM context.
 
 **Request body:**
 ```json
@@ -8248,24 +8752,7 @@ Answers a natural-language question about a campaign's history using session sum
 }
 ```
 
-`truncated` is `true` when the model ran out of output budget mid-answer. `reason` is `"no_transcripts"` when the campaign has no summarised sessions to search — `answer` still carries prose in that case, so an older bot shows something, but a current bot uses the field to give the "record a session first" instruction instead. Both fields are additive and default, so neither needs a contract bump.
-
----
-
-### `POST /api/bot/sessions/{session_id}/transcript`
-
-> **Deprecated** — removed in v0.10.0. The bot no longer uploads finished transcripts directly. Use `POST /api/bot/sessions/{session_id}/audio` instead.
-
-**Request body:**
-```json
-{
-  "recording_url": "string | null",
-  "transcript": "string",
-  "summary": "string"
-}
-```
-
-**Response `200`:** Updated `SessionResponse`.
+`truncated` is `true` when the model ran out of output budget mid-answer. `reason` is `"no_transcripts"` when the campaign has no summarized sessions to search; `answer` still carries prose in that case, so an older bot shows something, but a current bot uses the field to give the "record a session first" instruction instead. Both fields are additive and default, so neither needs a contract bump.
 
 ---
 
@@ -8290,7 +8777,7 @@ Returns all campaign members who have a Discord account linked.
 
 Looks up a Questboard user by their platform ID.
 
-**Path parameters:** `platform` — `discord` or `matrix`
+**Path parameters:** `platform`: `discord` or `matrix`
 
 **Response `200`:**
 ```json
@@ -8301,7 +8788,7 @@ Looks up a Questboard user by their platform ID.
 ```
 
 **Error responses:**
-- `404` — No Questboard user linked to this platform ID
+- `404`: No Questboard user linked to this platform ID
 
 ---
 
@@ -8320,12 +8807,12 @@ or, when complete:
 { "linked": true, "user_id": "uuid", "state": "linked" }
 ```
 
-`state` is one of `pending`, `linked`, `expired` or `conflict` (#392). It exists because `linked` has two values and the flow has four outcomes: a **conflict** — the Discord account is already on another Quest Board account — was indistinguishable from "hasn't clicked yet", so the bot waited the full ten minutes and then DMed the player that their link had expired, which was false and sent them round a loop `/link` could never resolve. The field is additive with a default, so an older bot ignores it: no contract bump.
+`state` is one of `pending`, `linked`, `expired` or `conflict` (#392). It exists because `linked` has two values and the flow has four outcomes: a **conflict** (the Discord account is already on another Quest Board account) was indistinguishable from "hasn't clicked yet", so the bot waited the full ten minutes and then DMed the player that their link had expired, which was false and sent them round a loop `/link` could never resolve. The field is additive with a default, so an older bot ignores it: no contract bump.
 ---
 
 ### `GET /api/bot/settings`
 
-Returns the Whisper transcription and LLM summarisation configuration for the bot.
+Returns the Whisper transcription and LLM summarization configuration for the bot.
 
 **Response `200`:**
 ```json
@@ -8360,7 +8847,7 @@ Stores a one-time Discord account linking token generated by the bot. The user t
 
 ### `GET /api/meta`
 
-What the footer needs, and nothing else. **No authentication required** — the
+What the footer needs, and nothing else. **No authentication required**: the
 footer renders on the login page too.
 
 **Response `200`:**
@@ -8368,7 +8855,7 @@ footer renders on the login page too.
 { "version": "4.4.1" }
 ```
 
-Deliberately only the version. This is not a place to grow an "instance info"
+Deliberately only the version. This isn't a place to grow an "instance info"
 endpoint that tells anybody who asks how the instance is configured.
 
 ---
@@ -8384,7 +8871,31 @@ Liveness probe. No authentication required.
 
 ---
 
-## Error Responses
+### `GET /ready`
+
+Readiness probe. No authentication required. Checks that the database and Redis answer within 3 seconds each. Load balancers and Docker health checks use it instead of `/health`.
+
+**Response `200`:**
+```json
+{ "status": "ok" }
+```
+
+**Response `503`** when either can't be reached:
+```json
+{ "status": "unavailable", "errors": { "db": "string", "redis": "string" } }
+```
+
+`errors` holds only the checks that failed.
+
+---
+
+### `GET /metrics`
+
+Prometheus metrics in the text exposition format. Not in the OpenAPI schema. A request from a private or loopback address needs no credential. Any other address must send `Authorization: Bearer <METRICS_TOKEN>`, or the route answers `403` with `"You don't have access to this."`.
+
+---
+
+## Error responses
 
 All error responses follow the FastAPI default format:
 
@@ -8409,12 +8920,12 @@ Validation errors (422) include a `detail` array:
 
 | HTTP Status | Meaning |
 |-------------|---------|
-| `400` | Bad request — business rule violation |
-| `401` | Not authenticated — missing or expired session cookie |
-| `403` | Forbidden — insufficient role (not a member / not GM / not admin) |
+| `400` | Bad request: business rule violation |
+| `401` | Not authenticated: missing or expired session cookie |
+| `403` | Forbidden: insufficient role (not a member / not GM / not admin) |
 | `404` | Resource not found |
-| `409` | Conflict — e.g. Discord ID already linked to another account |
-| `422` | Validation error — request body fails schema validation |
+| `409` | Conflict: e.g. Discord ID already linked to another account |
+| `422` | Validation error: request body fails schema validation |
 | `429` | Rate limit exceeded |
 | `500` | Internal server error (details not exposed) |
-| `502` | Bad gateway — upstream OIDC provider error |
+| `502` | Bad gateway: upstream OIDC provider error |

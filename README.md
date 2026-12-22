@@ -1,41 +1,46 @@
 # Quest Board
 
-Quest Board is a self-hosted TTRPG campaign hub for groups who want scheduling, Discord coordination, session memory, and campaign lore in one place instead of spread across calendars, chat logs, and wikis.
+Quest Board is a self-hosted hub for tabletop RPG groups. It brings scheduling, Discord coordination, session recording and summaries, the campaign wiki and character sheets into one place, instead of spreading them across calendars, chat logs and wikis.
 
-## Read This First
+## Read this first
 
-- [Production Operations](docs/OPERATIONS.md)
-- [Development Guide](docs/DEVELOPMENT.md)
-- [OIDC and Discord Integrations](docs/INTEGRATIONS.md)
-- [API Reference](docs/API.md)
-- [Roadmap](https://git.rhoving.com/rbrooks/Quest-Board/milestones) — open work is tracked in Forgejo milestones and issues
-- [Completed Roadmap Work](docs/ROADMAP-COMPLETED.md)
+- [Production operations](docs/OPERATIONS.md)
+- [Development guide](docs/DEVELOPMENT.md)
+- [OIDC, Discord and Foundry integrations](docs/INTEGRATIONS.md)
+- [API reference](docs/API.md)
+- [Roadmap](https://git.rhoving.com/rbrooks/Quest-Board/milestones): open work is tracked in Forgejo milestones and issues
+- [Completed roadmap work](docs/ROADMAP-COMPLETED.md)
 
-Everything above is for whoever runs the deployment. The guides for GMs and
-players ship **inside the app**, at `/help/gm` and `/help/player` — public
-routes, so a link works before the reader has an account. Their source is
+The links above are for whoever runs the deployment. The guides for GMs and
+players are in the app, at `/help/gm` and `/help/player`. They're public, so a
+link works before the reader has an account. Their source is
 [`webapp/frontend/src/help/`](webapp/frontend/src/help/).
 
-## What It Does
+## What it does
 
-- OIDC sign-in with providers like Authentik, Keycloak, and Google
-- Session scheduling with vote, direct, and tentative modes, plus per-session voting grids and GM confirmation flows
-- Campaign-level reminder scheduling with Discord delivery, configurable offsets, and webhook or bot-backed notifications
-- Discord reaction voting, attendance RSVP, account linking, and bot commands like `/next`, `/recap`, `/note`, `/ask`, and `/record`
-- Voice session recording with attributed per-speaker capture, backend transcription, review/approval workflow, and AI-generated summaries
-- Session pages with private player notes, GM-shared notes, calendar export links, attendance tracking, and responsive dashboards
-- Campaign journals that combine session history, recap content, and public notes into a readable campaign record
-- Campaign milestones for tracking major events, linked sessions, dates, and long-term progress beats
+- OIDC sign-in with providers like Authentik, Keycloak and Google. The front page's Sign in goes straight to your provider in one click.
+- Session scheduling in vote, direct and tentative modes, with a voting grid for each session. A GM can confirm any proposed time, not only the top vote.
+- Reminders for each campaign, with configurable offsets, delivered through the Discord bot or a webhook
+- Discord reaction voting, attendance RSVP, account linking, and bot commands such as `/next`, `/recap`, `/note`, `/ask` and `/record`
+- Session recording, two ways. The Discord bot records each speaker on their own track. For a table in one room, the browser records from a device microphone, or takes a file, and the GM names the voices before the summary is written. Quest Board transcribes the audio, a GM reviews and approves it, and an AI writes the summary.
+- In-person tables: a TV or tablet at `/screen`, paired by a code and needing no sign-in, shows handouts, the turn order, and the table's lines and veils. The GM runs turns in Table mode, or follows Foundry's combat. Handouts print for a table without devices.
+- Session pages with private player notes, notes shared by the GM, calendar export links and attendance tracking, on dashboards that fit a phone
+- Campaign journals that combine session history, recaps and public notes into one readable record
+- Campaign milestones for major events, with linked sessions and dates
 - Campaign analytics for attendance, participation, and session cadence
-- A campaign wiki with article pages, relationships, structured sidebar fields, timeline events, aliases, version history, and search
-- Player-character wiki support with owner roles, private character notes, campaign-page linking, and player-editable public character pages
-- Lore pipeline automation that turns approved session recordings into reviewable wiki proposals, relationship updates, and campaign-memory tooling
-- A GM Workbench of campaign-grounded AI tools — read-aloud descriptions, rumor mills, random tables, loot parcels, instant NPCs, session prep sheets, and story-arc suggestions — all reviewed before anything reaches your canon
-- A Session Reference Shelf for live play: a spatial board of generated content and pinned wiki entries that holds the positions you drop them in, with glance-readable cards, a "now playing" spotlight, Ctrl-K retrieval, named scenes you swap between, and per-card notes for tonight
-- Reveal-to-table, which shows a card's player-safe layer to your players in Quest Board or as a Discord embed while the rest of the card stays GM-only
-- An end-of-session sweep that turns tonight's improv into canon deliberately — promote to the wiki via an AI draft, carry forward to next session, or discard — and a warm cold-open that starts the next session with a recap, the loops still open, and the cards you carried
+- A campaign wiki with pages, relationships, sidebar fields, timeline events, aliases, version history and search
+- Character pages in the wiki, with owners, private character notes, links to other pages, and public pages that the player can edit
+- Approved session recordings turn into wiki suggestions and relationship updates that a GM reviews before anything changes
+- A GM Workbench of AI tools that draw on the campaign: read-aloud descriptions, rumor mills, random tables, loot parcels, instant NPCs, session prep sheets and story-arc suggestions. A GM reviews all of it before it reaches the wiki.
+- A Session Reference Shelf for live play: a board of generated content and pinned wiki pages that keeps the positions you drop them in, with cards you can read at a glance, a "now playing" spotlight, Ctrl-K search, named scenes to switch between, and a note on each card for tonight
+- Reveal to the table, which shows a card's player-safe side to your players in Quest Board, on the shared screen or as a Discord embed. The rest of the card stays GM-only.
+- An end-of-session sweep for tonight's improvised content. A GM promotes each card to the wiki with an AI draft, carries it to the next session, or discards it. The next session opens with a recap, the open threads and the cards carried over.
+- Character sheets for Pathfinder 2e, D&D 5e and Honey Heist, laid out like the official paper sheets, with level-up and the campaign's optional rules
+- Foundry VTT: pair a world, then send NPCs, creatures, wiki pages and characters to it, keep linked sheets in step both ways, record what happens at play, and carry Foundry's combat into Turns
+- A rules library and content packs: import content you hold (Foundry, 5etools, Open5e, Dungeon Master's Vault or Quest Board's own format) or fetch an SRD starter pack
+- A name generator and Fill it in, which makes up people, places and companies for the GM
 
-## Production Quick Start
+## Production quick start
 
 ### 1. Clone and configure
 
@@ -50,7 +55,7 @@ Update `.env` for your real deployment values. At minimum:
 - set `APP_URL` and `QUESTBOARD_PUBLIC_URL` to your public URL
 - set `OIDC_REDIRECT_URI` to `https://your-domain/auth/callback`
 - set strong values for `SECRET_KEY`, `POSTGRES_PASSWORD`, `POSTGRES_MIGRATE_PASSWORD`, and `BOT_API_KEY`
-- configure your OIDC provider settings
+- set your OIDC provider settings
 - add `DISCORD_BOT_TOKEN` if you want bot features enabled
 
 The full environment reference lives in `.env.example`.
@@ -67,13 +72,17 @@ Or:
 make up
 ```
 
-### 3. Run the guarded migration workflow
+### 3. Migrate the database
+
+A one-shot `migrate` service applies `alembic upgrade head` when the stack starts, before `backend`, `worker` and `beat` come up. There's no manual step on a first install.
+
+For a risky migration, run the guarded path before `docker compose up -d`:
 
 ```bash
 make migrate-safe
 ```
 
-This is the preferred production migration path. It:
+It:
 
 - runs a schema sanity preflight
 - writes an immediate `pg_dump` snapshot under `/app/backups`
@@ -86,55 +95,73 @@ Quest Board expects external TLS termination. Point your reverse proxy at the fr
 ### 5. Finish app configuration
 
 - sign in through your OIDC provider
-- configure `Admin -> Bot Settings`
-- configure campaign-level Discord settings if needed
+- set the bot's address and key under Admin → Discord, and the transcription and AI models under Admin → AI models
+- set each campaign's Discord server and channel in its Settings, if you use the bot
 
 See [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the detailed production setup steps.
 
-## Privacy / Data Retention
+## Privacy and data retention
 
-Quest Board can capture voice sessions, so it lets you decide how long the raw
-audio and the derived transcripts are kept. Policies are set instance-wide in
-`Admin -> Settings` and can be overridden per campaign; a campaign that leaves a
-field unset inherits the instance default.
+Quest Board records voice sessions, so you decide how long it keeps the raw
+audio and the transcripts. An administrator sets the policy for the whole
+instance under Admin → Recording & retention. A campaign can override it in its
+Settings → Recording, up to the instance cap. A campaign that leaves a field
+unset uses the instance default.
 
-- **Audio** — `delete_after_processing` (**recommended default**),
-  `retain_days` (keep the raw per-speaker recordings for N days after
-  processing, then delete), or `retain_indefinitely`.
-- **Transcripts** — `retain_indefinitely` (**default**) or `retain_months`
-  (clear the transcript text N months after processing; summaries and wiki/lore
-  entries are always kept).
+- **Audio:** `trash_after_approval` (the default), `retain_days` or
+  `retain_indefinitely`.
+  - `trash_after_approval` keeps the audio until a GM approves the session's
+    summary, then moves it to the trash.
+  - `retain_days` keeps the audio for N days after it's first processed, whether
+    or not a GM approves the session, then moves it to the trash.
+  - Either way, the audio stays in the trash for a grace period before it's
+    deleted for good.
+- **Transcripts:** `retain_indefinitely` (the default) or `retain_months`, which
+  clears the transcript text N months after processing. Summaries and wiki pages
+  are always kept.
 
-The recommended posture is **transcript-only**: keep the searchable transcript
-and summary, but delete the raw audio once it has been processed. A daily
-retention task enforces these policies.
+The recommended setup is transcript-only: keep the searchable transcript and
+summary, and delete the raw audio after approval. A daily retention task
+enforces the policy.
 
-> **Note:** `delete_after_processing` removes the raw recording as soon as the
-> transcript and summary are saved, which means a session can no longer be
-> re-transcribed. If you may want to reprocess audio (e.g. after tuning Whisper),
-> use `retain_days` with a window that suits you instead.
+> **Note:** once the audio is deleted, a session can't be transcribed again. If
+> you may want to reprocess audio, for example after tuning Whisper, use
+> `retain_days` with a window that suits you.
 
-## Updating Production
+## Updating production
 
-```bash
-git pull
-docker compose up -d --build
-```
-
-Migrations now run automatically: a one-shot `migrate` service applies
-`alembic upgrade head` in the correct order before `backend`, `worker`, and
-`beat` start, so they never serve against an old schema. No manual migrate step.
-
-The automatic path does **not** take a pre-migration backup. Before a **major**
-upgrade, snapshot the database first (while the current stack is still running):
+Production runs the published images. Check out the release tag, pull its
+images and start them:
 
 ```bash
-make backup-now        # or `make migrate-safe` to also preflight + migrate now
-git pull
-docker compose up -d --build
+git fetch --tags
+git checkout vX.Y.Z
+docker compose pull
+docker compose up -d
 ```
 
-## Useful Make Targets
+Never build from source on a production host (`docker compose up -d --build`).
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for the full steps.
+
+Migrations run automatically. A one-shot `migrate` service applies
+`alembic upgrade head` before `backend`, `worker` and `beat` start, so they
+never serve against an old schema. There's no manual migrate step.
+
+The automatic path does **not** take a backup first. Before an upgrade, snapshot
+the database while the current stack is still running:
+
+```bash
+make backup-now
+git fetch --tags
+git checkout vX.Y.Z
+docker compose pull
+docker compose up -d
+```
+
+For a risky migration, run `make migrate-safe` in place of the `pull` and `up`
+pair. It also runs the preflight and takes its own backup.
+
+## Useful make targets
 
 ```bash
 make help
@@ -150,16 +177,16 @@ Common operations:
 - `make backup-now`
 - `make set-admin EMAIL=user@example.com`
 
-## Container Images
+## Container images
 
-Each tagged release publishes versioned `backend`, `frontend`, and `bot` images
-to the Forgejo container registry (`git.rhoving.com/rbrooks/quest-board-*`), so
-you can pin a deployment to exactly what was tested and roll back with a tag
-change instead of rebuilding from source. See
+Each tagged release publishes versioned `backend`, `frontend` and `bot` images
+to the Forgejo container registry (`git.rhoving.com/rbrooks/quest-board-*`). You
+can pin a deployment to exactly what was tested, and roll back by changing the
+tag instead of rebuilding from source. See
 [docs/OPERATIONS.md → Running from Published Images](docs/OPERATIONS.md#running-from-published-images).
 
 ## Notes
 
-- Review the code before running it in production. This project has been developed with AI coding assistance and may contain mistakes.
-- Development instructions have moved to [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-- Integration setup details have moved to [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+- Review the code before you run it in production. AI coding assistance helped develop this project, and the code may contain mistakes.
+- Development instructions are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+- Integration setup is in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).

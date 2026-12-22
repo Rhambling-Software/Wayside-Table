@@ -1,11 +1,11 @@
 # Sheet conformance fixtures
 
-Both evaluators — `app/sheets/` (Python) and `webapp/frontend/src/sheets/`
-(JavaScript) — run every file here, verbatim, and must agree on all of them
+Both evaluators, `app/sheets/` (Python) and `webapp/frontend/src/sheets/`
+(JavaScript), run every file here as it is, and must agree on all of them
 (lane 11, #737; build contract §3.4–§3.5). A missing directory is a failure,
 never a skip. The files are plain JSON with no language-specific values.
 
-## `expr/*.json` — one expression at a time
+## `expr/*.json`: one expression at a time
 
 ```json
 { "name": "…", "description": "…",
@@ -18,26 +18,26 @@ never a skip. The files are plain JSON with no language-specific values.
 
 - A case's own `context` **replaces** the file's (it is not merged).
 - `context` keys, all optional:
-  - `data` — a flat map of path → value; `@a.b.c` reads the key `"a.b.c"`
+  - `data`: a flat map of path → value; `@a.b.c` reads the key `"a.b.c"`
     (never a nested object). A list path `@x[*].c` reads the list under `"x"`,
     then `.c` of each element.
-  - `tables`, `scales` — as in a definition; `@tables.<t>.<k>`, `lookup`,
+  - `tables`, `scales`: as in a definition; `@tables.<t>.<k>`, `lookup`,
     `step`, `rank(x, "scale")`.
-  - `fields` — `{path: {"type": "rank", "scale": s}}` declares rank fields for
+  - `fields`: `{path: {"type": "rank", "scale": s}}` declares rank fields for
     `rank(@path)` / `rank_name(@path)`.
-  - `ext` — `@ext.<name>`.
-  - `has` — `[{"kind", "slug"}]`, what `has(kind, slug)` finds.
-  - `locals` — `{row?, entry?, it?}`: bound at the top level (only the keys
+  - `ext`: `@ext.<name>`.
+  - `has`: `[{"kind", "slug"}]`, what `has(kind, slug)` finds.
+  - `locals`: `{row?, entry?, it?}`, bound at the top level (only the keys
     given are bound; any other local is a `bad_path`).
-  - `repeat` — `{key, label?, params?}`: compile inside a repeat template
+  - `repeat`: `{key, label?, params?}`, compiled inside a repeat template
     (`$`, `$label`, `$<param>` in path segments).
-- `expect` is compared after output normalisation (below); numbers within
+- `expect` is compared after output normalization (below); numbers within
   1e-9, booleans only equal booleans, lists and objects element-wise.
 - `error` is the compile error code; `at`, when given, is the 0-based
   character offset. All fixtures with `at` are ASCII, so UTF-16 and code-point
   offsets agree.
 
-## `sheet/*.json` — a whole sheet
+## `sheet/*.json`: a whole sheet
 
 ```json
 { "name": "…", "description": "…",
@@ -66,23 +66,23 @@ Grammar, precedence and tokens are in `expr.py`'s docstring. The rules that
 are easy to get subtly wrong:
 
 - **Numbers** are IEEE doubles. `%` is floored: `a - b*floor(a/b)` (never JS
-  `%`, never Python `%` — the formula, so the bits match). `x / 0` and `x % 0`
+  `%`, never Python `%`. Use the formula, so the bits match). `x / 0` and `x % 0`
   are 0. An arithmetic result that is not finite is `null`.
 - **`round`** is `sign(x)*floor(abs(x)+0.5)`. Not banker's, not `Math.round`.
-- **Output normalisation**: a number equal to its floor becomes an integer;
+- **Output normalization**: a number equal to its floor becomes an integer;
   otherwise `sign(x)*floor(abs(x)*1e6+0.5)/1e6`, and an integer again if that
-  is integral (`-0` is `0`). Only emitted values are normalised; dependents
+  is integral (`-0` is `0`). Only emitted values are normalized; dependents
   read the unrounded value.
-- **Number → text** (`str`, `concat`, `signed`, lookup keys): the normalised
-  integer's digits, or the normalised number with 6 decimals, trailing zeros
+- **Number → text** (`str`, `concat`, `signed`, lookup keys): the normalized
+  integer's digits, or the normalized number with 6 decimals, trailing zeros
   and a trailing point removed. Never an exponent.
 - **Coercion**: in arithmetic `true/false` → 1/0, `null`, strings, lists and
   objects → 0. `string + string` concatenates.
 - **Comparison**: a `null` side → false, `!=` included; different types →
   false; strings by code point (JS must not compare UTF-16 units); booleans
   only `==`/`!=`; lists and objects never compare.
-- **Truthiness**: `false`, `null`, `0`, `""` are false; everything else —
-  including `[]` and `{}` — is true. `and`/`or` short-circuit and return
+- **Truthiness**: `false`, `null`, `0`, `""` are false; everything else,
+  including `[]` and `{}`, is true. `and`/`or` short-circuit and return
   booleans.
 - **min/max** flatten list arguments one level, ignore nulls, are `null` when
   nothing is left. `clamp(x, lo, hi)` is `min(max(x, lo), hi)` with those rules.
@@ -95,7 +95,7 @@ are easy to get subtly wrong:
   default `", "`; `join(null)` is `""`.
 - **Ranks**: `rank`/`rank_name` of a number that is not a finite,
   non-negative integer is `null` (1e400, which parses as infinity on both
-  sides, included) — never an error.
+  sides, included), never an error.
 - **Bindings** in a per-element argument: `it` = the element; an object with
   both `fields` and `entry` is an entries row, so `row` = its `fields` and
   `entry` = its `entry`; any other object: `row` = the object, `entry` = null;
