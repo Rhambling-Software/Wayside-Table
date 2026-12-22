@@ -10,6 +10,44 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.4.0] — 2026-12-22
+
+In-Person Tables. A table that plays in one room can record from a phone or
+laptop microphone, or from a file, and the GM names the voices before the
+summary is written. A TV or tablet can show handouts, the turn order, and lines
+and veils, with no sign-in. The GM runs turns at the table, or follows Foundry's
+combat. Handouts print for a table without devices. A GM can confirm any
+proposed time, and the front page signs in with one click.
+
+**Three migrations** (`e1541a1b2c3d`, `f1552a1b2c3d` and `f1553a1b2c3d`), all
+additive. `BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from 5.3.0: `make
+backup-now`, then `git checkout v5.4.0 && docker compose pull && docker compose
+up -d`, then update the Foundry module from its manifest in Setup (for Foundry's
+combat in Turns). Recording a room needs the WhisperX server with voice
+separation (API v3) and a Hugging Face token. Tried on the dev server as
+`5.4.0-rc1` to `5.4.0-rc4`, including against a live Foundry 14.
+
+**Added**
+
+- **[webapp] Record a table in one room from this device's microphone, or from a file, and name the voices before the summary is written (#1541).** The session's Recording panel asks where to record from: Discord, this device's microphone, or a recording you already have. The browser sends the audio to Quest Board in pieces as it records, so a closed page or a lost connection costs minutes, not the session, and "Record the rest" adds to the same recording. Quest Board has the transcription server tell the voices apart and writes the transcript as Voice 1, Voice 2 and so on. The GM names each voice from 2 short clips (a member, a guest, more than one person, or not a voice), and then Quest Board writes the summary, with the same highlights, attendance and notices a Discord recording gets. A voice that may be 2 people is marked. Erasing a member also deletes a room recording they're named in, since one shared track can't lose a single voice. Needs the WhisperX server's voice separation (iac-repo #1271) and a Hugging Face token; one migration; no bot API change.
+- **[webapp] Show a handout on a TV or tablet at the table (#1552).** Open `/screen` on a TV or tablet: it needs no sign-in and shows a code. In Table mode, the GM chooses "Show on a screen" and types the code, and the screen is paired to that session. Showing a card then offers "The shared screen" beside Players' screens and Discord, and the screen shows the newest thing shown to it, large enough to read across the room. If the screen can't reach Quest Board it keeps the last thing up and says so after 30 seconds. The GM lists paired screens and unpairs them in the same dialog; a screen is unpaired 12 hours after its session is played or canceled. One migration; no bot API change.
+- **[webapp] Turns at the table, and lines and veils on the shared screen (#1553, #1555).** The GM's table bar has **Turns**: round, order, initiative, Hidden or Shown for each creature, Next turn, Add from the shelf, and End the fight. While the connected Foundry world runs a combat, the turn order follows it (it needs the Foundry module from this release). Players see one line with whose turn it is and who is next; hidden creatures stay off it and off the shared screen. While a screen is paired, **Show lines and veils** puts the table's lines and veils on it. One migration; no bot API change.
+- **[webapp] Print a handout for a table without devices (#1554).** A shown handout has Print, and so does a card on the shelf; after play, "Print tonight's handouts" prints every one, one per page. Only what the players were shown prints: its title and text, with the campaign and session at the foot.
+- **[webapp] A GM can confirm any proposed time (#1567).** Beside Confirm, **Confirm another time** lists the other times with their points, and which are ahead, so a GM can pick between tied times, or a time behind for a reason the votes don't show.
+
+**Changed**
+
+- **[webapp] Sign in from the front page in one click (#1550).** The front page's Sign in now goes straight to your sign-in provider. If you're already signed in there, it takes you to your games without the extra sign-in page.
+
+**Fixed**
+
+- **[repo] A cancelled e2e run's stack no longer outlives it on the CI
+  runner.** Every service in `docker-compose.e2e.ci.yml` now carries
+  `ci.forgejo.parent: ${HOSTNAME}`, the CI job container's ID, so the runners'
+  orphan sweep removes the stack within about 10 minutes of a cancel, when the
+  `if: always()` teardown never runs (Rhoving/iac-repo#560). It used to hold
+  RAM on the runner for up to 6 hours.
+
 ## [5.3.0] — 2026-12-21
 
 Foundry Live: Scenes & Lore. A scene at the table pairs with a Foundry map, an
