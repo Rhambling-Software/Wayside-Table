@@ -487,6 +487,10 @@ PAGE_TITLES = {
 #: thread's, a milestone's, an arc's, a card's, a section heading's, a
 #: request's own field, or ``str.title()``.
 NOT_A_PAGE = {
+    # The shared screen (#1552): a reveal's frozen title (written through
+    # table_title when it was shown) and the session's own title.
+    ("routers/screens.py", "screen_me", "reveal"),
+    ("routers/screens.py", "screen_me", "session"),
     ("services/session_label.py", "display_title", "getattr(session)"),
     # A session's own title, for the bot's embed title (#1184).
     ("services/bot_post_facts.py", "session_facts", "getattr(session)"),
