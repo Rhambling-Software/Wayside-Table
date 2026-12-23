@@ -40,6 +40,16 @@ def _raw(tmp_path: Path, user_id: str, seconds: float, session_id=SESSION_ID) ->
     return f
 
 
+def _wav(path: Path, seconds: float, fill: bytes = b"\x03\x04") -> bytes:
+    """Write a 16 kHz mono WAV of *seconds*; returns the file's bytes."""
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16_000)
+        w.writeframes(fill * int(seconds * 16_000))
+    return path.read_bytes()
+
+
 class _Summary:
     def __init__(self, guild_id="900001", channel_id="900002"):
         self.guild_id = guild_id
@@ -389,6 +399,7 @@ async def test_an_already_handed_off_session_is_not_submitted_twice(tmp_path):
     a = _raw(tmp_path, "111", 60)
     session_dir = tmp_path / SESSION_ID
     session_dir.mkdir()
+    _wav(session_dir / "111.wav", 60)
     (session_dir / HANDOFF_MARKER).write_text(SESSION_ID)
     api = _Api()
     bot = _Bot(api)

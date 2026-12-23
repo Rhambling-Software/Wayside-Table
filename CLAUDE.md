@@ -165,8 +165,8 @@ test directories as empty sessions.
 
 **Crash recovery (#399).** Steps 2–4 all happen at stop, so a bot that dies
 mid-session leaves only the raw per-speaker capture tracks
-(`{audio_temp}/{session_id}_{user_id}_raw.16k-mono.s16le`) — no session dir, no
-manifest, no handoff marker. Their presence at startup is therefore a reliable
+(`{audio_temp}/{session_id}_{take_id}_{user_id}_raw.16k-mono.s16le`) — no
+session dir, no manifest, no handoff marker. Their presence at startup is therefore a reliable
 signal on its own that a recording never finished, since the normal stop path
 deletes each raw track the moment it converts.
 
@@ -189,6 +189,14 @@ happened — the audio was recovered and is being transcribed, it is kept but ha
 not reached the backend yet, or nothing had been captured. Without that record
 the bot knows a session's audio exists but not who to tell, because the channel
 id lived only in the dead process.
+
+A session can be recorded more than once, so recovery works by **take**, not by
+session (#1613). The sink's take id is in its raw tracks' names, in the
+directory's `.recording.json` and in the Redis record. A take is only ever
+finished in its own directory (`{session_id}`, then `{session_id}-take2`, …), and
+a raw track is deleted only when a directory of the same take that the backend
+has taken holds a WAV of the same length. "This session was handed off" is never
+enough to delete audio.
 
 Recovery is safe to automate only because placement in the raw tracks is
 **absolute** — each is silence-padded from the session's t0 before every append

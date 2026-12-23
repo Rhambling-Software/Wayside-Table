@@ -59,6 +59,7 @@ async def save_active_recording(
     channel_id: str,
     started_at: float | None = None,
     session_number: int | None = None,
+    take_id: str | None = None,
 ) -> bool:
     """Record that *guild_id* is recording *session_id*. True if it was stored.
 
@@ -80,6 +81,10 @@ async def save_active_recording(
     # a state is unchanged for a session with no number.
     if isinstance(session_number, int) and not isinstance(session_number, bool):
         payload["session_number"] = session_number
+    # Which take of the session this is, so a restart explains this one and not
+    # an earlier one that went through (#1613).
+    if isinstance(take_id, str) and take_id:
+        payload["take_id"] = take_id
     try:
         redis = await _client(redis_url)
         try:

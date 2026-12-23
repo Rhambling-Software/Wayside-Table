@@ -86,8 +86,8 @@ bot joins voice with `VoiceRecvClient` →
 `PerUserPCMSink` converts each speaker's frames from Discord's 48 kHz stereo to
 Whisper's 16 kHz mono as they arrive (`utils/resample.py`) and streams the
 result **straight to disk**, one headerless
-`{session_id}_{user_id}_raw.16k-mono.s16le` per speaker in the `audio_temp`
-root (#82 streaming, #321 headerless, #176 in-capture conversion) →
+`{session_id}_{take_id}_{user_id}_raw.16k-mono.s16le` per speaker in the
+`audio_temp` root (#82 streaming, #321 headerless, #176 in-capture conversion) →
 on stop: each raw track gets a WAV header written around it — no re-encoding,
 it is already in the target format — into
 `{audio_temp}/{session_id}/{user_id}.wav`, and the raw track is deleted →

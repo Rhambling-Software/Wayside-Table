@@ -30,10 +30,12 @@ session_id, duration in seconds, file sizes, speaker count.
 import asyncio
 import json
 import logging
+import re
 import shutil
 import struct
 import time
 import uuid
+import wave
 from datetime import timezone
 from pathlib import Path
 
@@ -107,12 +109,21 @@ TEST_MAX_SECONDS = 120
 NO_ONE_TO_TEST = "Nobody is in a voice channel. Join one, then test."
 
 
+#: How a half-converted directory's ``last_error`` starts, so recovery can tell
+#: it from one that is finished but was refused.
+CONVERSION_UNFINISHED = "conversion did not finish"
+
+#: A take id, as the sink writes it into its raw tracks' names (#1613).
+_TAKE_ID = re.compile(r"[0-9a-f]{8}")
+
+
 def write_recording_manifest(
     session_dir: Path,
     *,
     session_id,
     guild_id: str,
     channel_id: str,
+    take_id: str | None = None,
 ) -> None:
     """Record what this directory is, and what a retry would need.
 
@@ -130,6 +141,10 @@ def write_recording_manifest(
         "attempts": 0,
         "last_error": None,
     }
+    # Which take of the session this directory holds (#1613). Recovery matches
+    # raw tracks to their own directory by it.
+    if isinstance(take_id, str):
+        payload["take_id"] = take_id
     try:
         (session_dir / RECORDING_MANIFEST).write_text(json.dumps(payload))
     except OSError as exc:
@@ -207,7 +222,7 @@ def _mark_conversion_incomplete(
         duration_seconds=duration_s,
         retry=False,
         last_error=(
-            "conversion did not finish; the remaining raw tracks are converted "
+            f"{CONVERSION_UNFINISHED}; the remaining raw tracks are converted "
             "and handed off by the recovery pass at the next start"
         ),
     )
@@ -286,12 +301,13 @@ async def finalise_raw_track(raw_track: Path, out_wav: Path) -> None:
 
 
 def group_raw_tracks(audio_temp_dir: Path) -> dict[str, list[tuple[str, Path]]]:
-    """Group leftover raw capture files by session id (#399).
+    """Group leftover raw capture files by the recording they belong to (#399).
 
-    Raw tracks are ``{session_id}_{user_id}_raw.s16le`` in the audio_temp base
-    directory, and the normal stop path deletes each one the moment it has been
-    converted. Their presence at startup therefore means one thing: that
-    recording never finished converting — the bot died mid-session or mid-stop.
+    Raw tracks are ``{session_id}_{take_id}_{user_id}_raw.16k-mono.s16le`` in
+    the audio_temp base directory, and the normal stop path deletes each one the
+    moment it has been converted. Their presence at startup therefore means one
+    thing: that recording never finished converting — the bot died mid-session
+    or mid-stop.
     No marker or manifest is needed to know it, which matters because a crash
     during recording happens before either exists.
 
@@ -299,8 +315,14 @@ def group_raw_tracks(audio_temp_dir: Path) -> dict[str, list[tuple[str, Path]]]:
     this build writes: a volume that survived an upgrade can hold tracks from
     the previous capture format, and those are somebody's session too.
 
-    Returns ``{session_id: [(user_id, path), ...]}``. Files whose name does not
-    parse are skipped rather than guessed at.
+    One session can be recorded more than once, and each recording has its own
+    clock, so two takes must never be merged (#1613). Tracks from before takes
+    had ids are ``{session_id}_{user_id}_raw…`` and are grouped by session.
+
+    Returns ``{key: [(user_id, path), ...]}``, where the key is
+    ``{session_id}_{take_id}``, or the bare session id for an older track (see
+    :func:`_split_recording_key`). Files whose name does not parse are skipped
+    rather than guessed at.
     """
     grouped: dict[str, list[tuple[str, Path]]] = {}
     seen: set[Path] = set()
@@ -320,7 +342,8 @@ def _collect_raw_track(
     grouped: dict[str, list[tuple[str, Path]]], f: Path, suffix: str
 ) -> None:
     stem = f.name[: -len(f"_raw{suffix}")]
-    session_id, _, user_id = stem.rpartition("_")
+    key, _, user_id = stem.rpartition("_")
+    session_id, take_id = _split_recording_key(key)
     if not session_id or not user_id:
         log.warning("Ignoring unparseable raw track name: %s", f.name)
         return
@@ -333,7 +356,126 @@ def _collect_raw_track(
     except ValueError:
         log.warning("Ignoring raw track with a non-UUID session id: %s", f.name)
         return
-    grouped.setdefault(session_id, []).append((user_id, f))
+    if take_id is not None and not _TAKE_ID.fullmatch(take_id):
+        log.warning("Ignoring raw track with an unreadable take id: %s", f.name)
+        return
+    grouped.setdefault(key, []).append((user_id, f))
+
+
+def _split_recording_key(key: str) -> tuple[str, str | None]:
+    """``(session_id, take_id)`` from a :func:`group_raw_tracks` key.
+
+    The take id is None for tracks written before takes had one.
+    """
+    session_id, sep, take_id = key.partition("_")
+    return session_id, (take_id if sep else None)
+
+
+def take_dirs(base: Path, session_id) -> list[Path]:
+    """Every directory holding a take of *session_id*, handed off or not.
+
+    Takes after the first are suffixed (``{session_id}-take2``), so the bare
+    name is not the only place to look (#397).
+    """
+    if not base.is_dir():
+        return []
+    candidates = [base / str(session_id), *sorted(base.glob(f"{session_id}-take*"))]
+    return [d for d in candidates if d.is_dir()]
+
+
+def fresh_take_dir(base: Path, session_id) -> Path:
+    """Where a new take of *session_id* goes: never a directory in use (#1613).
+
+    The first take keeps the bare session id, so nothing about the backend
+    contract or the handoff sweep changes; only a later take needs a suffix.
+    The directory is not created here.
+    """
+    bare = base / str(session_id)
+    in_use = bare.exists() and (
+        any(bare.glob("*.wav"))
+        or (bare / RECORDING_MANIFEST).exists()
+        or (bare / HANDOFF_MARKER).exists()
+    )
+    if not in_use:
+        return bare
+    take = 2
+    while (base / f"{session_id}-take{take}").exists():
+        take += 1
+    return base / f"{session_id}-take{take}"
+
+
+def _wav_seconds(path: Path) -> float | None:
+    """How much audio *path* really holds, or None if it is not a readable WAV.
+
+    The header alone is not enough: it is provisional until the file is closed,
+    so a crash can leave one promising more than was written.
+    """
+    try:
+        size = path.stat().st_size
+        with wave.open(str(path), "rb") as w:
+            frame = w.getsampwidth() * w.getnchannels()
+            return min(w.getnframes(), size // frame) / w.getframerate()
+    except (OSError, EOFError, wave.Error, ZeroDivisionError):
+        return None
+
+
+def _is_copied(raw_track: Path, out_wav: Path) -> bool:
+    """Does *out_wav* hold the whole of *raw_track*?
+
+    Compared by length: a WAV cut off by a crash is shorter than its track, and
+    another take's WAV for the same person is very unlikely to match it to a
+    tenth of a second.
+    """
+    wav_seconds = _wav_seconds(out_wav)
+    bps = raw_bytes_per_second(raw_track)
+    if wav_seconds is None or bps is None:
+        return False
+    try:
+        raw_seconds = raw_track.stat().st_size / bps
+    except OSError:
+        return False
+    return abs(raw_seconds - wav_seconds) <= 0.1
+
+
+def _would_replace_more(raw_track: Path, out_wav: Path) -> bool:
+    """Would converting *raw_track* over *out_wav* lose audio?"""
+    bps = raw_bytes_per_second(raw_track)
+    if not out_wav.exists() or bps is None:
+        return False
+    return (_wav_seconds(out_wav) or 0.0) > raw_track.stat().st_size / bps + 0.1
+
+
+def _own_take_dir(
+    base: Path, session_id: str, take_id: str | None, tracks: list[tuple[str, Path]]
+) -> Path | None:
+    """The directory this take already started converting into, if there is one.
+
+    With a take id it is the directory whose manifest names it. Tracks from an
+    older build have none, so theirs is a directory that is not the backend's,
+    names no take, and either was left half-converted or already holds one of
+    these tracks. Anything less certain is another take's, and is left alone.
+    """
+    for d in take_dirs(base, session_id):
+        manifest = read_recording_manifest(d) or {}
+        if take_id is not None:
+            if manifest.get("take_id") == take_id:
+                return d
+            continue
+        if manifest.get("take_id") or (d / HANDOFF_MARKER).exists():
+            continue
+        if any(_would_replace_more(raw, d / f"{uid}.wav") for uid, raw in tracks):
+            continue
+        if _conversion_unfinished(manifest) or any(
+            _is_copied(raw, d / f"{uid}.wav") for uid, raw in tracks
+        ):
+            return d
+    return None
+
+
+def _conversion_unfinished(manifest: dict) -> bool:
+    return manifest.get("retry") is False and str(
+        manifest.get("last_error") or ""
+    ).startswith(CONVERSION_UNFINISHED)
 
 
 def raw_duration_seconds(tracks: list[tuple[str, Path]]) -> int:
@@ -503,8 +645,11 @@ class PerUserPCMSink(voice_recv.AudioSink):
     The conversion filters before decimating; see ``utils/resample.py`` for why
     that is not optional.
 
-    Files are **headerless** (``{session_id}_{user_id}_raw.16k-mono.s16le`` in
-    the audio_temp base dir), not WAV. That was originally forced by size —
+    Files are **headerless**
+    (``{session_id}_{take_id}_{user_id}_raw.16k-mono.s16le`` in the audio_temp
+    base dir), not WAV. The take id is this sink's own, so recording a session
+    again never opens a file an earlier, interrupted take left behind (#1613).
+    Headerless was originally forced by size —
     gap-filled 48 kHz stereo reached 4.15 GB at the 6-hour cap and overflowed
     WAV's 4 GB RIFF field (#321) — and 16 kHz mono lands at 0.69 GB, comfortably
     inside it. They stay headerless anyway: a header written at open time is a
@@ -565,6 +710,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
         *,
         started_at: float | None = None,
         clock=time.monotonic,
+        take_id: str | None = None,
     ) -> None:
         """*started_at* is the session's t0 on *clock*'s timebase.
 
@@ -576,6 +722,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
         super().__init__()
         self._out_dir = Path(out_dir)
         self._session_id = session_id
+        self.take_id = take_id or uuid.uuid4().hex[:8]
         self._clock = clock
         self._t0 = clock() if started_at is None else started_at
         self._writers: dict[int, object] = {}
@@ -612,7 +759,9 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
     def _open_writer(self, uid: int) -> None:
         """Open (and register) a fresh headerless s16le writer for *uid*."""
-        path = self._out_dir / f"{self._session_id}_{uid}_raw{self.RAW_SUFFIX}"
+        path = self._out_dir / (
+            f"{self._session_id}_{self.take_id}_{uid}_raw{self.RAW_SUFFIX}"
+        )
         self._writers[uid] = path.open("wb")
         self._paths[uid] = path
         self._written_bytes[uid] = 0
@@ -2034,6 +2183,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_title=rec.session_title,
             channel_id=rec.channel_id,
             session_number=rec.session_number,
+            take_id=rec.sink.take_id,
         )
 
     async def _interrupted_recording_notice(self, guild_id: int) -> str | None:
@@ -2127,18 +2277,12 @@ class RecordingCog(commands.Cog, name="Recording"):
             # That loss was unrecoverable: no reprocess could bring part 1 back,
             # because the source audio was gone.
             #
-            # The first take keeps the bare session id so nothing about the
-            # existing backend contract or the handoff sweep changes; only a
-            # second take needs a suffix.
-            session_dir = rec.audio_dir / str(rec.session_id)
-            if session_dir.exists() and any(session_dir.glob("*.wav")):
-                take = 2
-                while (rec.audio_dir / f"{rec.session_id}-take{take}").exists():
-                    take += 1
-                session_dir = rec.audio_dir / f"{rec.session_id}-take{take}"
+            # fresh_take_dir says which name is free; recovery uses it too.
+            session_dir = fresh_take_dir(rec.audio_dir, rec.session_id)
+            if session_dir.name != str(rec.session_id):
                 log.info(
-                    "Session %s already has captured audio on disk; writing this "
-                    "take to %s instead of overwriting it.",
+                    "Session %s already has a take on disk; writing this one to "
+                    "%s instead of overwriting it.",
                     rec.session_id,
                     session_dir.name,
                 )
@@ -2153,7 +2297,14 @@ class RecordingCog(commands.Cog, name="Recording"):
                 session_id=rec.session_id,
                 guild_id=rec.guild_id,
                 channel_id=rec.channel_id,
+                take_id=rec.sink.take_id,
             )
+            # Until the last track is converted this is a fragment (#1613). A
+            # crash in the loop below would otherwise leave a directory the
+            # startup retry posts as if it were whole, and recovery would then
+            # take the rest of the raw tracks for leftovers. Cleared below, with
+            # the payload.
+            _mark_conversion_incomplete(session_dir, {}, duration_s)
 
             # ── Resample each user's streamed raw WAV to 16 kHz mono ──────────
             total_size = 0
@@ -2280,6 +2431,8 @@ class RecordingCog(commands.Cog, name="Recording"):
                 duration_seconds=duration_s,
                 uncaptured_member_ids=uncaptured_member_ids or [],
                 t0_utc=rec.started_utc,
+                retry=True,
+                last_error=None,
             )
             try:
                 await self.bot.api.post_audio_tracks(
@@ -2603,9 +2756,12 @@ async def recover_interrupted_recordings(bot, audio_temp_dir: str) -> dict[str, 
     if not grouped:
         return counts
 
-    for session_id, tracks in grouped.items():
+    # Oldest first: when two takes of one session are both recovered, the later
+    # one should be the last the backend hears about.
+    for key, tracks in sorted(grouped.items(), key=lambda kv: _last_written(kv[1])):
+        session_id, take_id = _split_recording_key(key)
         try:
-            if await _recover_one_recording(bot, base, session_id, tracks):
+            if await _recover_one_recording(bot, base, session_id, take_id, tracks):
                 counts["recovered"] += 1
         except Exception as exc:
             counts["failed"] += 1
@@ -2619,25 +2775,93 @@ async def recover_interrupted_recordings(bot, audio_temp_dir: str) -> dict[str, 
     return counts
 
 
+def _last_written(tracks: list[tuple[str, Path]]) -> float:
+    """When the newest of *tracks* was last written to, or 0 if none can say."""
+    newest = 0.0
+    for _, path in tracks:
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def _drop_tracks_already_sent(
+    base: Path,
+    session_id: str,
+    take_id: str | None,
+    tracks: list[tuple[str, Path]],
+) -> list[tuple[str, Path]]:
+    """Release the raw tracks the backend already has; return the rest (#1613).
+
+    A handed-off directory for the *session* used to be enough to delete every
+    raw track with that session's id. It is not: the directory may be an
+    earlier take, and then these tracks are the only copy of the later one. So
+    a track goes only when a handed-off directory of its own take holds a WAV
+    of the same length.
+    """
+    sent = []
+    for d in handed_off_dirs(base, session_id):
+        if (read_recording_manifest(d) or {}).get("take_id") == take_id:
+            sent.append(d)
+    if not sent:
+        return tracks
+
+    remaining = [
+        (uid, raw)
+        for uid, raw in tracks
+        if not any(_is_copied(raw, d / f"{uid}.wav") for d in sent)
+    ]
+    copied = [raw for uid, raw in tracks if (uid, raw) not in remaining]
+    if copied:
+        log.info(
+            "Session %s was already handed off; dropping %d leftover raw track(s) "
+            "it holds a copy of.",
+            session_id,
+            len(copied),
+        )
+        _drop_raw_tracks(copied)
+    return remaining
+
+
 async def _recover_one_recording(
-    bot, base: Path, session_id: str, tracks: list[tuple[str, Path]]
+    bot,
+    base: Path,
+    session_id: str,
+    take_id: str | None,
+    tracks: list[tuple[str, Path]],
 ) -> bool:
     """Convert and hand off one interrupted recording. True if it was submitted."""
-    session_dir = base / session_id
-
     # Already the backend's. _retry_pending_handoffs runs first (setup_hook,
     # before the gateway is even up) and may have just succeeded on a directory
     # whose raw tracks are still here because the crash landed between the
     # conversion and the ack. Re-submitting would queue process_audio a second
     # time for the same session — and the 409 guard would not stop it, because
     # the first run has not written a transcript yet.
-    if (session_dir / HANDOFF_MARKER).exists():
-        log.info(
-            "Session %s was already handed off; dropping its leftover raw tracks.",
-            session_id,
-        )
-        _drop_raw_tracks([p for _, p in tracks])
+    tracks = _drop_tracks_already_sent(base, session_id, take_id, tracks)
+    if not tracks:
         return False
+
+    # This take's own directory if it got as far as having one, else a new one.
+    # Never another take's: writing into that would replace its WAVs (#1613).
+    session_dir = _own_take_dir(base, session_id, take_id, tracks)
+    if session_dir is not None and (session_dir / HANDOFF_MARKER).exists():
+        # The take was sent without these. A short one is someone who never
+        # spoke; a longer one should not happen, so it is kept for a person.
+        silent = [p for _, p in tracks if p.stat().st_size < min_speech_bytes(p)]
+        _drop_raw_tracks(silent)
+        kept = [p.name for _, p in tracks if p not in silent]
+        if kept:
+            log.warning(
+                "Session %s was handed off without %d raw track(s) that hold "
+                "audio. Keeping them: %s",
+                session_id,
+                len(kept),
+                ", ".join(kept),
+            )
+        return False
+    if session_dir is None:
+        session_dir = fresh_take_dir(base, session_id)
 
     # What a previous run already knows about this session. Read before
     # anything is written, because a stop that failed partway through
@@ -2704,7 +2928,11 @@ async def _recover_one_recording(
 
     session_dir.mkdir(parents=True, exist_ok=True)
     write_recording_manifest(
-        session_dir, session_id=session_id, guild_id=guild_id, channel_id=channel_id
+        session_dir,
+        session_id=session_id,
+        guild_id=guild_id,
+        channel_id=channel_id,
+        take_id=take_id,
     )
 
     # Not a candidate for the handoff retry until the conversion below
@@ -2723,6 +2951,12 @@ async def _recover_one_recording(
         await finalise_raw_track(raw_track, out_wav)
         converted.append(raw_track)
         speakers[user_id_str] = _resolve_speaker_name(bot, guild_id, user_id_str)
+
+    # A crash during a stop's conversion leaves WAVs whose names were never
+    # written down (#1613): only a failure that was caught records them.
+    for wav in session_dir.glob("*.wav"):
+        if wav.stem not in speakers:
+            speakers[wav.stem] = _resolve_speaker_name(bot, guild_id, wav.stem)
 
     (session_dir / "speakers.json").write_text(json.dumps(speakers, ensure_ascii=False))
     # Complete: every audible track has its WAV and every name is in
@@ -2865,10 +3099,21 @@ async def _announce_one_interruption(
 
     # D96: none of these promises a summary "when it is ready" — it reaches
     # the channel only once a GM has approved it.
-    if handed_off_dirs(base, session_id):
+    take_id = state.get("take_id")
+    if isinstance(take_id, str) and take_id:
+        outcome = _take_outcome(base, raw_sessions, session_id, take_id)
+    elif handed_off_dirs(base, session_id):
+        # A state from before takes had ids can only be judged by session.
+        outcome = "sent"
+    else:
+        outcome = "kept" if session_id in raw_sessions else "nothing"
+
+    if outcome == "sent":
         embed = faces.recovered(label)
-    elif session_id in raw_sessions:
+    elif outcome == "kept":
         embed = faces.recovered_not_sent(label)
+    elif outcome == "refused":
+        embed = faces.not_sent_again(label, session_url(bot, session_id) or None)
     else:
         embed = faces.nothing_to_recover(label)
 
@@ -2879,6 +3124,26 @@ async def _announce_one_interruption(
         channel_id,
     )
     return True
+
+
+def _take_outcome(base: Path, raw_keys: set, session_id: str, take_id: str) -> str:
+    """What became of one interrupted take: sent, kept, refused or nothing.
+
+    Judged by the take rather than the session (#1613): an earlier take the
+    backend has says nothing about the one the restart cut short.
+    """
+    own = _own_take_dir(base, session_id, take_id, [])
+    if own is not None and (own / HANDOFF_MARKER).exists():
+        return "sent"
+    if f"{session_id}_{take_id}" in raw_keys:
+        return "kept"
+    if own is None or not has_captured_audio(own):
+        return "nothing"
+    manifest = read_recording_manifest(own) or {}
+    if manifest.get("retry") is False and not _conversion_unfinished(manifest):
+        # The session already has a transcript, and replacing it is a GM's call.
+        return "refused"
+    return "kept"
 
 
 def clear_abandoned_tests(audio_temp_dir: str) -> int:
@@ -2918,10 +3183,7 @@ def handed_off_dirs(base: Path, session_id: str) -> list[Path]:
     Takes are suffixed (``{session_id}-take2``) when a session is recorded
     twice (#397), so the bare name is not the only place to look.
     """
-    if not base.is_dir():
-        return []
-    candidates = [base / session_id, *sorted(base.glob(f"{session_id}-take*"))]
-    return [d for d in candidates if (d / HANDOFF_MARKER).exists()]
+    return [d for d in take_dirs(base, session_id) if (d / HANDOFF_MARKER).exists()]
 
 
 def _resolve_speaker_name(bot, guild_id: str, user_id_str: str) -> str:

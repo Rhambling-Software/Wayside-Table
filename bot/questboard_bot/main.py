@@ -28,6 +28,7 @@ from questboard_bot.api_client import (
 from questboard_bot.cogs.notifications import CHANNEL_FAILURE_MESSAGES
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
+    RAW_TRACK_FORMATS,
     TESTS_DIRNAME,
     announce_interrupted_recordings,
     clear_abandoned_tests,
@@ -810,8 +811,8 @@ def _cleanup_audio_temp(
     real audio. Only an unmarked directory older than the threshold is a
     genuine orphan (the bot crashed before ever reaching the backend).
 
-    Raw intermediate capture tracks ({audio_temp}/{session_id}_*_raw.s16le,
-    and *_raw.wav from pre-#321 builds) from an incomplete conversion are also
+    Raw intermediate capture tracks (every suffix in RAW_TRACK_FORMATS, and
+    *_raw.wav from pre-#321 builds) from an incomplete conversion are also
     removed, subject to the same age gate — but only when they hold no audio.
     Ones that do are left for :func:`recover_interrupted_recordings`, which
     runs after on_ready and finishes the handoff the crash interrupted.
@@ -828,16 +829,17 @@ def _cleanup_audio_temp(
     kept = 0
     cutoff = time.time() - (min_age_minutes * 60)
 
-    # Orphaned raw intermediate capture tracks in the root temp dir. Both
-    # suffixes are swept: .s16le is what the sink writes now, .wav is what
-    # pre-#321 builds left behind and may still be on an upgraded volume.
+    # Orphaned raw intermediate capture tracks in the root temp dir. Every
+    # suffix a build has ever written is swept, since an upgraded volume may
+    # still hold them. The sink's own name was missing here (#1613), so its
+    # empty tracks stayed for ever.
     #
     # Age alone is not enough to delete one (#399). The sink writes these
     # incrementally in binary mode, so a bot that died mid-session leaves hours
     # of already-captured speech here — and the previous rule destroyed it on
     # the next restart, calling it an "incomplete conversion". Only a file with
     # nothing in it is genuinely an orphan.
-    for pattern in ("*_raw.s16le", "*_raw.wav"):
+    for pattern in (*(f"*_raw{suffix}" for suffix in RAW_TRACK_FORMATS), "*_raw.wav"):
         for f in p.glob(pattern):
             if f.stat().st_mtime >= cutoff:
                 continue

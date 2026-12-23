@@ -1246,6 +1246,36 @@ async def test_a_half_converted_directory_is_left_for_recovery_not_for_retry(
         "named from, so their name has to be written down here"
     )
 
+
+async def test_a_crash_during_conversion_never_leaves_a_postable_fragment(
+    cog, bot, channel, tmp_path
+):
+    """A kill runs no except block, so the mark has to be there first (#1613)."""
+    seen = []
+    real = questboard_bot.cogs.recording.finalise_raw_track
+
+    async def watching(raw_track, out_wav):
+        seen.append(json.loads((out_wav.parent / RECORDING_MANIFEST).read_text()))
+        await real(raw_track, out_wav)
+
+    raw = _current_format_raw(tmp_path, 111)
+    sink = MagicMock()
+    sink.audio_files = {111: raw}
+    sink.speech_bytes_written = MagicMock(
+        return_value={111: 10 * PerUserPCMSink.BYTES_PER_SECOND}
+    )
+    bot.api.post_audio_tracks = AsyncMock(side_effect=ConnectionError("down"))
+    with patch("questboard_bot.cogs.recording.finalise_raw_track", watching):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 3600)
+
+    assert [m["retry"] for m in seen] == [False]
+    assert seen[0]["duration_seconds"] == 3600
+    after = json.loads(
+        (tmp_path / str(SESSION_UUID) / RECORDING_MANIFEST).read_text()
+    )
+    assert after["retry"] is True, "whole now, so a failed upload is retried"
+
+
 # ── Silent tracks are never uploaded (#348) ──────────────────────────────────
 #
 # A misattribution vector created by fixing the previous one. Since #320 the

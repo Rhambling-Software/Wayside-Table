@@ -3,7 +3,7 @@
 import os
 import time
 
-from questboard_bot.cogs.recording import HANDOFF_MARKER
+from questboard_bot.cogs.recording import HANDOFF_MARKER, PerUserPCMSink
 from questboard_bot.main import _cleanup_audio_temp
 
 
@@ -32,6 +32,21 @@ def test_cleanup_removes_old_session_dir_that_captured_nothing(tmp_path):
     _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
 
     assert not session_dir.exists()
+
+
+def test_cleanup_clears_the_sinks_empty_tracks_and_keeps_the_rest(tmp_path):
+    """The sweep has to know the name the sink writes today (#1613)."""
+    empty = tmp_path / f"s_11111111_1_raw{PerUserPCMSink.RAW_SUFFIX}"
+    spoken = tmp_path / f"s_11111111_2_raw{PerUserPCMSink.RAW_SUFFIX}"
+    empty.write_bytes(b"")
+    spoken.write_bytes(b"speech")
+    for f in (empty, spoken):
+        _age_dir(f, minutes_ago=120)
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert not empty.exists()
+    assert spoken.exists()
 
 
 def test_cleanup_removes_old_session_dir_holding_only_empty_tracks(tmp_path):
