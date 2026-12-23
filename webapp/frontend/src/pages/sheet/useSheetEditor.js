@@ -38,7 +38,7 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true, re
   // A sheet arrives (or a different one): start from it, and from whatever
   // was typed on it and not saved, if this device kept that.
   if (incoming && state.from !== incoming) {
-    dispatch({ type: "reset", sheet: incoming, restored: readDraft(incoming.id) });
+    dispatch({ type: "reset", sheet: incoming, definition, restored: readDraft(incoming.id) });
   }
 
   const ref = useRef(state);
@@ -52,42 +52,45 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true, re
     if (sheetId) writeDraft(sheetId, state.base, state.draft);
   }, [sheetId, state.base, state.draft]);
 
-  const refetch = useCallback(async () => {
+  const refetch = useCallback(async (sheetId) => {
     try {
       // A character still being started has no page to read it through (`reread`).
       const fresh = reread ? await reread() : await fetchSheet(campaignId, entryId);
-      dispatch({ type: "adopt", sheet: fresh, keepDraft: true });
+      dispatch({ type: "adopt", sheetId, sheet: fresh, definition, keepDraft: true });
     } catch {
       // The refusal is on screen; the next save or a reload reads it again.
     }
-  }, [campaignId, entryId, reread]);
+  }, [campaignId, entryId, reread, definition]);
 
   const save = useCallback(async () => {
     const s = ref.current;
     if (!canSave(s)) return { status: s.save, version: s.base };
     const body = saveBody(s, toWire);
+    // The answer is about this sheet, whichever is open when it comes back.
+    const sheetId = s.server.id;
     const sent = { data: s.draft.data, visibility: s.draft.visibility, locks: s.draft.locks, entries: s.draft.entries, creation: s.draft.creation };
     dispatch({ type: "saveStart" });
     // Straight away, not at the next render: two calls in one tick (a blur and
     // the timer) must not send the same words twice.
     ref.current = { ...s, save: "saving" };
     try {
-      const sheet = await patchSheet(campaignId, s.server.id, body);
-      dispatch({ type: "saveOk", sheet, sent });
+      const sheet = await patchSheet(campaignId, sheetId, body);
+      dispatch({ type: "saveOk", sheetId, sheet, sent });
       return { status: "saved", version: sheet.version };
     } catch (error) {
       if (error?.status === 409 && error.body?.current) {
-        dispatch({ type: "conflict", current: error.body.current, detail: error.body.detail });
+        dispatch({ type: "conflict", sheetId, current: error.body.current, detail: error.body.detail });
         return { status: "conflict", version: s.base };
       }
       if (isLockRefusal(error)) {
-        dispatch({ type: "refused", message: error.message });
-        refetch();
+        dispatch({ type: "refused", sheetId, message: error.message });
+        refetch(sheetId);
         return { status: "failed", version: s.base };
       }
       const refused = error?.status >= 400 && error?.status < 500;
       dispatch({
         type: "saveFailed",
+        sheetId,
         retryable: !refused,
         message: refused ? error.message : null,
         problems: Array.isArray(error?.body?.errors) ? error.body.errors : [],
@@ -154,9 +157,9 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true, re
   const hotRefused = useCallback((message) => dispatch({ type: "hotRefused", message }), []);
   const keepMine = useCallback(() => dispatch({ type: "keepMine" }), []);
   const takeTheirs = useCallback(() => dispatch({ type: "takeTheirs" }), []);
-  const adopt = useCallback((sheet) => dispatch({ type: "adopt", sheet, keepDraft: false }), []);
+  const adopt = useCallback((sheet) => dispatch({ type: "adopt", sheetId: sheet?.id, sheet, keepDraft: false }), []);
   /** A save made another way (a row added from the content): the server's sheet, with what is typed kept. */
-  const adoptKeeping = useCallback((sheet) => dispatch({ type: "adopt", sheet, keepDraft: true }), []);
+  const adoptKeeping = useCallback((sheet) => dispatch({ type: "adopt", sheetId: sheet?.id, sheet, definition, keepDraft: true }), [definition]);
   // "Try again" is now, not at the end of the back-off (a refused draft too).
   const retry = save;
 

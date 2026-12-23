@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, Outlet } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import App, { routes } from "./App.jsx";
@@ -56,6 +56,8 @@ vi.mock("./pages/wiki/Group.jsx", () => ({ default: () => <div>Wiki Group</div> 
 vi.mock("./pages/wiki/Article.jsx", () => ({ default: () => <div>Wiki Article read</div> }));
 vi.mock("./pages/wiki/History.jsx", () => ({ default: () => <div>Wiki History</div> }));
 vi.mock("./pages/wiki/Recent.jsx", () => ({ default: () => <div>Wiki Recent</div> }));
+// A page that holds something, for "a page is its address" below.
+vi.mock("./pages/sheet/SheetPage.jsx", () => ({ default: () => <input aria-label="Typed" /> }));
 vi.mock("./pages/wiki/Deleted.jsx", () => ({ default: () => <div>Wiki Deleted</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/Members.jsx", () => ({ default: () => <div>Members and characters</div> }));
@@ -92,6 +94,19 @@ function renderAt(path) {
   render(<RouterProvider router={router} />);
   return router;
 }
+
+describe("a page is its address (#1745)", () => {
+  it("starts afresh for another page of the same kind, and not for another query on this one", async () => {
+    const router = renderAt("/campaigns/campaign-1/wiki/entry-1/sheet");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Typed" }), { target: { value: "Ossian's" } });
+
+    await act(() => router.navigate("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes"));
+    expect(screen.getByRole("textbox", { name: "Typed" })).toHaveValue("Ossian's");
+
+    await act(() => router.navigate("/campaigns/campaign-1/wiki/entry-2/sheet"));
+    expect(screen.getByRole("textbox", { name: "Typed" })).toHaveValue("");
+  });
+});
 
 describe("App routes", () => {
   it("routes /screen to the shared screen, with no sign-in", async () => {

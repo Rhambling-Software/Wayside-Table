@@ -312,6 +312,19 @@ function RouteError() {
 }
 
 /**
+ * A page belongs to the thing its address names. React keeps one component
+ * across `/wiki/a/sheet` and `/wiki/b/sheet`, and with it everything the page
+ * holds: what is typed and not saved, an open dialog, a save on its way. So
+ * another campaign, session, page, sheet or thread is a new page, and leaving
+ * the old one is leaving it (#1745). Names and groups (`:title`, `:group`)
+ * are left out: those pages hold nothing of the reader's.
+ */
+function PerAddress() {
+  const { id, entryId, sheetId, threadId } = useParams();
+  return <Outlet key={[id, entryId, sheetId, threadId].join("/")} />;
+}
+
+/**
  * The route table, exported so tests can mount it under `createMemoryRouter`
  * without touching `window.history`.
  */
@@ -391,22 +404,24 @@ export const routes = createRoutesFromElements(
         draws its own bar, skip link and focus on arrival (#780). A GM of the
         campaign gets the board; anyone else, or `?view=players`, the
         players' face. */}
-    <Route
-      path="/sessions/:id/print"
-      element={
-        <AuthGuard>
-          <PrintHandouts />
-        </AuthGuard>
-      }
-    />
-    <Route
-      path="/sessions/:id/table"
-      element={
-        <AuthGuard>
-          <TableMode />
-        </AuthGuard>
-      }
-    />
+    <Route element={<PerAddress />}>
+      <Route
+        path="/sessions/:id/print"
+        element={
+          <AuthGuard>
+            <PrintHandouts />
+          </AuthGuard>
+        }
+      />
+      <Route
+        path="/sessions/:id/table"
+        element={
+          <AuthGuard>
+            <TableMode />
+          </AuthGuard>
+        }
+      />
+    </Route>
 
     {/* Protected: one AuthGuard and one shell for the whole signed-in app.
         It is a layout route, so the frame survives navigation — which is why
@@ -421,139 +436,141 @@ export const routes = createRoutesFromElements(
         </AuthGuard>
       }
     >
-      <Route path="/dashboard" element={<Home />} />
-      {/* Before `/campaigns/:id`, so "new" is a page and not a campaign id.
-          React Router ranks the static segment higher either way; the order
-          here is for whoever reads it. `useActiveCampaignId` knows the same
-          thing, or the frame would go looking for a campaign called "new". */}
-      <Route path="/campaigns/new" element={<NewCampaign />} />
-      {/* The campaign's landing page is This week (CAMP-1, lane 3). The
-          address does not change — paths are contracts (build plan §2.4) —
-          only what is read there. */}
-      <Route path="/campaigns/:id" element={<ThisWeek />} />
-      <Route path="/campaigns/:id/sessions" element={<Sessions />} />
-      {/* Before `/campaigns/:id/sessions`'s siblings for the same reason
-          `/campaigns/new` is: "new" is a page, not an id. Reached from the
-          list's "New session" and its "Reuse", and from This week's
-          checklist. */}
-      <Route path="/campaigns/:id/sessions/new" element={<SessionForm />} />
-      {/* `/manage` is bookmarked and linked from Discord, so it keeps
-          working — see `LegacyManageRedirect` (lane 8 PR P5, #734). */}
-      <Route path="/campaigns/:id/manage" element={<LegacyManageRedirect />} />
-      <Route path="/sessions/:id" element={<SessionPage />} />
-      {/* A played session's Review tab (D27, SESS-4): the GM's, beside Read.
-          A player who opens it is sent to the session itself. */}
-      <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
-      {/* Talk (SESS-6, lane 7): every session's but a cancelled one's (T1(a)),
-          and everybody's. */}
-      <Route path="/sessions/:id/talk" element={<SessionPage tab="talk" />} />
-      {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
-          address rather than the campaign's, because a session is reached from
-          its own page and not from a list of its campaign's. */}
-      <Route path="/sessions/:id/edit" element={<SessionForm editing />} />
-      {/* The session's prep sheet (PREP-1, P1): under the session, the GMs'. */}
-      <Route path="/sessions/:id/prep" element={<PrepSheet />} />
+      <Route element={<PerAddress />}>
+        <Route path="/dashboard" element={<Home />} />
+        {/* Before `/campaigns/:id`, so "new" is a page and not a campaign id.
+            React Router ranks the static segment higher either way; the order
+            here is for whoever reads it. `useActiveCampaignId` knows the same
+            thing, or the frame would go looking for a campaign called "new". */}
+        <Route path="/campaigns/new" element={<NewCampaign />} />
+        {/* The campaign's landing page is This week (CAMP-1, lane 3). The
+            address does not change — paths are contracts (build plan §2.4) —
+            only what is read there. */}
+        <Route path="/campaigns/:id" element={<ThisWeek />} />
+        <Route path="/campaigns/:id/sessions" element={<Sessions />} />
+        {/* Before `/campaigns/:id/sessions`'s siblings for the same reason
+            `/campaigns/new` is: "new" is a page, not an id. Reached from the
+            list's "New session" and its "Reuse", and from This week's
+            checklist. */}
+        <Route path="/campaigns/:id/sessions/new" element={<SessionForm />} />
+        {/* `/manage` is bookmarked and linked from Discord, so it keeps
+            working — see `LegacyManageRedirect` (lane 8 PR P5, #734). */}
+        <Route path="/campaigns/:id/manage" element={<LegacyManageRedirect />} />
+        <Route path="/sessions/:id" element={<SessionPage />} />
+        {/* A played session's Review tab (D27, SESS-4): the GM's, beside Read.
+            A player who opens it is sent to the session itself. */}
+        <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
+        {/* Talk (SESS-6, lane 7): every session's but a cancelled one's (T1(a)),
+            and everybody's. */}
+        <Route path="/sessions/:id/talk" element={<SessionPage tab="talk" />} />
+        {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
+            address rather than the campaign's, because a session is reached from
+            its own page and not from a list of its campaign's. */}
+        <Route path="/sessions/:id/edit" element={<SessionForm editing />} />
+        {/* The session's prep sheet (PREP-1, P1): under the session, the GMs'. */}
+        <Route path="/sessions/:id/prep" element={<PrepSheet />} />
 
-      <Route path="/profile" element={<Profile />} />
-      <Route path="/profile/notifications" element={<Notifications />} />
-      <Route path="/profile/plan" element={<Plan />} />
-      {/* Planning (PREP-4, P1); a link from the old Prep page that named a
-          session or a sheet's tool goes to that sheet. */}
-      <Route
-        path="/campaigns/:id/planning"
-        element={
-          <LegacyPlanning>
-            <Planning />
-          </LegacyPlanning>
-        }
-      />
-      <Route path="/campaigns/:id/planning/history" element={<PlanningHistory />} />
-      {/* "Prep the next session": its sheet, or "No session to prep". */}
-      <Route path="/campaigns/:id/prep" element={<NextSheet />} />
-      <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
-      {/* Every match of a search, by kind: `?q=`, `?kind=`, and a GM's
-          `?transcripts=1` (SH-9, #1033). Reached from the app bar's box. */}
-      <Route path="/campaigns/:id/search" element={<SearchResults />} />
-      <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
-      {/* Every member reads it; the GM's and the owner's controls are inline
-          on the rows they affect (CAMP-8, #656). */}
-      <Route path="/campaigns/:id/members" element={<Members />} />
-      <Route path="/campaigns/:id/characters/new" element={<NewCharacter />} />
-      <Route path="/campaigns/:id/sheets/:sheetId/start" element={<StartCharacter />} />
-      <Route path="/campaigns/:id/safety" element={<TableRules />} />
-      <Route path="/campaigns/:id/settings" element={<CampaignSettings />} />
-      <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
-      <Route path="/campaigns/:id/settings/invites" element={<CampaignSettingsInvites />} />
-      <Route path="/campaigns/:id/settings/ownership" element={<CampaignSettingsOwnership />} />
-      <Route path="/campaigns/:id/settings/discord" element={<CampaignSettingsDiscord />} />
-      <Route path="/campaigns/:id/settings/recording" element={<CampaignSettingsRecording />} />
-      <Route path="/campaigns/:id/settings/packs" element={<CampaignSettingsPacks />} />
-      <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
-      <Route path="/campaigns/:id/settings/wiki" element={<CampaignSettingsWiki />} />
-      <Route path="/campaigns/:id/settings/foundry" element={<CampaignSettingsFoundry />} />
-      <Route path="/campaigns/:id/settings/files" element={<CampaignSettingsFiles />} />
-      <Route path="/campaigns/:id/settings/calendar" element={<CampaignSettingsCalendar />} />
-      {/* D47 split the old `/wiki` page in two: the story and the timeline are
-          Storyline, at an address of their own. `/wiki` is unchanged — it is
-          in people's history and in the Contents. Lane 8 PR P1 rebuilds the
-          front page and gives four of the six groups their own address
-          (`/wiki/g/:group`); the article page and its History, Recent
-          changes and Deleted articles are P2's; the editor, a new page and
-          D72's shared-name page are P3's. */}
-      <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
-      <Route path="/campaigns/:id/wiki" element={<WikiFrontPage />} />
-      <Route path="/campaigns/:id/wiki/g/:group" element={<WikiGroupPage />} />
-      <Route path="/campaigns/:id/wiki/proposals" element={<WikiSuggestionsPage />} />
-      <Route path="/campaigns/:id/wiki/health" element={<WikiHealthPage />} />
-      <Route path="/campaigns/:id/wiki/recent" element={<WikiRecentPage />} />
-      <Route path="/campaigns/:id/wiki/deleted" element={<WikiDeletedPage />} />
-      {/* The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734):
-          static segments, so they need to come before `/wiki/:entryId`
-          the same way `/wiki/deleted` and `/wiki/new` do. */}
-      <Route path="/campaigns/:id/wiki/party" element={<WikiPartyPage />} />
-      <Route path="/campaigns/:id/wiki/quests" element={<WikiQuestsPage />} />
-      <Route path="/campaigns/:id/wiki/map" element={<WikiMapPage />} />
-      <Route path="/campaigns/:id/wiki/handouts" element={<WikiHandoutsPage />} />
-      <Route path="/campaigns/:id/wiki/rules" element={<WikiRulesPage />} />
-      <Route path="/rules" element={<RulesLibrary />} />
-      <Route path="/campaigns/:id/wiki/new" element={<WikiEditorPage />} />
-      <Route path="/campaigns/:id/wiki/name/:title" element={<WikiNamePage />} />
-      <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiEditorPage key="edit" />} />
-      <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftPage />} />
-      <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
-      <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
-      <Route path="/campaigns/:id/wiki/:entryId/sheet/level-up" element={<LevelUp />} />
-      <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />
-      {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}
-      <Route path="/campaigns/:id/wiki/:entryId/talk" element={<ArticleTalk />} />
-      {/* Discussions (CAMP-19, CAMP-20, lane 7): the board, starting a
-          thread, and a thread. `new` is a static segment, so it outranks a
-          thread's id. */}
-      <Route path="/campaigns/:id/discussions" element={<DiscussionsBoard />} />
-      <Route path="/campaigns/:id/discussions/new" element={<NewThread />} />
-      <Route path="/campaigns/:id/discussions/:threadId" element={<DiscussionThread />} />
-      {/* `/admin` also answers `?tab=x`, redirecting to its section — R1-8
-          published those addresses, and paths are contracts (build plan
-          §2.4). `AdminIndex` reads the query itself, the same way legacy
-          `Admin.jsx` used to read it to pick a tab. */}
-      <Route path="/admin" element={<AdminIndex />} />
-      <Route path="/admin/about" element={<AdminAbout />} />
-      <Route path="/admin/users" element={<AdminUsers />} />
-      <Route path="/admin/campaigns" element={<AdminCampaigns />} />
-      <Route path="/admin/recording" element={<AdminRecording />} />
-      <Route path="/admin/files" element={<AdminFiles />} />
-      <Route path="/admin/backup" element={<AdminBackup />} />
-      <Route path="/admin/packs" element={<AdminPacks />} />
-      <Route path="/admin/packs/:packId/browse" element={<AdminPackBrowse />} />
-      <Route path="/admin/notices" element={<AdminNotices />} />
-      <Route path="/admin/ai" element={<AdminAi />} />
-      <Route path="/admin/usage" element={<AdminUsage />} />
-      <Route path="/admin/discord" element={<AdminDiscord />} />
-      <Route path="/admin/email" element={<AdminEmail />} />
-      <Route path="/admin/health" element={<AdminHealth />} />
-      <Route path="/admin/audit" element={<AdminAudit />} />
-      <Route path="/admin/import" element={<AdminImport />} />
-      <Route path="/admin/plans" element={<AdminPlans />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/profile/notifications" element={<Notifications />} />
+        <Route path="/profile/plan" element={<Plan />} />
+        {/* Planning (PREP-4, P1); a link from the old Prep page that named a
+            session or a sheet's tool goes to that sheet. */}
+        <Route
+          path="/campaigns/:id/planning"
+          element={
+            <LegacyPlanning>
+              <Planning />
+            </LegacyPlanning>
+          }
+        />
+        <Route path="/campaigns/:id/planning/history" element={<PlanningHistory />} />
+        {/* "Prep the next session": its sheet, or "No session to prep". */}
+        <Route path="/campaigns/:id/prep" element={<NextSheet />} />
+        <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
+        {/* Every match of a search, by kind: `?q=`, `?kind=`, and a GM's
+            `?transcripts=1` (SH-9, #1033). Reached from the app bar's box. */}
+        <Route path="/campaigns/:id/search" element={<SearchResults />} />
+        <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
+        {/* Every member reads it; the GM's and the owner's controls are inline
+            on the rows they affect (CAMP-8, #656). */}
+        <Route path="/campaigns/:id/members" element={<Members />} />
+        <Route path="/campaigns/:id/characters/new" element={<NewCharacter />} />
+        <Route path="/campaigns/:id/sheets/:sheetId/start" element={<StartCharacter />} />
+        <Route path="/campaigns/:id/safety" element={<TableRules />} />
+        <Route path="/campaigns/:id/settings" element={<CampaignSettings />} />
+        <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
+        <Route path="/campaigns/:id/settings/invites" element={<CampaignSettingsInvites />} />
+        <Route path="/campaigns/:id/settings/ownership" element={<CampaignSettingsOwnership />} />
+        <Route path="/campaigns/:id/settings/discord" element={<CampaignSettingsDiscord />} />
+        <Route path="/campaigns/:id/settings/recording" element={<CampaignSettingsRecording />} />
+        <Route path="/campaigns/:id/settings/packs" element={<CampaignSettingsPacks />} />
+        <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
+        <Route path="/campaigns/:id/settings/wiki" element={<CampaignSettingsWiki />} />
+        <Route path="/campaigns/:id/settings/foundry" element={<CampaignSettingsFoundry />} />
+        <Route path="/campaigns/:id/settings/files" element={<CampaignSettingsFiles />} />
+        <Route path="/campaigns/:id/settings/calendar" element={<CampaignSettingsCalendar />} />
+        {/* D47 split the old `/wiki` page in two: the story and the timeline are
+            Storyline, at an address of their own. `/wiki` is unchanged — it is
+            in people's history and in the Contents. Lane 8 PR P1 rebuilds the
+            front page and gives four of the six groups their own address
+            (`/wiki/g/:group`); the article page and its History, Recent
+            changes and Deleted articles are P2's; the editor, a new page and
+            D72's shared-name page are P3's. */}
+        <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
+        <Route path="/campaigns/:id/wiki" element={<WikiFrontPage />} />
+        <Route path="/campaigns/:id/wiki/g/:group" element={<WikiGroupPage />} />
+        <Route path="/campaigns/:id/wiki/proposals" element={<WikiSuggestionsPage />} />
+        <Route path="/campaigns/:id/wiki/health" element={<WikiHealthPage />} />
+        <Route path="/campaigns/:id/wiki/recent" element={<WikiRecentPage />} />
+        <Route path="/campaigns/:id/wiki/deleted" element={<WikiDeletedPage />} />
+        {/* The party and the quest log (WIKI-12, WIKI-13, lane 8 PR P5, #734):
+            static segments, so they need to come before `/wiki/:entryId`
+            the same way `/wiki/deleted` and `/wiki/new` do. */}
+        <Route path="/campaigns/:id/wiki/party" element={<WikiPartyPage />} />
+        <Route path="/campaigns/:id/wiki/quests" element={<WikiQuestsPage />} />
+        <Route path="/campaigns/:id/wiki/map" element={<WikiMapPage />} />
+        <Route path="/campaigns/:id/wiki/handouts" element={<WikiHandoutsPage />} />
+        <Route path="/campaigns/:id/wiki/rules" element={<WikiRulesPage />} />
+        <Route path="/rules" element={<RulesLibrary />} />
+        <Route path="/campaigns/:id/wiki/new" element={<WikiEditorPage />} />
+        <Route path="/campaigns/:id/wiki/name/:title" element={<WikiNamePage />} />
+        <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiEditorPage key="edit" />} />
+        <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftPage />} />
+        <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
+        <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
+        <Route path="/campaigns/:id/wiki/:entryId/sheet/level-up" element={<LevelUp />} />
+        <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />
+        {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}
+        <Route path="/campaigns/:id/wiki/:entryId/talk" element={<ArticleTalk />} />
+        {/* Discussions (CAMP-19, CAMP-20, lane 7): the board, starting a
+            thread, and a thread. `new` is a static segment, so it outranks a
+            thread's id. */}
+        <Route path="/campaigns/:id/discussions" element={<DiscussionsBoard />} />
+        <Route path="/campaigns/:id/discussions/new" element={<NewThread />} />
+        <Route path="/campaigns/:id/discussions/:threadId" element={<DiscussionThread />} />
+        {/* `/admin` also answers `?tab=x`, redirecting to its section — R1-8
+            published those addresses, and paths are contracts (build plan
+            §2.4). `AdminIndex` reads the query itself, the same way legacy
+            `Admin.jsx` used to read it to pick a tab. */}
+        <Route path="/admin" element={<AdminIndex />} />
+        <Route path="/admin/about" element={<AdminAbout />} />
+        <Route path="/admin/users" element={<AdminUsers />} />
+        <Route path="/admin/campaigns" element={<AdminCampaigns />} />
+        <Route path="/admin/recording" element={<AdminRecording />} />
+        <Route path="/admin/files" element={<AdminFiles />} />
+        <Route path="/admin/backup" element={<AdminBackup />} />
+        <Route path="/admin/packs" element={<AdminPacks />} />
+        <Route path="/admin/packs/:packId/browse" element={<AdminPackBrowse />} />
+        <Route path="/admin/notices" element={<AdminNotices />} />
+        <Route path="/admin/ai" element={<AdminAi />} />
+        <Route path="/admin/usage" element={<AdminUsage />} />
+        <Route path="/admin/discord" element={<AdminDiscord />} />
+        <Route path="/admin/email" element={<AdminEmail />} />
+        <Route path="/admin/health" element={<AdminHealth />} />
+        <Route path="/admin/audit" element={<AdminAudit />} />
+        <Route path="/admin/import" element={<AdminImport />} />
+        <Route path="/admin/plans" element={<AdminPlans />} />
+      </Route>
     </Route>
 
     <Route

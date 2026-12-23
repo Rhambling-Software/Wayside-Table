@@ -85,7 +85,8 @@ import { ConflictPanel } from "./ConflictPanel.jsx";
 import { MakeSheetButton, SHEET_KINDS, mayMakeSheet } from "./MakeSheet.jsx";
 import { Versions } from "./Versions.jsx";
 import { UpdateToVersion } from "./UpdateToVersion.jsx";
-import { lockTest, makeEd } from "./ed.js";
+import { makeEd } from "./ed.js";
+import { lockTest } from "./locks.js";
 import { grouped, makeModel, rowName, visiblePages } from "./model.js";
 import { useSheetEditor } from "./useSheetEditor.js";
 import { restsOf, useHotHalf } from "./hot.js";
@@ -493,7 +494,7 @@ export default function SheetPage() {
 
   // The hot half's hand: what the GM locked is drawn locked for anyone else
   // (the server's `_locked_by`), so it cannot be pressed rather than refused.
-  const lockedHere = model && !editor.live?.access?.can_lock ? lockTest(editor.live, model, definition) : null;
+  const lockedHere = model && !editor.live?.access?.can_lock ? lockTest(editor.live, definition) : null;
   const hot = canRest ? { ...hotHand, isLocked: (path) => Boolean(lockedHere?.(path)) } : null;
   const wanted = search.get("page");
   const current = pages.find((p) => p.id === wanted) ?? pages[0] ?? null;
@@ -504,7 +505,6 @@ export default function SheetPage() {
         ? makeEd({
             campaignId,
             sheet: editor.live,
-            model,
             definition,
             state: editor.state,
             actions: {

@@ -1,0 +1,2 @@
+- **[webapp] Opening another character sheet while one is still saving no longer mixes the two** — each page now starts afresh when you go to another campaign, session, wiki page, sheet or discussion (#1745)
+- **[webapp] A field or list the GM locks no longer stops the rest of a player's sheet from saving** — what is locked is dropped, the rest is saved, and the page says what could not be kept. A row the server refused saves by itself once it is put right (#1746)

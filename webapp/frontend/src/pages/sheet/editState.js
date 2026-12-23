@@ -23,6 +23,8 @@
  * there is a draft).
  */
 
+import { lockTest } from "./locks.js";
+
 export const DEBOUNCE = 800;
 
 export const EMPTY_DRAFT = Object.freeze({ data: {}, visibility: {}, locks: {}, entries: {}, creation: {} });
@@ -47,18 +49,36 @@ export const initialEditor = {
   problems: [],
   /** A 403 that said a field is locked: the sentence, shown until it is edited past. */
   refusal: null,
+  /** The rest of a refused save is going by itself: `refusal` outlives that save. */
+  keepRefusal: false,
   /** The sheet as somebody else saved it, while `save` is `conflict`. */
   current: null,
   message: null,
 };
 
-/** A player's draft less what the GM has locked on *sheet*; the GM keeps all of it. */
-function withoutLocked(draft, sheet) {
-  if (sheet?.access?.can_lock) return draft;
-  const locked = new Set(sheet?.locked_paths ?? []);
-  if (!locked.size) return draft;
-  return { ...draft, data: Object.fromEntries(Object.entries(draft.data ?? {}).filter(([p]) => !locked.has(p))) };
+/**
+ * A player's draft less what the GM has locked on *sheet*; the GM keeps all of
+ * it. By the server's own rule (`lockTest`: a group, a parent, the field), and
+ * for content rows too, by the list each is in. The server refuses a whole save
+ * for one locked part, so anything missed here stops every later save.
+ */
+function withoutLocked(draft, sheet, definition) {
+  if (!sheet || sheet.access?.can_lock) return draft;
+  const isLocked = lockTest(sheet, definition);
+  const fieldOfRow = new Map((sheet.entries ?? []).map((e) => [e.id, String(e.field ?? "")]));
+  const keep = (part, pathOf) => Object.fromEntries(Object.entries(part ?? {}).filter(([k]) => !isLocked(pathOf(k))));
+  return {
+    ...draft,
+    data: keep(draft.data, (path) => path),
+    entries: keep(draft.entries, (id) => fieldOfRow.get(id) ?? ""),
+  };
 }
+
+/**
+ * Changing something past a refusal starts over: the same words would only be
+ * refused again, and the next ones may not be.
+ */
+const pastRefusal = (state) => (state.save === "failed" && !state.retryable ? { save: "saved", retryable: true } : {});
 
 const isBlank = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
@@ -195,13 +215,16 @@ export function unsavedOf(draft, sheet) {
 }
 
 export function editorReducer(state, action) {
+  // An answer about a sheet this window no longer has open says nothing of the
+  // one it does: laid over it, the next save would write to the wrong sheet.
+  if (action.sheetId && action.sheetId !== state.server?.id) return state;
   switch (action.type) {
     case "reset": {
       // What this device kept, less any field locked since (as "adopt" does)
       // and less what the server already holds: a save that landed after the
       // page was left is not typed again, on a version it has moved past.
       const kept = action.restored?.draft
-        ? unsavedOf(withoutLocked(action.restored.draft, action.sheet), action.sheet)
+        ? unsavedOf(withoutLocked(action.restored.draft, action.sheet, action.definition), action.sheet)
         : EMPTY_DRAFT;
       const unsaved = draftSize(kept) > 0;
       return {
@@ -221,16 +244,12 @@ export function editorReducer(state, action) {
       const was = state.server?.data?.[path];
       if (same(value, was) && !(value === null && was !== undefined)) delete data[path];
       else data[path] = value;
-      // Typing past a refusal starts over: the same words would only be refused
-      // again, and the next words may not be.
-      const refused = state.save === "failed" && !state.retryable;
       return {
         ...state,
         draft: { ...state.draft, data },
         problems: state.problems.filter((p) => fieldOfPath(p.path) !== fieldOfPath(path)),
         refusal: null,
-        save: refused ? "saved" : state.save,
-        retryable: refused ? true : state.retryable,
+        ...pastRefusal(state),
       };
     }
 
@@ -251,6 +270,7 @@ export function editorReducer(state, action) {
         draft: { ...state.draft, entries },
         problems: state.problems.filter((p) => !String(p.path).startsWith("entries.")),
         refusal: null,
+        ...pastRefusal(state),
       };
     }
 
@@ -278,6 +298,7 @@ export function editorReducer(state, action) {
         draft: { ...state.draft, creation: { ...(state.draft.creation ?? {}), [action.part]: part } },
         problems: state.problems.filter((p) => !String(p.path).startsWith(`creation.${action.part}.${action.key}`)),
         refusal: null,
+        ...pastRefusal(state),
       };
     }
 
@@ -290,7 +311,12 @@ export function editorReducer(state, action) {
 
     case "audience": {
       const visibility = { ...state.draft.visibility, [action.key]: action.audience };
-      return { ...state, draft: { ...state.draft, visibility }, problems: state.problems.filter((p) => p.path !== `visibility.${action.key}`) };
+      return {
+        ...state,
+        draft: { ...state.draft, visibility },
+        problems: state.problems.filter((p) => p.path !== `visibility.${action.key}`),
+        ...pastRefusal(state),
+      };
     }
 
     case "lock": {
@@ -298,11 +324,11 @@ export function editorReducer(state, action) {
       const locks = { ...state.draft.locks };
       if (now === action.on) delete locks[action.key];
       else locks[action.key] = action.on;
-      return { ...state, draft: { ...state.draft, locks }, refusal: null };
+      return { ...state, draft: { ...state.draft, locks }, refusal: null, ...pastRefusal(state) };
     }
 
     case "saveStart":
-      return { ...state, save: "saving", refusal: null };
+      return { ...state, save: "saving", refusal: state.keepRefusal ? state.refusal : null };
 
     case "saveOk":
       return {
@@ -315,7 +341,8 @@ export function editorReducer(state, action) {
         failures: 0,
         retryable: true,
         problems: [],
-        refusal: null,
+        refusal: state.keepRefusal ? state.refusal : null,
+        keepRefusal: false,
         current: null,
       };
 
@@ -346,14 +373,20 @@ export function editorReducer(state, action) {
     // The sheet as the server has it now (a version put back, a lock refused):
     // typing on a field that has since been locked cannot be kept.
     case "adopt": {
-      const draft = action.keepDraft ? withoutLocked(state.draft, action.sheet) : EMPTY_DRAFT;
+      const draft = action.keepDraft ? withoutLocked(state.draft, action.sheet, action.definition) : EMPTY_DRAFT;
+      const left = draftSize(draft);
+      // What was refused is gone and the rest is not: the rest saves by itself,
+      // and the line still says what could not be kept.
+      const restGoes = action.keepDraft && left > 0 && left < draftSize(state.draft) && state.save === "failed" && !state.retryable;
       return {
         ...state,
         server: action.sheet,
         base: action.sheet.version,
         draft,
         // A refusal that left nothing to save is not a failed save.
-        save: action.keepDraft && draftSize(draft) > 0 ? state.save : "saved",
+        save: left > 0 && !restGoes ? state.save : "saved",
+        retryable: restGoes ? true : state.retryable,
+        keepRefusal: restGoes,
         savedAt: action.keepDraft ? state.savedAt : new Date(),
         current: null,
         problems: action.keepDraft ? state.problems : [],

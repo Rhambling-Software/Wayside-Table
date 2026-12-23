@@ -6,14 +6,16 @@
  * by the real definitions.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import SheetPage from "./SheetPage.jsx";
 import { differences } from "./ConflictPanel.jsx";
 import { editorReducer, initialEditor, saveBody } from "./editState.js";
 import { liveSheet } from "./live.js";
+import { groupSpecs } from "./locks.js";
 import { MEMBER, buildSheet } from "./sheetFixtures.js";
+import { useSheetEditor } from "./useSheetEditor.js";
 
 const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn(), fetchCampaigns: vi.fn() }));
 const sheets = vi.hoisted(() => ({
@@ -283,6 +285,51 @@ describe("autosave (D40)", () => {
 
 /* ── Changed elsewhere ────────────────────────────────────────────────────── */
 
+describe("another sheet opened while a save is on its way (#1745)", () => {
+  it("leaves the open sheet alone, and saves to the open one", async () => {
+    const a = ossian().sheet;
+    const b = { ...a, id: "sheet-b", data: { ...a.data, level: 2 }, values: { ...a.values, level: 2 } };
+    let answer;
+    sheets.patchSheet.mockImplementationOnce((_c, _s, body) => new Promise((resolve) => {
+      answer = () => resolve(saved(a, { data: { ...a.data, ...body.data } }));
+    }));
+    const { definition } = ossian();
+    const of = (sheet) => ({ sheet, definition });
+    const results = { a: of(a), b: of(b) };
+    const { result, rerender } = renderHook(({ on }) => useSheetEditor({ campaignId: "campaign-1", entryId: on, result: results[on] }), {
+      initialProps: { on: "a" },
+      wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
+    });
+    act(() => result.current.edit("level", 9));
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(1), WAIT);
+    rerender({ on: "b" });
+    await act(async () => answer());
+    expect(result.current.sheet.id).toBe("sheet-b");
+    expect(result.current.sheet.data.level).toBe(2);
+    act(() => result.current.edit("level", 3));
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(2), WAIT);
+    expect(sheets.patchSheet.mock.calls[1][1]).toBe("sheet-b");
+  });
+});
+
+describe("a refused row", () => {
+  it("saves by itself once it is put right (#1746)", async () => {
+    const loaded = ossian();
+    const row = loaded.sheet.entries[0];
+    sheets.patchSheet.mockRejectedValueOnce(
+      Object.assign(new Error("Some of that doesn't fit the sheet."), { status: 422, body: { errors: [{ path: "entries.update[0].fields.qty", message: "is a number" }] } }),
+    );
+    const { result } = renderHook(() => useSheetEditor({ campaignId: "campaign-1", entryId: "entry-1", result: loaded }), {
+      wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
+    });
+    act(() => result.current.editEntry(row.id, "qty", 999));
+    await waitFor(() => expect(result.current.state.save).toBe("failed"), WAIT);
+    act(() => result.current.editEntry(row.id, "qty", 7));
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(2), WAIT);
+    expect(sheets.patchSheet.mock.calls[1][2].entries.update).toEqual([{ id: row.id, fields: { qty: 7 } }]);
+  });
+});
+
 describe("changed elsewhere (409)", () => {
   const theirs = () => {
     const s = ossian().sheet;
@@ -386,6 +433,31 @@ describe("the GM's locks (IS-407)", () => {
     await edit();
     expect(level()).not.toHaveAttribute("readonly");
     expect(screen.getByRole("button", { name: "Unlock Level" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("saves the rest by itself when one row in the save is locked, and still says what was refused (#1746)", async () => {
+    const loaded = ossian();
+    const { sheet } = loaded;
+    const row = sheet.entries[0];
+    const locked = { ...sheet, version: 4, locked_paths: [row.field] };
+    // As the server: a save with a locked row in it is refused whole.
+    sheets.patchSheet.mockImplementation(async (_c, _s, body) => {
+      if (body.entries) throw Object.assign(new Error("Feats are locked by the GM."), { status: 403 });
+      return saved(locked, { data: { ...locked.data, ...body.data } });
+    });
+    sheets.fetchSheet.mockResolvedValue(locked);
+    const { result } = renderHook(() => useSheetEditor({ campaignId: "campaign-1", entryId: "entry-1", result: loaded }), {
+      wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
+    });
+    act(() => {
+      result.current.editEntry(row.id, "notes", "mine");
+      result.current.edit("name", "Oss");
+    });
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(2), WAIT);
+    expect(sheets.patchSheet.mock.calls[1][2]).toEqual({ expected_version: 4, data: { name: "Oss" } });
+    await waitFor(() => expect(result.current.state.savedAt).not.toBeNull());
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.state.refusal).toBe("Feats are locked by the GM.");
   });
 
   it("says which field is locked when the server refuses, and reads the sheet again so the lock is on it", async () => {
@@ -593,6 +665,22 @@ describe("the draft", () => {
     expect(editorReducer(initialEditor, { type: "reset", sheet: locked, restored }).draft.data).toEqual({ name: "Ossian" });
     const asGm = { ...locked, access: { ...locked.access, can_lock: true } };
     expect(editorReducer(initialEditor, { type: "reset", sheet: asGm, restored }).draft.data).toEqual({ level: 7, name: "Ossian" });
+  });
+
+  it("drops what a lock on the group or on the list covers, by the server's own rule (#1746)", () => {
+    const { sheet, definition } = ossian();
+    const row = sheet.entries[0];
+    const kept = { base: 3, draft: { data: { level: 7, name: "Oss" }, visibility: {}, locks: {}, entries: { [row.id]: { notes: "mine" } } } };
+    const group = groupSpecs(definition).find(([, specs]) => specs.includes("level"))[0];
+    const locked = { ...sheet, version: 4, locked_paths: [group, row.field] };
+    const s = editorReducer(initialEditor, { type: "reset", sheet: locked, definition, restored: kept });
+    expect(s.draft.data).not.toHaveProperty("level");
+    expect(s.draft.entries).toEqual({});
+    // The GM is not stopped by a lock.
+    const asGm = { ...locked, access: { ...locked.access, can_lock: true } };
+    const g = editorReducer(initialEditor, { type: "reset", sheet: asGm, definition, restored: kept });
+    expect(g.draft.data).toEqual({ level: 7, name: "Oss" });
+    expect(g.draft.entries).toEqual({ [row.id]: { notes: "mine" } });
   });
 
   it("lets go of a kept draft the server already holds, and starts from the server's version", () => {

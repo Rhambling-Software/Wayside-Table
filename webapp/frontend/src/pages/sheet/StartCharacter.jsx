@@ -545,7 +545,6 @@ function StartCharacterPage() {
             campaignId,
             // A character being started has no GM's locks or audiences to set.
             sheet: { ...editor.live, access: { ...editor.live.access, can_lock: false } },
-            model,
             definition,
             state: editor.state,
             actions: {
