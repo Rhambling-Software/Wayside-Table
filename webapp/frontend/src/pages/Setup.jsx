@@ -72,7 +72,7 @@ import {
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
-import { ContextWindowField } from "./admin/ContextWindowField.jsx";
+import { CONTEXT_WINDOW_LIMITS, ContextWindowField } from "./admin/ContextWindowField.jsx";
 import { readNumber, readNumbers } from "../utils/readNumber.js";
 import { pageTitle } from "../vocabulary.js";
 import {
@@ -690,20 +690,30 @@ function AiStep({ foot, registerSave }) {
       s && {
         whisper_endpoint_url: s.whisper_endpoint_url ?? "",
         llm_endpoint_url: s.llm_endpoint_url ?? "",
-        llm_context_tokens: s.llm_context_tokens ?? 0,
+        llm_context_tokens: String(s.llm_context_tokens ?? 0),
         ...edits,
       },
     [s, edits],
   );
 
+  const [windowError, setWindowError] = useState(null);
+
   const save = useCallback(async () => {
     if (!form) return;
-    await saveBotSettings({
+    const body = {
       whisper_endpoint_url: form.whisper_endpoint_url,
       llm_endpoint_url: form.llm_endpoint_url,
-      llm_context_tokens: form.llm_context_tokens,
-    });
-  }, [form]);
+    };
+    // Only when it was changed: it is shown as what is in effect, which may
+    // only be worked out from the model's name, and sending that pins it.
+    if (edits.llm_context_tokens !== undefined) {
+      const read = readNumber(form.llm_context_tokens, CONTEXT_WINDOW_LIMITS);
+      setWindowError(read.error ?? null);
+      if (read.error) throw new Error(`How much it can read at once: ${read.error}`);
+      body.llm_context_tokens = read.value;
+    }
+    await saveBotSettings(body);
+  }, [form, edits]);
 
   useEffect(() => registerSave(save), [registerSave, save]);
 
@@ -742,7 +752,11 @@ function AiStep({ foot, registerSave }) {
           />
           <ContextWindowField
             value={form.llm_context_tokens}
-            onChange={(n) => edit({ llm_context_tokens: n })}
+            error={windowError}
+            onChange={(text) => {
+              setWindowError(null);
+              edit({ llm_context_tokens: text });
+            }}
             current={s.llm_context_tokens}
           />
 

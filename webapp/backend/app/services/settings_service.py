@@ -511,6 +511,14 @@ _DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
 VAD_DEFAULT_ENABLED = True
 VAD_DEFAULT_MIN_SILENCE_MS = 2000
 VAD_DEFAULT_NOISE_FLOOR_DB = -45
+
+# What the two numbers may be, inclusive (#1679). Above the top of the noise
+# floor ordinary speech counts as silence, and at 0 dB everything does, so the
+# whole recording would be dropped without being transcribed. The same limits
+# hold on save and on read: an emptied box used to be stored as 0.
+VAD_NOISE_FLOOR_DB_RANGE = (-60, -10)
+VAD_MIN_SILENCE_MS_RANGE = (100, 60_000)
+
 # ── LLM context window (#331, #336) ───────────────────────────────────────────
 #
 # Conservative by design. Under-estimating the window costs a few extra chunks;
@@ -641,8 +649,14 @@ def _warn_undecryptable_once(key: str) -> None:
     )
 
 
-async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSetting:
-    """Upsert a key/value setting, encrypting sensitive keys at rest."""
+async def set_setting(
+    db: AsyncSession, key: str, value: dict | None, *, commit: bool = True
+) -> AppSetting:
+    """Upsert a key/value setting, encrypting sensitive keys at rest.
+
+    ``commit=False`` leaves the commit to the caller, for a save that writes
+    several settings and must write all of them or none.
+    """
     from datetime import datetime, timezone
 
     stored_value = (
@@ -659,7 +673,10 @@ async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSett
     else:
         setting.value = stored_value
         setting.updated_at = datetime.now(timezone.utc)
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     await db.refresh(setting)
     return setting
 
@@ -2011,11 +2028,69 @@ async def get_summarisation_mode(db: AsyncSession) -> str:
     return SUMMARISATION_MODE_BEATS
 
 
+@dataclass(frozen=True)
+class _ModeSetting:
+    choices: tuple[str, str]
+    event: str
+    description: str
+
+
+_MODE_SETTINGS = {
+    KEY_LORE_PIPELINE_MODE: _ModeSetting(
+        choices=(LORE_PIPELINE_MULTI_PASS, LORE_PIPELINE_SINGLE_PASS),
+        event="admin.settings.lore_pipeline.updated",
+        description="Wiki suggestion pipeline mode updated",
+    ),
+    KEY_SUMMARISATION_MODE: _ModeSetting(
+        choices=(SUMMARISATION_MODE_BEATS, SUMMARISATION_MODE_PROSE),
+        event="admin.settings.summarisation.updated",
+        description="Summarisation mode updated",
+    ),
+}
+
+
+def mode_refusal(key: str, mode: str) -> str | None:
+    """Why *mode* cannot be stored under *key*, or None when it can."""
+    choices = _MODE_SETTINGS[key].choices
+    if mode in choices:
+        return None
+    return f"The mode must be “{choices[0]}” or “{choices[1]}”."
+
+
+async def save_mode(db: AsyncSession, key: str, mode: str, actor_id) -> None:
+    """Store one of the two pipeline modes and log it. The caller commits."""
+    from app.services import audit_service
+
+    if mode == SUMMARISATION_MODE_PROSE:
+        # Loud on purpose. Someone should be able to find out from the logs why
+        # a session has no verified beats behind it.
+        log.warning(
+            "Summarisation mode set to 'prose' — chronology and attribution "
+            "will no longer be checked against the transcript (#334)."
+        )
+    await set_setting(db, key, {"mode": mode}, commit=False)
+    await audit_service.log_event(
+        db,
+        event=_MODE_SETTINGS[key].event,
+        description=_MODE_SETTINGS[key].description,
+        actor_id=actor_id,
+        context={"mode": mode},
+    )
+
+
 @dataclass
 class VADConfig:
     enabled: bool
     min_silence_ms: int
     noise_floor_db: int
+
+
+def _in_range_or_default(raw, limits: tuple[int, int], default: int) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return value if limits[0] <= value <= limits[1] else default
 
 
 async def get_vad_config(db: AsyncSession) -> VADConfig:
@@ -2030,26 +2105,25 @@ async def get_vad_config(db: AsyncSession) -> VADConfig:
     byte-identical to the untrimmed behaviour until an admin opts in" long after
     that stopped being true, which is exactly backwards for anyone sizing the
     blast radius of a change to either transcription path.
+
+    A stored number outside its limits reads as the default, because the only
+    thing it can do is drop speech (#1679).
     """
     value = await get_setting(db, KEY_VAD) or {}
     enabled = bool(value.get("enabled", VAD_DEFAULT_ENABLED))
 
-    raw_silence = value.get("min_silence_ms", VAD_DEFAULT_MIN_SILENCE_MS)
-    try:
-        min_silence_ms = max(1, int(raw_silence))
-    except (TypeError, ValueError):
-        min_silence_ms = VAD_DEFAULT_MIN_SILENCE_MS
-
-    raw_floor = value.get("noise_floor_db", VAD_DEFAULT_NOISE_FLOOR_DB)
-    try:
-        noise_floor_db = int(raw_floor)
-    except (TypeError, ValueError):
-        noise_floor_db = VAD_DEFAULT_NOISE_FLOOR_DB
-
     return VADConfig(
         enabled=enabled,
-        min_silence_ms=min_silence_ms,
-        noise_floor_db=noise_floor_db,
+        min_silence_ms=_in_range_or_default(
+            value.get("min_silence_ms"),
+            VAD_MIN_SILENCE_MS_RANGE,
+            VAD_DEFAULT_MIN_SILENCE_MS,
+        ),
+        noise_floor_db=_in_range_or_default(
+            value.get("noise_floor_db"),
+            VAD_NOISE_FLOOR_DB_RANGE,
+            VAD_DEFAULT_NOISE_FLOOR_DB,
+        ),
     )
 
 

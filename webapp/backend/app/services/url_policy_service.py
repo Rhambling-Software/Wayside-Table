@@ -64,6 +64,34 @@ def url_host(raw_url: str | None) -> str:
         return "<unparsable>"
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def same_service_address(one: str | None, other: str | None) -> bool:
+    """True when two addresses reach the same service.
+
+    A stored key or password was entered for one service, so it is only used
+    again for that service: the same scheme, host and port. The path does not
+    matter, because correcting ``/v1`` is not a change of provider. Two blanks
+    are the same; anything that does not parse is only the same as itself.
+    """
+    one, other = (one or "").strip(), (other or "").strip()
+    if one == other:
+        return True
+
+    def origin(url: str) -> tuple[str, str, int | None] | None:
+        try:
+            parts = urlsplit(url)
+            if not parts.hostname:
+                return None
+            port = parts.port or _DEFAULT_PORTS.get(parts.scheme)
+            return parts.scheme, parts.hostname, port
+        except ValueError:
+            return None
+
+    return origin(one) is not None and origin(one) == origin(other)
+
+
 def normalize_service_url(
     raw_url: str | None,
     *,

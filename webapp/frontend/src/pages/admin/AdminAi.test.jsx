@@ -11,9 +11,7 @@ import AdminAi from "./AdminAi.jsx";
 const usersApi = vi.hoisted(() => ({
   fetchAiCapabilities: vi.fn(),
   fetchBotSettings: vi.fn(),
-  fetchSummarisationMode: vi.fn(),
   saveBotSettings: vi.fn(),
-  saveSummarisationMode: vi.fn(),
   testLlm: vi.fn(),
   testWhisper: vi.fn(),
 }));
@@ -21,12 +19,6 @@ vi.mock("../../api/users.js", () => usersApi);
 
 const adminApi = vi.hoisted(() => ({ fetchAdminCampaigns: vi.fn() }));
 vi.mock("../../api/admin.js", () => adminApi);
-
-const sessionsApi = vi.hoisted(() => ({
-  fetchLorePipelineMode: vi.fn(),
-  setLorePipelineMode: vi.fn(),
-}));
-vi.mock("../../api/sessions.js", () => sessionsApi);
 
 vi.mock("../../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
@@ -36,10 +28,12 @@ const SETTINGS = {
   bot_url: "http://bot:8081",
   whisper_endpoint_url: "http://10.3.0.28:9000",
   whisper_configured: true,
+  whisper_api_key_set: false,
   llm_endpoint_url: "http://10.3.0.28:8090/v1",
   llm_model: "qwen3.5-32b",
   llm_context_tokens: 32768,
   llm_configured: true,
+  llm_api_key_set: true,
   llm_provider: "",
   llm_provider_resolved: "llama_cpp",
   llm_provider_choices: ["llama_cpp", "ollama", "openai", "anthropic"],
@@ -52,6 +46,8 @@ const SETTINGS = {
   vad_min_silence_ms: 2000,
   vad_noise_floor_db: -30,
   allow_campaign_ai_overrides: true,
+  summarisation_mode: "beats",
+  lore_pipeline_mode: "multi_pass",
 };
 
 const CAPABILITIES = {
@@ -72,15 +68,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   usersApi.fetchBotSettings.mockResolvedValue(SETTINGS);
   usersApi.fetchAiCapabilities.mockResolvedValue(CAPABILITIES);
-  usersApi.fetchSummarisationMode.mockResolvedValue({ mode: "beats" });
-  sessionsApi.fetchLorePipelineMode.mockResolvedValue({ mode: "multi_pass" });
   adminApi.fetchAdminCampaigns.mockResolvedValue([
     { id: "c1", name: "The Amberwake Accord", uses_own_ai: true },
     { id: "c2", name: "Hollow & Ash", uses_own_ai: false },
   ]);
   usersApi.saveBotSettings.mockResolvedValue(SETTINGS);
-  usersApi.saveSummarisationMode.mockResolvedValue({ mode: "beats" });
-  sessionsApi.setLorePipelineMode.mockResolvedValue({ mode: "multi_pass" });
 });
 
 describe("AdminAi", () => {
@@ -130,9 +122,16 @@ describe("AdminAi", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
-    expect(usersApi.saveBotSettings).toHaveBeenCalledWith(expect.objectContaining({ asr_model: "large-v3" }));
-    expect(usersApi.saveSummarisationMode).toHaveBeenCalledWith("beats");
-    expect(sessionsApi.setLorePipelineMode).toHaveBeenCalledWith("multi_pass");
+    // One request: a second one could fail after the first had saved.
+    expect(usersApi.saveBotSettings).toHaveBeenCalledTimes(1);
+    expect(usersApi.saveBotSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        asr_model: "large-v3",
+        allow_campaign_ai_overrides: true,
+        summarisation_mode: "beats",
+        lore_pipeline_mode: "multi_pass",
+      }),
+    );
   });
 
   // #879 item 4 backfill — moved/adapted from the legacy pages/Admin.test.jsx,
@@ -214,11 +213,15 @@ describe("AdminAi", () => {
     await user.click(screen.getByRole("radio", { name: /1 pass/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(sessionsApi.setLorePipelineMode).toHaveBeenCalledWith("single_pass"));
+    await waitFor(() =>
+      expect(usersApi.saveBotSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ lore_pipeline_mode: "single_pass", asr_model: "large-v3" }),
+      ),
+    );
   });
 
-  it("shows a banner when saving the wiki pipeline mode fails", async () => {
-    sessionsApi.setLorePipelineMode.mockRejectedValue(new Error("Server error"));
+  it("shows a banner when the save fails, without the server's own error", async () => {
+    usersApi.saveBotSettings.mockRejectedValue(new Error("Server error"));
     const user = userEvent.setup();
     renderPage();
     await screen.findByText(/Wiki suggestions/);
@@ -227,5 +230,129 @@ describe("AdminAi", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(screen.getByText("Not saved")).toBeVisible());
+    expect(screen.getByText(/The server didn’t answer/)).toBeVisible();
+    expect(screen.queryByText(/Server error/)).not.toBeInTheDocument();
+  });
+});
+
+const section = (name) => screen.getByRole("heading", { name }).closest("section");
+const SPEECH = /Turning speech into text/;
+const refusal = (status, message) => Object.assign(new Error(message), { status });
+
+describe("what a save sends and shows (#1679, #1622, #1623)", () => {
+  const TRIMMING = { ...SETTINGS, vad_trim_enabled: true, vad_noise_floor_db: -45 };
+
+  it("sends a cleared address as blank, and redraws from what the server kept", async () => {
+    usersApi.saveBotSettings.mockResolvedValue({
+      ...SETTINGS,
+      whisper_endpoint_url: "",
+      whisper_configured: false,
+      llm_model: "kept-by-the-server",
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(SPEECH);
+    await user.clear(within(section(SPEECH)).getByLabelText("Where it runs"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saved")).toBeVisible();
+    expect(usersApi.saveBotSettings).toHaveBeenCalledWith(expect.objectContaining({ whisper_endpoint_url: "" }));
+    expect(within(section(SPEECH)).getByLabelText("Where it runs")).toHaveValue("");
+    expect(screen.getByDisplayValue("kept-by-the-server")).toBeVisible();
+  });
+
+  it("shows the server's reason when it refuses a value", async () => {
+    usersApi.saveBotSettings.mockRejectedValue(refusal(400, "That address is not allowed."));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(SPEECH);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("That address is not allowed.")).toBeVisible();
+  });
+
+  it.each([
+    ["Silence longer than", "", "Type a whole number from 100 to 60000."],
+    ["Anything quieter than", "0", "Type a whole number from -60 to -10."],
+    [/How much it can read at once/, "", "Type a whole number, 0 or more."],
+  ])("stops at a number box it can't save: %s holding %j", async (label, typed, message) => {
+    usersApi.fetchBotSettings.mockResolvedValue(TRIMMING);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(SPEECH);
+    const box = screen.getByLabelText(label);
+    await user.clear(box);
+    expect(box).toHaveValue(null);
+    if (typed) await user.type(box, typed);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(usersApi.saveBotSettings).not.toHaveBeenCalled();
+  });
+
+  it("sends the trim's numbers only while the trim is on", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(SPEECH);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved");
+    const sent = usersApi.saveBotSettings.mock.calls[0][0];
+    expect(sent.vad_trim_enabled).toBe(false);
+    expect(sent).not.toHaveProperty("vad_min_silence_ms");
+    expect(sent).not.toHaveProperty("vad_noise_floor_db");
+  });
+
+  it("does not pin a context window nobody typed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(SPEECH);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved");
+    expect(usersApi.saveBotSettings.mock.calls[0][0]).not.toHaveProperty("llm_context_tokens");
+
+    const box = screen.getByLabelText(/How much it can read at once/);
+    await user.clear(box);
+    await user.type(box, "8192");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(usersApi.saveBotSettings).toHaveBeenLastCalledWith(expect.objectContaining({ llm_context_tokens: 8192 })),
+    );
+  });
+
+  it("says which side has a key, not which side has an address", async () => {
+    renderPage();
+    await screen.findByText(SPEECH);
+    const [speech, model] = screen.getAllByLabelText("Key");
+    expect(speech).toHaveAttribute("placeholder", "No key set");
+    expect(model).toHaveAttribute("placeholder", "A key is set. Leave blank to keep it.");
+    expect(screen.queryByRole("button", { name: "Remove the transcriber key" })).not.toBeInTheDocument();
+  });
+
+  it("removes a key without saving the rest of the form", async () => {
+    usersApi.saveBotSettings.mockResolvedValue({ ...SETTINGS, llm_api_key_set: false });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(SPEECH);
+    const model = screen.getByDisplayValue("qwen3.5-32b");
+    await user.clear(model);
+    await user.type(model, "half-typed");
+    await user.click(screen.getByRole("button", { name: "Remove the summarizer key" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove the summarizer key" })).not.toBeInTheDocument(),
+    );
+    expect(usersApi.saveBotSettings).toHaveBeenCalledWith({ clear_llm_key: true });
+    expect(screen.getByDisplayValue("half-typed")).toBeVisible();
+  });
+
+  it("says a new address drops the saved key, and that a new path does not", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(SPEECH);
+    const address = screen.getByDisplayValue("http://10.3.0.28:8090/v1");
+    await user.type(address, "/");
+    expect(screen.queryByText(/The saved key is for the old address/)).not.toBeInTheDocument();
+    await user.clear(address);
+    await user.type(address, "https://other.example/v1");
+    expect(screen.getByText(/The saved key is for the old address/)).toBeVisible();
   });
 });

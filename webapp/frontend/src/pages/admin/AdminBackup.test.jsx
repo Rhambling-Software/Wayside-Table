@@ -87,6 +87,16 @@ describe("AdminBackup", () => {
   // Moved from `pages/Admin.test.jsx`'s "defaults 'Include uploaded media' on,
   // and saves it unchecked" (#795, IS-396, A6; deleted with the legacy page,
   // lane 9 page 4d).
+  it("shows the server's reason when it refuses a value", async () => {
+    api.saveBackupConfig.mockRejectedValue(
+      Object.assign(new Error("Say where the backups go."), { status: 400 }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Say where the backups go.")).toBeVisible();
+  });
+
   it("defaults Include uploaded media on, and saves it off when unticked", async () => {
     const user = userEvent.setup();
     renderPage();

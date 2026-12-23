@@ -190,12 +190,3 @@ export const testWhisper = (typed) =>
  *  free/busy/stuck verdict (#356, #859). Reads Redis only. */
 export const fetchAiQueue = (options = {}) =>
   request("/api/admin/ai/queue", { ...options, cache: false });
-
-export const fetchSummarisationMode = () =>
-  request("/api/admin/settings/summarisation");
-
-export const saveSummarisationMode = (mode) =>
-  request("/api/admin/settings/summarisation", {
-    method: "PUT",
-    body: JSON.stringify({ mode }),
-  });

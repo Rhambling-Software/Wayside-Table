@@ -1449,27 +1449,12 @@ async def set_lore_pipeline_mode_endpoint(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Set the lore generation pipeline mode ('multi_pass' or 'single_pass')."""
-    from app.services import audit_service
-    from app.services.settings_service import (
-        KEY_LORE_PIPELINE_MODE,
-        LORE_PIPELINE_MULTI_PASS,
-        LORE_PIPELINE_SINGLE_PASS,
-        set_setting,
-    )
+    from app.services import settings_service
 
-    if data.mode not in (LORE_PIPELINE_MULTI_PASS, LORE_PIPELINE_SINGLE_PASS):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"The mode must be “{LORE_PIPELINE_MULTI_PASS}” or “{LORE_PIPELINE_SINGLE_PASS}”.",
-        )
-    await set_setting(db, KEY_LORE_PIPELINE_MODE, {"mode": data.mode})
-    await audit_service.log_event(
-        db,
-        event="admin.settings.lore_pipeline.updated",
-        description="Wiki suggestion pipeline mode updated",
-        actor_id=current_user.id,
-        context={"mode": data.mode},
-    )
+    key = settings_service.KEY_LORE_PIPELINE_MODE
+    if refusal := settings_service.mode_refusal(key, data.mode):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=refusal)
+    await settings_service.save_mode(db, key, data.mode, current_user.id)
     await db.commit()
     return {"mode": data.mode}
 
@@ -1516,38 +1501,12 @@ async def set_summarisation_mode_endpoint(
     whereas this exists so a self-hoster who hits a problem with the verified
     path mid-campaign can get last release's behaviour without editing code.
     """
-    from app.services import audit_service
-    from app.services.settings_service import (
-        KEY_SUMMARISATION_MODE,
-        SUMMARISATION_MODE_BEATS,
-        SUMMARISATION_MODE_PROSE,
-        set_setting,
-    )
+    from app.services import settings_service
 
-    if data.mode not in (SUMMARISATION_MODE_BEATS, SUMMARISATION_MODE_PROSE):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f"The mode must be “{SUMMARISATION_MODE_BEATS}” or “{SUMMARISATION_MODE_PROSE}”."
-            ),
-        )
-    if data.mode == SUMMARISATION_MODE_PROSE:
-        import logging
-
-        # Loud on purpose. Someone should be able to find out from the logs why
-        # a session has no verified beats behind it.
-        logging.getLogger(__name__).warning(
-            "Summarisation mode set to 'prose' — chronology and attribution "
-            "will no longer be checked against the transcript (#334)."
-        )
-    await set_setting(db, KEY_SUMMARISATION_MODE, {"mode": data.mode})
-    await audit_service.log_event(
-        db,
-        event="admin.settings.summarisation.updated",
-        description="Summarisation mode updated",
-        actor_id=current_user.id,
-        context={"mode": data.mode},
-    )
+    key = settings_service.KEY_SUMMARISATION_MODE
+    if refusal := settings_service.mode_refusal(key, data.mode):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=refusal)
+    await settings_service.save_mode(db, key, data.mode, current_user.id)
     await db.commit()
     return {"mode": data.mode}
 

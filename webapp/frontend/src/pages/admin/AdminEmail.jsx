@@ -14,6 +14,7 @@
 import { useState } from "react";
 import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
 import { fetchNotificationSettings, saveNotificationSettings, sendTestEmail } from "../../api/sessions.js";
+import { plainError } from "../../utils/plainError.js";
 import { readNumber } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -26,7 +27,10 @@ function EmailForm({ settings }) {
     from_address: settings.smtp.from_address || "",
     use_tls: settings.smtp.use_tls !== false,
   }));
-  const [configured, setConfigured] = useState(settings.smtp.configured);
+  const [saved, setSaved] = useState(settings.smtp);
+  const configured = saved.configured;
+  // A password is kept only for the server it was saved for (#1623).
+  const moved = form.host.trim().toLowerCase() !== (saved.host || "").toLowerCase();
   const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
 
   const [portError, setPortError] = useState(null);
@@ -39,7 +43,7 @@ function EmailForm({ settings }) {
 
   const save = useAsync(async (port) => {
     const updated = await saveNotificationSettings({ smtp: { ...form, port } });
-    setConfigured(updated.smtp.configured);
+    setSaved(updated.smtp);
     setForm((f) => ({ ...f, password: "" }));
   });
   const test = useAsync((port) =>
@@ -87,7 +91,8 @@ function EmailForm({ settings }) {
           label="Password"
           type="password"
           autoComplete="new-password"
-          placeholder={configured ? "A password is set. Leave blank to keep it." : ""}
+          placeholder={saved.password_set && !moved ? "A password is set. Leave blank to keep it." : ""}
+          hint={saved.password_set && moved ? "The saved password is for the old server. Saving removes it, so type one if this server needs it." : undefined}
           value={form.password}
           onChange={(e) => set("password")(e.target.value)}
         />
@@ -101,7 +106,11 @@ function EmailForm({ settings }) {
         <Toggle label="Use STARTTLS" checked={form.use_tls} onChange={set("use_tls")} />
 
         {save.status === "done" && !portError && <Banner kind="quiet" title="Saved" />}
-        {save.failed && <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>}
+        {save.failed && (
+          <Banner kind="warn" title="Not saved">
+            {plainError(save.error, "The server didn’t answer, so nothing changed. Try again.")}
+          </Banner>
+        )}
         {test.status === "done" && (
           test.result.sent ? (
             <Banner kind="quiet" title="Sent">Check your inbox.</Banner>

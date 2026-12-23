@@ -530,17 +530,6 @@ export const verifyBackup = (logId = null) =>
     body: JSON.stringify(logId ? { log_id: logId } : {}),
   });
 
-// ── Admin lore pipeline ───────────────────────────────────────────────────────
-
-export const fetchLorePipelineMode = () =>
-  request("/api/admin/settings/lore-pipeline");
-
-export const setLorePipelineMode = (mode) =>
-  request("/api/admin/settings/lore-pipeline", {
-    method: "PUT",
-    body: JSON.stringify({ mode }),
-  });
-
 // ── Admin audit log (#120) ──────────────────────────────────────────────────────
 
 /**

@@ -30,6 +30,7 @@ const SETTINGS = {
     from_address: "quests@amberwake.example",
     use_tls: true,
     configured: true,
+    password_set: true,
   },
 };
 
@@ -116,5 +117,35 @@ describe("AdminEmail", () => {
     expect(await screen.findByText("Type a whole number from 1 to 65535.")).toBeVisible();
     expect(api.saveNotificationSettings).not.toHaveBeenCalled();
     expect(api.sendTestEmail).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's reason when it refuses a value", async () => {
+    api.saveNotificationSettings.mockRejectedValue(
+      Object.assign(new Error("That server is not allowed."), { status: 400 }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByDisplayValue("smtp.fastmail.example");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("That server is not allowed.")).toBeVisible();
+  });
+
+  it("says a password is set only when one is, and that a new server drops it", async () => {
+    api.saveNotificationSettings.mockResolvedValue({
+      smtp: { ...SETTINGS.smtp, host: "smtp.other.example", password_set: false },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const host = await screen.findByDisplayValue("smtp.fastmail.example");
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("placeholder", "A password is set. Leave blank to keep it.");
+    await user.clear(host);
+    await user.type(host, "smtp.other.example");
+    expect(screen.getByText(/The saved password is for the old server/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saved")).toBeVisible();
+    expect(password).toHaveAttribute("placeholder", "");
+    expect(screen.queryByText(/The saved password is for the old server/)).not.toBeInTheDocument();
   });
 });

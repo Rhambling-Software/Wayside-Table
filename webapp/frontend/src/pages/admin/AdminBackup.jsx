@@ -21,6 +21,7 @@ import { useState } from "react";
 import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { fetchBackupConfig, fetchBackupLogs, saveBackupConfig, triggerBackup } from "../../api/sessions.js";
+import { plainError } from "../../utils/plainError.js";
 import { readNumber } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -207,7 +208,9 @@ function BackupForm({ config: initial }) {
             <Banner kind="quiet" title="Saved">The next backup runs at 3:00 AM UTC.</Banner>
           )}
           {save.failed && (
-            <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>
+            <Banner kind="warn" title="Not saved">
+              {plainError(save.error, "The server didn’t answer, so nothing changed. Try again.")}
+            </Banner>
           )}
           {run.failed && (
             <Banner kind="warn" title="The backup didn’t start">The server didn’t answer. Try again.</Banner>

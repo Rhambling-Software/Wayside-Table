@@ -28,7 +28,10 @@ from app.schemas.calendar import CalendarFeedResponse
 from app.schemas.home import HomeResponse
 from app.schemas.session_feedback import StarWishResponse
 from app.schemas.user import UserResponse, UserUpdate
-from app.services.url_policy_service import normalize_service_url
+from app.services.url_policy_service import (
+    normalize_service_url,
+    same_service_address,
+)
 from app.services import (
     account_deletion_service,
     admin_service,
@@ -91,6 +94,7 @@ class SmtpConfigResponse(BaseModel):
     from_address: str
     use_tls: bool
     configured: bool  # True if host is non-empty; password is never returned
+    password_set: bool
 
 
 class NotificationSettingsResponse(BaseModel):
@@ -118,11 +122,23 @@ class PlatformLinkCreate(BaseModel):
 
 
 class BotSettingsRequest(BaseModel):
+    """One save of the bot and AI settings.
+
+    A field that is not sent is kept. An address or a model that is sent blank
+    is cleared (#1679); ``bot_url``, the providers and the keys have their own
+    meaning for blank, below.
+    """
+
+    # Blank keeps the stored address: the bot cannot work without one.
     bot_url: str = ""
+    # A blank key keeps the stored one while its address stays the same.
+    # Clearing one is explicit, as it is for a campaign's own keys.
     whisper_endpoint_url: str = ""
     whisper_api_key: str = ""
     llm_endpoint_url: str = ""
     llm_api_key: str = ""
+    clear_whisper_key: bool = False
+    clear_llm_key: bool = False
     llm_model: str = ""
     # Usable context window in tokens. 0 or None = infer from the model, or fall
     # back to a conservative default. Needed explicitly for self-hosted
@@ -139,8 +155,8 @@ class BotSettingsRequest(BaseModel):
     # matching ``ASR_PROVIDERS`` / ``resolve_asr_provider`` rather than the
     # ``whisper_*`` spelling of the endpoint fields around it.
     asr_provider: str = ""
-    # The transcription model, for a provider that takes one. Blank preserves,
-    # as everywhere else here; the bundled server ignores it entirely.
+    # The transcription model, for a provider that takes one. The bundled server
+    # ignores it entirely.
     asr_model: str = ""
     # VAD silence trimming (None = leave existing value untouched).
     vad_trim_enabled: bool | None = None
@@ -151,13 +167,19 @@ class BotSettingsRequest(BaseModel):
     # it lets a non-admin cause this instance to make outbound requests to a
     # host of their choosing, which is the operator's decision to make.
     allow_campaign_ai_overrides: bool | None = None
+    # The two pipeline modes, so that the page saves in one request and a
+    # refusal leaves nothing half saved (#1622). None leaves each alone.
+    summarisation_mode: str | None = None
+    lore_pipeline_mode: str | None = None
 
 
 class BotSettingsResponse(BaseModel):
     bot_url: str
     whisper_endpoint_url: str
+    whisper_api_key_set: bool
     whisper_configured: bool
     llm_endpoint_url: str
+    llm_api_key_set: bool
     llm_model: str
     llm_context_tokens: int
     llm_configured: bool
@@ -177,6 +199,8 @@ class BotSettingsResponse(BaseModel):
     vad_min_silence_ms: int
     vad_noise_floor_db: int
     allow_campaign_ai_overrides: bool
+    summarisation_mode: str
+    lore_pipeline_mode: str
 
 
 router = APIRouter()
@@ -1100,6 +1124,23 @@ async def admin_get_audit_log(
     return [AuditLogEntryResponse.from_resolved(r) for r in resolved]
 
 
+async def _notification_settings_response(
+    db: AsyncSession,
+) -> NotificationSettingsResponse:
+    smtp_cfg = await settings_service.get_smtp_config(db)
+    return NotificationSettingsResponse(
+        smtp=SmtpConfigResponse(
+            host=smtp_cfg.host if smtp_cfg else "",
+            port=smtp_cfg.port if smtp_cfg else 587,
+            username=smtp_cfg.username if smtp_cfg else "",
+            from_address=smtp_cfg.from_address if smtp_cfg else "",
+            use_tls=smtp_cfg.use_tls if smtp_cfg else True,
+            configured=bool(smtp_cfg and smtp_cfg.host),
+            password_set=bool(smtp_cfg and smtp_cfg.password),
+        )
+    )
+
+
 @router.get(
     "/admin/settings/notifications", response_model=NotificationSettingsResponse
 )
@@ -1108,17 +1149,7 @@ async def admin_get_notification_settings(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Return current notification settings (admin only). Password is never returned."""
-    smtp_cfg = await settings_service.get_smtp_config(db)
-
-    smtp_resp = SmtpConfigResponse(
-        host=smtp_cfg.host if smtp_cfg else "",
-        port=smtp_cfg.port if smtp_cfg else 587,
-        username=smtp_cfg.username if smtp_cfg else "",
-        from_address=smtp_cfg.from_address if smtp_cfg else "",
-        use_tls=smtp_cfg.use_tls if smtp_cfg else True,
-        configured=bool(smtp_cfg and smtp_cfg.host),
-    )
-    return NotificationSettingsResponse(smtp=smtp_resp)
+    return await _notification_settings_response(db)
 
 
 def _send_smtp_test_sync(cfg: "settings_service.SmtpConfig", to_address: str) -> None:
@@ -1211,9 +1242,9 @@ async def admin_send_test_email(
         # keyless, the way a self-hosted relay with no auth actually is.
         password, password_withheld = _typed_api_key(
             typed_password,
-            typed_host,
+            typed_host.lower(),
             {
-                "endpoint_url": (stored_raw or {}).get("host", ""),
+                "endpoint_url": (stored_raw or {}).get("host", "").strip().lower(),
                 "api_key": (stored_raw or {}).get("password", ""),
             },
         )
@@ -1260,18 +1291,27 @@ async def admin_set_notification_settings(
 ) -> NotificationSettingsResponse:
     """Update notification settings (admin only)."""
     if data.smtp is not None:
-        # Preserve existing password if the field is left blank (client sends "")
-        existing = await settings_service.get_setting(db, settings_service.KEY_SMTP)
-        existing_password = (existing or {}).get("password", "") if existing else ""
+        # A blank password keeps the stored one while the server is the same: a
+        # password belongs to the server it was entered for. A new port on that
+        # server is still that server, as it is for the test email.
+        existing = (
+            await settings_service.get_setting(db, settings_service.KEY_SMTP) or {}
+        )
+        host = data.smtp.host.strip()
+        password = data.smtp.password
+        if not password and host.lower() == existing.get("host", "").strip().lower():
+            password = existing.get("password", "")
         smtp_dict: dict[str, Any] = {
-            "host": data.smtp.host,
+            "host": host,
             "port": data.smtp.port,
             "username": data.smtp.username,
-            "password": data.smtp.password if data.smtp.password else existing_password,
+            "password": password,
             "from_address": data.smtp.from_address,
             "use_tls": data.smtp.use_tls,
         }
-        await settings_service.set_setting(db, settings_service.KEY_SMTP, smtp_dict)
+        await settings_service.set_setting(
+            db, settings_service.KEY_SMTP, smtp_dict, commit=False
+        )
 
     await audit_service.log_event(
         db,
@@ -1281,17 +1321,7 @@ async def admin_set_notification_settings(
     )
     await db.commit()
 
-    # Return fresh state
-    smtp_cfg = await settings_service.get_smtp_config(db)
-    smtp_resp = SmtpConfigResponse(
-        host=smtp_cfg.host if smtp_cfg else "",
-        port=smtp_cfg.port if smtp_cfg else 587,
-        username=smtp_cfg.username if smtp_cfg else "",
-        from_address=smtp_cfg.from_address if smtp_cfg else "",
-        use_tls=smtp_cfg.use_tls if smtp_cfg else True,
-        configured=bool(smtp_cfg and smtp_cfg.host),
-    )
-    return NotificationSettingsResponse(smtp=smtp_resp)
+    return await _notification_settings_response(db)
 
 
 # ── Instance capabilities visible to ordinary users ───────────────────────────
@@ -1404,20 +1434,23 @@ def _reject_unusable_asr_model(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
-def _build_bot_settings_response(
-    whisper_raw: dict | None,
-    llm_raw: dict | None,
-    api_key_raw: dict | None,
-    bot_url: str = "",
-    vad_raw: dict | None = None,
-    campaign_ai_raw: dict | None = None,
-) -> BotSettingsResponse:
-    vad = vad_raw or {}
+async def _bot_settings_response(db: AsyncSession) -> BotSettingsResponse:
+    """What is stored now, as the settings pages show it. Never a secret."""
+    whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
+    llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
+    api_key_raw = await settings_service.get_setting(
+        db, settings_service.KEY_BOT_API_KEY
+    )
+    # The numbers in effect, which are the defaults when what is stored is out
+    # of range.
+    vad = await settings_service.get_vad_config(db)
     return BotSettingsResponse(
-        bot_url=bot_url,
+        bot_url=await settings_service.get_bot_url(db),
         whisper_endpoint_url=(whisper_raw or {}).get("endpoint_url", ""),
+        whisper_api_key_set=bool((whisper_raw or {}).get("api_key")),
         whisper_configured=bool(whisper_raw and whisper_raw.get("endpoint_url")),
         llm_endpoint_url=(llm_raw or {}).get("endpoint_url", ""),
+        llm_api_key_set=bool((llm_raw or {}).get("api_key")),
         llm_model=(llm_raw or {}).get("model", ""),
         # Report the value actually in effect, not the raw setting — an admin
         # who never set one should still see what the pipeline will budget for.
@@ -1444,14 +1477,14 @@ def _build_bot_settings_response(
         asr_provider_choices=sorted(ASR_PROVIDERS),
         asr_model=(whisper_raw or {}).get("model", "") or "",
         api_key_configured=bool(api_key_raw and api_key_raw.get("key")),
-        vad_trim_enabled=bool(vad.get("enabled", settings_service.VAD_DEFAULT_ENABLED)),
-        vad_min_silence_ms=int(
-            vad.get("min_silence_ms", settings_service.VAD_DEFAULT_MIN_SILENCE_MS)
+        vad_trim_enabled=vad.enabled,
+        vad_min_silence_ms=vad.min_silence_ms,
+        vad_noise_floor_db=vad.noise_floor_db,
+        allow_campaign_ai_overrides=(
+            await settings_service.get_allow_campaign_ai_overrides(db)
         ),
-        vad_noise_floor_db=int(
-            vad.get("noise_floor_db", settings_service.VAD_DEFAULT_NOISE_FLOOR_DB)
-        ),
-        allow_campaign_ai_overrides=bool((campaign_ai_raw or {}).get("enabled", False)),
+        summarisation_mode=await settings_service.get_summarisation_mode(db),
+        lore_pipeline_mode=await settings_service.get_lore_pipeline_mode(db),
     )
 
 
@@ -1461,19 +1494,44 @@ async def admin_get_bot_settings(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
     """Return bot settings (admin only). Secrets are never returned — only presence flags."""
-    whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
-    llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
-    api_key_raw = await settings_service.get_setting(
-        db, settings_service.KEY_BOT_API_KEY
-    )
-    bot_url = await settings_service.get_bot_url(db)
-    vad_raw = await settings_service.get_setting(db, settings_service.KEY_VAD)
-    campaign_ai_raw = await settings_service.get_setting(
-        db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
-    )
-    return _build_bot_settings_response(
-        whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
-    )
+    return await _bot_settings_response(db)
+
+
+def _checked_service_url(raw: str, internal_hosts: set[str]) -> str:
+    """The address as it is stored, or a 400 that says what is wrong with it."""
+    try:
+        return normalize_service_url(
+            raw,
+            allowed_internal_hosts=internal_hosts,
+            allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+def _checked_number(value: int, limits: tuple[int, int], label: str) -> int:
+    if not limits[0] <= value <= limits[1]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{label} must be between {limits[0]} and {limits[1]}.",
+        )
+    return value
+
+
+def _kept_api_key(submitted: str, clear: bool, new_url: str, stored: dict) -> str:
+    """The key to store beside *new_url*.
+
+    ``clear`` removes it, a submitted one replaces it, and a blank one keeps
+    what is stored only while the address is still the service it was entered
+    for. A key belongs to its provider and is never carried to another.
+    """
+    if clear:
+        return ""
+    if submitted:
+        return submitted
+    if same_service_address(new_url, stored.get("endpoint_url", "")):
+        return stored.get("api_key", "")
+    return ""
 
 
 @router.put("/admin/settings/bot", response_model=BotSettingsResponse)
@@ -1482,141 +1540,122 @@ async def admin_set_bot_settings(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
-    """Update bot settings (admin only). Blank fields preserve existing values."""
-    if data.bot_url is not None:
-        existing_url = await settings_service.get_setting(
-            db, settings_service.KEY_BOT_URL
-        )
-        raw_url = (
-            data.bot_url.strip()
-            if data.bot_url.strip()
-            else (existing_url or {}).get("url", "")
-        )
-        try:
-            new_url = normalize_service_url(
-                raw_url,
-                allowed_internal_hosts=settings_service.allowed_bot_internal_hosts(),
-                allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
-            )
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-            )
-        await settings_service.set_setting(
-            db, settings_service.KEY_BOT_URL, {"url": new_url}
-        )
+    """Update bot settings (admin only).
 
-    existing_whisper = await settings_service.get_setting(
-        db, settings_service.KEY_WHISPER
-    )
-    whisper_endpoint_url = data.whisper_endpoint_url or (existing_whisper or {}).get(
-        "endpoint_url", ""
-    )
-    try:
-        whisper_endpoint_url = normalize_service_url(
-            whisper_endpoint_url,
-            allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
-            allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    Everything is checked before anything is written, and it is all written in
+    one transaction: a refused save changes nothing (#1622). A field that is
+    not sent is kept; an address or a model sent blank is cleared (#1679).
+    """
+    sent = data.model_fields_set
+    ai_hosts = settings_service.allowed_ai_internal_hosts()
+    writes: dict[str, dict] = {}
+
+    if data.bot_url.strip():
+        writes[settings_service.KEY_BOT_URL] = {
+            "url": _checked_service_url(
+                data.bot_url, settings_service.allowed_bot_internal_hosts()
+            )
+        }
+
+    whisper = await settings_service.get_setting(db, settings_service.KEY_WHISPER) or {}
+    whisper_url = whisper.get("endpoint_url", "")
+    if "whisper_endpoint_url" in sent:
+        whisper_url = _checked_service_url(data.whisper_endpoint_url, ai_hosts)
     asr_provider = _resolve_provider_choice(
-        data.asr_provider,
-        (existing_whisper or {}).get("provider", ""),
-        ASR_PROVIDERS,
-        "ASR",
+        data.asr_provider, whisper.get("provider", ""), ASR_PROVIDERS, "ASR"
     )
-    asr_model = data.asr_model.strip() or (existing_whisper or {}).get("model", "")
-    _reject_unusable_asr_model(whisper_endpoint_url, asr_provider, asr_model)
-    await settings_service.set_setting(
-        db,
-        settings_service.KEY_WHISPER,
-        {
-            "endpoint_url": whisper_endpoint_url,
-            "api_key": data.whisper_api_key
-            if data.whisper_api_key
-            else (existing_whisper or {}).get("api_key", ""),
-            "provider": asr_provider,
-            "model": asr_model,
-        },
-    )
+    asr_model = whisper.get("model", "")
+    if "asr_model" in sent:
+        asr_model = data.asr_model.strip()
+    if sent & {"whisper_endpoint_url", "asr_provider", "asr_model"}:
+        # Only when this save is about the transcriber: a save of the bot's
+        # address is not the moment to refuse a model stored long ago.
+        _reject_unusable_asr_model(whisper_url, asr_provider, asr_model)
+    writes[settings_service.KEY_WHISPER] = {
+        "endpoint_url": whisper_url,
+        "api_key": _kept_api_key(
+            data.whisper_api_key, data.clear_whisper_key, whisper_url, whisper
+        ),
+        "provider": asr_provider,
+        "model": asr_model,
+    }
 
-    existing_llm = await settings_service.get_setting(db, settings_service.KEY_LLM)
-    llm_endpoint_url = data.llm_endpoint_url or (existing_llm or {}).get(
-        "endpoint_url", ""
-    )
-    try:
-        llm_endpoint_url = normalize_service_url(
-            llm_endpoint_url,
-            allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
-            allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
+    llm = await settings_service.get_setting(db, settings_service.KEY_LLM) or {}
+    llm_url = llm.get("endpoint_url", "")
+    if "llm_endpoint_url" in sent:
+        llm_url = _checked_service_url(data.llm_endpoint_url, ai_hosts)
+    writes[settings_service.KEY_LLM] = {
+        "endpoint_url": llm_url,
+        "api_key": _kept_api_key(data.llm_api_key, data.clear_llm_key, llm_url, llm),
+        "model": data.llm_model.strip()
+        if "llm_model" in sent
+        else llm.get("model", ""),
+        # None leaves the existing value alone; 0 clears it back to inferred.
+        "context_tokens": (
+            max(0, data.llm_context_tokens)
+            if data.llm_context_tokens is not None
+            else llm.get("context_tokens", 0)
+        ),
+        "provider": _resolve_provider_choice(
+            data.llm_provider, llm.get("provider", ""), LLM_PROVIDERS, "LLM"
+        ),
+    }
+
+    vad = await settings_service.get_vad_config(db)
+    if data.vad_trim_enabled is not None:
+        vad.enabled = data.vad_trim_enabled
+    if data.vad_min_silence_ms is not None:
+        vad.min_silence_ms = _checked_number(
+            data.vad_min_silence_ms,
+            settings_service.VAD_MIN_SILENCE_MS_RANGE,
+            "The shortest silence to cut, in milliseconds,",
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    await settings_service.set_setting(
-        db,
-        settings_service.KEY_LLM,
-        {
-            "endpoint_url": llm_endpoint_url,
-            "api_key": data.llm_api_key
-            if data.llm_api_key
-            else (existing_llm or {}).get("api_key", ""),
-            "model": data.llm_model or (existing_llm or {}).get("model", ""),
-            # None leaves the existing value alone; 0 clears it back to inferred.
-            "context_tokens": (
-                max(0, int(data.llm_context_tokens))
-                if data.llm_context_tokens is not None
-                else (existing_llm or {}).get("context_tokens", 0)
-            ),
-            "provider": _resolve_provider_choice(
-                data.llm_provider,
-                (existing_llm or {}).get("provider", ""),
-                LLM_PROVIDERS,
-                "LLM",
-            ),
-        },
-    )
-
-    existing_vad = (
-        await settings_service.get_setting(db, settings_service.KEY_VAD) or {}
-    )
-    await settings_service.set_setting(
-        db,
-        settings_service.KEY_VAD,
-        {
-            "enabled": data.vad_trim_enabled
-            if data.vad_trim_enabled is not None
-            else bool(
-                existing_vad.get("enabled", settings_service.VAD_DEFAULT_ENABLED)
-            ),
-            "min_silence_ms": data.vad_min_silence_ms
-            if data.vad_min_silence_ms is not None
-            else int(
-                existing_vad.get(
-                    "min_silence_ms", settings_service.VAD_DEFAULT_MIN_SILENCE_MS
-                )
-            ),
-            "noise_floor_db": data.vad_noise_floor_db
-            if data.vad_noise_floor_db is not None
-            else int(
-                existing_vad.get(
-                    "noise_floor_db", settings_service.VAD_DEFAULT_NOISE_FLOOR_DB
-                )
-            ),
-        },
-    )
+    if data.vad_noise_floor_db is not None:
+        vad.noise_floor_db = _checked_number(
+            data.vad_noise_floor_db,
+            settings_service.VAD_NOISE_FLOOR_DB_RANGE,
+            "The noise floor, in dB,",
+        )
+    writes[settings_service.KEY_VAD] = {
+        "enabled": vad.enabled,
+        "min_silence_ms": vad.min_silence_ms,
+        "noise_floor_db": vad.noise_floor_db,
+    }
 
     if data.allow_campaign_ai_overrides is not None:
         # Written only when the field is present, like the VAD trio: an older
         # client that does not know about the switch must not turn it off by
         # omission. Turning it off leaves every campaign's stored override in
         # place and makes all of them inert at once (#128).
-        await settings_service.set_setting(
-            db,
-            settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES,
-            {"enabled": bool(data.allow_campaign_ai_overrides)},
-        )
+        writes[settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES] = {
+            "enabled": data.allow_campaign_ai_overrides
+        }
 
+    modes: dict[str, str] = {}
+    for key, mode, current in (
+        (
+            settings_service.KEY_SUMMARISATION_MODE,
+            data.summarisation_mode,
+            settings_service.get_summarisation_mode,
+        ),
+        (
+            settings_service.KEY_LORE_PIPELINE_MODE,
+            data.lore_pipeline_mode,
+            settings_service.get_lore_pipeline_mode,
+        ),
+    ):
+        if mode is None:
+            continue
+        if refusal := settings_service.mode_refusal(key, mode):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=refusal)
+        if mode != await current(db):
+            modes[key] = mode
+
+    # Nothing is written above this line, and nothing is refused below it.
+    for key, value in writes.items():
+        await settings_service.set_setting(db, key, value, commit=False)
+    for key, mode in modes.items():
+        await settings_service.save_mode(db, key, mode, current_user.id)
     await audit_service.log_event(
         db,
         event="admin.settings.bot.updated",
@@ -1633,19 +1672,7 @@ async def admin_set_bot_settings(
     if data.whisper_endpoint_url.strip():
         await settings_service.settle_setup_step(db, "ai")
 
-    whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
-    llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
-    api_key_raw = await settings_service.get_setting(
-        db, settings_service.KEY_BOT_API_KEY
-    )
-    bot_url = await settings_service.get_bot_url(db)
-    vad_raw = await settings_service.get_setting(db, settings_service.KEY_VAD)
-    campaign_ai_raw = await settings_service.get_setting(
-        db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
-    )
-    return _build_bot_settings_response(
-        whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
-    )
+    return await _bot_settings_response(db)
 
 
 @router.post("/admin/settings/bot/regenerate-key", response_model=dict)
@@ -1848,8 +1875,8 @@ def _typed_api_key(
 
     The saved key goes only to the saved address (A10): a typed key always
     wins; a blank one is filled from storage only when the typed address is
-    exactly the stored one — the same "unchanged means keep" rule the save
-    endpoint uses, applied to a value that is never written back. With a
+    the same service as the stored one — the rule the save endpoint uses,
+    applied to a value that is never written back. With a
     different address a blank field means no key is sent, full stop; it is
     never a request to send the old provider's secret to a new one — the
     probe still runs, keyless, because that is exactly what a self-hosted
@@ -1867,9 +1894,9 @@ def _typed_api_key(
     stored_key = (stored_raw or {}).get("api_key", "")
     if typed_key:
         return typed_key, False
-    if stored_key and typed_url == stored_url:
+    if stored_key and same_service_address(typed_url, stored_url):
         return stored_key, False
-    return "", bool(stored_key) and typed_url != stored_url
+    return "", bool(stored_key)
 
 
 @router.post("/admin/settings/llm/test", response_model=dict)

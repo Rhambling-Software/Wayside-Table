@@ -385,19 +385,40 @@ describe("the AI step's context window (#1001, IS-255)", () => {
   });
 
   it("does not move on when the server refuses the value, and says why", async () => {
-    // Admin's bounds: a number, 0 or more (`min="0"`; blank or junk is 0). The
-    // server holds the rest, and the step surfaces its answer rather than
-    // recording a step that did not save.
+    // The step surfaces the server's answer rather than recording a step that
+    // did not save.
     const user = userEvent.setup();
     api.saveBotSettings.mockRejectedValue(new Error("Input should be a valid integer"));
     renderSetup("/setup?step=ai");
     const field = await screen.findByLabelText(LABEL);
     await user.clear(field);
-    await user.type(field, "1.5");
+    await user.type(field, "4096");
     await user.click(screen.getByRole("button", { name: "Next: Discord" }));
     expect(await screen.findByText("That step was not recorded")).toBeInTheDocument();
     expect(screen.getByText("Input should be a valid integer")).toBeInTheDocument();
     expect(api.recordSetupStep).not.toHaveBeenCalled();
+  });
+
+  // #1622: a cleared box was sent as 0.
+  it.each(["", "1.5"])("does not move on or save with %j in it", async (typed) => {
+    const user = userEvent.setup();
+    renderSetup("/setup?step=ai");
+    const field = await screen.findByLabelText(LABEL);
+    await user.clear(field);
+    if (typed) await user.type(field, typed);
+    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
+    expect(await screen.findByText("Type a whole number, 0 or more.")).toBeInTheDocument();
+    expect(api.saveBotSettings).not.toHaveBeenCalled();
+    expect(api.recordSetupStep).not.toHaveBeenCalled();
+  });
+
+  it("is not sent when nobody changed it, so a guess stays a guess", async () => {
+    const user = userEvent.setup();
+    renderSetup("/setup?step=ai");
+    await screen.findByLabelText(LABEL);
+    await user.click(screen.getByRole("button", { name: "Next: Discord" }));
+    await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith("ai", "done"));
+    expect(api.saveBotSettings.mock.calls[0][0]).not.toHaveProperty("llm_context_tokens");
   });
 });
 

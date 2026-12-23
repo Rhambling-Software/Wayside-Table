@@ -1909,7 +1909,7 @@ Replaces the campaign's AI provider settings. Both sides are written each time a
 }
 ```
 
-Every field is optional. The URLs, models and providers are replaced by what is sent. A blank provider means "detect it from the URL". A blank key keeps the stored key, and `clear_llm_key` or `clear_asr_key` deletes it. A `llm_context_tokens` of `0` or `null` means "work it out from the model". Endpoint URLs go through the instance's URL policy.
+Every field is optional. The URLs, models and providers are replaced by what is sent. A blank provider means "detect it from the URL". A blank key keeps the stored key while the address is still the same service (scheme, host and port), and `clear_llm_key` or `clear_asr_key` deletes it. A blank key with an address for another service removes the stored key. A `llm_context_tokens` of `0` or `null` means "work it out from the model". Endpoint URLs go through the instance's URL policy.
 
 **Response `200`:** the settings, in the shape of `GET`, with `overrides_allowed: true`.
 
@@ -11719,7 +11719,8 @@ Returns current notification settings. The SMTP password is never returned.
     "username": "string",
     "from_address": "string",
     "use_tls": true,
-    "configured": false
+    "configured": false,
+    "password_set": false
   }
 }
 ```
@@ -11728,7 +11729,7 @@ Returns current notification settings. The SMTP password is never returned.
 
 ### `PUT /api/admin/settings/notifications`
 
-Updates notification settings. Blank SMTP password preserves the existing stored password.
+Updates notification settings. A blank SMTP password keeps the stored one while `host` is unchanged, and removes it when `host` is a different server.
 
 **Request body:**
 ```json
@@ -11784,26 +11785,48 @@ either with `"detail"` added when a stored password was withheld.
 
 ### `GET /api/admin/settings/bot`
 
-Returns bot configuration status. Secrets are never returned, only presence flags.
+Returns the bot and AI settings. Secrets are never returned, only presence flags.
 
 **Response `200`:**
 ```json
 {
   "bot_url": "string",
   "whisper_endpoint_url": "string",
+  "whisper_api_key_set": false,
   "whisper_configured": false,
   "llm_endpoint_url": "string",
+  "llm_api_key_set": false,
   "llm_model": "string",
+  "llm_context_tokens": 32768,
   "llm_configured": false,
-  "api_key_configured": false
+  "llm_provider": "",
+  "llm_provider_resolved": "string",
+  "llm_provider_choices": ["string"],
+  "asr_provider": "",
+  "asr_provider_resolved": "string",
+  "asr_provider_choices": ["string"],
+  "asr_model": "string",
+  "api_key_configured": false,
+  "vad_trim_enabled": true,
+  "vad_min_silence_ms": 2000,
+  "vad_noise_floor_db": -45,
+  "allow_campaign_ai_overrides": false,
+  "summarisation_mode": "beats | prose",
+  "lore_pipeline_mode": "multi_pass | single_pass"
 }
 ```
+
+`llm_context_tokens` is the size in effect, which may have been worked out from
+the model's name. Send it back only when someone changed it: sending it stores
+it, and a later change of model no longer works it out again.
 
 ---
 
 ### `PUT /api/admin/settings/bot`
 
-Updates bot settings. Blank fields preserve existing stored secrets.
+Updates the bot and AI settings. Every field is optional, and one that is not
+sent is kept. Everything is checked before anything is stored, so a refusal
+changes nothing.
 
 **Request body:**
 ```json
@@ -11811,11 +11834,33 @@ Updates bot settings. Blank fields preserve existing stored secrets.
   "bot_url": "string",
   "whisper_endpoint_url": "string",
   "whisper_api_key": "string",
+  "clear_whisper_key": false,
   "llm_endpoint_url": "string",
   "llm_api_key": "string",
-  "llm_model": "string"
+  "clear_llm_key": false,
+  "llm_model": "string",
+  "llm_context_tokens": 0,
+  "llm_provider": "string",
+  "asr_provider": "string",
+  "asr_model": "string",
+  "vad_trim_enabled": true,
+  "vad_min_silence_ms": 2000,
+  "vad_noise_floor_db": -45,
+  "allow_campaign_ai_overrides": false,
+  "summarisation_mode": "beats | prose",
+  "lore_pipeline_mode": "multi_pass | single_pass"
 }
 ```
+
+What a blank means depends on the field:
+
+- An endpoint address or a model sent blank is cleared.
+- A blank `bot_url` keeps the stored one.
+- A blank provider keeps the stored one, and `"auto"` goes back to detecting it from the address.
+- A blank key keeps the stored one while its address is still the same service (scheme, host and port). With an address for another service, the stored key is removed. `clear_whisper_key` and `clear_llm_key` remove a key without changing the address.
+- `llm_context_tokens` of `0` means "work it out from the model".
+
+`vad_min_silence_ms` is 100 to 60000, and `vad_noise_floor_db` is -60 to -10.
 
 There is no `bot_token` field (D139): the bot signs in with its own
 environment, never with anything Admin stores. `GET
@@ -11823,6 +11868,9 @@ environment, never with anything Admin stores. `GET
 signed in; see below.
 
 **Response `200`:** Updated `BotSettingsResponse`.
+
+**Errors:**
+- `400`: an address the URL policy refuses, a provider or mode that doesn't exist, or a number outside its range. The message says which.
 
 ---
 

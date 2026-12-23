@@ -1532,8 +1532,9 @@ async def transcribe_track_vad(
     # noise floor set too high loses real speech with no other trace. Roughly
     # 5-35% kept is normal for one speaker in a group session; a track that
     # keeps almost nothing while the file is not actually empty is the signature
-    # of a floor that is clipping quiet speech (#323).
-    if total > 60 and 0.0 < ratio < 0.01:
+    # of a floor that is clipping quiet speech (#323). Keeping nothing at all is
+    # the worst case of it, not an exception to it (#1679).
+    if total > 60 and ratio < 0.01:
         log.warning(
             "VAD track %r kept only %.2f%% of %.1fs — check the noise floor "
             "(noise_floor_db=%d); quiet speech may be being cut",

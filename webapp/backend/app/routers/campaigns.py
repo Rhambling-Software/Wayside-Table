@@ -11726,6 +11726,7 @@ async def set_campaign_ai_settings(
     await _require_campaign_ai_overrides_enabled(db)
 
     from app.services import audit_service, campaign_ai_service
+    from app.services.url_policy_service import same_service_address
     from app.providers.registry import ASR_PROVIDERS, LLM_PROVIDERS
 
     llm_url = _validated_ai_url(data.llm_endpoint_url, "LLM endpoint URL")
@@ -11747,13 +11748,20 @@ async def set_campaign_ai_settings(
 
     existing = await campaign_ai_service.get_row(db, campaign_id)
 
-    def _resolve_key(field: str, submitted: str, clear: bool) -> str | None:
-        """Blank preserves, ``clear`` deletes, anything else replaces."""
+    def _resolve_key(side: str, submitted: str, clear: bool, url: str) -> str | None:
+        """Blank preserves, ``clear`` deletes, anything else replaces.
+
+        A blank key is only preserved while the address is the one it was
+        entered for: a key belongs to its provider.
+        """
         if clear:
             return None
         if submitted:
             return campaign_ai_service.encode_api_key(submitted)
-        return getattr(existing, field, None) if existing else None
+        stored_url = getattr(existing, f"{side}_endpoint_url", None)
+        if not same_service_address(url, stored_url):
+            return None
+        return getattr(existing, f"{side}_api_key", None)
 
     row = await campaign_ai_service.upsert_row(
         db,
@@ -11762,7 +11770,7 @@ async def set_campaign_ai_settings(
         values={
             "llm_endpoint_url": llm_url or None,
             "llm_api_key": _resolve_key(
-                "llm_api_key", data.llm_api_key, data.clear_llm_key
+                "llm", data.llm_api_key, data.clear_llm_key, llm_url
             ),
             "llm_model": (data.llm_model or "").strip() or None,
             "llm_provider": llm_provider or None,
@@ -11775,7 +11783,7 @@ async def set_campaign_ai_settings(
             ),
             "asr_endpoint_url": asr_url or None,
             "asr_api_key": _resolve_key(
-                "asr_api_key", data.asr_api_key, data.clear_asr_key
+                "asr", data.asr_api_key, data.clear_asr_key, asr_url
             ),
             "asr_provider": asr_provider or None,
             "asr_model": asr_model or None,

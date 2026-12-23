@@ -44,16 +44,16 @@ import {
 import {
   fetchAiCapabilities,
   fetchBotSettings,
-  fetchSummarisationMode,
   saveBotSettings,
-  saveSummarisationMode,
   testLlm,
   testWhisper,
 } from "../../api/users.js";
 import { fetchAdminCampaigns } from "../../api/admin.js";
-import { fetchLorePipelineMode, setLorePipelineMode } from "../../api/sessions.js";
+import { plainError } from "../../utils/plainError.js";
+import { readNumbers } from "../../utils/readNumber.js";
+import { sameService } from "../../utils/sameService.js";
 import { AdminDoc } from "./AdminDoc.jsx";
-import { ContextWindowField } from "./ContextWindowField.jsx";
+import { CONTEXT_WINDOW_LIMITS, ContextWindowField } from "./ContextWindowField.jsx";
 
 const ASR_PROVIDER_LABELS = {
   local_whisper: "Bundled WhisperX (local)",
@@ -79,6 +79,12 @@ function asrModelHint(endpointUrl) {
   }
   return "e.g. whisper-large-v3-turbo";
 }
+
+// The server's limits (`VAD_MIN_SILENCE_MS_RANGE`, `VAD_NOISE_FLOOR_DB_RANGE`).
+const VAD_LIMITS = {
+  vad_min_silence_ms: { min: 100, max: 60000 },
+  vad_noise_floor_db: { min: -60, max: -10 },
+};
 
 const SEVERITY = {
   high: { label: "High impact", kind: "live" },
@@ -200,7 +206,32 @@ function TestRow({ run, silent = false }) {
   );
 }
 
-function WhisperSection({ form, set, settings }) {
+/** One side's key. It is kept only while its address is the same service, so
+ *  the box says so as soon as the address above it changes (#1623). */
+function KeyField({ value, onChange, isSet, moved, removeLabel, onRemove, removing }) {
+  return (
+    <>
+      <Field
+        label="Key"
+        type="password"
+        autoComplete="new-password"
+        placeholder={isSet && !moved ? "A key is set. Leave blank to keep it." : "No key set"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        hint={isSet && moved ? "The saved key is for the old address. Saving removes it, so type a key if this one needs it." : undefined}
+      />
+      {isSet && (
+        <div className="row-wrap">
+          <Button type="button" variant="ghost" size="sm" busy={removing} onClick={onRemove}>
+            {removeLabel}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function WhisperSection({ form, set, settings, errors, removeKey }) {
   const asrOptions = [
     {
       value: "auto",
@@ -238,13 +269,14 @@ function WhisperSection({ form, set, settings }) {
         value={form.asr_model}
         onChange={(e) => set("asr_model")(e.target.value)}
       />
-      <Field
-        label="Key"
-        type="password"
-        autoComplete="new-password"
-        placeholder={settings.whisper_configured ? "A key is set. Leave blank to keep it." : "No key set"}
+      <KeyField
         value={form.whisper_api_key}
-        onChange={(e) => set("whisper_api_key")(e.target.value)}
+        onChange={set("whisper_api_key")}
+        isSet={settings.whisper_api_key_set}
+        moved={!sameService(form.whisper_endpoint_url, settings.whisper_endpoint_url)}
+        removeLabel="Remove the transcriber key"
+        onRemove={() => removeKey.run({ clear_whisper_key: true })}
+        removing={removeKey.busy}
       />
       <TestRow
         silent
@@ -259,7 +291,7 @@ function WhisperSection({ form, set, settings }) {
       />
       <Toggle
         label="Trim silence before transcribing"
-        hint="Sends less audio, so it is faster and cheaper. Off until you have checked it keeps quiet speakers."
+        hint="Sends less audio, so it is faster and cheaper. Turn it off if quiet speakers go missing from transcripts."
         checked={form.vad_trim_enabled}
         onChange={set("vad_trim_enabled")}
       />
@@ -268,19 +300,19 @@ function WhisperSection({ form, set, settings }) {
           <Field
             label="Silence longer than"
             type="number"
-            min="1"
             style={{ maxWidth: "7rem" }}
             value={form.vad_min_silence_ms}
-            onChange={(e) => set("vad_min_silence_ms")(Number(e.target.value))}
+            error={errors?.vad_min_silence_ms}
+            onChange={(e) => set("vad_min_silence_ms")(e.target.value)}
             hint="ms is cut."
           />
           <Field
             label="Anything quieter than"
             type="number"
-            max="0"
             style={{ maxWidth: "7rem" }}
             value={form.vad_noise_floor_db}
-            onChange={(e) => set("vad_noise_floor_db")(Number(e.target.value))}
+            error={errors?.vad_noise_floor_db}
+            onChange={(e) => set("vad_noise_floor_db")(e.target.value)}
             hint="dB counts as silence."
           />
         </>
@@ -289,7 +321,7 @@ function WhisperSection({ form, set, settings }) {
   );
 }
 
-function LlmSection({ form, set, settings }) {
+function LlmSection({ form, set, settings, errors, removeKey }) {
   const llmOptions = [
     {
       value: "auto",
@@ -326,17 +358,19 @@ function LlmSection({ form, set, settings }) {
         value={form.llm_model}
         onChange={(e) => set("llm_model")(e.target.value)}
       />
-      <Field
-        label="Key"
-        type="password"
-        autoComplete="new-password"
-        placeholder={settings.llm_configured ? "A key is set. Leave blank to keep it." : "No key set"}
+      <KeyField
         value={form.llm_api_key}
-        onChange={(e) => set("llm_api_key")(e.target.value)}
+        onChange={set("llm_api_key")}
+        isSet={settings.llm_api_key_set}
+        moved={!sameService(form.llm_endpoint_url, settings.llm_endpoint_url)}
+        removeLabel="Remove the summarizer key"
+        onRemove={() => removeKey.run({ clear_llm_key: true })}
+        removing={removeKey.busy}
       />
       <ContextWindowField
         value={form.llm_context_tokens}
         onChange={set("llm_context_tokens")}
+        error={errors?.llm_context_tokens}
         current={settings.llm_context_tokens}
       />
       <TestRow
@@ -387,15 +421,15 @@ function WorkModes({ form, set }) {
         legend="Summaries"
         name="summary-mode"
         options={SUMMARY_MODES}
-        value={form.summary_mode}
-        onChange={set("summary_mode")}
+        value={form.summarisation_mode}
+        onChange={set("summarisation_mode")}
       />
       <Choices
         legend="Wiki suggestions"
         name="wiki-mode"
         options={WIKI_MODES}
-        value={form.wiki_mode}
-        onChange={set("wiki_mode")}
+        value={form.lore_pipeline_mode}
+        onChange={set("lore_pipeline_mode")}
       />
     </Section>
   );
@@ -433,59 +467,88 @@ function OwnModels({ form, set }) {
   );
 }
 
-function ModelsForm({ settings, summaryMode, wikiMode }) {
-  const [form, setForm] = useState(() => ({
-    whisper_endpoint_url: settings.whisper_endpoint_url || "",
-    whisper_api_key: "",
-    llm_endpoint_url: settings.llm_endpoint_url || "",
-    llm_api_key: "",
-    llm_model: settings.llm_model || "",
-    llm_context_tokens: settings.llm_context_tokens ?? 0,
-    llm_provider: settings.llm_provider || "auto",
-    asr_provider: settings.asr_provider || "auto",
-    asr_model: settings.asr_model || "",
-    vad_trim_enabled: settings.vad_trim_enabled ?? false,
-    vad_min_silence_ms: settings.vad_min_silence_ms ?? 2000,
-    vad_noise_floor_db: settings.vad_noise_floor_db ?? -30,
-    allow_campaign_ai_overrides: settings.allow_campaign_ai_overrides ?? false,
-    summary_mode: summaryMode,
-    wiki_mode: wikiMode,
-  }));
-  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+/** The form for what the server says is stored. Numbers are kept as typed, so
+ *  an emptied box is an error on that box and never a 0 (#1622). */
+const formFor = (settings) => ({
+  whisper_endpoint_url: settings.whisper_endpoint_url || "",
+  whisper_api_key: "",
+  llm_endpoint_url: settings.llm_endpoint_url || "",
+  llm_api_key: "",
+  llm_model: settings.llm_model || "",
+  llm_context_tokens: String(settings.llm_context_tokens ?? 0),
+  llm_provider: settings.llm_provider || "auto",
+  asr_provider: settings.asr_provider || "auto",
+  asr_model: settings.asr_model || "",
+  vad_trim_enabled: settings.vad_trim_enabled ?? true,
+  vad_min_silence_ms: String(settings.vad_min_silence_ms ?? 2000),
+  vad_noise_floor_db: String(settings.vad_noise_floor_db ?? -45),
+  allow_campaign_ai_overrides: settings.allow_campaign_ai_overrides ?? false,
+  summarisation_mode: settings.summarisation_mode ?? "beats",
+  lore_pipeline_mode: settings.lore_pipeline_mode ?? "multi_pass",
+});
 
-  const save = useAsync(async () => {
-    await Promise.all([
-      saveBotSettings({
-        whisper_endpoint_url: form.whisper_endpoint_url,
-        whisper_api_key: form.whisper_api_key,
-        llm_endpoint_url: form.llm_endpoint_url,
-        llm_api_key: form.llm_api_key,
-        llm_model: form.llm_model,
-        llm_context_tokens: form.llm_context_tokens,
-        llm_provider: form.llm_provider,
-        asr_provider: form.asr_provider,
-        asr_model: form.asr_model,
-        vad_trim_enabled: form.vad_trim_enabled,
-        vad_min_silence_ms: form.vad_min_silence_ms,
-        vad_noise_floor_db: form.vad_noise_floor_db,
-        allow_campaign_ai_overrides: form.allow_campaign_ai_overrides,
-      }),
-      saveSummarisationMode(form.summary_mode),
-      setLorePipelineMode(form.wiki_mode),
-    ]);
-    setForm((f) => ({ ...f, whisper_api_key: "", llm_api_key: "" }));
+function ModelsForm({ initial }) {
+  const [settings, setSettings] = useState(initial);
+  const [form, setForm] = useState(() => formFor(initial));
+  const [errors, setErrors] = useState(null);
+  const set = (key) => (value) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setErrors((e) => (e?.[key] ? { ...e, [key]: undefined } : e));
+  };
+
+  // One request, so a refusal leaves everything as it was, and the form is
+  // redrawn from the answer rather than from what was sent (#1679).
+  const save = useAsync(async (body) => {
+    const updated = await saveBotSettings(body);
+    setSettings(updated);
+    setForm(formFor(updated));
+  });
+  // Its own request: only the key goes, and unsaved edits stay in the form.
+  const removeKey = useAsync(async (body) => {
+    setSettings(await saveBotSettings(body));
   });
 
+  const submit = () => {
+    const boxes = {};
+    // Shown as what is in effect, which may only be worked out from the
+    // model's name. Sent back untouched it would be pinned.
+    if (form.llm_context_tokens !== formFor(settings).llm_context_tokens) {
+      boxes.llm_context_tokens = [form.llm_context_tokens, CONTEXT_WINDOW_LIMITS];
+    }
+    // Hidden while the trim is off, so not sent and not a reason to refuse.
+    if (form.vad_trim_enabled) {
+      for (const [key, limits] of Object.entries(VAD_LIMITS)) boxes[key] = [form[key], limits];
+    }
+    const read = readNumbers(boxes);
+    setErrors(read.errors);
+    if (read.errors) {
+      save.reset();
+      return;
+    }
+    const body = { ...form, ...read.values };
+    for (const key of ["llm_context_tokens", ...Object.keys(VAD_LIMITS)]) {
+      if (!(key in boxes)) delete body[key];
+    }
+    save.run(body);
+  };
+
   return (
-    <Form onSubmit={() => save.run()}>
+    <Form onSubmit={submit}>
       <CapabilityPanel />
-      <WhisperSection form={form} set={set} settings={settings} />
-      <LlmSection form={form} set={set} settings={settings} />
+      <WhisperSection form={form} set={set} settings={settings} errors={errors} removeKey={removeKey} />
+      <LlmSection form={form} set={set} settings={settings} errors={errors} removeKey={removeKey} />
       <WorkModes form={form} set={set} />
       <OwnModels form={form} set={set} />
       {save.status === "done" && <Banner kind="quiet" title="Saved">The next recording uses these.</Banner>}
       {save.failed && (
-        <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>
+        <Banner kind="warn" title="Not saved">
+          {plainError(save.error, "The server didn’t answer, so nothing changed. Try again.")}
+        </Banner>
+      )}
+      {removeKey.failed && (
+        <Banner kind="warn" title="Key not removed">
+          {plainError(removeKey.error, "The server didn’t answer, so the key is still set. Try again.")}
+        </Banner>
       )}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>
@@ -497,17 +560,7 @@ function ModelsForm({ settings, summaryMode, wikiMode }) {
 }
 
 export default function AdminAi() {
-  const load = useAsync(
-    async () => {
-      const [settings, summary, wiki] = await Promise.all([
-        fetchBotSettings(),
-        fetchSummarisationMode(),
-        fetchLorePipelineMode(),
-      ]);
-      return { settings, summaryMode: summary.mode, wikiMode: wiki.mode };
-    },
-    { immediate: true },
-  );
+  const load = useAsync(fetchBotSettings, { immediate: true });
 
   return (
     <AdminDoc
@@ -521,11 +574,7 @@ export default function AdminAi() {
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : (
-        <ModelsForm
-          settings={load.result.settings}
-          summaryMode={load.result.summaryMode}
-          wikiMode={load.result.wikiMode}
-        />
+        <ModelsForm initial={load.result} />
       )}
     </AdminDoc>
   );
