@@ -382,8 +382,11 @@ still unwanted they delete it in Foundry.
   looks for an actor whose `flags["quest-board"].command` equals the command id
   (then the `link` flag) before creating. Its items carry
   `flags["quest-board"].row`, so a retry after a half-done create resumes: it
-  finds the actor, finds which rows are already there by flag, and makes the
-  rest. The actor's `flags["quest-board"].sheet = {hash, at}` records the last
+  finds the actor, brings it to the payload as an update would, finds which
+  rows are already there by flag, and makes the rest. A new actor carries
+  `flags["quest-board"].building: true` until its last step, and only an actor
+  still carrying it is given the starting play state, so a character that has
+  been played is never healed by a send (#1766). The actor's `flags["quest-board"].sheet = {hash, at}` records the last
   applied build hash.
 - `update_character` is **convergent**: applying it twice changes nothing the
   second time. The server also short-circuits an unchanged send:
@@ -392,6 +395,9 @@ still unwanted they delete it in Foundry.
   {"command": null, "delivery": "unchanged"}`; `force` skips it (a deleted item
   in Foundry that the GM wants back).
 - `set_play` for the hero reset is idempotent by value.
+- A build stops before its next write when its browser no longer holds the
+  link, and sends no result: the browser that holds it now has been sent the
+  same command and carries on from what is there (#1766).
 - The queue's existing guarantees hold: a unique partial index allows **one
   queued-or-sent command per source**, so a double click is one command. A
   character has two sources, `(character_sheet, <sheet id>, 0)` for the build

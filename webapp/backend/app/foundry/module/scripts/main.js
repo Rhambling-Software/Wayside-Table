@@ -373,6 +373,7 @@ Hooks.once("ready", () => {
     log,
   });
   const characterApplier = createCharacterApplier({
+    isHolder: () => link?.isHolder === true,
     actors: () => game.actors,
     getActor: (id) => game.actors.get(id) ?? null,
     createActor: (data) => Actor.create(data),

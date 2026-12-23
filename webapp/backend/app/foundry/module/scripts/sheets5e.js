@@ -14,7 +14,7 @@
 // The payload is trusted no further than its allow-lists, as in sheets.js.
 
 import { Refused, FLAG_SCOPE } from "./apply.js";
-import { baseName, ITEMS_MAX, MISSING_MAX, BUILD_RESULT_BYTES } from "./sheets.js";
+import { baseName, ITEMS_MAX, MISSING_MAX, BUILD_RESULT_BYTES, NOT_MADE } from "./sheets.js";
 
 const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 const PACK_RE = /^[a-z0-9_-]+\.[a-z0-9_-]+$/i;
@@ -480,7 +480,14 @@ export function createDnd5eApplier(deps) {
     if (doc.type !== "character") throw new Refused("not_allowed", "Only character actors are made here.");
     const patch = checkSystem5e(doc.system);
     const prior = findByCommand(id) ?? findByLink(link);
-    if (prior) return resultFor(prior, { duplicate: true, created: false, from_compendium: false }, payload.read);
+    if (prior) {
+      // Already there, perhaps half-made: brought to the payload (#1766).
+      if (prior.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
+      await updateActor(prior, { name: doc.name, ...patch });
+      const { counts, missing, otherEdition } = await reconcile(prior, payload, { create: false, name: doc.name });
+      const actor = qb(prior)?.building === true ? await finish(prior, payload) : prior;
+      return { ...resultFor(actor, { duplicate: true, created: false, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };
+    }
     const system = {};
     for (const [path, value] of Object.entries(patch)) {
       const keys = path.split(".");
@@ -488,10 +495,19 @@ export function createDnd5eApplier(deps) {
       keys.slice(1, -1).forEach((k) => { node = node[k] ??= {}; });
       node[keys.at(-1)] = value;
     }
-    const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id } } });
+    const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id, building: true } } });
+    if (!actor) throw new Refused("foundry_error", NOT_MADE);
     const { counts, missing, otherEdition } = await reconcile(actor, payload, { create: true, name: doc.name });
+    const fresh = await finish(actor, payload);
+    return { ...resultFor(fresh, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };
+  }
+
+  /** The last step of making an actor: where play starts, and the end of its
+   *  `building` flag. Only an actor still carrying the flag gets this, so one
+   *  that has been played is never healed by a send. */
+  async function finish(actor, payload) {
     const init = isObj(payload.play_init) ? payload.play_init : {};
-    const start = {};
+    const start = { [`flags.${FLAG_SCOPE}.building`]: false };
     const fresh = getActor(actor.id) ?? actor;
     const max = fresh.system?.attributes?.hp?.max;
     if (init.full_hp === true && isInt(max) && max > 0) start["system.attributes.hp.value"] = max;
@@ -503,8 +519,8 @@ export function createDnd5eApplier(deps) {
       }
     }
     if (typeof init.inspiration === "boolean") start["system.attributes.inspiration"] = init.inspiration;
-    if (Object.keys(start).length) await updateActor(fresh, start);
-    return { ...resultFor(fresh, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };
+    await updateActor(fresh, start);
+    return fresh;
   }
 
   async function update(id, payload) {
@@ -520,6 +536,7 @@ export function createDnd5eApplier(deps) {
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);
     const { counts, missing, otherEdition } = await reconcile(target, payload, { create: false, name: doc.name });
+    if (qb(target)?.building === true) await finish(target, {});
     return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };
   }
 

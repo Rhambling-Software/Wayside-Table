@@ -75,6 +75,13 @@ test("the same command twice makes one actor", async () => {
   const again = await characters.run("cmd1", "create_character", payload());
   assert.equal(again.duplicate, true);
   assert.equal(actors.length, 1);
+  // A new send that finds the actor by its link brings it up to date (#1766).
+  const next = payload();
+  next.document.system.role = "driver";
+  const sent = await characters.run("cmd2", "create_character", next);
+  assert.equal(sent.duplicate, true);
+  assert.equal(actors.length, 1);
+  assert.equal(actors[0].system.role, "driver");
 });
 
 test("an update leaves the GM's biography and replaces only the section", async () => {

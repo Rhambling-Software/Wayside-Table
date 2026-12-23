@@ -13,7 +13,7 @@
 // The payload is trusted no further than its allow-lists, as in sheets.js.
 
 import { Refused, FLAG_SCOPE } from "./apply.js";
-import { BUILD_RESULT_BYTES } from "./sheets.js";
+import { BUILD_RESULT_BYTES, NOT_MADE } from "./sheets.js";
 
 const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 const DESCRIPTORS = ["rookie", "washed-up", "retired", "unhinged", "slick", "incompetent"];
@@ -120,7 +120,12 @@ export function createHoneyHeistApplier(deps) {
     const patch = checkSystemHH(doc.system);
     const section = checkSection(payload.biography);
     const prior = findByCommand(id) ?? findByLink(link);
-    if (prior) return resultFor(prior, { duplicate: true, created: false, from_compendium: false }, payload.read);
+    if (prior) {
+      // Already there: brought to the payload, like any update (#1766).
+      if (prior.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
+      await updateActor(prior, { name: doc.name, ...patch, ...biographyPatch(prior, section) });
+      return resultFor(prior, { duplicate: true, created: false, from_compendium: false }, payload.read);
+    }
     const system = {};
     for (const [path, value] of Object.entries(patch)) {
       const keys = path.split(".");
@@ -130,7 +135,15 @@ export function createHoneyHeistApplier(deps) {
     }
     if (section) system.biography = section;
     const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id } } });
+    if (!actor) throw new Refused("foundry_error", NOT_MADE);
     return resultFor(actor, { duplicate: false, created: true, from_compendium: false }, payload.read);
+  }
+
+  function biographyPatch(target, section) {
+    if (section === null) return {};
+    const current = getProperty(target, "system.biography");
+    const next = withRelationships(current, section);
+    return next === (typeof current === "string" ? current : "") ? {} : { "system.biography": next };
   }
 
   async function update(id, payload) {
@@ -142,13 +155,7 @@ export function createHoneyHeistApplier(deps) {
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     const ours = Boolean(qb(target));
     if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
-    const patch = { name: doc.name, ...checkSystemHH(doc.system) };
-    const section = checkSection(payload.biography);
-    if (section !== null) {
-      const current = getProperty(target, "system.biography");
-      const next = withRelationships(current, section);
-      if (next !== (typeof current === "string" ? current : "")) patch["system.biography"] = next;
-    }
+    const patch = { name: doc.name, ...checkSystemHH(doc.system), ...biographyPatch(target, checkSection(payload.biography)) };
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);
     return resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read);

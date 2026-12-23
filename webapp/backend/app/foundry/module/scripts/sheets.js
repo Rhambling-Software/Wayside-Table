@@ -9,7 +9,7 @@
 // make except to give it the few properties the sheet owns, and never logs a
 // payload.
 
-import { Refused, FLAG_SCOPE, imgAllowed } from "./apply.js";
+import { Refused, Stopped, FLAG_SCOPE, imgAllowed } from "./apply.js";
 import { checkSpec } from "./character.js";
 import { createDnd5eApplier } from "./sheets5e.js";
 import { createHoneyHeistApplier } from "./sheetsHoneyHeist.js";
@@ -48,6 +48,8 @@ export const LOOKUP_PACKS = Object.freeze({
   ammo: ["pf2e.equipment-srd"],
 });
 export const MISSING_MAX = 50;
+/** Another module refused the actor: Foundry answers nothing, not an error. */
+export const NOT_MADE = "Foundry didn't create the actor.";
 /** Where a class's subclass (a racket, a muse, a doctrine…) is found by name. */
 export const SUBCLASS_PACK = "pf2e.classfeatures";
 
@@ -183,9 +185,21 @@ function checkSpellcasting(sc) {
  *   answerPrompts(names)        optional: start answering pf2e's choice
  *                               prompts with an option of one of these names;
  *                               returns a function that stops it
+ *   isHolder()                  optional: whether this browser still holds the
+ *                               link; a character's build stops when it doesn't
  */
 export function createCharacterApplier(deps) {
-  const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = deps;
+  // A build can take a minute. When the link moves to another GM's browser
+  // part-way, that one is sent the same command: this one stops before its
+  // next write, or both would make the same items (#1766).
+  const held = { ...deps };
+  for (const write of ["createActor", "updateActor", "createItems", "updateItem", "deleteItems"]) {
+    held[write] = async (...args) => {
+      if (deps.isHolder?.() === false) throw new Stopped();
+      return deps[write](...args);
+    };
+  }
+  const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = held;
 
   /** Names a pack was searched for and does not have, for this session. */
   const notIn = new Set();
@@ -345,6 +359,7 @@ export function createCharacterApplier(deps) {
     const counts = { created: 0, updated: 0, deleted: 0, skipped: 0 };
     const missing = [];
     const state = { entries: {} };
+    const resuming = !create && qb(actor)?.building === true;
     // Names first (the indexes are in memory: milliseconds), then every entry
     // in one fetch per pack, before anything is made.
     for (const spec of specs) {
@@ -383,6 +398,11 @@ export function createCharacterApplier(deps) {
         if (spec.overlay.equipped) patch["system.equipped"] = { ...(found.system?.equipped ?? {}), ...spec.overlay.equipped };
         for (const [rk, rv] of Object.entries(spec.overlay.runes ?? {})) if (found.system?.runes?.[rk] !== rv) patch[`system.runes.${rk}`] = rv;
         if (Object.keys(patch).length) { await updateItem(found, patch); counts.updated += 1; }
+        // Half-made, with its spells there but not yet in their slots (#1766).
+        if (resuming && sc && spec.type === "spell" && spec.entry !== "focus" && spec.prepared && isInt(spec.rank) && spec.rank >= 1 && spec.rank <= 10) {
+          await ensureEntry(actor, "main", sc, state);
+          (prepared[spec.rank] ??= []).push(found.id);
+        }
         continue;
       }
       const data = await itemData(spec, cache);
@@ -449,8 +469,18 @@ export function createCharacterApplier(deps) {
     const link = doc.flags?.[FLAG_SCOPE]?.link;
     if (typeof link !== "string" || !link) throw new Refused("invalid", "The document has no link.");
     const patch = checkSystem(doc.system, true);
+    // Already there: made by this command, or by a send that never finished.
+    // It is brought to the payload like any update, so an actor left
+    // half-made gets the rest (#1766).
     const prior = findByCommand(id) ?? findByLink(link);
-    if (prior) return resultFor(prior, { duplicate: true, created: false, from_compendium: false }, payload.read);
+    if (prior) {
+      if (prior.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
+      const manual = prior.system?.build?.attributes?.manual === true;
+      await updateActor(prior, { name: doc.name, ...checkSystem(doc.system, manual) });
+      const { counts, missing } = await reconcile(prior, payload, { create: false, name: doc.name });
+      if (qb(prior)?.building === true) await finish(prior, payload);
+      return { ...resultFor(prior, { duplicate: true, created: false, from_compendium: false }, payload.read), items: counts, missing };
+    }
     const system = {};
     for (const [path, value] of Object.entries(patch)) {
       const keys = path.split(".");
@@ -458,16 +488,24 @@ export function createCharacterApplier(deps) {
       keys.slice(1, -1).forEach((k) => { node = node[k] ??= {}; });
       node[keys.at(-1)] = value;
     }
-    const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id } } });
+    const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id, building: true } } });
+    if (!actor) throw new Refused("foundry_error", NOT_MADE);
     const { counts, missing } = await reconcile(actor, payload, { create: true, name: doc.name });
+    await finish(actor, payload);
+    return { ...resultFor(actor, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts, missing };
+  }
+
+  /** The last step of making an actor: where play starts, and the end of its
+   *  `building` flag. Only an actor still carrying the flag gets this, so one
+   *  that has been played is never healed by a send. */
+  async function finish(actor, payload) {
     const init = isObj(payload.play_init) ? payload.play_init : {};
-    const start = {};
+    const start = { [`flags.${FLAG_SCOPE}.building`]: false };
     if (isInt(init.hero) && init.hero >= 0 && init.hero <= 3) start["system.resources.heroPoints.value"] = init.hero;
     if (isInt(init.focus) && init.focus >= 0 && init.focus <= 3) start["system.resources.focus.value"] = init.focus;
     const max = actor.system?.attributes?.hp?.max;
     if (init.full_hp === true && isInt(max) && max > 0) start["system.attributes.hp.value"] = max;
-    if (Object.keys(start).length) await updateActor(actor, start);
-    return { ...resultFor(actor, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts, missing };
+    await updateActor(actor, start);
   }
 
   async function update(id, payload) {
@@ -487,6 +525,7 @@ export function createCharacterApplier(deps) {
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);
     const { counts, missing } = await reconcile(target, payload, { create: false, name: doc.name });
+    if (qb(target)?.building === true) await finish(target, {});
     return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), items: counts, missing };
   }
 
@@ -546,11 +585,11 @@ export function createCharacterApplier(deps) {
       if (kind === "set_play") return setPlay(payload);
       if (payload.read !== undefined && !checkSpec(payload.read)) throw new Refused("invalid", "The read request is malformed.");
       if (payload?.system === "dnd5e") {
-        dnd5e ??= createDnd5eApplier(deps);
+        dnd5e ??= createDnd5eApplier(held);
         return dnd5e.run(id, kind, payload);
       }
       if (payload?.system === "honeyheist") {
-        honeyheist ??= createHoneyHeistApplier(deps);
+        honeyheist ??= createHoneyHeistApplier(held);
         return honeyheist.run(id, kind, payload);
       }
       if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "Quest Board doesn't support that game system's characters.");

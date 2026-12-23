@@ -238,6 +238,28 @@ test("a new actor starts with its spell slots full; a later send never touches t
   assert.equal(a.system.spells.spell1.value, 1);
 });
 
+test("a character left half-made is finished by the next send, and only then starts play (#1766)", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", { ...payload(), play_init: { full_hp: true, full_slots: true } });
+  const a = actors[0];
+  const made = a.items.length;
+  assert.equal(a.flags["quest-board"].building, false);
+  // As a tab closed after the class was made would leave it.
+  a.items = a.items.filter((i) => i.type === "class");
+  a.flags["quest-board"].building = true;
+  a.system.attributes.hp.value = 0;
+  const out = await characters.run("cmd2", "create_character", { ...payload(), play_init: { full_hp: true, full_slots: true } });
+  assert.equal(out.duplicate, true);
+  assert.equal(actors.length, 1);
+  assert.equal(a.items.length, made);
+  assert.equal(a.system.attributes.hp.value, 28);
+  assert.equal(a.flags["quest-board"].building, false);
+  a.system.attributes.hp.value = 5; // played since
+  await characters.run("cmd3", "create_character", { ...payload(), play_init: { full_hp: true } });
+  assert.equal(a.items.length, made);
+  assert.equal(a.system.attributes.hp.value, 5);
+});
+
 test("a spell a feature already cast is matched, never made a second time", async () => {
   const { actors, log, characters } = world();
   await characters.run("cmd1", "create_character", payload());

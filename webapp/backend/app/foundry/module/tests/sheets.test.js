@@ -9,7 +9,7 @@ let seq = 0;
 const setDeep = (o, path, v) => { const k = path.split("."); let n = o; k.slice(0, -1).forEach((x) => { n = n[x] ??= {}; }); n[k.at(-1)] = v; };
 
 /** A fake world: actors with embedded items, and a compendium. */
-function world({ compendium = {}, packs = {} } = {}) {
+function world({ compendium = {}, packs = {}, hooks = {} } = {}) {
   const actors = [];
   const log = [];
   const makeActor = (data) => {
@@ -19,13 +19,14 @@ function world({ compendium = {}, packs = {} } = {}) {
     return a;
   };
   const characters = createCharacterApplier({
+    isHolder: () => hooks.holder !== false,
     actors: () => actors,
     getActor: (id) => actors.find((a) => a.id === id) ?? null,
-    createActor: async (data) => { log.push(["createActor", data]); return makeActor(data); },
+    createActor: async (data) => { log.push(["createActor", data]); return hooks.veto ? undefined : makeActor(data); },
     updateActor: (a, patch) => a.update(patch),
     fromCompendium: async (pack, id) => compendium[`${pack}.${id}`] ?? null,
     actorItems: (a) => a.items,
-    createItems: async (a, list) => (log.push(["createCall", list.length]), list).map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); log.push(["createItem", d.name]); return it; }),
+    createItems: async (a, list) => (await hooks.beforeItems?.(), log.push(["createCall", list.length]), list).map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); log.push(["createItem", d.name]); return it; }),
     updateItem: async (it, patch) => { log.push(["updateItem", it.name, patch]); for (const [k, v] of Object.entries(patch)) setDeep(it, k, v); },
     deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
     readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
@@ -78,6 +79,96 @@ test("applied once: the same command, or the same link, makes no second actor", 
   const again = await w.applier.apply(frame("create_character", { document: doc(), items: [] }, "c2"));
   assert.equal(again.result.duplicate, true);
   assert.equal(w.actors.length, 1);
+});
+
+const CREATE = { document: doc(), items: [feat], keep: ["r1"], play_init: { hero: 1 } };
+
+for (const [how, id] of [["the same command again", "c1"], ["a new send", "c2"]]) {
+  test(`a character left half-made is finished by ${how} (#1766)`, async () => {
+    const hooks = { beforeItems: () => { throw new Error("socket lost"); } };
+    const w = world({ compendium: COMP, hooks });
+    const first = await w.applier.apply(frame("create_character", CREATE));
+    assert.equal(first.ok, false);
+    assert.equal(w.actors[0].items.length, 0);
+    hooks.beforeItems = undefined;
+    const second = await w.applier.apply(frame("create_character", CREATE, id));
+    assert.equal(second.ok, true, second.error);
+    assert.equal(w.actors.length, 1);
+    assert.equal(w.actors[0].items.length, 1);
+    assert.equal(second.result.items.created, 1);
+    assert.equal(w.actors[0].system.resources.heroPoints.value, 1);
+    assert.equal(w.actors[0].flags["quest-board"].building, false);
+  });
+}
+
+test("a create for a character already finished never sets its play state again (#1766)", async () => {
+  const w = world({ compendium: COMP });
+  await w.applier.apply(frame("create_character", CREATE));
+  w.actors[0].system.resources.heroPoints.value = 3;
+  const again = await w.applier.apply(frame("create_character", CREATE, "c2"));
+  assert.equal(again.ok, true, again.error);
+  assert.equal(w.actors[0].items.length, 1);
+  assert.equal(w.actors[0].system.resources.heroPoints.value, 3);
+});
+
+test("an update finishes a half-made character without touching its play state (#1766)", async () => {
+  const w = world({ compendium: COMP });
+  const actor = w.makeActor({ type: "character", name: "Seelah", flags: { "quest-board": { link: "L1", building: true } }, system: { resources: { heroPoints: { value: 2 } } } });
+  const out = await w.applier.apply(frame("update_character", { ...CREATE, document_id: actor.id }));
+  assert.equal(out.ok, true, out.error);
+  assert.equal(actor.items.length, 1);
+  assert.equal(actor.flags["quest-board"].building, false);
+  assert.equal(actor.system.resources.heroPoints.value, 2);
+});
+
+test("spells already made still go in their slots when a half-made character is finished (#1766)", async () => {
+  const w = world({ compendium: { "pf2e.spells-srd.S1": { name: "Daze", type: "spell", system: { slug: "daze" } } } });
+  const spell = { row: "s1", type: "spell", name: "Daze", compendium: { pack: "pf2e.spells-srd", id: "S1" }, entry: "main", rank: 1, prepared: true };
+  const payload = { document: doc(), items: [spell], keep: ["s1"], spellcasting: { tradition: "occult", prepared: "prepared", ability: "int", proficiency: 1, name: "Occult Spells", slots: { slot1: { max: 3 } } } };
+  await w.applier.apply(frame("create_character", payload));
+  const entry = w.actors[0].items.find((i) => i.type === "spellcastingEntry");
+  const made = w.actors[0].items.find((i) => i.type === "spell");
+  entry.system.slots.slot1.prepared = [];
+  w.actors[0].flags["quest-board"].building = true;
+  const out = await w.applier.apply(frame("create_character", payload, "c2"));
+  assert.equal(out.ok, true, out.error);
+  assert.equal(w.actors[0].items.length, 2);
+  assert.deepEqual(entry.system.slots.slot1.prepared, [{ id: made.id }]);
+});
+
+test("a browser that lost the link stops writing and answers nothing (#1766)", async () => {
+  const hooks = {};
+  const w = world({ compendium: COMP, hooks });
+  hooks.beforeItems = () => { hooks.holder = false; };
+  assert.equal(await w.applier.apply(frame("create_character", CREATE)), null);
+  assert.equal(w.actors[0].flags["quest-board"].building, true);
+  assert.equal(w.actors[0].system.resources, undefined);
+});
+
+test("a command sent again while its first run stops is carried on (#1766)", async () => {
+  const hooks = {};
+  const w = world({ compendium: COMP, hooks });
+  let again;
+  hooks.beforeItems = () => {
+    hooks.beforeItems = undefined;
+    // The link goes: the next write is refused. Then it comes back.
+    let asked = 0;
+    Object.defineProperty(hooks, "holder", { get: () => (asked += 1) > 1 });
+    again = w.applier.apply(frame("create_character", CREATE));
+  };
+  const out = await w.applier.apply(frame("create_character", CREATE));
+  assert.equal(await again, null);
+  assert.equal(out?.ok, true);
+  assert.equal(w.actors.length, 1);
+  assert.equal(w.actors[0].items.length, 1);
+  assert.equal(w.actors[0].flags["quest-board"].building, false);
+});
+
+test("a create Foundry turned down says so (#1766)", async () => {
+  const w = world({ compendium: COMP, hooks: { veto: true } });
+  const out = await w.applier.apply(frame("create_character", CREATE));
+  assert.equal(out.frame.error_code, "foundry_error");
+  assert.equal(out.frame.error, "Foundry didn't create the actor.");
 });
 
 test("an item with no compendium entry in this world is skipped, not made hollow", async () => {

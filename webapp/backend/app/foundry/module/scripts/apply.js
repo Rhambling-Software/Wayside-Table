@@ -24,6 +24,9 @@ export class Refused extends Error {
   }
 }
 
+/** Thrown by a run whose browser no longer holds the link (#1766). */
+export class Stopped extends Error {}
+
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const qbFlags = (actor) => actor?.flags?.[FLAG_SCOPE] ?? null;
 
@@ -221,6 +224,8 @@ export function createApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, log } = deps;
   const { actorTypes, journals, fromUuid, createJournal, updateJournal, journalFolder, cleanHtml, origin } = deps;
   const inFlight = new Set();
+  // A command sent again while its first run was still going, by id.
+  const resent = new Map();
 
   function findByCommand(commandId) {
     for (const a of actors()) if (qbFlags(a)?.command === commandId) return a;
@@ -446,6 +451,7 @@ export function createApplier(deps) {
       } // else: pack or entry absent in this world, use the document
     }
     const actor = await createActor(data);
+    if (!actor) throw new Refused("foundry_error", "Foundry didn't create the actor.");
     return ref(actor, { duplicate: false, created: true, from_compendium: fromPack });
   }
 
@@ -583,27 +589,45 @@ export function createApplier(deps) {
 
   /**
    * Apply one command frame. Resolves to { frame, kind, ok, ... } where frame
-   * is the `result` frame to send; never throws. Null for a frame with no id
-   * or one already running.
+   * is the `result` frame to send; never throws. Null for a frame with no id,
+   * one already running, or a run that stopped because the link moved on.
    */
   async function apply(frame) {
     const id = frame?.id;
     const kind = frame?.kind;
     if (typeof id !== "string" || !id) return null;
-    if (inFlight.has(id)) return null;
+    if (inFlight.has(id)) { resent.set(id, frame); return null; }
     inFlight.add(id);
     log.debug(`quest-board | command ${id} ${typeof kind === "string" ? kind : "?"}`);
+    try {
+      let outcome = await attempt(id, kind, frame);
+      // Stopped, but this browser got the link back and was sent the command
+      // again meanwhile: it goes on from where the first run stopped.
+      while (!outcome && resent.has(id)) {
+        const next = resent.get(id);
+        resent.delete(id);
+        outcome = await attempt(id, next.kind, next);
+      }
+      return outcome;
+    } finally {
+      inFlight.delete(id);
+      resent.delete(id);
+    }
+  }
+
+  /** One run of a command: its outcome, or null when it stopped part-way. */
+  async function attempt(id, kind, frame) {
     try {
       if (!KINDS.includes(kind)) throw new Refused("not_allowed", "That kind of command isn't allowed.");
       const result = await run(id, kind, frame.payload);
       return { frame: { type: "result", id, ok: true, result }, kind, ok: true, result };
     } catch (err) {
+      // Not an answer: whoever holds the link now has been sent the command.
+      if (err instanceof Stopped) return null;
       const code = err instanceof Refused ? err.code : "foundry_error";
       const text = String(err instanceof Refused ? err.message : (err?.message ?? "Foundry couldn't apply this.")).slice(0, ERROR_MAX);
       log.debug(`quest-board | command ${id} refused: ${code}`);
       return { frame: { type: "result", id, ok: false, error_code: code, error: text }, kind, ok: false, error: text };
-    } finally {
-      inFlight.delete(id);
     }
   }
 
