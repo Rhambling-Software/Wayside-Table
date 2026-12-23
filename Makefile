@@ -1,6 +1,6 @@
 # Quest Board — convenience targets for common operations
 
-.PHONY: help up down logs migrate migrate-safe pg-upgrade backup-now set-admin check-versions changelog changelog-check conformance conformance-live synthetic-session journeys journeys-up journeys-down
+.PHONY: help up down logs migrate migrate-safe pg-upgrade backup-now restore set-admin check-versions changelog changelog-check conformance conformance-live synthetic-session journeys journeys-up journeys-down
 
 help:
 	@echo ""
@@ -11,6 +11,7 @@ help:
 	@echo "  make logs                    Tail logs for all services"
 	@echo "  make migrate                 Run Alembic migrations"
 	@echo "  make backup-now              Write an immediate pg_dump snapshot"
+	@echo "  make restore FILE=…          Put the database back to a backup (asks first)"
 	@echo "  make migrate-safe            Fetch the new release, then preflight, back up, migrate from it"
 	@echo "  make pg-upgrade              Move the database from PostgreSQL 16 to 18 (dump and restore, once)"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
@@ -122,6 +123,11 @@ journeys-down:
 
 backup-now:
 	docker compose exec backend python -m app.cli backup_now
+
+# Restores into a new database beside the live one, checks it, then swaps the
+# two (#1671). See scripts/restore.sh and docs/OPERATIONS.md.
+restore:
+	FILE="$(FILE)" sh scripts/restore.sh
 
 # Fetches the new release's image, then runs preflight, backup and migrations
 # from it in throwaway containers (#1045). See scripts/migrate-safe.sh.

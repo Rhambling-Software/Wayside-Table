@@ -1876,50 +1876,46 @@ let out and what was deleted.
 > `docker compose exec backend pg_dump --version` for the current client.
 
 The dumps are PostgreSQL **custom-format** (`pg_dump --format=custom`), so they
-are restored with `pg_restore`. They are created connecting as
-`questboard_migrate` (the role that owns the schema), and are restored the same
-way. End to end:
+are restored with `pg_restore`, which `make restore` runs for you. From the
+repository root, with `db` running:
 
-1. **Stop everything that writes** so nothing races the restore (leave `db`
-   running):
-
-   ```bash
-   docker compose stop backend worker beat bot
-   ```
-
-2. **Restore the dump.** The dumps live in the `backups` volume, which is
-   mounted into the backend image at `/app/backups`. Run a throwaway backend
-   container (it has both `pg_restore` and that volume) against the running
-   `db` service: this works even though the main `backend` is stopped:
+1. **On a brand-new host only,** bring up just the database first, so `init.sh`
+   creates the roles and an empty `questboard` database:
 
    ```bash
-   docker compose run --rm --no-deps \
-     -e PGPASSWORD="$POSTGRES_MIGRATE_PASSWORD" \
-     backend \
-     pg_restore --clean --if-exists --no-owner \
-       -h db -U questboard_migrate -d questboard \
-       /app/backups/questboard_YYYYMMDDTHHMMSSZ.dump
+   docker compose up -d db
    ```
 
-   - `--clean --if-exists` drops existing objects first, so this is safe to run
-     into the database created by a fresh `init.sh` boot **and** into an
-     existing one you are rolling back.
-   - `--no-owner` avoids ownership-reassignment errors if role names differ
-     between hosts; objects end up owned by the connecting `questboard_migrate`
-     role, and `init.sh`'s default privileges keep the DML-only `questboard`
-     app role's access intact.
-   - Restoring onto a brand-new host: bring up **only** `db` first
-     (`docker compose up -d db`) so `init.sh` creates the roles and the empty
-     `questboard` database, then run the `pg_restore` above.
+2. **Restore.** Name the backup by its path under `backups/`:
 
-3. **Start back up in order:**
+   ```bash
+   make restore FILE=backups/questboard_YYYYMMDDTHHMMSSZ.dump
+   ```
+
+   It asks before it goes on (`YES=1` skips the question), then:
+
+   - stops `backend`, `worker`, `beat` and `bot`
+   - restores into a **new** database beside the live one, all or nothing
+   - checks that this release knows the backup's schema revision and that the
+     app's own role can read the data
+   - swaps the two databases in one step
+
+   Until the swap the live database is untouched, so if anything fails it says
+   what, and `docker compose up -d` starts Quest Board as it was. Afterwards the
+   database that was live is kept under another name, and the command that
+   removes it is printed. The disk needs room for both.
+
+   Use the release the backup came from, or a later one. An earlier release
+   doesn't know the backup's schema and the script refuses.
+
+3. **Start back up:**
 
    ```bash
    docker compose up -d          # db → redis → migrate → backend/worker/beat → bot
    ```
 
    The one-shot `migrate` service runs `alembic upgrade head` before the app
-   services start; on a matching-version restore it is a no-op.
+   services start, so an older backup is brought up to this release.
 
 4. **Verify:**
 
@@ -1933,6 +1929,11 @@ way. End to end:
    docker compose exec -e PGPASSWORD="$POSTGRES_MIGRATE_PASSWORD" db \
      psql -U questboard_migrate -d questboard -c "select count(*) from users;"
    ```
+
+> **Don't run `pg_restore --clean` into a database that is in use.** This page
+> used to say to. After an upgrade the backup knows nothing of the tables added
+> since, their foreign keys stop the older tables being dropped, and the result
+> is a mixture of both that the next `alembic upgrade head` fails on (#1671).
 
 ### Off-host backup copies
 
@@ -2159,8 +2160,15 @@ a backup and the migration from them.
 **Roll back** by checking out the previous tag and running the same
 `docker compose pull && docker compose up -d`, but **only between releases with
 no migration in between**. An image rollback doesn't undo a migration: the
-older code would meet a newer schema. If a migration ran, restore the database
-from the backup instead (see "Backups and migration safety").
+older code would meet a newer schema. If a migration ran, put the database back
+**first**, while the newer release is still checked out, and then go back:
+
+```bash
+make restore FILE=backups/questboard_YYYYMMDDTHHMMSSZ.dump   # leaves the app stopped
+git checkout vX.Y.Z && docker compose pull && docker compose up -d
+```
+
+Use a backup made before the update. Everything saved since is lost.
 
 **Never build from source on an image host.** `docker compose up -d --build`
 does nothing useful there (there is no `build:`), and a checkout of `main`
