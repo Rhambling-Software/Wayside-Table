@@ -17,6 +17,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.notification import Notification, NotificationKind
 from app.models.session import Session
+from app.models.shelf_card import ShelfCard
 from app.models.shelf_reveal import ShelfReveal
 from app.models.user import User
 from app.schemas.shelf import ShelfCardCreate, ShelfRevealCreate
@@ -156,6 +157,126 @@ async def test_a_page_with_no_summary_seeds_the_tables_view_of_its_text(
     )
     assert resp.status_code == 201
     assert resp.json()["player_text"] == "A supply store on the harbour road."
+
+
+async def _hide_the_vampire(gm_client, campaign, db, card_id: str) -> None:
+    card = await db.get(ShelfCard, uuid.UUID(card_id))
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}/lore/{card.lore_entry_id}",
+        json={
+            "title": "Lady Vex",
+            "body": "A noblewoman.\n\n:::gm\nShe is secretly a vampire.\n:::",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+
+
+async def _card(gm_client, session, card_id: str) -> dict:
+    shelf = await gm_client.get(f"/api/sessions/{session.id}/shelf")
+    return next(c for c in shelf.json() if c["id"] == card_id)
+
+
+async def test_a_wiki_card_shows_the_page_as_it_is_now(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """What the page hid after the card was added stays hidden, on the first
+    showing and on the next (#1658)."""
+    card_id = await _lore_card(
+        gm_client,
+        confirmed_session,
+        campaign,
+        db,
+        gm_user,
+        title="Lady Vex, the vampire",
+        summary="A vampire noblewoman.",
+        gm_notes="",
+    )
+    url = f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal"
+
+    # Shown once before the page changes: its summary isn't kept as the GM's.
+    first = await gm_client.post(url, json={"targets": ["players"]})
+    assert first.json()["player_text"] == "A vampire noblewoman."
+    card = await _card(gm_client, confirmed_session, card_id)
+    assert card["player_text"] is None
+    assert card["default_player_text"] == "A vampire noblewoman."
+
+    await _hide_the_vampire(gm_client, campaign, db, card_id)
+
+    card = await _card(gm_client, confirmed_session, card_id)
+    assert card["default_player_text"] == "A noblewoman."
+    second = await gm_client.post(url, json={"targets": ["players"]})
+    assert second.status_code == 201, second.text
+    assert second.json()["title"] == "Lady Vex"
+    assert second.json()["player_text"] == "A noblewoman."
+
+
+async def test_a_summary_an_older_version_saved_on_the_card_is_not_the_gms_text(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """Cards shown before #1658 carry the page's summary as ``player_text``."""
+    card_id = await _lore_card(
+        gm_client,
+        confirmed_session,
+        campaign,
+        db,
+        gm_user,
+        title="Lady Vex, the vampire",
+        summary="A vampire noblewoman.",
+        gm_notes="",
+    )
+    row = await db.get(ShelfCard, uuid.UUID(card_id))
+    row.player_text = "A vampire noblewoman."
+    await db.flush()
+    await _hide_the_vampire(gm_client, campaign, db, card_id)
+
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",
+        json={"targets": ["players"]},
+    )
+    assert resp.json()["player_text"] == "A noblewoman."
+    printed = await gm_client.get(
+        f"/api/sessions/{confirmed_session.id}/handouts/print?card={card_id}"
+    )
+    assert printed.status_code == 409
+
+
+async def test_the_gms_own_text_prints_under_the_pages_name_now(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    card_id = await _lore_card(
+        gm_client,
+        confirmed_session,
+        campaign,
+        db,
+        gm_user,
+        title="Lady Vex, the vampire",
+        summary="A vampire noblewoman.",
+        gm_notes="",
+    )
+    await gm_client.patch(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}",
+        json={"player_text": "A pale guest."},
+    )
+    await _hide_the_vampire(gm_client, campaign, db, card_id)
+    printed = await gm_client.get(
+        f"/api/sessions/{confirmed_session.id}/handouts/print?card={card_id}"
+    )
+    assert printed.status_code == 200, printed.text
+    handout = printed.json()["handouts"][0]
+    assert handout["title"] == "Lady Vex"
+    assert handout["player_text"] == "A pale guest."
 
 
 async def test_generation_default_takes_read_aloud_fields_only(

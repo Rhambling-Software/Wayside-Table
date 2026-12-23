@@ -273,6 +273,22 @@ def _session_label(session: Session | None) -> str:
 # ── Response views (live lore + carry-forward state) ─────────────────────────
 
 
+def _snapshot_now(card: ShelfCard, entry: LoreEntry | None) -> dict:
+    """What the card says now: a wiki card reads its page as it stands, and
+    keeps the copy taken when it was added only once the page is gone."""
+    if card.card_kind == SHELF_CARD_KIND_LORE and entry is not None:
+        return _lore_snapshot(entry)
+    return card.snapshot or {}
+
+
+async def snapshot_now(db: AsyncSession, card: ShelfCard) -> dict:
+    """:func:`_snapshot_now`, reading the page itself."""
+    entry = None
+    if card.card_kind == SHELF_CARD_KIND_LORE and card.lore_entry_id:
+        entry = await db.get(LoreEntry, card.lore_entry_id)
+    return _snapshot_now(card, entry)
+
+
 def _view(
     card: ShelfCard,
     pin: ShelfPin | None,
@@ -290,10 +306,7 @@ def _view(
     ``scene`` both null) while it keeps the pointer, so the scene's undo files
     it back (#689, IS-318).
     """
-    if card.card_kind == SHELF_CARD_KIND_LORE and entry is not None:
-        snapshot = _lore_snapshot(entry)
-    else:
-        snapshot = card.snapshot
+    snapshot = _snapshot_now(card, entry)
     live_scene = scene if scene is not None and scene.deleted_at is None else None
     return {
         "id": card.id,
@@ -311,7 +324,8 @@ def _view(
         # The scene's name, for the page that still files by name; it goes
         # when that page does (lane 5, PR 4b).
         "scene": live_scene.name if live_scene is not None else None,
-        "player_text": card.player_text,
+        "player_text": written_player_text(card) or None,
+        "default_player_text": default_player_text(card, snapshot) or None,
         # A rules card's own hit points and conditions (D207, lane 11 PR 12).
         "resources": card.resources,
         "revealed": revealed,
@@ -1589,15 +1603,17 @@ async def cold_open(
 _PLAYER_SAFE_GENERATION_FIELDS = ("read_aloud", "one_liner", "paragraph", "flavor")
 
 
-def default_player_text(card: ShelfCard) -> str:
+def default_player_text(card: ShelfCard, snapshot: dict) -> str:
     """Conservative player-safe text derived from a card, for seeding a reveal.
+
+    *snapshot* is what the card says now (:func:`snapshot_now`), so a wiki card
+    never shows what its page has since hidden or renamed (#1658).
 
     Wiki cards fall back to the entry summary (the public-facing blurb — never
     `gm_notes`); generation cards to their read-aloud fields only. Returns "" when
     nothing is confidently safe, which the caller turns into a refusal rather
     than guessing.
     """
-    snapshot = card.snapshot or {}
     if card.card_kind == SHELF_CARD_KIND_LORE:
         # Seeds a reveal, which goes to the table and Discord: words (D296).
         return wiki_links.plain_text(snapshot.get("summary")).strip()
@@ -1613,6 +1629,20 @@ def default_player_text(card: ShelfCard) -> str:
     # Note cards carry GM scratch text, and a rule card is shown to the players
     # as its name and what the GM writes (IS-177): neither is ever auto-safe.
     return ""
+
+
+def written_player_text(card: ShelfCard) -> str:
+    """The player-safe text the GM wrote on the card, or "".
+
+    A reveal used to save the page's own summary here too. That copy goes
+    stale, so on a wiki card it doesn't count as the GM's words (#1658).
+    """
+    text = (card.player_text or "").strip()
+    if card.card_kind == SHELF_CARD_KIND_LORE and text == default_player_text(
+        card, card.snapshot or {}
+    ):
+        return ""
+    return text
 
 
 async def _dispatch_players(
@@ -1707,16 +1737,19 @@ async def reveal_card(
     show, or when a target can't be dispatched to.
 
     An explicit ``player_text`` is saved back onto the card, so the GM's redaction
-    is authored once and reused by later reveals.
+    is authored once and reused by later reveals. A wiki card's own summary isn't
+    saved: the page is read again each time, so what it hides stays hidden (#1658).
     """
     card = await _card_on_shelf(db, session.id, card_id)
     if card is None:
         return None
 
+    snapshot = await snapshot_now(db, card)
+    default = default_player_text(card, snapshot)
     if payload.player_text is not None:
         text = payload.player_text.strip()
     else:
-        text = (card.player_text or "").strip() or default_player_text(card)
+        text = written_player_text(card) or default
 
     if not text:
         raise ValueError(
@@ -1724,15 +1757,16 @@ async def reveal_card(
             "should see before revealing it."
         )
 
-    # Whatever was shown becomes the card's player-safe layer — including a
-    # server-derived default. The GM then sees exactly what the table saw and can
-    # edit it for next time, rather than revealing blind on every showing.
-    card.player_text = text
+    # Whatever was shown becomes the card's player-safe layer, so the next
+    # showing starts from it. Not a wiki page's own words: a copy of those
+    # would outlive an edit that hides them.
+    from_the_page = card.card_kind == SHELF_CARD_KIND_LORE and text == default
+    card.player_text = None if from_the_page else text
 
     reveal = ShelfReveal(
         session_id=session.id,
         shelf_card_id=card.id,
-        title=(card.snapshot or {}).get("title") or "Untitled",
+        title=snapshot.get("title") or "Untitled",
         player_text=text,
         targets=list(payload.targets),
         revealed_by=user_id,

@@ -4988,6 +4988,7 @@ a pin never puts back a card the GM took off this shelf.
     "scene_id": "uuid | null",
     "scene": "string | null",
     "player_text": "string | null",
+    "default_player_text": "string | null",
     "revealed": false,
     "pinned": false,
     "pin_origin_session_id": "uuid | null",
@@ -5266,8 +5267,11 @@ falling back to a conservative server-derived default: a wiki page's public
 `summary` (never `gm_notes`), or a generation card's read-aloud fields only;
 a note or rule card has none. That
 derivation is a strict allowlist, when it yields nothing, the reveal is
-**refused** rather than guessed at. Whatever is shown is saved back onto the card
-as its `player_text`.
+**refused** rather than guessed at. The card's view carries it as
+`default_player_text`. Whatever is shown is saved back onto the card as its
+`player_text`, except a wiki page's own summary: a wiki card reads its page
+afresh each time, title included, so a line the page has since hidden is not
+shown.
 
 `targets` names the surfaces to dispatch to and must be non-empty. Dispatch is
 all-or-nothing: if any target fails, no reveal is recorded.

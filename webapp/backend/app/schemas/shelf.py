@@ -130,7 +130,7 @@ class ShelfRevealCreate(BaseModel):
     """Show a card to the players (#245).
 
     ``player_text`` overrides (and is saved back onto) the card's player-safe
-    layer; omit it to reveal whatever the card already carries. ``targets`` names
+    layer; omit it to reveal what the GM wrote on the card, else its default. ``targets`` names
     the surfaces to dispatch to — see ``REVEAL_TARGETS``.
     """
 
@@ -246,6 +246,9 @@ class ShelfCardOut(BaseModel):
     # The player-safe layer (#245); null until the GM authors one. `revealed` is
     # true while this card has a live (un-revoked) reveal on this session.
     player_text: str | None = None
+    # What a reveal shows when the GM has written nothing: a wiki page's
+    # summary as it is now, or a generated card's read-aloud text (#1658).
+    default_player_text: str | None = None
     # A rules card's own hit points and conditions (D207, lane 11 PR 12):
     # ``{"hp": {"current", "temp"}, "conditions": {slug: {"value", "until"}}}``.
     resources: dict | None = None

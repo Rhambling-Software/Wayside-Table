@@ -8,10 +8,11 @@
  * and a channel for it — exactly the server's own test — and not greyed out
  * otherwise, absent. The shared screen is a target while one is paired to the session (D115, #1552).
  *
- * Leaving the text blank asks the server for its safe default (read-aloud
- * text, the wiki summary; never the GM's notes), so the redaction rule lives
- * in one place. What is shown is saved back onto the card, so the next reveal
- * opens with what the table saw (TB-052).
+ * The box opens with what the table would see: what the GM wrote for this
+ * card, else the server's safe default (read-aloud text, the wiki summary;
+ * never the GM's notes). Left alone or blank, the default is asked for rather
+ * than sent, so a wiki page is read as it is at that moment (#1658). What the
+ * GM writes is saved on the card, so the next reveal opens with it (TB-052).
  *
  * The one error that stays here is the 422 — nothing safe to show, or a
  * target that cannot be reached — because it can be fixed here (TB-050); any
@@ -32,7 +33,7 @@ export const canDiscord = (campaign) => Boolean(campaign?.guild_id && campaign?.
 
 export function RevealModal({ card, sessionId, campaign, screenPaired = false, onRevealed, onFailed, onClose }) {
   const discord = canDiscord(campaign);
-  const [text, setText] = useState(card.player_text || "");
+  const [text, setText] = useState(card.player_text || card.default_player_text || "");
   const [targets, setTargets] = useState(() => [
     PLAYERS,
     ...(discord ? [DISCORD] : []),
@@ -51,8 +52,8 @@ export function RevealModal({ card, sessionId, campaign, screenPaired = false, o
     setProblem(null);
     try {
       const reveal = await revealShelfCard(sessionId, card.id, {
-        // Blank means "the server's safe default", not "show nothing".
-        playerText: text.trim() ? text : null,
+        // Null means "the server's safe default", not "show nothing".
+        playerText: text.trim() && text !== card.default_player_text ? text : null,
         targets,
       });
       setBusy(false);
@@ -108,7 +109,9 @@ export function RevealModal({ card, sessionId, campaign, screenPaired = false, o
           className="field note"
           rows={3}
           value={text}
-          placeholder="Leave it blank for the card’s read-aloud text or summary"
+          placeholder={
+            card.default_player_text ? "Leave it blank for the card’s read-aloud text or summary" : undefined
+          }
           aria-invalid={problem ? true : undefined}
           aria-describedby={`reveal-${card.id}-hint`}
           onChange={(e) => setText(e.target.value)}

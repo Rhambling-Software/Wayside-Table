@@ -1,0 +1,1 @@
+- **[webapp]** **Showing a wiki card to the table uses the page as it is now.** Quest Board used the title and summary from when the card was added to the shelf, so a name or a line you had since hidden could still be shown. "Show to the table" now also opens with the words the players will see, so you can read them first. (#1658)

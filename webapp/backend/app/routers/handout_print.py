@@ -19,6 +19,7 @@ from app.models.campaign import Campaign
 from app.models.session import Session
 from app.models.shelf_card import ShelfCard
 from app.models.shelf_reveal import REVEAL_KIND_HANDOUT, ShelfReveal
+from app.services import shelf_service
 
 router = APIRouter()
 
@@ -61,12 +62,13 @@ async def print_handouts(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Quest Board can't find that card on this session's shelf.",
             )
-        text = (row.player_text or "").strip()
+        text = shelf_service.written_player_text(row)
         if not text:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=NOTHING_ON_CARD
             )
-        title = str((row.snapshot or {}).get("title") or "Untitled")
+        snapshot = await shelf_service.snapshot_now(db, row)
+        title = str(snapshot.get("title") or "Untitled")
         handouts = [
             PrintedHandout(
                 id=row.id, kind=REVEAL_KIND_HANDOUT, title=title, player_text=text

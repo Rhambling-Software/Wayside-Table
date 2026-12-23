@@ -13,6 +13,43 @@ const open = (props = {}) =>
     <RevealModal card={CARD} sessionId="s-14" campaign={CAMPAIGN} onRevealed={vi.fn()} onFailed={vi.fn()} onClose={vi.fn()} {...props} />,
   );
 
+describe("RevealModal's words", () => {
+  const WIKI = {
+    id: "c-2",
+    player_text: null,
+    default_player_text: "A noblewoman.",
+    snapshot: { kind: "lore", title: "Lady Vex" },
+  };
+  const box = () => screen.getByRole("textbox", { name: "What they see" });
+  const show = () => userEvent.click(screen.getByRole("button", { name: "Show to the table" }));
+
+  beforeEach(() => shelfApi.revealShelfCard.mockReset().mockResolvedValue({ id: "r-1" }));
+
+  it("opens with what the players would see, and lets the server read the page again", async () => {
+    open({ card: WIKI });
+    expect(box()).toHaveValue("A noblewoman.");
+    await show();
+    expect(shelfApi.revealShelfCard).toHaveBeenCalledWith("s-14", "c-2", { playerText: null, targets: ["players"] });
+  });
+
+  it("sends the GM's own words", async () => {
+    open({ card: WIKI });
+    await userEvent.clear(box());
+    await userEvent.type(box(), "A pale guest.");
+    await show();
+    expect(shelfApi.revealShelfCard).toHaveBeenCalledWith("s-14", "c-2", {
+      playerText: "A pale guest.",
+      targets: ["players"],
+    });
+  });
+
+  it("promises no default when the card has none", () => {
+    open({ card: { ...WIKI, default_player_text: null } });
+    expect(box()).toHaveValue("");
+    expect(box()).not.toHaveAttribute("placeholder");
+  });
+});
+
 describe("RevealModal and the shared screen", () => {
   it("offers The shared screen only while one is paired", () => {
     open();

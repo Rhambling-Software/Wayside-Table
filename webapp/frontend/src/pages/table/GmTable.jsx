@@ -614,7 +614,12 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   };
   const onRevealed = useCallback((card, reveal) => {
     setCards((prev) =>
-      prev.map((c) => (c.id === card.id ? { ...c, player_text: reveal.player_text, revealed: true } : c)),
+      prev.map((c) => {
+        if (c.id !== card.id) return c;
+        // The card's default isn't the GM's own text, so it isn't kept as it.
+        const wrote = reveal.player_text !== c.default_player_text;
+        return { ...c, player_text: wrote ? reveal.player_text : null, revealed: true };
+      }),
     );
     setReveals((prev) => [reveal, ...prev.filter((r) => r.id !== reveal.id)]);
   }, []);
