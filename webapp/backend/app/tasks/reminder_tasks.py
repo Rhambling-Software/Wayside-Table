@@ -8587,24 +8587,20 @@ async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
     default_retry_delay=60,
 )
 def update_campaign_storyline(
-    self, session_id: str, full_regenerate: bool = False
+    self, session_id: str, full_regenerate: bool = False, append: bool = False
 ) -> None:
-    """Append a new chapter to the campaign storyline after a session is summarised.
+    """Write the campaign story again from the session summaries.
 
-    Triggered automatically by process_audio after summarisation completes.
-    Can also be triggered manually via POST /campaigns/{id}/storyline/regenerate
-    (full_regenerate=True) or the append endpoint.
-
-    Does not regenerate the full text by default — only appends one new chapter
-    based on the latest session.  Full regeneration is triggered by passing
-    full_regenerate=True (set on the task kwargs by the regenerate endpoint).
+    Runs by itself when a session has a new summary, and leaves a story a GM
+    has edited alone. ``full_regenerate`` ("Rewrite it all") replaces that one
+    too. ``append`` ("Add a chapter") adds the missing chapters after it (D406).
     """
     import asyncio
 
     try:
         asyncio.run(
             _update_campaign_storyline_async(
-                session_id, full_regenerate=full_regenerate
+                session_id, full_regenerate=full_regenerate, append=append
             )
         )
     except Exception as exc:
@@ -8620,9 +8616,41 @@ def update_campaign_storyline(
         raise
 
 
+_CHAPTER_BREAK = "\n\n---\n\n"
+_CHAPTER_NUMBER = re.compile(r"^Chapter\s+(\d+)\s*[—–-]", re.IGNORECASE | re.MULTILINE)
+
+
+def _story_chapter(number: int, s: Session) -> str:
+    return f"Chapter {number} — {s.title or f'Session {number}'}\n\n{s.summary or ''}"
+
+
+def _not_in_the_story(storyline, sessions: list[Session]) -> list[Session]:
+    """The sessions played after the last one *storyline* covers, in order.
+
+    A story with no such session was written by hand from the start, so only
+    the newest session is new to it. A summary that is already in the text word
+    for word is left out: stories written before D406 can name an earlier
+    session than the last one they hold.
+    """
+    ids = [s.id for s in sessions]
+    if storyline.last_updated_session_id in ids:
+        later = sessions[ids.index(storyline.last_updated_session_id) + 1 :]
+    else:
+        later = sessions[-1:]
+    body = storyline.body or ""
+    return [s for s in later if s.summary.strip() not in body]
+
+
+def _with_chapters(body: str, sessions: list[Session]) -> str:
+    """*body* as it is, then one chapter for each of *sessions*."""
+    last = max((int(n) for n in _CHAPTER_NUMBER.findall(body)), default=0)
+    added = [_story_chapter(last + i, s) for i, s in enumerate(sessions, start=1)]
+    return _CHAPTER_BREAK.join([body.rstrip(), *added] if body.strip() else added)
+
+
 @task_body(task_name="update_campaign_storyline", subject="session", loads=Session)
 async def _update_campaign_storyline_async(
-    db, session, *, full_regenerate: bool = False
+    db, session, *, full_regenerate: bool = False, append: bool = False
 ) -> None:
     from datetime import datetime, timezone
 
@@ -8670,25 +8698,11 @@ async def _update_campaign_storyline_async(
         )
         return
 
-    # Build body: one chapter per session, title + summary concatenated.
-    def _chapter(i: int, s: Session) -> str:
-        title = s.title or f"Session {i + 1}"
-        return f"Chapter {i + 1} — {title}\n\n{s.summary or ''}"
-
-    if full_regenerate:
-        new_body = "\n\n---\n\n".join(
-            _chapter(i, s) for i, s in enumerate(completed_sessions)
-        )
-    else:
-        # Append only the sessions not yet in the existing body by rebuilding
-        # from scratch — cheaper than diffing and guarantees correct numbering
-        # if any earlier summaries were edited.
-        new_body = "\n\n---\n\n".join(
-            _chapter(i, s) for i, s in enumerate(completed_sessions)
-        )
-
+    # Locked, so a GM's save lands before this or after it, never underneath.
     storyline = await db.scalar(
-        select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+        select(CampaignStoryline)
+        .where(CampaignStoryline.campaign_id == campaign_id)
+        .with_for_update()
     )
     if storyline is None:
         storyline = CampaignStoryline(campaign_id=campaign_id)
@@ -8702,10 +8716,10 @@ async def _update_campaign_storyline_async(
     # of a GM's writing was one recorded session away from being gone.
     #
     # The explicit regenerate (full_regenerate=True) is the GM saying "rebuild
-    # it anyway", so it proceeds and clears the mark. That is also what finally
-    # makes the flag mean something: both branches above still compute the same
-    # body, so this is the only place the two paths actually differ.
-    if storyline.manually_edited_at is not None and not full_regenerate:
+    # it anyway", so it proceeds and clears the mark. "Add a chapter" keeps
+    # every word of theirs and writes after it (D406).
+    edited = storyline.manually_edited_at is not None and not full_regenerate
+    if edited and not append:
         logger.info(
             "update_campaign_storyline: campaign %s was hand-edited at %s — "
             "leaving it alone (regenerate explicitly to rebuild)",
@@ -8722,12 +8736,19 @@ async def _update_campaign_storyline_async(
         )
         return
 
-    storyline.body = new_body
-    storyline.last_updated_session_id = session.id
+    if edited:
+        # Still the GM's story, so the mark stays.
+        storyline.body = _with_chapters(
+            storyline.body or "", _not_in_the_story(storyline, completed_sessions)
+        )
+    else:
+        storyline.body = _CHAPTER_BREAK.join(
+            _story_chapter(i, s) for i, s in enumerate(completed_sessions, start=1)
+        )
+        storyline.manually_edited_at = None
+    # The last session the story covers, not the one whose summary changed.
+    storyline.last_updated_session_id = completed_sessions[-1].id
     storyline.generated_at = datetime.now(timezone.utc)
-    # A rebuild the GM asked for replaces their draft knowingly, so the body is
-    # generated again and the mark no longer applies.
-    storyline.manually_edited_at = None
     await db.commit()
     await pst.mark(db, session.id, pst.CAMPAIGN_STORYLINE, pst.SUCCEEDED)
     logger.info(

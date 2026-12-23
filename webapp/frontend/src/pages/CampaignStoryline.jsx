@@ -206,30 +206,39 @@ const VOICES = [
  * Both are queued work the page cannot wait on — the server answers 202 and a
  * worker does the writing — so the page says what is happening and asks again
  * until the answer changes (`WK-018`, `IS-369`: a line where the action was
- * taken, never a banner that vanishes). It gives up after a few minutes rather
- * than asking for ever; the chapter is still written, and a reload shows it.
+ * taken, never a banner that vanishes). The answer has changed when the story
+ * was written at another time than before (`version`), not when there is one:
+ * the old story is there all along (#1718). It gives up after a few minutes
+ * rather than asking for ever, and says so; the chapter may still come.
  */
 const ASK_EVERY = 5000;
 const GIVE_UP_AFTER = 3 * 60 * 1000;
 
-function useWriting(onCheck) {
-  const [writing, setWriting] = useState(null);
+function useWriting(version, onCheck) {
+  // { what: "all" | "append", from: the version it was asked for over, late }
+  const [asked, setAsked] = useState(null);
   const check = useRef(onCheck);
   useEffect(() => {
     check.current = onCheck;
   });
 
+  const waiting = Boolean(asked) && !asked.late && asked.from === version;
+
   useEffect(() => {
-    if (!writing) return undefined;
+    if (!waiting) return undefined;
     const started = Date.now();
     const timer = setInterval(() => {
-      if (Date.now() - started > GIVE_UP_AFTER) setWriting(null);
+      if (Date.now() - started > GIVE_UP_AFTER) setAsked((was) => was && { ...was, late: true });
       else check.current?.();
     }, ASK_EVERY);
     return () => clearInterval(timer);
-  }, [writing]);
+  }, [waiting]);
 
-  return [writing, setWriting];
+  return {
+    writing: waiting ? asked.what : null,
+    late: Boolean(asked?.late) && asked.from === version,
+    ask: (what, from) => setAsked({ what, from, late: false }),
+  };
 }
 
 /* ── The page ─────────────────────────────────────────────────────────────── */
@@ -238,22 +247,21 @@ export default function CampaignStoryline() {
   const { id: campaignId } = useParams();
   const { gm } = useIsGm(campaignId);
 
-  const story = useAsync(async () => {
-    try {
-      return await fetchStoryline(campaignId);
-    } catch (e) {
-      // A missing story is "No story yet", not a failure (WK-028).
-      if (e?.status === 404) return null;
-      throw e;
-    }
-  });
+  const story = useAsync(
+    async () => {
+      try {
+        return await fetchStoryline(campaignId);
+      } catch (e) {
+        // A missing story is "No story yet", not a failure (WK-028).
+        if (e?.status === 404) return null;
+        throw e;
+      }
+    },
+    { keep: true },
+  );
 
   const timeline = useAsync(() => fetchTimeline(campaignId, { kinds: "session,milestone,wiki" }));
 
-  /* Both halves are read on the campaign in the address, not once on mount:
-     the route keeps this component alive when the id under it changes, so an
-     `immediate` run would leave one campaign's story over another's. `run` is
-     stable and reads the latest function, so it picks up the new id. */
   const { run: loadStory } = story;
   const { run: loadTimeline } = timeline;
   useEffect(() => {
@@ -274,7 +282,7 @@ export default function CampaignStoryline() {
     return () => ctrl.abort();
   }, [campaignId]);
 
-  const storyline = story.status === "done" ? story.result : undefined;
+  const storyline = story.result;
   const entries = useMemo(
     () => (timeline.status === "done" && Array.isArray(timeline.result) ? timeline.result : []),
     [timeline.status, timeline.result],
@@ -397,6 +405,14 @@ function Prose({ body, links }) {
   return <div className="prose qb-story__prose">{parts}</div>;
 }
 
+function TakingLong() {
+  return (
+    <p className="form__hint" role="status">
+      This is taking longer than usual. Reload the page later to see whether it’s done.
+    </p>
+  );
+}
+
 function StoryPart({
   campaignId,
   gm,
@@ -418,7 +434,9 @@ function StoryPart({
   const reasonId = useId();
 
   const { run: reload } = story;
-  const [writing, setWriting] = useWriting(reload);
+  const generatedAt = storyline?.generated_at ?? null;
+  const { writing, late, ask } = useWriting(generatedAt, reload);
+  const waitId = useId();
 
   const save = useAsync(async () => {
     await updateStoryline(campaignId, { body: draft });
@@ -433,16 +451,8 @@ function StoryPart({
   const write = useAsync(async (what) => {
     if (what === "append") await appendStorylineChapter(campaignId);
     else await regenerateStoryline(campaignId);
-    setWriting(what);
+    ask(what, generatedAt);
   });
-
-  /* The written story arriving is what ends the wait. */
-  const generatedAt = storyline?.generated_at;
-  useEffect(() => {
-    if (generatedAt) setWriting(null);
-    // `setWriting` is a setState and stable; the two facts above are the deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generatedAt, storyline?.body]);
 
   const dirty = editing && (draft !== (storyline?.body ?? "") || draftVoice !== voice);
   useLeaveGuard(dirty, "the story");
@@ -454,7 +464,7 @@ function StoryPart({
     setEditing(true);
   };
 
-  if (story.status === "idle" || story.busy) {
+  if (story.status === "idle" || (story.busy && storyline === undefined)) {
     return (
       <Section title={THE_STORY} first>
         <Busy>Loading the story…</Busy>
@@ -462,7 +472,8 @@ function StoryPart({
     );
   }
 
-  if (story.failed) {
+  // One check that fails while a chapter is being written is not news.
+  if (story.failed && !writing) {
     return (
       <Section title={THE_STORY} first>
         <Banner
@@ -541,7 +552,11 @@ function StoryPart({
         </p>
         {ready && (
           <div className="row-wrap">
-            <Button variant="primary" busy={write.busy} onClick={() => write.run("all")}>
+            <Button
+              variant="primary"
+              busy={write.busy || Boolean(writing)}
+              onClick={() => write.run("all")}
+            >
               Write it from the recaps
             </Button>
           </div>
@@ -549,6 +564,7 @@ function StoryPart({
         {writing && (
           <Busy>It is being written from the recaps… it appears here when it is done.</Busy>
         )}
+        {late && <TakingLong />}
         {write.failed && (
           <Banner
             kind="warn"
@@ -566,7 +582,7 @@ function StoryPart({
     );
   }
 
-  const nextChapter = chapters(body).filter((p) => p.heading).length + 1;
+  const nextChapter = Math.max(0, ...chapterHeads(body).map((h) => Number(h.n))) + 1;
 
   return (
     <Section
@@ -589,10 +605,24 @@ function StoryPart({
             >
               Add a chapter
             </Button>
-            <Button size="sm" variant="ghost" onClick={open}>
+            {/* An edit started now would be saved over the chapter that is on
+                its way. The line under the head says what it waits for. */}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={Boolean(writing)}
+              aria-describedby={writing ? waitId : undefined}
+              onClick={open}
+            >
               Edit
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={Boolean(writing)}
+              aria-describedby={writing ? waitId : undefined}
+              onClick={() => setAsking(true)}
+            >
               Rewrite it all…
             </Button>
           </span>
@@ -604,14 +634,16 @@ function StoryPart({
           Nothing new to add: every played session is in the story.
         </p>
       )}
-      {writing === "append" && (
-        <Busy>
-          {`Writing Chapter ${nextChapter} from ${newest?.title || "the last session"}… it appears here when it is done.`}
-        </Busy>
+      {writing && (
+        <div id={waitId}>
+          <Busy>
+            {writing === "append"
+              ? `Writing Chapter ${nextChapter} from ${newest?.title || "the last session"}… it appears here when it is done.`
+              : "It is being written again from every recap… it appears here when it is done."}
+          </Busy>
+        </div>
       )}
-      {writing === "all" && (
-        <Busy>It is being written again from every recap… it appears here when it is done.</Busy>
-      )}
+      {late && <TakingLong />}
       {write.failed && (
         <Banner
           kind="warn"

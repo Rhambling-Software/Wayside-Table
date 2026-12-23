@@ -2273,7 +2273,7 @@ A `null` or missing `body` changes nothing.
 
 ### `POST /api/campaigns/{campaign_id}/storyline/append`
 
-Queues the next session's summary to be added to the storyline as a new chapter. It uses the latest played or confirmed session that has a summary.
+Queues a new chapter for each session with a summary that the storyline doesn't cover yet. A storyline a GM has edited keeps its text, and the chapter goes after it. One that nobody has edited is written again from every summary.
 
 **Auth:** `require_gm`.
 

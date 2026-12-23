@@ -7,7 +7,7 @@
  * Those come first, because they are the rows an audit finds missing.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -390,17 +390,96 @@ describe("Storyline · no story yet, three ways (WK-022, WK-023, WK-024)", () =>
     ).toBeInTheDocument();
   });
 
-  it("says so while it is being written, and stops asking when it arrives", async () => {
-    const user = userEvent.setup();
-    asGm();
-    api.fetchStoryline.mockRejectedValue(missing());
-    renderPage();
+});
 
-    await user.click(await screen.findByRole("button", { name: "Write it from the recaps" }));
+/* ── Waiting for the worker ───────────────────────────────────────────────── */
+
+describe("Storyline · waiting for what is being written (#1718)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    asGm();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pass = (ms) => act(() => vi.advanceTimersByTimeAsync(ms));
+  /** Takes 50 ms, as a real answer does, so the page draws while it waits. */
+  const answer = (value) =>
+    api.fetchStoryline.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          setTimeout(() => (value instanceof Error ? reject(value) : resolve(value)), 50);
+        }),
+    );
+  const open = async (value) => {
+    answer(value);
+    renderPage();
+    await pass(100);
+  };
+  const press = async (name) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    await pass(10);
+  };
+  const reads = () => api.fetchStoryline.mock.calls.length;
+
+  it("asks until a first story arrives, then stops", async () => {
+    await open(missing());
+    await press("Write it from the recaps");
     expect(api.regenerateStoryline).toHaveBeenCalledWith(CAMPAIGN);
-    expect(
-      await screen.findByText(/It is being written from the recaps/),
-    ).toBeInTheDocument();
+
+    const before = reads();
+    await pass(10_100);
+    expect(reads()).toBe(before + 2);
+    expect(screen.getByText(/It is being written from the recaps/)).toBeInTheDocument();
+
+    answer(storyline());
+    await pass(5_100);
+    expect(screen.getByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
+    expect(screen.queryByText(/It is being written/)).toBeNull();
+    const after = reads();
+    await pass(30_000);
+    expect(reads()).toBe(after);
+  });
+
+  it("keeps waiting over the story that was already there", async () => {
+    const old = storyline({ last_updated_session_id: "s12" });
+    await open(old);
+    await press("Add a chapter");
+
+    await pass(10_100);
+    expect(screen.getByText(/Writing Chapter 5/)).toBeInTheDocument();
+    // The story stays on the page through every check.
+    expect(screen.getByRole("heading", { name: /Chapter 4/ })).toBeInTheDocument();
+
+    // One check that fails is not the end of the wait, or of the story.
+    answer(broke());
+    await pass(5_100);
+    expect(screen.getByRole("heading", { name: /Chapter 4/ })).toBeInTheDocument();
+
+    answer({ ...old, body: `${STORY}\n\nChapter 5 — New\n\nIt arrived.`, generated_at: "2026-09-10T02:00:00Z" });
+    await pass(5_100);
+    expect(screen.getByText("It arrived.")).toBeInTheDocument();
+    expect(screen.queryByText(/Writing Chapter/)).toBeNull();
+  });
+
+  it("doesn’t start an edit that would be saved over the chapter on its way", async () => {
+    await open(storyline({ last_updated_session_id: "s12" }));
+    await press("Add a chapter");
+
+    const edit = inTheStory().getByRole("button", { name: "Edit" });
+    expect(edit).toBeDisabled();
+    expect(edit).toHaveAccessibleDescription(/Writing Chapter 5/);
+  });
+
+  it("says so when it gives up waiting", async () => {
+    await open(storyline({ last_updated_session_id: "s12" }));
+    await press("Add a chapter");
+    await pass(3 * 60_000 + 10_000);
+
+    expect(screen.getByRole("status")).toHaveTextContent("This is taking longer than usual.");
+    expect(screen.queryByText(/Writing Chapter/)).toBeNull();
+    const after = reads();
+    await pass(30_000);
+    expect(reads()).toBe(after);
   });
 });
 
@@ -511,6 +590,18 @@ describe("Storyline · adding to it (WK-014, WK-015, WK-018)", () => {
         "Writing Chapter 5 from The Drowned Halls… it appears here when it is done.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("numbers it after the last chapter there is, not by how many there are", async () => {
+    const user = userEvent.setup();
+    asGm();
+    api.fetchStoryline.mockResolvedValue(
+      storyline({ body: "Chapter 7 — Late\n\nOnly this one was kept.", last_updated_session_id: "s12" }),
+    );
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Add a chapter" }));
+    expect(await screen.findByText(/^Writing Chapter 8 from/)).toBeInTheDocument();
   });
 
   it("says so when it could not be written", async () => {

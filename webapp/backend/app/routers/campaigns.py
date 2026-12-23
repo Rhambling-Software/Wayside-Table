@@ -8623,7 +8623,10 @@ async def append_storyline_chapter(
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Append the next unincorporated session as a new chapter (GM only)."""
+    """Add a chapter for each session the story doesn't cover yet (GM only).
+
+    A story a GM has edited keeps its text; the chapter goes after it (D406).
+    """
     from sqlalchemy import select as sel
     from app.models.session import Session, SessionStatus
 
@@ -8646,7 +8649,7 @@ async def append_storyline_chapter(
 
     from app.tasks.reminder_tasks import update_campaign_storyline
 
-    await enqueue(update_campaign_storyline, str(latest.id))
+    await enqueue(update_campaign_storyline, str(latest.id), append=True)
     return {"detail": "Storyline chapter append queued."}
 
 

@@ -41,6 +41,29 @@ describe("useAsync", () => {
     expect(result.current.result).toBe("again");
   });
 
+  it("`keep` holds the last result while the next run is on its way, and if it fails (#1718)", async () => {
+    let answer;
+    const next = () => new Promise((resolve, reject) => (answer = { resolve, reject }));
+    const { result } = renderHook(() => useAsync(next, { keep: true }));
+    const start = () => act(() => void result.current.run());
+    const end = (how, value) =>
+      act(async () => {
+        answer[how](value);
+        await tick();
+      });
+
+    start();
+    expect(result.current.result).toBeUndefined();
+    await end("resolve", "first");
+    start();
+    expect(result.current).toMatchObject({ status: "busy", result: "first" });
+    await end("reject", new Error("no"));
+    expect(result.current).toMatchObject({ status: "failed", result: "first" });
+    start();
+    await end("resolve", "second");
+    expect(result.current).toMatchObject({ status: "done", result: "second" });
+  });
+
   it("a newer run wins over an older one that finishes later", async () => {
     let resolveFirst;
     const { result } = renderHook(() =>

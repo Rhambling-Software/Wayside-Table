@@ -7,10 +7,14 @@
  *   save.run(draft);
  *   save.status   "idle" | "busy" | "done" | "failed"
  *   save.error    the thrown error while failed
- *   save.result   the resolved value while done
+ *   save.result   the resolved value while done (and after, with `keep`)
  *   save.since    when the current run started (for Busy's clock)
  *   save.retry()  run again with the last arguments
  *   save.reset()  back to idle
+ *
+ * `{ keep: true }` is for a page that asks again for what it already shows: the
+ * last result stays while the next run is on its way, and if that run fails,
+ * so the page isn't taken away and mounted again under the reader (#1718).
  *
  * A run that finishes after the component unmounted, or after a newer run
  * started, is dropped rather than written, so a stale answer never overwrites
@@ -21,7 +25,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function useAsync(fn, { immediate = false, args = [] } = {}) {
+export function useAsync(fn, { immediate = false, args = [], keep = false } = {}) {
   const [state, setState] = useState({ status: "idle", error: null, result: undefined, since: null });
   const seq = useRef(0);
   const alive = useRef(true);
@@ -44,17 +48,20 @@ export function useAsync(fn, { immediate = false, args = [] } = {}) {
   const run = useCallback(async (...a) => {
     const id = ++seq.current;
     last.current = a;
-    setState({ status: "busy", error: null, result: undefined, since: Date.now() });
+    const kept = (was) => (keep ? was.result : undefined);
+    setState((was) => ({ status: "busy", error: null, result: kept(was), since: Date.now() }));
     try {
       const result = await fnRef.current(...a);
       if (id !== seq.current) return undefined;
       if (alive.current) setState({ status: "done", error: null, result, since: null });
       return result;
     } catch (error) {
-      if (alive.current && id === seq.current) setState({ status: "failed", error, result: undefined, since: null });
+      if (alive.current && id === seq.current) {
+        setState((was) => ({ status: "failed", error, result: kept(was), since: null }));
+      }
       return undefined;
     }
-  }, []);
+  }, [keep]);
 
   const retry = useCallback(() => run(...last.current), [run]);
   const reset = useCallback(() => {

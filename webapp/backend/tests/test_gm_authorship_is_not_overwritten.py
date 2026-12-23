@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.campaign_storyline import CampaignStoryline
-from app.models.session import SessionStatus
+from app.models.session import SchedulingMode, Session, SessionStatus
 from app.tasks.reminder_tasks import _update_campaign_storyline_async
 from app.providers.llm import LLMConfig
 
@@ -138,6 +138,101 @@ async def test_an_explicit_regenerate_does_rebuild_a_hand_written_storyline(
     assert "Raw AI summary of session twelve." in storyline.body
     # The body is generated again, so the mark no longer describes it.
     assert storyline.manually_edited_at is None
+
+
+# ── #1718: "Add a chapter" to an edited story (D406) ──────────────────────────
+
+
+async def _played(db, campaign, gm_user, day: int, title: str, summary: str) -> Session:
+    session = Session(
+        campaign_id=campaign.id,
+        created_by=gm_user.id,
+        scheduling_mode=SchedulingMode.direct,
+        title=title,
+        summary=summary,
+        status=SessionStatus.completed,
+        confirmed_time=datetime(2026, 5, day, 18, tzinfo=timezone.utc),
+    )
+    db.add(session)
+    await db.commit()
+    return session
+
+
+async def test_add_a_chapter_goes_after_the_edited_text(
+    gm_client, db, campaign, gm_user, same_task_session
+):
+    first = await _played(db, campaign, gm_user, 1, "The Ledger", "A crate.")
+    await _update_campaign_storyline_async(str(first.id))
+    mine = "Chapter 1 — The Ledger\n\nA crate, and it was empty."
+    await gm_client.patch(
+        f"/api/campaigns/{campaign.id}/storyline", json={"body": mine}
+    )
+    second = await _played(db, campaign, gm_user, 8, "The Accord", "They signed.")
+    third = await _played(db, campaign, gm_user, 15, "Low Tide", "No ferry.")
+
+    # Whichever session's summary changed last, the story covers the newest.
+    await _update_campaign_storyline_async(str(third.id), append=True)
+
+    storyline = await _storyline(db, campaign.id)
+    await db.refresh(storyline)
+    assert storyline.body == "\n\n---\n\n".join(
+        [
+            mine,
+            "Chapter 2 — The Accord\n\nThey signed.",
+            "Chapter 3 — Low Tide\n\nNo ferry.",
+        ]
+    )
+    assert storyline.last_updated_session_id == third.id
+    assert storyline.manually_edited_at is not None
+
+    # Pressed again, or run for an older session: nothing is added twice.
+    whole = storyline.body
+    await _update_campaign_storyline_async(str(second.id), append=True)
+    await db.refresh(storyline)
+    assert storyline.body == whole
+
+
+async def test_add_a_chapter_to_a_story_written_by_hand_takes_the_newest_session(
+    gm_client, db, campaign, gm_user, same_task_session
+):
+    await _played(db, campaign, gm_user, 1, "The Ledger", "A crate.")
+    newest = await _played(db, campaign, gm_user, 8, "The Accord", "They signed.")
+    await gm_client.patch(
+        f"/api/campaigns/{campaign.id}/storyline",
+        json={"body": "Chapter 6 — Before\n\nMy own chronicle."},
+    )
+
+    await _update_campaign_storyline_async(str(newest.id), append=True)
+
+    storyline = await _storyline(db, campaign.id)
+    await db.refresh(storyline)
+    assert storyline.body == (
+        "Chapter 6 — Before\n\nMy own chronicle.\n\n---\n\n"
+        "Chapter 7 — The Accord\n\nThey signed."
+    )
+
+
+async def test_the_story_names_the_last_session_it_covers(
+    db, campaign, gm_user, same_task_session
+):
+    """A corrected old summary rebuilds the story; it is still up to date."""
+    first = await _played(db, campaign, gm_user, 1, "The Ledger", "A crate.")
+    second = await _played(db, campaign, gm_user, 8, "The Accord", "They signed.")
+
+    await _update_campaign_storyline_async(str(first.id))
+
+    storyline = await _storyline(db, campaign.id)
+    assert storyline.last_updated_session_id == second.id
+
+
+async def test_the_add_a_chapter_button_asks_for_an_append(
+    gm_client, db, campaign, gm_user
+):
+    session = await _played(db, campaign, gm_user, 1, "The Ledger", "A crate.")
+    with patch("app.tasks.reminder_tasks.update_campaign_storyline.delay") as queued:
+        r = await gm_client.post(f"/api/campaigns/{campaign.id}/storyline/append")
+    assert r.status_code == 202
+    queued.assert_called_once_with(str(session.id), append=True)
 
 
 # ── #401: canonical-name selection ────────────────────────────────────────────
