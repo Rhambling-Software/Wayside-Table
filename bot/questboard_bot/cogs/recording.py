@@ -61,6 +61,7 @@ from questboard_bot.services.recording_status import (
     unknown_speaker_label,
 )
 from questboard_bot import faces
+from questboard_bot.services import voice_link
 from questboard_bot.utils import capture_health, chime
 from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav, wrap_raw_as_wav
@@ -1213,6 +1214,39 @@ class RecordingCog(commands.Cog, name="Recording"):
         # state insertion) — prevents a second /record start slipping through the gap.
         self._starting: set[int] = set()
         self._publish_tasks: dict[int, asyncio.Task] = {}
+        # Discord's main connection, which a voice drop is weighed against
+        # (D411): whether it is up, and when it last came back.
+        self._gateway_up = True
+        self._gateway_back_at: float | None = None
+
+    # ── Discord's main connection (D411) ──────────────────────────────────────
+
+    #: A voice link lost this soon after the main connection came back was lost
+    #: with it, whatever Discord then says about the channel.
+    GATEWAY_SETTLE_SECONDS = 10.0
+
+    @commands.Cog.listener()
+    async def on_disconnect(self) -> None:
+        self._gateway_up = False
+
+    @commands.Cog.listener()
+    async def on_resumed(self) -> None:
+        self._gateway_is_back()
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        self._gateway_is_back()
+
+    def _gateway_is_back(self) -> None:
+        if not self._gateway_up:
+            self._gateway_up = True
+            self._gateway_back_at = time.monotonic()
+
+    def _gateway_steady(self) -> bool:
+        back = self._gateway_back_at
+        return self._gateway_up and (
+            back is None or time.monotonic() - back > self.GATEWAY_SETTLE_SECONDS
+        )
 
     # ── Telling the backend a recording is starting (D10, D116, #731, #843) ──
 
@@ -1425,7 +1459,7 @@ class RecordingCog(commands.Cog, name="Recording"):
 
             # Join the voice channel using VoiceRecvClient for audio receiving.
             try:
-                vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
+                vc = await voice_channel.connect(cls=voice_link.RecordingVoiceClient)
             except discord.ClientException as exc:
                 await interaction.followup.send(
                     f"I couldn't join the voice channel. Details: {exc}", ephemeral=True
@@ -1491,7 +1525,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             # with the recording (#1382). Both run on one host, so the clocks agree.
             started_utc = time.time()
             sink = PerUserPCMSink(audio_dir, session_uuid, started_at=started_at)
-            vc.listen(sink)
+            feed = voice_link.listen(vc, sink)
 
             # The real flip (#843), now that voice is joined and capture has
             # actually started: nothing left after this can leave the session
@@ -1523,6 +1557,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 announced_in=announced_in,
                 session_number=session_number,
             )
+            rec.feed = feed
             rec.chime = chime_on is not False
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
@@ -1624,7 +1659,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             voice_channel = max(candidates, key=lambda ch: len(ch.members))
 
             try:
-                vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
+                vc = await voice_channel.connect(cls=voice_link.RecordingVoiceClient)
             except discord.ClientException as exc:
                 raise RuntimeError(f"I couldn't join the voice channel. Details: {exc}") from exc
 
@@ -1682,7 +1717,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             started_at = time.monotonic()
             started_utc = time.time()  # t0 on the wall clock (#1382), as above
             sink = PerUserPCMSink(audio_dir, session_id, started_at=started_at)
-            vc.listen(sink)
+            feed = voice_link.listen(vc, sink)
 
             rec = _RecordingSession(
                 session_id=session_id,
@@ -1702,6 +1737,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 announced_in=announced_in,
                 session_number=session_number,
             )
+            rec.feed = feed
             rec.chime = chime_on is not False
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
@@ -1777,7 +1813,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             voice_channel = max(candidates, key=lambda ch: len(ch.members))
 
             try:
-                vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
+                vc = await voice_channel.connect(cls=voice_link.RecordingVoiceClient)
             except discord.ClientException as exc:
                 raise RuntimeError(f"I couldn't join the voice channel. Details: {exc}") from exc
 
@@ -1809,7 +1845,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # One monotonic sample is the test's t0, as for a session.
                 started_at = time.monotonic()
                 sink = PerUserPCMSink(test_dir, test_id, started_at=started_at)
-                vc.listen(sink)
+                feed = voice_link.listen(vc, sink)
             except Exception:
                 # Nothing is capturing; do not leave the bot sitting in voice.
                 try:
@@ -1835,6 +1871,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 started_by=started_by,
                 test_seconds=seconds,
             )
+            rec.feed = feed
             rec.chime = chime_on is not False
             self._active[guild.id] = rec
             # Not persisted for a restart's explanation (#393): a test cut short
@@ -2150,7 +2187,7 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         # The falling chime, while the bot is still in the channel to play it
         # (#1502). Only when the keys came: without them nobody would hear it.
-        if rec.chime and rec.keys_ok:
+        if rec.chime and rec.keys_ok and rec.lost_at is None:
             await chime.play(rec.voice_client, chime.stopped_pcm(), timeout=2.0)
 
         try:
@@ -2158,10 +2195,16 @@ class RecordingCog(commands.Cog, name="Recording"):
         except Exception as exc:
             log.warning("Error stopping recording sink: %s", exc)
 
-        try:
-            await rec.voice_client.disconnect(force=True)
-        except Exception as exc:
-            log.warning("Error disconnecting from voice: %s", exc)
+        if rec.lost_at is not None:
+            # Off the air since then: the tracks end where the audio did, so
+            # the length reported is what was captured.
+            rec.sink.close(pad_to=max(0.0, rec.lost_at - rec.started_at))
+            await voice_link.drop(rec.voice_client)
+        else:
+            try:
+                await rec.voice_client.disconnect(force=True)
+            except Exception as exc:
+                log.warning("Error disconnecting from voice: %s", exc)
 
         if rec.test_id is not None:
             # A test says one thing when it ends — that it has, and where the
@@ -2204,8 +2247,21 @@ class RecordingCog(commands.Cog, name="Recording"):
         text, which needs no voice keys to be seen, and the chime still comes
         if the keys turn up later. Never raises; recording never waits on it.
         """
+        vc = rec.voice_client
+
+        def current() -> bool:
+            # A rejoin (D411) starts a watch of its own for the new connection.
+            return (
+                self._still_recording(rec)
+                and rec.voice_client is vc
+                and rec.lost_at is None
+            )
+
         try:
-            if await chime.wait_for_keys(rec.voice_client):
+            arrived = await chime.wait_for_keys(vc)
+            if not current():
+                return
+            if arrived:
                 rec.keys_ok = True
             else:
                 rec.keys_ok = False
@@ -2213,18 +2269,15 @@ class RecordingCog(commands.Cog, name="Recording"):
                     "CHIME keys_late recording=%s: no voice keys after %ss",
                     rec.session_id or f"test:{rec.test_id}", chime.KEYS_TIMEOUT_SECONDS,
                 )
-                if self._still_recording(rec):
-                    await self._post_quietly(
-                        rec, faces.cannot_hear_yet(_label(rec))
-                    )
-                while self._still_recording(rec) and not chime.keys_ready(rec.voice_client):
+                await self._post_quietly(rec, faces.cannot_hear_yet(_label(rec)))
+                while current() and not chime.keys_ready(vc):
                     await asyncio.sleep(1.0)
-                if not self._still_recording(rec):
+                if not current():
                     return
                 rec.keys_ok = True
                 log.info("CHIME keys_arrived_late recording=%s", rec.session_id or f"test:{rec.test_id}")
-            if rec.chime and self._still_recording(rec):
-                await chime.play(rec.voice_client, chime.ready_pcm())
+            if rec.chime and current():
+                await chime.play(vc, chime.ready_pcm())
         except Exception as exc:  # noqa: BLE001
             log.info("The ready chime did not run: %s", exc)
 
@@ -2263,13 +2316,9 @@ class RecordingCog(commands.Cog, name="Recording"):
         )
 
     async def _end_cut_off(self, guild_id: int, rec: "_RecordingSession") -> None:
-        """End a recording whose capture has already stopped (#1614).
-
-        The receive library closes the sink when the voice connection is gone
-        for good (someone disconnected the bot, or its reconnects ran out), and
-        nothing else in the cog hears about it. Left alone, the recording went
-        on saying it was running until somebody pressed stop. What was captured
-        is handed over as it would be at any other stop.
+        """End a recording whose capture has already stopped (#1614): someone
+        took the bot out of the channel, or it could not get back in (D411).
+        What was captured is handed over as it would be at any other stop.
         """
         if self._active.get(guild_id) is not rec:
             return
@@ -2281,6 +2330,121 @@ class RecordingCog(commands.Cog, name="Recording"):
         if rec.test_id is None:
             await self._post_quietly(rec, faces.recording_cut_off(_label(rec)))
         await self._stop_recording(guild_id, rec.text_channel)
+
+    # ── Losing the voice channel (D411) ───────────────────────────────────────
+
+    #: How long to keep trying to get back into the channel.
+    REJOIN_FOR_SECONDS = 15 * 60.0
+    #: The waits before each try; the last one repeats.
+    REJOIN_WAITS = (0.0, 2.0, 5.0, 10.0, 15.0)
+
+    def _lost_since(self, rec: "_RecordingSession") -> float | None:
+        """When *rec* stopped hearing its channel, or None while it can, or
+        while the library may still get the connection back by itself."""
+        feed = rec.feed
+        if feed is None:
+            return None
+        if feed.ended_at is not None:
+            return min(feed.ended_at, rec.down_since or feed.ended_at)
+        if voice_link.is_up(rec.voice_client):
+            rec.down_since = None
+            return None
+        now = time.monotonic()
+        if rec.down_since is None:
+            rec.down_since = now
+        if now - rec.down_since < voice_link.OWN_RECONNECT_SECONDS:
+            return None
+        return rec.down_since
+
+    def _check_voice(self, guild_id: int, rec: "_RecordingSession") -> bool:
+        """Act on a lost voice connection. False when the recording is over.
+
+        A person taking the bot out of the channel ends the recording; anything
+        else is the network, and the bot goes back (D411). A test is seconds
+        long, so it just ends.
+        """
+        if rec.lost_at is not None:
+            return True  # already on its way back
+        lost_at = self._lost_since(rec)
+        if lost_at is None:
+            return True
+        rec.lost_at = lost_at
+        # Nothing the old connection still delivers may be written after this.
+        rec.feed.cleanup()
+        put_out = (
+            getattr(rec.voice_client, "put_out", False) is True and self._gateway_steady()
+        )
+        if put_out or rec.test_id is not None:
+            # Its own task: stopping cancels the publisher this runs in.
+            asyncio.create_task(
+                self._end_cut_off(guild_id, rec), name=f"cut-off-{guild_id}"
+            )
+            return False
+        log.warning(
+            "VOICE_LINK lost recording=%s: joining the channel again", rec.session_id
+        )
+        asyncio.create_task(self._rejoin(guild_id, rec), name=f"rejoin-{guild_id}")
+        return True
+
+    async def _rejoin(self, guild_id: int, rec: "_RecordingSession") -> None:
+        """Get *rec* back into its voice channel, or end it (D411).
+
+        The sink stays open throughout and every packet is placed against the
+        recording's own start, so the time away becomes silence and what
+        follows lands where it was said.
+        """
+        channel = rec.voice_client.channel
+        give_up_at = time.monotonic() + self.REJOIN_FOR_SECONDS
+        await voice_link.drop(rec.voice_client)
+        tries = 0
+        while self._still_recording(rec) and time.monotonic() < give_up_at:
+            await asyncio.sleep(self.REJOIN_WAITS[min(tries, len(self.REJOIN_WAITS) - 1)])
+            tries += 1
+            if not self._gateway_up or not self._still_recording(rec):
+                continue
+            try:
+                # Discord's main connection may have come back with new objects.
+                channel = self.bot.get_channel(channel.id) or channel
+                vc = await channel.connect(cls=voice_link.RecordingVoiceClient)
+            except Exception as exc:  # noqa: BLE001
+                log.info(
+                    "VOICE_LINK try %d for recording=%s failed: %s",
+                    tries, rec.session_id, exc or type(exc).__name__,
+                )
+                continue
+            if not self._still_recording(rec):
+                # Stopped while this was joining.
+                await voice_link.drop(vc)
+                return
+            try:
+                feed = voice_link.listen(vc, rec.sink)
+            except Exception as exc:  # noqa: BLE001
+                log.info("VOICE_LINK could not listen after rejoining: %s", exc)
+                await voice_link.drop(vc)
+                continue
+            self._back_on_air(rec, vc, feed)
+            return
+        if self._still_recording(rec):
+            log.warning("VOICE_LINK gave up on recording=%s", rec.session_id)
+            await self._end_cut_off(guild_id, rec)
+
+    def _back_on_air(self, rec: "_RecordingSession", vc, feed) -> None:
+        away = time.monotonic() - rec.lost_at
+        rec.voice_client, rec.feed = vc, feed
+        rec.lost_at = rec.down_since = None
+        rec.keys_ok = None
+        # The new connection counts from zero.
+        rec.live_health.restart(rec.sink.packet_stats())
+        log.info("VOICE_LINK back recording=%s after %.0fs", rec.session_id, away)
+        self._watch_keys(rec)
+        now = time.monotonic()
+        if rec.rejoin_said_at is not None and now - rec.rejoin_said_at < self.TROUBLE_EVERY_SECONDS:
+            return  # a link that keeps dropping must not fill the channel
+        rec.rejoin_said_at = now
+        asyncio.create_task(
+            self._post_quietly(rec, faces.recording_rejoined(_label(rec), away)),
+            name=f"rejoined-{rec.guild_id}",
+        )
 
     async def _post_quietly(self, rec: "_RecordingSession", embed: discord.Embed) -> None:
         channel = rec.text_channel
@@ -2355,6 +2519,8 @@ class RecordingCog(commands.Cog, name="Recording"):
                     )
                     return
                 try:
+                    if not self._check_voice(guild_id, rec):
+                        return
                     await self._publish_tick(guild_id, rec)
                     failing = False
                 except Exception as exc:  # noqa: BLE001
@@ -2783,6 +2949,7 @@ class _RecordingSession:
         "test_id", "started_by", "test_seconds", "session_number",
         "live_health", "receive_at_stop",
         "chime", "keys_ok", "trouble_at", "not_saving_at",
+        "feed", "down_since", "lost_at", "rejoin_said_at",
     )
 
     def __init__(
@@ -2846,6 +3013,13 @@ class _RecordingSession:
         self.keys_ok: bool | None = None
         self.trouble_at: float | None = None
         self.not_saving_at: float | None = None  # the same, for #1614's post
+        # The voice link (D411): the current connection's feed into the sink;
+        # when it was first seen down; and when the recording went off the air,
+        # set until it is back.
+        self.feed: voice_link.Feed | None = None
+        self.down_since: float | None = None
+        self.lost_at: float | None = None
+        self.rejoin_said_at: float | None = None  # when the channel was last told
 
 
 # ── The posts' pieces (lane 10) ───────────────────────────────────────────────

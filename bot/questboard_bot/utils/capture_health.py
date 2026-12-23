@@ -178,6 +178,14 @@ class LiveHealth:
         #: subtracts them at the stop.
         self.receive_baseline: dict | None = None
 
+    def restart(self, sink_stats: dict[int, list]) -> None:
+        """Judge from here on: a new voice connection counts from zero, and has
+        its own settling in (D411)."""
+        self._started = None
+        self.receive_baseline = None
+        self._samples.clear()
+        self._samples.append((self._clock(), *totals(sink_stats, None)))
+
     def check(self, sink_stats: dict[int, list], receive: dict | None) -> dict:
         now = self._clock()
         if self._started is None:

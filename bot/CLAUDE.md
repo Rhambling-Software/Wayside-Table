@@ -59,7 +59,8 @@ bot/                          ← bot/ subdirectory in monorepo
 │   │   ├── linking.py        /link, /unlink slash commands
 │   │   ├── recording.py      /record start|stop; voice capture; audio upload
 │   │   └── sessions.py       /next, /recap, /note, /ask slash commands
-│   ├── services/             (empty — all AI/ML work moved to backend)
+│   ├── services/             Discord-side helpers (the voice link, recording status,
+│   │                         Redis bus); all AI/ML work is in the backend
 │   └── utils/
 │       └── audio.py          FFmpeg WAV→MP3 mixer (stays here — Discord-side work)
 ├── requirements.txt
@@ -82,7 +83,8 @@ The planned `/record/status` endpoint will also require `X-Bot-Key`.
 
 ## Recording pipeline
 
-bot joins voice with `VoiceRecvClient` →
+bot joins voice with `RecordingVoiceClient` (`services/voice_link.py`, which also
+holds the rules for losing the channel and going back, D411) →
 `PerUserPCMSink` converts each speaker's frames from Discord's 48 kHz stereo to
 Whisper's 16 kHz mono as they arrive (`utils/resample.py`) and streams the
 result **straight to disk**, one headerless

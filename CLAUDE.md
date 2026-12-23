@@ -163,6 +163,13 @@ A test is attached to no session, its audio is deleted as soon as it is transcri
 sweep must **never** look inside `tests/` — the sweep once would have deleted handed-off
 test directories as empty sessions.
 
+**Losing the voice channel (D411, #1614).** The receive library closes a sink when
+its connection ends, so each connection gets a `Feed` of its own over the
+recording's one sink (`bot/questboard_bot/services/voice_link.py`); never pass the
+sink itself to `listen()`. After a network drop the bot rejoins, for up to 15
+minutes, and carries on in the same tracks: absolute placement makes the time away
+silence. If someone disconnected it, the recording ends and is handed over.
+
 **Crash recovery (#399).** Steps 2–4 all happen at stop, so a bot that dies
 mid-session leaves only the raw per-speaker capture tracks
 (`{audio_temp}/{session_id}_{take_id}_{user_id}_raw.16k-mono.s16le`) — no

@@ -134,7 +134,7 @@ async def test_a_test_is_announced_as_a_test_then_captured_under_tests(
     assert rec.test_id == TEST_ID and rec.session_id is None
     test_dir = tmp_path / TESTS_DIRNAME / str(TEST_ID)
     assert rec.audio_dir == test_dir and test_dir.is_dir()
-    sink = voice_client.listen.call_args.args[0]
+    sink = voice_client.listen.call_args.args[0].sink
     assert isinstance(sink, PerUserPCMSink)
     assert sink._out_dir == test_dir
     # It stops itself after its thirty seconds, not the six-hour cap.

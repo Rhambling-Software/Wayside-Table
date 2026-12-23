@@ -187,6 +187,13 @@ describe("while it records", () => {
     expect(describeLive(LIVE, "s-14").notSaving).toBe(false);
   });
 
+  it("says when the bot is getting back into the voice channel (#1614)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ ...LIVE, reconnecting: true });
+    renderPanel();
+    expect(await screen.findByText("The bot lost the voice channel")).toBeInTheDocument();
+    expect(describeLive(LIVE, "s-14").reconnecting).toBe(false);
+  });
+
   it("says nothing about the audio when it decodes or the bot doesn't check (#1492)", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({
       ...LIVE,

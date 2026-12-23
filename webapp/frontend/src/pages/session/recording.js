@@ -126,6 +126,8 @@ export function describe(live, sessionId, at = null, lost = false) {
     garbled: isLive && live.audio_health?.damaged === true,
     // The bot hears the table but can't write the audio to disk (#1614).
     notSaving: isLive && live.not_saving === true,
+    // The bot lost the voice channel and is on its way back in (#1614, D411).
+    reconnecting: isLive && live.reconnecting === true,
   };
 }
 

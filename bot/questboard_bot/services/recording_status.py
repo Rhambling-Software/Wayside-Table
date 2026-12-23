@@ -101,6 +101,9 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
     not_saving = getattr(rec.sink, "not_saving", None)
     if callable(not_saving) and not_saving() is True:
         audio_health["not_saving"] = True
+    # Off the air, and on its way back into the voice channel (D411). Additive.
+    if isinstance(getattr(rec, "lost_at", None), float):
+        audio_health["reconnecting"] = True
 
     test_id = getattr(rec, "test_id", None)
     if test_id is not None:

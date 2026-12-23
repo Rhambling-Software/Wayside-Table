@@ -267,6 +267,7 @@ ROWS: dict[str, Row] = {
     "cannot_hear_yet": Row(lambda n, p, t: faces.cannot_hear_yet(t), t="title", why="the session's title lands in the embed title, after the number (#1502)"),
     "audio_trouble": Row(lambda n, p, t: faces.audio_trouble(t), t="title", why="the session's title lands in the embed title, after the number (#1502)"),
     "audio_not_saving": Row(lambda n, p, t: faces.audio_not_saving(t), t="title", why="the session's title lands in the embed title, after the number (#1614)"),
+    "recording_rejoined": Row(lambda n, p, t: faces.recording_rejoined(t, 130.0), t="title", why="the session's title lands in the embed title, after the number (D411)"),
     "recording_cut_off": Row(lambda n, p, t: faces.recording_cut_off(t), t="title", why="the session's title lands in the embed title, after the number (#1614)"),
     "recording_saved": Row(lambda n, p, t: faces.recording_saved(t, 3, 600), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
     "nothing_recorded": Row(lambda n, p, t: faces.nothing_recorded(t), t="title", why="the session's title lands in the embed title, after the number (#1184)"),

@@ -70,6 +70,7 @@ GOLDEN = {
     "keys-late": ("warn", f"Not hearing the voice channel yet · Session 14 · {T}", [], None),
     "audio-trouble": ("warn", f"The audio isn't coming through clearly · Session 14 · {T}", [], None),
     "not-saving": ("warn", f"The recording isn't being saved · Session 14 · {T}", [], None),
+    "rejoined": ("warn", f"Recording again · Session 14 · {T}", [], None),
     "cut-off": ("warn", f"Recording ended early · Session 14 · {T}", [], None),
     "limit": ("warn", f"Recording stopped · Session 14 · {T}", [], None),
     "nothing-recorded": ("muted", f"Nothing recorded · Session 14 · {T}", [], None),

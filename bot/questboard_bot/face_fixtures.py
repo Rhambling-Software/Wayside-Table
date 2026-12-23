@@ -295,6 +295,12 @@ def specimens(
             linked=False,
         ),
         Specimen(
+            "rejoined", "#1614", "Back in the voice channel after a network drop",
+            {**base},
+            lambda e: Post(faces.recording_rejoined(label(e), 130.0)),
+            linked=False,
+        ),
+        Specimen(
             "cut-off", "#1614", "Disconnected from the voice channel",
             {**base},
             lambda e: Post(faces.recording_cut_off(label(e))),

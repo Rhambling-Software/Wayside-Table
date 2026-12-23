@@ -302,6 +302,13 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
         </Banner>
       )}
 
+      {rec.reconnecting && (
+        <Banner kind="warn" title="The bot lost the voice channel">
+          It’s trying to get back in. Nothing said until then is recorded. If it can’t get back within 15 minutes, the
+          recording ends and what it has is kept.
+        </Banner>
+      )}
+
       {rec.notSaving && (
         <Banner kind="warn" title="The recording isn’t being saved">
           The bot can’t write the audio to the server’s disk, which may be full. It keeps trying, and what it saved so

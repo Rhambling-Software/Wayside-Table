@@ -1172,8 +1172,20 @@ def audio_not_saving(label: str) -> discord.Embed:
     )
 
 
+def recording_rejoined(label: str, away_s: float) -> discord.Embed:
+    """D411: the bot lost the voice channel, and is recording again."""
+    length = "less than a minute" if away_s < 60 else f"about {duration_phrase(away_s)}"
+    return face(
+        "warn",
+        f"Recording again{SEP}{label}",
+        description=(
+            f"I lost the connection to the voice channel for {length}. I'm back and recording, but anything said in that time is missing."
+        ),
+    )
+
+
 def recording_cut_off(label: str) -> discord.Embed:
-    """#1614: the bot lost the voice channel for good, so the recording ended."""
+    """#1614: the bot is out of the voice channel for good, so the recording ended."""
     return face(
         "warn",
         f"Recording ended early{SEP}{label}",
