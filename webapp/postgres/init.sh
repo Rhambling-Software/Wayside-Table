@@ -22,7 +22,7 @@
 #     future (via ALTER DEFAULT PRIVILEGES), but cannot CREATE or hold
 #     superuser.
 #
-# See docs/OPERATIONS.md ("Existing Installs") for the one-time migration
+# See docs/OPERATIONS.md ("Existing installs: DML-only app user") for the one-time migration
 # that converges deployments whose data dir predates this split (init
 # scripts only run once, against an empty data dir).
 set -e

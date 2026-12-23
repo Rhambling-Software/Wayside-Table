@@ -45,11 +45,20 @@ Each section names the dependency that guards a route: `get_current_user` (any s
 - [Handout printing](#handout-printing)
 - [The in-world calendar](#the-in-world-calendar)
 - [Calendar](#calendar)
+- [Party ledger](#party-ledger)
+- [Parties](#parties)
+- [Reputation and downtime](#reputation-and-downtime)
+- [Maps and atlases](#maps-and-atlases)
+- [Character sheets](#character-sheets)
+- [Stored files](#stored-files)
+- [Setup](#setup)
 - [Admin](#admin)
 - [Content packs](#content-packs)
 - [Rightsholder notices](#rightsholder-notices)
 - [Foundry](#foundry)
 - [Bot API](#bot-api)
+- [Public site](#public-site)
+- [Email links](#email-links)
 - [Health](#health)
 - [Error responses](#error-responses)
 
@@ -521,6 +530,20 @@ campaign with no GM (#644), never the owner, who may not have run anything.
 
 The prompt is never re-raised and has no notification kind: nothing chases it.
 Answering it is [`POST /api/sessions/{id}/feedback`](#post-apisessionssession_idfeedback).
+
+### `GET /api/settings/instance`
+
+Returns instance switches any signed-in user may know about. The campaign settings page uses it to know whether bringing your own AI providers is allowed here, rather than guessing from a `403`.
+
+**Auth:** `get_current_user`.
+
+**Response `200`:**
+```json
+{ "allow_campaign_ai_overrides": true }
+```
+
+---
+
 
 ---
 
@@ -1761,6 +1784,540 @@ The old campaign journal (D47 retired it), kept until the old campaign page stop
   }
 ]
 ```
+
+### `GET /api/campaigns/{campaign_id}/setup`
+
+Returns what "Start a new campaign from this one" and "Save the setup as a file" offer.
+
+**Auth:** `require_gm`. `403` `"Only a GM of this campaign can do this."` for anyone else. A player who owns the campaign can't read it.
+
+**Response `200`:**
+```json
+{
+  "source_name": "string",
+  "groups": [
+    {
+      "kind": "string",
+      "pages": [
+        { "id": "uuid", "title": "string", "kind": "string", "audience": "string", "default_ticked": true }
+      ]
+    }
+  ],
+  "has_maps": true,
+  "map_count": 3,
+  "safety_entries": 2,
+  "packs": [{ "id": "uuid", "name": "string" }],
+  "affirmation": {},
+  "members": { "players": 4, "gms": 1 }
+}
+```
+
+`groups` lists the live pages by kind, the world first. `default_ticked` is `true` for world pages (places, organizations, deities, creatures, artifacts, concepts, historical events, documents and NPCs). Player characters, quests and pages made from a session start unticked. `audience` is the page's audience kind, such as `table`, `party` or `gm`. `safety_entries` counts the table's lines and veils. `packs` lists the campaign's own content packs. `affirmation` is the wording and version to show beside the packs tick, which a clone with `include_packs` must send back. `members` counts everyone but the caller, and leaves out system accounts.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/setup-file`
+
+Builds "Save the setup as a file": a zip that any Quest Board 4.6 or later starts a campaign from with "Start from a file". It holds the settings, game system, calendar, the wiki's templates and reputation levels, the chosen pages and maps, and, if asked, the table's lines and veils. It holds no content packs, which travel as their own `.qbpack`. The change is audited as `campaign.setup.file_saved`.
+
+**Auth:** `require_gm`. `403` `"Only a GM of this campaign can do this."` for anyone else. Limited to 20 requests an hour (`429`).
+
+**Request body:**
+```json
+{ "pages": ["uuid"], "maps": false, "include_safety": false }
+```
+
+`pages` names the pages to copy (up to 20,000). A page not named isn't copied. `maps` adds the campaign's maps. `include_safety` adds the table's lines and veils.
+
+**Response `200`:** the zip as an attachment (`application/zip`, with a `Content-Disposition` filename).
+
+**Errors:**
+- `422`: `"A page you chose isn't in this campaign."` (a page that isn't a live page of this campaign)
+
+---
+
+
+### `GET /api/campaigns/transcription-languages`
+
+Lists the languages a campaign can pin its transcription to, plus the "detect automatically" choice.
+
+**Auth:** `get_current_user`.
+
+**Response `200`:**
+```json
+{
+  "detect": { "value": null, "label": "Detect automatically", "description": "string" },
+  "languages": [{ "code": "en", "name": "English" }]
+}
+```
+
+`languages` is sorted by `name`. A language outside this list is never accepted for a campaign.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/ai-settings`
+
+Returns the campaign's own AI provider settings for transcription and summaries. It never returns a key. It answers even when an admin has turned per-campaign AI off, so a GM can still see what is stored.
+
+**Auth:** `require_gm`.
+
+**Response `200`:**
+```json
+{
+  "llm_endpoint_url": "string",
+  "llm_api_key_set": false,
+  "llm_model": "string",
+  "llm_provider": "string",
+  "llm_provider_choices": ["string"],
+  "llm_context_tokens": "integer | null",
+  "llm_using_instance_default": true,
+  "asr_endpoint_url": "string",
+  "asr_api_key_set": false,
+  "asr_provider": "string",
+  "asr_provider_choices": ["string"],
+  "asr_model": "string",
+  "asr_using_instance_default": true,
+  "updated_at": "datetime | null",
+  "overrides_allowed": true
+}
+```
+
+A campaign with no settings gets blank fields and both `*_using_instance_default` set to `true`. `overrides_allowed` is whether the instance allows per-campaign AI now.
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/ai-settings`
+
+Replaces the campaign's AI provider settings. Both sides are written each time and independently. A blank endpoint URL sends that side back to the instance default. The change is written to the audit log, without any values.
+
+**Auth:** `require_gm`. An admin must have turned per-campaign AI on.
+
+**Request body:**
+```json
+{
+  "llm_endpoint_url": "",
+  "llm_api_key": "",
+  "clear_llm_key": false,
+  "llm_model": "",
+  "llm_provider": "",
+  "llm_context_tokens": "integer | null",
+  "asr_endpoint_url": "",
+  "asr_api_key": "",
+  "clear_asr_key": false,
+  "asr_provider": "",
+  "asr_model": ""
+}
+```
+
+Every field is optional. The URLs, models and providers are replaced by what is sent. A blank provider means "detect it from the URL". A blank key keeps the stored key, and `clear_llm_key` or `clear_asr_key` deletes it. A `llm_context_tokens` of `0` or `null` means "work it out from the model". Endpoint URLs go through the instance's URL policy.
+
+**Response `200`:** the settings, in the shape of `GET`, with `overrides_allowed: true`.
+
+**Errors:**
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
+- `400`: `"LLM endpoint URL: {reason}"` or `"Transcription endpoint URL: {reason}"` for an address the URL policy refuses.
+- `400`: `"Quest Board doesn't know the {LLM|ASR} provider “{name}”. Choose one of: {list}, or leave it blank to detect it from the endpoint URL."`
+- `400`: a message that the transcription provider needs a model, from the same check the admin settings use.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/ai-settings`
+
+Removes the campaign's AI settings on both sides, including the stored keys. It succeeds when there are none.
+
+**Auth:** `require_gm`. An admin must have turned per-campaign AI on.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/ai-settings/test-asr`
+
+Tests the campaign's own transcription endpoint with 1 second of silence. It never tests the instance's. Limited to 10 requests a minute.
+
+**Auth:** `require_gm`. An admin must have turned per-campaign AI on.
+
+**Response `200`:** a failed test is still a `200`.
+```json
+{
+  "ok": true,
+  "transcript": "string",
+  "elapsed_ms": 0,
+  "provider": "string | null",
+  "gaps": ["string"]
+}
+```
+
+On failure, `ok` is `false` and `error` holds the reason, for example `"Could not reach the transcription service — check Endpoint URL"`. If the saved URL is no longer accepted, `error` is `"This campaign's transcription endpoint was rejected — check the URL."`
+
+**Errors:**
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
+- `400`: `"This campaign has no endpoint of its own, and it uses the instance default. An admin can test the endpoint in Admin → Bot Settings."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/ai-settings/test-llm`
+
+Tests the campaign's own summary model endpoint. It never tests the instance's. Limited to 10 requests a minute.
+
+**Auth:** `require_gm`. An admin must have turned per-campaign AI on.
+
+**Response `200`:** a failed test is still a `200`.
+```json
+{
+  "ok": true,
+  "response": "string",
+  "elapsed_ms": 0,
+  "provider": "string | null",
+  "provider_pinned": "boolean | null",
+  "gaps": ["string"]
+}
+```
+
+On failure, `ok` is `false` and `error` holds the reason (at most 300 characters), with `provider`, `provider_pinned` and `gaps` alongside. If the saved URL is no longer accepted, `error` is `"This campaign's LLM endpoint was rejected — check the URL."` and `gaps` is empty.
+
+**Errors:**
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
+- `400`: `"This campaign has no endpoint of its own, and it uses the instance default. An admin can test the endpoint in Admin → Bot Settings."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/analytics/share-token`
+
+Creates a public analytics share token for the campaign, or replaces the current one. The old link stops working.
+
+**Auth:** `require_gm`.
+
+**Response `200`:**
+```json
+{ "share_token": "string", "share_url": "string" }
+```
+
+`share_url` is `{app_url}/analytics/share/{share_token}`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that campaign. Check the link and try again."`
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/analytics/share-token`
+
+Revokes the public analytics share token. The link stops working at once.
+
+**Auth:** `require_gm`.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that campaign. Check the link and try again."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/discord-guilds`
+
+Lists the Discord servers the bot shares with the signed-in GM's verified Discord link, for the server picker.
+
+**Auth:** `require_gm`. The list depends on the caller's own Discord link, never on the campaign.
+
+**Response `200`:**
+```json
+{
+  "linked": true,
+  "guilds": [{ "id": "string", "name": "string", "member_count": "integer | null" }]
+}
+```
+
+A GM with no verified Discord link gets `{ "linked": false, "guilds": [] }`.
+
+**Errors:**
+- `502`: `"No Discord bot URL is set for this instance. An admin sets it in Admin → Bot Settings."`
+- `502`: `"Quest Board couldn't reach the Discord bot. Check that the bot is running. Details: {details}"`
+- `502`: `"The bot is older than this Quest Board instance, and has no server picker. Upgrade it, or manually specify the server ID."`
+- `502`: `"The bot answered with an error. Try again. Details: HTTP {status}"`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/discord-guilds/{guild_id}/channels`
+
+Lists the text and voice channels the bot can see in one of the GM's Discord servers, for the channel pickers.
+
+**Auth:** `require_gm`. The bot checks that the caller's own linked Discord account is in that server.
+
+**Path:** `guild_id` is the Discord server ID, as a string.
+
+**Response `200`:**
+```json
+{
+  "linked": true,
+  "text_channels": [{ "id": "string", "name": "string" }],
+  "voice_channels": [{ "id": "string", "name": "string" }]
+}
+```
+
+A GM with no verified Discord link gets `{ "linked": false, "text_channels": [], "voice_channels": [] }`.
+
+**Errors:**
+- `404`: `"That server isn't one the bot can see you in."`
+- `502`: the same four messages as `discord-guilds`, except the "older bot" one.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/discord-test`
+
+Tests one half of a campaign's Discord setup, the notification channel or the webhook, and reports the result. Limited to 10 requests a minute.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{
+  "target": "channel | webhook",
+  "guild_id": "string | null",
+  "channel_id": "string | null",
+  "webhook_url": "string | null"
+}
+```
+
+`guild_id` and `channel_id` are at most 30 characters, `webhook_url` at most 500. A field left out falls back to the value stored on the campaign, so a GM can test an edit before saving it.
+
+**Response `200`:** `{ "ok": true }` when the test message was sent, otherwise `{ "ok": false, "error": "string" }`. A failed test is still a `200`. For `channel`, the result is also saved as the campaign's Discord delivery status, except when the bot can't be reached.
+
+Messages in `error`:
+
+- `target: "webhook"`: `"No Discord webhook URL to test."`, `"That is not a Discord webhook URL."`, `"Discord rejected the webhook (HTTP {status})."`, `"Could not reach Discord: {details}"`.
+- `target: "channel"`: `"No notification channel ID to test."`, a message that the ID must be digits only, `"No Discord bot URL is configured for this instance."`, `"Could not reach the Discord bot: {details}"`, a message that the bot is older than Quest Board and has no channel test, `"The bot returned HTTP {status}."`, `"The bot returned an unreadable response."`, or the bot's own message.
+
+**Errors:**
+- `404`: `"Quest Board can't find that campaign. Check the link and try again."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/highlights`
+
+Lists the campaign's quote board: every approved quote across its sessions, newest first. Moments aren't included.
+
+**Auth:** `require_campaign_member`.
+
+**Query parameters:** `limit` and `offset` as in [Pagination](#pagination), and:
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `speaker` | string | No | Only this speaker's quotes (max 200 chars) |
+| `best_only` | boolean | No | Only the lines of the night, default `false`. A vote that hasn't closed has no line yet |
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "session_id": "uuid",
+    "session_title": "string | null",
+    "speaker": "string | null",
+    "text": "string",
+    "timestamp_ref": "string | null",
+    "created_at": "datetime",
+    "is_best": false
+  }
+]
+```
+
+The `X-Total-Count` header carries the total. `is_best` is `true` for the session's line of the night, and `false` for every quote of a session whose vote is still open.
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/npcs/{npc_id}`
+
+Updates an NPC in the tracker.
+
+**Auth:** `require_gm`.
+
+**Request body:** any subset of the fields below. A field left out stays as it is.
+```json
+{
+  "name": "string",
+  "description": "string | null",
+  "tags": ["string"],
+  "session_ids": ["uuid"]
+}
+```
+
+`name` is 1 to 200 characters. A `null` for `tags` clears them. `session_ids` replaces the NPC's list of sessions it appeared in; ids that aren't sessions of this campaign are dropped.
+
+**Response `200`:**
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "name": "string",
+  "pronouns": "string | null",
+  "description": "string | null",
+  "tags": ["string"],
+  "created_by": "uuid | null",
+  "created_at": "datetime",
+  "updated_at": "datetime",
+  "appearance_count": 0,
+  "session_ids": ["uuid"]
+}
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find that NPC. Check the link and try again."`
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/npcs/{npc_id}`
+
+Deletes an NPC from the tracker.
+
+**Auth:** `require_gm`.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that NPC. Check the link and try again."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/session-title-suggestions`
+
+Returns the campaign's stored title suggestions for the next session. It never calls the language model, so it answers at once.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+{
+  "suggestions": [{ "title": "string", "description": "string" }],
+  "generated_at": "datetime | null"
+}
+```
+
+`suggestions` is empty when none have been made.
+
+**Errors:**
+- `404`: `"Quest Board can't find that campaign. Check the link and try again."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/session-title-suggestions/generate`
+
+Queues a new set of next-session title suggestions. It runs in the background. Read the results with `GET .../session-title-suggestions`.
+
+**Auth:** `require_gm`.
+
+**Response `202`:**
+```json
+{ "detail": "Generation queued." }
+```
+
+---
+
+### `GET /api/campaigns/{campaign_id}/storyline`
+
+Returns the campaign's storyline.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "body": "string | null",
+  "last_updated_session_id": "uuid | null",
+  "generated_at": "datetime | null",
+  "manually_edited_at": "datetime | null",
+  "updated_at": "datetime",
+  "body_links": [{ "target": "string", "id": "uuid", "campaign_id": "uuid" }]
+}
+```
+
+`manually_edited_at` is set once a GM has edited the body by hand, which stops the automatic rebuild after each session. `body_links` lists only the `[[links]]` in `body` that the caller can open.
+
+**Errors:**
+- `404`: `"No storyline yet."`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/storyline`
+
+Replaces the storyline's body with the GM's own text. It creates the storyline if there isn't one. A hand edit stops the automatic rebuild.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "body": "string | null" }
+```
+
+A `null` or missing `body` changes nothing.
+
+**Response `200`:** the storyline, as above.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/storyline/append`
+
+Queues the next session's summary to be added to the storyline as a new chapter. It uses the latest played or confirmed session that has a summary.
+
+**Auth:** `require_gm`.
+
+**Response `202`:**
+```json
+{ "detail": "Storyline chapter append queued." }
+```
+
+**Errors:**
+- `409`: `"No session in this campaign has a summary yet."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/storyline/regenerate`
+
+Queues a rebuild of the whole storyline from scratch, from the latest played or confirmed session that has a summary.
+
+**Auth:** `require_gm`.
+
+**Response `202`:**
+```json
+{ "detail": "Full storyline regeneration queued." }
+```
+
+**Errors:**
+- `409`: `"No session in this campaign has a summary yet."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/unlinked-members`
+
+Lists the imported member stubs that no user account has claimed yet.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** a list.
+```json
+[
+  {
+    "id": "uuid",
+    "display_name": "string",
+    "role": "string",
+    "character_name": "string | null",
+    "character_pronouns": "string | null",
+    "character_lore_entry_id": "uuid | null",
+    "owner_assignments": [
+      { "lore_entry_id": "uuid", "lore_entry_title": "string", "owner_role": "string" }
+    ]
+  }
+]
+```
+
+`owner_assignments` is sorted by page title, then role.
+
+---
+
 
 ---
 
@@ -3228,6 +3785,672 @@ The event spans 4 hours from the confirmed time (no actual end-time data is stor
 **Error responses:**
 - `400`: Session isn't confirmed
 
+### `DELETE /api/sessions/{session_id}/attendance-proposals`
+
+Throws away a session's attendance suggestions and the list of speakers Quest Board couldn't match to a member.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `204`.** Idempotent: with nothing to discard it still answers `204`.
+
+---
+
+### `GET /api/sessions/{session_id}/attendance-proposals`
+
+Returns the attendance Quest Board suggests from the recording, and the speakers it couldn't match to a member.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:**
+```json
+{
+  "proposals": [
+    { "user_id": "uuid", "display_name": "string", "source": "spoke | in_channel_silent" }
+  ],
+  "unmatched_speakers": ["string"]
+}
+```
+
+`unmatched_speakers` holds speaker names whose Discord account matched no verified member. Quest Board never applies them. Both lists are empty when nothing was suggested.
+
+---
+
+### `POST /api/sessions/{session_id}/attendance-proposals/apply`
+
+Records every suggestion as attended for members who have no attendance row yet, then deletes the suggestions. A row someone set by hand is never changed.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:**
+```json
+{ "applied": 3, "skipped_existing": 1 }
+```
+
+`skipped_existing` counts members who already had a row. `unmatched_speakers` stays for separate handling.
+
+---
+
+### `GET /api/sessions/{session_id}/audio/reprocess`
+
+Says whether the session's recording can be processed again, and why not when it can't.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:**
+```json
+{ "allowed": true, "reason": "string | null", "estimate_minutes": 35 }
+```
+
+`reason` is the sentence a GM reads, and is `null` when `allowed` is `true`. `estimate_minutes` is about how long processing takes, rounded up to 5 minutes, or `null` when unknown. This is the same rule the `POST` applies, except the `POST` also checks that the files are on disk.
+
+---
+
+### `POST /api/sessions/{session_id}/audio/reprocess`
+
+Processes the session's recording again. The current transcript and summary are kept as versions the GM can put back. Administrators use `POST /api/admin/sessions/{session_id}/audio/reprocess`.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `202`:**
+```json
+{ "detail": "Audio processing re-queued." }
+```
+
+**Errors:**
+- `409`: the reason `GET` gives, as one of:
+  - `"A recording from one microphone can't be processed again. Name its voices again to write a new summary."`
+  - `"The recording has been deleted, so it can't be processed again."`
+  - `"The recording is in the bin. Take it out of the bin to process it again."`
+  - `"There is no recording to process again."`
+  - `"This recording is already being processed."`
+  - `"This session is approved. Withdraw the approval to process it again."`
+  - `"The transcript is in the bin. Take it out of the bin to process the recording again."`
+  - `"The recording's files can't be found, so it can't be processed again."`
+
+---
+
+### `POST /api/sessions/{session_id}/cancel`
+
+Cancels a session, optionally with a reason, and tells the table. The reason goes in the cancellation email and in the bot's `session_cancelled` event. `DELETE /api/sessions/{session_id}` does the same with no reason.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body (optional):**
+```json
+{ "reason": "string | null" }
+```
+
+`reason` is at most 500 characters and is trimmed. A blank reason is stored as none. Cancelling a session that was canceled and reinstated replaces the earlier reason.
+
+**Response `200`:** the full `SessionResponse`.
+
+**Errors:**
+- `400`: `"Session is already cancelled"`
+
+---
+
+### `POST /api/sessions/{session_id}/canonical-names`
+
+Saves a name the GM chose for something in the session (a tavern, an NPC) and makes a page for it in the campaign wiki. Later summaries use the name. The existing summary isn't rewritten.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body:**
+```json
+{
+  "category": "string",
+  "prompt": "string | null",
+  "selected_name": "string",
+  "selected_description": "",
+  "options": [{ "name": "string", "description": "" }]
+}
+```
+
+`category` is 1 to 50 characters, `prompt` at most 500, `selected_name` 1 to 120, `selected_description` at most 5,000. The page's type is `category` lowercased when it's a page type, otherwise `concept`. The page is linked to the session.
+
+**Response `200`:** the full `SessionResponse`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that session. Check the link and try again."` (the session was removed while saving)
+
+---
+
+### `GET /api/sessions/{session_id}/character-overrides`
+
+Lists, for each member with a character in the campaign, who they played at this session and who they could have played.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** array with one entry per member:
+```json
+{
+  "user_id": "uuid",
+  "character_id": "uuid | null",
+  "pinned": false,
+  "characters": [
+    { "id": "uuid", "name": "string", "pronouns": "string | null", "is_active": true }
+  ]
+}
+```
+
+`character_id` is the character this session attributes to the member: the pin when there is one, otherwise their active character. It's `null` only when none of their characters is active. `pinned` is `true` when `character_id` is a pin made for this session. `characters` lists every character the member runs in this campaign, active first.
+
+---
+
+### `PUT /api/sessions/{session_id}/character-overrides/{user_id}`
+
+Pins which character a member played at this session, or clears the pin. A pin keeps a later change of active character from relabeling this session, for example when it's processed again.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Path:** `user_id` is the member.
+
+**Request body:**
+```json
+{ "character_id": "uuid | null" }
+```
+
+`null` clears the pin, and the session goes back to the member's active character.
+
+**Response `204`.**
+
+**Errors:**
+- `400`: `"That character does not belong to this player."` (the character isn't this member's, or isn't in this campaign)
+
+---
+
+### `POST /api/sessions/{session_id}/complete`
+
+Marks a confirmed or in-progress session as played. Quest Board tells the bot when the campaign has a Discord server.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** the full `SessionResponse`.
+
+**Errors:**
+- `400`: `"Cannot complete a session with status '<status>'"`, for any status other than `confirmed` or `in_progress`.
+
+---
+
+### `POST /api/sessions/{session_id}/delete`
+
+Deletes a session nothing has happened on, with no notice to anyone. `DELETE /api/sessions/{session_id}` cancels a session and tells the table. This route is for a session that was never announced, answered or used. The change is audited as `session.deleted`, and a series doesn't make the session again.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `204`.**
+
+**Errors:**
+- `409`: `"Something has happened on this session, so it can only be cancelled, which tells the table."`
+
+---
+
+### `GET /api/sessions/{session_id}/event-people`
+
+Lists names the Reword picker offers for who was involved in an event: the campaign's characters and members first, then NPC pages from the wiki, each group by name. Only pages the table can see are offered.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Query:** `q` (optional, at most 100 characters): a case-insensitive substring to narrow by. Empty offers the first of each group. At most 40 names come back in all.
+
+**Response `200`:**
+```json
+{
+  "people": [
+    { "name": "string", "kind": "character | member | npc", "detail": "string | null" }
+  ]
+}
+```
+
+`detail` tells two names apart: "played by <name>" for a character, `null` for a member, "NPC page" for an NPC. Reading changes nothing. Saving the people is the Reword correction's `actors`.
+
+---
+
+### `GET /api/sessions/{session_id}/gold`
+
+Lists the gold entries recorded for this session.
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Response `200`:** array of `GoldResponse`:
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "session_id": "uuid | null",
+  "amount": "decimal",
+  "currency": "string | null",
+  "description": "string | null",
+  "member_user_id": "uuid | null",
+  "created_by_id": "uuid | null",
+  "created_at": "datetime",
+  "character_id": "uuid | null",
+  "party_id": "uuid | null",
+  "deleted_at": "datetime | null"
+}
+```
+
+`amount` is signed: positive adds gold, negative takes it away.
+
+---
+
+### `GET /api/sessions/{session_id}/highlights`
+
+Lists the session's highlights (quotes and moments).
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Response `200`:** array of `HighlightResponse`, ordered by `kind`, then `created_at`:
+```json
+{
+  "id": "uuid",
+  "session_id": "uuid",
+  "campaign_id": "uuid",
+  "kind": "quote | moment",
+  "speaker": "string | null",
+  "text": "string",
+  "timestamp_ref": "string | null",
+  "approved": true,
+  "created_at": "datetime",
+  "is_best": false
+}
+```
+
+A GM sees every highlight, drafts included. Everyone else sees only approved ones. `is_best` marks the line of the night. It's `false` for everyone while the table's vote for it is waiting or open.
+
+---
+
+### `POST /api/sessions/{session_id}/highlights`
+
+Adds a highlight to the session. It starts as an unapproved draft.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body:**
+```json
+{
+  "kind": "quote | moment",
+  "speaker": "string | null",
+  "text": "string",
+  "timestamp_ref": "string | null"
+}
+```
+
+`text` is 1 to 2,000 characters, `speaker` at most 200, `timestamp_ref` at most 20.
+
+**Response `201`:** `HighlightResponse`.
+
+---
+
+### `DELETE /api/sessions/{session_id}/highlights/{highlight_id}`
+
+Deletes a highlight.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `204`.**
+
+**Errors:**
+- `404`: `"Quest Board can't find that highlight. Check the link and try again."`
+
+---
+
+### `PATCH /api/sessions/{session_id}/highlights/{highlight_id}`
+
+Edits a highlight. Fields left out or `null` aren't changed.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body:** any of `kind`, `speaker`, `text`, `timestamp_ref`, with the limits `POST` has.
+
+**Response `200`:** `HighlightResponse`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that highlight. Check the link and try again."`
+
+---
+
+### `GET /api/sessions/{session_id}/line-of-the-night`
+
+Says what the caller may know about the session's line of the night: the state, the winner once it's known, and the caller's own vote.
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Response `200`:** `LineOfTheNightResponse`:
+```json
+{
+  "mode": "string",
+  "state": "gm | waiting | open | closed",
+  "closes_at": "datetime | null",
+  "closed_at": "datetime | null",
+  "best_highlight_id": "uuid | null",
+  "my_vote_highlight_id": "uuid | null",
+  "can_vote": false,
+  "can_pick": false,
+  "needs_gm_pick": false,
+  "vote_counts": { "<highlight_id>": 3 },
+  "total_votes": 5
+}
+```
+
+`state` is `gm` (the GM picks), `waiting` (the table votes, and the summary isn't approved yet), `open` (voting is open) or `closed`. `vote_counts` and `total_votes` are `null` until voting closes, for everyone. `best_highlight_id` is `null` while a vote is yet to close, and for a player until the summary is approved. `my_vote_highlight_id` is set only while voting is open. `needs_gm_pick` is `true` for a GM when voting closed with a tie or no votes and nothing is chosen. Reading never writes.
+
+---
+
+### `PUT /api/sessions/{session_id}/line-of-the-night`
+
+Sets the session's line of the night to one highlight, or clears it. Choosing another highlight moves it. Where the table votes, the GM picks only after voting closes.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body:**
+```json
+{ "highlight_id": "uuid | null" }
+```
+
+`null` clears the line.
+
+**Response `200`:** `LineOfTheNightResponse`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that highlight. Check the link and try again."`
+- `409`: `"The table is voting for the line of the night."` or `"Only an approved highlight can be the line of the night."` (a GM who picks the line themselves may pick a draft)
+
+---
+
+### `POST /api/sessions/{session_id}/line-of-the-night/close`
+
+Closes voting early. Quest Board stores the winner. A tie or no votes is left for the GM to decide.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** `LineOfTheNightResponse`.
+
+**Errors:**
+- `409`: `"Voting for the line of the night isn't open."`
+
+---
+
+### `DELETE /api/sessions/{session_id}/line-of-the-night/vote`
+
+Takes back the caller's vote while voting is open.
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Response `200`:** `LineOfTheNightResponse`.
+
+**Errors:**
+- `409`: `"Voting for the line of the night isn't open."`
+
+---
+
+### `PUT /api/sessions/{session_id}/line-of-the-night/vote`
+
+Casts or changes the caller's vote for the line of the night. Every member votes, GMs included.
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Request body:**
+```json
+{ "highlight_id": "uuid" }
+```
+
+**Response `200`:** `LineOfTheNightResponse`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that highlight. Check the link and try again."`
+- `409`: `"Voting for the line of the night isn't open."` or `"Only an approved highlight can be the line of the night."`
+
+---
+
+### `GET /api/sessions/{session_id}/loot`
+
+Lists the loot recorded for this session.
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Response `200`:** array of `LootResponse`:
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "session_id": "uuid | null",
+  "name": "string",
+  "qty": 1,
+  "est_value": "string | null",
+  "currency": "string | null",
+  "holder_user_id": "uuid | null",
+  "notes": "string | null",
+  "created_by_id": "uuid | null",
+  "created_at": "datetime",
+  "updated_at": "datetime",
+  "holder": { "kind": "string", "character_id": "uuid | null", "entry_id": "uuid | null", "name": "string | null" },
+  "party_id": "uuid | null",
+  "page": { "id": "uuid", "title": "string" },
+  "deleted_at": "datetime | null"
+}
+```
+
+`holder.name` and `page` are `null` for a page the reader can't see.
+
+---
+
+### `GET /api/sessions/{session_id}/play`
+
+Lists what Foundry recorded while the session was played, in time order. An empty list means no Foundry play was recorded.
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Response `200`:** array of:
+```json
+{
+  "id": "uuid",
+  "kind": "string",
+  "at": "datetime",
+  "offset_s": 12.5,
+  "actor_name": "string | null",
+  "user_name": "string | null",
+  "summary": "string",
+  "data": {},
+  "audience": "public | gm"
+}
+```
+
+Everyone sees what Foundry showed everyone. A GM also sees what it showed only GMs. A player also sees a whisper that named them. A creature the players can't see reads "a creature" to a player. `offset_s` counts seconds from the start of the recording, or from the session's start when there's no recording, and is `null` when neither is set.
+
+---
+
+### `POST /api/sessions/{session_id}/remind-unanswered`
+
+Reminds the people who haven't answered "Are you in?". It posts once in the campaign's Discord channel naming only them, or emails each of them when the campaign has no Discord channel. A reminder can go once every 12 hours per session, shared with the automatic reminder. The change is audited as `session.rsvp_nudged`.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:**
+```json
+{ "reminded": 2, "via": "discord | email | app", "at": "datetime" }
+```
+
+**Errors:**
+- `409`, one of:
+  - `"This campaign is in the bin."`
+  - `"This campaign is archived, so it sends nothing."`
+  - `"Only a confirmed session asks who is in."`
+  - `"This session has already started."`
+  - `"People were reminded recently; you can remind them again after <time>."`
+  - `"Everyone has answered, so there is nobody to remind."`
+  - `"The bot is an older version and cannot post this yet. Ask whoever runs Quest Board to update it."`
+  - `"This campaign reaches Discord only through a webhook, which cannot ping people."`
+  - `"Nobody who has not answered can be reached by email."`
+- `503`: `"The bot is not answering. Try again in a minute."`
+
+---
+
+### `POST /api/sessions/{session_id}/reopen-for-voting`
+
+Puts a session to a new vote. It works from a confirmed or in-progress session, from a pencilled-in session, and from a vote already open. It replaces the time slots (which deletes their votes), clears every "Are you in?" answer, makes the session a proposed vote, and tells everyone.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body:**
+```json
+{ "proposed_times": ["datetime"] }
+```
+
+Offer 2 to 5 times.
+
+**Response `200`:** the full `SessionResponse`.
+
+**Errors:**
+- `400`: `"Cannot reopen a session with status '<status>' for voting"`
+- `422`: `"Offer at least two times. One is not a vote; to set a time, move the session instead."` or `"A vote can offer at most five times. Remove one first."`
+
+---
+
+### `GET /api/sessions/{session_id}/reschedule-preview`
+
+Shows what moving the session to a new time would do, without saving anything. It uses the same plan as the move itself.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Query:** `to` (required, datetime): the new time. It needs a UTC offset.
+
+**Response `200`:** `RipplePreview`:
+```json
+{
+  "session_id": "uuid",
+  "from": "datetime | null",
+  "to": "datetime",
+  "moves": [
+    { "session_id": "uuid", "number": 4, "title": "string | null", "from": "datetime | null", "to": "datetime" }
+  ],
+  "stopped_at": {
+    "session_id": "uuid", "number": 5, "title": "string | null", "when": "datetime | null",
+    "reason": "moved_by_hand | cancelled | played | voting | pencilled"
+  },
+  "same_day": [
+    { "session_id": "uuid", "number": 6, "title": "string | null", "when": "datetime | null" }
+  ]
+}
+```
+
+`moves` lists the later series sessions that would move with it, in date order, and is empty when nothing else moves. `stopped_at` is the session where the walk stopped without moving it, or `null`. `same_day` lists other sessions of the series on the day the move lands on.
+
+**Errors:**
+- `400`: `"Session is not confirmed; use proposed_times to edit slots"` (only a confirmed, in-progress or pencilled-in session can move)
+- `422`: `"The time needs a timezone offset."`
+
+---
+
+### `GET /api/sessions/{session_id}/transcript-versions`
+
+Lists the last 5 versions of the session's transcript, newest first. The first one is showing.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** array of:
+```json
+{
+  "id": "uuid",
+  "source": "pipeline | gm_edit | put_back | import | erasure | legacy",
+  "created_at": "datetime",
+  "created_by": { "id": "uuid", "name": "string" },
+  "restored_from_id": "uuid | null",
+  "showing": true,
+  "preview": "string"
+}
+```
+
+`created_by` is `null` for what the pipeline, an import or the upgrade wrote, and once the account has gone. `restored_from_id` is the version a `put_back` copied, when known. `preview` is the first 160 characters or so on one line. The list is empty for a session never transcribed.
+
+**Errors:**
+- `409`: `"The transcript is in the trash. Restore it to see its versions."`
+
+---
+
+### `GET /api/sessions/{session_id}/transcript-versions/{version_id}`
+
+Returns one transcript version with its whole text.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** the list item above, plus `"text": "string"`.
+
+**Errors:**
+- `404`: `"That version of the transcript doesn't belong to this session."`
+- `409`: `"The transcript is in the trash. Restore it to see its versions."`
+
+---
+
+### `POST /api/sessions/{session_id}/unapprove`
+
+Withdraws a GM's approval of the session's summary, so it can be corrected. Highlights go back to GM-only drafts. In a campaign where the table votes on the line of the night, the vote is undone and the winner cleared (votes already cast stay). The audio's retention state doesn't change, and nothing already posted to Discord is recalled. Approving again posts the summary again. The change is audited as `session.content_unapproved`.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:**
+```json
+{ "detail": "Session content approval withdrawn." }
+```
+
+**Errors:**
+- `409`: `"A GM hasn't approved this session yet."`
+
+---
+
+### `POST /api/sessions/{session_id}/uncancel`
+
+Reinstates a canceled session. It goes back to `confirmed` when it still has a confirmed time, otherwise to `proposed`. The cancellation record (reason, time, who) stays, and `uncancelled_at` is set. The cancellation notice already sent isn't recalled. The change is audited as `session.uncancelled`.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** the full `SessionResponse`.
+
+**Errors:**
+- `409`: `"Cannot reinstate a session with status '<status>'"`
+
+---
+
+### `POST /api/sessions/{session_id}/uncomplete`
+
+Moves a played session back to `confirmed`, to undo a mistake. The completion notice already sent to Discord and notes already added to pages from the shelf stay. The change is audited as `session.uncompleted`.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** the full `SessionResponse`.
+
+**Errors:**
+- `409`: `"Cannot un-complete a session with status '<status>'"`
+
+---
+
+### `GET /api/sessions/{session_id}/xp`
+
+Lists the XP awards recorded for this session.
+
+**Auth:** a member of the session's campaign (`get_session_for_member`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"You aren't a member of this campaign. Ask its GM for an invite link."` for anyone else.
+
+**Response `200`:** array of `XpResponse`:
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "session_id": "uuid | null",
+  "amount": 100,
+  "scope": "party | member",
+  "member_user_id": "uuid | null",
+  "note": "string | null",
+  "created_by_id": "uuid | null",
+  "created_at": "datetime",
+  "character_id": "uuid | null",
+  "party_id": "uuid | null",
+  "deleted_at": "datetime | null"
+}
+```
+
+---
+
+
 ---
 
 ## Recurring series
@@ -4063,6 +5286,46 @@ Idempotent: revoking again keeps the original timestamp. Requires GM role.
 
 **Response `200`:** Updated `ShelfReveal` with `revoked_at` set.
 
+### `POST /api/sessions/{session_id}/shelf/{card_id}/resources`
+
+Changes a rules card's own hit points and conditions. Cards from a wiki page keep theirs on the page's sheet.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body:**
+```json
+{
+  "ops": [
+    { "path": "hp", "op": "add", "value": -5, "part": "current" },
+    { "path": "conditions.frightened", "op": "set", "value": { "value": 2, "until": "end of next turn" } }
+  ]
+}
+```
+
+`ops` holds 1 to 50 changes. Each has `path` (`hp` or `conditions.<slug>`, with a slug of letters, digits, `-` and `_`, at most 60 characters), `op` (`set`, `add` or `reset`), and optionally `value`, `part` (`current` or `temp`, for `hp`) and, unused on a card, `row` and `column`.
+
+- `hp` with `set` or `add` takes a whole number. `current` stays between 0 and the card's maximum. `temp` is never below 0. `reset` clears the card's hit points.
+- A condition with `set` takes `{ "value": 0 to 99 or null, "until": "string" }` (`until` is kept to 100 characters), or `null` to remove it. With `add` it takes a whole number, capped at 99, and the condition is removed when the total reaches 0. `reset` removes it.
+
+Nothing is saved unless every change fits.
+
+**Response `200`:**
+```json
+{
+  "resources": { "hp": { "current": 12, "temp": 0 }, "conditions": { "frightened": { "value": 2, "until": "end of next turn" } } },
+  "hp_max": 20
+}
+```
+
+`resources` is `null` when the card has none left. `hp_max` is `null` when the card has no hit point maximum.
+
+**Errors:**
+- `404`: `"Quest Board can't find that shelf card. Check the link and try again."`
+- `422`: `{ "detail": "Some of that doesn't fit the card.", "errors": [{ "path": "ops[0].value", "message": "is a number" }] }`, or, for a card that isn't from the rules, `{ "detail": "Only a card from the rules keeps its own hit points; a page's are on its sheet.", "errors": [] }`
+
+---
+
+
 ---
 
 ## Scenes
@@ -4090,6 +5353,8 @@ among a campaign's live scenes **ignoring case and spacing**. A taken name is a
   "sort": 0,
   "card_count": "integer | null",
   "made_for_session_id": "uuid | null",
+  "foundry_scene_id": "string | null",
+  "foundry_scene_name": "string | null",
   "deleted_at": "datetime | null",
   "created_at": "datetime",
   "updated_at": "datetime"
@@ -4097,8 +5362,9 @@ among a campaign's live scenes **ignoring case and spacing**. A taken name is a
 ```
 
 `made_for_session_id` is the session the scene was made for, from that session's prep
-sheet (lane 6: Planning's "Made for Session 14 · empty"). No Foundry map pairing is
-stored or returned (D113, and lane 6's P2) until the v5.0.0 connection exists.
+sheet (lane 6: Planning's "Made for Session 14 · empty"). `foundry_scene_id` and
+`foundry_scene_name` are the Foundry map the scene is paired with (#689), and the
+map's name as Quest Board last saw it. Both are `null` when the scene isn't paired.
 
 ### `GET /api/campaigns/{campaign_id}/scenes`
 
@@ -4143,6 +5409,41 @@ Undoes a delete: the scene comes back where it was in the bar, and every card
 still pointing at it is filed there again. Restoring a live scene is a no-op.
 
 **Response `200`:** `Scene`. **`409`** if a live scene has taken its name since.
+
+### `DELETE /api/campaigns/{campaign_id}/scenes/{scene_id}/foundry-map`
+
+Takes a scene's Foundry map pairing off. It works with no Foundry world open, and the scene keeps its cards.
+
+**Auth:** `require_gm`. `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:** `Scene`, with `foundry_scene_id` and `foundry_scene_name` now `null`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that scene. Check the link and try again."` (another campaign's scene, or a deleted one)
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/scenes/{scene_id}/foundry-map`
+
+Pairs a scene with one of the connected Foundry world's maps. A map paired with another scene moves to this one: one map, one scene.
+
+**Auth:** `require_gm`. `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Request body:**
+```json
+{ "map_id": "string" }
+```
+
+`map_id` is 1 to 64 characters and is the id of a map in the connected world.
+
+**Response `200`:** `Scene`, with `foundry_scene_id` and `foundry_scene_name` set (the map's name as last seen).
+
+**Errors:**
+- `404`: `"Quest Board can't find that scene. Check the link and try again."`, or `"Quest Board can't find that in this campaign."` (the connected world has no such map)
+- `409`: `"Pair a Foundry world in Settings first."` (no world is open)
+
+---
+
 
 ---
 
@@ -4386,6 +5687,35 @@ with the same audience (IS-148), which is the wiki lane's, so until then it is a
 marked answer or a confirmed rumor, a missing title or heading, or an article
 that isn't a live one of this campaign; **`409`** when it is canon already;
 **`403`** a player.
+
+### `POST /api/discussion-posts/{post_id}/unhide`
+
+Shows a hidden post again. Showing it again doesn't mark it as the answer again.
+
+**Auth:** `get_current_user`, then a GM of the campaign.
+
+**Response `200`:** `Post`.
+
+**Errors:**
+- `403`: `"Only a GM hides a post."`
+- `404`: `"Post not found"` (also for a post the caller can't see)
+
+---
+
+### `POST /api/discussions/{thread_id}/unlock`
+
+Unlocks a thread, so people can post in it again.
+
+**Auth:** `get_current_user`, then a GM of the campaign.
+
+**Response `200`:** the thread.
+
+**Errors:**
+- `403`: `"Only a GM locks or unlocks a thread."`
+- `404`: `"Thread not found"` (also for a thread the caller can't see)
+
+---
+
 
 ---
 
@@ -4820,6 +6150,59 @@ The parsers stay tolerant, so a provider that ignores a schema still works.
   /api/campaigns/{campaign_id}/workbench/instant_npc/draw`) take an optional
   `session_id` and answer `result_id`: every draw, warm or cold, is a one-NPC
   run. A cold draw's batch is still recorded as the run that spent the tokens.
+
+### `POST /api/campaigns/{campaign_id}/workbench/{tool_id}/draw`
+
+Draws one ready-made result from a tool's pool, with no wait for the model. When the pool runs low, Quest Board queues a refill. When the pool is empty, it generates a batch right away, returns one, and keeps the rest. Every draw is recorded as a one-item run in Workbench history.
+
+**Auth:** `require_gm`.
+
+**Path:** `tool_id` is a tool that keeps a pool. Today that is `instant_npc`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `session_id` | uuid | No | The session's sheet the result is drawn for. It must be in this campaign |
+
+**Response `200`:**
+```json
+{
+  "item": "object | null",
+  "cached": true,
+  "result_id": "uuid | null"
+}
+```
+
+`cached` is `true` when the item came from the pool. `item` and `result_id` are `null` when nothing was drawn.
+
+**Errors:**
+- `404`: `"The tool “{tool_id}” has nothing to draw from."`
+- `404`: `"Quest Board can't find that session in this campaign."`
+- `503`: `"No LLM endpoint is set. An admin sets one in Admin → Bot Settings."`
+- `503`: the first 200 characters of the run's error, or `"Generation failed."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/workbench/{tool_id}/prefetch`
+
+Warms the pool of ready-made results for a Workbench tool that supports it, in the background.
+
+**Auth:** `require_gm`.
+
+**Path:** `tool_id` is a tool that keeps a pool. Today that is `instant_npc`.
+
+**Response `202`:**
+```json
+{ "detail": "Pool warm-up queued." }
+```
+
+**Errors:**
+- `404`: `"The tool “{tool_id}” has nothing to draw from."`
+- `503`: `"No LLM endpoint is set. An admin sets one in Admin → Bot Settings."`
+
+---
+
 
 ---
 
@@ -6148,6 +7531,1157 @@ What is left out: Discord message and channel ids (a reveal comes back shown in 
 
 An archive from before schema 15 has none of these sections and imports as it always did. A section that is missing, empty or malformed is skipped, row by row.
 
+### `GET /api/campaigns/{campaign_id}/files/{attachment_id}`
+
+Serves a page's attachment. Access is decided on every request: the page's own audience, or any live reveal of it. A revoked reveal stops granting access on the next request.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:** an empty body with an `X-Accel-Redirect` header, which makes nginx serve the file from its internal location. `Cache-Control` is `private, no-store` for a page narrower than the table, otherwise `private, max-age=3600`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that. Check the link and try again."` A file the caller isn't allowed to see gets the same answer, so its existence doesn't leak.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore-trash`
+
+Lists the pages in the trash, with when each is gone for good.
+
+**Auth:** `require_gm`.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "title": "string",
+    "entry_type": "string",
+    "deleted_at": "datetime | null",
+    "purge_at": "datetime | null"
+  }
+]
+```
+
+`purge_at` is when the page stops being recoverable, from the instance's trash retention.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/by-name/{name}`
+
+Says what a name means to the caller: one page to open, or several for the disambiguation page. Only pages the caller can see count.
+
+**Auth:** `require_campaign_member`.
+
+**Path:** `name` is the name to look up. It can contain slashes.
+
+**Response `200`:**
+```json
+{
+  "name": "string",
+  "pages": [{ "id": "uuid", "title": "string", "entry_type": "string", "summary": "string | null" }]
+}
+```
+
+**Errors:**
+- `404`: `"No page has that name."` A name that only means pages the caller can't see gets the same answer.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/name-targets`
+
+Lists the names a GM has pointed at one page.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** a list, ordered by name.
+```json
+[{ "name": "string", "entry_id": "uuid" }]
+```
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/lore/name-targets`
+
+Sets which page a shared name opens, or, with `entry_id` set to `null`, points it back at the disambiguation page. Links in the campaign's pages are rebuilt.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "name": "string", "entry_id": "uuid | null" }
+```
+
+`name` is 1 to 200 characters. The page must be one the name can mean: its title, another of its names, or its title without the "(kind)".
+
+**Response `200`:**
+```json
+{ "name": "string", "entry_id": "uuid | null" }
+```
+
+**Errors:**
+- `422`: `"That page isn't one of the pages called {name}."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/quests`
+
+Lists the campaign's quests, as pages of the quest kind. A reader sees the quests their audience covers. A GM sees every quest, GM-only ones included.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "title": "string",
+    "status": "rumored | active | completed | failed | abandoned",
+    "player_summary": "string | null",
+    "audience_kind": "string",
+    "introduced_session_id": "uuid | null",
+    "resolved_session_id": "uuid | null",
+    "created_at": "datetime",
+    "updated_at": "datetime"
+  }
+]
+```
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/quests`
+
+Adds a quest, as a page of the quest kind. It's the quick add in the Quests drawer.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{
+  "title": "string",
+  "notes": "string | null",
+  "player_summary": "string | null",
+  "status": "rumored | active | completed | failed | abandoned",
+  "audience_kind": "table | gm"
+}
+```
+
+`title` is 1 to 300 characters. `status` defaults to `active` and `audience_kind` to `gm`.
+
+**Response `201`:** the quest, in the shape of the list above.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/relationships`
+
+Lists the approved relationships between pages. A reader sees only relationships inside their own audience and between two pages they can see.
+
+**Auth:** `require_campaign_member`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `entry_id` | uuid | No | Only relationships of this page. A page the caller can't see, or one that doesn't exist, gives an empty list |
+
+**Response `200`:** a list of relationships.
+```json
+[
+  {
+    "id": "uuid",
+    "campaign_id": "uuid",
+    "from_entry_id": "uuid",
+    "to_entry_id": "uuid",
+    "relation_label": "string",
+    "inverse_label": "string | null",
+    "proposed_by_bot": false,
+    "bot_proposed_at": "datetime | null",
+    "created_by": "uuid | null",
+    "created_at": "datetime",
+    "audience": "object | null",
+    "start_session_id": "uuid | null",
+    "end_session_id": "uuid | null"
+  }
+]
+```
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/relationships`
+
+Creates a directed relationship between two pages. Who can create one is set by the "from" page's edit rules. Where players make suggestions, a player's relationship waits in the GMs' queue.
+
+**Auth:** `require_campaign_member`.
+
+**Request body:**
+```json
+{
+  "from_entry_id": "uuid",
+  "to_entry_id": "uuid",
+  "relation_label": "string",
+  "inverse_label": "string | null",
+  "audience": "AudienceIn | null",
+  "start_session_id": "uuid | null",
+  "end_session_id": "uuid | null"
+}
+```
+
+`relation_label` is 1 to 200 characters once trimmed. `inverse_label` is at most 200. `audience` is `{ "kind": "table | party | mine | chosen | gm", "people": [{ "user_id": "uuid" } or { "character_id": "uuid" }], "by": "players | characters | null", "party_id": "uuid | null" }`. The sessions must belong to this campaign.
+
+**Response `201`:** the relationship, in the shape above.
+
+**Response `202`:** when the caller's right is to suggest. The relationship waits for a GM.
+```json
+{
+  "detail": "Sent to the GMs as a suggestion. Nothing changes until one of them accepts it.",
+  "suggested": true,
+  "relationship_id": "uuid"
+}
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find one or both pages in this campaign."`
+- `400`: `"A page can't have a relationship with itself."`
+- `403`: `"You can't edit this page's relationships."`
+- `422`: `"A relationship can start and end only in this campaign's sessions."`
+- `422` or `403`: an audience the caller can't choose.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/relationships/proposals`
+
+Lists the relationships waiting for a GM, whether the bot or a player suggested them.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** a list of relationships, in the shape above.
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/lore/relationships/{relationship_id}`
+
+Updates a relationship's target page, labels, audience or sessions. A player needs edit rights on the "from" page.
+
+**Auth:** `require_campaign_member`.
+
+**Request body:** any subset of the fields below.
+```json
+{
+  "to_entry_id": "uuid",
+  "relation_label": "string",
+  "inverse_label": "string | null",
+  "audience": "AudienceIn | null",
+  "start_session_id": "uuid | null",
+  "end_session_id": "uuid | null"
+}
+```
+
+An `audience` of `null` sets it back to the table. Labels are at most 200 characters.
+
+**Response `200`:** the relationship, in the shape above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that relationship. Check the link and try again."` A suggestion from the bot gives a player the same answer.
+- `404`: `"Quest Board can't find the other page in this campaign."`
+- `403`: `"You can't edit this page's relationships."`
+- `400`: `"A page can't have a relationship with itself."`
+- `422`: `"Enter a label for the relationship."`
+- `422`: `"A relationship can start and end only in this campaign's sessions."`
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/lore/relationships/{relationship_id}`
+
+Deletes a relationship. A GM can also delete a suggested one, which discards it.
+
+**Auth:** `require_campaign_member`. A player needs edit rights on the "from" page.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that relationship. Check the link and try again."`
+- `403`: `"You can't edit this page's relationships."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/suggestions`
+
+Lists the edits players have suggested to existing pages, oldest first. Each is a draft, handled through the page's `/drafts/{draft_id}` routes.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** a list of draft objects (see [`POST /api/campaigns/{campaign_id}/lore/{entry_id}/drafts`](#post-apicampaignscampaign_idloreentry_iddrafts)), each with these extra fields:
+```json
+{
+  "entry_title": "string",
+  "entry_type": "string",
+  "suggested_by": { "user_id": "uuid | null", "name": "string" },
+  "page_changed_since": false
+}
+```
+
+`page_changed_since` is `true` when the page has changed since the draft started. `suggested_by.name` is `"Deleted user"` when the account is gone.
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/lore/{entry_id}/aliases/{alias_id}`
+
+Changes who can read a former name, or turns an alias into a former name and back. An alias belongs to the page, so only a former name keeps an audience.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{
+  "audience": "AudienceIn | null",
+  "kind": "alias | former"
+}
+```
+
+Leave `audience` out to keep it. A `null` audience makes a former name GM-only. Changing `kind` to `alias` clears the audience.
+
+**Response `200`:**
+```json
+{
+  "id": "uuid",
+  "name": "string",
+  "kind": "alias | former",
+  "audience": "object | null",
+  "start_session_id": "uuid | null",
+  "end_session_id": "uuid | null"
+}
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find that name. Check the link and try again."`
+- `422` or `403`: an audience the caller can't choose.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/lore/{entry_id}/aliases/{alias_id}`
+
+Drops one of a page's other names, an alias or a former name.
+
+**Auth:** `require_gm`.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that name. Check the link and try again."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/append-draft`
+
+Adds text that's already written, such as a GM Workbench result, to a page as a review draft. The draft holds the page's current text plus the new text, starts in `ready`, and makes no model call. It's never written to the page until a GM approves it.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "text": "string" }
+```
+
+`text` is 1 to 100000 characters.
+
+**Response `201`:** the draft, as above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `400`: `"This page is itself a waiting suggestion. Approve or discard it first."`
+- `409`: `"Entry {id} already has a draft"`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/attachments/from-url`
+
+Brings a picture in from a web address. Quest Board downloads it once and stores it as a picture attached to the page. The editor then writes the returned `url` into the text in place of the outside address.
+
+**Auth:** `require_campaign_member`, and the right to edit the page directly. The campaign's "Who can add pictures and files" setting applies as for any upload. A suggestion fetches nothing.
+
+The fetch accepts `https` addresses on public hosts only, checks every redirect, caps the size, accepts JPEG, PNG, WebP and GIF (never SVG or HTML), and re-encodes the picture with its metadata removed. Limited to 30 a person and 60 a campaign in 10 minutes.
+
+**Request body:**
+```json
+{ "url": "string" }
+```
+
+`url` is 1 to 2000 characters.
+
+**Response `201`:**
+```json
+{
+  "id": "uuid",
+  "lore_entry_id": "uuid",
+  "kind": "string",
+  "bytes": 0,
+  "pages": "integer | null",
+  "created_at": "datetime",
+  "url": "/api/campaigns/{campaign_id}/files/{id}"
+}
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `403`: `"This page isn't shared with you."`
+- `403`: the campaign's edit refusal, for example `"In this campaign the GMs write the wiki."`, `"You can't edit this page."`, or `"In this campaign players suggest changes, and a GM decides."`
+- `403`: `"Only the GMs of this campaign can add pictures and files."`
+- `429`: `"Too many pictures have been brought in from other sites just now. Try again in a few minutes."` The response carries a `Retry-After` header.
+- `503`: `"Quest Board can't bring in pictures right now. Try again in a few minutes."`
+- the fetcher's own status and reason when it can't bring the picture in, usually `422`.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/bring-pictures-in`
+
+Wiki health's "Bring it in": downloads the page's pictures that sit on other sites, stores them as the page's files, and rewrites the text to the stored addresses as the GM's own edit. At most 10 pictures a call. A picture that can't be fetched stays a link.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "url": "string | null" }
+```
+
+`url` is one picture's address, at most 2000 characters. Without it, every outside picture on the page is brought in.
+
+**Response `200`:**
+```json
+{
+  "page": { "id": "uuid", "title": "string" },
+  "brought_in": [{ "from": "string", "to": "string", "attachment_id": "uuid" }],
+  "failed": [{ "url": "string", "detail": "string" }],
+  "remaining": 0,
+  "version_id": "uuid",
+  "undo_version_id": "uuid"
+}
+```
+
+**Errors:**
+- `404`: `"Lore entry not found"`
+- `409`: `"That picture is gone; the page has changed."`
+- `422`: the reason the first picture failed, when none could be brought in. Also `"The page is too long to bring these in."`
+- `429`: over the fetch limit, 30 a person and 60 a campaign in 10 minutes.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/custody`
+
+Lists the custody records of an item page's loot lines: "Who has had it".
+
+**Auth:** `require_campaign_member`, and the page must be shared with the caller.
+
+**Response `200`:** a list of custody records, in the shape of [`GET .../loot/{loot_id}/custody`](#get-apicampaignscampaign_idlootloot_idcustody).
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `403`: `"This page isn't shared with you."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/drafts`
+
+Starts a draft of a page, written by the campaign's language model. A page has at most one draft. The draft starts in `generating` and moves to `ready` or `failed`.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{
+  "mode": "rephrase | merge | expand_backstory | generate_statblock | convert_stats",
+  "directives": "string | null",
+  "source_proposal_id": "uuid | null"
+}
+```
+
+`mode` defaults to `rephrase`. `directives` is at most 2000 characters. `expand_backstory`, `generate_statblock` and `convert_stats` are for NPC and creature pages only. `source_proposal_id`, with a mode that isn't one of those three, starts a merge of the waiting bot suggestion into the page.
+
+**Response `201`:**
+```json
+{
+  "id": "uuid",
+  "lore_entry_id": "uuid",
+  "source_proposal_id": "uuid | null",
+  "status": "generating | ready | failed",
+  "mode": "string",
+  "current_title": "string",
+  "current_pronouns": "string | null",
+  "current_body": "string",
+  "current_linked_session_id": "uuid | null",
+  "current_sidebar_fields": "array of objects | null",
+  "current_stats": "object | null",
+  "current_stats_notes": "array of objects | null",
+  "iteration_count": 0,
+  "last_directive": "string | null",
+  "last_error": "string | null",
+  "requested_by": "uuid | null",
+  "requested_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `400`: `"This page is itself a waiting suggestion. Approve or discard it first."`
+- `400`: `"Only NPC and creature pages have a backstory, stat block and stat conversion."`
+- `400`: `"Stat conversion needs this campaign to be linked to a game system with a stat block for “{type}” pages."`
+- `404`: `"Quest Board can't find that suggestion. Check the link and try again."`
+- `400`: `"The source_proposal_id must be a waiting bot suggestion."`
+- `400`: `"That suggestion isn't for this page."`
+- `409`: `"Entry {id} already has a draft"`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/lore/{entry_id}/drafts/{draft_id}`
+
+Applies the GM's own edits to a draft. It makes no model call.
+
+**Auth:** `require_gm`.
+
+**Request body:** any subset of the fields below.
+```json
+{
+  "current_title": "string",
+  "current_pronouns": "string | null",
+  "current_body": "string",
+  "current_sidebar_fields": [{}],
+  "current_stats": {}
+}
+```
+
+`current_title` is at most 200 characters and can't be empty. `current_pronouns` is at most 100, `current_body` at most 100000. `current_stats` counts only for stat block and stat conversion drafts, and is checked against the campaign's game system.
+
+**Response `200`:** the draft, as above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `404`: `"Quest Board can't find that draft. Check the link and try again."`
+- `400`: `"current_title cannot be empty"`, or a message that the stat block no longer exists or the stats aren't valid.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/lore/{entry_id}/drafts/{draft_id}`
+
+Discards a draft without saving any change to the page.
+
+**Auth:** `require_gm`.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `404`: `"Quest Board can't find that draft. Check the link and try again."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/iterate`
+
+Sends the draft back to the language model with the GM's comments. The draft returns in the `generating` state.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "comments": "string" }
+```
+
+`comments` is 1 to 2000 characters.
+
+**Response `200`:** the draft, as above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `404`: `"Quest Board can't find that draft. Check the link and try again."`
+- `409`: `"Draft is still generating — wait for it to finish"`
+- `400`: `"A player's suggestion isn't sent to the LLM. Change it, accept it, or discard it."`
+- `400`: `"Iteration requires non-empty comments"`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/reset`
+
+Releases a draft stuck in `generating`, keeping the GM's work. The draft moves to `failed`. It works only once the draft has been generating for 15 minutes.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** the draft, as above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `404`: `"Quest Board can't find that draft. Check the link and try again."`
+- `409`: `"Only a draft stuck generating can be reset"`
+- `409`: `"This draft may still be generating — give it a few more minutes"`
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/lore/{entry_id}/identity`
+
+Makes a page an unidentified item, identifies it, or takes that back. Until it's identified, a player reads `player_title` wherever the page's title would be, and can't find the page by its own names.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "player_title": "string | null", "identified": false }
+```
+
+`player_title` is at most 300 characters. A `null` or blank one makes the page an ordinary page. `identified: true` marks it identified, and `false` takes that back.
+
+**Response `200`:** the page, in the shape of the other page routes.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/link-mention`
+
+Wiki health's "Link it": links the first bare mention of another page in this page's text, as the GM's own edit. The page's history records it, and nothing changes on an error.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "to": "uuid" }
+```
+
+**Response `200`:**
+```json
+{
+  "from": { "id": "uuid", "title": "string" },
+  "to": { "id": "uuid", "title": "string" },
+  "written": "string",
+  "version_id": "uuid",
+  "undo_version_id": "uuid"
+}
+```
+
+`written` is the link text that went into the page. `undo_version_id` is the version to put back with `.../versions/{id}/restore?if_version_id=...`.
+
+**Errors:**
+- `404`: `"Lore entry not found"`
+- `409`: `"That mention is gone; the page has changed."`
+- `422`: `"Not shared with everyone. Link it in the editor."`
+- `422`: `"More than one page has that name. Link it in the editor."`
+- `422`: `"The page is too long to add a link."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/merge`
+
+Starts a review draft that folds another page's text into this one. Approving the draft also moves the other page's names, links, relationships, references, appearances, owners and quest threads onto this page, and moves the other page to the trash.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "from_entry_id": "uuid" }
+```
+
+**Response `201`:** the draft (see [`POST /api/campaigns/{campaign_id}/lore/{entry_id}/drafts`](#post-apicampaignscampaign_idloreentry_iddrafts)).
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `422`: `"A page can't be merged into itself."`
+- `409`: `"Entry {id} already has a draft"`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/quest`
+
+Returns a quest page's own facts: status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives. An objective the caller's audience doesn't cover is left out.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+{
+  "lore_entry_id": "uuid",
+  "status": "rumored | active | completed | failed | abandoned",
+  "main": false,
+  "giver": { "id": "uuid", "title": "string" },
+  "giver_note": "string | null",
+  "reward": "string | null",
+  "started_session_id": "uuid | null",
+  "ended_session_id": "uuid | null",
+  "objectives": [
+    {
+      "id": "uuid",
+      "text": "string",
+      "done_session_id": "uuid | null",
+      "note": "string | null",
+      "audience": "object"
+    }
+  ]
+}
+```
+
+`giver` is `null` when the quest has none or the caller can't see that page.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `403`: `"This page isn't shared with you."`
+- `404`: `"That page isn't a quest."`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/lore/{entry_id}/quest`
+
+Changes a quest's status, facts or objectives. A status change is recorded on the quest's timeline and in recent changes.
+
+**Auth:** `require_gm`.
+
+**Request body:** any subset of the fields below.
+```json
+{
+  "status": "rumored | active | completed | failed | abandoned",
+  "main": false,
+  "giver_entry_id": "uuid | null",
+  "giver_note": "string | null",
+  "reward": "string | null",
+  "started_session_id": "uuid | null",
+  "ended_session_id": "uuid | null",
+  "objectives": [
+    { "text": "string", "done_session_id": "uuid | null", "note": "string | null", "audience": "AudienceIn | null" }
+  ]
+}
+```
+
+`objectives`, when sent, replaces the whole list, in order. There are at most 50. `text` is 1 to 1000 characters, `note` at most 2000. An objective without an `audience` is for the table. `giver_note` is at most 1000 characters and `reward` at most 2000.
+
+**Response `200`:** the quest facts, in the shape of `GET` above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `403`: `"This page isn't shared with you."`
+- `404`: `"That page isn't a quest."`
+- `400`: `"That session isn't in this campaign."`
+- `422`: `"That page isn't in this campaign."` (for `giver_entry_id`)
+- `422` or `403`: an objective audience the caller can't choose.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/regenerate-summary`
+
+Queues a new summary of a page with the campaign's language model.
+
+**Auth:** `require_gm`.
+
+**Response `202`:**
+```json
+{ "status": "queued" }
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/reveals`
+
+Lists who a handout has been shown to.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** a list of reveals, in the shape of the `POST` response.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/reveals`
+
+Shows a handout to an audience. Members of that audience, except the GMs, get a "handout shown" notification.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{
+  "audience": "AudienceIn",
+  "discord": false,
+  "piece_label": "string | null",
+  "session_id": "uuid | null",
+  "attachment_id": "uuid | null"
+}
+```
+
+`piece_label` is at most 200 characters. With `discord: true`, a table audience is posted in the campaign's channel and a narrower audience gets a direct message. `session_id` must be a session of this campaign. `attachment_id` picks the file to send to Discord.
+
+**Response `201`:**
+```json
+{
+  "id": "uuid",
+  "lore_entry_id": "uuid",
+  "piece_label": "string | null",
+  "audience": "object",
+  "session_id": "uuid | null",
+  "revealed_at": "datetime"
+}
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find that. Check the link and try again."`
+- `422`: `"That session isn't one of this campaign's."`
+- `422`: `"This campaign has no Discord channel configured, so it cannot be posted there."`
+- `422` or `403`: an audience the caller can't choose.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/sections/{index}`
+
+Returns one section of a page as the caller reads it. A phone edits one heading's section at a time. Save it back with `PATCH` on the page, sending `section` and the `version_id` as `base_version_id`.
+
+**Auth:** `require_campaign_member`.
+
+**Path:** `index` is the section's number, an integer.
+
+**Response `200`:**
+```json
+{
+  "index": 0,
+  "level": 1,
+  "title": "string",
+  "text": "string",
+  "version_id": "uuid"
+}
+```
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `403`: `"This page isn't shared with you."`
+- `404`: `"That section isn't on this page."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/sheet/draft`
+
+Drafts a stat block for a person or creature page with the campaign's language model. It uses the same draft flow as above. The draft waits in suggested wiki updates, and approving it writes the page's sheet.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "mode": "generate_statblock", "note": "string | null" }
+```
+
+`note` is at most 2000 characters.
+
+**Response `201`:** the draft, as above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `422`: `"{A|An} {type}'s stat block isn't drafted: a person or a creature's is."`
+- `422`: `"This campaign's game has no stat block to draft."`
+- `409`: `"Entry {id} already has a draft"`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/wiki/convert-stats/queue`
+
+Lists the NPC and creature pages that can go through the stat conversion. A page is listed when the campaign's game system has a stat block for it and the page has no stats and no sheet yet. A bot suggestion isn't listed.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** a list ordered by title. It's empty when the campaign has no game system with a stat block.
+```json
+[{ "id": "uuid", "title": "string", "entry_type": "npc | creature" }]
+```
+
+---
+
+### `GET /api/campaigns/{campaign_id}/wiki/fact-suggestions`
+
+Lists the facts a played session may have changed, waiting for a GM. Only pending suggestions, newest session first, then by page name.
+
+**Auth:** `require_gm`.
+
+**Response `200`:**
+```json
+{ "suggestions": [FactSuggestion] }
+```
+
+A `FactSuggestion` is:
+```json
+{
+  "id": "uuid",
+  "label": "string",
+  "old_value": "string | null",
+  "value": "string",
+  "quote": "string | null",
+  "speaker": "string | null",
+  "at_seconds": "number | null",
+  "status": "string",
+  "session": { "id": "uuid", "number": 1, "title": "string" },
+  "entry": { "id": "uuid", "title": "string", "entry_type": "string", "type_label": "string" },
+  "written": false
+}
+```
+
+---
+
+### `POST /api/campaigns/{campaign_id}/wiki/fact-suggestions/{suggestion_id}/dismiss`
+
+Turns down a suggested fact.
+
+**Auth:** `require_gm`.
+
+**Response `200`:**
+```json
+{ "suggestion": FactSuggestion }
+```
+
+**Errors:**
+- `404`: `"There is no such suggestion."`
+- `409`: `"That suggestion has already been decided."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/wiki/fact-suggestions/{suggestion_id}/undo`
+
+Puts a used fact back as it was.
+
+**Auth:** `require_gm`.
+
+**Response `200`:** the same shape as `use`.
+
+**Errors:**
+- `404`: `"There is no such suggestion."`
+- `409`: `"That suggestion has not been used."`
+- `409`: `"That page is no longer there."`
+- `409`: `"This fact was changed after it was used, so it can't be undone."`
+- `409`: `"A newer suggestion for this fact is waiting, so this one can't be put back."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/wiki/fact-suggestions/{suggestion_id}/use`
+
+Writes a suggested fact to the page as the GM's own edit, with the suggested value or the one sent. The page's history records it.
+
+**Auth:** `require_gm`.
+
+**Request body (optional):**
+```json
+{ "value": "string | null" }
+```
+
+`value` is at most 1000 characters. Without one, the suggested value is used.
+
+**Response `200`:**
+```json
+{
+  "suggestion": FactSuggestion,
+  "sidebar_fields": ["the page's rows the caller can see"],
+  "version_id": "uuid"
+}
+```
+
+**Errors:**
+- `404`: `"There is no such suggestion."`
+- `409`: `"That suggestion has already been decided."`
+- `409`: `"That page is no longer there."`
+- `422`: `"A fact needs a value."`
+- `422`: `"A fact's value can be at most {max} characters."`
+- `422`: `"Status is one of Alive, Dead, Missing or Unknown."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/wiki/health`
+
+Returns Wiki health, 6 lists of pages that need attention. Each list holds at most 100 items.
+
+**Auth:** `require_gm`.
+
+**Response `200`:**
+```json
+{
+  "wanted": [{ "title": "string", "wanted_by": ["uuid"], "count": 0 }],
+  "unlinked_mentions": [{ "from": Page, "to": Page }],
+  "possible_duplicates": [{ "a": Page, "b": Page, "exact": false }],
+  "orphans": [Page],
+  "stale": [{ "...Page": "", "appeared_in_session": 0 }],
+  "outside_pictures": [
+    { "...Page": "", "count": 0, "pictures": [{ "url": "string", "host": "string" }] }
+  ]
+}
+```
+
+A `Page` is `{ "id": "uuid", "title": "string", "entry_type": "string" }`. `wanted` is links to pages that don't exist yet, and `outside_pictures` is pages that show a picture from another site.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/wiki/recent`
+
+Lists recent changes to the wiki, newest first, filtered for the caller. A reader never learns of a change to a page they can't see.
+
+**Auth:** `require_campaign_member`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `filter` | string | No | Only changes of this kind |
+| `cursor` | string | No | The `next_cursor` of the previous page (max 200 chars) |
+| `limit` | integer | No | 1 to 50, default 50 |
+
+**Response `200`:**
+```json
+{
+  "items": [
+    {
+      "id": "uuid",
+      "kind": "string",
+      "lore_entry_id": "uuid",
+      "title": "string",
+      "actor_id": "uuid | null",
+      "session_id": "uuid | null",
+      "created_at": "datetime",
+      "is_gm_only": false
+    }
+  ],
+  "next_cursor": "string | null"
+}
+```
+
+**Errors:**
+- `422`: `"Quest Board doesn't recognize that filter."`
+- `422`: `"That cursor isn't one this list gave out."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/wiki/settings`
+
+Returns the campaign's wiki settings: who can edit, who can add pictures and files, and the reputation levels.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+{
+  "edit_mode": "gm_only | own_pages | everyone | suggest",
+  "media_add_mode": "editors | gm_only",
+  "reputation_levels": [{ "id": "uuid | null", "position": 1, "name": "string" }],
+  "reputation_levels_are_default": true,
+  "viewer_may_create": "edit | suggest | null"
+}
+```
+
+`reputation_levels` is the campaign's own list, or the 7 Pathfinder levels (with `id: null`) when `reputation_levels_are_default` is `true`. `viewer_may_create` is what a new page from the caller does.
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/wiki/settings`
+
+Changes who can edit the wiki, who can add pictures and files, or the reputation levels. A change to either mode is written to the audit log.
+
+**Auth:** `require_gm`.
+
+**Request body:** any subset of the fields below.
+```json
+{
+  "edit_mode": "gm_only | own_pages | everyone | suggest",
+  "media_add_mode": "editors | gm_only",
+  "reputation_levels": [{ "id": "uuid | null", "name": "string" }]
+}
+```
+
+`reputation_levels: null` goes back to the 7 default levels. `name` is at most 200 characters.
+
+**Response `200`:** the settings, in the shape of `GET` above.
+
+**Errors (`422`):**
+- `"Keep at least one level."`
+- `"A campaign can have up to {max} levels."`
+- `"Every level needs a name."`
+- `"A level's name can be up to {max} characters."`
+- `"Two levels are called {name}."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/wiki/suggested-facts`
+
+Returns the facts a page of one type starts with in the campaign's game system. The editor reads it when the type changes.
+
+**Auth:** `require_campaign_member`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `type` | string | Yes | A page type (max 50 chars) |
+| `entry_id` | uuid | No | A page the caller can read. Each fact then carries the value Quest Board already knows for it, and facts the page removed are left out |
+
+**Response `200`:**
+```json
+{
+  "system": "string",
+  "system_label": "string",
+  "type_label": "string",
+  "suggested": [{ "label": "string", "known": "value, only when Quest Board knows it" }]
+}
+```
+
+**Errors:**
+- `422`: `"That isn't a page type. Use one of: {types}."`
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `403`: `"This page isn't shared with you."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/wiki/templates`
+
+Lists what a new page of each kind starts with, as the caller reads it. A player gets the template without its GM blocks.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:** one item per page kind.
+```json
+[{ "entry_type": "string", "text": "string", "is_default": true }]
+```
+
+`is_default` is `true` when the campaign hasn't changed Quest Board's own template.
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/wiki/templates/{entry_type}`
+
+Changes what a new page of one kind starts with. The text is checked like any page's.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{ "text": "string" }
+```
+
+`text` is at most 20000 characters.
+
+**Response `200`:**
+```json
+{ "entry_type": "string", "text": "string", "is_default": false }
+```
+
+**Errors:**
+- `404`: `"That isn't a kind of page Quest Board has."`
+- an error from the page text check, with its own status and detail.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/wiki/templates/{entry_type}`
+
+Sets a page kind's template back to Quest Board's own.
+
+**Auth:** `require_gm`.
+
+**Response `200`:**
+```json
+{ "entry_type": "string", "text": "string", "is_default": true }
+```
+
+**Errors:**
+- `404`: `"That isn't a kind of page Quest Board has."`
+
+---
+
+
 ---
 
 ## Recording
@@ -6956,6 +9490,1781 @@ is no explicit tombstone event.
 
 **Error responses:**
 - `404`: Unknown or revoked token (returned instead of `403`, so as not to leak which tokens exist)
+
+---
+
+## Party ledger
+
+### `GET /api/campaigns/{campaign_id}/gold`
+
+Lists the gold entries. An amount above 0 is a credit and below 0 is a debit.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "campaign_id": "uuid",
+    "session_id": "uuid | null",
+    "amount": "decimal",
+    "currency": "string | null",
+    "description": "string | null",
+    "member_user_id": "uuid | null",
+    "created_by_id": "uuid | null",
+    "created_at": "datetime",
+    "character_id": "uuid | null",
+    "party_id": "uuid | null",
+    "deleted_at": "datetime | null"
+  }
+]
+```
+
+---
+
+### `POST /api/campaigns/{campaign_id}/gold`
+
+Adds a gold entry. With no character or member, it belongs to the party fund.
+
+**Auth:** `require_campaign_member`. A GM can always add. A player can add only when the campaign's `players_can_add_loot` setting is on.
+
+**Request body:**
+```json
+{
+  "amount": "decimal",
+  "currency": "string | null",
+  "description": "string | null",
+  "character_id": "uuid | null",
+  "member_user_id": "uuid | null",
+  "party_id": "uuid | null",
+  "session_id": "uuid | null"
+}
+```
+
+`amount` is signed. `currency` is at most 30 characters and `description` at most 1000.
+
+**Response `201`:** the entry, in the shape above.
+
+**Errors:**
+- `403`: `"In this campaign, only GMs add ledger entries."`
+- `400`: `"That session isn't in this campaign."`
+- `422`: `"That character isn't in this campaign."`, `"That party isn't in this campaign."`
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/gold/{gold_id}`
+
+Removes a gold entry. It can be undone with `POST .../gold/{gold_id}/restore`.
+
+**Auth:** `require_campaign_member`. A GM can remove any entry. A player can remove only an entry they added.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that gold entry. Check the link and try again."`
+- `403`: `"You can change only the ledger entries you added."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/loot`
+
+Lists the party's loot lines, as the caller reads them. A holder that is a page the caller can't see has no name.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:** a list of loot lines.
+```json
+[
+  {
+    "id": "uuid",
+    "campaign_id": "uuid",
+    "session_id": "uuid | null",
+    "name": "string",
+    "qty": 1,
+    "est_value": "string | null",
+    "currency": "string | null",
+    "holder_user_id": "uuid | null",
+    "notes": "string | null",
+    "created_by_id": "uuid | null",
+    "created_at": "datetime",
+    "updated_at": "datetime",
+    "holder": { "kind": "pool | character | npc | place", "character_id": "uuid | null", "entry_id": "uuid | null", "name": "string | null" },
+    "party_id": "uuid | null",
+    "page": { "id": "uuid", "title": "string" },
+    "deleted_at": "datetime | null"
+  }
+]
+```
+
+`holder_user_id` is the older way to name a holder. `page` is the item's wiki page, or `null`.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/loot`
+
+Adds a loot line.
+
+**Auth:** `require_campaign_member`. A GM can always add. A player can add only when the campaign's `players_can_add_loot` setting is on.
+
+**Request body:**
+```json
+{
+  "name": "string",
+  "qty": 1,
+  "est_value": "string | null",
+  "currency": "string | null",
+  "holder": { "kind": "pool | character | npc | place", "character_id": "uuid | null", "entry_id": "uuid | null" },
+  "holder_user_id": "uuid | null",
+  "party_id": "uuid | null",
+  "lore_entry_id": "uuid | null",
+  "notes": "string | null",
+  "session_id": "uuid | null"
+}
+```
+
+`name` is 1 to 300 characters, `qty` at least 1, `est_value` at most 100, `currency` at most 30, `notes` at most 5000. A `character` holder needs `character_id` only. An `npc` or `place` holder needs `entry_id` only. The `pool` holder names nobody. `holder` wins over the older `holder_user_id`. With neither, the party pool holds it.
+
+**Response `201`:** the loot line, in the shape above.
+
+**Errors:**
+- `403`: `"In this campaign, only GMs add ledger entries."`
+- `400`: `"That session isn't in this campaign."`
+- `422`: `"That character isn't in this campaign."`
+- `422`: `"Choose a page of this campaign's wiki."`
+- `422`: `"That party isn't in this campaign."`
+- `422`: `"A character holds it: name the character."`, `"An NPC or a place holds it: name its page."` or `"The pool names nobody."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/loot-totals`
+
+Returns the totals of XP, loot and gold across the ledger.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+{
+  "xp": {
+    "party_xp": 0,
+    "per_member": { "user_id": 0 },
+    "per_character": { "character_id": 0 }
+  },
+  "loot": {
+    "party_pool": { "count": 0, "qty": 0 },
+    "per_holder": { "user_id": { "count": 0, "qty": 0 } },
+    "per_character": { "character_id": { "count": 0, "qty": 0 } }
+  },
+  "gold": {
+    "total": "decimal",
+    "party_fund": "decimal",
+    "per_member": { "user_id": "decimal" },
+    "per_character": { "character_id": "decimal" }
+  }
+}
+```
+
+`party_xp` adds up the awards to the whole party. `count` is the number of lines and `qty` the quantity across them. `party_fund` is the entries with no member.
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/loot/{loot_id}`
+
+Changes a loot line.
+
+**Auth:** `require_campaign_member`. A GM can change any line. A player can change only a line they added.
+
+**Request body:** any subset of the fields below.
+```json
+{
+  "name": "string",
+  "qty": 1,
+  "est_value": "string | null",
+  "currency": "string | null",
+  "notes": "string | null",
+  "session_id": "uuid | null",
+  "party_id": "uuid | null",
+  "lore_entry_id": "uuid | null"
+}
+```
+
+The limits are the same as for `POST`. A `null` for `lore_entry_id` unlinks the item's page.
+
+**Response `200`:** the loot line.
+
+**Errors:**
+- `404`: `"Quest Board can't find that loot entry. Check the link and try again."`
+- `403`: `"You can change only the ledger entries you added."`
+- `400`: `"That session isn't in this campaign."`
+- `422`: the same page and party messages as `POST`.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/loot/{loot_id}`
+
+Removes a loot line. It can be undone with `POST .../loot/{loot_id}/restore`.
+
+**Auth:** `require_campaign_member`. A GM can remove any line. A player can remove only a line they added.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that loot entry. Check the link and try again."`
+- `403`: `"You can change only the ledger entries you added."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/loot/{loot_id}/custody`
+
+Lists who has had a loot line, oldest first.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "loot_entry_id": "uuid | null",
+    "lore_entry_id": "uuid | null",
+    "event": "string",
+    "from_holder": { "kind": "string", "character_id": "uuid | null", "entry_id": "uuid | null", "name": "string | null" },
+    "to_holder": { "kind": "string", "character_id": "uuid | null", "entry_id": "uuid | null", "name": "string | null" },
+    "session_id": "uuid | null",
+    "note": "string | null",
+    "created_at": "datetime"
+  }
+]
+```
+
+`from_holder` and `to_holder` can be `null`.
+
+**Errors:**
+- `404`: `"Quest Board can't find that loot entry. Check the link and try again."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/loot/{loot_id}/custody`
+
+Records something that happened to an item: found, given, taken, sold or lost.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{
+  "event": "found | given | taken | sold | lost",
+  "to": { "kind": "pool | character | npc | place", "character_id": "uuid | null", "entry_id": "uuid | null" },
+  "session_id": "uuid | null",
+  "note": "string | null"
+}
+```
+
+`note` is at most 1000 characters.
+
+**Response `201`:** the record, in the shape of one item of the custody list above.
+
+**Errors:**
+- `404`: `"Quest Board can't find that loot entry. Check the link and try again."`
+- `400`: `"That session isn't in this campaign."`
+- `422`: the same holder messages as `POST /loot`.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/loot/{loot_id}/transfer`
+
+Gives a loot line to someone else. The move is recorded in the line's custody history.
+
+**Auth:** `require_campaign_member`. A GM can transfer any line. A player can transfer only a line they added.
+
+**Request body:**
+```json
+{
+  "holder": { "kind": "pool | character | npc | place", "character_id": "uuid | null", "entry_id": "uuid | null" },
+  "holder_user_id": "uuid | null",
+  "session_id": "uuid | null",
+  "note": "string | null"
+}
+```
+
+`note` is at most 1000 characters. `holder` wins over `holder_user_id`. With neither, the line goes to the party pool.
+
+**Response `200`:** the loot line.
+
+**Errors:**
+- `404`: `"Quest Board can't find that loot entry. Check the link and try again."`
+- `403`: `"You can change only the ledger entries you added."`
+- `400`: `"That session isn't in this campaign."`
+- `422`: the same holder messages as `POST`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/xp`
+
+Lists the XP awards.
+
+**Auth:** `require_campaign_member`.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "campaign_id": "uuid",
+    "session_id": "uuid | null",
+    "amount": 0,
+    "scope": "party | member",
+    "member_user_id": "uuid | null",
+    "note": "string | null",
+    "created_by_id": "uuid | null",
+    "created_at": "datetime",
+    "character_id": "uuid | null",
+    "party_id": "uuid | null",
+    "deleted_at": "datetime | null"
+  }
+]
+```
+
+---
+
+### `POST /api/campaigns/{campaign_id}/xp`
+
+Awards XP. Only a GM can, whatever `players_can_add_loot` says.
+
+**Auth:** `require_gm`.
+
+**Request body:**
+```json
+{
+  "amount": 0,
+  "scope": "party | member",
+  "character_id": "uuid | null",
+  "member_user_id": "uuid | null",
+  "party_id": "uuid | null",
+  "note": "string | null",
+  "session_id": "uuid | null"
+}
+```
+
+`note` is at most 1000 characters. With `scope: "member"`, `character_id` or the older `member_user_id` is required. With `scope: "party"`, both must be `null`.
+
+**Response `201`:** the award, in the shape above.
+
+**Errors:**
+- `400`: `"That session isn't in this campaign."`
+- `422`: `"That character isn't in this campaign."`, `"That party isn't in this campaign."`
+- `422`: a validation error when `scope` doesn't match the recipient fields.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/xp/{xp_id}`
+
+Removes an XP award. It can be undone with `POST .../xp/{xp_id}/restore`.
+
+**Auth:** `require_gm`.
+
+**Response `204`:** no body.
+
+**Errors:**
+- `404`: `"Quest Board can't find that XP award. Check the link and try again."`
+
+---
+
+---
+
+## Parties
+
+A campaign has 1 main party and can have more. Every route is under `/api/campaigns/{campaign_id}`. Any member reads. A GM writes parties, membership and reputation. A player logs downtime for their own character, and it waits for a GM to approve it.
+
+Party errors share one shape. The status is `404`, `409` or `422`, and the body is `{"detail": "..."}`.
+
+### `GET /api/campaigns/{campaign_id}/parties`
+
+Lists every party, with who is in it now and who has been. A page or character the reader can't see is left out. Requires campaign membership.
+
+**Response `200`:** an array.
+
+```json
+[
+  {
+    "id": "uuid",
+    "name": "string",
+    "is_main": true,
+    "page": "page | null",
+    "home": "page | null",
+    "yours": true,
+    "members": [
+      {
+        "id": "uuid",
+        "kind": "character | page",
+        "character": "object (kind is character)",
+        "page": "object (kind is page)",
+        "role": "member | companion | hireling | mount | vehicle",
+        "of_character": "object | null",
+        "current": true,
+        "joined": { "session_id": "uuid | null", "session_number": "integer | null", "at": "ISO 8601", "reason": "joined | swapped" },
+        "left": { "session_id": "uuid | null", "session_number": "integer | null", "at": "ISO 8601", "reason": "left | retired | died | captured | swapped" },
+        "place": "page | null",
+        "note": "string | null"
+      }
+    ]
+  }
+]
+```
+
+`left` is `null` while the member is current. `yours` is `true` when the reader is in the party.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/parties`
+
+Creates a party. Requires GM role.
+
+**Request body:**
+```json
+{ "name": "string (up to 200)", "lore_entry_id": "uuid | null", "home_entry_id": "uuid | null" }
+```
+
+`lore_entry_id` is the party's page and `home_entry_id` is its home.
+
+**Response `201`:** the party, as in the list.
+
+- `409`: `"There is already a party called {name}."`
+- `422`: `"A party needs a name."` or `"Choose a page of this campaign's wiki."`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/parties/{party_id}`
+
+Renames a party, or changes its page or home. A rename also updates the `:::party` blocks that named the party. Requires GM role.
+
+**Request body:** any subset of `name`, `lore_entry_id` and `home_entry_id`, as for creating. `null` clears a page or home.
+
+**Response `200`:** the party, as in the list.
+
+- `404`: `"That party isn't in this campaign."`
+- `409` and `422`: as for creating.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/parties/{party_id}`
+
+Deletes a party that nobody has been in and nothing is shown to. Requires GM role.
+
+**Response `204`:** no body.
+
+- `404`: `"That party isn't in this campaign."`
+- `409`: `"The campaign's first party can't be deleted."`, `"Someone has been in this party, so its record stays. Move them out instead."`, `"Something is shown to this party, so it can't be deleted."`, or `"This party has a ledger or a standing, so it can't be deleted."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/parties/{party_id}/members/{member_id}/leave`
+
+Records that someone left a party, at a session and with a reason. Requires GM role.
+
+**Request body:**
+```json
+{
+  "session_id": "uuid | null",
+  "reason": "left | retired | died | captured | swapped",
+  "note": "string | null (up to 2000)"
+}
+```
+
+`reason` defaults to `left`.
+
+**Response `200`:** the party, as in the list.
+
+- `404`: `"That party isn't in this campaign."` or `"They aren't in that party's record."`
+- `409`: `"They have left already."`
+- `422`: `"That session isn't in this campaign."`, `"Choose why they left."`, or `"A note can be up to 2000 characters."`
+
+---
+
+---
+
+## Reputation and downtime
+
+Reputation is where a party stands with each organization. Downtime is the days a character spends between sessions. Both are under `/api/campaigns/{campaign_id}`, and errors have the same shape as for parties.
+
+### `GET /api/campaigns/{campaign_id}/downtime`
+
+Lists every character's downtime, the days each spent between sessions, and the activities to pick from. Requires campaign membership.
+
+**Query:** `session_id` (uuid, optional). Limits the entries to that session.
+
+**Response `200`:**
+```json
+{
+  "activities": ["string"],
+  "entries": [
+    {
+      "id": "uuid",
+      "character": "object | null",
+      "session_id": "uuid | null",
+      "session_number": "integer | null",
+      "activity": "string",
+      "days": 0,
+      "note": "string | null",
+      "status": "pending | approved",
+      "approved_by": "uuid | null",
+      "approved_at": "ISO 8601 | null",
+      "created_by": "uuid | null",
+      "created_at": "ISO 8601"
+    }
+  ],
+  "totals": [
+    { "session_id": "uuid | null", "session_number": "integer | null", "character_id": "uuid", "days": 0, "pending_days": 0 }
+  ]
+}
+```
+
+`days` in `totals` counts approved days. `pending_days` counts days still waiting for a GM.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/downtime`
+
+Logs downtime for a character. A GM can log it for any character, and it's approved at once. A player can log it for their own character, and it's `pending`. Requires campaign membership.
+
+**Request body:**
+```json
+{
+  "character_id": "uuid",
+  "activity": "string (up to 200, 80 after trimming)",
+  "days": "integer (0 to 365)",
+  "session_id": "uuid | null",
+  "note": "string | null (up to 2000)"
+}
+```
+
+**Response `201`:** the entry, as in the list.
+
+- `403`: `"You log downtime for your own character."`
+- `422`: `"That character isn't in this campaign."`, `"Say what they did."`, `"Days are a whole number."`, `"Days are between 0 and 365."`, `"That session isn't in this campaign."`, `"An activity can be up to 80 characters."`, or `"A note can be up to 2000 characters."`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/downtime/{entry_id}`
+
+Changes an entry. A GM can change any entry. A player can change only their own character's entry, and only while it's `pending`. Requires campaign membership.
+
+**Request body:** any subset of `activity`, `days`, `session_id` and `note`, as for logging.
+
+**Response `200`:** the entry, as in the list.
+
+- `403`: `"You change only your own character's downtime."`
+- `404`: `"That downtime isn't in this campaign."`
+- `409`: `"A GM has approved it; ask them to change it."`
+- `422`: as for logging.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/downtime/{entry_id}`
+
+Removes an entry. It can be put back with `POST .../downtime/{entry_id}/restore`. The same people can remove an entry as can change it. Requires campaign membership.
+
+**Response `204`:** no body.
+
+- `403`, `404` and `409`: as for changing an entry.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/reputation`
+
+Lists where each party stands with each organization, as the reader may see it. The current level is the latest change the reader can see. Requires campaign membership.
+
+**Query:** `party_id` (uuid, optional). Limits the result to that party.
+
+**Response `200`:**
+```json
+{
+  "levels": ["string"],
+  "tracks": [
+    {
+      "party_id": "uuid",
+      "org": "page",
+      "level_position": 1,
+      "level": "string",
+      "history": [
+        {
+          "id": "uuid",
+          "level_position": 1,
+          "level": "string",
+          "session_id": "uuid | null",
+          "session_number": "integer | null",
+          "note": "string | null",
+          "audience": { "kind": "table | party | gm", "party_id": "uuid | null" },
+          "created_at": "ISO 8601"
+        }
+      ]
+    }
+  ]
+}
+```
+
+`audience` in `history` is `null` for a player. `levels` is the campaign's scale in order, and `level_position` counts from 1.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/reputation`
+
+Records a change in a party's standing with an organization. Requires GM role.
+
+**Request body:**
+```json
+{
+  "org_entry_id": "uuid",
+  "level_position": "integer (1 or more)",
+  "party_id": "uuid | null",
+  "session_id": "uuid | null",
+  "note": "string | null (up to 2000)",
+  "audience": { "kind": "table | party | gm", "party_id": "uuid | null" }
+}
+```
+
+`party_id` defaults to the main party. `audience` defaults to `table`.
+
+**Response `201`:** `{ "id": "uuid" }`
+
+- `404`: `"That party isn't in this campaign."`
+- `422`: `"Choose one of the campaign's levels."`, `"Choose a page of this campaign's wiki."`, `"That session isn't in this campaign."`, `"A change is shown to everyone, a party, or the GMs only."`, or `"A note can be up to 2000 characters."`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/reputation/{change_id}`
+
+Changes a recorded change. Requires GM role.
+
+**Request body:** any subset of `level_position`, `session_id`, `note` and `audience`, as for recording.
+
+**Response `200`:** `{ "id": "uuid" }`
+
+- `404`: `"That change isn't in this campaign."` (also for a change that was removed)
+- `422`: as for recording.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/reputation/{change_id}`
+
+Removes a recorded change. It can be put back with `POST .../reputation/{change_id}/restore`. Requires GM role.
+
+**Response `204`:** no body.
+
+- `404`: `"That change isn't in this campaign."`
+
+---
+
+---
+
+## Maps and atlases
+
+Atlases hold maps, maps hold markers, and markers can be linked to each other as travel links. Each party also has a trail of stops. Every route is under `/api/campaigns/{campaign_id}`. A reader sees only what the audience of an atlas, a map or a marker allows. Anything outside that audience is a `404`, never a `403`, so a reader can't learn that it exists.
+
+An `audience` in a request body has this shape (the same one pages use):
+
+```json
+{ "kind": "table | party | mine | chosen | gm", "people": [], "by": "players | characters", "party_id": "uuid | null" }
+```
+
+When an `audience` is left out of a create request, it is `table`. A rejected audience is a `422` or `403` whose `detail` says why.
+
+Unless a route says otherwise, a map, atlas, marker, link or stop that isn't in the campaign (or that the reader can't see) is `404`: `"Quest Board can't find that. Check the link and try again."`
+
+### `DELETE /api/campaigns/{campaign_id}/atlases/{atlas_id}`
+
+Moves an atlas, and every map in it, to the trash. The GM can restore it from the trash until it's purged. Requires GM role.
+
+**Response `204`:** no body.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/atlases`
+
+Lists the atlases the reader may see. Requires campaign membership (`require_campaign_member`).
+
+**Response `200`:** an array.
+
+```json
+[
+  {
+    "id": "uuid",
+    "campaign_id": "uuid",
+    "name": "string",
+    "root_map_id": "uuid | null",
+    "audience": { }
+  }
+]
+```
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/atlases/{atlas_id}`
+
+Renames an atlas, changes who sees it, or chooses its first map. Fields that aren't sent are left alone. Requires GM role.
+
+**Request body:** any subset of `name` (string, up to 200 characters), `audience` and `root_map_id` (uuid).
+
+**Response `200`:** the atlas, as in the list.
+
+- `404`: the atlas isn't in the campaign.
+- `422`: `"An atlas needs a name."` (`name` sent as `null`), or `"The first map has to be a map in this atlas."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/atlases`
+
+Creates an atlas. Requires GM role.
+
+**Request body:**
+```json
+{ "name": "string (up to 200)", "audience": "audience | null" }
+```
+
+**Response `201`:** the atlas, as in the list.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/maps-bin`
+
+Lists the maps and atlases in the trash, newest first. A map inside a trashed atlas isn't listed, because it comes back with its atlas. Requires GM role.
+
+**Response `200`:** an array.
+
+```json
+[
+  {
+    "kind": "atlas | map",
+    "id": "uuid",
+    "name": "string",
+    "atlas_id": "uuid | null",
+    "atlas_name": "string | null",
+    "deleted_at": "ISO 8601 | null",
+    "deleted_by": { "user_id": "uuid", "name": "string" },
+    "purge_at": "ISO 8601 | null"
+  }
+]
+```
+
+`atlas_id` and `atlas_name` are `null` for an atlas. `deleted_by` is `null` when the person isn't known, and its `name` is `"Deleted user"` when the account is gone.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/markers`
+
+Lists where a page is on the map: the markers that open it or mark a holding of it, each with its `map_name`. Markers the reader can't see, or that are on a map the reader can't see, are left out. Requires campaign membership. A page the reader may see through a handout counts as visible.
+
+**Response `200`:** an array of markers (see `GET /api/campaigns/{campaign_id}/maps/{map_id}/markers`), each with an added `map_name` string.
+
+- `404`: `"Quest Board can't find that. Check the link and try again."` when the page isn't in the campaign, is in the trash, or the reader can't see it.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/maps/{map_id}/links`
+
+Lists the travel links with an end on this map. A link is listed only when the reader can see both of its markers, and a GM-only link is left out for players. Requires campaign membership.
+
+**Response `200`:** an array.
+
+```json
+[
+  {
+    "id": "uuid",
+    "note": "string | null",
+    "audience": "table | gm",
+    "ends": [
+      { "marker_id": "uuid", "label": "string", "map_id": "uuid", "map_name": "string" }
+    ]
+  }
+]
+```
+
+`ends` has 2 items, one for each marker.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/maps/{map_id}/links`
+
+Creates a travel link between 2 markers. At least 1 of them must be on this map. Requires GM role.
+
+**Request body:**
+```json
+{
+  "from_marker_id": "uuid",
+  "to_marker_id": "uuid",
+  "note": "string | null (up to 500)",
+  "audience": { "kind": "table | gm" }
+}
+```
+
+`audience` is optional and defaults to `table`.
+
+**Response `201`:**
+```json
+{ "id": "uuid", "from_marker_id": "uuid", "to_marker_id": "uuid", "note": "string | null", "audience": "table | gm" }
+```
+
+- `404`: the map or either marker isn't in the campaign.
+- `422`: `"A link needs at least 1 marker on this map."`, `"A portal can't link to itself."`, or `"A link is for the table or for GMs only."`
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/links/{link_id}`
+
+Deletes a travel link. Requires GM role.
+
+**Response `204`:** no body.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/maps/{map_id}/markers`
+
+Lists the markers on a map that the reader may see. Requires campaign membership.
+
+**Response `200`:** an array.
+
+```json
+[
+  {
+    "id": "uuid",
+    "map_id": "uuid",
+    "x": 0.0,
+    "y": 0.0,
+    "kind": "place | quest | note | holding | portal | danger",
+    "label": "string",
+    "line": "string | null",
+    "lore_entry_id": "uuid | null",
+    "child_map_id": "uuid | null",
+    "org_entry_id": "uuid | null",
+    "revealed_at": "ISO 8601 | null",
+    "created_by": "uuid | null",
+    "audience": { }
+  }
+]
+```
+
+---
+
+### `POST /api/campaigns/{campaign_id}/maps/{map_id}/markers`
+
+Adds a marker to a map the caller can see. A GM can add any kind for any audience. A player can add a `note`, a `place` or a `danger` for 1 of 3 audiences (`mine`, `party` or `table`), with no links. Requires campaign membership.
+
+**Request body:**
+```json
+{
+  "x": 0.0,
+  "y": 0.0,
+  "kind": "place | quest | note | holding | portal | danger",
+  "label": "string (up to 200)",
+  "line": "string | null (up to 2000)",
+  "lore_entry_id": "uuid | null",
+  "child_map_id": "uuid | null",
+  "org_entry_id": "uuid | null",
+  "audience": "audience | null"
+}
+```
+
+**Response `201`:** the marker, as in the list.
+
+- `404`: the map isn't in the campaign or the reader can't see it, or `child_map_id` isn't a map in the campaign.
+- `422` (a player): `"Choose who sees it: just you, the party, or everyone at the table."`, `"A player's marker is a note, a place or a danger."`, or `"Only a GM links a marker to a page or a map."`
+- `422` (anyone): `"That page isn't in this campaign."` or `"That page is in the trash. Restore it first."`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/markers/{marker_id}`
+
+Edits a marker. A GM can edit any marker. A player can edit only their own, under the same limits as adding one. An explicit `null` clears `line` and each of the 3 links. Changing the audience clears `revealed_at`. Requires campaign membership.
+
+**Request body:** any subset of the fields of the add request (`x`, `y`, `kind`, `label`, `line`, `lore_entry_id`, `child_map_id`, `org_entry_id`, `audience`). `x`, `y`, `kind` and `label` can't be `null`.
+
+**Response `200`:** the marker, as in the list.
+
+- `403`: `"Only the GMs and whoever added it can change a marker."`
+- `404`: the marker, or its map, isn't in the campaign or the reader can't see it.
+- `422`: `"A marker needs a label."`, `"A marker needs a kind."`, `"A marker needs a position."`, `"Remove its links to other maps first."` (changing the kind of a portal that has links), or the player and page errors listed for adding a marker.
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/markers/{marker_id}`
+
+Deletes a marker. A GM can delete any marker. A player can delete only their own. Trail stops at the marker keep its place. Requires campaign membership.
+
+**Response `204`:** no body.
+
+- `403`: `"Only the GMs and whoever added it can remove a marker."`
+- `404`: the marker isn't in the campaign or the reader can't see it.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/markers/{marker_id}/reveal/undo`
+
+Narrows a revealed marker back to GM only. Requires GM role.
+
+**Response `200`:** the marker, as in the list.
+
+- `404`: the marker isn't in the campaign.
+- `422`: `"This marker has not been revealed."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/maps/{map_id}/thumb`
+
+Returns a map's thumbnail, a JPEG of at most 1024 px. Requires campaign membership, and the reader must be inside the audience of the map and its atlas.
+
+**Response `200`:** an empty body with an `X-Accel-Redirect` header. nginx then serves the file. `Cache-Control` is `private, no-store` when the map's audience is narrower than the table, and `private, max-age=3600` otherwise.
+
+- `404`: the map isn't visible to the reader, or its tiles aren't `ready`, or the worker hasn't written the thumbnail yet.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/maps/{map_id}/tiles/{z}/{x}/{y}`
+
+Returns 1 tile of a map's image pyramid. `z` is an integer from -16 to 0, and `x` and `y` are integers from 0 up. Requires campaign membership, and the same audience check as the thumbnail.
+
+**Response `200`:** an empty body with an `X-Accel-Redirect` header and the same `Cache-Control` rules as the thumbnail.
+
+- `404`: the map isn't visible to the reader, its `tiles_status` isn't `ready`, or `z`, `x` or `y` is out of range.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/parties/{party_id}/trail`
+
+Lists a party's trail, oldest stop first. Every stop shows its session and days on the road. The place (`marker_id`, `map_id`, `x`, `y`, `place`) is filled in only when the reader can see that map and marker, and is `null` otherwise. Requires campaign membership.
+
+**Response `200`:** an array.
+
+```json
+[
+  {
+    "id": "uuid",
+    "party_id": "uuid",
+    "session_id": "uuid | null",
+    "days_on_road": "integer | null",
+    "jumped": false,
+    "after_session_number": "integer | null",
+    "marker_id": "uuid | null",
+    "map_id": "uuid | null",
+    "x": "number | null",
+    "y": "number | null",
+    "place": "string | null"
+  }
+]
+```
+
+- `404`: the party isn't in the campaign.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/parties/{party_id}/trail`
+
+Adds a stop to a party's trail, at a marker or at a point on a map. Requires GM role.
+
+**Request body:**
+```json
+{
+  "session_id": "uuid | null",
+  "marker_id": "uuid | null",
+  "map_id": "uuid | null",
+  "x": "number | null",
+  "y": "number | null",
+  "days_on_road": "integer | null (0 or more)",
+  "jumped": false
+}
+```
+
+Send `marker_id`, or send `map_id` with `x` and `y`. A marker's map and position replace `map_id`, `x` and `y`.
+
+**Response `201`:**
+```json
+{ "id": "uuid", "party_id": "uuid", "session_id": "uuid | null", "marker_id": "uuid | null", "map_id": "uuid | null", "x": "number | null", "y": "number | null", "days_on_road": "integer | null", "jumped": false }
+```
+
+- `404`: the party, marker or map isn't in the campaign.
+- `422`: `"That session isn't in this campaign."`, `"A trail stop needs a marker, or a map and a position."`, or `"That marker isn't there."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/parties/{party_id}/trail/{stop_id}/move`
+
+Moves a stop 1 place earlier or later among its session's stops. Requires GM role.
+
+**Request body:**
+```json
+{ "direction": "earlier | later" }
+```
+
+**Response `200`:** an array of the ids of that session's stops, in their new order.
+
+- `404`: the party isn't in the campaign, or the stop isn't on that party's trail.
+- `422`: `"It is already the first stop of its session."` or `"It is already the last stop of its session."`
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/parties/{party_id}/trail/{stop_id}`
+
+Removes a stop from a party's trail. Requires GM role.
+
+**Response `204`:** no body.
+
+- `404`: the party isn't in the campaign, or the stop isn't on that party's trail.
+
+---
+
+---
+
+## Character sheets
+
+Character sheets and stat blocks (#737). The design is `docs/design/lane11-build-contract.md` §3.8. Sheet routes are under `/api/campaigns/{campaign_id}`. Two definition routes sit under `/api`.
+
+Every sheet route requires campaign membership (`require_campaign_member`). The sheet's own access rules then decide the rest:
+
+- A GM can use everything. The player of a character can use that character's sheet. A creature's sheet is the GMs' alone.
+- A sheet on a page the reader can't see, or a character still being started that isn't theirs, is a `404`: `"Sheet not found."`
+- A reader who may see a sheet but not change it gets `403`: `"You can't edit this sheet."`
+
+An error is `{"detail": "..."}`. A `422` about values adds `"errors": [{"path": "string", "message": "string"}]`. A save made on an old version is a `409` with `{"detail": "...", "current": <sheet>}`. `<sheet>` is the sheet as the reader may read it.
+
+### `GET /api/admin/sheet-definitions`
+
+Lists every sheet definition on the instance (built in, from a pack, or generated), with its status, the pack it came from, how many sheets use it, and its fixtures' result. Newest version first within a system and kind. Requires admin role.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "system_key": "string",
+    "entity_kind": "character | creature",
+    "version": 1,
+    "status": "string",
+    "source": "string",
+    "name": "string",
+    "pack": { "id": "uuid", "name": "string" },
+    "sheets_count": 0,
+    "fixtures": { "passed": 0, "failed": 0, "failures": [] }
+  }
+]
+```
+
+`pack` is `null` for a built-in definition.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheet-definitions`
+
+Returns which definitions the campaign's sheets are made with: its game system's, or the generic ones. Requires campaign membership.
+
+**Response `200`:**
+```json
+{
+  "character": "definition summary",
+  "creature": "definition summary",
+  "generic": false
+}
+```
+
+A definition summary is `{ "id", "version", "status", "latest_version", "name", "licence", "digest", "system": { "id", "key", "short_name" } }`. `generic` is `true` when the campaign has no system of its own.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheets/creations`
+
+Lists the characters still being started that the reader may carry on: their own, or every one for a GM. A character left for 30 days isn't listed, and a daily task deletes it. Requires campaign membership.
+
+**Response `200`:**
+```json
+[
+  {
+    "sheet_id": "uuid",
+    "name": "string | null",
+    "for_user_id": "uuid | null",
+    "for_name": "string | null",
+    "character_id": "uuid | null",
+    "lore_entry_id": "uuid | null",
+    "updated_at": "ISO 8601",
+    "clears_at": "ISO 8601"
+  }
+]
+```
+
+Newest change first.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/creations`
+
+Starts a character. Its page is made when the character is finished. Requires campaign membership. A GM can start a character for someone else with `for_user_id`.
+
+**Request body (all fields optional):**
+```json
+{
+  "character_id": "uuid | null",
+  "for_user_id": "uuid | null",
+  "name": "string | null (up to 200)",
+  "lore_entry_id": "uuid | null"
+}
+```
+
+`character_id` starts the sheet for a character already in the campaign. `lore_entry_id` starts it on a character's page that has an empty sheet.
+
+**Response `201`:** `{ "sheet": <sheet>, "steps": [{ "id", "label", "fields", "choose", "done", "blocking" }] }`. The status is `200` with the same body when the page already had a character being started, and the request carries that on.
+
+- `403`: `"You are not a member of this campaign"`, `"Only a GM can start a character for someone else."`, `"That character isn't theirs."`, or `"Only a GM or the character's player can start this character."`
+- `404`: `"Character not found."` or `"Lore entry not found"`
+- `409`: `"This page already has a sheet."`
+- `422`: `"They aren't at this table."` or `"A character is started on a character's page."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheets/editable`
+
+Lists the finished sheets the reader may edit that have a list taking a record of a given kind. It feeds the "Add to a sheet" menu on a rules result. Characters come first, then blocks, each by page title. A member with nothing to edit gets `[]`. Requires campaign membership.
+
+**Query:** `kind` (string, up to 40 characters, optional).
+
+**Response `200`:**
+```json
+[
+  {
+    "sheet_id": "uuid",
+    "lore_entry_id": "uuid",
+    "title": "string",
+    "entity_kind": "character | creature",
+    "mine": true,
+    "fields": [{ "path": "string", "label": "string" }]
+  }
+]
+```
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/creation`
+
+Returns a character being started, in the shape `POST .../sheets/creations` answers with, so its page can reload. Requires campaign membership.
+
+**Response `200`:** `{ "sheet": <sheet>, "steps": [...] }`
+
+- `404`: `"Sheet not found."`
+- `409`: `"This character is already finished."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/entries`
+
+Adds 1 row from the game's content to a sheet. It takes no version, because an append can't overwrite anyone's edit, and it saves a new version of the sheet. Requires campaign membership, and the reader must be able to edit the sheet.
+
+**Request body:**
+```json
+{
+  "field": "string | null (up to 200)",
+  "ref": { "entry_id": "uuid" },
+  "name": "string | null (up to 200)",
+  "fields": "object | null"
+}
+```
+
+Without `field`, Quest Board picks the sheet's list that takes this kind of content.
+
+**Response `201`:** the sheet.
+
+- `403`: `"You can't edit this sheet."`, or a lock message such as `"Level & XP are locked by the GM."`
+- `404`: `"Sheet not found."`
+- `422`: `"That isn't in this campaign's rules."` or `"This sheet has nowhere to put that."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/options`
+
+Lists the feats a level's step may take, each `eligible` or with the reason `why` it isn't (its level, its prerequisites, or already taken). Requires campaign membership, and the reader must be able to edit the sheet.
+
+**Query (all optional):**
+
+| Name | Meaning |
+|---|---|
+| `kind` | Only `feat` is supported. Up to 40 characters. |
+| `category` | A feat category. Up to 60 characters. |
+| `level` | The level to choose for, 1 to 30. |
+| `step` | A step id from the level-up preview. Up to 60 characters. |
+| `q` | A search term. Up to 200 characters. |
+| `per_page` | 1 to 100, default 20. |
+| `page` | 1 or more, default 1. |
+| `sort` | A sort key. Up to 40 characters. |
+| `all` | With `all=1` or any `f_*` filter, lists a page of every feat instead of the step's own list. |
+
+**Response `200`:**
+```json
+{
+  "results": [
+    { "entry_id": "uuid", "name": "string", "kind": "string", "level": 1, "summary": "string", "fields": {}, "eligible": true, "why": "string" }
+  ],
+  "fits": "...",
+  "fits_label": "string | null",
+  "filters": [],
+  "sorts": [],
+  "total": 0,
+  "page": 1,
+  "per_page": 20
+}
+```
+
+`fits`, `fits_label`, `filters`, `sorts`, `total`, `page` and `per_page` come with the widened list. `why` is present only when `eligible` is `false`.
+
+- `403`: `"You can't edit this sheet."`
+- `404`: `"Sheet not found."`
+- `422`: `"Only feats are chosen from the loaded content here."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/picker`
+
+Lists the game content that fits one of the sheet's lists, for the picker. Without any `f_*` filter or `all`, it lists what belongs to this character. Requires campaign membership, and the reader must be able to edit the sheet.
+
+**Query (all optional):** `q`, `kind` (up to 40), `field` (up to 200), `level_max` (number), `category` (up to 40), `ancestry_id` (uuid), `class_id` (uuid), `limit` (1 to 100, default 20), `per_page` (1 to 100, overrides `limit`), `page` (1 or more, default 1), `sort` (up to 40), `all` (boolean), and any `f_*` filter.
+
+**Response `200`:**
+```json
+{
+  "accepts": ["string"],
+  "results": [
+    {
+      "entry_id": "uuid",
+      "pack_id": "uuid",
+      "name": "string",
+      "kind": "string",
+      "level": 1,
+      "traits": [],
+      "summary": "string",
+      "fields": {},
+      "source": { "pack_name": "string", "licence": {} }
+    }
+  ],
+  "fits": "...",
+  "fits_label": "string | null",
+  "filters": [],
+  "sorts": [],
+  "total": 0,
+  "page": 1,
+  "per_page": 20
+}
+```
+
+- `400`: the detail names a filter Quest Board can't read.
+- `403`: `"You can't edit this sheet."`
+- `404`: `"Sheet not found."`
+- `422`: `"This sheet has no such list."` or `"This sheet doesn't take that."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/finish`
+
+Finishes a character being started. It makes the character's page when there isn't one, links or creates the character, and makes the sheet active. Requires campaign membership, and the reader must be able to edit the sheet.
+
+**Request body:**
+```json
+{ "expected_version": 1 }
+```
+
+**Response `200`:** the sheet, with `lore_entry_id` and `character_id` added.
+
+- `403`: `"You can't edit this sheet."`
+- `404`: `"Sheet not found."`
+- `409`: `"This character is already finished."`, `"That character has gone."`, or the stale-save answer: `"This sheet changed somewhere else since you opened it. Nothing was saved over it."` with `current`.
+- `422`: `"Some steps aren't finished yet: {names}."` with `errors` naming each step.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-up/preview`
+
+Shows the level's steps, what's chosen, and what changes. It changes nothing. Requires campaign membership. A GM can always level a character up. The character's player can once a level is waiting and nothing locks the level.
+
+**Request body:**
+```json
+{
+  "to_level": "integer | null (2 to 30)",
+  "choices": { "<step id>": "value" },
+  "hp": { "method": "string | null", "roll_id": "string | null" }
+}
+```
+
+`to_level` defaults to the next level. `choices` holds up to 40 steps, keyed by step id. A value is a feat `{ "entry_id" }` or `{ "name" }`, a skill key, boost keys, or `{ "mode": "asi", "plus": { "<key>": 1 } }` or `{ "mode": "feat", ... }`.
+
+**Response `200`:**
+```json
+{
+  "from_level": 1,
+  "to_level": 2,
+  "steps": [{ "id": "string", "kind": "string", "label": "string", "options": [], "chosen": null, "done": false }],
+  "changes": [{ "path": "string", "label": "string", "before": "string", "after": "string", "why": "string" }],
+  "valid": false,
+  "missing": ["step id"]
+}
+```
+
+- `403`: `"You can't edit this sheet."`, `"Only a GM says when a character can level up."`, `"This character isn't ready to level up yet."`, or `"In this campaign the GM says when a character reaches a level."`
+- `404`: `"Sheet not found."`
+- `409`: `"A character goes up one level at a time."`, `"Only a character levels up."`, `"This sheet has no levels."`, `"This character is at the last level there is."`, `"In this campaign a level is waiting when the XP reaches it."`, or `"Nobody plays this character yet."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/project`
+
+Makes a new NPC page, for the GMs only, with a stat block copied from this character's sheet as it is now. Requires GM role.
+
+**Request body:**
+```json
+{ "title": "string | null (up to 200)" }
+```
+
+The title defaults to the character's page title.
+
+**Response `201`:**
+```json
+{ "lore_entry_id": "uuid", "sheet_id": "uuid", "skipped": ["path"] }
+```
+
+`skipped` lists block fields the character had a value for that didn't fit.
+
+- `403`: `"Only a GM can make a block from a sheet."`
+- `404`: `"Sheet not found."`
+- `422`: `"A block is made from a character's sheet."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/resources`
+
+Returns a sheet's hot half (hit points, conditions, slots and tracks). The table polls it. Requires campaign membership.
+
+**Query:** `since_rev` (integer, optional).
+
+**Response `200`:**
+```json
+{
+  "resources": {},
+  "resources_rev": 0,
+  "values": {},
+  "derivations": {},
+  "absent": [],
+  "rows": {}
+}
+```
+
+Hidden fields are left out for the reader. **Response `304`:** no body, when `since_rev` equals the sheet's current `resources_rev`.
+
+- `404`: `"Sheet not found."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/resources`
+
+Changes hit points, conditions, slots and tracks at the table. It takes no version, and it raises `resources_rev`. Requires campaign membership. A GM and the character's player can use it.
+
+**Request body:**
+```json
+{
+  "ops": [
+    {
+      "path": "string (up to 200)",
+      "op": "set | add | reset",
+      "value": "any",
+      "part": "current | temp | null",
+      "row": "string | integer | null",
+      "column": "string | null (up to 100)"
+    }
+  ]
+}
+```
+
+`ops` holds 1 to 50 changes. `row` and `column` change 1 hot column of 1 row of a list, such as a spell's `expended`.
+
+**Response `200`:** as for `GET .../resources`.
+
+- `403`: `"You can't edit this sheet."`
+- `404`: `"Sheet not found."`
+- `422`: `"Some of that doesn't fit the sheet."` with `errors`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/rests`
+
+Lists the rests a sheet has, for the Rest dialog. Each says whether the sheet can take it now, why not, and what it would give back. The session start's rest isn't listed. Requires campaign membership. A GM and the character's player can use it.
+
+**Response `200`:**
+```json
+[
+  {
+    "rest": "string",
+    "label": "string",
+    "hint": "string",
+    "available": true,
+    "why": "string | null",
+    "changes": [{ "path": "string", "label": "string", "before": "any", "after": "any" }],
+    "spend": { "path": "string", "label": "string", "left": 0, "die": 0, "each": 0, "into": "string" }
+  }
+]
+```
+
+`spend` is `null` unless the rest spends dice to heal. `changes` rows can also carry `max`, `note`, `none`, `unchanged` and `gone`.
+
+- `403`: `"You can't edit this sheet."`
+- `404`: `"Sheet not found."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/roll`
+
+Rolls a character generator's method on the server and keeps every die in the sheet's roll log. Rolling is for a character being started, or for the next level of an active character. Requires campaign membership, and the reader must be able to edit the sheet.
+
+**Request body:**
+```json
+{
+  "generator": "string",
+  "method": "string | null (up to 60)",
+  "step": "string | null (up to 60)",
+  "level": "integer | null (1 to 30)"
+}
+```
+
+**Response `200`:**
+```json
+{
+  "roll": {
+    "id": "string",
+    "generator": "string",
+    "method": "string",
+    "kind": "string",
+    "expr": "string",
+    "resolved": "string",
+    "results": [{ "dice": [{ "sides": 6, "value": 1, "dropped": false }], "total": 0 }],
+    "at": "ISO 8601",
+    "by": { "id": "uuid", "name": "string" }
+  },
+  "reroll_allowed": true
+}
+```
+
+`step` and `level` are included in `roll` when sent.
+
+- `403`: `"You can't edit this sheet."`
+- `404`: `"Sheet not found."`
+- `409`: `"Dice are rolled when a character is started or levels up."`, `"This method allows one roll."`, `"This method allows one re-roll."`, `"This sheet has kept as many rolls as it can."`, or `"A character goes up one level at a time."`
+- `422`: `"This sheet rolls nothing for that."`, `"That isn't one of its methods."`, `"{label} is not rolled."`, `"That value can't be worked out yet."`, `"Those dice can't be rolled: {message}."`, or `"Nothing is rolled for that at this level."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/reveal/take-back`
+
+Takes parts of a stat block back to the GMs, and takes down every live showing of the block. Requires GM role.
+
+**Request body:**
+```json
+{ "groups": ["group id"] }
+```
+
+`groups` is optional. Without it, every shown group is taken back.
+
+**Response `200`:**
+```json
+{ "shown_groups": ["group id"], "revoked": ["reveal id"] }
+```
+
+`shown_groups` lists the groups still shown, and `revoked` the live showings taken down.
+
+- `403`: `"Only a GM can show the table."`
+- `404`: `"Sheet not found."`
+- `422`: `"Some of that can't be shown."` with `errors`.
+
+---
+
+### `GET /api/sheet-definitions/{definition_id}`
+
+Returns a definition document, for the browser's evaluator. Requires sign-in (`get_current_user`).
+
+**Query:** `v` (the definition's `digest`, optional). The server ignores it. Send the digest from `definition.digest` so a built-in definition that was fixed in place has its own cache key.
+
+**Response `200`:**
+```json
+{
+  "id": "uuid",
+  "system_key": "string",
+  "entity_kind": "character | creature",
+  "version": 1,
+  "status": "string",
+  "source": "string",
+  "name": "string",
+  "licence": {},
+  "digest": "string",
+  "definition": {}
+}
+```
+
+The response carries `Cache-Control: private, max-age=31536000, immutable` and an `ETag` of the id and digest. **Response `304`:** when `If-None-Match` equals the `ETag`.
+
+- `404`: `"Sheet definition not found."`
+
+---
+
+---
+
+## Stored files
+
+The Files pages: Campaign → Settings → Files for a GM, and Admin → Files for an admin (#1181). A file is a page picture, a handout attachment, a map image, or a file on disk with no record (`source` is `page_picture`, `attachment`, `map` or `disk`).
+
+A GM sees every file in their own campaign. An admin sees a list across campaigns with sizes and owners only. Opening or previewing another campaign's file is a separate, audited step (`POST /api/admin/files/{campaign_id}/{file_id}/open`). Nothing here is shown to players.
+
+A file's `id` is a string such as `attachment:<uuid>`. File content leaves through `X-Accel-Redirect` with `Cache-Control: private, no-store`, and nothing has a public address.
+
+### `GET /api/campaigns/{campaign_id}/stored-files`
+
+Lists the files stored for a campaign. Requires GM role.
+
+**Query (all optional):**
+
+| Name | Values | Meaning |
+|---|---|---|
+| `source` | `page_picture`, `attachment`, `map`, `disk` | Only files from that source. |
+| `content` | `image`, `pdf`, `text` | Only that kind of content. |
+| `added_by` | uuid | Only files that person added. |
+| `page` | uuid | Only files on that page. |
+| `origin` | `downloaded`, `uploaded` | Whether the file was fetched from an address. |
+| `unused` | boolean, default `false` | Only files nothing uses. |
+| `handout` | boolean, default `false` | Only handout files. |
+| `sort` | `size`, `date` (default `date`) | What to sort by. |
+| `order` | `asc`, `desc` (default `desc`) | Sort direction. |
+
+**Response `200`:**
+```json
+{
+  "items": ["file"],
+  "orphans": ["file"],
+  "total_bytes": 0,
+  "orphan_bytes": 0,
+  "file_count": 0,
+  "limit_bytes": null,
+  "who_can_add": "editors | gm_only"
+}
+```
+
+`items` are files in use, and `orphans` are files nothing uses. Both follow the filters. The totals cover everything the campaign has stored, whatever the filters. `limit_bytes` is `null` while the server sets no limit.
+
+A `file`:
+```json
+{
+  "id": "string",
+  "source": "page_picture | attachment | map | disk",
+  "content": "image | pdf | text | ...",
+  "bytes": 0,
+  "added_by": { "id": "uuid", "name": "string" },
+  "added_at": "ISO 8601 | null",
+  "source_url": "string | null",
+  "fetched_at": "ISO 8601 | null",
+  "downloaded": false,
+  "in_use": true,
+  "reason": "string | null",
+  "pages": "integer | null",
+  "page": { "id": "uuid", "title": "string", "deleted": false },
+  "is_handout": false,
+  "map": { "id": "uuid", "name": "string" },
+  "used_on": [{ "id": "uuid", "title": "string" }],
+  "preview": { "kind": "image | text | pdf | icon" },
+  "view_url": "/api/campaigns/{campaign_id}/stored-files/{id}/content"
+}
+```
+
+`added_by`, `page` and `map` are `null` when there's none. `reason` is `page_deleted` or `no_record` for a file that isn't in use, and `null` otherwise. `preview` carries `thumbnail_url` for `image`, `text_url` for `text`, and `pages` for `pdf`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/stored-files/{file_id}`
+
+Returns 1 file, with the lines of page text that point at it, so a GM can see what removing it would break. Requires GM role.
+
+**Response `200`:** the file, as above, plus
+```json
+{ "excerpts": [{ "id": "uuid", "title": "string", "lines": ["string"] }] }
+```
+`lines` holds up to 3 lines of the page's text (300 characters each) that contain the file's address. It's empty for a file that isn't an attachment.
+
+- `404`: `"Quest Board can't find that. Check the link and try again."`
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/stored-files/{file_id}`
+
+Removes a file. A file that something still uses isn't removed until `confirm=true`. The removal is written to the audit log. Requires GM role.
+
+**Query:** `confirm` (boolean, default `false`).
+
+**Response `204`:** no body.
+
+- `404`: `"Quest Board can't find that. Check the link and try again."`
+- `409`: `{"detail": "Something still uses this file. Remove it anyway?", "excerpts": [...]}`. `excerpts` is as for the single file, and lists the pages that point at it.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/stored-files/{file_id}/text-preview`
+
+Returns the first lines of a plain-text file. Requires GM role.
+
+**Response `200`:** `{ "lines": ["string"] }`, at most 8 lines and 800 characters in all.
+
+- `404`: `"Not found"` (the file doesn't exist, isn't text, or can't be read).
+
+---
+
+### `GET /api/campaigns/{campaign_id}/stored-files/{file_id}/thumbnail`
+
+Returns the thumbnail of a picture or map. The thumbnail is made on the first request and kept. Requires GM role.
+
+**Response `200`:** an empty body with an `X-Accel-Redirect` header, and nginx serves the image.
+
+- `404`: `"Not found"` (the file doesn't exist), or `"Quest Board can't find that. Check the link and try again."` (the file has no thumbnail).
+
+---
+
+### `GET /api/admin/files`
+
+Lists stored files across campaigns, by size. The list has no page title, preview or address to open a file at. Requires admin role.
+
+**Query (all optional):** `campaign_id` (uuid), `unused` (boolean, default `false`), `downloaded` (boolean), `sort` (`size` or `date`, default `size`), `order` (`asc` or `desc`, default `desc`), `limit` (1 to 500, default 100), `offset` (0 or more, default 0).
+
+**Response `200`:**
+```json
+{
+  "items": [{ "id": "string", "campaign": { "id": "uuid", "name": "string" } }],
+  "total": 0,
+  "total_bytes": 0,
+  "notice": "Opening or previewing another campaign's file is recorded in the audit log."
+}
+```
+
+Each item has the basic fields of a file (`id`, `source`, `content`, `bytes`, `added_by`, `added_at`, `source_url`, `fetched_at`, `downloaded`, `in_use`, `reason`, `pages`) and `campaign`. `total` is the number of files after the filters. `total_bytes` covers the files of every campaign in scope, before `unused` and `downloaded` apply.
+
+---
+
+### `POST /api/admin/files/{campaign_id}/{file_id}/open`
+
+Opens or previews another campaign's file. It writes the audit log, then returns short-lived addresses that only this admin can use. Requires admin role.
+
+**Request body:**
+```json
+{ "mode": "preview | open" }
+```
+
+`mode` defaults to `preview`. `preview` gives the thumbnail and a text file's first lines. `open` also gives the full file.
+
+**Response `200`:**
+```json
+{
+  "audited": true,
+  "notice": "string",
+  "expires_in": 120,
+  "mode": "preview | open",
+  "content": "image | pdf | text | ...",
+  "thumbnail_url": "string | null",
+  "text_url": "string | null",
+  "content_url": "string | null"
+}
+```
+
+The addresses are under `/api/admin/files/opened/{token}`, and work for 120 seconds. `content_url` is set only for `open`.
+
+- `404`: `"Not found"` (the file doesn't exist in that campaign).
+- `503`: `"Quest Board can't open the file right now. Try again in a few minutes."` (nothing is audited in that case).
+
+---
+
+### `GET /api/admin/files/opened/{token}`
+
+Returns the full file an admin opened. Requires admin role, and the token must be the caller's and made with `mode` `open`.
+
+**Response `200`:** an empty body with an `X-Accel-Redirect` header (or the file itself for a picture stored before #894).
+
+- `404`: `"Quest Board can't find that. Check the link and try again."` (the token is unknown, expired, another admin's, or was made with `preview`), or `"Not found"` (the file has gone).
+- `503`: `"Quest Board can't open the file right now. Try again in a few minutes."`
+
+---
+
+### `GET /api/admin/files/opened/{token}/text-preview`
+
+Returns the first lines of the text file an admin opened. Requires admin role, and the token must be the caller's (either mode).
+
+**Response `200`:** `{ "lines": ["string"] }`
+
+- `404` and `503`: as for the full file, and `"Not found"` when the file isn't text.
+
+---
+
+### `GET /api/admin/files/opened/{token}/thumbnail`
+
+Returns the thumbnail of the file an admin opened. Requires admin role, and the token must be the caller's (either mode).
+
+**Response `200`:** an empty body with an `X-Accel-Redirect` header.
+
+- `404` and `503`: as for the full file, and `"Quest Board can't find that. Check the link and try again."` when the file has no thumbnail.
+
+---
+
+---
+
+## Setup
+
+First-run setup tracks the setup wizard's own progress. It writes no application setting: each step's own admin endpoint does that. An unfinished setup reminds an administrator and never blocks.
+
+### `POST /api/setup/finish`
+
+Marks setup finished. A skipped step doesn't stop it. Finishing again would move the date, so it's refused. The change is audited as `admin.setup.finished`.
+
+**Auth:** `require_admin`.
+
+**Response `200`:** `SetupState`.
+
+**Errors:**
+- `409`: `"This server is already set up. Finish anything you skipped in Admin."`
+
+---
+
+### `GET /api/setup/state`
+
+Returns which setup steps are done, which were skipped, and whether setup is finished.
+
+**Auth:** `require_admin`.
+
+**Response `200`:** `SetupState`:
+```json
+{
+  "done": ["you"],
+  "skipped": ["ai"],
+  "completed_at": "string | null",
+  "steps": ["you", "backups", "key", "retention", "ai", "discord"]
+}
+```
+
+`completed_at` is `null` until setup is finished, and the page offers the wizard only then. `skipped` draws the administrator's list of what's waiting. `steps` lists every step id.
+
+---
+
+### `POST /api/setup/steps/{step}`
+
+Records one step's outcome. Recording a step again replaces its earlier outcome, so a skipped step leaves `skipped` when it's done later. The change is audited as `admin.setup.step_recorded`.
+
+**Auth:** `require_admin`.
+
+**Path:** `step` is one of `you`, `backups`, `key`, `retention`, `ai`, `discord`.
+
+**Request body:**
+```json
+{ "outcome": "done | skipped" }
+```
+
+**Response `200`:** `SetupState`.
+
+**Errors:**
+- `400`: `"Unknown setup step: '<step>'"` or `"outcome must be 'done' or 'skipped', got '<outcome>'"`
+- `409`: `"This server is already set up. Finish anything you skipped in Admin."` (once setup is finished, Admin records it instead)
+
+---
 
 ---
 
@@ -7795,6 +12104,378 @@ scheme (a manual backup) resolves to nothing rather than guessing.
 derived; a media snapshot didn't exist before that column did, so there is
 no older naming scheme to reverse-engineer.
 
+Every admin route requires `require_admin`: the signed-in user must be an admin. Without one, the answer is `401` (`"Sign in to Quest Board to continue."`), or `403` `{"detail": "Only an admin can do this."}` for a user who isn't an admin. These two errors aren't repeated below.
+
+### `GET /api/admin/ai/capabilities`
+
+Describes the configured speech-to-text (ASR) and language model (LLM) providers and the gaps they leave.
+
+**Auth:** `require_admin`.
+
+**Response `200`:**
+```json
+{
+  "asr": { "configured": true, "provider": "string | null", "gaps": [] },
+  "llm": { "configured": true, "provider": "string | null", "model": "string | null", "gaps": [] },
+  "gaps": []
+}
+```
+
+`asr` and `llm` carry more provider detail than shown. The top-level `gaps` merges both sides' gaps, worst severity first. An unconfigured side comes back with `configured: false` and a reason, never an error.
+
+---
+
+### `GET /api/admin/ai/preflight`
+
+Returns the result of the last preflight.
+
+**Auth:** `require_admin`.
+
+**Response `200`:** the result as `POST /api/admin/ai/preflight` returns it, or `{"ran_at": null}` when no preflight has run.
+
+---
+
+### `POST /api/admin/ai/preflight`
+
+Measures the configured providers, classifies the deployment, stores the result and returns it.
+
+**Auth:** `require_admin`. No request body.
+
+The request makes outbound calls and runs until the measurement finishes, bounded by the AI timeouts.
+
+**Response `200`:**
+```json
+{
+  "ran_at": "datetime",
+  "profile": "string",
+  "profile_label": "string",
+  "timeout_profile": "string",
+  "tokens_per_second": "number | null",
+  "asr": { "configured": true, "provider": "string | null", "capabilities": {}, "health": null },
+  "llm": { "configured": true, "provider": "string | null", "model": "string | null", "context_tokens": "number | null", "summarisation_chunks": "number | null", "probe": null },
+  "expected_session": { "hours": 0, "speakers": 0, "asr_seconds": "number | null", "llm_seconds": "number | null", "total_seconds": "number | null", "complete": true, "llm_basis": "string", "asr_basis": "string" },
+  "gaps": [],
+  "timeouts": {
+    "configured_profile": "string",
+    "effective_profile": "string",
+    "llm_seconds": 0,
+    "prose_seconds": 0,
+    "asr_seconds": 0,
+    "task_soft_time_limit_seconds": 0
+  },
+  "bands": { "cpu_max_tokens_per_second": 0, "modest_max_tokens_per_second": 0 }
+}
+```
+
+`asr.health` and `llm.probe` hold the measurements and `expected_session` carries a few more keys than shown. A provider that is unconfigured or doesn't answer is recorded in the result, not returned as an error.
+
+---
+
+### `GET /api/admin/ai/usage`
+
+Returns what the AI pipeline used, per session, per campaign and per month.
+
+**Auth:** `require_admin`.
+
+**Query:** `days` (integer, 1 to 730, default 30).
+
+**Response `200`:** `{sessions, campaigns, months, pricing_as_of, days}`. Dollar figures are list-rate estimates, dated by `pricing_as_of`. A self-hosted provider has no cost: its `est_cost_usd` is `null` and `compute_seconds` carries the figure. An instance with nothing processed gets empty lists.
+
+- `422`: `days` is outside 1 to 730 (FastAPI's validation body).
+
+---
+
+### `GET /api/admin/ai/usage/campaigns/{campaign_id}`
+
+Returns one campaign's AI runs and totals, in the shape of the instance-wide report.
+
+**Auth:** `require_admin`.
+
+**Path:** `campaign_id` (UUID).
+
+**Query:** `days` (integer, 1 to 730, default 30).
+
+**Response `200`:** `{campaign_id, name, days, sessions, campaigns, months, pricing_as_of}`. A campaign with no usage gets empty lists.
+
+- `404`: `"Quest Board can't find that campaign. Check the link and try again."`
+- `422`: `days` is outside 1 to 730.
+
+---
+
+### `GET /api/admin/foundry-worlds`
+
+Lists every paired Foundry world, with whether an admin trusts it for fetches from a private address. Worlds of campaigns in the trash are left out.
+
+**Auth:** `require_admin`.
+
+**Response `200`:**
+```json
+{
+  "worlds": [
+    {
+      "id": "uuid",
+      "world_title": "string",
+      "campaign_name": "string",
+      "origin": "string",
+      "host": "string | null",
+      "trusted": false
+    }
+  ]
+}
+```
+
+Ordered by campaign name, then world title. `host` is the host the world was paired from. `trusted` is true only while the world still has the origin the admin approved.
+
+---
+
+### `PUT /api/admin/foundry-worlds/{world_id}/local-trust`
+
+Trusts a paired world, or stops trusting it, so that Quest Board fetches its portraits from a private address.
+
+**Auth:** `require_admin`.
+
+**Path:** `world_id` (UUID).
+
+**Request body:**
+```json
+{ "trusted": true, "origin": "string | null" }
+```
+
+To trust a world, send `trusted: true` and the `origin` the admin was shown. Trust applies only if the world still has exactly that origin. `trusted: false` withdraws trust and ignores `origin`. Either change is written to the audit log.
+
+**Response `200`:** the world, as in `GET /api/admin/foundry-worlds`.
+
+- `404`: `"Quest Board can't find that world. Reload the list."`
+- `409`: `"That world was paired again, so its address has changed. Look at the list again before trusting it."`
+- `422`: `"Say which https address you're trusting."` (`origin` is missing or isn't a valid https origin)
+
+---
+
+### `POST /api/admin/sessions/{session_id}/audio/reprocess`
+
+Queues a session's recording to be processed again, for a campaign the admin needn't be a GM of.
+
+**Auth:** `require_admin`. No request body.
+
+**Path:** `session_id` (UUID).
+
+The rules are the GM route's (`reprocess_service`). The transcript and summary it produces are saved as new versions, and the retention clock doesn't restart.
+
+**Response `202`:** `{"detail": "Audio processing re-queued."}`
+
+- `404`: `"Quest Board can't find that session. Check the link and try again."`
+- `409`: the reason the session can't be processed again, one of:
+  - `"There is no recording to process again."`
+  - `"The recording has been deleted, so it can't be processed again."`
+  - `"The recording is in the bin. Take it out of the bin to process it again."`
+  - `"This recording is already being processed."`
+  - `"This session is approved. Withdraw the approval to process it again."`
+  - `"A recording from one microphone can't be processed again. Name its voices again to write a new summary."`
+  - `"The transcript is in the bin. Take it out of the bin to process the recording again."`
+  - `"The recording's files can't be found, so it can't be processed again."`
+
+---
+
+### `POST /api/admin/sessions/{session_id}/audio/restore`
+
+Restores a session's audio from the trash to `ready`.
+
+**Auth:** `require_admin`. No request body.
+
+**Path:** `session_id` (UUID).
+
+It clears the trashed time and who trashed it, so the GM sees the Approve button again.
+
+**Response `200`:** `{"detail": "Audio restored to 'ready' state."}`
+
+- `404`: `"Quest Board can't find that session. Check the link and try again."`
+- `409`: `"Quest Board restores only audio that's in the trash. This session's audio is {status}."`
+
+---
+
+### `GET /api/admin/settings/audio-retention`
+
+Returns how many days trashed audio stays in the trash before it is deleted for good.
+
+**Auth:** `require_admin`.
+
+**Response `200`:** `{"days": 7}`
+
+---
+
+### `PUT /api/admin/settings/audio-retention`
+
+Sets how many days trashed audio stays in the trash.
+
+**Auth:** `require_admin`.
+
+**Request body:** `{"days": 7}` (integer). A value under 1 is saved as 1.
+
+**Response `200`:** `{"days": 7}`, the value saved. The change is written to the audit log.
+
+---
+
+### `GET /api/admin/settings/lore-pipeline`
+
+Returns the pipeline mode that makes wiki suggestions.
+
+**Auth:** `require_admin`.
+
+**Response `200`:** `{"mode": "multi_pass | single_pass"}`
+
+---
+
+### `PUT /api/admin/settings/lore-pipeline`
+
+Sets the pipeline mode that makes wiki suggestions.
+
+**Auth:** `require_admin`.
+
+**Request body:** `{"mode": "multi_pass | single_pass"}`
+
+**Response `200`:** `{"mode": "multi_pass | single_pass"}`. The change is written to the audit log.
+
+- `400`: `"The mode must be “multi_pass” or “single_pass”."`
+
+---
+
+### `GET /api/admin/settings/retention`
+
+Returns the instance's default retention policy for audio and transcripts, and the cap above it.
+
+**Auth:** `require_admin`.
+
+**Response `200`:**
+```json
+{
+  "audio_mode": "trash_after_approval | retain_days | retain_indefinitely",
+  "audio_days": 30,
+  "transcript_mode": "retain_indefinitely | retain_months",
+  "transcript_months": 12,
+  "max_audio_mode": "string | null",
+  "max_audio_days": "integer | null",
+  "max_transcript_mode": "string | null",
+  "max_transcript_months": "integer | null"
+}
+```
+
+The `max_` fields are the cap. They are `null` until an admin sets one.
+
+---
+
+### `PUT /api/admin/settings/retention`
+
+Sets the instance's default retention policy and, optionally, the cap above it.
+
+**Auth:** `require_admin`.
+
+**Request body:**
+```json
+{
+  "audio_mode": "trash_after_approval | retain_days | retain_indefinitely",
+  "audio_days": 30,
+  "transcript_mode": "retain_indefinitely | retain_months",
+  "transcript_months": 12,
+  "max_audio_mode": "string | null",
+  "max_audio_days": "integer | null",
+  "max_transcript_mode": "string | null",
+  "max_transcript_months": "integer | null"
+}
+```
+
+The first four fields are required. The four `max_` fields are optional: leaving them out keeps the cap as it is. A cap is a mode plus its number, so `max_audio_days` needs `max_audio_mode` and `max_transcript_months` needs `max_transcript_mode`. A day or month count under 1 is saved as 1. Quest Board checks both halves before it saves either. The change is written to the audit log and marks the "what is kept" setup step done.
+
+**Response `200`:** the saved policy, as in `GET /api/admin/settings/retention`.
+
+- `422`: the reason it was refused, as `{"detail": "..."}`:
+  - `"Invalid audio_retention_mode: '{mode}'"`, `"Invalid max audio retention mode: '{mode}'"`, `"Invalid transcript_retention_mode: '{mode}'"` or `"Invalid max transcript retention mode: '{mode}'"`
+  - `"A cap is a mode and a number: send the capping mode alongside the number of days."` (or `"...months."`)
+  - `"A cap of retain_days needs a day count of at least 1."` (or `"A cap of retain_months needs a month count of at least 1."`)
+  - `"A default that keeps recordings {policy} is longer than this instance's cap, which keeps them {cap}. Lower the default, or raise the cap."` (or `"...keeps transcripts..."`)
+
+---
+
+### `GET /api/admin/settings/retention/preview`
+
+Lists the campaigns a proposed cap would newly affect, before it is saved.
+
+**Auth:** `require_admin`.
+
+**Query (all optional):** `max_audio_mode` (string), `max_audio_days` (integer, at least 1), `max_transcript_mode` (string), `max_transcript_months` (integer, at least 1). A field left out keeps the current cap for that field.
+
+Quest Board applies each campaign's own override to the current cap and to the proposed one, runs the retention sweep's selection on both, and lists a campaign only when the proposed cap catches a session the current one doesn't. Campaigns in the trash are skipped.
+
+**Response `200`:**
+```json
+[
+  {
+    "campaign_id": "uuid",
+    "name": "string",
+    "owner_name": "string | null",
+    "owner_last_seen_at": "datetime | null",
+    "audio_sessions": 0,
+    "transcript_sessions": 0
+  }
+]
+```
+
+Sorted by `name`. `audio_sessions` and `transcript_sessions` count the sessions the proposed cap newly catches.
+
+- `422`: a count is under 1 (FastAPI's validation body).
+
+---
+
+### `GET /api/admin/settings/secrets-health`
+
+Reports which encrypted settings Quest Board can read.
+
+**Auth:** `require_admin`.
+
+It never re-encrypts or changes data. It tells "never configured" apart from "configured but can't be decrypted", for example after a restore onto a host with a different `SECRET_KEY`.
+
+**Response `200`:**
+```json
+{
+  "encrypted": 0,
+  "plaintext": 0,
+  "undecryptable": 0,
+  "needs_attention": false,
+  "campaign_keys_total": 0,
+  "campaign_keys_undecryptable": 0
+}
+```
+
+The `encrypted`, `plaintext` and `undecryptable` fields come from the audit of the stored encrypted settings. `campaign_keys_*` count the campaigns' own provider keys.
+
+---
+
+### `GET /api/admin/settings/summarisation`
+
+Returns the summarisation mode and what each mode does.
+
+**Auth:** `require_admin`.
+
+**Response `200`:** `{"mode": "beats | prose", "description": "string"}`. In `beats` mode Quest Board extracts structured events, checks each against the transcript and writes the summary only from those that pass. In `prose` mode the transcript goes straight to prose and nothing is checked.
+
+---
+
+### `PUT /api/admin/settings/summarisation`
+
+Sets the summarisation mode.
+
+**Auth:** `require_admin`.
+
+**Request body:** `{"mode": "beats | prose"}`
+
+Choosing `prose` is logged as a warning, because summaries stop being checked against the transcript.
+
+**Response `200`:** `{"mode": "beats | prose"}`. The change is written to the audit log.
+
+- `400`: `"The mode must be “beats” or “prose”."`
+
+---
+
+
 ---
 
 ## Content packs
@@ -8219,6 +12900,166 @@ Withholding works exactly as for the admin export.
 
 **Response `200`:** `application/zip`.
 
+### `GET /api/admin/content-packs/{pack_id}/browse/filters`
+
+Returns the filters and sorts of 1 kind in 1 pack, with counts, as `GET /api/game-systems/{system_key}/reference/filters` does, but for any pack whatever its status. Requires admin role.
+
+**Query:** `kind` (string, required, up to 40 characters), `q` (up to 200 characters), `level_min` and `level_max` (numbers), and any `f_<key>` filter the kind declares.
+
+**Response `200`:**
+```json
+{
+  "filters": [
+    {
+      "key": "string",
+      "label": "string",
+      "type": "range | choice | multi | flag",
+      "unit": "string | null",
+      "replaces": "string | null",
+      "choices": [{ "value": "string", "label": "string", "count": 0 }],
+      "range": { "min": 0.0, "max": 0.0 },
+      "count": 0
+    }
+  ],
+  "sorts": [{ "key": "string", "label": "string" }]
+}
+```
+
+`choices` is set for `choice` and `multi` filters, `range` for `range` filters, and `count` for `flag` filters. The others are `null`. A choice's count leaves out its own filter.
+
+- `400`: a filter or sort Quest Board can't apply, such as `"No such filter: {key}"`, `"No such sort: {key}"`, `"The {key} filter needs a range like 1..5, 3.. or ..5."`, `"The {key} filter needs numbers, like 1..5, 3.. or ..5."`, or `"The {key} filter takes 1, to show only those."`
+- `404`: `"Quest Board can't find that content pack. Check the link and try again."`
+
+---
+
+### `GET /api/admin/content-packs/{pack_id}/browse/kinds`
+
+Returns the kinds of record in 1 pack, with counts. It includes GM-only records and works for a pack of any status. Requires admin role.
+
+**Response `200`:**
+```json
+{
+  "kinds": [{ "kind": "spell", "label": "Spells", "count": 1486, "gm_only": 0 }],
+  "packs": [{ "id": "uuid", "name": "string", "scope": "instance | campaign" }],
+  "gm_only_total": 0
+}
+```
+
+`packs` has only this pack. Kinds with no records are left out.
+
+- `404`: `"Quest Board can't find that content pack. Check the link and try again."`
+
+---
+
+### `GET /api/admin/content-packs/{pack_id}/browse/page`
+
+Returns 1 numbered page of 1 pack, as `GET /api/game-systems/{system_key}/reference/page` does, for a pack of any status. Requires admin role.
+
+**Query (all optional):** `q` (up to 200 characters), `kind` (up to 40), `level_min` and `level_max` (numbers), `sort` (up to 40), `page` (1 or more, default 1), `per_page` (1 to 100, default 50), and any `f_<key>` filter.
+
+**Response `200`:** as for `GET /api/game-systems/{system_key}/reference/page`.
+
+- `400`: as for the filters route.
+- `404`: `"Quest Board can't find that content pack. Check the link and try again."`
+- `422`: `page` or `per_page` out of range.
+
+---
+
+### `GET /api/admin/content-packs/{pack_id}/browse/{entry_id}`
+
+Returns 1 full record of 1 pack, whatever the pack's status. Requires admin role.
+
+**Response `200`:** the record, as for `GET /api/reference/{entry_id}`.
+
+- `404`: `"Quest Board can't find that content pack. Check the link and try again."` or `"Quest Board can't find that reference entry. Check the link and try again."`
+
+---
+
+### `GET /api/game-systems/{system_key}/reference/filters`
+
+Returns the game system's own filters and sorts for 1 kind, with counts. It takes the same query and `f_<key>` filters as `.../reference/page`. A choice's count leaves out its own filter. A filter that no visible record can fill is left out. Requires sign-in (`get_current_user`).
+
+**Query:** `kind` (string, required, up to 40 characters), `q` (up to 200 characters), `level_min` and `level_max` (numbers), `campaign_id` (uuid, adds that campaign's packs), `pack_id` (uuid, only records of that pack), and any `f_<key>` filter the kind declares. A flag filter takes `1`, a range filter takes `1..5`, `3..` or `..5`.
+
+**Response `200`:** as for `GET /api/admin/content-packs/{pack_id}/browse/filters`.
+
+- `400`: as for the admin filters route.
+- `403`: `"You aren't a member of this campaign. Ask its GM for an invite link."` (the caller isn't a member of `campaign_id`)
+- `404`: `"Quest Board can't find that campaign. Check the link and try again."` (the campaign is in the trash)
+
+---
+
+### `GET /api/reference/library`
+
+Lists the server's rules library: each game system that has an active instance pack holding a record, and those packs. A campaign's own pack never appears here. Requires sign-in.
+
+**Response `200`:**
+```json
+{
+  "systems": [
+    {
+      "id": "uuid",
+      "key": "string",
+      "name": "string",
+      "packs": [{ "id": "uuid", "name": "string" }],
+      "gm_visible": false
+    }
+  ]
+}
+```
+
+`gm_visible` says whether the caller sees that system's GM-only records.
+
+---
+
+### `POST /api/reference/{entry_id}/make-ours`
+
+Makes a new campaign page from a rules record. The page keeps a link back to the record (`source_reference_entry_id`), so it can say "Based on" the record. The page is a creature when the record is a creature, and an artifact otherwise. It starts visible to the GMs only, with an empty body. Requires sign-in, and the caller must be a GM of the campaign.
+
+**Request body:**
+```json
+{ "campaign_id": "uuid", "title": "string (1 to 300 characters)" }
+```
+
+**Response `201`:**
+```json
+{ "lore_entry_id": "uuid" }
+```
+
+- `403`: `"Only a GM can do this."`
+- `404`: `"Quest Board can't find that campaign. Check the link and try again."` (the campaign is in the trash), or `"Quest Board can't find that reference entry. Check the link and try again."` (the record doesn't exist or the caller can't see it)
+- `422`: `title` is empty or longer than 300 characters.
+
+---
+
+
+### `GET /api/game-systems/{system_id}/schema`
+
+Returns the active stat schema for a game system. The stat block editor uses it. The built-in schemas are created on first read.
+
+**Auth:** `get_current_user`.
+
+**Path:** `system_id` is the game system's UUID, not its key.
+
+**Response `200`:**
+```json
+{
+  "system_id": "uuid",
+  "system_key": "dnd5e",
+  "version": 1,
+  "status": "active",
+  "definition": {}
+}
+```
+
+`version` is the highest active version. `definition` is the schema itself.
+
+**Errors:**
+- `404`: `"This game system has no stat schema."`
+
+---
+
+
 ---
 
 ## Rightsholder notices
@@ -8478,6 +13319,405 @@ is paired, 1009 too big. Behind a proxy the path needs the WebSocket upgrade
 headers (the bundled `nginx.conf` has them).
 
 Slice 2 fills the reserved frames. Server to module: `command` `{id, kind: "create_actor" \| "update_actor", payload, label, created_at}` (to the holder only), and `notice` `{kind: "paired" \| "unpaired", data}`. Module to server: `result` `{id, ok, result?: {document_id, duplicate, created, from_compendium}, error_code?, error?}` (trusted only from the holder, for a command it was sent) and `event` `{name, data}`. Quest Board reads these event names: `actors`, `play`, `combat`, `scenes`, `scene_activated`, `clock`, `handout_shown`, `portrait`, `portrait_unavailable`, `character_build`, `character_play` and `character_gone`. It logs the name of any other event and stores nothing. The `combat` event (#1553, v5.4.0, D398) is trusted only from the holder. It reports the world's combat as `{combat_id, round, turn, combatants: [{id, name, initiative, hidden, defeated}]}`, or an empty combat when it ends. While a session is being played, Quest Board keeps it as that session's fight with `source: "foundry"`, without defeated combatants, and `turn` moves to the next combatant still standing. See [Turns](#turns). A report with no combat ends a Foundry fight. A frame in any other shape is refused. A command not answered in 60 seconds goes back to the queue, as does every command a closing holder had sent; after 5 attempts it fails with `no_answer`, and after 14 days waiting it fails with `expired`.
+
+The routes below need a signed-in user: GM routes use `require_gm`, the rest `require_campaign_member` or a session dependency. Their shared errors aren't repeated: `401` when not signed in, `403` `"Only a GM of this campaign can do this."` or `"You aren't a member of this campaign. Ask its GM for an invite link."`, and `404` `"Quest Board can't find that campaign. Check the link and try again."` for a campaign in the trash. Session routes answer `404` `"Quest Board can't find that session. Check the link and try again."` for an unknown session.
+
+### `POST /api/campaigns/{campaign_id}/characters/{character_id}/foundry/choose`
+
+Makes the one-time choice between Quest Board's sheet and Foundry's for a linked character, as a preview first and then for real.
+
+**Auth:** `require_campaign_member`, then the character's player or a GM of the campaign. Limited to 30 a minute.
+
+**Path:** `campaign_id`, `character_id` (UUIDs).
+
+**Request body:**
+```json
+{ "choice": "quest_board | foundry", "confirm": false, "expected_version": "integer | null" }
+```
+
+With `confirm: false` the response is a preview and nothing changes. With `confirm: true`, `choice: "quest_board"` queues an update that overwrites the actor's build with Quest Board's sheet, and `choice: "foundry"` reads Foundry's build into the sheet as a new version. `expected_version` (at least 1) is the sheet version the person was looking at, and is needed to commit `foundry`.
+
+**Response `200`:**
+```json
+{
+  "choice": "quest_board",
+  "committed": false,
+  "lines": [],
+  "summary": ["string"],
+  "notes": ["string"]
+}
+```
+
+for `quest_board` (`lines` holds at most 200 differences). For `foundry` the response is the sheet import preview or result. Both are a preview when `committed` is `false`.
+
+- `403`: `"Only a GM or the character's player can do that."`
+- `404`: `"Character not found"`
+- `409`: `"Pair a Foundry world in Settings first."`, `"Foundry sheets work only for Pathfinder 2e, D&D 5e and Honey Heist."`, `"This campaign plays {system}, but its Foundry world runs {world system}."`, `"This character isn't linked to a Foundry actor."`, `"Foundry hasn't reported this character yet. Open the world and try again."`, `"Someone has already made that choice."`, `"This character has no sheet to send yet."`, `"Update the Quest Board module in Foundry to send characters."`, or `"This sheet changed somewhere else since you opened it. Nothing was saved over it."`
+- `422`: the sheet import's own refusal, as `{"detail": "..."}`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/characters/{character_id}/foundry/diff`
+
+Returns what differs between the last build both sides agreed on and Foundry's current build.
+
+**Auth:** `require_campaign_member`, then the character's player or a GM of the campaign.
+
+**Path:** `campaign_id`, `character_id` (UUIDs).
+
+**Response `200`:**
+```json
+{
+  "hash": "string | null",
+  "observed_at": "datetime | null",
+  "lines": [],
+  "summary": ["string"]
+}
+```
+
+`lines` holds at most 200 differences, whose shape depends on the game system. Pass `hash` as `expected_hash` to `POST .../foundry/update`.
+
+- `403`: `"Only a GM or the character's player can do that."`
+- `404`: `"Character not found"`
+- `409`: the errors listed for `choose` that concern the world, the system and the link (`"Pair a Foundry world in Settings first."`, `"This character isn't linked to a Foundry actor."`, `"Foundry hasn't reported this character yet. Open the world and try again."`).
+
+---
+
+### `POST /api/campaigns/{campaign_id}/characters/{character_id}/foundry/send`
+
+Queues a character's sheet to go to Foundry: a new character if it has no actor yet, an update if it does.
+
+**Auth:** `require_campaign_member`, then the character's player or a GM of the campaign. Limited to 30 a minute.
+
+**Path:** `campaign_id`, `character_id` (UUIDs).
+
+**Request body:** `{"force": false}`. `force: true` sends even when nothing changed since the last send.
+
+**Response `202`:**
+```json
+{
+  "command": { "id": "uuid", "kind": "create_character | update_character", "label": "string", "status": "string", "created_at": "datetime" },
+  "delivery": "now | waiting"
+}
+```
+
+The response is `200` instead when a command for this character is already queued or sent (`delivery` is `now` or `waiting`), or when the send was folded into one still waiting for the world (`delivery: "coalesced"`). It is `200` with `{"command": null, "delivery": "unchanged"}` when nothing changed since the last send. `delivery` is `now` while a Foundry GM's browser holds the link and `waiting` otherwise.
+
+- `403`: `"Only a GM or the character's player can do that."`
+- `404`: `"Character not found"`
+- `409`: `"Pair a Foundry world in Settings first."`, `"Foundry sheets work only for Pathfinder 2e, D&D 5e and Honey Heist."`, `"This campaign plays {system}, but its Foundry world runs {world system}."`, `"Update the Quest Board module in Foundry to send characters."`, `"This character has no sheet to send yet."`, or `"Choose first: which one is right, Quest Board's sheet or Foundry's?"` (the character is linked but nobody has chosen yet)
+- `422`: `"That character is too large to send."` (over 256 KiB)
+
+---
+
+### `GET /api/campaigns/{campaign_id}/characters/{character_id}/foundry/sheet`
+
+Returns the state of a character's link to Foundry, for the sheet page.
+
+**Auth:** `require_campaign_member`, then the character's player or a GM of the campaign.
+
+**Path:** `campaign_id`, `character_id` (UUIDs).
+
+**Response `200`:** `{"available": false}` when there is no usable world, or the state:
+```json
+{
+  "available": true,
+  "character_id": "uuid",
+  "state": "none | pending | linked | differs",
+  "old_module": false,
+  "connected": false,
+  "waiting": false,
+  "has_sheet": false,
+  "linked_actor": false,
+  "can_send": false,
+  "observed_at": "datetime | null",
+  "play_at": "datetime | null",
+  "last_pushed_at": "datetime | null",
+  "report": [],
+  "held": false,
+  "controls_locked": false,
+  "differs": { "count": 0, "summary": ["string"] }
+}
+```
+
+`state` is `none` (no linked actor), `pending` (linked, no choice made yet), `linked` or `differs`. `observed_at` is in `pending`, `linked` and `differs`. `play_at`, `last_pushed_at`, `report` (at most 40 entries), `held` and `controls_locked` are in `linked` and `differs`. `differs` is in `differs` only. `old_module` is true when the module in Foundry is too old for this game system. `controls_locked` is true while a Foundry GM's browser holds the link to a linked, chosen character.
+
+- `403`: `"Only a GM or the character's player can do that."`
+- `404`: `"Character not found"`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/characters/{character_id}/foundry/update`
+
+Reads Foundry's current build into the sheet as a new version, as a preview first and then for real.
+
+**Auth:** `require_campaign_member`, then the character's player or a GM of the campaign. Limited to 30 a minute.
+
+**Path:** `campaign_id`, `character_id` (UUIDs).
+
+**Request body:**
+```json
+{ "confirm": false, "expected_version": "integer | null", "expected_hash": "string | null" }
+```
+
+`confirm: false` returns a preview and changes nothing. `expected_version` (at least 1) is the sheet version the person was looking at. `expected_hash` (1 to 100 characters) is the `hash` from `GET .../foundry/diff`, so that Foundry's build can't change between looking and updating.
+
+**Response `200`:** the sheet import preview, or its result once `confirm` is true.
+
+- `403`: `"Only a GM or the character's player can do that."`
+- `404`: `"Character not found"`
+- `409`: `"This character isn't linked to a Foundry actor."`, `"Foundry hasn't reported this character yet. Open the world and try again."`, `"Choose first: which one is right, Quest Board's sheet or Foundry's?"`, `"Foundry's build changed. Look at what's different again."`, `"This sheet changed somewhere else since you opened it. Nothing was saved over it."`, plus the world and system errors listed for `choose`
+- `422`: the sheet import's own refusal, as `{"detail": "..."}`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/foundry/actors`
+
+Lists the actors Foundry last reported for the campaign's world, and the world's users.
+
+**Auth:** `require_gm`.
+
+**Path:** `campaign_id` (UUID).
+
+**Response `200`:**
+```json
+{
+  "synced_at": "datetime | null",
+  "connected": false,
+  "supported": false,
+  "users": [
+    { "user_id": "string", "name": "string", "is_gm": false, "member_id": "uuid | null", "link_source": "string | null" }
+  ],
+  "actors": [
+    { "document_id": "string", "name": "string", "owners": ["string"], "summary": {}, "character_id": "uuid | null" }
+  ]
+}
+```
+
+`connected` is true while a Foundry GM's browser holds the link. `supported` is true when a world is paired, the game system has an adapter for listing characters, and the two systems match. `users` is empty when no world is paired. `character_id` is the Quest Board character linked to the actor. `summary` depends on the game system. `owners` holds the Foundry user ids with ownership.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/foundry/actors/refresh`
+
+Asks the connected Foundry world to report its characters again.
+
+**Auth:** `require_gm`. No request body. Limited to 20 a minute.
+
+**Path:** `campaign_id` (UUID).
+
+**Response `202`:** `{"detail": "Quest Board asked the Foundry world for its characters."}`
+
+- `409`: `"This campaign's game system can't list its Foundry characters yet."` (no world is paired, the systems don't match, or the system has no adapter), or `"The Foundry world isn't open. Open it, and the characters refresh by themselves."`
+- `503`: `"Quest Board couldn't reach the Foundry world. Try again in a minute."`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/foundry/maps`
+
+Lists the maps (Foundry scenes) of the connected world, for the map chooser.
+
+**Auth:** `require_gm`.
+
+**Path:** `campaign_id` (UUID).
+
+**Response `200`:**
+```json
+{
+  "connected": true,
+  "world": "string | null",
+  "maps": [
+    { "id": "string", "name": "string", "scene_id": "uuid | null", "scene_name": "string | null" }
+  ]
+}
+```
+
+`scene_id` and `scene_name` name the Quest Board scene a map is paired with. With no world open, the answer is `{"connected": false, "world": null, "maps": []}`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/foundry/suggestions`
+
+Lists the changes Foundry shows that the party ledger doesn't, for the GM to decide on.
+
+**Auth:** `require_gm`.
+
+**Path:** `campaign_id` (UUID).
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "kind": "gained | removed | moved",
+    "character_id": "uuid",
+    "character_name": "string | null",
+    "from_character_id": "uuid | null",
+    "from_character_name": "string | null",
+    "loot_entry_id": "uuid | null",
+    "name": "string",
+    "qty": 1,
+    "created_at": "datetime"
+  }
+]
+```
+
+Only pending suggestions, oldest first.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/foundry/suggestions/{suggestion_id}/dismiss`
+
+Dismisses a suggestion, so Quest Board doesn't offer the same item again.
+
+**Auth:** `require_gm`. No request body. Limited to 60 a minute.
+
+**Path:** `campaign_id`, `suggestion_id` (UUIDs).
+
+**Response `200`:** `{"status": "dismissed"}`
+
+- `404`: `"That suggestion isn't there anymore."`
+- `409`: `"Someone has already decided that suggestion."`
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/foundry/users/{foundry_user_id}`
+
+Says which campaign member a Foundry user is, or that no one is. A GM's choice wins over the automatic link and survives a refresh.
+
+**Auth:** `require_gm`.
+
+**Path:** `campaign_id` (UUID), `foundry_user_id` (1 to 64 letters and digits).
+
+**Request body:** `{"member_id": "uuid | null"}`. `null` removes the link.
+
+**Response `200`:** `{"user": {"user_id": "string", "name": "string", "is_gm": false, "member_id": "uuid | null", "link_source": "string | null"} | null}`
+
+- `404`: `"That person isn't a member of this campaign"`
+- `422`: `"That isn't a Foundry user ID."` or `"That user isn't in the Foundry world now"`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/foundry-sheet`
+
+Returns the same Foundry state as `GET .../characters/{character_id}/foundry/sheet`, found from the character's page.
+
+**Auth:** `require_campaign_member`.
+
+**Path:** `campaign_id` (UUID), `entry_id` (the page's UUID).
+
+**Response `200`:** the body of `GET .../foundry/sheet`. It is `{"available": false}` when the page isn't a character's, or the person is neither a GM nor that character's player.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/foundry-suggestions`
+
+Returns one character's pending suggestions, and why the last change to their Foundry coins or items didn't go through, if it didn't.
+
+**Auth:** `require_gm`.
+
+**Path:** `campaign_id` (UUID), `entry_id` (the character page's UUID).
+
+**Response `200`:**
+```json
+{ "suggestions": [], "problem": "string | null" }
+```
+
+`suggestions` has the shape of `GET /api/campaigns/{campaign_id}/foundry/suggestions`. A page with no character gets `{"suggestions": [], "problem": null}`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/ledger-items`
+
+Lists the party ledger lines a character holds, for their sheet.
+
+**Auth:** `require_campaign_member`.
+
+**Path:** `campaign_id` (UUID), `entry_id` (the character page's UUID).
+
+**Response `200`:**
+```json
+[ { "id": "uuid", "name": "string", "qty": 1, "page": "object | null" } ]
+```
+
+Lines are read from the ledger each time and edited only there. A page with no character gets `[]`.
+
+---
+
+### `GET /api/foundry/img/{name}`
+
+Serves one wiki page's stored picture to a Foundry world that was sent its link.
+
+**Auth:** public. The token in the link is the credential, and it serves that one page's picture only. Limited to 120 a minute.
+
+**Path:** `name` is `{token}.{ext}`. The extension must match the file's real image type.
+
+**Response `200`:** the image, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=300`, `Access-Control-Allow-Origin: *` and `Content-Disposition: inline`.
+
+A campaign with no paired world serves nothing, so unpairing revokes every link. An outside address typed by a GM is never served, and an old version's link stops working once the picture changes.
+
+- `404`: `"Quest Board can't find that picture."` for every reason: a bad or wrong token, a page in the trash, an unpaired campaign, no stored picture, an old version, or a mismatched extension.
+
+---
+
+### `GET /api/sessions/{session_id}/foundry/scene-offer`
+
+Returns the scene Foundry just showed the players, when it is paired with one of the campaign's scenes. The GM's table offers it, and nothing switches by itself.
+
+**Auth:** `get_session_for_gm`.
+
+**Path:** `session_id` (UUID).
+
+**Response `200`:**
+```json
+{
+  "offer": {
+    "map_id": "string",
+    "map_name": "string",
+    "scene_id": "uuid",
+    "scene_name": "string",
+    "at": "datetime"
+  }
+}
+```
+
+`offer` is `null` when no world is open, no scene is active, the activation is too old, or no scene is paired with that map. `at` identifies the activation, so the page can remember a "Not now" for it.
+
+- `403`: `"Only a GM of this campaign can do this."`
+
+---
+
+### `POST /api/sessions/{session_id}/foundry/span/dismiss`
+
+Keeps the session's own dates, so Quest Board doesn't offer Foundry's suggested span for this session again.
+
+**Auth:** `get_session_for_gm`. No request body.
+
+**Path:** `session_id` (UUID).
+
+**Response `204`.** Nothing changes on a second call.
+
+- `403`: `"Only a GM of this campaign can do this."`
+
+---
+
+### `POST /api/sessions/{session_id}/foundry/view-scene`
+
+Shows a scene's paired map to the GM in Foundry, and to nobody else.
+
+**Auth:** `get_session_for_gm`. Limited to 120 a minute.
+
+**Path:** `session_id` (UUID).
+
+**Request body:** `{"scene_id": "uuid"}`
+
+**Response `200`:** `{"queued": true}`. `queued` is `false`, with no error, when the scene isn't paired with a map, no world is open or Redis can't be reached. A newer request replaces one still waiting.
+
+- `403`: `"Only a GM of this campaign can do this."`
+- `404`: `"Quest Board can't find that scene. Check the link and try again."` (the scene doesn't exist, belongs to another campaign or is in the trash)
+
+---
+
 
 ---
 
@@ -8840,6 +14080,476 @@ Stores a one-time Discord account linking token generated by the bot. The user t
 ```
 
 **Response `201`:** `{ "detail": "ok" }`
+
+Each route below is called by the bot's `QuestBoardClient` (`bot/questboard_bot/api_client.py`) through the method named under it. A missing or wrong `X-Bot-Key` gets `401` `{"detail": "The bot's API key doesn't match. Set the same BOT_API_KEY for the bot and the backend."}`, which isn't repeated below.
+
+### `DELETE /api/bot/platform-links/discord/{discord_user_id}`
+
+Removes a person's verified Discord link, for the `/unlink` command.
+
+**Auth:** `require_bot_auth`. Limited to 60 a minute.
+
+**Bot client:** `delete_platform_link`, which returns `False` on `404`.
+
+**Path:** `discord_user_id` (string).
+
+**Response `200`:** `{"detail": "unlinked"}`
+
+- `404`: `"Your Discord account isn't linked to Quest Board yet. Run /link first."`
+
+---
+
+### `DELETE /api/bot/sessions/{session_id}/transcript-feedback/{discord_user_id}`
+
+Removes a person's accuracy rating of a session's summary, when they remove their reaction.
+
+**Auth:** `require_bot_auth`. Limited to 60 a minute.
+
+**Bot client:** `delete_transcript_feedback`.
+
+**Path:** `session_id` (UUID), `discord_user_id` (string).
+
+**Response `200`:** `{"detail": "feedback removed"}`, or `{"detail": "not linked - nothing to delete"}` when the Discord account has no verified link. Deleting a rating that doesn't exist also returns `"feedback removed"`.
+
+---
+
+### `GET /api/bot/files/{file_id}`
+
+Returns the bytes of a handout's attachment, for the bot to post to Discord or send in a DM.
+
+**Auth:** `require_bot_auth`.
+
+**Bot client:** `get_file`, which returns `None` on `404`.
+
+**Path:** `file_id` (UUID of the attachment).
+
+Quest Board checks no per-reader audience here. The reveal that made the bot ask for the file was decided when the reveal was made, and taking a reveal back stops Quest Board from asking the bot to post it.
+
+**Response `200`:** the file, with its filename in `Content-Disposition`.
+
+- `404`: `"Quest Board can't find that. Check the link and try again."` (no such attachment, no page for it, or the file is missing from the shared volume)
+
+---
+
+### `GET /api/bot/guilds/{guild_id}/quests`
+
+Lists the active quests of the guild's campaign that the whole table may read, for `/quests`.
+
+**Auth:** `require_bot_auth`.
+
+**Bot client:** `get_guild_quests`.
+
+**Path:** `guild_id` (Discord server id).
+
+**Query (both optional):** `channel_id` (string), the channel the command was typed in; `campaign_id` (UUID). They choose the campaign when the server holds more than one: an explicit `campaign_id` that names one of the server's campaigns wins, a server with one campaign means it, and `channel_id` picks the campaign whose notification channel it is.
+
+**Response `200`:**
+```json
+[ { "title": "string", "status": "string", "player_summary": "string | null" } ]
+```
+
+Only quests with `active` status. A page's body and GM-only blocks are never included. A server with no campaign gets `[]`.
+
+- `409`: `"This server holds more than one campaign: {names}. Say which one."`
+
+---
+
+### `GET /api/bot/guilds/{guild_id}/sessions/by-number/{number}`
+
+Returns a played session's summary by its number, for `/recap 13`.
+
+**Auth:** `require_bot_auth`.
+
+**Bot client:** `get_session_by_number`, which raises `AmbiguousCampaignError` on `409`.
+
+**Path:** `guild_id` (Discord server id), `number` (integer).
+
+**Query (both optional):** `channel_id`, `campaign_id`, as for `GET /api/bot/guilds/{guild_id}/quests`.
+
+**Response `200`:**
+```json
+{
+  "session_id": "uuid",
+  "campaign_name": "string",
+  "number": "integer | null",
+  "title": "string | null",
+  "confirmed_time": "datetime | null",
+  "summary": "string | null",
+  "session_notes": "string | null",
+  "feedback_counts": null,
+  "summary_status": "approved | awaiting_approval | null",
+  "guild_id": "string | null",
+  "notification_channel_id": "string | null"
+}
+```
+
+The same shape as `GET /api/bot/sessions/{session_id}/summary`. `summary` is `null` until a GM clears it for Discord, and `summary_status` says why: `awaiting_approval` for a summary not yet cleared, `null` when there is none. `feedback_counts` is always `null`. Wiki markup is stripped to plain text.
+
+- `404`: ```"There's no Session {number} here. `/history` lists the numbers."`` (no campaign names the server), or ``"There's no Session {number} in {campaign name}. `/history` lists the numbers."``
+- `409`: `"This server holds more than one campaign: {names}. Say which one."`
+
+---
+
+### `GET /api/bot/guilds/{guild_id}/sessions/history`
+
+Lists the guild's most recent played sessions that have a summary cleared for Discord.
+
+**Auth:** `require_bot_auth`.
+
+**Bot client:** `get_session_history`.
+
+**Path:** `guild_id` (Discord server id).
+
+**Query:** `limit` (integer, default 10, at most 20; a larger value is capped).
+
+**Response `200`:**
+```json
+[
+  {
+    "session_id": "uuid",
+    "number": "integer | null",
+    "title": "string | null",
+    "confirmed_time": "datetime | null",
+    "summary": "string"
+  }
+]
+```
+
+Newest first by `confirmed_time`. A summary no GM has approved, and wasn't posted before D96, leaves its session out. Wiki markup is stripped to plain text. This route covers every campaign bound to the server.
+
+---
+
+### `GET /api/bot/guilds/{guild_id}/sessions/list`
+
+Lists the guild's most recent played sessions, with or without a summary, for `/history`.
+
+**Auth:** `require_bot_auth`.
+
+**Bot client:** `get_session_list`, which reads `X-Total-Count`, and raises `AmbiguousCampaignError` on `409`.
+
+**Path:** `guild_id` (Discord server id).
+
+**Query:** `limit` (integer, default 10, at most 20), `channel_id` and `campaign_id` (both optional), as for `GET /api/bot/guilds/{guild_id}/quests`.
+
+**Response `200`:**
+```json
+[
+  {
+    "session_id": "uuid",
+    "number": "integer | null",
+    "title": "string | null",
+    "confirmed_time": "datetime | null",
+    "has_summary": false
+  }
+]
+```
+
+Newest first. `has_summary` is true only for a summary cleared for Discord. The `X-Total-Count` header holds how many played sessions the campaign has in all. A server with no campaign gets `[]` and `X-Total-Count: 0`.
+
+- `409`: `"This server holds more than one campaign: {names}. Say which one."`
+
+---
+
+### `GET /api/bot/meta`
+
+Returns the backend's version and bot contract version, for the bot's check at startup.
+
+**Auth:** `require_bot_auth`.
+
+**Bot client:** `get_meta`.
+
+**Response `200`:**
+```json
+{ "app_version": "string", "bot_contract_version": 2 }
+```
+
+The bot refuses to start when its own `BOT_CONTRACT_VERSION` differs from `bot_contract_version`. A mismatch of `app_version` with the bot's `BOT_EXPECTED_APP_VERSION` only logs a warning.
+
+---
+
+### `POST /api/bot/campaigns/{campaign_id}/delivery-status`
+
+Records whether the bot could deliver to the campaign's channel, so the campaign page can show a channel that fails.
+
+**Auth:** `require_bot_auth`. Limited to 120 a minute.
+
+**Bot client:** `post_delivery_status`. The bot posts when the outcome differs from what it last reported.
+
+**Path:** `campaign_id` (UUID).
+
+**Request body:**
+```json
+{
+  "state": "ok | failing",
+  "reason": "string | null",
+  "channel_id": "string | null",
+  "event_type": "string | null",
+  "message": "string | null"
+}
+```
+
+**Response `200`:** `{"detail": "Delivery status recorded", "recorded": true}`. For an unknown campaign the answer is still `200`: `{"detail": "Campaign not found", "recorded": false}`, because the bot can't act on a `404`.
+
+---
+
+### `POST /api/bot/reveals/{reveal_id}/dm-message`
+
+Records one direct message a handout reveal was sent as. The bot calls it once per DM, so that taking the reveal back deletes every one.
+
+**Auth:** `require_bot_auth`. Limited to 120 a minute.
+
+**Bot client:** `post_reveal_dm_message`.
+
+**Path:** `reveal_id` (UUID).
+
+**Request body:** `{"channel_id": "string", "message_id": "string"}`
+
+**Response `200`:** `{"detail": "ok"}`. Sending the same `channel_id` and `message_id` again adds nothing.
+
+- `404`: `"Quest Board can't find that reveal. Check the link and try again."`
+
+---
+
+### `POST /api/bot/reveals/{reveal_id}/message`
+
+Records the Discord message a handout reveal was posted as, so taking the reveal back can delete it.
+
+**Auth:** `require_bot_auth`. Limited to 60 a minute.
+
+**Bot client:** `post_reveal_message`.
+
+**Path:** `reveal_id` (UUID).
+
+**Request body:** `{"channel_id": "string", "message_id": "string"}`
+
+**Response `200`:** `{"detail": "ok"}`. It replaces any earlier channel and message stored for the reveal.
+
+- `404`: `"Quest Board can't find that reveal. Check the link and try again."`
+
+---
+
+### `POST /api/bot/sessions/{session_id}/summary-message-id`
+
+Stores the Discord message id of a summary embed the bot posted, so approving the session can delete that draft.
+
+**Auth:** `require_bot_auth`. Limited to 30 a minute.
+
+**Bot client:** `post_summary_message_id`.
+
+**Path:** `session_id` (UUID).
+
+**Request body:** `{"message_id": "string"}`
+
+Since D96 the backend no longer asks for that embed, so nothing new arrives here. The route stays for events queued before the upgrade.
+
+**Response `200`:** `{"detail": "ok"}`
+
+- `404`: `"Quest Board can't find that session. Check the link and try again."`
+
+---
+
+
+---
+
+## Public site
+
+Routes under `/public` need no sign-in. Each is limited to 30 requests a minute per client (`429`).
+
+### `GET /public/analytics/{share_token}`
+
+Returns a campaign's analytics through its public share link.
+
+**Auth:** public.
+
+**Response `200`:**
+```json
+{
+  "campaign_name": "string",
+  "total_sessions": 20,
+  "proposed_sessions": 1,
+  "confirmed_sessions": 2,
+  "completed_sessions": 15,
+  "cancelled_sessions": 2,
+  "average_gap_days": 14.5,
+  "sessions_last_30_days": 2,
+  "sessions_last_12_months": 15,
+  "members": [
+    {
+      "user_id": "string",
+      "display_name": "string",
+      "role": "string",
+      "sessions_eligible": 15,
+      "sessions_attended": 12,
+      "attendance_rate": 0.8,
+      "vote_sessions_eligible": 10,
+      "vote_sessions_participated": 9,
+      "vote_participation_rate": 0.9
+    }
+  ]
+}
+```
+
+`completed_sessions` counts played sessions. `average_gap_days` and the rates are `null` when there's nothing to average.
+
+**Errors:**
+- `404`: `"Quest Board can't find that analytics link. Ask the GM for a new one."` (the token is wrong or revoked, or the campaign is in the trash; Quest Board doesn't say which)
+
+---
+
+### `GET /public/policies`
+
+Returns the administrator's privacy words and contact, and what this server does with recordings and transcripts. The values are read live.
+
+**Auth:** public.
+
+**Response `200`:**
+```json
+{
+  "operator_name": "string | null",
+  "contact_email": "string | null",
+  "contact_url": "string | null",
+  "privacy_words": "string | null",
+  "retention": {
+    "audio_mode": "trash_after_approval | retain_days | retain_indefinitely",
+    "audio_days": 30,
+    "transcript_mode": "retain_indefinitely | retain_months",
+    "transcript_months": 12,
+    "max_audio_mode": "trash_after_approval | retain_days | retain_indefinitely",
+    "max_audio_days": "integer | null",
+    "max_transcript_mode": "retain_indefinitely | retain_months",
+    "max_transcript_months": "integer | null"
+  },
+  "notice_contact": {
+    "name": "string",
+    "email": "string",
+    "url": "string",
+    "postal_address": "string",
+    "instructions": "string"
+  }
+}
+```
+
+`retention` holds the instance defaults and the cap above them (a campaign's GM can keep less than the default, and nobody can keep more than the cap). `notice_contact` is `null` until an administrator publishes one. Unset text fields are `null`, never an empty string.
+
+---
+
+### `GET /public/site`
+
+Returns who runs this server and a few of its numbers, for the page a visitor meets before signing in.
+
+**Auth:** public.
+
+**Response `200`:**
+```json
+{
+  "server_name": "string | null",
+  "operator_name": "string | null",
+  "contact_email": "string | null",
+  "contact_url": "string | null",
+  "blurb": "string | null",
+  "numbers": {
+    "campaigns_running": 12,
+    "sessions_played": 140,
+    "running_since": "date | null"
+  }
+}
+```
+
+Unset text fields are `null`, never an empty string. `numbers` is `null` when the administrator turned the numbers off. `campaigns_running` counts campaigns that aren't archived or in the trash. `sessions_played` counts played sessions. `running_since` is the date of the first account. The numbers are counted at most once a minute.
+
+---
+
+---
+
+## Email links
+
+Routes for the links in Quest Board's emails. They need no sign-in, because the person who clicks isn't signed in where the link opens. Each link carries a signed token (`t`). A `GET` only describes what the link would do, and a `POST` acts. The answer links (`/api/email/answer`) are in [Notifications](#notifications).
+
+Every error on the stop routes is `404` with `"This link has expired. Change what you get in Settings → Notifications."`, for a bad or old token or a missing user. `what` in the responses is one of: "session times, votes, reminders and changes", "the one star, one wish ask after a session", "session recap emails", "discussion emails", "wiki suggestion emails", "GM task emails", "calendar invites" or "the weekly digest". A category Quest Board has no label for is returned as its own key.
+
+### `GET /api/dev/email-preview/{kind}`
+
+Renders a sample email as HTML. It exists only on a development server.
+
+**Auth:** public.
+
+**Path:** `kind` is one of `invite_cancel`, `invite_request`, `notification`, `recap`, `reminder`.
+
+**Response `200`:** the email's HTML.
+
+**Errors:**
+- `404`: `"Not Found"` outside development, or `"No such preview: '<kind>'. Known: invite_cancel, invite_request, notification, recap, reminder"` for another `kind`.
+
+---
+
+### `GET /api/email/stop`
+
+Says what stopping through this link would stop. It changes nothing.
+
+**Auth:** public. Limited to 30 requests a minute.
+
+**Query:** `t` (required): the token.
+
+**Response `200`:**
+```json
+{ "what": "discussion emails" }
+```
+
+---
+
+### `POST /api/email/stop`
+
+Stops the emails the token names for the person it names.
+
+**Auth:** public. Limited to 10 requests a minute.
+
+**Request body:**
+```json
+{ "t": "string" }
+```
+
+**Response `200`:** `{ "what": "..." }`, as for `GET`. The calendar invites and weekly digest switches are turned off, and any other category's email channel is turned off.
+
+---
+
+### `GET /api/email/stop/one-click`
+
+Redirects a mail client that opens the header's address, instead of posting to it, to the page that asks before it stops anything. It stops nothing and isn't in the OpenAPI schema.
+
+**Auth:** public.
+
+**Query:** `t` (required): the token.
+
+**Response `303`:** to `<app URL>/email/stop?t=<token>`.
+
+---
+
+### `POST /api/email/stop/one-click`
+
+Is a mail app's own Unsubscribe button (RFC 8058). The `List-Unsubscribe` header names this address with the token, and the app posts `List-Unsubscribe=One-Click` as a form. The body isn't read. It makes the same stop as `POST /api/email/stop`.
+
+**Auth:** public. Limited to 10 requests a minute.
+
+**Query:** `t` (required): the token.
+
+**Response `200`:** `{ "what": "..." }`.
+
+---
+
+### `POST /api/email/stop/undo`
+
+Turns the emails the token names back on, to undo a stop.
+
+**Auth:** public. Limited to 10 requests a minute.
+
+**Request body:**
+```json
+{ "t": "string" }
+```
+
+**Response `200`:** `{ "what": "..." }`.
+
+---
 
 ---
 

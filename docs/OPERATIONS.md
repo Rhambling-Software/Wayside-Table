@@ -493,9 +493,10 @@ The panel can report:
 | No word timestamps | medium | Quote timings and beat ranges are interpolated across each sentence, so jumping to a quote lands within a few seconds rather than on it. |
 | No vocabulary hints | medium | Invented proper nouns (characters, places, the NPC everyone argues about) come back mis-heard and spelled differently each time, and nothing downstream can repair them. Measured at roughly ten to twenty-five points of proper-noun recall, at no cost to the rest of the words: the largest single effect measured in v4.2.0. |
 
-The gaps that applied are also **stored on each summarization run**, so a
-session detail page shows "Summarized under a limited configuration: …" for a
-summary written before you fixed something. That record is never re-derived:
+The gaps that applied are also **stored on each summarization run**
+(`summarisation_runs.capability_gaps`), so the record shows which gaps applied
+to a summary written before you fixed something. The session page doesn't show
+them. That record is never re-derived:
 changing a setting today doesn't rewrite the provenance of last month's
 summary.
 
