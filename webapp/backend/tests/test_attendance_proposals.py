@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.attendance_proposal import (
@@ -278,6 +278,37 @@ async def test_who_was_there_falls_back_to_the_rsvps(
     assert await there() == {coming.id}
     await attendance_service.upsert_attendance(db, session.id, unsure.id, True)
     assert await there() == {unsure.id}
+
+
+async def test_who_was_there_leaves_out_people_who_are_not_in_the_campaign(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Attended and then left, or answered on Discord without ever joining."""
+    session = await _make_session(db, campaign, gm_user)
+    here = await _add_member(db, campaign, "Here", None)
+    left = await _add_member(db, campaign, "Left", None)
+    await attendance_service.upsert_rsvp(db, session.id, here.id, RsvpStatus.yes)
+    await attendance_service.upsert_rsvp(db, session.id, left.id, RsvpStatus.yes)
+    await db.execute(
+        delete(CampaignMember).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.user_id == left.id,
+        )
+    )
+
+    async def there():
+        return set(
+            await db.scalars(
+                select(SessionAttendance.user_id).where(
+                    attendance_service.was_there(session.id)
+                )
+            )
+        )
+
+    assert await there() == {here.id}
+    await attendance_service.upsert_attendance(db, session.id, here.id, True)
+    await attendance_service.upsert_attendance(db, session.id, left.id, True)
+    assert await there() == {here.id}
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────────

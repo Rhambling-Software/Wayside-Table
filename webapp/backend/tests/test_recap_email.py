@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.models.campaign import Campaign
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
 from app.models.user import User
@@ -92,6 +92,9 @@ async def _seed_recap(
         )
         db.add(campaign)
         await db.flush()
+        db.add(
+            CampaignMember(campaign_id=campaign.id, user_id=user.id, role=MemberRole.gm)
+        )
         session = Session(
             campaign_id=campaign.id,
             title=title,

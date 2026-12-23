@@ -253,10 +253,19 @@ def was_there(session_id: uuid.UUID) -> ColumnElement[bool]:
     Those marked as attended. When nobody has been, those who said they were
     coming and have not been marked absent: the best answer there is until the
     GM fills the attendance in.
+
+    Members of the campaign only, as they are now. A row outlives a membership,
+    and a reaction on Discord can make one for somebody who never had one.
     """
     other = aliased(SessionAttendance)
+    member = (
+        select(CampaignMember.user_id)
+        .join(Session, Session.campaign_id == CampaignMember.campaign_id)
+        .where(Session.id == session_id)
+    )
     return and_(
         SessionAttendance.session_id == session_id,
+        SessionAttendance.user_id.in_(member),
         or_(
             SessionAttendance.attended.is_(True),
             and_(
