@@ -77,7 +77,7 @@ def test_the_integrations_doc_lists_the_same_commands():
         pytest.skip("docs/INTEGRATIONS.md is not present in this checkout")
 
     text = doc.read_text(encoding="utf-8")
-    section = text.split("## Discord Commands", 1)[1].split("\n## ", 1)[0]
+    section = text.split("## Discord commands", 1)[1].split("\n## ", 1)[0]
     documented = set(re.findall(r"^\|\s*`(/[a-z]+)", section, flags=re.MULTILINE))
 
     assert documented == {name.split()[0] for name, _ in COMMANDS}

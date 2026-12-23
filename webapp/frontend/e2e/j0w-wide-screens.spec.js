@@ -56,7 +56,7 @@ test.describe("J0w wide screens (D110)", () => {
 
     const onThisPage = page.getByRole("navigation", { name: "On this page" });
     await expect(onThisPage).toBeVisible();
-    await expect(onThisPage.getByRole("link")).toHaveCount(10);
+    await expect(onThisPage.getByRole("link")).toHaveCount(11);
 
     // Beside the guide, not under it: its left edge is past the guide's right.
     const guide = await page.getByRole("main").boundingBox();
