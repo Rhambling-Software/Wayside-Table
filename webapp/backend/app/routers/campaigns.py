@@ -5327,6 +5327,8 @@ async def fill_save(
             data=data,
             extras=extras,
         )
+    except fill_service.FillStale:
+        return await _conflict(db, data.page.id, campaign_id, reader, current_user)
     except fill_service.FillClash as exc:
         only = exc.clashes[0]["title"] if len(exc.clashes) == 1 else None
         return JSONResponse(
@@ -6397,7 +6399,9 @@ async def replace_lore_entry_owners(
     ]
 
 
-async def _conflict(db: AsyncSession, entry_id: uuid.UUID, campaign_id, reader):
+async def _conflict(
+    db: AsyncSession, entry_id: uuid.UUID, campaign_id, reader, user: User
+):
     """IS-049's 409: who saved since, and the page as it now is, for this
     reader — "she sees both and chooses". Nothing was saved."""
     from app.models.lore_entry_version import LoreEntryVersion
@@ -6425,9 +6429,10 @@ async def _conflict(db: AsyncSession, entry_id: uuid.UUID, campaign_id, reader):
         detail = "This page changed while you were editing. Nothing was saved over it."
     content: dict = {"detail": detail, "current": None}
     if current is not None and wiki_audience.can_see_page(reader.viewer, current):
-        content["current"] = _lore_response(current, reader=reader).model_dump(
-            mode="json"
-        )
+        out = _lore_response(current, reader=reader)
+        # The editor goes on from this copy, so it is the whole of one.
+        await _with_infobox(db, out, current, reader, user)
+        content["current"] = out.model_dump(mode="json")
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=content)
 
 
@@ -6608,7 +6613,7 @@ async def update_lore_entry(
             sel(LoreEntry.version_id).where(LoreEntry.id == entry.id).with_for_update()
         )
         if now != base_version_id:
-            return await _conflict(db, entry.id, campaign_id, reader)
+            return await _conflict(db, entry.id, campaign_id, reader, current_user)
 
     legacy_keys = {"body", "gm_notes", "player_private_notes"} & set(updates)
     if "text" in updates and legacy_keys:

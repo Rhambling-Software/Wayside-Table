@@ -62,6 +62,8 @@ class FillFactIn(BaseModel):
 class FillPageIn(BaseModel):
     #: The editor's page, if it already exists (only its facts are written).
     id: uuid.UUID | None = None
+    #: The version of it the editor started from, checked as ``PATCH`` does.
+    base_version_id: uuid.UUID | None = None
     #: A new page's key, named by the facts that point at it.
     key: str | None = Field(default=None, max_length=20)
     entry_type: str = Field(max_length=50)

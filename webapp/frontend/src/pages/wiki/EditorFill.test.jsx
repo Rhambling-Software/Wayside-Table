@@ -295,6 +295,31 @@ describe("Fill it in: the pages a Save would also make", () => {
     expect(valueOf(s, "Home")).toHaveValue("Ickhurst");
   });
 
+  it("asks before making the pages when someone else has saved the page (#1715)", async () => {
+    const s = await rolled();
+    await user().click(screen.getByRole("button", { name: "Drop Bram's Boarding House" }));
+    const theirs = { ...ENTRY, version_id: "v2", pronouns: "they/them" };
+    const saved = {
+      ...theirs,
+      version_id: "v3",
+      sidebar_fields: [{ id: "f1", label: "Role", value: "Boatwright", audience: { kind: "table" } }, { id: "s2", label: "Home", value: "Ickhurst", related_entry_id: "made-1", visibility: "public" }],
+    };
+    fill.saveFill
+      .mockRejectedValueOnce(Object.assign(new Error("Priya saved."), { status: 409, body: { detail: "Priya saved.", current: theirs } }))
+      .mockResolvedValueOnce({ page: saved, made: [{ key: "k1", id: "made-1", title: "Ickhurst" }] });
+    await user().click(screen.getByRole("button", { name: "Save, and make 1 page" }));
+    expect(await screen.findByText("Priya saved.")).toBeInTheDocument();
+    expect(fill.saveFill.mock.calls[0][1].page.base_version_id).toBe(ENTRY.version_id);
+    expect(valueOf(s, "Home")).toHaveValue("Ickhurst");
+    await user().click(screen.getByRole("button", { name: "Keep mine" }));
+    await waitFor(() => expect(fill.saveFill).toHaveBeenCalledTimes(2));
+    const second = fill.saveFill.mock.calls[1][1];
+    expect(second.page.base_version_id).toBe("v2");
+    expect(second.page.facts).toEqual([{ label: "Home", page_key: "k1", visibility: "public" }]);
+    await waitFor(() => expect(screen.queryByText("This will also make")).toBeNull());
+    expect(api.updateLoreEntry).not.toHaveBeenCalled(); // Priya's pronouns stay
+  });
+
   it("makes a new page and its pages together", async () => {
     fill.rollFill.mockResolvedValue({ facts: [HOME()] });
     setup({ path: "/campaigns/campaign-1/wiki/new?kind=npc" });

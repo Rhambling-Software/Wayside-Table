@@ -10,7 +10,7 @@
  * (`merge_edit`, pinned in `tests/wiki/test_wiki_links_api.py`).
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -232,9 +232,107 @@ describe("Editor — someone else saved (IS-049)", () => {
     expect(await source()).toHaveValue(theirs.text);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
+
+  // Dana changed the facts and the pronouns; Priya only the text (#1715).
+  const danas = {
+    ...ENTRY,
+    text: PRIYA_COPY,
+    pronouns: "they/them",
+    sidebar_fields: [{ ...ENTRY.sidebar_fields[0], value: "Nobody" }],
+    version_id: "v2",
+  };
+  it.each(["Keep mine", "Merge by hand"])("%s leaves what she never changed as it now is", async (press) => {
+    api.updateLoreEntry.mockRejectedValueOnce(conflict(danas)).mockResolvedValueOnce({ ...danas, version_id: "v3" });
+    setup({ who: "player" });
+    fireEvent.change(await source(), { target: { value: "Mine." } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: press }));
+    if (press === "Merge by hand") await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateLoreEntry).toHaveBeenCalledTimes(2));
+    expect(api.updateLoreEntry.mock.calls[1][2]).toEqual({ base_version_id: "v2", text: "Mine." });
+  });
+
+  it("says what both changed, and keeps hers", async () => {
+    api.updateLoreEntry.mockRejectedValueOnce(conflict(danas)).mockResolvedValueOnce({ ...danas, version_id: "v3" });
+    setup({ who: "player" });
+    await source();
+    fireEvent.change(screen.getByDisplayValue("she/her"), { target: { value: "xe/xem" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/You both changed the pronouns\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    await waitFor(() => expect(api.updateLoreEntry).toHaveBeenCalledTimes(2));
+    expect(api.updateLoreEntry.mock.calls[1][2]).toEqual({ base_version_id: "v2", pronouns: "xe/xem" });
+  });
+
+  it("changes put back from this device keep only what was typed", async () => {
+    setup({ who: "player" });
+    fireEvent.change(await source(), { target: { value: "Mine." } });
+    const kept = "qb:wiki-draft:campaign-1:u-priya:entry-1";
+    await waitFor(() => expect(localStorage.getItem(kept)).toContain("Mine."));
+    cleanup();
+    setup({ who: "player", entry: danas });
+    api.updateLoreEntry.mockRejectedValueOnce(conflict(danas)).mockResolvedValueOnce({ ...danas, version_id: "v3" });
+    await userEvent.click(await screen.findByRole("button", { name: "Put them back" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Keep mine" }));
+    await waitFor(() => expect(api.updateLoreEntry).toHaveBeenCalledTimes(2));
+    expect(api.updateLoreEntry.mock.calls[0][2]).toEqual({ base_version_id: "v1", text: "Mine." });
+    expect(api.updateLoreEntry.mock.calls[1][2]).toEqual({ base_version_id: "v2", text: "Mine." });
+  });
+
+  it("Ctrl+S twice saves once (#1715)", async () => {
+    let answer;
+    api.updateLoreEntry.mockReturnValue(new Promise((ok) => (answer = ok)));
+    setup({ who: "player" });
+    const box = await source();
+    fireEvent.change(box, { target: { value: "Mine." } });
+    fireEvent.keyDown(box, { key: "s", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "s", ctrlKey: true });
+    await act(async () => answer({ ...ENTRY, text: "Mine.", version_id: "v2" }));
+    expect(api.updateLoreEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it("Ctrl+S twice makes a new page once (#1715)", async () => {
+    api.createLoreEntry.mockResolvedValue({ id: "made" });
+    setup({ path: "/campaigns/campaign-1/wiki/new?title=Lowmoor" });
+    const box = await source();
+    fireEvent.keyDown(box, { key: "s", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "s", ctrlKey: true });
+    expect(await screen.findByText("The article")).toBeInTheDocument();
+    expect(api.createLoreEntry).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Editor — one section (IS-048)", () => {
+  const WANTS = "## Wants\n\nThe ledger, and a map.\n";
+  const editWants = async (sections) => {
+    api.fetchLoreSection.mockResolvedValue({ index: 1, level: 2, title: "Wants", text: "## Wants\n\nThe ledger.\n", version_id: "v1" });
+    const now = { ...ENTRY, text: "The page as Dana left it.", version_id: "v2", sections };
+    api.updateLoreEntry
+      .mockRejectedValueOnce(Object.assign(new Error("Dana saved."), { status: 409, body: { detail: "Dana saved.", current: now } }))
+      .mockResolvedValueOnce({ ...now, version_id: "v3" });
+    setup({ who: "player", path: "/campaigns/campaign-1/wiki/entry-1/edit?section=1" });
+    const box = await source();
+    await waitFor(() => expect(box).toHaveValue("## Wants\n\nThe ledger.\n"));
+    fireEvent.change(box, { target: { value: WANTS } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Keep mine" }));
+  };
+
+  it("Keep mine saves over her own section, wherever it now is (#1715)", async () => {
+    await editWants([...ENTRY.sections.slice(0, 1), { index: 1, level: 2, title: "Appearance" }, { index: 2, level: 2, title: "Wants" }]);
+    await waitFor(() => expect(api.updateLoreEntry).toHaveBeenCalledTimes(2));
+    expect(api.updateLoreEntry.mock.calls[1][2]).toEqual({ base_version_id: "v2", section: 2, text: WANTS });
+  });
+
+  it("opens the whole page with her text beside it when her section is gone", async () => {
+    await editWants([...ENTRY.sections.slice(0, 1), { index: 1, level: 2, title: "Appearance" }]);
+    expect(await screen.findByText("What you wrote in “Wants”, to copy in")).toBeInTheDocument();
+    expect(screen.getByText(/The ledger, and a map/)).toBeInTheDocument();
+    expect(await source()).toHaveValue(PRIYA_COPY);
+    expect(api.updateLoreEntry).toHaveBeenCalledTimes(1);
+  });
+
   it("edits one heading's section and saves only it", async () => {
     api.fetchLoreSection.mockResolvedValue({ index: 1, level: 2, title: "Wants", text: "## Wants\n\nThe ledger.\n", version_id: "v1" });
     api.updateLoreEntry.mockResolvedValue({ ...ENTRY, text: PRIYA_COPY, version_id: "v2" });

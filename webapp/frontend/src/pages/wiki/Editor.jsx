@@ -36,7 +36,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   AudienceControl,
   Banner,
@@ -80,9 +80,12 @@ import {
   HAS_PRONOUNS,
   draftFrom,
   draftKey,
+  findSection,
   incompleteRows,
+  rebaseDraft,
   rowsOnWire,
   savePayload,
+  sectionAnchor,
 } from "../../wiki/editorText.js";
 import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
 import { WorldCell, useWorldContext } from "../../wiki/TimelineWorld.jsx";
@@ -151,7 +154,9 @@ function KindSelect({ value, onChange, disabled }) {
 
 /* ── Someone else saved (IS-049) ─────────────────────────────────────────── */
 
-function ConflictPanel({ conflict, mine, onMerge, onTheirs, onMine, onBack }) {
+const listed = (words) => new Intl.ListFormat("en", { type: "conjunction" }).format(words);
+
+function ConflictPanel({ conflict, mine, both, onMerge, onTheirs, onMine, onBack }) {
   if (!conflict.current) {
     return (
       <Banner kind="warn" title={conflict.detail} actions={<Button onClick={onBack}>Back to the wiki</Button>}>
@@ -164,6 +169,7 @@ function ConflictPanel({ conflict, mine, onMerge, onTheirs, onMine, onBack }) {
       <p className="ed-conflict__msg">
         <b>{conflict.detail}</b> <span>Your changes are safe.</span>
       </p>
+      {both.length > 0 && <p>You both changed {listed(both)}. “Keep mine” replaces theirs.</p>}
       <Fold summary="See both versions">
         <div className="ed-conflict__vers">
           <div className="ed-ver">
@@ -245,6 +251,8 @@ export default function Editor() {
   const { id: campaignId, entryId } = useParams();
   const [search] = useSearchParams();
   const navigate = useNavigate();
+  // Set when a section's text had to move to the whole page's editor (#1715).
+  const yourSection = useLocation().state?.yourSection ?? null;
   const { user } = useAuth();
   const me = user?.id ?? null;
   const { gm: isGm, known: gmKnown } = useIsGm(campaignId);
@@ -268,7 +276,7 @@ export default function Editor() {
   const [factWork, setFactWork] = useState(null); // {id, action}
   const [factErr, setFactErr] = useState({}); // {[id]: sentence}
   const [focusRow, setFocusRow] = useState(null); // {row, col}
-  const [section, setSection] = useState(null); // {index, title, text, version_id}
+  const [section, setSection] = useState(null); // {index, title, text, version_id, anchor}
   const [draft, setDraft] = useState(null);
   const [entries, setEntries] = useState([]);
   const [members, setMembers] = useState([]);
@@ -281,6 +289,7 @@ export default function Editor() {
   const [savedAt, setSavedAt] = useState(null);
   const [conflict, setConflict] = useState(null);
   const [theirs, setTheirs] = useState(null); // "merge by hand": their text, kept beside mine
+  const [wholePage, setWholePage] = useState(null); // {title, text}: leaving for the whole page's editor
   const [clash, setClash] = useState(null);
   const [notice, setNotice] = useState(null);
   const [restore, setRestore] = useState(null);
@@ -348,6 +357,7 @@ export default function Editor() {
     setSaveState("idle");
     setConflict(null);
     setTheirs(null);
+    setWholePage(null);
     setClash(null);
     if (isNew) {
       setMayCreate(answer.settings?.viewer_may_create ?? null);
@@ -377,7 +387,7 @@ export default function Editor() {
       setRelationships(answer.data.relationships ?? []);
       setFactSugg(isGm ? (e.fact_suggestions ?? []) : []);
       setFactErr({});
-      setSection(answer.sec);
+      setSection(answer.sec && { ...answer.sec, anchor: sectionAnchor(e.sections, answer.sec.index) });
       setDraft(base);
       setSavedAt(null);
       // The copy left on this device, if it differs from what just loaded.
@@ -417,7 +427,7 @@ export default function Editor() {
       draft.pronouns.trim() !== "" ||
       rowsOnWire(draft.sidebarFields, ["label", "value"]).length > 0 ||
       rowsOnWire(draft.timelineEvents, ["title", "details"]).length > 0);
-  const dirty = isNew ? newDirty && !suggested && !createdId : Boolean(payload);
+  const dirty = isNew ? newDirty && !suggested && !createdId : Boolean(payload) && !wholePage;
 
   // Kept on the device as it is typed, and dropped once it is saved.
   const draftRef = useRef(draft);
@@ -427,23 +437,33 @@ export default function Editor() {
   useEffect(() => {
     if (status !== "ready" || !draft) return undefined;
     if (!dirty) {
-      if (!restore) writeDevice(key, null);
+      if (!restore && !wholePage) writeDevice(key, null);
       return undefined;
     }
     const t = setTimeout(() => {
       writeDevice(key, {
         draft: draftRef.current,
         baseVersionId: section?.version_id ?? entry?.version_id ?? null,
+        // What the draft started from, so what was typed can still be told
+        // from what wasn't if the page has changed by the time it is put back.
+        base: entry && { ...entry, text: undefined },
+        textEdited: draftRef.current.text !== ((section ? section.text : entry?.text) ?? ""),
+        anchor: section?.anchor ?? null,
         at: Date.now(),
       });
     }, 400);
     return () => clearTimeout(t);
-  }, [draft, dirty, status, key, entry, section, restore]);
+  }, [draft, dirty, status, key, entry, section, restore, wholePage]);
 
   useLeaveGuard(dirty, entry ? displayTitle(entry) : "this page");
   useEffect(() => {
     if (createdId) navigate(`/campaigns/${campaignId}/wiki/${createdId}`, { replace: true });
   }, [createdId, campaignId, navigate]);
+  useEffect(() => {
+    if (wholePage) {
+      navigate(`/campaigns/${campaignId}/wiki/${entryId}/edit`, { replace: true, state: { yourSection: wholePage } });
+    }
+  }, [wholePage, campaignId, entryId, navigate]);
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -615,19 +635,33 @@ export default function Editor() {
 
   /* ── Save (an existing page) ───────────────────────────────────────────── */
 
+  // One save at a time (#1715): set before the first await, so a second
+  // Ctrl+S can't send the same version, or make the same page, again.
+  const busyRef = useRef(false);
+  const once = async (fn) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await fn();
+    } finally {
+      busyRef.current = false;
+    }
+  };
+
+  /** True unless it failed or has to be asked about. */
   const save = useCallback(
     async (over = {}) => {
       const base = over.entry ?? entry;
       const sec = over.section === undefined ? section : over.section;
       const current = draftRef.current;
-      if (!base || !current) return;
+      if (!base || !current) return false;
       if (incompleteRows(current.sidebarFields, current.timelineEvents).length) {
         setSaveState("failed");
         setSaveDetail("every fact needs a name and a value, and every event a line saying what happened");
-        return;
+        return false;
       }
       const body = savePayload({ entry: base, draft: current, isGm, section: sec, rewriteLinks, renameKind });
-      if (!body) return;
+      if (!body) return true;
       if (over.nameClash) body.name_clash = over.nameClash;
       setSaveState("saving");
       setSaveDetail(null);
@@ -645,7 +679,7 @@ export default function Editor() {
           setSuggested(true);
           setSaveState("idle");
           setDraft(sec ? { ...draftFrom(base), text: sec.text } : draftFrom(base));
-          return;
+          return true;
         }
         // The server answers with the page; with no answer there is nothing to
         // go on from, so keep the editor as it is rather than drafting from
@@ -653,7 +687,7 @@ export default function Editor() {
         if (!res) {
           setSaveState("idle");
           setSavedAt(new Date());
-          return;
+          return true;
         }
         setEntry(res);
         // A map chosen as the picture clears the uploaded one (D321).
@@ -664,7 +698,10 @@ export default function Editor() {
         }
         if (sec) {
           const fresh = await fetchLoreSection(campaignId, entryId, sec.index).catch(() => null);
-          setSection(fresh ?? { ...sec, text: current.text, version_id: res.version_id });
+          setSection({
+            ...(fresh ?? { ...sec, text: current.text, version_id: res.version_id }),
+            anchor: sectionAnchor(res.sections, sec.index) ?? sec.anchor,
+          });
           if (fresh && draftRef.current === current) setDraft((d) => ({ ...d, text: fresh.text }));
         } else if (draftRef.current === current) {
           // The server's copy is the one to go on from (its text is
@@ -678,19 +715,21 @@ export default function Editor() {
             `Also changed on ${res.links_rewritten} page${res.links_rewritten === 1 ? "" : "s"} that linked to the old name.`,
           );
         }
+        return true;
       } catch (err) {
         if (err?.status === 409 && err.body?.clash) {
           setClash(err.body.clash);
           setSaveState("idle");
-          return;
+          return false;
         }
         if (err?.status === 409) {
           setConflict({ detail: err.body?.detail ?? err.message, current: err.body?.current ?? null });
           setSaveState("conflict");
-          return;
+          return false;
         }
         setSaveState("failed");
         setSaveDetail(err?.status && err.status < 500 ? err.message : null);
+        return false;
       }
     },
     [entry, section, isGm, rewriteLinks, renameKind, campaignId, entryId, key],
@@ -698,9 +737,10 @@ export default function Editor() {
 
   // A page that also makes pages (#1328): the rolled facts and the new pages
   // in one transaction, then whatever else was typed as an ordinary save.
-  const saveWithBundle = async () => {
+  const saveWithBundle = async (over = {}) => {
     const current = draftRef.current;
-    if (!entry || !current) return;
+    const base = over.entry ?? entry;
+    if (!base || !current) return;
     if (incompleteRows(current.sidebarFields, current.timelineEvents).length) {
       setSaveState("failed");
       setSaveDetail("every fact needs a name and a value, and every event a line saying what happened");
@@ -711,7 +751,13 @@ export default function Editor() {
     try {
       const made = await fill.save({
         only: true,
-        page: { id: entryId, entry_type: entry.entry_type, title: entry.title, body: entry.text ?? "" },
+        page: {
+          id: entryId,
+          base_version_id: base.version_id,
+          entry_type: base.entry_type,
+          title: base.title,
+          body: base.text ?? "",
+        },
       });
       if (made.clashed) {
         setSaveState("idle");
@@ -727,30 +773,59 @@ export default function Editor() {
       draftRef.current = { ...draftRef.current, sidebarFields: rows(draftRef.current.sidebarFields) };
       setDraft((d) => ({ ...d, sidebarFields: rows(d.sidebarFields) }));
       setEntry(fresh);
-      writeDevice(key, null);
-      await save({ entry: fresh });
-      setSaveState((s) => (s === "saving" ? "idle" : s));
-      setSavedAt(new Date());
+      setConflict(null);
+      setTheirs(null);
+      // The device copy goes, and it says "Saved", only once the rest is too.
+      if (await save({ ...over, entry: fresh })) {
+        writeDevice(key, null);
+        setSaveState("idle");
+        setSavedAt(new Date());
+      }
     } catch (err) {
+      if (err?.status === 409) {
+        setConflict({ detail: err.body?.detail ?? err.message, current: err.body?.current ?? null });
+        setSaveState("conflict");
+        return;
+      }
       setSaveState("failed");
       setSaveDetail(err?.status && err.status < 500 ? err.message : null);
     }
   };
-  const saveOrBundle = () => (fill.kept > 0 ? saveWithBundle() : save());
+  const saveOrBundle = (over) => once(() => (fill.kept > 0 && !section ? saveWithBundle(over) : save(over)));
 
   /* ── Someone else saved: she chooses (IS-049) ─────────────────────────── */
 
-  const adoptBase = (current) => {
-    if (section) return { ...section, version_id: current.version_id };
-    return null;
-  };
-  const mergeByHand = () => {
+  // The draft over the page as it now is: what she never touched is theirs.
+  const rebased =
+    conflict?.current && draft && !section ? rebaseDraft({ entry, current: conflict.current, draft, isGm }) : null;
+  const bothChanged = rebased?.both ?? [];
+
+  /** Takes up the newer version. `{entry, section}` to go on from, or null
+   * when her section can't be found on it: the whole page's editor then opens
+   * with her text beside it, and nothing is written over. */
+  const takeUp = () => {
     const current = conflict.current;
-    setTheirs(current.text);
+    let sec = null;
+    if (section) {
+      const index = findSection(current.sections, section.anchor);
+      if (index == null) {
+        setWholePage({ title: section.title, text: draft.text });
+        return null;
+      }
+      sec = { ...section, index, version_id: current.version_id };
+      setSection(sec);
+    } else {
+      draftRef.current = rebased.draft;
+      setDraft(rebased.draft);
+    }
     setEntry(current);
-    if (section) setSection(adoptBase(current));
     setConflict(null);
     setSaveState("idle");
+    return { entry: current, section: sec };
+  };
+  const mergeByHand = () => {
+    const text = conflict.current.text;
+    if (takeUp()) setTheirs(text);
   };
   const useTheirs = async () => {
     const current = conflict.current;
@@ -765,14 +840,10 @@ export default function Editor() {
     setDraft(draftFrom(current));
   };
   const keepMine = () => {
-    const current = conflict.current;
-    const sec = section ? adoptBase(current) : null;
-    setEntry(current);
-    if (sec) setSection(sec);
-    setConflict(null);
     // Saved again over the version she has now seen; still merged on the
     // server, never a raw overwrite of what she can't see.
-    save({ entry: current, section: sec });
+    const from = takeUp();
+    if (from) saveOrBundle(from);
   };
 
   /* ── Create (a new page) ───────────────────────────────────────────────── */
@@ -813,7 +884,8 @@ export default function Editor() {
   };
 
   const create = async (nameClash = null) => {
-    if (!draft.title.trim()) return;
+    // Already made: this is only waiting for the move to its page.
+    if (!draft.title.trim() || createdId) return;
     if (incompleteRows(draft.sidebarFields, draft.timelineEvents).length) {
       setCreateError("Every fact needs a name and a value, and every event a line saying what happened.");
       return;
@@ -854,8 +926,8 @@ export default function Editor() {
   const chooseNames = () => {
     const choice = { title: clash.suggested_title, other_title: clash.suggested_other_title ?? null };
     setClash(null);
-    if (isNew) create(choice);
-    else save({ nameClash: choice });
+    if (isNew) once(() => create(choice));
+    else once(() => save({ nameClash: choice }));
   };
 
   /* ── Render ────────────────────────────────────────────────────────────── */
@@ -1026,12 +1098,30 @@ export default function Editor() {
                 size="sm"
                 onClick={() => {
                   setDraft(restore.draft);
+                  // A section may have moved since: find hers again.
+                  const index = section && restore.anchor ? findSection(entry.sections, restore.anchor) : section?.index;
+                  if (section && index == null) {
+                    setWholePage({ title: restore.anchor.title, text: restore.draft.text });
+                    return;
+                  }
                   // Made against an older copy: the save then says so (409),
                   // rather than going over whatever changed since.
                   const current = section?.version_id ?? entry?.version_id;
-                  if (restore.baseVersionId && current && restore.baseVersionId !== current) {
-                    if (section) setSection({ ...section, version_id: restore.baseVersionId });
-                    else setEntry({ ...entry, version_id: restore.baseVersionId });
+                  const stale = restore.baseVersionId && current && restore.baseVersionId !== current;
+                  if (section) {
+                    setSection({
+                      ...section,
+                      index,
+                      anchor: restore.anchor ?? section.anchor,
+                      version_id: stale ? restore.baseVersionId : section.version_id,
+                    });
+                  } else if (stale) {
+                    setEntry({
+                      ...entry,
+                      ...restore.base,
+                      text: restore.textEdited === false ? restore.draft.text : entry.text,
+                      version_id: restore.baseVersionId,
+                    });
                   }
                   setRestore(null);
                 }}
@@ -1065,6 +1155,7 @@ export default function Editor() {
         <ConflictPanel
           conflict={conflict}
           mine={draft.text}
+          both={bothChanged}
           onMerge={mergeByHand}
           onTheirs={useTheirs}
           onMine={keepMine}
@@ -1207,7 +1298,7 @@ export default function Editor() {
         badge={sectionBadge}
         resolveLink={resolveLink}
         wantedHref={wantedHref}
-        onSave={() => (isNew ? create() : saveOrBundle())}
+        onSave={() => (isNew ? once(() => create()) : saveState !== "conflict" && saveOrBundle())}
         onUploadState={setUpload}
         mayAddPictures={mayAddPictures}
         canBringIn={canBringIn}
@@ -1230,6 +1321,13 @@ export default function Editor() {
       {theirs != null && (
         <Fold summary="The page as it is now, to copy from" open>
           <pre className="ed-theirs">{theirs}</pre>
+        </Fold>
+      )}
+
+      {yourSection && !section && (
+        <Fold summary={`What you wrote in “${yourSection.title || "The opening"}”, to copy in`} open>
+          <p className="faint">That section has moved or changed, so nothing was saved over it.</p>
+          <pre className="ed-theirs">{yourSection.text}</pre>
         </Fold>
       )}
 
@@ -1394,7 +1492,7 @@ export default function Editor() {
                 <Icon name="warning" /> {createError}
               </p>
             )}
-            <Button variant="primary" busy={creating} disabled={!draft.title.trim() || creating} onClick={() => create()}>
+            <Button variant="primary" busy={creating} disabled={!draft.title.trim() || creating} onClick={() => once(() => create())}>
               {creating ? "Creating…" : fill.kept > 0 ? FILL.saveMake(fill.kept) : suggestOnly ? "Suggest this page" : "Create the page"}
             </Button>
             <Link className="btn btn--ghost" to={backTo}>

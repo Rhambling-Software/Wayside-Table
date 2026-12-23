@@ -428,4 +428,71 @@ export function draftFrom(entry) {
   };
 }
 
+/* ── Taking up a newer version (IS-049, #1715) ───────────────────────────── */
+
+/** Which of `savePayload`'s keys each of the draft's fields is sent as. */
+const FIELDS = [
+  ["text", ["text"], null],
+  ["title", ["title"], "the name"],
+  ["pronouns", ["pronouns"], "the pronouns"],
+  ["entry_type", ["entryType"], "the kind of page"],
+  ["sidebar_fields", ["sidebarFields", "factsMeta"], "the facts"],
+  ["timeline_events", ["timelineEvents"], "the timeline"],
+  ["image_caption", ["imageCaption"], "the picture’s caption"],
+  ["image_map_id", ["pictureKind", "imageMapId"], "the picture"],
+  ["facts_dismissed", ["factsDismissed"], null],
+  ["audience", ["audience"], "who sees the page"],
+];
+
+const normLabel = (r) => String(r.label ?? "").trim().toLowerCase();
+
+/** Rows rolled and not saved yet, put onto another version's rows. */
+function carryRolled(rows, onto) {
+  const rolled = rows.filter((r) => r._fill);
+  const left = onto.filter((o) => String(o.value ?? "").trim() || !rolled.some((r) => normLabel(r) === normLabel(o)));
+  return [...left, ...rolled];
+}
+
+/**
+ * The draft moved from the version it started from (`entry`) to the page as
+ * it now is (`current`): a field the writer never touched takes the newer
+ * value, so a save doesn't put the old one back. `both` names what both
+ * people changed, where the writer's own is kept.
+ */
+export function rebaseDraft({ entry, current, draft, isGm }) {
+  const fresh = draftFrom(current);
+  // A rolled fact is sent with its new page, not as an edit of the facts.
+  const typed = { ...draft, sidebarFields: (draft.sidebarFields ?? []).filter((r) => !r._fill) };
+  const mine = savePayload({ entry, draft: typed, isGm }) ?? {};
+  const theirs = savePayload({ entry, draft: { ...fresh, audienceChanged: true }, isGm }) ?? {};
+  const next = { ...draft };
+  const both = [];
+  for (const [sent, keys, words] of FIELDS) {
+    if (sent in mine) {
+      if (words && sent in theirs && !same(mine[sent], theirs[sent])) both.push(words);
+      continue;
+    }
+    for (const k of keys) next[k] = fresh[k];
+    if (sent === "sidebar_fields") next.sidebarFields = carryRolled(draft.sidebarFields ?? [], fresh.sidebarFields);
+  }
+  return { draft: next, both };
+}
+
+/** What tells a section apart from the page's others: its heading, and which
+ * of the headings that say the same it is. */
+export function sectionAnchor(sections, index) {
+  const at = (sections ?? []).find((s) => s.index === index);
+  if (!at) return null;
+  const alike = sections.filter((s) => s.level === at.level && s.title === at.title);
+  return { level: at.level, title: at.title, nth: alike.indexOf(at), of: alike.length };
+}
+
+/** Where that section is on another version of the page, or null if it is
+ * gone, renamed, or can't be told from another. */
+export function findSection(sections, anchor) {
+  if (!anchor) return null;
+  const alike = (sections ?? []).filter((s) => s.level === anchor.level && s.title === anchor.title);
+  return alike.length === anchor.of ? alike[anchor.nth].index : null;
+}
+
 export { HAS_PRONOUNS };

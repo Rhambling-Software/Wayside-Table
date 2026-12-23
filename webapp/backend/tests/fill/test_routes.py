@@ -750,6 +750,46 @@ async def test_facts_are_added_to_a_page_that_already_exists(api, world, db):
     assert page.version_id != version  # a version was written
 
 
+async def test_a_page_saved_since_is_a_conflict_and_nothing_is_made(api, world, db):
+    """#1715: the pages are made only against the version the editor read."""
+    page = await _page(
+        db,
+        world,
+        "Hask Pennick",
+        LoreType.npc,
+        audience_kind="table",
+        sidebar_fields=[
+            {"id": "a", "label": "Role", "value": "Smith", "visibility": "public"}
+        ],
+    )
+    now = page.version_id
+    body = {
+        "page": {
+            "id": str(page.id),
+            "base_version_id": str(uuid.uuid4()),
+            "entry_type": "npc",
+            "title": "Hask Pennick",
+            "body": "",
+            "facts": [{"label": "Home", "page_key": "p1"}],
+        },
+        "pages": [_page_in("Ickhurst", key="p1", entry_type="settlement")],
+    }
+    url = _url(world, "fill", "save")
+    response = await api("dana", "POST", url, json=body)
+    assert response.status_code == 409, response.text
+    current = response.json()["current"]
+    assert current["version_id"] == str(now)
+    assert current["sidebar_fields"][0]["value"] == "Smith"
+    assert current["facts"]  # the whole of the page, as a read gives it
+    assert not await db.scalar(
+        select(LoreEntry.id).where(LoreEntry.title == "Ickhurst")
+    )
+
+    body["page"]["base_version_id"] = str(now)
+    response = await api("dana", "POST", url, json=body)
+    assert response.status_code == 201, response.text
+
+
 async def test_an_existing_page_in_another_campaign_is_not_found(api, world, db):
     other = LoreEntry(
         campaign_id=world.other_campaign.id,

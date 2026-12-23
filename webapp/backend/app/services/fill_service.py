@@ -43,6 +43,10 @@ EDITORS_PAGE = "page"  # the key a clash gives the editor's own page
 _VISIBILITIES = {"public", "gm", "player_private"}
 
 
+class FillStale(Exception):
+    """The editor's page has changed since the version the save started from."""
+
+
 class FillClash(Exception):
     """D72: titles that another page already has. Nothing is renamed."""
 
@@ -409,6 +413,16 @@ async def save(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=wiki_edit.refusal(reader.edit_mode),
             )
+
+        if page.base_version_id is not None:
+            # Held until the request ends, as PATCH /lore holds it.
+            now = await db.scalar(
+                select(LoreEntry.version_id)
+                .where(LoreEntry.id == existing.id)
+                .with_for_update()
+            )
+            if now != page.base_version_id:
+                raise FillStale
 
     # Keys, ids and titles.
     ids: dict[str, uuid.UUID] = {}
