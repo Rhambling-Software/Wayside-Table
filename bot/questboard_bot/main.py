@@ -762,7 +762,12 @@ async def _retry_pending_handoffs(audio_temp_dir: str, api) -> int:
             )
             continue
 
-        (d / HANDOFF_MARKER).write_text(manifest["session_id"])
+        try:
+            (d / HANDOFF_MARKER).write_text(manifest["session_id"])
+        except OSError as exc:
+            # setup_hook awaits this, so a full disk must not escape it (#1619):
+            # the bot would exit, restart and submit the same session again.
+            log.warning("Could not mark %s as handed off: %s", d.name, exc)
         update_recording_manifest(d, handed_off=True, last_error=None)
         recovered += 1
         log.info("Recovered pending recording %s on startup.", d.name)

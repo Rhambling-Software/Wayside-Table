@@ -2131,3 +2131,35 @@ async def test_record_stop_does_not_promise_the_summary_in_this_channel(
     message = interaction.followup.send.call_args.args[0]
     assert "in this channel when it is ready" not in message
     assert "summary" not in message
+
+
+# ── The longest a recording can run (#1620) ───────────────────────────────────
+
+
+@pytest.mark.parametrize("started_in", ["discord", "quest_board"])
+async def test_a_forgotten_recording_stops_itself(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path, started_in
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.settings.max_recording_hours = 5
+    cog._stop_recording = AsyncMock()
+
+    with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as loop:
+        call_later = loop.return_value.call_later = MagicMock()
+        if started_in == "discord":
+            guild_id = member_in_voice.guild.id
+            voice = member_in_voice.user.voice.channel
+            voice.connect = AsyncMock(return_value=mock_voice_client)
+            await cog.record_start(member_in_voice, SESSION_ID_STR)
+        else:
+            guild_id = GUILD_ID
+            _server(bot, _voice_channel(mock_voice_client), _campaign_channel())
+            await cog.start_from_api(SESSION_UUID, GUILD_ID, CAMPAIGN_CHANNEL_ID)
+
+    seconds, stop = call_later.call_args.args
+    assert seconds == 5 * 3600
+
+    channel = cog._active[guild_id].text_channel
+    await stop()
+
+    cog._stop_recording.assert_awaited_once_with(guild_id, channel)

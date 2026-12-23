@@ -2,6 +2,7 @@
 
 import os
 import time
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -578,3 +579,53 @@ def test_the_help_cog_is_loaded():
     from questboard_bot.main import _COGS
 
     assert "questboard_bot.cogs.help" in _COGS
+
+
+# ── Startup survives a full disk and rescues before it sweeps (#1619, #1620) ──
+
+
+async def test_a_full_disk_does_not_stop_the_bot_from_starting(tmp_path, monkeypatch):
+    """The upload landed; only the note about it could not be written."""
+    from pathlib import Path
+
+    from questboard_bot.main import _retry_pending_handoffs
+
+    first = _pending_recording(tmp_path)
+    second = _pending_recording(tmp_path, "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee")
+    api = MagicMock()
+    api.post_audio_tracks = AsyncMock()
+
+    def full(self, *_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", full)
+
+    assert await _retry_pending_handoffs(str(tmp_path), api) == 2
+
+    assert api.post_audio_tracks.await_count == 2
+    assert (first / "123.wav").exists()
+    assert (second / "123.wav").exists()
+
+
+async def test_startup_retries_uploads_before_it_sweeps(settings, monkeypatch):
+    from questboard_bot import main
+
+    order = []
+
+    def step(name):
+        async def run(*_args, **_kwargs):
+            order.append(name)
+
+        return run
+
+    bot = MagicMock()
+    bot.settings = settings
+    bot.load_extension = AsyncMock()
+    bot.tree.sync = AsyncMock()
+    monkeypatch.setattr(main, "run_version_handshake", step("handshake"))
+    monkeypatch.setattr(main, "_retry_pending_handoffs", step("retry"))
+    monkeypatch.setattr(main, "_cleanup_audio_temp", lambda *_a: order.append("sweep"))
+
+    await main.QuestBoardBot.setup_hook(bot)
+
+    assert order == ["handshake", "retry", "sweep"]

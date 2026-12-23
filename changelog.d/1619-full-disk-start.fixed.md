@@ -1,0 +1,1 @@
+- **[bot] A full disk no longer stops the bot from starting** when it has a recording to hand over again (#1619).
