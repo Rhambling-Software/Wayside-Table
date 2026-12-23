@@ -1,0 +1,1 @@
+- **[webapp] An unidentified item no longer gives away the rules it is based on.** Players could be sent the link to the rules entry, and facts such as its level and price, before a GM identified the item. They now get both once it is identified. (#1645)

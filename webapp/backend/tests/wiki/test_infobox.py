@@ -748,3 +748,49 @@ async def test_a_written_label_gets_no_known_value_from_a_source_another_label_s
         known = _known(await _read(api, who, npc))
         assert "First met" not in known, who
         assert "Met first" in known, who
+
+
+async def test_an_unidentified_item_does_not_name_the_rules_it_is_based_on(
+    api, world, db
+):
+    """#1645: the link, and the values read from it, say what the item is. The
+    party gets both once a GM identifies it; the GM has them all along."""
+    await _system(db, world, "pf2e")
+    rule = await _rule(
+        db,
+        game_system_service.PF2E_SYSTEM_ID,
+        level=5,
+        traits=["magical", "cursed"],
+        fields={"rarity": "Rare", "price_cp": 12500},
+    )
+    page = await _page(
+        db,
+        world,
+        "The Starfall Blade",
+        LoreType.artifact,
+        source_reference_entry_id=rule.id,
+    )
+    url = f"{_base(world)}/lore/{page.id}/identity"
+
+    async def identify(identified: bool) -> None:
+        r = await api(
+            "dana",
+            "PUT",
+            url,
+            json={"player_title": "A pitted sword", "identified": identified},
+        )
+        assert r.status_code == 200, r.text
+
+    await identify(False)
+    player = await _read(api, "priya", page)
+    assert player["title"] == "A pitted sword"
+    assert player["source_reference_entry_id"] is None
+    assert not _known(player)
+    gm = await _read(api, "dana", page)
+    assert gm["source_reference_entry_id"] == str(rule.id)
+    assert _known(gm)
+
+    await identify(True)
+    player = await _read(api, "priya", page)
+    assert player["source_reference_entry_id"] == str(rule.id)
+    assert _known(player)

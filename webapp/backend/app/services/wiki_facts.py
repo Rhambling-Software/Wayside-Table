@@ -49,7 +49,7 @@ from app.models.map import Atlas, Map, MapMarker
 from app.models.reference_entry import ReferenceEntry
 from app.models.session import Session, SessionStatus
 from app.models.user import User
-from app.services import map_audience, sheet_service
+from app.services import map_audience, sheet_service, wiki_audience
 from app.services.audience_service import Roster, Viewer
 
 FACTS_FILE = Path(__file__).with_name("suggested_facts.json")
@@ -332,6 +332,8 @@ async def _rules(
 ) -> dict[str, dict]:
     if entry.source_reference_entry_id is None:
         return {}
+    if wiki_audience.is_unidentified(entry) and not viewer.is_gm:
+        return {}  # its level and price would say what it is (#1645)
     record = await db.get(ReferenceEntry, entry.source_reference_entry_id)
     if record is None or (record.visibility == "gm" and not viewer.is_gm):
         return {}

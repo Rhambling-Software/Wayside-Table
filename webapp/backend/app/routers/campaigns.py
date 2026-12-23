@@ -1240,7 +1240,12 @@ def _lore_response(
             for s in wiki_text.sections(rendered)
         ],
         unidentified=wiki_audience.is_unidentified(entry),
-        source_reference_entry_id=getattr(entry, "source_reference_entry_id", None),
+        # The rules an unidentified item is based on say what it is (#1645).
+        source_reference_entry_id=(
+            getattr(entry, "source_reference_entry_id", None)
+            if is_gm or not wiki_audience.is_unidentified(entry)
+            else None
+        ),
         player_title=entry.player_title if is_gm else None,
         identified_at=entry.identified_at if is_gm else None,
     )
