@@ -1,0 +1,1 @@
+- **[webapp]** **A page's summary no longer tells players what you've just hidden.** When you hide or remove text, rename a page, or change the name players see, the old summary goes at once and a new one is written. A summary that was being written while you made the change is thrown away. (#1646)

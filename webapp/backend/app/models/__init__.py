@@ -214,3 +214,7 @@ from app.models.foundry import (
 # Last, once every model is mapped: registers the before-flush hook that gives
 # a new session its number (#760, D86), wherever in the app it was made.
 import app.services.session_numbering  # noqa: E402,F401
+
+# And the one that drops a wiki page's summary when an edit takes away what it
+# was written from (#1646).
+import app.services.wiki_summary  # noqa: E402,F401

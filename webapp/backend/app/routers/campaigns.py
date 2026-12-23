@@ -10971,6 +10971,7 @@ async def set_lore_identity(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that page. Check the link and try again.",
         )
+    known_as = wiki_audience.table_title(entry)
     player_title = " ".join((body.player_title or "").split()) or None
     entry.player_title = player_title
     if player_title is None or not body.identified:
@@ -10978,6 +10979,9 @@ async def set_lore_identity(
     elif entry.identified_at is None:
         entry.identified_at = datetime.now(timezone.utc)
     await db.commit()
+    if wiki_audience.table_title(entry) != known_as:
+        # The summary used the other name, and went with it (#1646).
+        await lore_service.enqueue_lore_entry_summary(entry)
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     return _lore_response(entry, reader=_gm_reader(current_user.id))
 

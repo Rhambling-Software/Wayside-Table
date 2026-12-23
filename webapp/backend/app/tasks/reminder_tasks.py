@@ -7806,6 +7806,7 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
     text = wiki_text.table_view(entry.body).strip()
     if not text:
         return
+    title = _table_title(entry)
 
     # Policy 3 (skip, with a warning) — optional enrichment nobody requested
     # directly. The entry keeps a NULL summary and can be filled in later;
@@ -7825,7 +7826,7 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
         f"Do not include headings or bullet points — plain prose only.\n\n"
         # The summary is shown to everyone: an unidentified item is summarised
         # under the name the party knows it by (lane 8 PR 3, IS-122).
-        f"Title: {_table_title(entry)}\n\n"
+        f"Title: {title}\n\n"
         # The page's own pronouns, for the two sentences about its subject
         # (#999). Whoever reads this summary reads them on the page.
         f"{_page_pronouns(entry)}"
@@ -7840,6 +7841,27 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
             json_mode=False,
         )
         summary = raw.strip()
+        from app.services import wiki_summary
+
+        # The page may have changed while the model wrote (#1646): a line now
+        # in a GM-only block, or an item hidden under another name, must not
+        # come back in the summary. The edit queued its own rewrite.
+        await db.refresh(
+            entry,
+            ["body", "title", "player_title", "identified_at"],
+            with_for_update=True,
+        )
+        if (
+            wiki_summary.table_reads(entry.body) != wiki_summary.table_reads(text)
+            or _table_title(entry) != title
+        ):
+            await db.commit()
+            logger.info(
+                "generate_lore_entry_summary: entry %s changed meanwhile; "
+                "its summary was not stored",
+                entry.id,
+            )
+            return
         if summary:
             entry.summary = summary
             await db.commit()

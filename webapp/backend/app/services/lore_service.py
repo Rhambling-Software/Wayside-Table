@@ -1425,9 +1425,10 @@ async def update_lore_entry(
 
     old_title = entry.title
     # Captured before the update is applied so the summary is only regenerated
-    # when the body genuinely changed (#285) — renaming an entry or editing its
+    # when what it is written from genuinely changed (#285) — editing a page's
     # GM notes should not spend an LLM call on a summary that would come out the
-    # same.
+    # same. The name the table reads is part of it: a rename drops the old
+    # summary (``wiki_summary``, #1646), which may use the old name.
     #
     # The summary is written from the table's view (lane 8), so only a change
     # to what the table reads counts: a GM editing their own block doesn't
@@ -1435,6 +1436,7 @@ async def update_lore_entry(
     body_changed = "body" in updates and wiki_text.table_view(
         updates["body"]
     ) != wiki_text.table_view(entry.body)
+    old_table_title = wiki_audience.table_title(entry)
 
     snapshot_fields = {
         "body",
@@ -1561,7 +1563,7 @@ async def update_lore_entry(
         await db.flush()
         return entry
     await db.commit()
-    if body_changed:
+    if body_changed or wiki_audience.table_title(entry) != old_table_title:
         await enqueue_lore_entry_summary(entry)
     # Expire relationship collections so the reload query fetches fresh rows
     # rather than returning the already-initialized (possibly stale) list from

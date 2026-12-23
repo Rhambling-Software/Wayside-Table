@@ -138,24 +138,44 @@ async def test_body_edit_regenerates_the_summary(
     assert enqueued == [str(entry.id)]
 
 
+async def test_a_rename_regenerates_the_summary(
+    db: AsyncSession, campaign: Campaign, gm_user: User, enqueued
+):
+    """The old summary may use the old name, so it goes (#1646)."""
+    entry = await lore_service.create_lore_entry(
+        db,
+        campaign_id=campaign.id,
+        creator_id=gm_user.id,
+        entry_type=LoreType.npc,
+        title="Lady Vex, the vampire",
+        body="A noblewoman.",
+        linked_session_id=None,
+    )
+    enqueued.clear()
+
+    await lore_service.update_lore_entry(db, entry, {"title": "Lady Vex"})
+
+    assert enqueued == [str(entry.id)]
+
+
 async def test_non_body_edit_does_not_regenerate(
     db: AsyncSession, campaign: Campaign, gm_user: User, enqueued
 ):
-    """Renaming an entry or editing GM notes must not spend an LLM call — the
-    summary would come out the same."""
+    """Editing GM notes must not spend an LLM call — the summary would come out
+    the same."""
     entry = await lore_service.create_lore_entry(
         db,
         campaign_id=campaign.id,
         creator_id=gm_user.id,
         entry_type=LoreType.settlement,
-        title="Old Name",
+        title="The Cove",
         body="Unchanged body.",
         linked_session_id=None,
     )
     enqueued.clear()
 
     await lore_service.update_lore_entry(
-        db, entry, {"title": "New Name", "gm_notes": "Secretly a smuggler cache."}
+        db, entry, {"gm_notes": "Secretly a smuggler cache."}
     )
 
     assert enqueued == []

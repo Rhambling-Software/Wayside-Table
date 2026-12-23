@@ -27,6 +27,9 @@ APP = Path(__file__).resolve().parents[2] / "app"
 
 #: (module, function, what ``.body`` is read from) → why it may.
 PAGE_TEXT_RAW = {
+    ("services/wiki_summary.py", "_text_lost", "inspect(entry).attrs"): (
+        "the two versions' table views, compared to drop a stale summary"
+    ),
     # The renderer itself, and the page-audience module around it.
     ("services/wiki_audience.py", "render", "entry"): "the renderer",
     ("services/wiki_audience.py", "table_text", "entry"): "the table's view",
