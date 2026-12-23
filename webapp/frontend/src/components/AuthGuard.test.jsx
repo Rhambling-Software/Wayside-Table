@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import AuthGuard from "./AuthGuard.jsx";
 
 let mockAuth = { user: null, loading: false };
@@ -8,9 +8,19 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => mockAuth,
 }));
 
-function renderGuarded() {
+function LoginPage() {
+  const { search } = useLocation();
+  return (
+    <div>
+      <p>Login page</p>
+      <p data-testid="query">{search}</p>
+    </div>
+  );
+}
+
+function renderGuarded(at = "/protected") {
   return render(
-    <MemoryRouter initialEntries={["/protected"]}>
+    <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route
           path="/protected"
@@ -20,7 +30,7 @@ function renderGuarded() {
             </AuthGuard>
           }
         />
-        <Route path="/login" element={<div>Login page</div>} />
+        <Route path="/login" element={<LoginPage />} />
       </Routes>
     </MemoryRouter>
   );
@@ -59,6 +69,22 @@ describe("AuthGuard", () => {
 
     expect(screen.getByText("Login page")).toBeInTheDocument();
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
+  });
+
+  it("carries the page to come back to, whole (#1760)", () => {
+    mockAuth = { user: null, loading: false };
+    renderGuarded("/protected?tab=map&pin=3#post-9");
+    const query = new URLSearchParams(screen.getByTestId("query").textContent);
+    expect(query.get("next")).toBe("/protected?tab=map&pin=3#post-9");
+    expect(query.has("reason")).toBe(false);
+  });
+
+  it("says the session ran out when that is why", () => {
+    mockAuth = { user: null, loading: false, expired: true };
+    renderGuarded();
+    const query = new URLSearchParams(screen.getByTestId("query").textContent);
+    expect(query.get("reason")).toBe("expired");
+    expect(query.get("next")).toBe("/protected");
   });
 
   // `SH-030`: the wait before any page of your own is drawn says which wait it

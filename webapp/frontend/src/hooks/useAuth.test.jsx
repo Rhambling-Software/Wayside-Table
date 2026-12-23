@@ -8,7 +8,16 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
+import {
+  MemoryRouter,
+  Outlet,
+  Route,
+  RouterProvider,
+  Routes,
+  createBrowserRouter,
+  useSearchParams,
+} from "react-router";
+import AuthGuard from "../components/AuthGuard.jsx";
 import { AuthProvider, useAuth } from "./useAuth.jsx";
 import { clearApiCache, request } from "../api/client.js";
 
@@ -122,6 +131,62 @@ describe("session expiry redirect", () => {
 
     expect(screen.queryByText("Login Page")).not.toBeInTheDocument();
     expect(screen.getByText("Home Page")).toBeInTheDocument();
+  });
+});
+
+describe("where signing in goes back to (#1760)", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  // The real router and the real guard: both send the visitor to sign in when
+  // the user is cleared, and whichever gets there last decides the address.
+  function renderAt(path) {
+    window.history.replaceState(null, "", path);
+    const router = createBrowserRouter([
+      {
+        element: (
+          <AuthProvider>
+            <Outlet />
+          </AuthProvider>
+        ),
+        children: [
+          { path: "/login", element: <LoginProbe /> },
+          {
+            path: "*",
+            element: (
+              <AuthGuard>
+                <HomeProbe />
+              </AuthGuard>
+            ),
+          },
+        ],
+      },
+    ]);
+    render(<RouterProvider router={router} />);
+    return router;
+  }
+
+  it("keeps the reason and the whole address when a session runs out", async () => {
+    const waiting = [];
+    global.fetch = vi.fn((path) =>
+      path === "/api/me"
+        ? Promise.resolve(jsonResponse({ id: "u1", display_name: "Test User" }))
+        : new Promise((resolve) => waiting.push(resolve)),
+    );
+    const router = renderAt("/campaigns/c1/map?pin=3#legend");
+    await screen.findByText("Test User");
+    await userEvent.click(screen.getByText("trigger"));
+    await userEvent.click(screen.getByText("trigger"));
+    const refuse = () => waiting.shift()(jsonResponse({ detail: "Session expired" }, { status: 401 }));
+    refuse();
+    expect(await screen.findByText("Login Page")).toBeInTheDocument();
+    const query = () => new URLSearchParams(window.location.search);
+    expect(query().get("reason")).toBe("expired");
+    expect(query().get("next")).toBe("/campaigns/c1/map?pin=3#legend");
+    // The page's second request answers once the visitor is already there.
+    refuse();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(query().get("next")).toBe("/campaigns/c1/map?pin=3#legend");
+    router.dispose();
   });
 });
 

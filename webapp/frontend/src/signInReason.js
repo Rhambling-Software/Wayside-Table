@@ -26,6 +26,21 @@ export const DELETED = "deleted";
 const KEY = "qb:sign-in-reason";
 const KNOWN = new Set([EXPIRED, DELETED]);
 
+/** Where signing in lands anyway, so not worth carrying. */
+const ALREADY_HOME = new Set(["/", "/dashboard", "/login"]);
+
+/**
+ * The sign-in page's address, carrying the page to come back to (#1760) and
+ * why the visitor is there. `at` is a location: the router's or the window's.
+ */
+export function signInAddress(at, reason = null) {
+  const params = new URLSearchParams();
+  if (reason) params.set("reason", reason);
+  if (!ALREADY_HOME.has(at.pathname)) params.set("next", `${at.pathname}${at.search}${at.hash}`);
+  const query = params.toString();
+  return query ? `/login?${query}` : "/login";
+}
+
 /** Leave a reason for the sign-in page across a real navigation. */
 export function rememberSignInReason(reason) {
   try {

@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { fetchMe } from "../api/auth.js";
 import { clearApiCache, setUnauthorizedHandler } from "../api/client.js";
-import { EXPIRED } from "../signInReason.js";
+import { EXPIRED, signInAddress } from "../signInReason.js";
 import { AuthContext } from "./authContext.js";
 
 const RETRY_FIRST_MS = 1000;
@@ -22,6 +22,9 @@ export function AuthProvider({ children }) {
   // and is being tried again: the wait says so, rather than "Signing you in…"
   // for as long as the server is down.
   const [retrying, setRetrying] = useState(false);
+  // The session ran out on the way: `AuthGuard` can be the one that sends the
+  // visitor to sign in, and has to give the same reason.
+  const [expired, setExpired] = useState(false);
   const navigate = useNavigate();
 
   // Only a 401 from `/api/me` means "signed out". A 5xx or a dropped
@@ -72,8 +75,13 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     return setUnauthorizedHandler(() => {
       clearApiCache();
+      setExpired(true);
       setUser(null);
-      navigate(`/login?reason=${EXPIRED}`, { replace: true });
+      // A page's requests fail together, and the later ones can answer when
+      // the visitor is already there: that must not drop the page to go back
+      // to (#1760).
+      if (window.location.pathname === "/login") return;
+      navigate(signInAddress(window.location, EXPIRED), { replace: true });
     });
   }, [navigate]);
 
@@ -86,7 +94,7 @@ export function AuthProvider({ children }) {
       });
 
   return (
-    <AuthContext.Provider value={{ user, loading, retrying, setUser, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, retrying, expired, setUser, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

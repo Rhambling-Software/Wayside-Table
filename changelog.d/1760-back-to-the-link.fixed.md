@@ -1,0 +1,1 @@
+- **[webapp] Signing in takes you to the page you were opening.** Links from email and Discord, and the page you were on when your sign-in ran out, are no longer swapped for the dashboard. The sign-in page also says when your sign-in ran out. (#1760)
