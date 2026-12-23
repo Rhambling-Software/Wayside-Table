@@ -261,8 +261,11 @@ export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, 
  *
  *   onCheck(audience) → { ok, reason }   the server's audience-check
  *   onPost({ body, note }) → error text or null
+ *
+ * A locked thread has no box, unless it was locked while somebody was writing:
+ * then their words stay, to copy, with nothing to press (#1750).
  */
-export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
+export function ReplyBox({ thread, me, gm, roster, locked = false, onCheck, onPost }) {
   const [text, setText] = useState("");
   const [note, setNote] = useState(null);
   const [picking, setPicking] = useState(false);
@@ -313,6 +316,7 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
     setNote(null);
   };
 
+  if (locked && !text.trim()) return null;
   return (
     <div className="treply">
       {/* The drawing's box has no label above it, only its placeholder; the
@@ -324,6 +328,7 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
         placeholder={note ? "A note" : "Reply"}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errId : undefined}
+        readOnly={locked}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -336,39 +341,41 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
           {error}
         </p>
       )}
-      <div className="treply__foot">
-        {note ? (
-          <span className="treply__seen">
-            A note for{" "}
-            <AudienceControl
-              value={note}
-              onChange={setNote}
-              onDone={settle}
-              roster={roster}
-              gm
-              use="note"
-              open={picking}
-              onOpen={() => setPicking(true)}
-              onClose={() => setPicking(false)}
-            />
+      {!locked && (
+        <div className="treply__foot">
+          {note ? (
+            <span className="treply__seen">
+              A note for{" "}
+              <AudienceControl
+                value={note}
+                onChange={setNote}
+                onDone={settle}
+                roster={roster}
+                gm
+                use="note"
+                open={picking}
+                onOpen={() => setPicking(true)}
+                onClose={() => setPicking(false)}
+              />
+            </span>
+          ) : (
+            <span className="treply__seen faint">
+              Seen by everyone who can read this thread: {audiencePhrase(thread.audience, { me })}
+            </span>
+          )}
+          {gm && (
+            <button type="button" className="linkish" onClick={note ? stopNote : startNote}>
+              {note ? "Make it a reply to everyone" : "Make it a note for fewer people"}
+            </button>
+          )}
+          <span className="treply__send">
+            <Button size="sm" variant="primary" busy={busy} why={why} disabled={Boolean(refused)} onClick={send}>
+              {busy ? "Posting…" : note ? "Post the note" : "Reply"}
+            </Button>
           </span>
-        ) : (
-          <span className="treply__seen faint">
-            Seen by everyone who can read this thread: {audiencePhrase(thread.audience, { me })}
-          </span>
-        )}
-        {gm && (
-          <button type="button" className="linkish" onClick={note ? stopNote : startNote}>
-            {note ? "Make it a reply to everyone" : "Make it a note for fewer people"}
-          </button>
-        )}
-        <span className="treply__send">
-          <Button size="sm" variant="primary" busy={busy} why={why} disabled={Boolean(refused)} onClick={send}>
-            {busy ? "Posting…" : note ? "Post the note" : "Reply"}
-          </Button>
-        </span>
-      </div>
-      {refused && (
+        </div>
+      )}
+      {refused && !locked && (
         <p className="form__err" role="alert">
           <Icon name="warning" />
           {refused}

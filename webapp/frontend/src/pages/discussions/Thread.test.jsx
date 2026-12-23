@@ -276,6 +276,48 @@ describe("reading it", () => {
     expect(await screen.findByText(`Dana locked this thread on ${day}. It can still be read.`)).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Reply" })).not.toBeInTheDocument();
   });
+
+  it("keeps what somebody was writing when it is locked under them (#1750)", async () => {
+    const user = userEvent.setup();
+    renderThread();
+    await user.type(await screen.findByRole("textbox", { name: "Reply" }), "It went into the river.");
+    api.replyToThread.mockRejectedValue(new ApiError("The thread is locked", 409));
+    api.fetchThread.mockResolvedValue(thread({ locked: { at: "2026-09-18T12:00:00Z", by: DANA } }));
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    expect(
+      await screen.findByText("The thread was locked while you were writing. What you wrote is still here."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Dana locked this thread/)).toBeInTheDocument();
+    const box = screen.getByRole("textbox", { name: "Reply" });
+    expect(box).toHaveValue("It went into the river.");
+    expect(box).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
+  });
+});
+
+describe("an action that finds nothing there (#1750)", () => {
+  const follow = async () => {
+    const user = userEvent.setup();
+    renderThread();
+    const button = await screen.findByRole("button", { name: "Follow" });
+    api.followThread.mockRejectedValue(new ApiError("Post not found", 404));
+    return () => user.click(button);
+  };
+
+  it("keeps the thread on screen while it is still there", async () => {
+    const press = await follow();
+    await press();
+    expect(await screen.findByText("Post not found")).toBeInTheDocument();
+    expect(screen.getAllByRole("article").length).toBeGreaterThan(0);
+  });
+
+  it("says the thread is gone when it is", async () => {
+    const press = await follow();
+    api.fetchThread.mockRejectedValue(new ApiError("Thread not found", 404));
+    await press();
+    expect(await screen.findByText(/isn’t here|not found/i)).toBeInTheDocument();
+    expect(screen.queryAllByRole("article")).toHaveLength(0);
+  });
 });
 
 describe("the one who asked", () => {
@@ -393,6 +435,26 @@ describe("the GM", () => {
     );
     expect(await screen.findByText(reason)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Post the note" })).toBeDisabled();
+  });
+
+  it("posts a note to exactly the people chosen for it", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(thread({ you_are_gm: true }));
+    api.checkNoteAudience.mockResolvedValue({ ok: true });
+    api.replyToThread.mockResolvedValue(post({ id: "p9" }));
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Make it a note for fewer people" }));
+    const dialog = screen.getByRole("dialog", { name: "Who can see this" });
+    await user.click(within(dialog).getByRole("checkbox", { name: /^Marcus/ }));
+    await user.keyboard("{Escape}");
+    await user.type(screen.getByRole("textbox", { name: "A note" }), "Only you saw it.");
+    await user.click(screen.getByRole("button", { name: "Post the note" }));
+    await waitFor(() =>
+      expect(api.replyToThread).toHaveBeenCalledWith("t1", {
+        body: "Only you saw it.",
+        audience: { kind: "chosen", people: [{ user_id: "u-marcus" }], by: "players" },
+      }),
+    );
   });
 
   it("widens a private thread only once she has seen who it lets in (IS-142)", async () => {

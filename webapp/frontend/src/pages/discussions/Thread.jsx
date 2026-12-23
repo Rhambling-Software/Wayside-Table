@@ -264,7 +264,13 @@ export default function Thread() {
   const [canon, setCanon] = useState(null);
   const [canonError, setCanonError] = useState(null);
 
-  /** Run one action; on failure say what did not happen, and keep the page. */
+  /**
+   * Run one action; on failure say what did not happen, and keep the page.
+   *
+   * A 404 can be the thread or only the post acted on (deleted by somebody
+   * else a moment ago), so the thread is read again: if it is the one that is
+   * gone, that read says so (#1750).
+   */
   const act = useCallback(async (what, run, message) => {
     setBusy(what);
     setFailed(null);
@@ -273,15 +279,14 @@ export default function Thread() {
       return res ?? true;
     } catch (e) {
       if (e?.status === 404) {
-        setLoadError(e);
-        return null;
+        await load();
       }
       setFailed({ title: message, detail: e?.message });
       return null;
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [load]);
 
   if (!thread && !loadError) {
     return (
@@ -562,37 +567,35 @@ export default function Thread() {
             </Fragment>
           ))}
         </div>
-        {locked ? (
-          <LockedLine locked={locked} />
-        ) : (
-          <ReplyBox
-            thread={thread}
-            me={me}
-            gm={gm}
-            roster={roster}
-            onCheck={async (aud) => {
-              try {
-                return await checkNoteAudience(thread.id, toWire(aud));
-              } catch {
-                return null;
-              }
-            }}
-            onPost={async ({ body, note }) => {
-              try {
-                await replyToThread(thread.id, { body, audience: note ? toWire(note) : null });
-              } catch (e) {
-                if (e?.status === 409) {
-                  await load();
-                  return { message: "The thread was locked while you were writing. What you wrote is still here." };
-                }
-                if (e?.status === 422 && note) return { refused: true, message: e.message };
-                return { message: e?.message || "Your reply was not posted — try again." };
-              }
-              await load();
+        {locked && <LockedLine locked={locked} />}
+        <ReplyBox
+          thread={thread}
+          me={me}
+          gm={gm}
+          roster={roster}
+          locked={Boolean(locked)}
+          onCheck={async (aud) => {
+            try {
+              return await checkNoteAudience(thread.id, toWire(aud));
+            } catch {
               return null;
-            }}
-          />
-        )}
+            }
+          }}
+          onPost={async ({ body, note }) => {
+            try {
+              await replyToThread(thread.id, { body, audience: note ? toWire(note) : null });
+            } catch (e) {
+              if (e?.status === 409) {
+                await load();
+                return { message: "The thread was locked while you were writing. What you wrote is still here." };
+              }
+              if (e?.status === 422 && note) return { refused: true, message: e.message };
+              return { message: e?.message || "Your reply was not posted — try again." };
+            }
+            await load();
+            return null;
+          }}
+        />
       </div>
 
       <AudienceChangeDialog
