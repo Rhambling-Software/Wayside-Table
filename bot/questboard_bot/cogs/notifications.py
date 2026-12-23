@@ -28,6 +28,12 @@ services/redis_bus.py) and the HTTP /notify fast path. Both dispatch
 on_bot_notify, which deduplicates on event_id so an event delivered by both
 routes (or redelivered after a crash) posts to Discord at most once.
 
+A call to Discord or Quest Board that fails for a moment is tried again for
+about 40 seconds (``utils/retry.py``, #1617). The retry is per call, so a
+handler never runs twice and nothing already posted is posted again. What still
+fails after that is recorded against the campaign like a bad channel, and the
+event is done: the stream does not bring it back.
+
 When the configured channel cannot be reached, the outcome is *recorded*, not
 just logged (#369). A wrong `notification_channel_id` — a typo, a deleted
 channel, one the bot cannot see or cannot post in — used to swallow every
@@ -152,12 +158,16 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from typing import Literal, NamedTuple
 
+import aiohttp
 import discord
+import httpx
 from discord.ext import commands
 
 from questboard_bot import faces
+from questboard_bot.utils.retry import again, is_transient
 
 log = logging.getLogger(__name__)
 
@@ -257,7 +267,54 @@ CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
         "Quest Board."
     ),
     "unknown": "Discord refused the request for that channel.",
+    "not_posted": (
+        "Quest Board couldn't post its last message to this channel, because "
+        "Discord or Quest Board didn't answer. The next message that gets "
+        "through clears this warning."
+    ),
+    "not_deleted": (
+        "Quest Board couldn't delete a post you took back, because Discord "
+        "didn't answer. If it's still there, delete it in Discord."
+    ),
 }
+
+
+async def _post(target, *, make_file=None, **kwargs) -> discord.Message:
+    """Send one post to a channel or a person, trying again if Discord stumbles.
+
+    The nonce is the same for every try, so a try that did land although its
+    answer was lost is not posted twice: Discord returns the first message.
+    ``make_file`` builds the attachment afresh for each try, because discord.py
+    closes a file once it has been sent.
+    """
+    nonce = uuid.uuid4().hex[:25]
+
+    async def send() -> discord.Message:
+        if make_file is not None:
+            return await target.send(nonce=nonce, file=make_file(), **kwargs)
+        return await target.send(nonce=nonce, **kwargs)
+
+    return await again(send, what="send a post")
+
+
+#: What a call can end in once :func:`again` has given up on it.
+_CALL_ERRORS = (
+    discord.DiscordException,
+    httpx.HTTPError,
+    aiohttp.ClientError,
+    asyncio.TimeoutError,
+    OSError,
+)
+
+
+async def _delete_message(channel, message_id: int, *, delays=None) -> None:
+    """Delete one of the bot's messages, trying again if Discord stumbles."""
+
+    async def delete() -> None:
+        message = await channel.fetch_message(message_id)
+        await message.delete()
+
+    await again(delete, what="delete a message", delays=delays)
 
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
@@ -280,6 +337,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         self._memory_fallback_warned = False
         # event_id → monotonic expiry, used when Redis is unavailable.
         self._handled_events: dict[str, float] = {}
+        # event_ids being handled now: a second copy that arrives while the
+        # first is still retrying must not post as well.
+        self._in_flight: set[str] = set()
         self._redis = None  # lazily initialised on first use
         # campaign_id → the delivery state last successfully reported to Quest
         # Board (#369). Purely a write-suppressor for the happy path: it starts
@@ -476,20 +536,29 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         event_id in the common case. Events without an ``event_id`` (legacy or
         the admin ``test`` ping) bypass deduplication.
         """
+        event_id = payload.get("event_id") or ""
+        if not event_id:
+            await self._route(payload, event_id)
+            return
+        if event_id in self._in_flight:
+            log.debug("Skipping event %s: it is being handled now.", event_id)
+            return
+        self._in_flight.add(event_id)
+        try:
+            if await self._already_handled(event_id):
+                log.debug("Skipping already-handled event %s.", event_id)
+                return
+            await self._route(payload, event_id)
+        finally:
+            self._in_flight.discard(event_id)
+
+    async def _route(self, payload: dict, event_id: str) -> None:
+        """Hand one event to its handler and record how it went."""
         event_type = payload.get("event_type", "")
         channel_id_str = payload.get("channel_id", "")
         session_id = payload.get("session_id", "")
         campaign_id = payload.get("campaign_id", "")
         extra = payload.get("extra") or {}
-        event_id = payload.get("event_id") or ""
-
-        if event_id and await self._already_handled(event_id):
-            log.debug(
-                "Skipping already-handled event %s (event_type=%s)",
-                event_id,
-                event_type,
-            )
-            return
 
         # A DM goes to a person, not to a channel (#736). It is exempt from the
         # channel check below, and it never reports the campaign's channel as
@@ -516,9 +585,18 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         if event_type == "reveal_taken_back" and isinstance(
             extra.get("messages"), list
         ):
-            await self._delete_taken_back(extra["messages"])
+            deleted = await self._delete_taken_back(extra["messages"])
             if event_id:
                 await self._mark_handled(event_id)
+            if not deleted:
+                await self._report_delivery(
+                    campaign_id,
+                    state="failing",
+                    reason="unknown",
+                    channel_id=channel_id_str or None,
+                    event_type=event_type,
+                    message=CHANNEL_FAILURE_MESSAGES["not_deleted"],
+                )
             return
 
         if not channel_id_str:
@@ -604,6 +682,20 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.exception(
                 "Unhandled error in %s handler (session_id=%s)", event_type, session_id
             )
+            # The next post that lands clears this, whatever came before it.
+            self._cannot_react.discard(campaign_id)
+            await self._report_delivery(
+                campaign_id,
+                state="failing",
+                reason="unknown",
+                channel_id=channel_id_str,
+                event_type=event_type,
+                message=CHANNEL_FAILURE_MESSAGES[
+                    "not_deleted"
+                    if event_type == "reveal_taken_back"
+                    else "not_posted"
+                ],
+            )
             return
 
         if event_type in _REACTION_EVENTS:
@@ -644,9 +736,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         """DM one person one notification (D152). Returns whether it is done.
 
         "Done" includes Discord refusing it: that is recorded in Quest Board
-        and retrying cannot change it. Only a transient failure (Discord
-        erroring) returns False, which leaves the event unmarked so a
-        redelivery tries again.
+        and retrying cannot change it. False means Discord went on failing for
+        as long as this tries.
 
         What it says is exactly what the backend sent — the bell's line, the
         link, and for session news the time — and nothing is added here. Never
@@ -663,16 +754,18 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         user = self.bot.get_user(user_id)
         if user is None:
             try:
-                user = await self.bot.fetch_user(user_id)
+                user = await again(
+                    lambda: self.bot.fetch_user(user_id), what="look up a DM recipient"
+                )
             except discord.NotFound:
                 await self._report_dm(raw_id, "no_shared_server")
                 return True
-            except discord.HTTPException as exc:
+            except _CALL_ERRORS as exc:
                 log.warning("Could not look up a DM recipient (kind=%s): %s", kind, exc)
                 return False
 
         try:
-            await user.send(embed=faces.notification_dm(extra))
+            await _post(user, embed=faces.notification_dm(extra))
         except discord.Forbidden:
             # Discord says the same thing for "DMs closed" and "no server in
             # common"; the member cache can tell them apart, and the fix a
@@ -681,7 +774,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.info("Discord refused a DM (kind=%s status=%s)", kind, status)
             await self._report_dm(raw_id, status)
             return True
-        except discord.HTTPException as exc:
+        except _CALL_ERRORS as exc:
             log.warning("Could not send a DM (kind=%s): %s", kind, exc)
             return False
 
@@ -788,7 +881,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         channel = self.bot.get_channel(channel_id)
         if channel is None:
             try:
-                channel = await self.bot.fetch_channel(channel_id)
+                channel = await again(
+                    lambda: self.bot.fetch_channel(channel_id), what="look up a channel"
+                )
             except discord.NotFound:
                 log.warning("Channel %s not found — bot may not be in this server.", channel_id)
                 return None, ChannelFailure("not_found", CHANNEL_FAILURE_MESSAGES["not_found"])
@@ -816,14 +911,21 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         already out, and a reaction the bot may not add must not leave it
         unanswerable for the people who add the emoji themselves.
         """
+        delays = None
         for emoji in emojis:
             try:
-                await message.add_reaction(emoji)
+                await again(
+                    lambda emoji=emoji: message.add_reaction(emoji),
+                    what="add a reaction",
+                    delays=delays,
+                )
             except discord.Forbidden:
                 log.warning("Not allowed to add reactions to message %s.", message.id)
                 return "cannot_react"
-            except discord.HTTPException as exc:
+            except _CALL_ERRORS as exc:
                 log.warning("Could not add %s to message %s: %s", emoji, message.id, exc)
+                if is_transient(exc):
+                    delays = ()  # waited long enough once: one try each from here
             await asyncio.sleep(0.5)  # stay comfortably inside Discord rate limits
         return None
 
@@ -832,6 +934,13 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     # Every post is built by faces.py, in the one shape (lane 10, EXT-2). What
     # stays here is the Discord side: fetching what a face needs, posting it,
     # seeding reactions and remembering which message is which.
+
+    async def _timeslots(self, session_id: str):
+        """The session's times and votes, as Quest Board has them now."""
+        return await again(
+            lambda: self.bot.api.get_session_timeslots(uuid.UUID(session_id)),
+            what="read a session's times",
+        )
 
     async def _build_poll_embed(
         self,
@@ -853,7 +962,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         ``keep_letters`` is for a poll people have already reacted to: a time
         that is gone leaves ``""`` in its place, so every other letter goes on
         meaning the time it was pressed for (#1615). An added time takes the
-        next unused letter, and a retired one only when all five are used.
+        next unused letter, and a retired one only when all five are used. Such
+        a poll is never redrawn without its times, so a failed read is raised.
         """
         if len(slot_ids) > len(_SLOT_EMOJIS):
             log.warning(
@@ -865,8 +975,10 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         ordered_slot_ids = slot_ids
         times: dict[str, object] = {}
         try:
-            timeslots = await self.bot.api.get_session_timeslots(uuid.UUID(session_id))
+            timeslots = await self._timeslots(session_id)
         except Exception as exc:
+            if keep_letters:
+                raise
             log.warning(
                 "Could not fetch timeslots for the poll (session_id=%s): %s",
                 session_id, exc,
@@ -914,7 +1026,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             session_id, extra, slot_ids
         )
 
-        message = await channel.send(embed=embed)
+        message = await _post(channel, embed=embed)
 
         await self._store_message_map(
             message.id, session_id, ordered_slot_ids, channel_id=channel.id
@@ -967,8 +1079,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 target = found
 
         try:
-            message = await target.fetch_message(int(pointer["message_id"]))
-        except Exception as exc:
+            message = await again(
+                lambda: target.fetch_message(int(pointer["message_id"])),
+                what="fetch a poll",
+            )
+        except (discord.NotFound, discord.Forbidden, ValueError) as exc:
             log.warning(
                 "Could not fetch the poll message for session %s: %s", session_id, exc
             )
@@ -976,10 +1091,19 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         previous = await self.get_message_mapping(message.id) or {}
         before = list(previous.get("slot_order") or [])
-        embed, ordered_slot_ids, times = await self._build_poll_embed(
-            session_id, extra, before, keep_letters=True
-        )
-        await message.edit(embed=embed)
+        try:
+            embed, ordered_slot_ids, times = await self._build_poll_embed(
+                session_id, extra, before, keep_letters=True
+            )
+        except httpx.HTTPStatusError as exc:
+            if is_transient(exc):
+                raise
+            # The session is gone or closed to the bot: its poll stays as it is.
+            log.warning(
+                "Left the poll for session %s as it was: %s", session_id, exc
+            )
+            return None
+        await again(lambda: message.edit(embed=embed), what="update a poll")
 
         # Mapping first, reactions second. A reaction arriving between the two
         # is then read against the *new* slate, which the embed already shows;
@@ -1011,7 +1135,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         added = str(extra.get("added_slot_id") or "")
         if extra.get("change") == "added" and added in ordered_slot_ids:
             letter = _SLOT_EMOJIS[ordered_slot_ids.index(added)]
-            await target.send(embed=faces.time_added(extra, letter, times.get(added)))
+            await _post(target, embed=faces.time_added(extra, letter, times.get(added)))
             log.info("Posted time_added (session_id=%s)", session_id)
         return problem
 
@@ -1044,7 +1168,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> str | None:
         """EX-022: the session is on, with the RSVP reactions."""
-        message = await channel.send(embed=faces.confirmed(extra))
+        message = await _post(channel, embed=faces.confirmed(extra))
 
         # The message → session mapping is what lets the voting cog record an
         # RSVP when a player reacts.
@@ -1070,7 +1194,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         ``open_threads`` (a short list of player-visible open quest titles).
         Both are optional, and both become wide fields when present.
         """
-        await channel.send(embed=faces.reminder(extra))
+        await _post(channel, embed=faces.reminder(extra))
         log.info(
             "Posted session_reminder (session_id=%s hours_until=%s)",
             session_id, extra.get("hours_until"),
@@ -1098,7 +1222,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         discord_user_ids = [
             str(uid) for uid in (extra.get("discord_user_ids") or []) if uid
         ]
-        await channel.send(
+        await _post(
+            channel,
             content=faces.vote_nudge(extra, poll_url),
             # Exactly the ids the line mentions (vote_nudge names the first 40),
             # and only if they are all digits: a <@id> typed into a title or a
@@ -1136,7 +1261,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             uid = str(raw)
             if uid.isascii() and uid.isdigit() and int(uid) not in ids:
                 ids.append(int(uid))
-        message = await channel.send(
+        message = await _post(
+            channel,
             content=faces.rsvp_nudge(extra),
             allowed_mentions=discord.AllowedMentions(
                 everyone=False,
@@ -1150,16 +1276,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         await self._store_message_map(
             message.id, session_id, [], map_type="attendance", channel_id=channel.id
         )
-        for emoji in _ATTENDANCE_EMOJIS:
-            try:
-                await message.add_reaction(emoji)
-            except (discord.Forbidden, discord.HTTPException) as exc:
-                log.warning(
-                    "Could not seed %s on the rsvp_nudge for session %s: %s",
-                    emoji, session_id, exc,
-                )
-                break
-            await asyncio.sleep(0.5)
+        await self._seed_reactions(message, _ATTENDANCE_EMOJIS)
         log.info(
             "Posted rsvp_nudge (session_id=%s message_id=%d ids=%d)",
             session_id, message.id, len(ids),
@@ -1169,7 +1286,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
         """EX-028: cancelled, and why when the GM said (D101)."""
-        await channel.send(embed=faces.cancelled(extra))
+        await _post(channel, embed=faces.cancelled(extra))
         log.info("Posted session_cancelled (session_id=%s)", session_id)
 
     async def _handle_session_completed(
@@ -1182,7 +1299,10 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         """
         summary_status = None
         try:
-            summary_resp = await self.bot.api.get_session_summary(uuid.UUID(session_id))
+            summary_resp = await again(
+                lambda: self.bot.api.get_session_summary(uuid.UUID(session_id)),
+                what="read a session's summary",
+            )
             summary_status = summary_resp.summary_status
             if summary_status is None and summary_resp.summary:
                 summary_status = "approved"
@@ -1192,7 +1312,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 session_id, exc,
             )
 
-        await channel.send(embed=faces.played(extra, summary_status))
+        await _post(channel, embed=faces.played(extra, summary_status))
         log.info("Posted session_completed (session_id=%s)", session_id)
 
     async def _handle_session_at_risk(
@@ -1200,7 +1320,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     ) -> None:
         """EX-030: short-handed. The backend sends it to the channel only when no
         GM of the campaign can be told by DM (D151)."""
-        await channel.send(embed=faces.at_risk(extra))
+        await _post(channel, embed=faces.at_risk(extra))
         log.info(
             "Posted session_at_risk (session_id=%s likely=%s quorum=%s)",
             session_id,
@@ -1218,7 +1338,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         (D151). It says plainly when the recording is the only copy of anything
         for that session (a failed transcription produced no transcript).
         """
-        await channel.send(embed=faces.audio_going(extra))
+        await _post(channel, embed=faces.audio_going(extra))
         log.info(
             "Posted audio_deletion_pending (session_id=%s failed=%s)",
             session_id,
@@ -1242,7 +1362,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             )
             return
 
-        message = await channel.send(embed=faces.revealed(extra))
+        message = await _post(channel, embed=faces.revealed(extra))
         # Never log the revealed text itself — same rule as transcripts/summaries.
         log.info(
             "Posted shelf_reveal (session_id=%s chars=%d)",
@@ -1255,8 +1375,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         reveal_id = extra.get("reveal_id")
         if reveal_id:
             try:
-                await self.bot.api.post_reveal_message(
-                    reveal_id, str(channel.id), message.id
+                await again(
+                    lambda: self.bot.api.post_reveal_message(
+                        reveal_id, str(channel.id), message.id
+                    ),
+                    what="record a reveal's message",
                 )
             except Exception as exc:
                 log.warning(
@@ -1269,17 +1392,16 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     ) -> None:
         """O10: the GM took a reveal back down — delete the bot's own post too.
 
-        Best-effort and silent either way: the message may already be gone (a
-        moderator deleted it, the channel was cleared), and there is nothing
-        further to do — the row in Quest Board is already the record of the
-        reveal having happened and having been taken back.
+        Silent when the message is already gone (a moderator deleted it, the
+        channel was cleared): the row in Quest Board is already the record of
+        the reveal having happened and having been taken back. Discord not
+        answering is raised, so the GM is told the post may still be up.
         """
         message_id = extra.get("message_id")
         if not message_id:
             return
         try:
-            message = await channel.fetch_message(int(message_id))
-            await message.delete()
+            await _delete_message(channel, int(message_id))
             log.info("Deleted a taken-back reveal (session_id=%s)", session_id)
         except (discord.NotFound, discord.Forbidden, ValueError) as exc:
             log.warning(
@@ -1287,19 +1409,20 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 message_id, session_id, exc,
             )
 
-    async def _delete_taken_back(self, messages: list) -> None:
+    async def _delete_taken_back(self, messages: list) -> bool:
         """O10, D157, #896: the GM took a reveal back down — delete every post
         or DM it made.
 
         A channel post is one entry; a chosen audience's DMs are one per
         recipient, each in its own channel (a DM channel, not a guild one), so
         every entry is resolved independently rather than through the single
-        ``channel`` the ordinary dispatch would hand a handler. Best-effort
-        and silent throughout, the same as :meth:`_handle_reveal_taken_back`:
-        a message may already be gone, and there is nothing further to do
-        either way — Quest Board's own record already has the reveal as
-        taken back.
+        ``channel`` the ordinary dispatch would hand a handler. Silent about a
+        message already gone, the same as :meth:`_handle_reveal_taken_back`.
+
+        Returns False when Discord kept failing, so something may still be up.
         """
+        everything = True
+        delays = None
         for entry in messages:
             if not isinstance(entry, dict):
                 continue
@@ -1310,20 +1433,29 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             try:
                 channel = self.bot.get_channel(int(channel_id))
                 if channel is None:
-                    channel = await self.bot.fetch_channel(int(channel_id))
-                message = await channel.fetch_message(int(message_id))
-                await message.delete()
+                    channel = await again(
+                        lambda channel_id=channel_id: self.bot.fetch_channel(
+                            int(channel_id)
+                        ),
+                        what="look up a channel",
+                        delays=delays,
+                    )
+                await _delete_message(channel, int(message_id), delays=delays)
                 log.info("Deleted a taken-back reveal message in channel %s", channel_id)
             except (discord.NotFound, discord.Forbidden, ValueError) as exc:
                 log.warning(
                     "Could not delete taken-back reveal message %s in channel %s: %s",
                     message_id, channel_id, exc,
                 )
-            except discord.HTTPException as exc:
+            except _CALL_ERRORS as exc:
                 log.warning(
                     "Could not reach channel %s for a taken-back reveal: %s",
                     channel_id, exc,
                 )
+                everything = False
+                if is_transient(exc):
+                    delays = ()  # waited long enough once: one try each from here
+        return everything
 
     #: Discord's own upload cap without server boosts (§3.8).
     _DISCORD_UPLOAD_LIMIT = 8 * 1024 * 1024
@@ -1336,20 +1468,25 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         if not file_id:
             return None
         try:
-            return await self.bot.api.get_file(uuid.UUID(file_id))
+            return await again(
+                lambda: self.bot.api.get_file(uuid.UUID(file_id)),
+                what="fetch a handout's file",
+            )
         except Exception as exc:  # noqa: BLE001 — network/HTTP, told plainly
             log.warning("Could not fetch handout file %s: %s", file_id, exc)
             return "failed"
 
-    def _handout_discord_file(self, data: bytes, filename: str) -> discord.File | None:
-        """A Discord attachment for *data*, or ``None`` when it is over
-        Discord's own upload cap — the caller then says where to read it
+    def _handout_discord_file(
+        self, data: bytes, filename: str
+    ) -> Callable[[], discord.File] | None:
+        """What builds the Discord attachment for *data*, or ``None`` when it is
+        over Discord's own upload cap — the caller then says where to read it
         instead of trying to attach it."""
         if len(data) > self._DISCORD_UPLOAD_LIMIT:
             return None
         import io
 
-        return discord.File(io.BytesIO(data), filename=filename)
+        return lambda: discord.File(io.BytesIO(data), filename=filename)
 
     async def _handle_handout_shown(
         self, channel: discord.TextChannel, session_id: str, extra: dict
@@ -1366,17 +1503,14 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         fetched = await self._fetch_handout_file(file_id)
         if fetched == "failed":
-            # Transient — the main dispatcher's `except Exception` (in
-            # on_bot_notify) leaves this event unmarked, so a redelivery
-            # tries again, the same as a channel lookup failure would.
+            # The dispatcher records it against the campaign.
             raise RuntimeError(f"Could not fetch handout file {file_id!r}")
 
-        discord_file = None
+        make_file = None
         note = None
         if fetched is not None:
-            data, filename = fetched
-            discord_file = self._handout_discord_file(data, filename)
-            if discord_file is None:
+            make_file = self._handout_discord_file(*fetched)
+            if make_file is None:
                 note = (
                     "This file is too large to attach. Read it in "
                     "Quest Board."
@@ -1385,10 +1519,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             note = "This handout is no longer available."
         embed = faces.handout(extra, note=note)
 
-        if discord_file is not None:
-            message = await channel.send(embed=embed, file=discord_file)
-        else:
-            message = await channel.send(embed=embed)
+        message = await _post(channel, embed=embed, make_file=make_file)
         log.info("Posted handout_shown to channel (title=%r)", title)
 
         # So "take it back" (D157, #896) knows which message to delete.
@@ -1398,8 +1529,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         reveal_id = extra.get("reveal_id")
         if reveal_id:
             try:
-                await self.bot.api.post_reveal_message(
-                    reveal_id, str(channel.id), message.id
+                await again(
+                    lambda: self.bot.api.post_reveal_message(
+                        reveal_id, str(channel.id), message.id
+                    ),
+                    what="record a reveal's message",
                 )
             except Exception as exc:
                 log.warning(
@@ -1421,10 +1555,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         fetched = await self._fetch_handout_file(file_id)
         if fetched == "failed":
-            return False  # transient — try again on redelivery
+            return False
 
         note = "This handout is no longer available." if fetched is None else None
         embed = faces.handout(extra, note=note)
+        make_file = None if fetched is None else self._handout_discord_file(*fetched)
         reveal_id = extra.get("reveal_id")
 
         ok = True
@@ -1433,32 +1568,27 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             user = self.bot.get_user(user_id)
             if user is None:
                 try:
-                    user = await self.bot.fetch_user(user_id)
+                    user = await again(
+                        lambda user_id=user_id: self.bot.fetch_user(user_id),
+                        what="look up a DM recipient",
+                    )
                 except discord.NotFound:
                     await self._report_dm(raw_id, "no_shared_server")
                     continue
-                except discord.HTTPException as exc:
+                except _CALL_ERRORS as exc:
                     log.warning("Could not look up a handout DM recipient: %s", exc)
                     ok = False
                     continue
 
-            discord_file = None
-            if fetched is not None:
-                data, filename = fetched
-                discord_file = self._handout_discord_file(data, filename)
-
             try:
-                if discord_file is not None:
-                    message = await user.send(embed=embed, file=discord_file)
-                else:
-                    message = await user.send(embed=embed)
+                message = await _post(user, embed=embed, make_file=make_file)
             except discord.Forbidden:
                 status = (
                     "closed" if self._shares_a_server(user_id) else "no_shared_server"
                 )
                 await self._report_dm(raw_id, status)
                 continue
-            except discord.HTTPException as exc:
+            except _CALL_ERRORS as exc:
                 log.warning("Could not send a handout DM: %s", exc)
                 ok = False
                 continue
@@ -1470,8 +1600,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             # Best-effort, same as the channel-post case.
             if reveal_id:
                 try:
-                    await self.bot.api.post_reveal_dm_message(
-                        reveal_id, str(message.channel.id), message.id
+                    await again(
+                        lambda message=message: self.bot.api.post_reveal_dm_message(
+                            reveal_id, str(message.channel.id), message.id
+                        ),
+                        what="record a handout DM",
                     )
                 except Exception as exc:
                     log.warning(
@@ -1514,22 +1647,21 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         old_message_id = extra.get("summary_discord_message_id")
         if old_message_id:
             try:
-                old_message = await channel.fetch_message(int(old_message_id))
-                await old_message.delete()
-            except (discord.NotFound, discord.Forbidden, ValueError) as exc:
+                await _delete_message(channel, int(old_message_id))
+            except (*_CALL_ERRORS, ValueError) as exc:
                 log.warning(
                     "Could not delete draft summary message %s for session %s: %s",
                     old_message_id, session_id, exc,
                 )
 
-        await channel.send(embed=faces.approved(extra))
+        await _post(channel, embed=faces.approved(extra))
         log.info("Posted approved summary (session_id=%s)", session_id)
 
     async def _handle_test(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
         """EX-036: the campaign's "Send a test message", from its settings."""
-        await channel.send(embed=faces.connected(extra))
+        await _post(channel, embed=faces.connected(extra))
         log.info("Posted test notification (channel_id=%s)", channel.id)
 
     async def _handle_vote_update(
@@ -1537,7 +1669,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     ) -> None:
         """EX-037: the count so far, one line per time."""
         try:
-            timeslots = await self.bot.api.get_session_timeslots(uuid.UUID(session_id))
+            timeslots = await self._timeslots(session_id)
         except Exception as exc:
             log.warning(
                 "Could not fetch timeslots for vote_update (session_id=%s): %s",
@@ -1565,7 +1697,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             )
             for i, slot in enumerate(timeslots.slots)
         ]
-        await channel.send(embed=faces.vote_counts(extra, slots))
+        await _post(channel, embed=faces.vote_counts(extra, slots))
         log.info("Posted vote_update (session_id=%s slots=%d)", session_id, len(slots))
 
 

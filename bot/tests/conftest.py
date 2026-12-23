@@ -74,6 +74,16 @@ from questboard_bot.api_client import (
 )
 
 
+# ── No waiting between tries (#1617) ──────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def no_retry_waits(monkeypatch):
+    from questboard_bot.utils import retry
+
+    monkeypatch.setattr(retry, "RETRY_DELAYS", (0, 0, 0))
+
+
 # ── Common UUIDs ──────────────────────────────────────────────────────────────
 
 

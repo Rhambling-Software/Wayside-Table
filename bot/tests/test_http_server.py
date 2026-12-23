@@ -626,3 +626,24 @@ async def test_discord_channels_lists_only_channels_the_bot_can_see(client, mock
         "text_channels": [{"id": "10", "name": "the-accord"}],
         "voice_channels": [{"id": "20", "name": "The Accord (voice)"}],
     }
+
+
+# ── Every route but /health needs the key (#1620) ─────────────────────────────
+
+
+async def test_every_route_but_health_needs_the_key(client, mock_bot):
+    """Read from the app itself, so a new route is covered the day it is added."""
+    routes = {
+        (route.method, route.resource.canonical)
+        for route in client.app.router.routes()
+        if route.method != "HEAD"
+    }
+    assert ("POST", "/record/start") in routes
+    routes.remove(("GET", "/health"))
+
+    for method, path in sorted(routes):
+        for headers in ({}, {"X-Bot-Key": "wrong"}):
+            resp = await client.request(method, path, headers=headers, json={})
+            assert resp.status == 401, f"{method} {path} {headers}"
+    mock_bot.dispatch.assert_not_called()
+    mock_bot.get_cog.assert_not_called()

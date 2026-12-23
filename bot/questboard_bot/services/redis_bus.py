@@ -100,9 +100,10 @@ async def _process_entry(bot: Any, redis: Any, entry_id: str, fields: dict) -> N
     ordering means a crash after handling but before ack redelivers the entry,
     which the idempotency store then recognises and skips (no double post).
 
-    The entry is XACKed even when the handler could not post (channel gone,
-    malformed payload): ``on_bot_notify`` is best-effort and never raises, and
-    acking avoids a poison entry blocking the group forever. The durability
+    The entry is XACKed even when it could not be handled (channel gone,
+    malformed payload, an error nobody expected): a poison entry left unacked
+    would be read again first on every reconnection and stop every event behind
+    it. The handler has already done the trying again (#1617). The durability
     guarantee this design targets is the *bot-was-down* case, which the group's
     pending list already covers.
 
@@ -119,15 +120,18 @@ async def _process_entry(bot: Any, redis: Any, entry_id: str, fields: dict) -> N
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError:
+            payload = None
+        if not isinstance(payload, dict):
             log.warning("Ignoring malformed bot event %s.", entry_id)
-        else:
-            cog = bot.get_cog("Notifications")
-            if cog is not None:
+        elif (cog := bot.get_cog("Notifications")) is not None:
+            try:
                 await cog.on_bot_notify(payload)
-            else:
-                # Cog not loaded yet — dispatch so the event still reaches a
-                # listener (and records its event_id) rather than being lost.
-                bot.dispatch("bot_notify", payload)
+            except Exception:
+                log.exception("Bot event %s could not be handled.", entry_id)
+        else:
+            # Cog not loaded yet — dispatch so the event still reaches a
+            # listener (and records its event_id) rather than being lost.
+            bot.dispatch("bot_notify", payload)
     await redis.xack(BOT_EVENTS_STREAM, BOT_EVENTS_GROUP, entry_id)
 
 
@@ -179,11 +183,13 @@ async def listen_for_bot_notifications(bot: Any, redis_url: str) -> None:
                 BOT_EVENTS_STREAM,
                 BOT_EVENTS_GROUP,
             )
-            retry_delay = 1.0
 
             # Backlog first (unacked pending + anything queued while we were
             # down), then block for new entries.
             await _drain_pending(bot, redis)
+            # Only now is this connection known to work: a Redis that lets the
+            # group be made and fails the read must still be backed off from.
+            retry_delay = 1.0
 
             while not bot.is_closed():
                 resp = await redis.xreadgroup(
