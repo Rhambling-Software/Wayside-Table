@@ -1,5 +1,5 @@
 /**
- * LiveBar — the live-session bar (SH-6). Three states, each saying its own words.
+ * LiveBar — the live-session bar (SH-6). Each state says its own words.
  *
  *   <LiveBar state="recording" session="Session 14" since="1:42:17"
  *            meta="In progress since 8:04 PM CDT"
@@ -24,6 +24,16 @@
  * a phone, be carried by the bar's tint alone, which is exactly what IS-295
  * forbids and in the one place it would matter most.
  *
+ * A microphone recording belongs to the device it runs on, not to the page
+ * (#1726), so the bar also speaks for this device while its recorder is off
+ * screen. `mic` is one that is being captured; the other four are the ways it
+ * can need somebody, and each is said in the bold line like the rest:
+ *
+ *   mic-failing  still recording, and Quest Board isn't saving it
+ *   mic-sending  stopped, and the end is still being sent
+ *   mic-unsent   stopped, and the end couldn't be sent
+ *   mic-stopped  the microphone stopped by itself
+ *
  * `since` is the figure that moves. Only `recording` draws one — a bar that
  * claims to be recording has to show something running — and it is the pulsing
  * `.dot--live` beside it that says so without words, standing still for anyone
@@ -39,6 +49,10 @@ const STATES = {
   recording: { cls: "", said: "recording" },
   playing: { cls: "livebar--quiet", icon: "table", said: "not being recorded" },
   mic: { cls: "", said: "recording from a microphone" },
+  "mic-failing": { cls: "livebar--stale", icon: "warning", said: "the recording isn’t being saved" },
+  "mic-sending": { cls: "livebar--quiet", icon: "clock", said: "sending the end of the recording" },
+  "mic-unsent": { cls: "livebar--stale", icon: "warning", said: "the end of the recording isn’t sent" },
+  "mic-stopped": { cls: "livebar--stale", icon: "warning", said: "the recording on this device stopped" },
   stale: { cls: "livebar--stale", icon: "warning", said: "recording may have stopped" },
 };
 

@@ -16,14 +16,24 @@
  *   the panel's "End the session when I stop".
  * - A level meter, from an AnalyserNode, and "very quiet" after about 20 s of it.
  * - A Screen Wake Lock while it records, taken again when the page comes back
- *   (skipped where the browser has none); and a warning before the page is
- *   closed while pieces are unsent.
+ *   (skipped where the browser has none); and a warning before Quest Board is
+ *   closed or reloaded while it records or is still sending.
+ *
+ * **It belongs to the app, not to the page (#1726).** `RoomRecorderProvider`
+ * holds one recorder above the routes, so opening another page of Quest Board
+ * leaves it running; the panel attaches to it and lets go again. A recorder is
+ * for the session it was started on, whichever page is open. With no provider
+ * above it (a test of the panel alone) the hook keeps a recorder of its own,
+ * which goes when the component does.
+ *
+ * Once a recorder is let go (`dead`) it does nothing more on the server: what
+ * was sent is saved, and the GM decides whether to add the rest or end it there.
  *
  * Everything the browser provides is read when Start is pressed, so tests
  * stand in for it.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   closeRoomPart,
   createRoomPart,
@@ -41,11 +51,16 @@ import {
   serverBytes,
   transient,
 } from "./roomRecording.js";
+import { RecorderContext } from "./recorderContext.js";
 
 const TIMESLICE_MS = 5000;
 const DEFAULT_CHUNK = 8 * 1024 * 1024;
 
 export const INITIAL = {
+  sessionId: null, // whose recording this is, and what to call it
+  label: null,
+  since: null, // when a clock that reads `elapsed` would have started, while it records
+  stopped: false, // the microphone stopped by itself, with nobody on the panel to see it
   status: "idle", // idle | starting | recording | stopping | done | blocked
   offline: false,
   elapsed: 0,
@@ -60,16 +75,25 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const refusal = (title, e) => ({ title, text: e?.message || "Try again." });
 
-export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
+/** Someone would lose something if this went away now. */
+export const isBusy = (status) => status === "starting" || status === "recording" || status === "stopping";
+
+/** The recorder itself: one at a time, for the session it was started on. */
+export function useRecorderEngine() {
   const [view, setView] = useState(INITIAL);
+  // The session whose panel is on screen; null while the GM is on another page.
+  const [watched, setWatched] = useState(null);
   const run = useRef(null);
-  const handlers = useRef({});
-  useEffect(() => {
-    handlers.current = { onChanged, onSettled };
-  });
+  const starting = useRef(null);
+  const watcher = useRef(null);
+
+  /** The panel's callbacks, while the panel for this session is on screen. */
+  const watcherOf = (id) => (watcher.current?.sessionId === id ? watcher.current : null);
 
   /** Everything the page holds for a recording: devices, timers, listeners. */
   const release = useCallback(() => {
+    if (starting.current) starting.current.dead = true;
+    starting.current = null;
     const r = run.current;
     if (!r) return;
     r.dead = true;
@@ -99,6 +123,10 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
     const elapsed = r.base + (r.stoppedAtMs ?? Date.now()) / 1000 - r.startedAt / 1000;
     setView((v) => ({
       ...v,
+      sessionId: r.sessionId,
+      label: r.label,
+      since: r.startedAt - r.base * 1000,
+      stopped: Boolean(r.interrupted),
       status: r.status,
       offline: r.offline,
       elapsed,
@@ -117,7 +145,7 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
       while (r.queue.length && !r.dead && !r.fatal) {
         const item = r.queue[0];
         try {
-          await putRoomPart(sessionId, r.seq, item.blob, { offset: item.offset, seconds: item.seconds });
+          await putRoomPart(r.sessionId, r.seq, item.blob, { offset: item.offset, seconds: item.seconds });
           r.queue.shift();
           r.sentBytes += item.size;
           r.sentSeconds = item.seconds;
@@ -153,7 +181,7 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
       r.pumping = null;
     })();
     return r.pumping;
-  }, [sessionId, publish]);
+  }, [publish]);
 
   const enqueue = useCallback(
     (blob) => {
@@ -172,19 +200,19 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
 
   /** A call that is tried again while Quest Board can't be reached. */
   const persistently = useCallback(
-    async (fn) => {
+    async (r, fn) => {
       let attempt = 0;
       for (;;) {
-        const r = run.current;
+        // Let go while this waited: finishing now would end the evening on a
+        // recording whose last minutes were never sent.
+        if (r.dead) throw new Error("The recorder was let go.");
         try {
           const out = await fn();
-          if (r) {
-            r.offline = false;
-            publish();
-          }
+          r.offline = false;
+          publish();
           return out;
         } catch (e) {
-          if (!transient(e) || !r || r.dead) throw e;
+          if (!transient(e) || r.dead) throw e;
           r.offline = true;
           publish();
           await sleep(backoff(attempt++));
@@ -197,7 +225,8 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
   /** Wait for the queue, close the part, finish. What Stop does, and what Try again does. */
   const wrapUp = useCallback(async () => {
     const r = run.current;
-    if (!r) return;
+    if (!r || r.wrapping) return;
+    r.wrapping = true;
     r.status = "stopping";
     r.fatal = null;
     publish({ problem: null });
@@ -206,31 +235,38 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
         await pump();
         if (r.fatal) throw Object.assign(new Error(r.fatal.text), { shown: true });
       }
-      await persistently(() => closeRoomPart(sessionId, r.seq));
-      if (r.interrupted) {
-        release();
-        setView({ ...INITIAL });
-        handlers.current.onSettled?.();
-        return;
+      await persistently(r, () => closeRoomPart(r.sessionId, r.seq));
+      if (!r.interrupted) {
+        await persistently(r, () => finishRoomRecording(r.sessionId, { endSession: r.endSession }));
       }
-      await persistently(() => finishRoomRecording(sessionId, { endSession: r.endSession }));
     } catch (e) {
-      if (!e?.shown && run.current) publish({ problem: refusal("Quest Board couldn’t finish the recording", e) });
+      if (!r.dead && !e?.shown) publish({ problem: refusal("Quest Board couldn’t finish the recording", e) });
       return;
+    } finally {
+      r.wrapping = false;
     }
+    if (r.dead) return;
     release();
-    setView({ ...INITIAL, status: "done" });
-    handlers.current.onChanged?.();
-    handlers.current.onSettled?.();
-  }, [persistently, pump, publish, release, sessionId]);
+    const panel = watcherOf(r.sessionId);
+    if (r.interrupted) {
+      // The panel reads what was kept and says where it stopped. With no panel
+      // on screen, the bar has to say it (#1726).
+      setView(panel ? INITIAL : { ...INITIAL, sessionId: r.sessionId, label: r.label, stopped: true });
+    } else {
+      setView(panel ? { ...INITIAL, sessionId: r.sessionId, label: r.label, status: "done" } : INITIAL);
+      panel?.handlers.current.onChanged?.();
+    }
+    panel?.handlers.current.onSettled?.();
+  }, [persistently, pump, publish, release]);
 
-  const start = useCallback(async () => {
-    if (run.current) return;
+  const start = useCallback(async (sessionId, label = null) => {
+    if (run.current || starting.current) return;
+    const mine = { ...INITIAL, sessionId, label };
     const mime = pickMimeType();
     const media = globalThis.navigator?.mediaDevices;
     if (!media?.getUserMedia || !globalThis.MediaRecorder || !mime) {
       setView({
-        ...INITIAL,
+        ...mine,
         problem: {
           title: "This browser can’t record",
           text: "Quest Board needs a browser that can record from the microphone. Record from Discord or upload a file instead.",
@@ -238,38 +274,57 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
       });
       return;
     }
-    setView({ ...INITIAL, status: "starting" });
+    // Let go while the browser or the server is still answering (signed out):
+    // nothing may start recording after that.
+    const attempt = { dead: false };
+    starting.current = attempt;
+    setView({ ...mine, status: "starting" });
     let stream;
     try {
       stream = await media.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
       });
     } catch (e) {
+      if (attempt.dead) return;
+      starting.current = null;
       if (["NotAllowedError", "SecurityError", "PermissionDeniedError"].includes(e?.name)) {
-        setView({ ...INITIAL, status: "blocked" });
+        setView({ ...mine, status: "blocked" });
       } else {
         setView({
-          ...INITIAL,
+          ...mine,
           problem: { title: "Quest Board can’t find a microphone", text: "Connect a microphone, then start recording." },
         });
       }
       return;
     }
+    const letGo = () => stream.getTracks().forEach((t) => t.stop());
+    if (attempt.dead) return letGo();
 
     // The server's side: close a part an earlier page left open, then open a new one.
     let room;
     let part;
     try {
       room = await fetchRoomRecording(sessionId);
+      if (attempt.dead) return letGo();
       if (room.open_seq != null) await closeRoomPart(sessionId, room.open_seq);
       part = await createRoomPart(sessionId, { kind: "mic", content_type: baseType(mime) });
     } catch (e) {
-      stream.getTracks().forEach((t) => t.stop());
-      setView({ ...INITIAL, problem: refusal("Quest Board couldn’t start the recording", e) });
+      letGo();
+      if (attempt.dead) return;
+      starting.current = null;
+      setView({ ...mine, problem: refusal("Quest Board couldn’t start the recording", e) });
       return;
     }
+    if (attempt.dead) {
+      letGo();
+      closeRoomPart(sessionId, part.seq).catch(() => {});
+      return;
+    }
+    starting.current = null;
 
     const r = {
+      sessionId,
+      label,
       status: "recording",
       stream,
       seq: part.seq,
@@ -284,10 +339,9 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
       endSession: false,
       lowSince: null,
       onUnload: (ev) => {
-        if (run.current?.queue.length) {
-          ev.preventDefault();
-          ev.returnValue = "";
-        }
+        // Always, not only with pieces unsent: closing it stops the recording.
+        ev.preventDefault();
+        ev.returnValue = "";
       },
       onVisible: () => {
         if (document.visibilityState === "visible" && run.current?.status === "recording") acquireWake(run.current);
@@ -355,7 +409,7 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
 
     recorder.start(TIMESLICE_MS);
     publish();
-  }, [enqueue, publish, sessionId, wrapUp]);
+  }, [enqueue, publish, wrapUp]);
 
   const stop = useCallback(
     async ({ end = false } = {}) => {
@@ -385,12 +439,58 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled } = {}) {
 
   const retry = useCallback(() => wrapUp(), [wrapUp]);
 
-  const dismiss = useCallback(() => {
-    if (run.current?.status === "stopping") return;
-    setView((v) => (v.status === "blocked" || v.status === "done" || v.problem ? { ...INITIAL } : v));
+  /** Let go of everything, and forget it: signed out. What was sent is saved. */
+  const reset = useCallback(() => {
+    release();
+    setView(INITIAL);
+  }, [release]);
+
+  /** A session's panel is on screen. Returns what to call when it leaves. */
+  const attach = useCallback((sessionId, handlers) => {
+    const me = { sessionId, handlers };
+    watcher.current = me;
+    setWatched(sessionId);
+    // The panel says where it stopped, from what the server kept.
+    setView((v) => (v.stopped && v.status === "idle" && v.sessionId === sessionId ? INITIAL : v));
+    return () => {
+      if (watcher.current !== me) return;
+      watcher.current = null;
+      setWatched(null);
+      // "Sent", "blocked" and a refused start are the panel's to say, once.
+      setView((v) => (isBusy(v.status) || v.stopped ? v : INITIAL));
+    };
   }, []);
 
-  return { ...view, start, stop, retry, dismiss, active: view.status === "recording" || view.status === "stopping" };
+  return useMemo(
+    () => ({ view, watched, start, stop, retry, reset, attach }),
+    [view, watched, start, stop, retry, reset, attach],
+  );
+}
+
+/** The recorder, as one session's panel sees it. */
+export function useRoomRecorder(sessionId, { onChanged, onSettled, label = null } = {}) {
+  const shared = useContext(RecorderContext);
+  const own = useRecorderEngine();
+  const { view, attach, start, stop, retry } = shared ?? own;
+
+  const handlers = useRef({});
+  useEffect(() => {
+    handlers.current = { onChanged, onSettled };
+  });
+  useEffect(() => attach(sessionId, handlers), [attach, sessionId]);
+
+  const begin = useCallback(() => start(sessionId, label), [start, sessionId, label]);
+  const other = view.sessionId !== sessionId;
+  const seen = other ? INITIAL : view;
+  return {
+    ...seen,
+    start: begin,
+    stop,
+    retry,
+    active: seen.status === "recording" || seen.status === "stopping",
+    // This device is already recording another session, and has one microphone.
+    elsewhere: other && isBusy(view.status) ? { sessionId: view.sessionId, label: view.label } : null,
+  };
 }
 
 /** Keep the screen on while it records, where the browser lets us; silently not, where it doesn't. */

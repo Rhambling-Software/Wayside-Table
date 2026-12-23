@@ -13,6 +13,8 @@ import { transcriptState } from "./read.js";
 import { leftWords, uploadLine, waitingLine } from "./roomRecording.js";
 import { talkTime } from "./voices.js";
 import { micIsOpen } from "./useMicRecording.js";
+import { INITIAL } from "./useRoomRecorder.js";
+import { RecorderContext } from "./recorderContext.js";
 import { useFileUpload } from "./useFileUpload.js";
 import { RecWord } from "./RecWord.jsx";
 import RecordingSection from "./RecordingSection.jsx";
@@ -149,6 +151,26 @@ describe("a recording you already have, on a played session", () => {
     expect(screen.queryByText(/microphone/i)).toBeNull();
     expect(screen.queryByText(/Discord/)).toBeNull();
     await waitFor(() => expect(api.fetchRoomRecording).toHaveBeenCalled());
+  });
+});
+
+describe("a session marked played while this device records it (#1726)", () => {
+  it("keeps the recording's Stop, and doesn't offer a file", () => {
+    api.fetchRoomRecording.mockResolvedValue({ open_seq: 1, total_seconds: 60, parts: [{ seq: 1, kind: "mic" }] });
+    const engine = {
+      view: { ...INITIAL, sessionId: "s-1", status: "recording", elapsed: 60, sentSeconds: 55 },
+      start: vi.fn(),
+      stop: vi.fn(),
+      retry: vi.fn(),
+      attach: () => () => {},
+    };
+    render(
+      <RecorderContext.Provider value={engine}>
+        <RecordingUpload session={{ id: "s-1", number: 1, status: "completed" }} />
+      </RecorderContext.Provider>,
+    );
+    expect(screen.getByRole("button", { name: /Stop/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Choose/ })).not.toBeInTheDocument();
   });
 });
 

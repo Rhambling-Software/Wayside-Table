@@ -31,6 +31,8 @@
  */
 
 import { useMicRecording } from "../pages/session/useMicRecording.js";
+import { holdsAudio, useRecorderStatus } from "../pages/session/recorderContext.js";
+import { RecClock } from "../pages/session/RecWord.jsx";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import {
@@ -603,6 +605,25 @@ function minutesAgo(at) {
   return n === 1 ? "1 minute" : `${n} minutes`;
 }
 
+/** This device's recorder, while its panel is not on screen; null when there is nothing to say. */
+function deviceBar({ sessionId, label, status, since, watched, stopped, problem }) {
+  const active = status === "recording" || status === "stopping";
+  if (watched || !(active || stopped)) return null;
+  const props = {
+    session: label,
+    action: { label: "Open the recording", href: `/sessions/${sessionId}#recording`, icon: "record" },
+  };
+  if (problem) return { ...props, state: status === "recording" ? "mic-failing" : "mic-unsent" };
+  if (stopped) return { ...props, state: "mic-stopped" };
+  if (status === "stopping") return { ...props, state: "mic-sending" };
+  return {
+    ...props,
+    state: "mic",
+    since: <RecClock since={since} />,
+    action: { ...props.action, label: "Back to the recording" },
+  };
+}
+
 /**
  * The three states, each saying its own words and none of them leaning on the
  * bar's colour: whether a session is in progress and whether the bot is
@@ -765,7 +786,10 @@ export default function AppFrame() {
   // The bot is not recording an in-progress session, but a microphone may be (#1541); only the GM can ask.
   const botQuiet = Boolean(live?.session) && (live?.recording?.state ?? "none") === "none";
   const micOn = useMicRecording(live?.session?.id, gm && botQuiet);
-  const liveProps = liveBar(live, micOn);
+  // This device's own recorder outlives its page (#1726), so when its panel is
+  // not on screen the bar is about it, whichever campaign is open.
+  const recorder = useRecorderStatus();
+  const liveProps = deviceBar(recorder) ?? liveBar(live, micOn);
 
   const name = user?.effective_display_name ?? user?.display_name ?? "You";
   const me = useMemo(
@@ -818,14 +842,22 @@ export default function AppFrame() {
   // Only a success leaves the page; a failure keeps you here, signed in, and
   // says so rather than looking signed out over a live session.
   const [signOutFailed, setSignOutFailed] = useState(false);
+  // Signing out ends a recording on this device and loses what it hasn't sent
+  // (#1726), so it waits: the page it was asked on says what for.
+  const [signOutHeldAt, setSignOutHeldAt] = useState(null);
+  const recording = holdsAudio(recorder);
   const signOut = useCallback(async () => {
     setSignOutFailed(false);
+    if (recording) {
+      setSignOutHeldAt(pathname);
+      return;
+    }
     try {
       await signOutAndLeave();
     } catch {
       setSignOutFailed(true);
     }
-  }, []);
+  }, [recording, pathname]);
 
   const meta = contents.metaLines?.length ? (
     contents.metaLines.map((line, i) => (
@@ -956,6 +988,17 @@ export default function AppFrame() {
           className="qb fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-red-700 px-4 py-2 text-sm text-white shadow-lg"
         >
           Quest Board couldn’t sign you out. Try again.
+        </p>
+      )}
+
+      {recording && signOutHeldAt === pathname && (
+        <p
+          role="alert"
+          className="qb fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-red-700 px-4 py-2 text-sm text-white shadow-lg"
+        >
+          {recorder.status === "stopping"
+            ? `This device is still sending the recording of ${recorder.label ?? "a session"}. Sign out when it’s done.`
+            : `This device is recording ${recorder.label ?? "a session"}. Stop the recording before you sign out.`}
         </p>
       )}
 

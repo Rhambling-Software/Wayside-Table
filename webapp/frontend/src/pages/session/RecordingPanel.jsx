@@ -45,6 +45,7 @@ import {
   useRecordingActions,
   useWhenPassed,
 } from "./recording.js";
+import { sessionLabel } from "../../vocabulary.js";
 import { RecWord } from "./RecWord.jsx";
 import { FilePart, MicPart, Sent, useRoomStatus } from "./RoomRecording.jsx";
 import { ACCEPT, leftOpen } from "./roomRecording.js";
@@ -108,7 +109,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
 
   // Recording the room (#1541): this device's microphone, or a file.
   const { room, refresh } = useRoomStatus(sessionId);
-  const mic = useRoomRecorder(sessionId, { onChanged, onSettled: refresh });
+  const mic = useRoomRecorder(sessionId, { onChanged, onSettled: refresh, label: sessionLabel(session) });
   const file = useFileUpload(sessionId, { onChanged, onSettled: refresh, endSession: RECORDABLE.has(session.status) });
   const [chosen, setChosen] = useState(null);
   const [ending, setEnding] = useState(false);
@@ -189,7 +190,14 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
         {sent ? (
           <Sent />
         ) : source === "mic" ? (
-          <MicPart mic={mic} left={left?.last.kind === "mic" ? left : null} end={end} ending={ending} onEndHere={endHere} />
+          <MicPart
+            mic={mic}
+            left={left?.last.kind === "mic" ? left : null}
+            end={end}
+            ending={ending}
+            onEndHere={endHere}
+            routed={routed}
+          />
         ) : (
           <FilePart
             file={file}

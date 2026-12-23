@@ -50,6 +50,18 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: api.user.value, loading: false, refreshUser: api.refreshUser }),
 }));
 vi.mock("../hooks/useTheme.jsx", () => ({ ThemeProvider: ({ children }) => children }));
+// This device's recorder (#1726): what a test says it is doing, else nothing.
+const recorder = vi.hoisted(() => ({ status: null }));
+vi.mock("./session/recorderContext.js", async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    useRecorderStatus: () => {
+      const quiet = real.useRecorderStatus();
+      return recorder.status ? { ...quiet, ...recorder.status } : quiet;
+    },
+  };
+});
 vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
 vi.mock("../shell/AppFrame.jsx", () => ({ default: () => <Outlet /> }));
 
@@ -568,6 +580,19 @@ describe("Your data and leaving", () => {
     await waitFor(() => expect(api.deleteMe).toHaveBeenCalledOnce());
     // The session is ended by a POST (#1163), not by navigating to a GET.
     await waitFor(() => expect(api.signOutAndLeave).toHaveBeenCalledOnce());
+  });
+
+  it("won’t delete the account while this device is recording (#1726)", async () => {
+    recorder.status = { sessionId: "s14", label: "Session 14", status: "recording" };
+    try {
+      await open();
+      const button = await screen.findByRole("button", { name: /Delete my account…/ });
+      expect(button).toHaveAccessibleDescription("Stop the recording on this device first.");
+      await userEvent.click(button);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      recorder.status = null;
+    }
   });
 
   it("sends an owner to hand the campaign on, naming it", async () => {

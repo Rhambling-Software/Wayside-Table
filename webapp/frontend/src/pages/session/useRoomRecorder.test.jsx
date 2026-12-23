@@ -4,11 +4,16 @@
  * it keeps recording, and Stop sends what is left before it finishes.
  */
 
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client.js";
 import * as api from "../../api/roomRecording.js";
+import { RoomRecorderProvider } from "./RoomRecorderProvider.jsx";
+import { useRecorderStatus } from "./recorderContext.js";
 import { useRoomRecorder } from "./useRoomRecorder.js";
+
+const auth = vi.hoisted(() => ({ user: { id: "u-1" } }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: auth.user }) }));
 
 vi.mock("../../api/roomRecording.js", () => ({
   fetchRoomRecording: vi.fn(),
@@ -46,6 +51,9 @@ const track = { stop: vi.fn() };
 const flush = () => act(async () => vi.advanceTimersByTimeAsync(0));
 
 beforeEach(() => {
+  auth.user = { id: "u-1" };
+  recorder = null;
+  track.stop.mockClear(); // the last test's page lets go after its mocks are cleared
   vi.useFakeTimers();
   vi.stubGlobal("MediaRecorder", FakeRecorder);
   Object.defineProperty(globalThis.navigator, "mediaDevices", {
@@ -190,5 +198,136 @@ describe("useRoomRecorder", () => {
     const ev = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
+  });
+});
+
+/* The recorder belongs to the app, not to the page (#1726): `panel.id` is the
+   session whose panel is on screen, or null on any other page of Quest Board. */
+describe("the app's recorder", () => {
+  const seen = {};
+  function Panel({ id, ...opts }) {
+    seen.panel = useRoomRecorder(id, { label: `Session ${id}`, ...opts });
+    return null;
+  }
+  function Bar() {
+    seen.bar = useRecorderStatus();
+    return null;
+  }
+  const app = (id, opts) => (
+    <RoomRecorderProvider>
+      <Bar />
+      {id && <Panel id={id} {...opts} />}
+    </RoomRecorderProvider>
+  );
+  const settle = (fn = () => {}) =>
+    act(async () => {
+      fn();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  async function recording(id = "s-1", opts) {
+    const page = render(app(id, opts));
+    await settle(() => seen.panel.start());
+    expect(seen.bar.status).toBe("recording");
+    return page;
+  }
+
+  it("keeps recording and sending when its page is left, and is there on the way back", async () => {
+    const page = await recording();
+    expect(seen.bar.watched).toBe(true);
+    page.rerender(app(null));
+    await settle(() => recorder.emit(10));
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(api.putRoomPart).toHaveBeenCalledWith("s-1", 1, expect.anything(), expect.objectContaining({ offset: 0 }));
+    expect(seen.bar).toMatchObject({ sessionId: "s-1", label: "Session s-1", status: "recording", watched: false });
+
+    page.rerender(app("s-1"));
+    await settle();
+    expect(seen.panel.status).toBe("recording");
+    await settle(() => seen.panel.stop({ end: true }));
+    expect(api.finishRoomRecording).toHaveBeenCalledWith("s-1", { endSession: true });
+    expect(seen.panel.status).toBe("done");
+  });
+
+  it("stays with the session it was started on when another session is opened", async () => {
+    const page = await recording("s-1");
+    const first = recorder;
+    page.rerender(app("s-2"));
+    await settle(() => first.emit(10));
+    expect(api.putRoomPart.mock.calls.map((c) => c[0])).toEqual(["s-1"]);
+    expect(seen.panel).toMatchObject({
+      status: "idle",
+      active: false,
+      elsewhere: { sessionId: "s-1", label: "Session s-1" },
+    });
+    // One microphone: Start on the other session's panel changes nothing.
+    await settle(() => seen.panel.start());
+    expect(recorder).toBe(first);
+    expect(api.createRoomPart).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets go of the microphone when the person changes, and never finishes the recording", async () => {
+    const page = await recording();
+    api.putRoomPart.mockRejectedValue(new TypeError("Failed to fetch"));
+    await settle(() => recorder.emit(10));
+    await settle(() => seen.panel.stop({ end: true }));
+    auth.user = null;
+    page.rerender(app(null));
+    api.putRoomPart.mockResolvedValue({ seq: 1 });
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(track.stop).toHaveBeenCalled();
+    expect(api.closeRoomPart).not.toHaveBeenCalled();
+    expect(api.finishRoomRecording).not.toHaveBeenCalled();
+    expect(seen.bar).toMatchObject({ sessionId: null, status: "idle" });
+  });
+
+  it("records nothing when it was let go while the browser was still asking", async () => {
+    let allow;
+    navigator.mediaDevices.getUserMedia.mockReturnValue(new Promise((resolve) => (allow = resolve)));
+    const page = render(app("s-1"));
+    await settle(() => seen.panel.start());
+    expect(seen.bar.status).toBe("starting");
+    auth.user = null;
+    page.rerender(app(null));
+    await settle(() => allow({ getTracks: () => [track] }));
+    expect(track.stop).toHaveBeenCalled();
+    expect(recorder).toBeNull();
+    expect(api.createRoomPart).not.toHaveBeenCalled();
+  });
+
+  it("says it stopped by itself while its page was away, until the page is opened", async () => {
+    const page = await recording();
+    page.rerender(app(null));
+    await settle(() => recorder.stop());
+    expect(api.closeRoomPart).toHaveBeenCalledWith("s-1", 1);
+    expect(api.finishRoomRecording).not.toHaveBeenCalled();
+    expect(seen.bar).toMatchObject({ sessionId: "s-1", status: "idle", stopped: true });
+    page.rerender(app("s-1"));
+    await settle();
+    expect(seen.bar.stopped).toBe(false);
+  });
+
+  it("warns before Quest Board closes while it records, with everything sent, and not after", async () => {
+    const closing = () => {
+      const ev = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    const page = await recording();
+    page.rerender(app(null));
+    expect(closing()).toBe(true);
+    page.rerender(app("s-1"));
+    await settle(() => seen.panel.stop());
+    expect(closing()).toBe(false);
+  });
+
+  it("tells the page on screen, and only the page of its own session", async () => {
+    const mine = vi.fn();
+    const other = vi.fn();
+    const page = await recording("s-1", { onChanged: mine });
+    page.rerender(app("s-2", { onChanged: other }));
+    page.rerender(app("s-1", { onChanged: mine }));
+    await settle(() => seen.panel.stop());
+    expect(mine).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
   });
 });

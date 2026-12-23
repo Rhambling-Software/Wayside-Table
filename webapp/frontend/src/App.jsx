@@ -14,6 +14,7 @@ import {
 // navigation commit synchronously. The root export's copy is for non-DOM
 // renderers and quietly loses that.
 import { RouterProvider } from "react-router/dom";
+import { RoomRecorderProvider } from "./pages/session/RoomRecorderProvider.jsx";
 import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
 import { CampaignProvider } from "./components/CampaignContext.jsx";
@@ -273,17 +274,21 @@ function RootProviders() {
   return (
     <AuthProvider>
       <CampaignProvider>
-        {/* D22's "Leave without saving?", drawn once for every editor in the
-            app: a guard catches the navigation (`useLeaveGuard`), this asks.
-            Inside the router, because the guards are. */}
-        <LeavePrompt>
-          {/* One boundary around the whole route table: a page chunk is only
-              fetched when its route is matched, and AuthGuard still gates
-              protected routes before their chunk is requested. */}
-          <Suspense fallback={<LoadingScreen />}>
-            {fetchingNew ? <LoadingScreen>{FETCHING_NEW_VERSION}</LoadingScreen> : <Outlet />}
-          </Suspense>
-        </LeavePrompt>
+        {/* Above the routes, so opening another page doesn't stop a recording
+            from this device's microphone (#1726). */}
+        <RoomRecorderProvider>
+          {/* D22's "Leave without saving?", drawn once for every editor in the
+              app: a guard catches the navigation (`useLeaveGuard`), this asks.
+              Inside the router, because the guards are. */}
+          <LeavePrompt>
+            {/* One boundary around the whole route table: a page chunk is only
+                fetched when its route is matched, and AuthGuard still gates
+                protected routes before their chunk is requested. */}
+            <Suspense fallback={<LoadingScreen />}>
+              {fetchingNew ? <LoadingScreen>{FETCHING_NEW_VERSION}</LoadingScreen> : <Outlet />}
+            </Suspense>
+          </LeavePrompt>
+        </RoomRecorderProvider>
       </CampaignProvider>
     </AuthProvider>
   );

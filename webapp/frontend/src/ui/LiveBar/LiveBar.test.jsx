@@ -33,6 +33,20 @@ describe("LiveBar", () => {
     expect(container.querySelector(".dot--live")).toBeNull();
   });
 
+  it.each([
+    ["mic-failing", "the recording isn’t being saved", "livebar--stale"],
+    ["mic-sending", "sending the end of the recording", "livebar--quiet"],
+    ["mic-unsent", "the end of the recording isn’t sent", "livebar--stale"],
+    ["mic-stopped", "the recording on this device stopped", "livebar--stale"],
+  ])("%s: says so in words, with an icon and no clock", (state, words, tint) => {
+    const { container } = render(<LiveBar state={state} session="Session 14" since="1:42:17" action={ACTION} />);
+    const bar = screen.getByRole("status");
+    expect(bar).toHaveTextContent(`Session 14 · ${words}`);
+    expect(bar).toHaveClass(tint);
+    expect(bar.querySelector("svg use, svg path")).toBeInTheDocument();
+    expect(container.querySelector(".clock")).toBeNull();
+  });
+
   it("stale: says the reading may be old rather than claiming it is fine", () => {
     render(
       <LiveBar

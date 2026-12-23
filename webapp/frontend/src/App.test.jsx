@@ -5,6 +5,7 @@ import App, { routes } from "./App.jsx";
 
 vi.mock("./hooks/useAuth.jsx", () => ({
   AuthProvider: ({ children }) => children,
+  useAuth: () => ({ user: null }),
 }));
 
 vi.mock("./hooks/useTheme.jsx", () => ({

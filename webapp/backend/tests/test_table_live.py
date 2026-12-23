@@ -609,6 +609,61 @@ async def test_the_poller_still_completes_an_unstamped_session_by_its_time(
     assert session.status == SessionStatus.completed
 
 
+@pytest.mark.parametrize(
+    ("kind", "quiet_for", "closed", "held"),
+    [
+        ("mic", timedelta(minutes=5), False, True),
+        ("mic", timedelta(hours=2), False, False),
+        ("mic", timedelta(minutes=5), True, False),
+        ("file", timedelta(minutes=5), False, False),
+    ],
+    ids=["still fed", "gone quiet", "stopped", "a file"],
+)
+async def test_a_session_still_being_recorded_is_not_completed(
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    kind: str,
+    quiet_for: timedelta,
+    closed: bool,
+    held: bool,
+):
+    """An evening that runs past eight hours is still being played while its
+    microphone recording is fed (#1726). The recorder's stop completes it; a
+    recording that went quiet, or a file, does not hold it."""
+    from app.models.room_recording import RoomRecordingPart
+    from app.tasks.reminder_tasks import _auto_complete_sessions_async
+
+    now = datetime.now(timezone.utc)
+    began = now - timedelta(hours=9)
+    session = await _session(
+        db,
+        campaign,
+        gm_user,
+        SessionStatus.in_progress,
+        confirmed_time=began,
+        started_at=began,
+    )
+    db.add(
+        RoomRecordingPart(
+            session_id=session.id,
+            seq=1,
+            kind=kind,
+            content_type="audio/webm",
+            seconds_received=(now - quiet_for - began).total_seconds(),
+            created_at=began,
+            closed_at=now if closed else None,
+        )
+    )
+    await db.flush()
+
+    with patch("app.tasks.reminder_tasks.send_session_completed"):
+        await _auto_complete_sessions_async()
+
+    assert (session.status == SessionStatus.in_progress) is held
+
+
 async def test_going_back_to_a_vote_forgets_the_start(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):

@@ -14,8 +14,12 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
    as Discord does (D10). A file can also be added to a played session that has no
    transcript yet.
 2. The browser sends the audio to Quest Board **in pieces as it records** (mic),
-   or in pieces as it uploads (file). A closed page or a lost connection loses only
-   what was not yet sent. "Record the rest" starts a new part of the same recording.
+   or in pieces as it uploads (file). The microphone recording belongs to
+   the app, not to the session page (#1726): the GM can use Quest Board's other
+   pages, and every page says it is running. Closing Quest Board or losing the
+   connection loses only what was not yet sent. "Record the rest" starts a new part
+   of the same recording. The session isn't completed by the clock while a
+   microphone part is still being fed.
 3. When the GM stops (or the upload completes), Quest Board joins the parts into
    one 16 kHz mono WAV and sends it to the ASR server with `diarize=true`
    (iac-repo #1271, ASR API v3). The transcript is written with the labels

@@ -9,9 +9,11 @@
  */
 
 import { useRef } from "react";
-import { FilePart, useRoomStatus } from "./RoomRecording.jsx";
+import { sessionLabel } from "../../vocabulary.js";
+import { FilePart, MicPart, Sent, useRoomStatus } from "./RoomRecording.jsx";
 import { ACCEPT, leftOpen } from "./roomRecording.js";
 import { useFileUpload } from "./useFileUpload.js";
+import { useRoomRecorder } from "./useRoomRecorder.js";
 import "./RecordingPanel.css";
 
 /** A played session with nothing recorded and no transcript: the one place a file is offered here. */
@@ -26,6 +28,8 @@ export const canAddRecording = (session) =>
 export default function RecordingUpload({ session, onChanged }) {
   const { room, refresh } = useRoomStatus(session.id);
   const file = useFileUpload(session.id, { onChanged, onSettled: refresh, endSession: false });
+  // Marked played while this device was still recording it (#1726): its Stop is here.
+  const mic = useRoomRecorder(session.id, { onChanged, onSettled: refresh, label: sessionLabel(session) });
   const picker = useRef(null);
   const resuming = useRef(null);
   const left = leftOpen(room, session);
@@ -41,6 +45,10 @@ export default function RecordingUpload({ session, onChanged }) {
     ev.target.value = "";
     if (f) file.choose(f, existing);
   };
+
+  if (mic.active || mic.status === "done") {
+    return <div className="recp">{mic.active ? <MicPart mic={mic} end={false} /> : <Sent />}</div>;
+  }
 
   return (
     <div className="recp">

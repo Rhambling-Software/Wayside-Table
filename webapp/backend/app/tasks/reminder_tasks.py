@@ -70,6 +70,10 @@ _LORE_MATCH_MAX_EXISTING = 60
 # nobody has measured yet.
 _UNCAPPED_VOCABULARY_LIMIT = 200
 
+# How long a microphone recording that has gone quiet still counts as running
+# (#1726): long enough for a lost connection to come back.
+_MIC_STILL_FED = timedelta(minutes=30)
+
 
 def _archived_so_stays_quiet(campaign: Campaign, task_name: str, subject) -> bool:
     """True when *campaign* is archived, having logged why nothing was sent.
@@ -2630,6 +2634,7 @@ async def _auto_complete_sessions_async() -> None:
     from sqlalchemy import and_, func, or_, select
 
     from app.database import task_session
+    from app.models.room_recording import RoomRecordingPart
     from app.models.session import Session, SessionStatus
     from app.models.session_attendance import SessionAttendance
     from app.models.user import User
@@ -2690,6 +2695,27 @@ async def _auto_complete_sessions_async() -> None:
                             func.coalesce(Session.started_at, Session.confirmed_time)
                             < now - timedelta(hours=8),
                         ),
+                        # Still being recorded from a microphone (#1726): the
+                        # evening ran past its end. The recorder's stop
+                        # completes it; one that went quiet doesn't hold it.
+                        ~select(RoomRecordingPart.id)
+                        .where(
+                            RoomRecordingPart.session_id == Session.id,
+                            RoomRecordingPart.kind == "mic",
+                            RoomRecordingPart.closed_at.is_(None),
+                            RoomRecordingPart.created_at
+                            + func.make_interval(
+                                0,
+                                0,
+                                0,
+                                0,
+                                0,
+                                0,
+                                func.coalesce(RoomRecordingPart.seconds_received, 0.0),
+                            )
+                            > now - _MIC_STILL_FED,
+                        )
+                        .exists(),
                     )
                 )
             )

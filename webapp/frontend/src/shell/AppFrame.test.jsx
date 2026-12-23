@@ -45,6 +45,18 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   AuthProvider: ({ children }) => children,
   useAuth: () => ({ user: api.user.value, loading: false, setUser: () => {}, refreshUser: () => {} }),
 }));
+// This device's recorder (#1726): what a test says it is doing, else nothing.
+const recorder = vi.hoisted(() => ({ status: null }));
+vi.mock("../pages/session/recorderContext.js", async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    useRecorderStatus: () => {
+      const quiet = real.useRecorderStatus();
+      return recorder.status ? { ...quiet, ...recorder.status } : quiet;
+    },
+  };
+});
 vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
 
 vi.mock("../api/campaigns.js", async () => ({
@@ -251,6 +263,7 @@ const rail = () => screen.getAllByRole("navigation", { name: "Contents" })[0];
 const liveBar = () => document.querySelector(".livebar");
 
 beforeEach(() => {
+  recorder.status = null;
   api.user.value = { id: "u1", display_name: "Dana Whitlock", effective_display_name: "Dana Whitlock" };
   api.fetchCampaigns.mockResolvedValue([RUNS, PLAYS]);
   api.fetchAttention.mockResolvedValue({ items: [{ kind: "vote" }, { kind: "rsvp" }] });
@@ -1434,6 +1447,75 @@ describe("the account menu", () => {
     const menu = screen.getByRole("menu", { name: "Account" });
     await user.click(within(menu).getByRole("menuitemradio", { name: "Light" }));
     await waitFor(() => expect(document.documentElement).toHaveAttribute("data-mode", "light"));
+  });
+});
+
+/* #1726: a recording belongs to the device, so every page says it is running. */
+describe("this device's recording, on another page", () => {
+  const MINE = { sessionId: "s14", label: "Session 14", status: "recording", since: Date.now() };
+  const barAt = async (path) => {
+    renderAt(path);
+    return waitFor(() => {
+      const el = liveBar();
+      expect(el).not.toBeNull();
+      return el;
+    });
+  };
+
+  it("is on the bar with its clock, outside any campaign, and leads back", async () => {
+    recorder.status = { ...MINE, since: Date.now() - 65_000 };
+    const bar = await barAt("/dashboard");
+    expect(bar).toHaveTextContent(/Session 14 · recording from a microphone\s*0:01:0\d/);
+    expect(within(bar).getByRole("link", { name: /Back to the recording/ })).toHaveAttribute(
+      "href",
+      "/sessions/s14#recording",
+    );
+  });
+
+  it.each([
+    ["the recording isn’t being saved", { problem: true }],
+    ["sending the end of the recording", { status: "stopping" }],
+    ["the end of the recording isn’t sent", { status: "stopping", problem: true }],
+    ["the recording on this device stopped", { status: "idle", stopped: true }],
+  ])("says %s", async (words, change) => {
+    recorder.status = { ...MINE, ...change };
+    const bar = await barAt("/dashboard");
+    expect(bar).toHaveTextContent(`Session 14 · ${words}`);
+    expect(within(bar).getByRole("link", { name: /Open the recording/ })).toBeInTheDocument();
+  });
+
+  it("leaves the bar alone while its own panel is on screen", async () => {
+    recorder.status = { ...MINE, watched: true };
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+    expect(liveBar()).toBeNull();
+  });
+
+  it.each([
+    ["recording", "This device is recording Session 14. Stop the recording before you sign out."],
+    ["stopping", "This device is still sending the recording of Session 14. Sign out when it’s done."],
+  ])("holds a sign-out while it is %s, and says why", async (status, words) => {
+    recorder.status = { ...MINE, status };
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await user.click(await screen.findByRole("button", { name: "Your account" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/auth/logout"))).toEqual([]);
+  });
+
+  it("lets a sign-out through when the end was refused, since waiting can't help", async () => {
+    recorder.status = { ...MINE, status: "stopping", problem: true };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({ detail: "boom" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await user.click(await screen.findByRole("button", { name: "Your account" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await screen.findByText("Quest Board couldn’t sign you out. Try again.");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/auth/logout"))).toBe(true);
   });
 });
 

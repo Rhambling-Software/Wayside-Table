@@ -74,7 +74,7 @@ export function Sent({ name }) {
 }
 
 /** The microphone's states: recording, offline, sending, stopped, blocked, idle. */
-export function MicPart({ mic, left, end, onEndHere, ending }) {
+export function MicPart({ mic, left, end, onEndHere, ending, routed }) {
   const stopped = left && !mic.active && mic.status !== "done" ? left : null;
   const live = mic.status === "recording";
   const sending = mic.status === "stopping";
@@ -97,7 +97,8 @@ export function MicPart({ mic, left, end, onEndHere, ending }) {
     head = <Word spin>Sending the end of the recording</Word>;
   } else {
     head = <Word>Not recording</Word>;
-    act = (
+    // One device, one microphone: it is recording another session (#1726).
+    act = mic.elsewhere ? null : (
       <Button variant="primary" busy={mic.status === "starting"} onClick={mic.start}>
         <Icon name="record" /> {stopped ? "Record the rest" : "Start recording"}
       </Button>
@@ -112,6 +113,22 @@ export function MicPart({ mic, left, end, onEndHere, ending }) {
         <span className="grow" />
         {act}
       </div>
+
+      {mic.elsewhere && (
+        <Banner
+          kind="warn"
+          title={`This device is recording ${mic.elsewhere.label ?? "another session"}`}
+          actions={
+            routed ? (
+              <Button size="sm" {...routed(`/sessions/${mic.elsewhere.sessionId}#recording`)}>
+                Open the recording
+              </Button>
+            ) : undefined
+          }
+        >
+          Stop that recording before you start another.
+        </Banner>
+      )}
 
       {mic.status === "blocked" && (
         <Banner kind="warn" title="The browser blocked the microphone">
@@ -159,7 +176,7 @@ export function MicPart({ mic, left, end, onEndHere, ending }) {
             <span className={`dot dot--${mic.offline ? "maybe" : "yes"}`} aria-hidden="true" />
             {mic.offline
               ? waitingLine(mic.sentSeconds, mic.elapsed)
-              : `${mic.sentSeconds > 0 ? `${sentLine(mic.sentSeconds)} ` : ""}Keep this page open; Quest Board keeps the screen on while it records.`}
+              : `${mic.sentSeconds > 0 ? `${sentLine(mic.sentSeconds)} ` : ""}Keep Quest Board open. You can use its other pages, and the screen stays on while it records.`}
           </p>
         </>
       )}
@@ -168,7 +185,7 @@ export function MicPart({ mic, left, end, onEndHere, ending }) {
         <>
           {mic.progress != null && <Progress value={mic.progress} label="Sending the recording" />}
           <p className="form__hint recp__line">
-            {left_s >= 1 ? `${leftWords(left_s)} left to send. ` : ""}Keep this page open until it’s done.
+            {left_s >= 1 ? `${leftWords(left_s)} left to send. ` : ""}Keep Quest Board open until it’s done.
           </p>
         </>
       )}
@@ -176,9 +193,9 @@ export function MicPart({ mic, left, end, onEndHere, ending }) {
       {stopped && !live && !sending && (
         <>
           <Banner kind="warn" title={`The recording on this device stopped at ${stoppedAt(stopped.seconds)}`}>
-            The page was closed or the device went to sleep. Everything up to {stoppedAt(stopped.seconds)} is saved.
+            Quest Board was closed or the device went to sleep. Everything up to {stoppedAt(stopped.seconds)} is saved.
           </Banner>
-          <p className="form__hint recp__line">Record the rest adds to the same recording.</p>
+          {!mic.elsewhere && <p className="form__hint recp__line">Record the rest adds to the same recording.</p>}
           <div className="row-wrap">
             <Button variant="ghost" busy={ending} onClick={onEndHere}>
               End the recording here

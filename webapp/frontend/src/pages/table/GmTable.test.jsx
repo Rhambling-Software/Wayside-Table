@@ -21,6 +21,7 @@ import * as screensApi from "../../api/screens.js";
 import * as turnsApi from "../../api/turns.js";
 import * as searchApi from "../../api/search.js";
 import { ApiError } from "../../api/client.js";
+import { RecorderStatusContext } from "../session/recorderContext.js";
 
 vi.mock("../../api/shelf.js", () => ({
   fetchShelf: vi.fn(),
@@ -159,6 +160,7 @@ function renderBoard({
   reveals = [],
   campaign = { id: "camp-1", guild_id: "g", notification_channel_id: "c" },
   path = "/sessions/s-14/table",
+  recorder,
 } = {}) {
   shelfApi.fetchShelf.mockResolvedValue(cards);
   shelfApi.fetchSessionReveals.mockResolvedValue(reveals);
@@ -171,7 +173,10 @@ function renderBoard({
     ],
     { initialEntries: [path] },
   );
-  render(<RouterProvider router={router} />);
+  const page = <RouterProvider router={router} />;
+  render(
+    recorder ? <RecorderStatusContext.Provider value={recorder}>{page}</RecorderStatusContext.Provider> : page,
+  );
   return router;
 }
 
@@ -192,6 +197,38 @@ beforeEach(() => {
   mapsApi.fetchFoundryMaps.mockResolvedValue({ connected: false, world: null, maps: [] });
   mapsApi.fetchSceneOffer.mockResolvedValue({ offer: null });
   mapsApi.viewSceneInFoundry.mockResolvedValue({ queued: false });
+});
+
+/* ── This device's own microphone (#1726) ─────────────────────────────── */
+
+describe("a recording from this device", () => {
+  const MINE = { sessionId: "s-14", label: "Session 14", status: "recording", since: Date.now(), stopped: false, problem: false };
+
+  it("says it is being recorded, and nothing more while all is well", async () => {
+    renderBoard({ recorder: MINE });
+    await loaded();
+    expect(screen.getByText(/Recording from a microphone/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open the recording" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open the recording" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["The recording on this device stopped", { status: "idle", stopped: true }],
+    ["The recording isn’t being saved", { problem: true }],
+    ["The end of the recording isn’t sent", { status: "stopping", problem: true }],
+  ])("says %s, with the way to it", async (words, change) => {
+    renderBoard({ recorder: { ...MINE, ...change } });
+    await loaded();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Open the recording"));
+    expect(await screen.findByText("The session page")).toBeInTheDocument();
+  });
+
+  it("says nothing about another session's", async () => {
+    renderBoard({ recorder: { ...MINE, sessionId: "s-9", status: "idle", stopped: true } });
+    await loaded();
+    expect(screen.queryByText("The recording on this device stopped")).not.toBeInTheDocument();
+  });
 });
 
 /* ── The cards ─────────────────────────────────────────────────────────── */

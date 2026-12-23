@@ -60,6 +60,35 @@ export default {
         }),
     },
     {
+      name: "This device is recording, from another page",
+      note: "The recorder belongs to the device (#1726), so the bar says so on every page and leads back to it.",
+      width: "full",
+      render: () =>
+        desk({
+          state: "mic",
+          session: "Session 14",
+          since: "1:42:17",
+          action: { label: "Back to the recording", href: "#", icon: "record" },
+        }),
+    },
+    {
+      name: "The recording on this device needs somebody",
+      note: "Four ways it can, each in its own words.",
+      width: "full",
+      render: () => (
+        <>
+          {["mic-failing", "mic-sending", "mic-unsent", "mic-stopped"].map((state) => (
+            <LiveBar
+              key={state}
+              state={state}
+              session="Session 14"
+              action={{ label: "Open the recording", href: "#", icon: "record" }}
+            />
+          ))}
+        </>
+      ),
+    },
+    {
       name: "Recording, on a phone",
       note: "One row of chrome, so the meta line goes. The state does not: it is in the bold line, with the clock.",
       width: "phone",

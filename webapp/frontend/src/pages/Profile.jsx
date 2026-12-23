@@ -52,6 +52,7 @@ import {
   useLeaveGuard,
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { holdsAudio, useRecorderStatus } from "./session/recorderContext.js";
 import { deleteMe, signOutAndLeave, updateMe } from "../api/auth.js";
 import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
 import { exportCampaign, fetchCampaigns } from "../api/campaigns.js";
@@ -792,6 +793,8 @@ function DataSection({ displayName, campaigns }) {
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState(null);
   const [failed, setFailed] = useState(false);
+  // Deleting the account signs out, which would end a recording here (#1726).
+  const recording = holdsAudio(useRecorderStatus());
 
   const run = useAsync(async () => {
     setBlocked(null);
@@ -859,7 +862,11 @@ function DataSection({ displayName, campaigns }) {
       <p className="muted" style={{ maxWidth: "60ch" }}>
         Deleting your account removes you from every campaign. What you said in recorded sessions stays in their transcripts. Quest Board doesn’t delete your sign-in account itself: signing in again starts a new, empty Quest Board account.
       </p>
-      <Button size="lg" onClick={() => setOpen(true)}>
+      <Button
+        size="lg"
+        why={recording ? "Stop the recording on this device first." : undefined}
+        onClick={() => setOpen(true)}
+      >
         Delete my account…
       </Button>
 

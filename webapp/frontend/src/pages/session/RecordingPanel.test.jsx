@@ -10,6 +10,8 @@ import RecordingPanel from "./RecordingPanel.jsx";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as roomApi from "../../api/roomRecording.js";
+import { INITIAL } from "./useRoomRecorder.js";
+import { RecorderContext } from "./recorderContext.js";
 import { ApiError } from "../../api/client.js";
 import {
   behindBy,
@@ -353,6 +355,33 @@ describe("recording the room (#1541)", () => {
     await waitFor(() => expect(roomApi.finishRoomRecording).toHaveBeenCalledWith("s-14", { endSession: true }));
     expect(roomApi.closeRoomPart).toHaveBeenCalledWith("s-14", 1);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  /* One device, one microphone (#1726). */
+  const onDevice = (view, session = SESSION) => {
+    const engine = { view: { ...INITIAL, ...view }, start: vi.fn(), stop: vi.fn(), retry: vi.fn(), attach: () => () => {} };
+    const routed = (href) => ({ href });
+    render(
+      <RecorderContext.Provider value={engine}>
+        <RecordingPanel session={session} onChanged={vi.fn()} routed={routed} />
+      </RecorderContext.Provider>,
+    );
+    return engine;
+  };
+
+  it("offers no second recording while this device records another session, and leads to it", async () => {
+    onDevice({ sessionId: "s-13", label: "Session 13", status: "recording" });
+    await userEvent.click(await screen.findByRole("radio", { name: /This device’s microphone/ }));
+    expect(screen.getByText("This device is recording Session 13")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start recording/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Open the recording").closest("a")).toHaveAttribute("href", "/sessions/s-13#recording");
+  });
+
+  it("takes up a recording that ran on while the page was away", async () => {
+    const engine = onDevice({ sessionId: "s-14", label: "Session 14", status: "recording", elapsed: 90, sentSeconds: 85 });
+    expect(await screen.findByText(/You can use its other pages, and the screen stays on/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Stop/ }));
+    expect(engine.stop).toHaveBeenCalled();
   });
 
   it("says the recording is sent once it has been finished", async () => {

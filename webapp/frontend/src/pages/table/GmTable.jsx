@@ -78,6 +78,7 @@ import { usePhone } from "./usePhone.js";
 import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
 import { RecWord } from "../session/RecWord.jsx";
 import { useMicRecording } from "../session/useMicRecording.js";
+import { useRecorderStatus } from "../session/recorderContext.js";
 import { WaitingCount, useWaitingCount } from "../safety/WaitingCount.jsx";
 
 const REFRESH_MS = 20_000;
@@ -112,7 +113,12 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   // Stop and "4 of 5 here" (D120) are live; a start or stop under the page
   // moves the session on (D116), so it is read again.
   const rec = useRecording(sessionId, { onFlip: onSessionChanged });
-  const micOn = useMicRecording(sessionId, !rec.isLive);
+  const micOpen = useMicRecording(sessionId, !rec.isLive);
+  // This device's own microphone keeps recording from here (#1726), and knows
+  // before the server does.
+  const recorder = useRecorderStatus();
+  const micHere = recorder.sessionId === sessionId;
+  const micOn = micOpen || (micHere && recorder.status === "recording");
   const recActions = useRecordingActions(sessionId, { onChanged: onSessionChanged });
 
   /* ── What the page knows ─────────────────────────────────────────────── */
@@ -891,6 +897,28 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     </Banner>
   );
 
+  // The microphone's own trouble, which its panel would say if it were on screen.
+  const recMic = micHere && (recorder.stopped || recorder.problem) && (
+    <Banner
+      kind="warn"
+      className="tm__recproblem"
+      title={
+        !recorder.problem
+          ? "The recording on this device stopped"
+          : recorder.status === "recording"
+            ? "The recording isn’t being saved"
+            : "The end of the recording isn’t sent"
+      }
+      actions={
+        <Button size="sm" {...routed(`/sessions/${sessionId}#recording`)}>
+          Open the recording
+        </Button>
+      }
+    >
+      {recorder.problem ? "See what happened on the session page." : "Record the rest from the session page."}
+    </Banner>
+  );
+
   // Recording, but nobody at the table has been told (D171): the announcement
   // couldn't be posted anywhere, and the bot recorded anyway rather than refuse.
   const recUnannounced = rec.isLive && rec.unannounced && (
@@ -969,6 +997,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       <TableFrame bar={bar} title={title}>
         {recProblem}
         {recUnannounced}
+        {recMic}
         {notice && !notice.undo && !notice.undoScene && (
           <Banner kind={notice.kind} title={notice.title}>
             {notice.text}
@@ -1011,6 +1040,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     <TableFrame bar={bar} title={title}>
       {recProblem}
       {recUnannounced}
+      {recMic}
       <div className="tm__grid tm__grid--aside">
         <div className="tm__main">
           <SectionBoundary name="Previously on">
