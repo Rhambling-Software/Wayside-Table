@@ -1309,26 +1309,6 @@ async def set_attendance(
 # out of scope for #370.
 
 
-def _rsvp_is_open(session: Session) -> bool:
-    """Whether a session is at a point where RSVPing means anything.
-
-    A confirmed session has a time to answer about. A tentative one is the
-    other case the GM is explicitly asking the party about — it stays
-    ``proposed`` until somebody says whether the evening is happening, so
-    "would you come?" is the question it exists to ask.
-
-    Vote-mode proposed sessions are excluded: the time-slot vote *is* their
-    RSVP, and offering both would ask the same person the same question twice
-    with two different answers stored.
-    """
-    if session.status == SessionStatus.confirmed:
-        return True
-    return (
-        session.scheduling_mode == SchedulingMode.tentative
-        and session.status == SessionStatus.proposed
-    )
-
-
 @router.get(
     "/sessions/{session_id}/rsvps",
     response_model=list[RsvpEntry],
@@ -1341,7 +1321,7 @@ async def get_rsvps(
     """Return the RSVP roster for every campaign member (any member can view).
 
     Readable whatever the session's status — who said they were coming stays
-    worth reading afterwards — while :func:`_rsvp_is_open` gates only writes.
+    worth reading afterwards — while :func:`attendance_service.rsvp_is_open` gates only writes.
     """
     return await attendance_service.get_session_rsvps(
         db, session_id, session.campaign_id
@@ -1366,7 +1346,7 @@ async def set_my_rsvp(
     Members only, and only for themselves — there is no ``{user_id}`` in the
     path, so no member can answer on another's behalf.
     """
-    if not _rsvp_is_open(session):
+    if not attendance_service.rsvp_is_open(session):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="RSVPs are open only on confirmed or tentative sessions.",

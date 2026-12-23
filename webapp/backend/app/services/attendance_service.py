@@ -26,9 +26,29 @@ from app.models.attendance_proposal import (
 )
 from app.models.campaign import AttendanceAutofillMode, Campaign, CampaignMember
 from app.models.platform_link import PlatformLink, PlatformType
-from app.models.session import Session
+from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import RsvpStatus, SessionAttendance
 from app.schemas.session import AttendanceEntry, RsvpEntry
+
+
+def rsvp_is_open(session: Session) -> bool:
+    """Whether a session is at a point where RSVPing means anything.
+
+    A confirmed session has a time to answer about. A tentative one is the
+    other case the GM is explicitly asking the party about — it stays
+    ``proposed`` until somebody says whether the evening is happening, so
+    "would you come?" is the question it exists to ask.
+
+    Vote-mode proposed sessions are excluded: the time-slot vote *is* their
+    RSVP, and offering both would ask the same person the same question twice
+    with two different answers stored.
+    """
+    if session.status == SessionStatus.confirmed:
+        return True
+    return (
+        session.scheduling_mode == SchedulingMode.tentative
+        and session.status == SessionStatus.proposed
+    )
 
 
 async def get_session_attendance(

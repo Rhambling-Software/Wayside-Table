@@ -1540,3 +1540,76 @@ async def test_a_post_of_a_standing_reveal_is_left_alone(
 
     assert resp.status_code == 200, resp.text
     publish.assert_not_awaited()
+
+
+# ── Who the bot may write for (#1616) ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize("what", ["vote", "attendance", "note", "feedback"])
+async def test_the_bot_writes_nothing_for_someone_outside_the_campaign(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    vote_session: Session,
+    confirmed_session: Session,
+    discord_link: PlatformLink,
+    what: str,
+):
+    """``discord_link`` is a linked account with no membership here."""
+    uid = discord_link.platform_user_id
+    if what == "vote":
+        slot = await db.scalar(
+            select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
+        )
+        resp = await bot_client.put(
+            f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+            json={"discord_user_id": uid, "availability": "yes"},
+        )
+    elif what == "attendance":
+        resp = await bot_client.put(
+            f"/api/bot/sessions/{confirmed_session.id}/attendance/{uid}",
+            json={"rsvp": "yes"},
+        )
+    elif what == "note":
+        resp = await bot_client.post(
+            f"/api/bot/sessions/{confirmed_session.id}/notes",
+            json={"discord_user_id": uid, "note": "We met the baron."},
+        )
+    else:
+        resp = await bot_client.put(
+            f"/api/bot/sessions/{confirmed_session.id}/transcript-feedback",
+            json={"discord_user_id": uid, "rating": "accurate"},
+        )
+
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"] == "You aren't a member of that campaign."
+
+
+@pytest.mark.parametrize(
+    ("status", "said"),
+    [
+        (SessionStatus.cancelled, "The GM canceled this session"),
+        (SessionStatus.proposed, "no confirmed time yet"),
+        (SessionStatus.completed, "RSVPs on this session are closed."),
+    ],
+)
+async def test_a_reaction_is_no_rsvp_once_rsvps_are_closed(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    status: SessionStatus,
+    said: str,
+):
+    vote_session.status = status
+    await db.flush()
+    url = f"/api/bot/sessions/{vote_session.id}/attendance/{discord_link.platform_user_id}"
+
+    resp = await bot_client.put(url, json={"rsvp": "yes"})
+    assert resp.status_code == 409, resp.text
+    assert said in resp.json()["detail"]
+
+    # Taking the reaction off again is quiet.
+    resp = await bot_client.delete(url, params={"answer": "yes"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"withdrawn": False}

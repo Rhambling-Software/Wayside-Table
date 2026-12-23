@@ -710,6 +710,92 @@ async def test_a_vote_on_a_closed_poll_is_rejected_and_the_reaction_removed(
     assert "minute" not in said
 
 
+# ── Quest Board says no: not a member, or closed (#1616) ─────────────────────
+
+
+def _says_no(status: int, detail: str):
+    from questboard_bot.api_client import QuestBoardApiError
+
+    response = MagicMock()
+    response.status_code = status
+    return QuestBoardApiError(response, detail)
+
+
+_REFUSALS = [
+    ("put_vote", lambda: _voting_mapping([SLOT_ID_A]), "🇦"),
+    ("put_attendance", _attendance_mapping, "✅"),
+    ("put_transcript_feedback", _feedback_mapping, "👍"),
+]
+
+
+@pytest.mark.parametrize(("call", "mapping", "emoji"), _REFUSALS)
+async def test_a_refused_reaction_comes_off_with_the_reason(
+    cog, bot, notifications_cog, platform_link_response, call, mapping, emoji
+):
+    notifications_cog.get_message_mapping.return_value = mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    getattr(bot.api, call).side_effect = _says_no(
+        403, "You aren't a member of that campaign."
+    )
+    channel = _ack_channel(bot)
+    post = AsyncMock()
+    channel.fetch_message = AsyncMock(return_value=post)
+    bot.get_user.return_value = MagicMock()
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, emoji))
+    await cog.on_raw_reaction_add(payload)
+
+    post.remove_reaction.assert_awaited_once()
+    channel.send.assert_called_once()
+    assert "aren't a member of that campaign" in _said(channel)
+    assert "minute" not in _said(channel)
+
+    # Discord reports the bot's removal like the player's own. It is not a
+    # changed answer, so nothing more is sent anywhere.
+    getattr(bot.api, call).reset_mock()
+    await cog.on_raw_reaction_remove(payload)
+    getattr(bot.api, call).assert_not_called()
+    channel.send.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+async def test_a_passing_failure_leaves_the_reaction(
+    cog, bot, notifications_cog, platform_link_response, status
+):
+    notifications_cog.get_message_mapping.return_value = _attendance_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_attendance.side_effect = _says_no(status, "Busy.")
+    channel = _ack_channel(bot)
+    channel.fetch_message = AsyncMock()
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "✅"))
+    await cog.on_raw_reaction_add(payload)
+
+    channel.fetch_message.assert_not_called()
+    assert "couldn't record your" in _said(channel)
+
+
+async def test_a_removal_the_bot_could_not_make_is_still_the_players(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """Without Manage Messages the reaction stays; removing it later counts."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_vote.side_effect = _says_no(409, "Voting is closed.")
+    channel = _ack_channel(bot)
+    post = AsyncMock()
+    post.remove_reaction.side_effect = discord.Forbidden(MagicMock(), "no")
+    channel.fetch_message = AsyncMock(return_value=post)
+    bot.get_user.return_value = MagicMock()
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog.on_raw_reaction_add(payload)
+    bot.api.put_vote.reset_mock()
+    await cog.on_raw_reaction_remove(payload)
+
+    bot.api.put_vote.assert_called_once()
+
+
 # ── A lost mapping is not the same as "not ours" ──────────────────────────────
 
 

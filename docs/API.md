@@ -13911,7 +13911,9 @@ Casts or updates a vote on behalf of a Discord user. The Discord user is resolve
 **Response `200`:** `VoteResponse`.
 
 **Error responses:**
-- `404`: Discord user has no linked Questboard account, or slot not found
+- `403`: they aren't a member of the session's campaign
+- `404`: Discord user has no linked Questboard account, or session or slot not found
+- `409`: voting on the session is closed
 
 ---
 
@@ -13930,7 +13932,9 @@ Despite the endpoint's name this is the Discord **RSVP** path: it writes the sam
 
 **Error responses:**
 - `400`: neither `attended` nor `rsvp` was sent
-- `404`: Discord user has no linked account
+- `403`: they aren't a member of the session's campaign
+- `404`: Discord user has no linked account, or session not found
+- `409`: RSVPs on the session aren't open (it is canceled, over, or still has no confirmed time)
 
 ---
 
@@ -13941,7 +13945,7 @@ Takes back an RSVP when its reaction is removed. Additive, so the contract versi
 **Query parameters:**
 - `answer` (required): `yes`, `maybe` or `no`, the reaction that was removed. The RSVP is cleared only if it's still that answer: when a player changes their answer the bot removes their old reaction, and Discord reports that like any other removal.
 
-**Response `200`:** `{"withdrawn": true}`, or `{"withdrawn": false}` when another answer stands or there was none.
+**Response `200`:** `{"withdrawn": true}`, or `{"withdrawn": false}` when another answer stands, there was none, RSVPs aren't open, or they aren't in the campaign.
 
 **Error responses:**
 - `404`: Discord user has no linked account

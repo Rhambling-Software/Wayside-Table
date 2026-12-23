@@ -31,6 +31,11 @@ async def _first_slot(db: AsyncSession, session_id) -> TimeSlot:
     return await db.scalar(select(TimeSlot).where(TimeSlot.session_id == session_id))
 
 
+@pytest.fixture(autouse=True)
+async def _the_voter_is_in_the_campaign(campaign_with_player: Campaign) -> None:
+    """A Discord vote counts only for a member of the campaign (#1616)."""
+
+
 @pytest.fixture
 async def notifying_campaign(db: AsyncSession, campaign: Campaign) -> Campaign:
     """A campaign wired to a Discord channel, with per-vote notifications on."""

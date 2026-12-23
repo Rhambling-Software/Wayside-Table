@@ -39,6 +39,7 @@ from app.services import (
     quest_service,
     safety_service,
     session_service,
+    shelf_service,
     wiki_links,
 )
 from app.services.discord_summary import (
@@ -110,6 +111,52 @@ async def _get_verified_discord_link(
             PlatformLink.verified_at.is_not(None),
         )
     )
+
+
+async def _is_member(
+    db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    return (
+        await db.scalar(
+            select(CampaignMember.user_id).where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == user_id,
+            )
+        )
+        is not None
+    )
+
+
+async def _session_for_member(
+    db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID
+) -> Session:
+    """The session, for a person in its campaign: 404, or 403 for anyone else.
+
+    A linked account says who someone is, not which campaigns they are in. A
+    channel can hold people from outside the campaign, so everything the bot
+    writes for a person goes through this (#1616).
+    """
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
+        )
+    if not await _is_member(db, session.campaign_id, user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You aren't a member of that campaign.",
+        )
+    return session
+
+
+def _rsvps_closed_detail(session: Session) -> str:
+    """Why a reaction can't be an RSVP now, for the player to read."""
+    if session.status == SessionStatus.cancelled:
+        return "The GM canceled this session, so RSVPs are closed."
+    if session.status == SessionStatus.proposed:
+        return "This session has no confirmed time yet, so RSVPs aren't open."
+    return "RSVPs on this session are closed."
 
 
 async def _resolve_guild_campaign(
@@ -456,12 +503,7 @@ async def bot_submit_vote(
             detail=f"Quest Board doesn't recognize the availability “{data.availability}”.",
         )
 
-    session = await db.get(Session, session_id)
-    if session is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
-        )
+    session = await _session_for_member(db, session_id, link.user_id)
     if session.status != SessionStatus.proposed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -533,6 +575,12 @@ async def bot_set_attendance(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Send attended or rsvp.",
         )
+    session = await _session_for_member(db, session_id, link.user_id)
+    if not attendance_service.rsvp_is_open(session):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_rsvps_closed_detail(session),
+        )
 
     await attendance_service.set_rsvp_from_reaction(
         db,
@@ -566,6 +614,15 @@ async def bot_withdraw_attendance(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
+    session = await db.get(Session, session_id)
+    if (
+        session is None
+        or not attendance_service.rsvp_is_open(session)
+        or not await _is_member(db, session.campaign_id, link.user_id)
+    ):
+        # Nothing here for them to take back, and nothing worth a complaint:
+        # the bot takes reactions off itself.
+        return {"withdrawn": False}
     withdrawn = await attendance_service.withdraw_rsvp(
         db, session_id, link.user_id, answer
     )
@@ -1502,12 +1559,7 @@ async def bot_create_note(
             detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
 
-    session = await db.get(Session, session_id)
-    if session is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
-        )
+    session = await _session_for_member(db, session_id, link.user_id)
 
     gm = await session_note_service.is_gm(db, session.campaign_id, link.user_id)
     audience = NOTE_GM if gm else NOTE_MINE
@@ -2047,6 +2099,7 @@ async def bot_upsert_transcript_feedback(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Quest Board doesn't recognize the rating “{data.rating}”. Use accurate, issues or wrong.",
         )
+    await _session_for_member(db, session_id, link.user_id)
 
     existing = await db.scalar(
         select(TranscriptFeedback).where(

@@ -55,7 +55,7 @@ import uuid
 import discord
 from discord.ext import commands
 
-from questboard_bot.api_client import VotingClosedError, user_message_for
+from questboard_bot.api_client import QuestBoardApiError, user_message_for
 
 log = logging.getLogger(__name__)
 
@@ -120,6 +120,11 @@ _LINK_PROMPT = (
 _LINK_PROMPT_DELETE_AFTER = 120
 
 
+def _refused(exc: Exception) -> bool:
+    """Quest Board answered, and the answer is no: trying again won't help."""
+    return isinstance(exc, QuestBoardApiError) and exc.status_code in (403, 404, 409)
+
+
 def _join_words(words: list[str]) -> str:
     """"A", "A and B", "A, B and C" — the drawn "and", never an Oxford comma."""
     if not words:
@@ -153,6 +158,9 @@ class VotingCog(commands.Cog, name="Voting"):
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
+        # Reactions this cog is taking off itself, as (message, user, emoji).
+        # Discord reports them like a player's own removal (#1616).
+        self._taking_off: set[tuple[int, int, str]] = set()
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -302,6 +310,9 @@ class VotingCog(commands.Cog, name="Voting"):
                 "Failed to record attendance for user %s session %s: %s",
                 discord_user_id, session_uuid, exc,
             )
+            if _refused(exc):
+                await self._turn_down(payload, exc)
+                return
             await self._notify_failure(
                 payload,
                 "Quest Board couldn't record your RSVP. Try again in a minute, or set it in Quest Board.",
@@ -445,21 +456,18 @@ class VotingCog(commands.Cog, name="Voting"):
                 discord_user_id=discord_user_id,
                 availability=availability,
             )
-        except VotingClosedError as exc:
-            # Not a retry case — the session is already decided. The backend
-            # used to accept this, upserting a vote into a closed decision, and
-            # the reaction stayed on the poll looking like it counted (#371).
-            log.info(
-                "Vote refused for user %s session %s: poll closed.",
-                discord_user_id, session_uuid,
-            )
-            await self._remove_reaction(payload)
-            # user_message_for, not str(exc): since #373 the exception's own
-            # text is "HTTP 409 from Quest Board: …", and it is the backend's
-            # `detail` alone that is written for a player to read.
-            await self._notify_failure(payload, user_message_for(exc))
-            return
         except Exception as exc:
+            if _refused(exc):
+                # Not a retry case: the poll is closed (#371), or this person
+                # is not in the campaign (#1616).
+                log.info(
+                    "Vote refused for user %s session %s: %s",
+                    discord_user_id, session_uuid, exc,
+                )
+                await self._turn_down(
+                    payload, exc, reaction_added=availability == "yes"
+                )
+                return
             log.warning(
                 "Failed to record vote for user %s session %s slot %s: %s",
                 discord_user_id, session_uuid, slot_id_str, exc,
@@ -524,6 +532,9 @@ class VotingCog(commands.Cog, name="Voting"):
                     "Failed to record transcript feedback for user %s session %s: %s",
                     discord_user_id, session_uuid, exc,
                 )
+                if _refused(exc):
+                    await self._turn_down(payload, exc)
+                    return
                 await self._notify_failure(
                     payload,
                     "Quest Board couldn't record your feedback on that summary. Try reacting again in a minute.",
@@ -629,16 +640,34 @@ class VotingCog(commands.Cog, name="Voting"):
                 payload.user_id, payload.message_id, exc,
             )
 
+    async def _turn_down(
+        self,
+        payload: discord.RawReactionActionEvent,
+        exc: Exception,
+        *,
+        reaction_added: bool = True,
+    ) -> None:
+        """Quest Board said no: take the reaction off and say why, in its words.
+
+        ``user_message_for``, not ``str(exc)``: the exception's own text is
+        "HTTP 409 from Quest Board: …", and only the backend's ``detail`` is
+        written for a player to read (#373).
+        """
+        if reaction_added:
+            await self._remove_reaction(payload)
+        await self._notify_failure(payload, user_message_for(exc))
+
     async def _remove_reaction(
         self, payload: discord.RawReactionActionEvent
     ) -> None:
-        """Take the player's reaction back off a poll that is closed (#371).
+        """Take a reaction Quest Board turned down back off the post (#371).
 
         Leaving it there is the whole problem in miniature: the reaction is the
         only visible record of the vote, so one sitting under a rejected vote
         says it counted. Best-effort — Manage Messages may not be granted, in
         which case the ❌ message is the only correction available.
         """
+        key = (payload.message_id, payload.user_id, str(payload.emoji))
         try:
             channel = self.bot.get_channel(payload.channel_id)
             if channel is None:
@@ -647,8 +676,11 @@ class VotingCog(commands.Cog, name="Voting"):
             user = self.bot.get_user(payload.user_id) or await self.bot.fetch_user(
                 payload.user_id
             )
+            # Before the call: Discord may report the removal before it returns.
+            self._taking_off.add(key)
             await message.remove_reaction(payload.emoji, user)
         except Exception as exc:
+            self._taking_off.discard(key)
             log.debug(
                 "Could not remove user %s's reaction from message %s: %s",
                 payload.user_id, payload.message_id, exc,
@@ -684,6 +716,9 @@ class VotingCog(commands.Cog, name="Voting"):
         self, payload: discord.RawReactionActionEvent
     ) -> None:
         """Handle a reaction being added (vote yes / attendance confirmed)."""
+        self._taking_off.discard(
+            (payload.message_id, payload.user_id, str(payload.emoji))
+        )
         await self._handle_reaction(payload, reaction_added=True)
 
     @commands.Cog.listener()
@@ -691,6 +726,11 @@ class VotingCog(commands.Cog, name="Voting"):
         self, payload: discord.RawReactionActionEvent
     ) -> None:
         """Handle a reaction being removed (vote no / attendance withdrawn)."""
+        key = (payload.message_id, payload.user_id, str(payload.emoji))
+        if key in self._taking_off:
+            # The bot's own doing, not the player changing their mind.
+            self._taking_off.discard(key)
+            return
         await self._handle_reaction(payload, reaction_added=False)
 
 
