@@ -166,6 +166,8 @@ NOT_A_PAGE = {
         "_generate_session_title_suggestions_async",
         "storyline",
     ),
+    ("tasks/reminder_tasks.py", "_not_in_the_story", "storyline"),
+    ("tasks/reminder_tasks.py", "_update_campaign_storyline_async", "storyline"),
     ("tasks/reminder_tasks.py", "run_lore_entry_draft_generation", "proposal"),
     # A personal note's own body (IS-105), not a wiki page's.
     ("routers/campaigns.py", "_note_out", "note"),

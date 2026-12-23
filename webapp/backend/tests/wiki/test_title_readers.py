@@ -654,7 +654,7 @@ NOT_A_PAGE = {
     ("services/wiki_links.py", "visible_links", "link"),
     ("services/shelf_service.py", "_attach_links", "link"),
     ("services/wiki_links.py", "references_for", "Session"),
-    ("tasks/reminder_tasks.py", "_chapter", "s"),
+    ("tasks/reminder_tasks.py", "_story_chapter", "s"),
 }
 
 #: What a page is usually called in this codebase. A read from one of these
