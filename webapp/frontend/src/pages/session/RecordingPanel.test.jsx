@@ -176,6 +176,13 @@ describe("while it records", () => {
     expect(screen.getByText(/run Test the bot before starting again/)).toBeInTheDocument();
   });
 
+  it("warns when the audio can't be written to disk (#1614)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ ...LIVE, not_saving: true });
+    renderPanel();
+    expect(await screen.findByText("The recording isn’t being saved")).toBeInTheDocument();
+    expect(describeLive(LIVE, "s-14").notSaving).toBe(false);
+  });
+
   it("says nothing about the audio when it decodes or the bot doesn't check (#1492)", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({
       ...LIVE,

@@ -124,6 +124,8 @@ export function describe(live, sessionId, at = null, lost = false) {
     // arrived couldn't be decoded, so what is being saved isn't speech. Absent
     // from an older bot, and absent means no news, not a clean bill.
     garbled: isLive && live.audio_health?.damaged === true,
+    // The bot hears the table but can't write the audio to disk (#1614).
+    notSaving: isLive && live.not_saving === true,
   };
 }
 

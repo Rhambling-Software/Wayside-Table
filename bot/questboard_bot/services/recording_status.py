@@ -96,6 +96,11 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
         })
 
     audio_health = _audio_health(rec)
+    # Audio is arriving but the disk refuses it (#1614). Additive, and only
+    # when it is true.
+    not_saving = getattr(rec.sink, "not_saving", None)
+    if callable(not_saving) and not_saving() is True:
+        audio_health["not_saving"] = True
 
     test_id = getattr(rec, "test_id", None)
     if test_id is not None:

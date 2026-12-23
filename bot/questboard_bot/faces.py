@@ -1160,6 +1160,29 @@ def audio_trouble(label: str) -> discord.Embed:
     )
 
 
+def audio_not_saving(label: str) -> discord.Embed:
+    """#1614: audio arrives, but the disk refuses it."""
+    return face(
+        "warn",
+        f"The recording isn't being saved{SEP}{label}",
+        description=(
+            "I can hear the table, but I can't write the audio to the server's disk, which may be full. I'll keep trying, "
+            "and what I saved so far is kept. Tell whoever runs this Quest Board server."
+        ),
+    )
+
+
+def recording_cut_off(label: str) -> discord.Embed:
+    """#1614: the bot lost the voice channel for good, so the recording ended."""
+    return face(
+        "warn",
+        f"Recording ended early{SEP}{label}",
+        description=(
+            "I was disconnected from the voice channel, so I stopped recording. I saved what I captured. The GM can start another with `/record start`."
+        ),
+    )
+
+
 def damaged_audio_sentence(names: list[str]) -> str:
     """Whose audio didn't come through, and what to do before next time."""
     people = [plain_name(n) for n in names][:4]

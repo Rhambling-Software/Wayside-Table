@@ -289,6 +289,18 @@ def specimens(
             linked=False,
         ),
         Specimen(
+            "not-saving", "#1614", "The disk refuses the audio",
+            {**base},
+            lambda e: Post(faces.audio_not_saving(label(e))),
+            linked=False,
+        ),
+        Specimen(
+            "cut-off", "#1614", "Disconnected from the voice channel",
+            {**base},
+            lambda e: Post(faces.recording_cut_off(label(e))),
+            linked=False,
+        ),
+        Specimen(
             "saved-damaged", "#1492", "Handed over, but the audio didn't decode",
             {**base},
             lambda e: Post(

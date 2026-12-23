@@ -313,6 +313,13 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
         </Banner>
       )}
 
+      {rec.notSaving && (
+        <Banner kind="warn" title="The recording isn’t being saved">
+          The bot can’t write the audio to the server’s disk, which may be full. It keeps trying, and what it saved so
+          far is kept. Tell whoever runs this Quest Board server.
+        </Banner>
+      )}
+
       {rec.garbled && (
         <Banner kind="warn" title="The audio isn’t coming through clearly">
           The bot couldn’t decode most of the last minute, so the transcript will be poor. Stop, then run Test the

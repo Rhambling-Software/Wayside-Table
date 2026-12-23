@@ -750,6 +750,13 @@ class PerUserPCMSink(voice_recv.AudioSink):
         # capture_health.SETTLE_PACKETS: what the health check reads (#1502).
         self._settled: dict[int, list] = {}
         self._closed = False
+        # Where the tracks ended, in seconds from t0; None until closed (#1614).
+        self._closed_seconds: float | None = None
+        # Speakers whose last write failed: their position on disk is unknown
+        # until _resync measures it (#1614).
+        self._unsynced: set[int] = set()
+        self._write_errors = 0
+        self._last_write_error: float | None = None
 
     # ── AudioSink interface ────────────────────────────────────────────────
 
@@ -816,13 +823,59 @@ class PerUserPCMSink(voice_recv.AudioSink):
             if resampler is not None:
                 resampler.reset()
 
+    def _resync(self, uid: int) -> None:
+        """Find where *uid*'s track really ends after a failed write (#1614).
+
+        A write that failed may have left part of itself in the file, so the
+        counter can be behind it. Placement is absolute, so once the position is
+        known the next gap fill turns whatever was lost into silence and the
+        track stays aligned with the others.
+        """
+        writer = self._writers[uid]
+        position = writer.tell()
+        stray = position % self.FRAME_ALIGN
+        if stray:
+            # Half a sample got through; complete it, or every later one is noise.
+            position += writer.write(bytes(self.FRAME_ALIGN - stray))
+        self._written_bytes[uid] = position
+        self._unsynced.discard(uid)
+
+    def _note_write_error(self, uid: int, exc: OSError) -> None:
+        now = self._clock()
+        if not self.not_saving():
+            log.error(
+                "Could not save audio for user %s (%s). Still recording, and "
+                "trying again with each packet.",
+                uid, exc,
+            )
+        self._write_errors += 1
+        self._last_write_error = now
+        if uid in self._writers:
+            self._unsynced.add(uid)
+
     def write(
         self,
         user: discord.Member | discord.User | None,
         data: voice_recv.VoiceData,
     ) -> None:
-        if user is None:
+        """Save one packet. A disk error loses that packet, not the recording.
+
+        Nothing may escape to the receive library: its router thread stops at
+        the first exception and closes this sink on the way out, which ended
+        every speaker's track while the bot still said it was recording (#1614).
+        """
+        if user is None or self._closed:
             return
+        try:
+            self._write_packet(user, data)
+        except OSError as exc:
+            self._note_write_error(user.id, exc)
+
+    def _write_packet(
+        self,
+        user: discord.Member | discord.User,
+        data: voice_recv.VoiceData,
+    ) -> None:
         opus_bytes = data.opus
         if not opus_bytes:
             # FakePackets (jitter-buffer PLC) have no decrypted_data — skip them.
@@ -863,6 +916,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
             self._settled[uid][0] += 1
 
         # Place this packet on the session timeline before writing anything.
+        if uid in self._unsynced:
+            self._resync(uid)
         self._fill_gap(uid)
 
         # DTX silence packet — write one 20 ms frame of silence.
@@ -936,16 +991,21 @@ class PerUserPCMSink(voice_recv.AudioSink):
             if pad_to is None
             else self._elapsed_bytes(self._t0 + pad_to)
         )
+        self._closed_seconds = target / self.BYTES_PER_SECOND
         for uid in self._writers:
             try:
+                if uid in self._unsynced:
+                    self._resync(uid)
                 self._write_silence(uid, target - self._written_bytes[uid])
             except Exception as exc:
+                self._write_errors += 1
                 log.warning("Error tail-padding track for user %s: %s", uid, exc)
 
         for uid, writer in self._writers.items():
             try:
                 writer.close()
             except Exception as exc:
+                self._write_errors += 1
                 log.warning("Error closing track writer for user %s: %s", uid, exc)
 
         for uid, stats in self._stats.items():
@@ -1007,6 +1067,37 @@ class PerUserPCMSink(voice_recv.AudioSink):
     def audio_files(self) -> dict[int, Path]:
         """Dict of user_id → on-disk headerless 16 kHz mono s16le path."""
         return dict(self._paths)
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    #: How long after the last failed write the tracks still count as not saving.
+    NOT_SAVING_SECONDS = 10.0
+
+    def not_saving(self) -> bool:
+        """True while audio is being lost because it can't be written (#1614)."""
+        last = self._last_write_error
+        return last is not None and self._clock() - last < self.NOT_SAVING_SECONDS
+
+    def recorded_seconds(self, duration_s: int) -> int:
+        """How much of *duration_s* these tracks cover, for the backend (#1614).
+
+        The backend refuses tracks shorter than the duration it is given,
+        because that is what a broken timeline looks like. So this gives a
+        shorter one only where the reason is known: the tracks were closed
+        before the stop, or the disk refused the end of them. Any other short
+        track is still reported against the full duration and still refused.
+        """
+        seconds = duration_s
+        if self._closed_seconds is not None:
+            seconds = min(seconds, int(self._closed_seconds))
+        if self._write_errors:
+            sizes = [p.stat().st_size for p in self._paths.values() if p.exists()]
+            if sizes:
+                seconds = min(seconds, max(sizes) // self.BYTES_PER_SECOND)
+        # A normal stop can land a sample under the second through rounding.
+        return seconds if duration_s - seconds > 1 else duration_s
 
     def bytes_written(self) -> dict[int, int]:
         """Dict of user_id → total bytes streamed so far (track wall-clock position)."""
@@ -1803,6 +1894,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         handed_off = False
         try:
             rec.sink.close(pad_to=float(duration_s))
+            duration_s = _recorded_seconds(rec, duration_s)
             health = _assess_capture(rec)
             speech = rec.sink.speech_bytes_written()
             silent_ids = {str(uid) for uid in (uncaptured_member_ids or [])}
@@ -2155,6 +2247,41 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         asyncio.create_task(_go(), name=f"trouble-{rec.guild_id}")
 
+    def _say_not_saving(self, rec: "_RecordingSession") -> None:
+        """Tell the channel the disk is refusing the audio (#1614), at most
+        every ``TROUBLE_EVERY_SECONDS``."""
+        now = time.monotonic()
+        if (
+            rec.not_saving_at is not None
+            and now - rec.not_saving_at < self.TROUBLE_EVERY_SECONDS
+        ):
+            return
+        rec.not_saving_at = now
+        asyncio.create_task(
+            self._post_quietly(rec, faces.audio_not_saving(_label(rec))),
+            name=f"not-saving-{rec.guild_id}",
+        )
+
+    async def _end_cut_off(self, guild_id: int, rec: "_RecordingSession") -> None:
+        """End a recording whose capture has already stopped (#1614).
+
+        The receive library closes the sink when the voice connection is gone
+        for good (someone disconnected the bot, or its reconnects ran out), and
+        nothing else in the cog hears about it. Left alone, the recording went
+        on saying it was running until somebody pressed stop. What was captured
+        is handed over as it would be at any other stop.
+        """
+        if self._active.get(guild_id) is not rec:
+            return
+        log.warning(
+            "Capture ended early for recording=%s: ending it and sending what was saved",
+            rec.session_id or f"test:{rec.test_id}",
+        )
+        # A test says one thing, when it ends.
+        if rec.test_id is None:
+            await self._post_quietly(rec, faces.recording_cut_off(_label(rec)))
+        await self._stop_recording(guild_id, rec.text_channel)
+
     async def _post_quietly(self, rec: "_RecordingSession", embed: discord.Embed) -> None:
         channel = rec.text_channel
         if channel is None:
@@ -2217,18 +2344,41 @@ class RecordingCog(commands.Cog, name="Recording"):
             task.cancel()
 
     async def _status_publisher(self, guild_id: int) -> None:
+        failing = False
         try:
             while guild_id in self._active:
                 rec = self._active[guild_id]
-                payload = build_recording_status(self.bot, rec)
-                await self._publish_status(guild_id, payload)
-                if (payload.get("audio_health") or {}).get("damaged") is True:
-                    self._sound_trouble(rec)
+                if rec.sink.closed is True:
+                    # Its own task: stopping cancels this one.
+                    asyncio.create_task(
+                        self._end_cut_off(guild_id, rec), name=f"cut-off-{guild_id}"
+                    )
+                    return
+                try:
+                    await self._publish_tick(guild_id, rec)
+                    failing = False
+                except Exception as exc:  # noqa: BLE001
+                    # One bad tick must not end the loop: it is also what
+                    # notices a recording that was cut off (#1614).
+                    if not failing:
+                        log.warning(
+                            "Could not build recording status for guild %s: %s",
+                            guild_id, exc,
+                        )
+                    failing = True
                 await asyncio.sleep(2)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             log.warning("Recording status publisher stopped for guild %s: %s", guild_id, exc)
+
+    async def _publish_tick(self, guild_id: int, rec: "_RecordingSession") -> None:
+        payload = build_recording_status(self.bot, rec)
+        await self._publish_status(guild_id, payload)
+        if (payload.get("audio_health") or {}).get("damaged") is True:
+            self._sound_trouble(rec)
+        if payload.get("not_saving") is True:
+            self._say_not_saving(rec)
 
     async def _publish_status(self, guild_id: int, payload: dict) -> None:
         try:
@@ -2249,6 +2399,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         # are the same length and the duration invariant (#324) holds. Idempotent
         # — cleanup() normally closed them at stop, using the clock instead.
         rec.sink.close(pad_to=float(duration_s))
+        duration_s = _recorded_seconds(rec, duration_s)
         health = _assess_capture(rec)
 
         audio_files = rec.sink.audio_files
@@ -2609,6 +2760,18 @@ def _damaged_names(bot, rec: "_RecordingSession", health: dict) -> list[str] | N
 # ── Data class ─────────────────────────────────────────────────────────────────
 
 
+def _recorded_seconds(rec: "_RecordingSession", duration_s: int) -> int:
+    """The duration to report for *rec*; see ``PerUserPCMSink.recorded_seconds``."""
+    seconds = rec.sink.recorded_seconds(duration_s)
+    if not isinstance(seconds, int) or seconds >= duration_s:
+        return duration_s
+    log.warning(
+        "Recording %s ran %ds but its tracks end at %ds; reporting what was captured",
+        rec.session_id or f"test:{rec.test_id}", duration_s, seconds,
+    )
+    return seconds
+
+
 class _RecordingSession:
     """Holds all state for one active or recently-completed recording."""
 
@@ -2619,7 +2782,7 @@ class _RecordingSession:
         "started_at", "started_utc", "auto_stop_handle", "announced_in",
         "test_id", "started_by", "test_seconds", "session_number",
         "live_health", "receive_at_stop",
-        "chime", "keys_ok", "trouble_at",
+        "chime", "keys_ok", "trouble_at", "not_saving_at",
     )
 
     def __init__(
@@ -2682,6 +2845,7 @@ class _RecordingSession:
         self.chime = True
         self.keys_ok: bool | None = None
         self.trouble_at: float | None = None
+        self.not_saving_at: float | None = None  # the same, for #1614's post
 
 
 # ── The posts' pieces (lane 10) ───────────────────────────────────────────────
