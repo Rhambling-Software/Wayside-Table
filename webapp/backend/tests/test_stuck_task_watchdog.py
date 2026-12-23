@@ -267,6 +267,7 @@ async def test_a_terminal_row_is_never_touched(engine):
             "workbench": 0,
             "map": 0,
             "import": 0,
+            "backup": 0,
         }
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)

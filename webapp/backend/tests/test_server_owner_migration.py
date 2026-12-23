@@ -98,6 +98,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and k != "campaign_invitation"
         # And again (``e1541a1b2c3d``, ``voices_to_name``, #1541).
         and k != "voices_to_name"
+        # And again (``f1602a1b2c3d``, ``backup_failed``, #1602).
+        and k != "backup_failed"
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS
@@ -119,7 +121,7 @@ def test_the_widened_subject_type_check_is_the_list_in_the_model():
         for s in SUBJECT_TYPES
         if s not in later.DISCUSSION_SUBJECTS
         # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``lore_entry``).
-        and s not in ("lore_entry", "campaign_invite")
+        and s not in ("lore_entry", "campaign_invite", "backup_log")
     )
     assert _values(later.SUBJECT_TYPES_SQL_BEFORE) == _values(module.SUBJECT_TYPES_SQL)
     assert "server_ownership_offer" in SUBJECT_TYPES

@@ -83,6 +83,7 @@ def test_the_lists_are_the_models():
         "campaign_invitation",
         # And ``e1541a1b2c3d`` (#1541).
         "voices_to_name",
+        "backup_failed",  # ``f1602a1b2c3d`` (#1602)
     }
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
@@ -95,7 +96,9 @@ def test_the_lists_are_the_models():
     # this migration's list is a historical fact now too, not the union in
     # force — the model's list without that one.
     assert _values(module.SUBJECT_TYPES_SQL) == tuple(
-        s for s in SUBJECT_TYPES if s not in ("lore_entry", "campaign_invite")
+        s
+        for s in SUBJECT_TYPES
+        if s not in ("lore_entry", "campaign_invite", "backup_log")
     )
     assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(
         _load(BEFORE, "f1a3c5e7b9d2").SUBJECT_TYPES_SQL

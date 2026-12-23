@@ -9,7 +9,7 @@ import logging
 from celery.exceptions import Retry as CeleryRetry
 import httpx  # noqa: F401 — used by process_audio's autoretry_for (#398)
 
-from app.metrics import backup_failed_total, bot_event_delivery_failed_total
+from app.metrics import bot_event_delivery_failed_total
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry
 from app.models.session import Session
@@ -7027,7 +7027,7 @@ _SCHEDULED_BACKUP_NAMES = (
 def run_scheduled_backup(force: bool = False) -> None:
     """Run a pg_dump backup if backups are enabled in admin settings.
 
-    Runs daily via Celery Beat.  Reads configuration from app_settings
+    Runs at 03:00 UTC via Celery Beat.  Reads configuration from app_settings
     (key: backup_config).  Does nothing if backups are disabled unless
     force=True (used by the admin "Run now" button).
     """
@@ -7038,109 +7038,64 @@ def run_scheduled_backup(force: bool = False) -> None:
 
 async def _run_backup_async(*, force: bool = False) -> None:
     import logging
-    import os
-    import subprocess
     from datetime import datetime, timezone
     from pathlib import Path
 
-    from sqlalchemy.engine import make_url
-
+    from app.config import settings
     from app.database import task_session
     from app.models.backup_log import BackupLog, BackupStatus
+    from app.services.backup_dump_service import (
+        check_dump_client,
+        clear_abandoned_partials,
+        write_database_dump,
+    )
     from app.services.backup_path_service import (
         get_backup_root,
         resolve_backup_destination,
     )
     from app.services.settings_service import (
-        KEY_BACKUP_CONFIG,
         get_backup_config,
-        get_setting,
+        scheduled_backups_are_on,
     )
 
     logger = logging.getLogger(__name__)
 
     async with task_session() as db:
-        raw_config = await get_setting(db, KEY_BACKUP_CONFIG) or {}
-        if not bool(raw_config.get("enabled", False)) and not force:
+        # The same default the admin page shows. Reading the stored row directly made "nothing saved yet"
+        # mean off here while the page said on, so an instance nobody had
+        # pressed Save on was never backed up (#1602).
+        if not force and not await scheduled_backups_are_on(db):
             return
 
+        # Committed before anything is written, so a run that is killed leaves
+        # a row saying it started, for the watchdog to mark as failed, rather
+        # than no trace of the night at all.
         log = BackupLog()
         db.add(log)
-        await db.flush()
+        await db.commit()
 
         try:
             config = await get_backup_config(db)
             dest_dir = resolve_backup_destination(config.destination_path)
             dest_dir.mkdir(parents=True, exist_ok=True)
+            clear_abandoned_partials(dest_dir)
 
             timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             filename = f"questboard_{timestamp}.dump"
             dest_path = dest_dir / filename
 
-            from app.config import settings
-
-            # pg_dump needs to see every table, so it must run as the migrate
-            # role (which owns the schema), not the DML-only app role used by
-            # database_url.
-            db_url = make_url(settings.database_migrate_url.replace("+asyncpg", ""))
-            if not db_url.username or not db_url.password or not db_url.database:
-                raise RuntimeError("Database URL is missing pg_dump connection details")
-
-            pg_dump_env = {
-                **os.environ,
-                "PGPASSWORD": db_url.password,
-            }
-            host = db_url.host or "localhost"
-            port = str(db_url.port or 5432)
-
-            # Refuse to write a dump this server could not restore (#429).
-            # Checked before the file is created, so a mismatch is a failed
-            # backup in backup_logs rather than a success recording an
-            # unrestorable artefact.
-            from sqlalchemy import text as _text
-
-            from app.services.backup_client_service import (
-                check_dump_client_compatibility,
-                local_pg_dump_major,
-                server_major_from_version_num,
-            )
-
-            server_version_num = await db.scalar(_text("SHOW server_version_num"))
-            check_dump_client_compatibility(
-                local_pg_dump_major(),
-                server_major_from_version_num(
-                    int(server_version_num) if server_version_num else None
-                ),
-            )
-
-            result = subprocess.run(
-                [
-                    "pg_dump",
-                    "--format=custom",
-                    f"--file={dest_path}",
-                    "--host",
-                    host,
-                    "--port",
-                    port,
-                    "--username",
-                    db_url.username,
-                    db_url.database,
-                ],
-                capture_output=True,
-                env=pg_dump_env,
-                timeout=300,
-            )
-
-            if result.returncode != 0:
-                raise RuntimeError(result.stderr.decode() or "pg_dump exited non-zero")
-
-            size = dest_path.stat().st_size
+            await check_dump_client(db)
+            # Ends the read transaction: a dump can take long enough that
+            # holding one open would keep vacuum waiting.
+            await db.commit()
+            size = write_database_dump(dest_path)
             artefacts = [dest_path]
             # Where the dump is, recorded the moment it exists and never
             # overwritten (#753). A run that fails after this point — the audio
             # snapshot, or shipping — still leaves a readable dump on disk, and
             # the row should say where rather than make an operator hunt for it.
             log.destination = str(dest_path)
+            await db.commit()
 
             # Snapshot the audio volume (#414). The dump cannot contain it —
             # the recordings are files, and only their metadata is in Postgres.
@@ -7158,6 +7113,7 @@ async def _run_backup_async(*, force: bool = False) -> None:
                     # it without deriving the name from the dump's timestamp
                     # (#795, IS-396).
                     log.audio_archive_path = str(audio_archive)
+                    await db.commit()
 
             # Snapshot the uploaded-media volume (#795, IS-396, A6). On by
             # default, unlike the audio snapshot above — see
@@ -7180,6 +7136,7 @@ async def _run_backup_async(*, force: bool = False) -> None:
                     artefacts.append(media_archive)
                     size += media_size
                     log.media_archive_path = str(media_archive)
+                    await db.commit()
 
             # Enforce retention: keep only the N most recent backups. Applied
             # before shipping so a run that prunes then fails to ship still
@@ -7196,6 +7153,7 @@ async def _run_backup_async(*, force: bool = False) -> None:
             # operator's, and this never deletes them. `max(1, …)` for the same
             # reason: a stored count of 0 would prune this run's own dump.
             keep = max(1, config.retention_count)
+            kept_files: list[Path] = []
             for pattern, scheduled_name in _SCHEDULED_BACKUP_NAMES:
                 existing = sorted(
                     p for p in dest_dir.glob(pattern) if scheduled_name.match(p.name)
@@ -7208,12 +7166,15 @@ async def _run_backup_async(*, force: bool = False) -> None:
                             f"Refusing to delete backup outside root: {old}"
                         ) from exc
                     old.unlink(missing_ok=True)
+                kept_files += [p for p in existing[-keep:] if p not in artefacts]
 
             # Ship off-host. A failure here fails the whole backup, even though
             # pg_dump succeeded: a dump that exists only on the machine it is
             # backing up is exactly the state #414 exists to stop recording as
-            # a success. The local files are kept regardless — the next run
-            # copies them too, since rclone copy is additive.
+            # a success. The local files are kept regardless, and every
+            # kept file is offered each time, this run's first: a night the
+            # remote was unreachable is made good by the next one. rclone
+            # skips what is already there.
             #
             # The remote goes in its own column, beside the local path rather
             # than over it (#753): ship_to_remote returns the *redacted* spec,
@@ -7224,7 +7185,7 @@ async def _run_backup_async(*, force: bool = False) -> None:
                 from app.services.backup_offsite_service import ship_to_remote
 
                 log.remote_destination = ship_to_remote(
-                    artefacts,
+                    artefacts + kept_files,
                     config.remote,
                     config_path=settings.rclone_config_path or None,
                 )
@@ -7235,13 +7196,60 @@ async def _run_backup_async(*, force: bool = False) -> None:
 
         except Exception as exc:
             logger.error("run_scheduled_backup failed: %s", exc)
-            backup_failed_total.inc()
+            # Whatever the row already recorded was committed as it happened;
+            # this only clears a transaction the failure may have broken.
+            await db.rollback()
+            await db.refresh(log)
             log.status = BackupStatus.failed
             log.completed_at = datetime.now(timezone.utc)
             log.error_message = str(exc)
 
         await db.commit()
         logger.info("run_scheduled_backup: status=%s", log.status.value)
+        # Someone who pressed "Back up now" is looking at the page. Nobody is
+        # looking at three in the morning.
+        if log.status == BackupStatus.failed and not force:
+            await _tell_admins_a_backup_failed(db, [log.id])
+
+
+async def _tell_admins_a_backup_failed(db, log_ids: list) -> None:
+    """Put a failed scheduled backup in every administrator's bell (#1603).
+
+    A failure used to be a row on a page nobody opens until they need a backup.
+    Never raises: the row already says what happened.
+    """
+    import logging
+
+    from sqlalchemy import select
+
+    from app.models.notification import NotificationKind
+    from app.models.user import User
+    from app.services.notification_service import notify
+
+    try:
+        admins = list(
+            await db.scalars(
+                select(User.id).where(
+                    User.is_admin.is_(True), User.is_system.is_(False)
+                )
+            )
+        )
+        for log_id in log_ids:
+            await notify(
+                db,
+                kind=NotificationKind.backup_failed,
+                subject_type="backup_log",
+                subject_id=log_id,
+                recipients=admins,
+                campaign_id=None,
+                actor_id=None,
+            )
+        await db.commit()
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Could not tell the administrators that a backup failed"
+        )
+        await db.rollback()
 
 
 # Prose, explicitly. generate_structured_text defaults to json_mode=True with the
@@ -8977,6 +8985,7 @@ async def _unstick_lost_tasks_async(
     from sqlalchemy import select
 
     from app.database import task_session
+    from app.models.backup_log import BackupLog, BackupStatus
     from app.models.generation_result import (
         GENERATION_STATUS_FAILED,
         GENERATION_STATUS_PENDING,
@@ -8999,6 +9008,7 @@ async def _unstick_lost_tasks_async(
         "workbench": 0,
         "map": 0,
         "import": 0,
+        "backup": 0,
     }
 
     # The message every unstuck row carries. It says what happened and what to
@@ -9176,6 +9186,24 @@ async def _unstick_lost_tasks_async(
                 )
         drop_stale_import_walks(cutoff)
 
+        # ── Backups whose worker was lost (#1603) ─────────────────────────────
+        stuck_backups = (
+            await db.scalars(
+                select(BackupLog).where(
+                    BackupLog.status == BackupStatus.pending,
+                    BackupLog.started_at < cutoff,
+                )
+            )
+        ).all()
+        for stuck_backup in stuck_backups:
+            stuck_backup.status = BackupStatus.failed
+            stuck_backup.completed_at = datetime.now(timezone.utc)
+            stuck_backup.error_message = (
+                "The backup did not finish: the worker was restarted or killed "
+                "while it ran."
+            )
+            counts["backup"] += 1
+
         total = sum(counts.values())
         if total:
             # Auditable, as the issue asks: counts only, never user content.
@@ -9187,7 +9215,8 @@ async def _unstick_lost_tasks_async(
                     f"state for more than {threshold_hours}h: "
                     f"{counts['audio']} audio, {counts['lore']} lore, "
                     f"{counts['draft']} draft, {counts['workbench']} workbench, "
-                    f"{counts['map']} map, {counts['import']} import"
+                    f"{counts['map']} map, {counts['import']} import, "
+                    f"{counts['backup']} backup"
                 ),
                 context={"threshold_hours": threshold_hours, **counts},
             )
@@ -9195,6 +9224,8 @@ async def _unstick_lost_tasks_async(
             logger.warning(
                 "unstick_lost_tasks: released %d stranded row(s) %s", total, counts
             )
+            if stuck_backups:
+                await _tell_admins_a_backup_failed(db, [b.id for b in stuck_backups])
         else:
             logger.info("unstick_lost_tasks: nothing stranded")
 

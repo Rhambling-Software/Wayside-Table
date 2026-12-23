@@ -8,8 +8,8 @@ A backup that only exists on the machine it protects is not a backup.
 
 Two pieces live here:
 
-* :func:`snapshot_audio_volume` — a tar of the audio volume, which the DB dump
-  does not and cannot contain.
+* :func:`snapshot_directory` — a tar of a volume of files (the recordings, the
+  uploaded media), which the DB dump does not and cannot contain.
 * :func:`ship_to_remote` — an ``rclone copy`` of the finished artefacts to
   wherever the operator has configured.
 
@@ -26,6 +26,8 @@ import shutil
 import subprocess
 import tarfile
 from pathlib import Path
+
+from app.services.backup_dump_service import PARTIAL_SUFFIX
 
 log = logging.getLogger(__name__)
 
@@ -187,8 +189,14 @@ def snapshot_directory(
             return None
         return member
 
-    with tarfile.open(dest_path, "w:gz") as tar:
-        tar.add(source_dir, arcname=".", filter=kept)
+    # Renamed into place once whole, for the reason write_database_dump gives.
+    partial = dest_path.with_name(dest_path.name + PARTIAL_SUFFIX)
+    try:
+        with tarfile.open(partial, "w:gz") as tar:
+            tar.add(source_dir, arcname=".", filter=kept)
+        partial.replace(dest_path)
+    finally:
+        partial.unlink(missing_ok=True)
     return dest_path.stat().st_size
 
 

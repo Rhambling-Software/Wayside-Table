@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.metrics import bot_event_delivery_failed_total
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink
 from app.models.session import SchedulingMode, Session, SessionStatus
@@ -170,11 +169,11 @@ def test_send_session_proposed_falls_back_to_redis_when_http_fails(
 def test_send_session_proposed_total_delivery_failure_increments_counter(
     mock_post,
     mock_publish,
+    worker_metrics,
 ):
     """Both the HTTP fast path and the Redis stream fallback fail: the task
     retries (re-raising the triggering exception, per Celery's `self.retry(exc=exc)`
     semantics) AND the failure is now observable via the counter."""
-    before = bot_event_delivery_failed_total._value.get()
 
     with pytest.raises(RuntimeError, match="redis stream down"):
         send_session_proposed.run(
@@ -189,7 +188,7 @@ def test_send_session_proposed_total_delivery_failure_increments_counter(
             bot_key="secret",
         )
 
-    assert bot_event_delivery_failed_total._value.get() == before + 1
+    assert worker_metrics == {"bot_event_delivery_failed_total|": 1}
 
 
 async def test_vote_nonresponder_reminder_mentions_only_nonvoting_linked_players(

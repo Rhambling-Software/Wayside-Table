@@ -251,6 +251,7 @@ def test_the_canary_is_registered_and_scheduled_monthly():
 
     entry = celery_app.conf.beat_schedule["provider-canary"]
     assert entry["task"] == "app.tasks.canary_tasks.provider_canary"
-    # Monthly: between 28 and 31 days, expressed in seconds.
-    assert 28 * 86400 <= entry["schedule"] <= 31 * 86400
+    # One day of the month, at one time.
+    assert entry["schedule"].day_of_month == {1}
+    assert len(entry["schedule"].hour) == len(entry["schedule"].minute) == 1
     assert "app.tasks.canary_tasks" in celery_app.conf.include

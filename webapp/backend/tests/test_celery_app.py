@@ -1,6 +1,5 @@
 """Tests for Celery app wiring: the task_failure signal -> metrics hook."""
 
-from app.metrics import celery_task_failed_total
 from app.tasks.celery_app import _record_task_failure
 
 
@@ -8,25 +7,21 @@ class _FakeTask:
     name = "app.tasks.reminder_tasks.some_task"
 
 
-def test_task_failure_signal_handler_increments_labelled_counter():
-    before = celery_task_failed_total.labels(task_name=_FakeTask.name)._value.get()
-
+def test_task_failure_signal_handler_increments_labelled_counter(worker_metrics):
     _record_task_failure(sender=_FakeTask())
 
-    after = celery_task_failed_total.labels(task_name=_FakeTask.name)._value.get()
-    assert after == before + 1
+    assert worker_metrics == {f"celery_task_failed_total|{_FakeTask.name}": 1}
 
 
-def test_task_failure_signal_handler_falls_back_to_unknown_without_sender():
-    before = celery_task_failed_total.labels(task_name="unknown")._value.get()
-
+def test_task_failure_signal_handler_falls_back_to_unknown_without_sender(
+    worker_metrics,
+):
     _record_task_failure(sender=None)
 
-    after = celery_task_failed_total.labels(task_name="unknown")._value.get()
-    assert after == before + 1
+    assert worker_metrics == {"celery_task_failed_total|unknown": 1}
 
 
-def test_task_failure_signal_is_registered_with_celery():
+def test_task_failure_signal_is_registered_with_celery(worker_metrics):
     """The handler must actually be connected to Celery's task_failure signal,
     not just defined, so every task is covered without per-task wiring.
     Emit the real signal (rather than calling the handler directly) to prove
@@ -35,12 +30,9 @@ def test_task_failure_signal_is_registered_with_celery():
     from celery.signals import task_failure
 
     fake_task = _FakeTask()
-    before = celery_task_failed_total.labels(task_name=fake_task.name)._value.get()
-
     task_failure.send(sender=fake_task)
 
-    after = celery_task_failed_total.labels(task_name=fake_task.name)._value.get()
-    assert after == before + 1
+    assert worker_metrics == {f"celery_task_failed_total|{fake_task.name}": 1}
 
 
 # ── Broker publish must fail fast, not stall a request path (#286/#287) ───────
@@ -78,3 +70,30 @@ def test_visibility_timeout_still_exceeds_the_longest_eta():
     assert (
         celery_app.conf.broker_transport_options["visibility_timeout"] > 7 * 24 * 3600
     )
+
+
+def test_nothing_rarer_than_hourly_is_scheduled_by_interval():
+    """Beat counts an interval from when it first saw the entry, and its record of
+    that goes with the container. A daily interval on an instance redeployed
+    every day never comes round (#1602)."""
+    from app.tasks.celery_app import celery_app
+
+    by_interval = {
+        name: entry["schedule"]
+        for name, entry in celery_app.conf.beat_schedule.items()
+        if isinstance(entry["schedule"], (int, float)) and entry["schedule"] > 3600
+    }
+    assert by_interval == {}
+
+
+def test_the_backup_runs_at_three_in_the_morning_utc():
+    """The time the admin page gives."""
+    from app.tasks.celery_app import celery_app
+
+    [entry] = [
+        e
+        for e in celery_app.conf.beat_schedule.values()
+        if e["task"].endswith("run_scheduled_backup")
+    ]
+    assert (entry["schedule"].hour, entry["schedule"].minute) == ({3}, {0})
+    assert celery_app.conf.timezone == "UTC"

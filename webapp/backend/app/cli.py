@@ -14,8 +14,6 @@ Or via make:
 
 import argparse
 import asyncio
-import os
-import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -100,78 +98,30 @@ async def _refill_facets(system_key: str | None) -> None:
 
 
 async def _backup_now(destination_subpath: str = "") -> None:
-    from sqlalchemy.engine import make_url
-
-    from app.config import settings
+    from app.database import AsyncSessionLocal
+    from app.services.backup_client_service import BackupClientMismatchError
+    from app.services.backup_dump_service import (
+        BackupDumpError,
+        check_dump_client,
+        write_database_dump,
+    )
     from app.services.backup_path_service import resolve_backup_destination
 
     dest_dir = resolve_backup_destination(destination_subpath)
     dest_dir.mkdir(parents=True, exist_ok=True)
-
-    # pg_dump needs to see every table, so it must run as the migrate role
-    # (which owns the schema), not the DML-only app role used by database_url.
-    db_url = make_url(settings.database_migrate_url.replace("+asyncpg", ""))
-    if not db_url.username or not db_url.password or not db_url.database:
-        print(
-            "ERROR: Database URL is missing pg_dump connection details.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    # Refuse to write a dump this server could not restore (#429). This path
-    # matters most: it is the one docs/OPERATIONS.md tells an operator to run
-    # before a risky upgrade, so a silently-unrestorable file here is produced
-    # at the exact moment someone is relying on it.
-    from app.services.backup_client_service import (
-        BackupClientMismatchError,
-        check_dump_client_compatibility,
-        local_pg_dump_major,
-        server_major_from_version_num,
-    )
-
-    try:
-        from sqlalchemy import text as _text
-
-        from app.database import AsyncSessionLocal
-
-        async with AsyncSessionLocal() as _db:
-            server_num = await _db.scalar(_text("SHOW server_version_num"))
-        check_dump_client_compatibility(
-            local_pg_dump_major(),
-            server_major_from_version_num(int(server_num) if server_num else None),
-        )
-    except BackupClientMismatchError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        sys.exit(1)
-
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     dest_path = dest_dir / f"questboard_manual_{timestamp}.dump"
-    env = {
-        **os.environ,
-        "PGPASSWORD": db_url.password,
-    }
-    result = subprocess.run(
-        [
-            "pg_dump",
-            "--format=custom",
-            f"--file={dest_path}",
-            "--host",
-            db_url.host or "localhost",
-            "--port",
-            str(db_url.port or 5432),
-            "--username",
-            db_url.username,
-            db_url.database,
-        ],
-        capture_output=True,
-        env=env,
-        timeout=300,
-    )
-    if result.returncode != 0:
-        print(result.stderr.decode() or "pg_dump exited non-zero", file=sys.stderr)
-        sys.exit(1)
 
-    size = dest_path.stat().st_size
+    # The version check matters most here: this is what docs/OPERATIONS.md tells
+    # an operator to run before a risky upgrade, so an unrestorable file is
+    # produced at the exact moment someone is relying on it.
+    try:
+        async with AsyncSessionLocal() as db:
+            await check_dump_client(db)
+        size = write_database_dump(dest_path)
+    except (BackupClientMismatchError, BackupDumpError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
     print(f"Backup written to {dest_path} ({size} bytes).")
 
 

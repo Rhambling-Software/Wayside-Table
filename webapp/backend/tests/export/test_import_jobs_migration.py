@@ -35,7 +35,8 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``f1553a1b2c3d``, turns and lines on the screen, #1553,
+    the head is now ``f1602a1b2c3d``, a failed backup's notification, #1602,
+    which revises ``f1553a1b2c3d``, turns and lines on the screen, #1553,
     which revises ``f1552a1b2c3d``, the shared screen, #1552, which revises
     ``e1541a1b2c3d``, recording the room, #1541, which revises ``d1382a1b2c3d``, Foundry's clock and handouts, #1382,
     which revises ``b689a1b2c3d4``, a scene and its Foundry map, #689, which
@@ -44,7 +45,8 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f1553a1b2c3d"]
+    assert list(scripts.get_heads()) == ["f1602a1b2c3d"]
+    assert scripts.get_revision("f1602a1b2c3d").down_revision == "f1553a1b2c3d"
     assert scripts.get_revision("f1553a1b2c3d").down_revision == "f1552a1b2c3d"
     assert scripts.get_revision("f1552a1b2c3d").down_revision == "e1541a1b2c3d"
     assert scripts.get_revision("e1541a1b2c3d").down_revision == "d1382a1b2c3d"
@@ -367,15 +369,18 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
         return module
 
     templates = load("a125c0b1e5e1")
-    # Widened again since by ``e1541a1b2c3d`` (#1541), whose list is the
-    # model's now; this one is the model's without its kind.
+    # Widened again since by ``e1541a1b2c3d`` (#1541), then by
+    # ``f1602a1b2c3d`` (#1602), whose lists are the model's now.
     room = load("e1541a1b2c3d")
-    assert values(room.KINDS_SQL) == NOTIFICATION_KINDS
+    backup = load("f1602a1b2c3d")
+    assert (*backup.KINDS_BEFORE, "backup_failed") == NOTIFICATION_KINDS
+    assert (*backup.SUBJECT_TYPES_BEFORE, "backup_log") == SUBJECT_TYPES
+    assert values(room.KINDS_SQL) == backup.KINDS_BEFORE
     assert values(room.KINDS_SQL_BEFORE) == values(templates.KINDS_SQL)
     assert values(templates.KINDS_SQL) == tuple(
-        k for k in NOTIFICATION_KINDS if k != "voices_to_name"
+        k for k in NOTIFICATION_KINDS if k not in ("voices_to_name", "backup_failed")
     )
-    assert values(templates.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
+    assert values(templates.SUBJECT_TYPES_SQL) == backup.SUBJECT_TYPES_BEFORE
     assert values(templates.KINDS_SQL_BEFORE) == values(load("c1007a1b2c3d").KINDS_SQL)
     assert values(templates.SUBJECT_TYPES_SQL_BEFORE) == values(
         load("8a7b8c9d0e1f").SUBJECT_TYPES_SQL

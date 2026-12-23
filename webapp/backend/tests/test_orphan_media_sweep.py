@@ -244,7 +244,9 @@ def test_the_sweep_is_on_the_beat_schedule_once_daily():
         if e["task"] == "app.tasks.reminder_tasks.sweep_orphan_campaign_media"
     ]
     assert len(entries) == 1
-    assert entries[0]["schedule"] == 86400.0
+    schedule = entries[0]["schedule"]
+    assert len(schedule.hour) == len(schedule.minute) == 1
+    assert len(schedule.day_of_month) == 31
 
 
 # ── The purge ────────────────────────────────────────────────────────────────

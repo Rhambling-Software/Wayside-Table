@@ -83,12 +83,18 @@ def test_the_checks_are_the_union_and_the_models_lists():
     assert _values(module.KINDS_SQL) == tuple(
         k
         for k in NOTIFICATION_KINDS
-        if k not in ("level_waiting", "campaign_invitation", "voices_to_name")
+        if k
+        not in (
+            "level_waiting",
+            "campaign_invitation",
+            "voices_to_name",
+            "backup_failed",
+        )
     )
     assert _values(module.KINDS_SQL_BEFORE) == _values(_load("10b2c3d4e5f6").KINDS_SQL)
     # Widened again since (``a125c0b1e5e1``, ``campaign_invite``, #125).
     assert _values(module.SUBJECT_TYPES_SQL) == tuple(
-        s for s in SUBJECT_TYPES if s != "campaign_invite"
+        s for s in SUBJECT_TYPES if s not in ("campaign_invite", "backup_log")
     )
     assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(
         _load("7f2d0c1a3b4e").SUBJECT_TYPES_SQL

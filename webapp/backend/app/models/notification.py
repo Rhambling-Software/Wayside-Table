@@ -145,6 +145,9 @@ class NotificationKind(str, enum.Enum):
     # A room recording is transcribed and its voices wait to be named (#1541,
     # D394). GM-only. Widened into the CHECK by ``e1541a1b2c3d``.
     voices_to_name = "voices_to_name"
+    # A scheduled backup failed (#1602). For the instance's administrators, and
+    # about no campaign. Widened into the CHECK by ``f1602a1b2c3d``.
+    backup_failed = "backup_failed"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -185,8 +188,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` and ``SUBJECT_TYPES`` match ``a125c0b1e5e1``'s, the
-#: ones in force (``c1007a1b2c3d``'s union, plus ``campaign_invitation``).
+#: and ``NOTIFICATION_KINDS`` and ``SUBJECT_TYPES`` match ``f1602a1b2c3d``'s, the
+#: ones in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
@@ -210,6 +213,8 @@ SUBJECT_TYPES: tuple[str, ...] = (
     "lore_entry",
     # A single-use invite (#125, ``a125c0b1e5e1``).
     "campaign_invite",
+    # A backup that failed (``f1602a1b2c3d``).
+    "backup_log",
 )
 
 

@@ -1,5 +1,7 @@
 """Tests for backup task path and command hardening."""
 
+import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -7,9 +9,11 @@ import pytest
 from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
-from app.metrics import backup_failed_total
 from app.models.app_setting import AppSetting
+from app.models.audit_log import AuditLog
 from app.models.backup_log import BackupLog, BackupStatus
+from app.models.notification import Notification
+from app.models.user import User
 from app.tasks.reminder_tasks import _run_backup_async
 from app.services.backup_path_service import get_backup_root
 from app.services.settings_service import KEY_BACKUP_CONFIG, set_setting
@@ -101,8 +105,6 @@ async def test_run_backup_uses_scoped_destination_and_safe_pg_dump_args():
 
 
 async def test_run_backup_logs_invalid_destination_failure():
-    before = backup_failed_total._value.get()
-
     async with AsyncSessionLocal() as db:
         await set_setting(
             db,
@@ -123,8 +125,6 @@ async def test_run_backup_logs_invalid_destination_failure():
         assert row is not None
         assert row.status == BackupStatus.failed
         assert "within /app/backups" in (row.error_message or "")
-
-    assert backup_failed_total._value.get() == before + 1
 
 
 # ── #414: enabled by default, and an explicit opt-out is still honoured ────────
@@ -262,3 +262,290 @@ async def test_retention_never_deletes_a_manual_dump_or_the_one_just_taken():
         assert path.name in remaining
     scheduled = [n for n in remaining if not n.startswith("questboard_manual_")]
     assert scheduled == [older[-1].name, Path(row.destination).name]
+
+
+# ── #1602, #1603: the nightly run happens, and says so when it does not ───────
+
+
+@pytest.fixture
+async def no_backup_logs():
+    """These tests read the whole log, so nothing else may be in it."""
+
+    async def clear():
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                delete(Notification).where(Notification.subject_type == "backup_log")
+            )
+            await db.execute(delete(BackupLog))
+            await db.commit()
+
+    await clear()
+    yield
+    await clear()
+
+
+@pytest.fixture
+async def an_admin():
+    async with AsyncSessionLocal() as db:
+        admin = User(
+            oidc_sub="backup-admin",
+            oidc_issuer="http://test-issuer",
+            display_name="Backup Admin",
+            email="backup-admin@test.example",
+            is_admin=True,
+        )
+        db.add(admin)
+        await db.commit()
+    yield admin
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(Notification).where(Notification.user_id == admin.id))
+        await db.execute(delete(User).where(User.id == admin.id))
+        await db.commit()
+
+
+async def _logs() -> list[BackupLog]:
+    async with AsyncSessionLocal() as db:
+        return list(await db.scalars(select(BackupLog).order_by(BackupLog.started_at)))
+
+
+async def _told(user_id) -> list[Notification]:
+    async with AsyncSessionLocal() as db:
+        return list(
+            await db.scalars(
+                select(Notification).where(
+                    Notification.user_id == user_id,
+                    Notification.subject_type == "backup_log",
+                )
+            )
+        )
+
+
+async def _use_folder(name: str, keep: int) -> Path:
+    folder = get_backup_root() / name
+    folder.mkdir(parents=True, exist_ok=True)
+    for leftover in folder.iterdir():
+        leftover.unlink()
+    async with AsyncSessionLocal() as db:
+        await set_setting(
+            db,
+            KEY_BACKUP_CONFIG,
+            {
+                "enabled": True,
+                "destination_path": name,
+                "retention_count": keep,
+                "include_media": False,
+            },
+        )
+    return folder
+
+
+def _dump_that(outcome):
+    """A pg_dump that writes half its file, then does *outcome*."""
+
+    def run(command, capture_output=False, env=None, timeout=None):
+        if command[:2] == ["pg_dump", "--version"]:
+            return _fake_pg_dump_run(command)
+        target = next(arg for arg in command if arg.startswith("--file="))
+        Path(target.split("=", 1)[1]).write_bytes(b"half")
+        return outcome(command, timeout)
+
+    return run
+
+
+def _times_out(command, timeout):
+    raise subprocess.TimeoutExpired(command, timeout)
+
+
+def _runs_out_of_disk(command, _timeout):
+    return subprocess.CompletedProcess(command, 1, b"", b"No space left on device")
+
+
+async def test_the_nightly_run_backs_up_an_instance_nobody_has_configured(
+    no_backup_logs,
+):
+    """The page said backups were on; the task read the missing row as off."""
+    with patch("subprocess.run", side_effect=_fake_pg_dump_run):
+        await _run_backup_async()
+
+    [row] = await _logs()
+    assert row.status == BackupStatus.success
+
+
+async def test_a_nightly_run_that_cannot_read_its_settings_leaves_a_row(
+    no_backup_logs,
+):
+    async with AsyncSessionLocal() as db:
+        await set_setting(
+            db, KEY_BACKUP_CONFIG, {"enabled": True, "destination_path": "/etc"}
+        )
+
+    await _run_backup_async()
+
+    [row] = await _logs()
+    assert row.status == BackupStatus.failed
+
+
+async def test_the_nightly_run_respects_backups_being_turned_off(no_backup_logs):
+    async with AsyncSessionLocal() as db:
+        await set_setting(db, KEY_BACKUP_CONFIG, {"enabled": False})
+
+    with patch("subprocess.run", side_effect=_fake_pg_dump_run):
+        await _run_backup_async()
+
+    assert await _logs() == []
+
+
+@pytest.mark.parametrize(
+    ("outcome", "said"),
+    [
+        (_times_out, "BACKUP_DUMP_TIMEOUT_SECONDS"),
+        (_runs_out_of_disk, "No space left on device"),
+    ],
+)
+async def test_an_unfinished_dump_is_not_left_looking_like_a_backup(
+    no_backup_logs, outcome, said
+):
+    """Under its final name it counted as the newest backup, so a few bad nights
+    pushed every good one out through retention."""
+    folder = await _use_folder("unfinished-1602", keep=1)
+    good = folder / "questboard_20260801T030000Z.dump"
+    good.write_bytes(b"good")
+
+    with patch("subprocess.run", side_effect=_dump_that(outcome)):
+        await _run_backup_async()
+
+    [row] = await _logs()
+    assert row.status == BackupStatus.failed
+    assert said in row.error_message
+    assert [p.name for p in folder.iterdir()] == [good.name]
+
+
+async def test_a_run_that_is_killed_leaves_a_row(no_backup_logs):
+    """The row was only flushed, so a killed worker rolled it away and the night
+    left no trace."""
+    await _use_folder("killed-1602", keep=1)
+
+    class Killed(BaseException):
+        pass
+
+    def killed(_command, _timeout):
+        raise Killed
+
+    with patch("subprocess.run", side_effect=_dump_that(killed)):
+        with pytest.raises(Killed):
+            await _run_backup_async()
+
+    [row] = await _logs()
+    assert row.status == BackupStatus.pending
+
+
+async def test_what_a_killed_run_left_is_cleared_once_it_is_old(no_backup_logs):
+    import os
+
+    folder = await _use_folder("abandoned-1602", keep=5)
+    old = folder / "questboard_20260801T030000Z.dump.partial"
+    recent = folder / "questboard_20260802T030000Z.dump.partial"
+    for path in (old, recent):
+        path.write_bytes(b"half")
+    two_days_ago = datetime.now(timezone.utc).timestamp() - 2 * 86400
+    os.utime(old, (two_days_ago, two_days_ago))
+
+    with patch("subprocess.run", side_effect=_fake_pg_dump_run):
+        await _run_backup_async()
+
+    # The recent one may be another run's, still being written.
+    assert not old.exists()
+    assert recent.exists()
+
+
+async def test_administrators_are_told_when_the_nightly_run_fails(
+    no_backup_logs, an_admin
+):
+    await _use_folder("told-1602", keep=1)
+
+    with patch("subprocess.run", side_effect=_dump_that(_runs_out_of_disk)):
+        await _run_backup_async()
+
+    [row] = await _logs()
+    [told] = await _told(an_admin.id)
+    assert (told.kind, told.subject_id) == ("backup_failed", row.id)
+
+
+async def test_back_up_now_failing_tells_nobody(no_backup_logs, an_admin):
+    """Whoever pressed it is looking at the page that shows it."""
+    await _use_folder("forced-1602", keep=1)
+
+    with patch("subprocess.run", side_effect=_dump_that(_runs_out_of_disk)):
+        await _run_backup_async(force=True)
+
+    [row] = await _logs()
+    assert row.status == BackupStatus.failed
+    assert await _told(an_admin.id) == []
+
+
+async def test_the_watchdog_fails_a_backup_whose_worker_was_lost(
+    no_backup_logs, an_admin
+):
+    from app.tasks.reminder_tasks import _unstick_lost_tasks_async
+
+    now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as db:
+        lost = BackupLog(started_at=now - timedelta(days=2))
+        running = BackupLog(started_at=now)
+        db.add_all([lost, running])
+        await db.commit()
+
+    counts = await _unstick_lost_tasks_async()
+    # Committed, so later tests that read the whole audit log would see it.
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(AuditLog).where(AuditLog.event == "tasks.unstuck"))
+        await db.commit()
+
+    assert counts["backup"] == 1
+    by_id = {row.id: row for row in await _logs()}
+    assert by_id[lost.id].status == BackupStatus.failed
+    assert "did not finish" in by_id[lost.id].error_message
+    assert by_id[running.id].status == BackupStatus.pending
+    assert [n.subject_id for n in await _told(an_admin.id)] == [lost.id]
+
+
+async def test_the_bell_links_a_failed_backup_to_the_backup_page(
+    admin_client, admin_user, db
+):
+    """It belongs to no campaign, which is what the bell's rules are written
+    around."""
+    from app.models.notification import NotificationKind
+    from app.services.notification_service import notify
+
+    log = BackupLog(status=BackupStatus.failed)
+    db.add(log)
+    await db.flush()
+    await notify(
+        db,
+        kind=NotificationKind.backup_failed,
+        subject_type="backup_log",
+        subject_id=log.id,
+        recipients=[admin_user.id],
+        campaign_id=None,
+        actor_id=None,
+    )
+    await db.flush()
+
+    listed = (await admin_client.get("/api/me/notifications")).json()
+    [item] = [i for i in listed["items"] if i["kind"] == "backup_failed"]
+    assert item["what"] == "A scheduled backup failed"
+    assert item["href"] == "/admin/backup"
+
+
+async def test_the_log_shows_where_the_uploaded_files_went(admin_client, db):
+    row = BackupLog(
+        status=BackupStatus.success,
+        destination="/b/questboard.dump",
+        media_archive_path="/b/questboard_media.tar.gz",
+    )
+    db.add(row)
+    await db.flush()
+
+    listed = (await admin_client.get("/api/admin/backup/logs")).json()
+    [item] = [i for i in listed if i["id"] == str(row.id)]
+    assert item["media_archive_path"] == "/b/questboard_media.tar.gz"

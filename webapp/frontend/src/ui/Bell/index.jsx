@@ -84,6 +84,8 @@ export const NOTE_ICON = {
   // "Level 4 is waiting for Tam Ridley" (D255, #1007): the icon the sheet's
   // own "Level 4 is waiting" wears.
   level: "xp",
+  // A scheduled backup failed (#1602): the icon Administration gives Backup.
+  backup: "lock",
 };
 
 function Row({ item, onRead }) {

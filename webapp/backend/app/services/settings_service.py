@@ -1921,6 +1921,16 @@ class BackupConfig:
     include_media: bool = True
 
 
+async def scheduled_backups_are_on(db: AsyncSession) -> bool:
+    """``get_backup_config``'s ``enabled``, without reading the rest.
+
+    The rest can be refused (a destination outside the backup root), and the
+    nightly run has to know it was wanted before it can record that it failed.
+    """
+    value = await get_setting(db, KEY_BACKUP_CONFIG) or {}
+    return bool(value.get("enabled", _DEFAULT_BACKUP_ENABLED))
+
+
 async def get_backup_config(db: AsyncSession) -> BackupConfig:
     """Return the database backup configuration, with defaults if not set.
 

@@ -162,6 +162,8 @@ export const NOTE_KIND = {
   // "Dana invited you to The Salt Chapel." (#125): about people, and the row
   // has no campaign of its own, the invitee not being a member yet.
   campaign_invitation: "members",
+  // A scheduled backup failed (#1602): the administrators' news.
+  backup_failed: "backup",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

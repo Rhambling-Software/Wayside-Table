@@ -178,6 +178,9 @@ class Settings(BaseSettings):
     # key can leak from. Blank uses rclone's own defaults, which includes its
     # RCLONE_CONFIG_* environment variables — the natural choice for Compose.
     rclone_config_path: str = ""
+    # How long pg_dump may take before the backup is called failed (#1602).
+    # Five minutes was not enough for a database with a few years in it.
+    backup_dump_timeout_seconds: int = 3600
 
     # ── Media storage ──────────────────────────────────────────────────────────
     # Filesystem root for uploaded images. Served at MEDIA_URL by the backend.

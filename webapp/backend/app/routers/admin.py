@@ -1119,6 +1119,7 @@ async def list_backup_logs(
             destination=r.destination,
             remote_destination=r.remote_destination,
             audio_archive_path=r.audio_archive_path,
+            media_archive_path=r.media_archive_path,
             error_message=r.error_message,
         )
         for r in rows.scalars()

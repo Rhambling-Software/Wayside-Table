@@ -203,6 +203,36 @@ def reset_asr_capability_cache():
 
 
 @pytest.fixture(autouse=True)
+def worker_metrics(monkeypatch):
+    """The worker's metrics hash, in memory and empty for each test (#1603).
+
+    Yields it, so a test can say what the worker has counted or look at it.
+    """
+    from app import metrics
+
+    counted: dict[str, float] = {}
+
+    class _Store:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def hincrby(self, _key, field, amount):
+            counted[field] = counted.get(field, 0) + amount
+
+        def hset(self, _key, field, value):
+            counted[field] = value
+
+        def hgetall(self, _key):
+            return {field: str(value) for field, value in counted.items()}
+
+    monkeypatch.setattr(metrics, "_worker_store", _Store)
+    return counted
+
+
+@pytest.fixture(autouse=True)
 def stub_asr_health_probe(request, monkeypatch):
     """Answer the local-Whisper ``/health`` probe without touching the network (#937).
 

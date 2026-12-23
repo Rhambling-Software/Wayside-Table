@@ -11,6 +11,7 @@ All serialization is JSON to avoid pickle-related security risks.
 """
 
 from celery import Celery
+from celery.schedules import crontab
 from celery.signals import task_failure
 
 from app.config import ai_timeouts, settings
@@ -164,6 +165,13 @@ celery_app.conf.update(
     # The task itself always finishes first.
     worker_max_memory_per_child=300_000,
     # Periodic tasks (requires celery beat worker)
+    #
+    # Anything rarer than hourly runs at a time of day (UTC), not every so many
+    # seconds. An interval counts from when beat first started, and beat's
+    # record of that lives in the container: every update began the wait again,
+    # so a daily task ran a day after the last deploy at whatever hour that
+    # was, and a 30-day one never ran on an instance updated monthly (#1591,
+    # #1602). The backup goes first, so it holds what the sweeps then remove.
     beat_schedule={
         "sweep-shared-screens": {
             # Unpairs a screen 12 h after its session is played or canceled and
@@ -176,7 +184,7 @@ celery_app.conf.update(
             # lifetime fail with a reason (#9, D335). Daily; a connected holder
             # expires its own campaign's on every heartbeat.
             "task": "app.tasks.foundry_tasks.expire_foundry_commands",
-            "schedule": 86400.0,
+            "schedule": crontab(hour=4, minute=0),
         },
         "poll-weekly-digests": {
             # The weekly email digest (#11): queues it for each opted-in person
@@ -222,7 +230,7 @@ celery_app.conf.update(
             # campaign delete is reclaimed within a bounded time rather than
             # needing its own cleanup path.
             "task": "app.tasks.reminder_tasks.reconcile_audio_directories",
-            "schedule": 86400.0,
+            "schedule": crontab(hour=4, minute=5),
         },
         "sweep-recording-tests": {
             # Test the bot (D124): a test the bot never handed over, or whose
@@ -249,13 +257,13 @@ celery_app.conf.update(
             # transcript in the bin as well (#680), on the same lead, with
             # transcript_deletion_warned_at as that marker.
             "task": "app.tasks.reminder_tasks.warn_before_audio_deletion",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=10),
         },
         "enforce-retention": {
             # Configurable audio/transcript retention (#119). Subsumes the legacy
             # cleanup_trashed_audio grace-period sweep; idempotent + state-driven.
             "task": "app.tasks.reminder_tasks.enforce_retention",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=15),
         },
         "purge-trashed-records": {
             # Permanently removes soft-deleted records past their grace (#408).
@@ -263,19 +271,19 @@ celery_app.conf.update(
             # weeks, so a sweep that runs a few hours late costs nothing, while
             # a frequent one is more chances for a bug to delete something.
             "task": "app.tasks.reminder_tasks.purge_trashed_lore_entries",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=20),
         },
         "backfill-map-thumbs": {
             # Thumbnails for maps cut before there were any (#1263); a no-op
             # once every map has one.
             "task": "app.tasks.map_tiles.backfill_map_thumbs",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=55),
         },
         "purge-trashed-maps": {
             # Maps and atlases in the bin past their grace, and their pictures
             # and tiles (#1263). Daily, for the reasons the wiki bin's sweep is.
             "task": "app.tasks.reminder_tasks.purge_trashed_maps",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=25),
         },
         "purge-trashed-campaigns": {
             # The campaign equivalent (#405), and by far the most destructive
@@ -283,31 +291,31 @@ celery_app.conf.update(
             # tables that deleting a campaign used to do inline. Same daily
             # cadence and the same reasoning: the grace is measured in weeks.
             "task": "app.tasks.reminder_tasks.purge_trashed_campaigns",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=30),
         },
         "purge-stale-sheet-creations": {
             # Character creations left untouched for 30 days (Q7). The list
             # route only hides them; this deletes them (#1206).
             "task": "app.tasks.reminder_tasks.purge_stale_sheet_creations",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=35),
         },
         "sweep-legacy-lore-images": {
             # Moves pictures stored publicly before #894 into the private
             # store and rewrites their image_url (#1206). Idempotent; a no-op
             # once none are left.
             "task": "app.tasks.reminder_tasks.sweep_legacy_lore_images",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=40),
         },
         "sweep-orphan-campaign-media": {
             # Removes media directories no campaign row owns: what a backend
             # killed mid-import leaves behind (#1075). Daily; it only touches
             # directories untouched for 24 hours, so it never races an import.
             "task": "app.tasks.reminder_tasks.sweep_orphan_campaign_media",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=45),
         },
         "run-scheduled-backup": {
             "task": "app.tasks.reminder_tasks.run_scheduled_backup",
-            "schedule": 86400.0,  # every 24 hours (no-ops if disabled in settings)
+            "schedule": crontab(hour=3, minute=0),  # no-op if disabled in settings
         },
         "unstick-lost-tasks": {
             # Releases rows stranded in an in-progress state by a lost worker
@@ -319,7 +327,7 @@ celery_app.conf.update(
         },
         "prune-audit-log": {
             "task": "app.tasks.reminder_tasks.prune_audit_log",
-            "schedule": 2592000.0,  # every 30 days (monthly; idempotent, state-driven)
+            "schedule": crontab(day_of_month=1, hour=5, minute=0),
         },
         "provider-canary": {
             # One cheap round trip against the configured ASR and LLM (#359).
@@ -330,7 +338,7 @@ celery_app.conf.update(
             # Idempotent: it overwrites one app_settings row and touches
             # nothing else.
             "task": "app.tasks.canary_tasks.provider_canary",
-            "schedule": 2592000.0,  # every 30 days
+            "schedule": crontab(day_of_month=1, hour=5, minute=10),
         },
         "expire-ownership-offers": {
             # Resolves campaign and server ownership offers past their expiry
@@ -344,7 +352,7 @@ celery_app.conf.update(
             # GM Workbench scratchpad retention (#138): sweeps generation results
             # older than 30 days that no prep sheet keeps (D39). Idempotent.
             "task": "app.tasks.reminder_tasks.prune_generation_results",
-            "schedule": 86400.0,  # every 24 hours
+            "schedule": crontab(hour=4, minute=50),
         },
     },
 )
@@ -359,4 +367,4 @@ def _record_task_failure(sender=None, **kwargs) -> None:
     "unknown" if Celery ever calls this without one.
     """
     task_name = getattr(sender, "name", None) or "unknown"
-    celery_task_failed_total.labels(task_name=task_name).inc()
+    celery_task_failed_total.inc(task_name)

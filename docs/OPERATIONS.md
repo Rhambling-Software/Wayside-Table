@@ -1672,7 +1672,7 @@ volume of that name is created again and is harmless.
 
 ### Where backups go, and what they cover
 
-Scheduled backups are **on by default** since #414, running every 24 hours, and
+Scheduled backups are **on by default** since #414. They run at 03:00 UTC and
 write to the **`./backups` directory beside your `docker-compose.yml`**.
 
 That location is deliberate. It used to be a Docker named volume, which lives
@@ -1692,15 +1692,20 @@ step; the long-running services stay unprivileged.
 > | | Covered by the app |
 > |---|---|
 > | Database | **Yes**: a nightly `pg_dump` into `./backups` |
-> | `media` volume (wiki and character images) | **No**: back up separately |
-> | `audio_temp` volume (recordings) | **No**: see below |
-> | Off-host copy | **No**: see below |
+> | `media` volume (wiki and character images) | **Yes**: a snapshot beside the dump, unless you turn it off |
+> | `audio_temp` volume (recordings) | **Only if you turn it on**: see below |
+> | Off-host copy | **Only if you set a remote**: see "Off-host backup copies" |
 >
 > **A backup on the same disk is not a backup.** Everything above lands on the
 > host it came from, so it protects against a bad migration, a mistaken delete,
 > or a corrupted table: not against losing the machine. For that you need an
-> off-host copy, and the app doesn't yet make one (tracked on #414). Point
-> your own tooling at `./backups` until it does.
+> off-host copy: set a remote in Admin → Backup, or point your own tooling at
+> `./backups`.
+
+A dump is given an hour. If yours needs longer, set `BACKUP_DUMP_TIMEOUT_SECONDS`
+in `.env`. While it is being written the file ends in `.partial`; one with that
+ending is unfinished and is never counted as a backup. When a scheduled backup
+fails, every administrator gets a notification that links to Admin → Backup.
 
 **Upgrading from a named volume.** Installs from before #414 have their dumps
 in the `quest-board_backups` Docker volume. Nothing deletes them, and nothing
@@ -2290,15 +2295,20 @@ This must return `t`.
 
 ## Alerting
 
-`/metrics` exposes Prometheus counters for background-job failures that
-otherwise only ever surface as a `logger.error` line nobody is watching at
-2am:
+A failed scheduled backup notifies every administrator in Quest Board. For the
+rest, and to be told somewhere else, `/metrics` exposes Prometheus metrics for
+background jobs:
 
-| Metric | Labels | Incremented when |
+| Metric | Labels | What it says |
 |---|---|---|
-| `backup_failed_total` | — | the scheduled `pg_dump` backup task fails |
+| `backup_failed_total` | — | how many backups have failed, from the backup log |
+| `backup_completed_timestamp_seconds` | — | when the last successful backup finished, as a Unix time. `0` when there has never been one |
 | `celery_task_failed_total` | `task_name` | any Celery task raises (via a `task_failure` signal handler, so new tasks are covered automatically) |
 | `bot_event_delivery_failed_total` | — | a bot notification fails to deliver, over either the Redis stream or the HTTP `/notify` fast path |
+| `bot_events_trimmed_unread_total` | — | bot events that aged out of the stream before the bot read them. Above `0`, raise `BOT_EVENTS_MAXLEN` |
+
+The worker's counts are kept in Redis, so they survive a restart of either
+container.
 
 Example Prometheus alert rules (adjust `for:` and thresholds to taste):
 
@@ -2307,7 +2317,7 @@ groups:
   - name: quest-board
     rules:
       - alert: QuestBoardBackupStale
-        # run-scheduled-backup fires every 24h; alert once it's clearly
+        # run-scheduled-backup runs at 03:00 UTC; alert once it's clearly
         # missed a cycle rather than on every transient failure.
         expr: time() - max(backup_completed_timestamp_seconds) > 25 * 3600
         for: 5m
@@ -2335,11 +2345,8 @@ groups:
           description: "Check the bot's Redis stream consumer and BOT_API_KEY / bot URL configuration."
 ```
 
-`QuestBoardBackupStale` assumes a `backup_completed_timestamp_seconds` gauge
-is exported (or scraped/derived from `backup_log` some other way, e.g. via
-`pg_dump`-adjacent exporter). If you only track failures rather than last
-success, an alternative that needs no extra gauge is
-`increase(backup_failed_total[25h]) > 0`.
+`QuestBoardBackupStale` also fires on an instance that has never been backed
+up, and on one where backups are turned off.
 
 Optionally, set `SENTRY_DSN` in `.env` to also report exceptions to
 [Sentry](https://sentry.io) (or a self-hosted instance). It is unset by
@@ -2351,7 +2358,7 @@ configured, so this is fully opt-in.
 Every provider call in Quest Board happens on a path a GM triggered, so a
 Whisper server that died in April is discovered by a failed session in July,
 with a recording already made. The `provider-canary` Celery beat task closes
-that gap: once every 30 days it makes the smallest possible round trip against
+that gap: on the first of each month it makes the smallest possible round trip against
 **whatever is configured** (one second of synthesized silence through the ASR
 adapter, and a "reply with OK" prompt through the LLM) and records the result.
 

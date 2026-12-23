@@ -142,7 +142,7 @@ function BackupForm({ config: initial }) {
         >
           <Toggle
             label="Back up every night"
-            hint="At 3:00 AM, server time."
+            hint="At 3:00 AM UTC."
             checked={form.enabled}
             onChange={set("enabled")}
           />
@@ -192,7 +192,7 @@ function BackupForm({ config: initial }) {
             onChange={set("include_media")}
           />
           {save.status === "done" && (
-            <Banner kind="quiet" title="Saved">The next backup runs at 3:00 AM, server time.</Banner>
+            <Banner kind="quiet" title="Saved">The next backup runs at 3:00 AM UTC.</Banner>
           )}
           {save.failed && (
             <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>

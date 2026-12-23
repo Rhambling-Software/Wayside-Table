@@ -1049,6 +1049,9 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
     if kind is NotificationKind.campaign_invitation:
         return _invitation_sentence(notification, ctx)
 
+    if kind is NotificationKind.backup_failed:
+        return "A scheduled backup failed", "/admin/backup"
+
     if kind in DISCUSSION_KINDS:
         # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;
         # reaching here means a discussion row whose subject type is wrong.
