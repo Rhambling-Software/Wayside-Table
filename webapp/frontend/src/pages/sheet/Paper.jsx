@@ -189,7 +189,9 @@ function Shield({ model, items, title, hot }) {
 /** Current, as a number a reader at the table may retype (no ± buttons). */
 function CurrentInput({ path, value, max, hot, label, locked = false }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  // What was typed, or null while the box has only been opened: leaving it then
+  // sends nothing, whatever the figure has become since (#1749).
+  const [draft, setDraft] = useState(null);
   const id = useId();
   const input = useRef(null);
   // The number becomes its input when pressed: the caret goes there at once.
@@ -207,7 +209,7 @@ function CurrentInput({ path, value, max, hot, label, locked = false }) {
         onClick={() => {
           // The GM's lock: the figure is drawn as it is, and nothing is sent.
           if (locked) return;
-          setDraft(String(value ?? ""));
+          setDraft(null);
           setEditing(true);
         }}
       >
@@ -217,8 +219,9 @@ function CurrentInput({ path, value, max, hot, label, locked = false }) {
     );
   }
   const commit = () => {
-    const n = Number.parseInt(draft, 10);
     setEditing(false);
+    if (draft === null) return;
+    const n = Number.parseInt(draft, 10);
     if (Number.isFinite(n) && n !== value) {
       const v = Math.max(0, typeof max === "number" ? Math.min(n, max) : n);
       hot.apply([{ path, op: "set", value: v }]);
@@ -235,7 +238,7 @@ function CurrentInput({ path, value, max, hot, label, locked = false }) {
         inputMode="numeric"
         min={0}
         max={typeof max === "number" ? max : undefined}
-        value={draft}
+        value={draft ?? String(value ?? "")}
         ref={input}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}

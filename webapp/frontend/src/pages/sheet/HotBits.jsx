@@ -25,8 +25,16 @@ export function TempInput({ path, label, value, hot, disabled = false }) {
     seen.current = value;
     if (document.activeElement !== ref.current) setText(String(value ?? 0));
   }, [value]);
+  // Only a number somebody typed is sent: the figure may have moved on under a
+  // box that was only visited, and leaving it must not put the old one back (#1749).
+  const typed = useRef(false);
   const commit = () => {
     if (disabled) return;
+    if (!typed.current) {
+      setText(String(value ?? 0));
+      return;
+    }
+    typed.current = false;
     const n = Number(text);
     if (text === "" || !Number.isFinite(n) || n < 0) {
       setText(String(value ?? 0));
@@ -54,7 +62,10 @@ export function TempInput({ path, label, value, hot, disabled = false }) {
         value={text}
         readOnly={disabled}
         aria-label={`Temporary ${label.toLowerCase()}`}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          typed.current = true;
+          setText(e.target.value);
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") {

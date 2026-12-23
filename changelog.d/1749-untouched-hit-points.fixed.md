@@ -1,0 +1,1 @@
+- **[webapp] Leaving a hit point box you didn't change no longer undoes damage somebody else recorded.** (#1749)
