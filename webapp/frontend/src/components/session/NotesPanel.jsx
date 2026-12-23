@@ -92,6 +92,8 @@ export default function NotesPanel({ sessionId, isGm, me, members = [], placehol
       const saved = await saveSessionNote(sessionId, aud, text, expected);
       setNotes((prev) => ({ ...prev, [aud]: saved ?? { ...EMPTY, content: text } }));
       setDrafts((prev) => {
+        // Typed on while the save was under way: that is still unsaved (#1732).
+        if (prev[aud] !== text) return prev;
         const next = { ...prev };
         delete next[aud];
         return next;

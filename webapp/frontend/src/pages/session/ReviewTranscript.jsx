@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { Banner, Button, FormActions, Textarea, jumpTo, useAsync } from "../../ui/index.js";
 import { updateSession } from "../../api/sessions.js";
 import { lineAt, memberFor, transcriptLines } from "./review.js";
+import { useEditToken } from "./useEditToken.js";
 import { useSeveralLines } from "./useSeveralLines.js";
 import { fromValue, memberLabel, toValue } from "./voices.js";
 
@@ -57,6 +58,7 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
 
   // A save; on a 409 the draft stays, and "Save mine anyway" saves it over
   // what is there now, with the token read again.
+  const from = useEditToken(session.transcript ?? "", session.updated_at);
   const save = useAsync(async (token) => {
     await updateSession(session.id, { transcript: draft, expected_updated_at: token });
     setDraft(null);
@@ -65,8 +67,9 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
   });
   const conflict = save.failed && save.error?.status === 409;
   const saveAnyway = async () => {
-    const fresh = await onSaved?.();
-    save.run(fresh?.updated_at ?? session.updated_at);
+    const fresh = (await onSaved?.()) ?? session;
+    from.begin(fresh.transcript ?? "", fresh.updated_at);
+    save.run(fresh.updated_at);
   };
 
   if (!text.trim()) return null;
@@ -122,7 +125,7 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
               </Banner>
             )}
             <FormActions>
-              <Button variant="primary" busy={save.busy} onClick={() => save.run(session.updated_at)}>
+              <Button variant="primary" busy={save.busy} onClick={() => save.run(from.token)}>
                 Save the transcript
               </Button>
               <Button
@@ -207,7 +210,13 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
             </ol>
             {canEdit && (
               <div className="row-wrap sess-rev__acts">
-                <Button variant="ghost" onClick={() => setDraft(text)}>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    from.begin();
+                    setDraft(text);
+                  }}
+                >
                   Edit the transcript
                 </Button>
               </div>

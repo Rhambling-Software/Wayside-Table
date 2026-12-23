@@ -26,6 +26,7 @@ import * as campaignsApi from "../api/campaigns.js";
 import * as availabilityApi from "../api/availability.js";
 import * as sessionsApi from "../api/sessions.js";
 import * as seriesApi from "../api/series.js";
+import { ApiError } from "../api/client.js";
 
 const mockNavigate = vi.fn();
 const { routeParams } = vi.hoisted(() => ({ routeParams: { value: { id: "campaign-1" } } }));
@@ -799,6 +800,32 @@ describe("the session form · editing one", () => {
         /Quest Board couldn’t save the session: the server didn’t answer\. Try again\./,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("keeps what was typed when someone else changed the session, and the next save goes through (#1732)", async () => {
+    const user = userEvent.setup();
+    setup(editing);
+    sessionsApi.updateSession.mockImplementation(async (_id, body) => {
+      if (body.expected_updated_at !== "2026-09-16T13:00:00Z") {
+        throw new ApiError("This session changed since you opened it.", 409);
+      }
+      return {};
+    });
+    const title = await screen.findByDisplayValue("The Drowned Halls");
+    await user.type(title, " II");
+    sessionsApi.fetchSession.mockResolvedValue({
+      ...SESSION_14,
+      title: "Another GM’s title",
+      updated_at: "2026-09-16T13:00:00Z",
+    });
+    await user.click(screen.getByRole("button", { name: "Save the session" }));
+
+    expect(await screen.findByText(/Someone else changed this session while you were editing/)).toBeInTheDocument();
+    expect(title).toHaveValue("The Drowned Halls II");
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Save the session" }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/sessions/s-14"));
   });
 
   it("goes back to the session it is editing, not to the list", async () => {

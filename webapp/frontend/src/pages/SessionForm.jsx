@@ -221,8 +221,11 @@ export default function SessionForm({ editing = false }) {
   const [clashes, setClashes] = useState(NO_CLASHES);
 
   /* What the form is editing, or the campaign it is making one in. */
+  // The session as last read, for the save's conflict check (#1732).
+  const [token, setToken] = useState(null);
   const session = useAsync(async (sessionId) => {
     const s = await fetchSession(sessionId);
+    setToken(s.updated_at);
     setTitle(s.title ?? "");
     setDescription(s.description ?? "");
     return s;
@@ -345,11 +348,21 @@ export default function SessionForm({ editing = false }) {
   const save = useAsync(async () => {
     setSaid(null);
     if (editing) {
-      await updateSession(id, {
-        title: title.trim() || null,
-        description: description.trim() || null,
-        expected_updated_at: session.result?.updated_at,
-      });
+      try {
+        await updateSession(id, {
+          title: title.trim() || null,
+          description: description.trim() || null,
+          expected_updated_at: token,
+        });
+      } catch (e) {
+        if (e?.status !== 409) throw e;
+        const now = await fetchSession(id);
+        setToken(now.updated_at);
+        setSaid(
+          "Someone else changed this session while you were editing. What you typed is still here. Save again to keep it.",
+        );
+        return;
+      }
       setTouched(false);
       navigate(`/sessions/${id}`);
       return;

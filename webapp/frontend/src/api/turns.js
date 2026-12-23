@@ -3,7 +3,7 @@ import { request } from "./client.js";
 // ── Turns (#1553, docs/design/turns-and-lines.md) ───────────────────────────────
 //
 // One fight at a time per session. `Fight` is `{active: true, source, round,
-// current, entries: [{id, name, initiative, hidden, kind, character_id?}]}`, or
+// current, entries: [{id, name, initiative, hidden, kind, character_id?}], updated_at}`, or
 // `{active: false}` when none runs. For a player the server leaves hidden
 // entries out. While `source` is "foundry" the write calls answer 409.
 
@@ -14,11 +14,15 @@ export const fetchTurns = (sessionId, signal) =>
 export const startFight = (sessionId) =>
   request(`/api/sessions/${sessionId}/turns`, { method: "POST", body: JSON.stringify({}) });
 
-/** Add, remove, rename, set initiative, hide or show, reorder: `{entries, round, current}`. */
-export const saveFight = (sessionId, { entries, round, current }) =>
+/**
+ * Add, remove, rename, set initiative, hide or show, reorder. It replaces the
+ * whole fight, so it carries the `updated_at` it was made from; 409 when the
+ * fight has changed since (#1640).
+ */
+export const saveFight = (sessionId, { entries, round, current, expected_updated_at }) =>
   request(`/api/sessions/${sessionId}/turns`, {
     method: "PUT",
-    body: JSON.stringify({ entries, round, current }),
+    body: JSON.stringify({ entries, round, current, expected_updated_at }),
   });
 
 export const nextTurn = (sessionId) => request(`/api/sessions/${sessionId}/turns/next`, { method: "POST" });

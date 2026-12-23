@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TurnsPanel } from "./TurnsPanel.jsx";
 import * as api from "../../api/turns.js";
@@ -165,6 +165,84 @@ describe("the turns panel", () => {
     expect(rows[0]).toHaveTextContent(/The Duke.*Name hidden/);
     expect(within(rows[1]).getByText("Hidden")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Shown")).toBeInTheDocument();
+  });
+
+  /** A server that does what PUT does: replaces the fight, and refuses an old one. */
+  const server = (start) => {
+    const s = { fight: { ...start, updated_at: "v1" }, n: 1 };
+    s.write = (body) => {
+      s.fight = { ...s.fight, ...body, updated_at: `v${++s.n}` };
+      delete s.fight.expected_updated_at;
+      return s.fight;
+    };
+    s.value = (id) => s.fight.entries.find((e) => e.id === id)?.initiative;
+    api.saveFight.mockImplementation(async (_s, body) => {
+      if (body.expected_updated_at !== s.fight.updated_at) throw new ApiError("Someone else changed the turns just now. Try again.", 409);
+      return s.write(body);
+    });
+    return s;
+  };
+  const type = async (label, text) => {
+    const field = screen.getByLabelText(label);
+    await userEvent.clear(field);
+    await userEvent.type(field, text);
+  };
+
+  it("keeps two initiatives typed one straight after the other", async () => {
+    const s = server(FIGHT);
+    await open(s.fight);
+    const answers = [];
+    api.saveFight.mockImplementation((_s, body) => new Promise((r) => answers.push(() => r(s.write(body)))));
+    await type("Initiative for Wren Halloway", "20");
+    await type("Initiative for Blackfen adder", "12");
+    await userEvent.tab();
+    // The second waits for the first, and is made from its answer.
+    expect(answers).toHaveLength(1);
+    await act(async () => answers[0]());
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]());
+    expect([s.value("wren"), s.value("adder")]).toEqual([20, 12]);
+    expect(api.saveFight.mock.calls.map((c) => c[1].expected_updated_at)).toEqual(["v1", "v2"]);
+  });
+
+  it("makes the edit again when another GM changed the fight first", async () => {
+    const s = server(FIGHT);
+    await open(s.fight);
+    s.write({ entries: s.fight.entries.map((e) => (e.id === "adder" ? { ...e, initiative: 3 } : e)) });
+    api.fetchTurns.mockImplementation(async () => s.fight);
+    await type("Initiative for Wren Halloway", "20");
+    await userEvent.tab();
+    await waitFor(() => expect(s.value("wren")).toBe(20));
+    expect(s.value("adder")).toBe(3);
+    expect(screen.queryByText("That didn’t go through")).not.toBeInTheDocument();
+  });
+
+  it("says so, once, when the refusal is not about a newer fight", async () => {
+    await open({ ...FIGHT, updated_at: "v1" });
+    api.saveFight.mockRejectedValue(new ApiError("Turns need a confirmed session.", 409));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Wren Halloway" }));
+    expect(await screen.findByText("Turns need a confirmed session.")).toBeInTheDocument();
+    expect(api.saveFight).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the next turn from the initiative just typed", async () => {
+    const s = server(FIGHT);
+    await open(s.fight);
+    api.nextTurn.mockImplementation(async () => s.write({ current: "wren" }));
+    await type("Initiative for Wren Halloway", "20");
+    await userEvent.click(screen.getByRole("button", { name: "Next turn" }));
+    await waitFor(() => expect(s.fight.current).toBe("wren"));
+    expect(s.value("wren")).toBe(20);
+  });
+
+  it.each([
+    ["ossian", "Ossian Vale", "wren", 3],
+    ["adder", "Blackfen adder", "ossian", 4],
+  ])("passes the turn on when the row whose turn it is goes (%s)", async (id, name, next, round) => {
+    const s = server({ ...FIGHT, current: id });
+    await open(s.fight);
+    await userEvent.click(screen.getByRole("button", { name: `Remove ${name}` }));
+    await waitFor(() => expect(s.fight).toMatchObject({ current: next, round }));
   });
 
   it("says what the server said when a change does not go through", async () => {

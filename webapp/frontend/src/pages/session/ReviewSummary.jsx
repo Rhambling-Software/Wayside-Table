@@ -26,6 +26,7 @@ import { updateSession } from "../../api/sessions.js";
 import { ApprovalFailed } from "./ReviewRecording.jsx";
 import SummaryVersions from "./SummaryVersions.jsx";
 import { minutesSince } from "./review.js";
+import { useEditToken } from "./useEditToken.js";
 import { refusal } from "./reviewForms.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
 
@@ -132,6 +133,7 @@ export default function ReviewSummary({
   const running = rewrite.state === "running";
   const editing = draft != null;
 
+  const from = useEditToken(session.summary ?? "", session.updated_at);
   const save = useAsync(async (token) => {
     await updateSession(session.id, { summary: draft, expected_updated_at: token });
     setDraft(null);
@@ -140,8 +142,9 @@ export default function ReviewSummary({
   });
   const conflict = save.failed && save.error?.status === 409;
   const saveAnyway = async () => {
-    const fresh = await onChanged?.();
-    save.run(fresh?.updated_at ?? session.updated_at);
+    const fresh = (await onChanged?.()) ?? session;
+    from.begin(fresh.summary ?? "", fresh.updated_at);
+    save.run(fresh.updated_at);
   };
 
   const busyWhy = running ? "Not while the summary is being rewritten." : undefined;
@@ -199,7 +202,7 @@ export default function ReviewSummary({
               variant="primary"
               busy={save.busy}
               why={draft.trim() ? busyWhy : "Write the summary first."}
-              onClick={() => save.run(session.updated_at)}
+              onClick={() => save.run(from.token)}
             >
               Save the summary
             </Button>
@@ -236,7 +239,13 @@ export default function ReviewSummary({
       )}
       {!editing && !working && (
         <div className={`row-wrap sess-rev__acts${running ? " sess-rev__acts--held" : ""}`}>
-          <Button why={busyWhy} onClick={() => setDraft(session.summary ?? "")}>
+          <Button
+            why={busyWhy}
+            onClick={() => {
+              from.begin();
+              setDraft(session.summary ?? "");
+            }}
+          >
             {text ? "Edit it yourself" : "Write it yourself"}
           </Button>
           {text && (

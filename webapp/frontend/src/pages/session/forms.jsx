@@ -30,6 +30,7 @@ import { fetchReschedulePreview, updateSession } from "../../api/sessions.js";
 import { utcIsoToZonedNaive, zonedNaiveToUtcIso } from "../../utils/datetime.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { authoringZone, onDayAt, slotDay } from "./sessionText.js";
+import { useEditToken } from "./useEditToken.js";
 
 /** The most times a vote may offer, and the fewest. The server says so too. */
 export const MAX_TIMES = 5;
@@ -226,12 +227,14 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
   const [title, setTitle] = useState(session.title ?? "");
   const [description, setDescription] = useState(session.description ?? "");
   const [clash, setClash] = useState(false);
+  const about = (s) => JSON.stringify([s.title ?? "", s.description ?? ""]);
+  const from = useEditToken(about(session), session.updated_at);
   const save = useAsync(async () => {
     try {
       await updateSession(session.id, {
         title: title.trim() || null,
         description: description.trim() || null,
-        expected_updated_at: session.updated_at,
+        expected_updated_at: from.token,
       });
     } catch (e) {
       if (e?.status === 409) {
@@ -249,6 +252,7 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
     if (fresh) {
       setTitle(fresh.title ?? "");
       setDescription(fresh.description ?? "");
+      from.begin(about(fresh), fresh.updated_at);
     }
     setClash(false);
   };

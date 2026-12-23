@@ -7,7 +7,7 @@
  * Raghunathan and Marcus play.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import NotesPanel from "./NotesPanel.jsx";
 import * as sessionsApi from "../../api/sessions.js";
@@ -79,6 +79,24 @@ describe("a player", () => {
     const options = within(picker).getAllByRole("radio").map((r) => r.textContent);
     expect(options).toEqual(["Just you and the GM", "Everyone at the table"]);
     expect(within(picker).queryByText("GMs only")).not.toBeInTheDocument();
+  });
+
+  it("keeps what is typed while a save is on its way, still to be saved (#1732)", async () => {
+    let answer;
+    sessionsApi.saveSessionNote.mockImplementation(
+      (_s, _a, text) => new Promise((resolve) => (answer = () => resolve(note(text)))),
+    );
+    renderAs("u-priya");
+    await waitFor(() => expect(box()).toHaveValue("Ask Dana about the split-key mark."));
+    await userEvent.type(box(), " One.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.type(box(), " Two.");
+    await act(async () => answer());
+    expect(box()).toHaveValue("Ask Dana about the split-key mark. One. Two.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(sessionsApi.saveSessionNote.mock.calls.at(-1)[2]).toBe(
+      "Ask Dana about the split-key mark. One. Two.",
+    );
   });
 
   it("says in words who reads the note, never naming the GM (T10(b))", async () => {

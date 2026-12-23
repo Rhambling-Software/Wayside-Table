@@ -1,0 +1,1 @@
+- **[webapp] Typing quickly on a session no longer loses text.** This covers initiatives and session notes. If someone else changed the session while you were editing it, **Try again** now works, and saving a summary or transcript warns you instead of overwriting their version. (#1732)

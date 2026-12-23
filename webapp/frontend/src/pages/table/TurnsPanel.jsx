@@ -10,9 +10,14 @@
  * The server owns the order (highest initiative first) and sends the whole
  * fight back from every write, so each answer replaces what is shown. Polled
  * while open, so a fight Foundry started turns up.
+ *
+ * A save replaces the whole fight, so writes go one after another, each made
+ * from the answer to the one before: two initiatives typed quickly are both
+ * kept (#1732). When another GM changed the fight first, the server refuses
+ * the save, and the same edit is made again on the fight as it is now.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Banner, Busy, Button, Field, Icon, Modal } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { endFight, fetchTurns, nextTurn, saveFight, startFight } from "../../api/turns.js";
@@ -24,6 +29,20 @@ const POLL_MS = 5000;
 const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? `e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
+const TRIES = 3;
+const canChange = (f) => Boolean(f?.active) && f.source !== "foundry";
+
+/** The fight without that row. A turn that was theirs passes to the next. */
+function without(f, id) {
+  const at = f.entries.findIndex((e) => e.id === id);
+  if (at < 0) return null;
+  const entries = f.entries.filter((e) => e.id !== id);
+  if (f.current !== id) return { ...f, entries };
+  if (entries.length === 0) return { ...f, entries, current: null };
+  const last = at === entries.length;
+  return { ...f, entries, current: entries[last ? 0 : at].id, round: last ? f.round + 1 : f.round };
+}
+
 export function TurnsPanel({ sessionId, cards = [], onClose }) {
   const [fight, setFight] = useState(null); // null: not loaded yet
   const [failed, setFailed] = useState(false);
@@ -34,55 +53,101 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
   const [name, setName] = useState("");
   const [ending, setEnding] = useState(false);
 
+  const newest = useRef(null); // the fight as the server last sent it
+  const chain = useRef(Promise.resolve());
+  const waiting = useRef(0); // writes not answered yet
+  const writes = useRef(0); // writes ever asked for
+  const show = useCallback((f) => {
+    newest.current = f ?? { active: false };
+    setFight(newest.current);
+  }, []);
+
   const load = useCallback(() => {
-    if (busy) return;
+    if (waiting.current) return;
+    const asked = writes.current;
     fetchTurns(sessionId)
       .then((f) => {
-        setFight(f ?? { active: false });
         setFailed(false);
+        // Read before a write that has been asked for since: old news.
+        if (asked === writes.current) show(f);
       })
       .catch(() => setFailed(true));
-  }, [sessionId, busy]);
+  }, [sessionId, show]);
   usePoll(load, POLL_MS);
 
-  const run = async (call) => {
-    setBusy(true);
+  /* One write, after every write before it. `quiet` leaves the buttons alone:
+     leaving an initiative by pressing Next turn must not take Next turn away
+     under the pointer. */
+  const run = (call, { quiet = false } = {}) => {
+    waiting.current++;
+    writes.current++;
+    if (!quiet) setBusy(true);
     setError(null);
-    try {
-      const f = await call();
-      setFight(f ?? { active: false });
-      return true;
-    } catch (e) {
-      setError(e?.message || "Quest Board couldn’t save that. Nothing changed. Try again.");
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    const mine = chain.current.then(async () => {
+      try {
+        show(await call());
+        return true;
+      } catch (e) {
+        setError(e?.message || "Quest Board couldn’t save that. Nothing changed. Try again.");
+        return false;
+      } finally {
+        waiting.current--;
+        if (!quiet) setBusy(false);
+      }
+    });
+    chain.current = mine;
+    return mine;
   };
+
+  /* An edit is a function from the fight to the fight, so it can be made on
+     whatever the newest one is. Null: there is nothing to change. */
+  const edit = (change, options) =>
+    run(async () => {
+      for (let tries = 1; ; tries++) {
+        const was = newest.current;
+        const next = canChange(was) ? change(was) : null;
+        if (!next) return was;
+        try {
+          return await saveFight(sessionId, {
+            entries: next.entries,
+            round: next.round,
+            current: next.current,
+            expected_updated_at: was.updated_at,
+          });
+        } catch (e) {
+          if (e?.status !== 409) throw e;
+          const now = await fetchTurns(sessionId);
+          show(now);
+          // Refused for another reason, or changed again and again.
+          if (!canChange(now) || now.updated_at === was.updated_at || tries === TRIES) throw e;
+        }
+      }
+    }, options);
 
   const active = Boolean(fight?.active);
   const foundry = active && fight.source === "foundry";
   const entries = active ? fight.entries ?? [] : [];
-  const save = (next) => run(() => saveFight(sessionId, { entries: next, round: fight.round, current: fight.current }));
-  const change = (id, patch) => save(entries.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+  const change = (id, patch, options) =>
+    edit((f) => {
+      const now = f.entries.find((e) => e.id === id);
+      if (!now || Object.keys(patch).every((k) => now[k] === patch[k])) return null;
+      return { ...f, entries: f.entries.map((e) => (e.id === id ? { ...e, ...patch } : e)) };
+    }, options);
 
   const setInitiative = (entry, raw) => {
     const text = raw.trim();
     const value = text === "" ? null : Number(text);
     if (value !== null && !Number.isFinite(value)) return;
-    if (value === entry.initiative) return;
-    change(entry.id, { initiative: value });
+    if (value === entry.initiative && !waiting.current) return;
+    change(entry.id, { initiative: value }, { quiet: true });
   };
 
-  const add = async (nameOf, kind) => {
+  const add = (nameOf, kind) => {
     // A creature from the shelf starts Hidden: its name reaches the screen
     // only when the GM shows it (D399; the rc3 test saw a name on the TV for
     // the seconds before Hidden was pressed). A name typed in starts Shown.
-    const ok = await save([
-      ...entries,
-      { id: newId(), name: nameOf, initiative: null, hidden: kind === "creature", kind },
-    ]);
-    return ok;
+    const row = { id: newId(), name: nameOf, initiative: null, hidden: kind === "creature", kind };
+    return edit((f) => ({ ...f, entries: [...f.entries, row] }));
   };
 
   const addName = async (e) => {
@@ -95,20 +160,11 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
     }
   };
 
-  const remove = (entry) => save(entries.filter((e) => e.id !== entry.id));
+  const remove = (entry) => edit((f) => without(f, entry.id));
 
   const confirmEnd = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await endFight(sessionId);
-      setFight({ active: false });
-      setEnding(false);
-    } catch (e) {
-      setError(e?.message || "Quest Board couldn’t end the fight. Try again.");
-      setEnding(false);
-    }
-    setBusy(false);
+    await run(() => endFight(sessionId));
+    setEnding(false);
   };
 
   let body;

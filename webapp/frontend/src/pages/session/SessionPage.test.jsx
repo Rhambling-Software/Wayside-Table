@@ -7,7 +7,7 @@
  * pinned to Chicago, which is also the table's.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import SessionPage, { viewOf } from "./SessionPage.jsx";
@@ -752,6 +752,29 @@ describe("a GM action that failed", () => {
     await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(sessionsApi.confirmSession).toHaveBeenCalledTimes(2));
     expect(sessionsApi.confirmSession).toHaveBeenLastCalledWith("s-14", "t-mon");
+  });
+
+  it("reads the session again after a 409, so Try again can go through (#1732)", async () => {
+    const mine = confirmedSession({ my_role: "gm", updated_at: "v1" });
+    sessionsApi.fetchSession.mockResolvedValue(mine);
+    sessionsApi.updateSession.mockImplementation(async (_id, body) => {
+      if (body.expected_updated_at !== "v2") throw new ApiError("Changed", 409);
+      return {};
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Move the session" }));
+    const form = screen.getByRole("form", { name: "Move it to" });
+    fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-09-22" } });
+    sessionsApi.fetchSession.mockResolvedValue({ ...mine, updated_at: "v2" });
+    await userEvent.click(within(form).getByRole("button", { name: "Move the session" }));
+
+    const alert = (await screen.findByText(/^Someone else changed this session just now/)).closest(
+      "[role=alert]",
+    );
+    await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sessionsApi.updateSession).toHaveBeenCalledTimes(2));
+    expect(sessionsApi.updateSession.mock.calls[1][1].expected_updated_at).toBe("v2");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument());
   });
 
   it("confirms the time ahead, named by its weekday, and then shows the confirmed session", async () => {

@@ -400,6 +400,10 @@ export default function SessionPage({ tab = "read" }) {
    * in another state, and so on another drawing. On failure a banner at the
    * top says what did not happen and what is unchanged, and Try again runs
    * the same action again; nothing on the page is taken away.
+   *
+   * A 409 means the session isn't what this page last read, so the page reads
+   * it again, says so, and Try again sends the token just read: `run` is given
+   * it (#1732). With the old one it could never go through.
    */
   const act = useCallback(
     async (what, fail, run) => {
@@ -408,9 +412,16 @@ export default function SessionPage({ tab = "read" }) {
       try {
         await run();
       } catch (e) {
+        const fresh = e?.status === 409 ? await load() : null;
         // What to run again is kept with the failure, so Try again is the
         // same action with the same arguments.
-        setFailed({ ...fail, again: { what, fail, run }, detail: e?.message });
+        setFailed({
+          ...fail,
+          ...(fresh && {
+            body: "Someone else changed this session just now. This page shows it as it is now. Check it, then try again.",
+          }),
+          again: { what, fail, run: fresh ? (token = fresh.updated_at) => run(token) : run },
+        });
         setBusy(null);
         return false;
       }
@@ -525,15 +536,15 @@ export default function SessionPage({ tab = "read" }) {
           title: `Quest Board couldn’t move ${label}`,
           body: "It’s where it was, and every answer is kept. Try again.",
         },
-        () =>
+        (token = session.updated_at) =>
           at
             ? updateSession(session.id, {
                 reschedule_time: iso,
-                expected_updated_at: session.updated_at,
+                expected_updated_at: token,
               })
             : updateSession(session.id, {
                 proposed_times: [iso],
-                expected_updated_at: session.updated_at,
+                expected_updated_at: token,
               }),
       ),
     groups: GROUPS[view],
