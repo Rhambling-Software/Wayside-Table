@@ -65,3 +65,21 @@ it("shows and saves the four prices on a hosted server", async () => {
   );
   expect(await screen.findByText("Saved")).toBeInTheDocument();
 });
+
+// #1678: a cleared price was saved as free.
+it.each([["A campaign slot"], ["AI credits: how many"], ["AI credits: for how much"], ["Credits an hour"]])(
+  "refuses an empty box for “%s”, and saves nothing",
+  async (label) => {
+    planApi.fetchMyPlan.mockResolvedValue({ hosted: true });
+    adminApi.fetchPlanPricing.mockResolvedValue(PRICING);
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByLabelText(label);
+    await user.clear(box);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(/^Type a (whole )?number, 0 or more\.$/)).toBeVisible();
+    expect(box).toBeInvalid();
+    expect(adminApi.savePlanPricing).not.toHaveBeenCalled();
+  },
+);

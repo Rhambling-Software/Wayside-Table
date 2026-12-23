@@ -14,12 +14,13 @@
 import { useState } from "react";
 import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
 import { fetchNotificationSettings, saveNotificationSettings, sendTestEmail } from "../../api/sessions.js";
+import { readNumber } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 function EmailForm({ settings }) {
   const [form, setForm] = useState(() => ({
     host: settings.smtp.host || "",
-    port: settings.smtp.port || 587,
+    port: String(settings.smtp.port || 587),
     username: settings.smtp.username || "",
     password: "",
     from_address: settings.smtp.from_address || "",
@@ -28,15 +29,23 @@ function EmailForm({ settings }) {
   const [configured, setConfigured] = useState(settings.smtp.configured);
   const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
 
-  const save = useAsync(async () => {
-    const updated = await saveNotificationSettings({ smtp: form });
+  const [portError, setPortError] = useState(null);
+  /** Runs `then` with the port as a number, or says on the box why it can't. */
+  const withPort = (then) => {
+    const port = readNumber(form.port, { min: 1, max: 65535 });
+    setPortError(port.error ?? null);
+    if (!port.error) then(port.value);
+  };
+
+  const save = useAsync(async (port) => {
+    const updated = await saveNotificationSettings({ smtp: { ...form, port } });
     setConfigured(updated.smtp.configured);
     setForm((f) => ({ ...f, password: "" }));
   });
-  const test = useAsync(() =>
+  const test = useAsync((port) =>
     sendTestEmail({
       host: form.host,
-      port: form.port,
+      port,
       username: form.username,
       password: form.password,
       from_address: form.from_address,
@@ -45,7 +54,7 @@ function EmailForm({ settings }) {
   );
 
   return (
-    <Form onSubmit={() => save.run()}>
+    <Form onSubmit={() => withPort(save.run)}>
       <Section
         first
         title={<><Icon name="invite" /> The mail server</>}
@@ -62,7 +71,11 @@ function EmailForm({ settings }) {
           type="number"
           style={{ maxWidth: "7rem" }}
           value={form.port}
-          onChange={(e) => set("port")(parseInt(e.target.value, 10) || 587)}
+          error={portError}
+          onChange={(e) => {
+            setPortError(null);
+            set("port")(e.target.value);
+          }}
         />
         <Field
           label="User name"
@@ -87,7 +100,7 @@ function EmailForm({ settings }) {
         />
         <Toggle label="Use STARTTLS" checked={form.use_tls} onChange={set("use_tls")} />
 
-        {save.status === "done" && <Banner kind="quiet" title="Saved" />}
+        {save.status === "done" && !portError && <Banner kind="quiet" title="Saved" />}
         {save.failed && <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>}
         {test.status === "done" && (
           test.result.sent ? (
@@ -106,7 +119,7 @@ function EmailForm({ settings }) {
           <Button
             type="button"
             busy={test.busy}
-            onClick={() => test.run()}
+            onClick={() => withPort(test.run)}
             why={!form.host.trim() ? "Set up a mail server first." : undefined}
           >
             {test.busy ? "Sending…" : "Send me a test"}

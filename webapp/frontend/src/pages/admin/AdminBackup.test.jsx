@@ -115,4 +115,26 @@ describe("AdminBackup", () => {
     // with an immediate tick of its own, not just the interval).
     await waitFor(() => expect(api.fetchBackupLogs.mock.calls.length).toBeGreaterThanOrEqual(2));
   });
+
+  // #1678: `parseInt("") || 1` kept one backup and removed the rest.
+  it.each(["", "0", "-3"])("refuses %j as how many to keep, and saves nothing", async (typed) => {
+    const user = userEvent.setup();
+    renderPage();
+    const keep = await screen.findByLabelText("Keep the last");
+    await user.clear(keep);
+    if (typed) await user.type(keep, typed);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Type a whole number, 1 or more.")).toBeVisible();
+    expect(keep).toBeInvalid();
+    expect(api.saveBackupConfig).not.toHaveBeenCalled();
+
+    await user.clear(keep);
+    await user.type(keep, "9");
+    expect(screen.queryByText("Type a whole number, 1 or more.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveBackupConfig).toHaveBeenCalledWith(expect.objectContaining({ retention_count: 9 })),
+    );
+  });
 });

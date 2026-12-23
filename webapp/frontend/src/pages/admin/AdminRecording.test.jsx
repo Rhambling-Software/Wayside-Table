@@ -324,4 +324,52 @@ describe("AdminRecording", () => {
       expect(screen.queryByText(/Kept 90 days/)).toBeNull();
     });
   });
+
+  // #1678: a cleared box was saved as 1, for the whole server.
+  const LIMITED = {
+    ...POLICY,
+    audio_mode: "retain_days",
+    transcript_mode: "retain_months",
+    max_audio_mode: "retain_days",
+    max_audio_days: 180,
+    max_transcript_mode: "retain_months",
+    max_transcript_months: 12,
+  };
+
+  it.each([
+    ["Days"],
+    ["No campaign may keep it longer than days"],
+    ["The bin keeps audio for"],
+    ["Months"],
+    ["No campaign may keep them longer than months"],
+  ])("refuses an empty box for “%s”, and asks and saves nothing", async (label) => {
+    api.fetchRetentionPolicy.mockResolvedValue(LIMITED);
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByLabelText(label);
+    await user.clear(box);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Type a whole number, 1 or more.")).toBeVisible();
+    expect(box).toBeInvalid();
+    expect(box).toHaveAccessibleDescription(expect.stringContaining("Type a whole number, 1 or more."));
+    expect(api.previewRetentionCap).not.toHaveBeenCalled();
+    expect(api.updateRetentionPolicy).not.toHaveBeenCalled();
+    expect(api.setAudioRetention).not.toHaveBeenCalled();
+  });
+
+  it("sends the stored number for a box its choice has put away, whatever was typed in it", async () => {
+    api.fetchRetentionPolicy.mockResolvedValue(LIMITED);
+    const user = userEvent.setup();
+    renderPage();
+    await user.clear(await screen.findByLabelText("Days"));
+    await user.click(screen.getByRole("radio", { name: /Binning it once approved/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(api.updateRetentionPolicy).toHaveBeenCalledWith(
+        expect.objectContaining({ audio_mode: "trash_after_approval", audio_days: 30, max_audio_days: 180 }),
+      ),
+    );
+  });
 });

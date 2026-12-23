@@ -252,6 +252,42 @@ describe("every step can be left, either way (D70)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Backups" })).toBeInTheDocument();
   });
 
+  // #1678: a cleared box went as 1, so the next run removed every older copy.
+  it("does not move on with an empty “Keep the last”, and saves nothing", async () => {
+    const user = userEvent.setup();
+    renderSetup("/setup?step=backups");
+    const keep = await screen.findByLabelText("Keep the last");
+    await user.clear(keep);
+    await user.click(screen.getByRole("button", { name: "Next: the key" }));
+
+    expect(await screen.findByText("Type a whole number, 1 or more.")).toBeInTheDocument();
+    expect(keep).toBeInvalid();
+    await user.click(screen.getByRole("button", { name: "Take one now, and read it back" }));
+    expect(await screen.findByText("The backup did not run")).toBeInTheDocument();
+    expect(api.saveBackupConfig).not.toHaveBeenCalled();
+    expect(api.triggerBackup).not.toHaveBeenCalled();
+    expect(api.recordSetupStep).not.toHaveBeenCalled();
+  });
+
+  it.each([["Days"], ["Months"]])("does not move on with an empty “%s”, and saves nothing", async (label) => {
+    api.fetchRetentionPolicy.mockResolvedValue({
+      audio_mode: "retain_days",
+      audio_days: 7,
+      transcript_mode: "retain_months",
+      transcript_months: 12,
+    });
+    const user = userEvent.setup();
+    renderSetup("/setup?step=retention");
+    const box = await screen.findByLabelText(label);
+    await user.clear(box);
+    await user.click(screen.getByRole("button", { name: /^Next: / }));
+
+    expect(await screen.findByText("Type a whole number, 1 or more.")).toBeInTheDocument();
+    expect(box).toBeInvalid();
+    expect(api.updateRetentionPolicy).not.toHaveBeenCalled();
+    expect(api.recordSetupStep).not.toHaveBeenCalled();
+  });
+
   it("opens on the first step the server has not recorded", async () => {
     api.fetchSetupState.mockResolvedValue(state(["you", "backups"], ["key"]));
     renderSetup("/setup");

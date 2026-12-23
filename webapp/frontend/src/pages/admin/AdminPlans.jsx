@@ -22,12 +22,11 @@ import { useState } from "react";
 import { Banner, Busy, Button, Field, Form, FormActions, FormTwo, Section, useAsync } from "../../ui/index.js";
 import { fetchMyPlan } from "../../api/plan.js";
 import { fetchPlanPricing, savePlanPricing } from "../../api/admin.js";
+import { readNumbers } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
-const asNumber = (s) => {
-  const n = Number(s);
-  return Number.isFinite(n) ? n : 0;
-};
+const PRICE = { min: 0, whole: false };
+const COUNT = { min: 0 };
 
 function PricingForm({ pricing }) {
   const [form, setForm] = useState(() => ({
@@ -37,18 +36,26 @@ function PricingForm({ pricing }) {
     credits_per_hour: String(pricing.credits_per_hour),
   }));
   const save = useAsync((body) => savePlanPricing(body));
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const [errors, setErrors] = useState({});
+  const set = (key) => (e) => {
+    const { value } = e.target;
+    setForm((f) => ({ ...f, [key]: value }));
+    setErrors((was) => ({ ...was, [key]: undefined }));
+  };
 
-  const submit = () =>
-    save.run({
-      slot_price_monthly: asNumber(form.slot_price_monthly),
-      credit_block_size: Math.round(asNumber(form.credit_block_size)),
-      credit_block_price: asNumber(form.credit_block_price),
-      credits_per_hour: Math.round(asNumber(form.credits_per_hour)),
+  const submit = () => {
+    const { values, errors: wrong } = readNumbers({
+      slot_price_monthly: [form.slot_price_monthly, PRICE],
+      credit_block_size: [form.credit_block_size, COUNT],
+      credit_block_price: [form.credit_block_price, PRICE],
+      credits_per_hour: [form.credits_per_hour, COUNT],
     });
+    setErrors(wrong ?? {});
+    if (!wrong) save.run(values);
+  };
 
   return (
-    <Form onSubmit={submit}>
+    <Form noValidate onSubmit={submit}>
       <Section first title="Prices">
         <Field
           label="A campaign slot"
@@ -57,6 +64,7 @@ function PricingForm({ pricing }) {
           step="0.01"
           inputMode="decimal"
           value={form.slot_price_monthly}
+          error={errors.slot_price_monthly}
           onChange={set("slot_price_monthly")}
           hint="A dollar amount, a month. Plan & billing shows this on every owner’s page."
         />
@@ -68,6 +76,7 @@ function PricingForm({ pricing }) {
             step="1"
             inputMode="numeric"
             value={form.credit_block_size}
+            error={errors.credit_block_size}
             onChange={set("credit_block_size")}
           />
           <Field
@@ -77,6 +86,7 @@ function PricingForm({ pricing }) {
             step="0.01"
             inputMode="decimal"
             value={form.credit_block_price}
+            error={errors.credit_block_price}
             onChange={set("credit_block_price")}
           />
         </FormTwo>
@@ -87,12 +97,13 @@ function PricingForm({ pricing }) {
           step="1"
           inputMode="numeric"
           value={form.credits_per_hour}
+          error={errors.credits_per_hour}
           onChange={set("credits_per_hour")}
           hint="What an hour of recording and summarizing uses. Plan & billing works out how long a balance lasts from this."
         />
       </Section>
 
-      {save.status === "done" && (
+      {save.status === "done" && !Object.values(errors).some(Boolean) && (
         <Banner kind="quiet" title="Saved">
           Plan &amp; billing shows these prices from now. A change applies from each owner’s next bill; credits
           already bought keep their value.

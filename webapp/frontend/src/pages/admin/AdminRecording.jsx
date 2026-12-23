@@ -58,6 +58,7 @@ import {
   setAudioRetention,
   updateRetentionPolicy,
 } from "../../api/sessions.js";
+import { readNumbers } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const AUDIO_DEFAULT_OPTIONS = [
@@ -132,9 +133,10 @@ export function keptLine(r) {
 
 /** A number field paired with a "No limit" pill — D24's cap shape, for both
  *  the audio (days) and transcript (months) caps. */
-function CapRow({ label, unit, mode, days, onMode, onDays, limitedMode, unlimitedMode }) {
+function CapRow({ label, unit, mode, days, error, onMode, onDays, limitedMode, unlimitedMode }) {
   const auto = useId();
   const limited = mode === limitedMode;
+  const bad = limited ? error : null;
   return (
     <div className="form__row">
       <span className="form__lab" id={auto}>{label}</span>
@@ -145,6 +147,8 @@ function CapRow({ label, unit, mode, days, onMode, onDays, limitedMode, unlimite
           min="1"
           style={{ maxWidth: "6rem" }}
           aria-labelledby={`${auto} ${auto}-u`}
+          aria-invalid={bad ? true : undefined}
+          aria-describedby={bad ? `${auto}-e` : undefined}
           disabled={!limited}
           value={limited ? days : ""}
           onChange={(e) => onDays(e.target.value)}
@@ -158,6 +162,11 @@ function CapRow({ label, unit, mode, days, onMode, onDays, limitedMode, unlimite
           No limit
         </ChipButton>
       </div>
+      {bad && (
+        <span className="form__err" id={`${auto}-e`}>
+          <Icon name="warning" /> {bad}
+        </span>
+      )}
     </div>
   );
 }
@@ -176,54 +185,72 @@ function RetentionForm({ policy, trashDays }) {
   }));
   const [affected, setAffected] = useState(null);
   const preview = useAsync(previewRetentionCap);
-  const save = useAsync(async () => {
+  const save = useAsync(async ({ trash_days, ...numbers }) => {
     await Promise.all([
       updateRetentionPolicy({
         audio_mode: form.audio_mode,
-        audio_days: Math.max(1, parseInt(form.audio_days, 10) || 1),
         transcript_mode: form.transcript_mode,
-        transcript_months: Math.max(1, parseInt(form.transcript_months, 10) || 1),
         max_audio_mode: form.max_audio_mode,
-        max_audio_days:
-          form.max_audio_mode === "retain_days" ? Math.max(1, parseInt(form.max_audio_days, 10) || 1) : null,
         max_transcript_mode: form.max_transcript_mode,
-        max_transcript_months:
-          form.max_transcript_mode === "retain_months"
-            ? Math.max(1, parseInt(form.max_transcript_months, 10) || 1)
-            : null,
+        ...numbers,
       }),
-      setAudioRetention(Math.max(1, parseInt(form.trash_days, 10) || 7)),
+      setAudioRetention(trash_days),
     ]);
   });
 
-  const capParams = () => ({
-    maxAudioMode: form.max_audio_mode,
-    maxAudioDays: form.max_audio_mode === "retain_days" ? Math.max(1, parseInt(form.max_audio_days, 10) || 1) : undefined,
-    maxTranscriptMode: form.max_transcript_mode,
-    maxTranscriptMonths:
-      form.max_transcript_mode === "retain_months"
-        ? Math.max(1, parseInt(form.max_transcript_months, 10) || 1)
-        : undefined,
-  });
+  // Only a box on screen can be wrong. One that its choice has put away sends
+  // what is stored, so it can't hold up a save that has nothing to do with it.
+  const readForm = () => {
+    const boxes = { trash_days: form.trash_days };
+    if (form.audio_mode === "retain_days") boxes.audio_days = form.audio_days;
+    if (form.transcript_mode === "retain_months") boxes.transcript_months = form.transcript_months;
+    if (form.max_audio_mode === "retain_days") boxes.max_audio_days = form.max_audio_days;
+    if (form.max_transcript_mode === "retain_months") boxes.max_transcript_months = form.max_transcript_months;
+    const read = readNumbers(
+      Object.fromEntries(Object.entries(boxes).map(([key, text]) => [key, [text, { min: 1 }]])),
+    );
+    return {
+      errors: read.errors,
+      values: {
+        audio_days: policy.audio_days,
+        transcript_months: policy.transcript_months,
+        max_audio_days: null,
+        max_transcript_months: null,
+        ...read.values,
+      },
+    };
+  };
 
   const submit = async () => {
-    const list = await preview.run(capParams());
+    const { values, errors: wrong } = readForm();
+    setErrors(wrong ?? {});
+    if (wrong) return;
+    const list = await preview.run({
+      maxAudioMode: form.max_audio_mode,
+      maxAudioDays: values.max_audio_days ?? undefined,
+      maxTranscriptMode: form.max_transcript_mode,
+      maxTranscriptMonths: values.max_transcript_months ?? undefined,
+    });
     if (list && list.length > 0) {
-      setAffected(list);
+      setAffected({ campaigns: list, values });
       return;
     }
-    save.run();
+    save.run(values);
   };
 
   const confirmCap = () => {
     setAffected(null);
-    save.run();
+    save.run(affected.values);
   };
 
-  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+  const [errors, setErrors] = useState({});
+  const set = (key) => (value) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setErrors((was) => ({ ...was, [key]: undefined }));
+  };
 
   return (
-    <Form onSubmit={submit}>
+    <Form noValidate onSubmit={submit}>
       <Section first title={<><Icon name="record" /> Recordings</>}>
         <Choices
           legend="A new campaign starts by"
@@ -239,6 +266,7 @@ function RetentionForm({ policy, trashDays }) {
             min="1"
             style={{ maxWidth: "6rem" }}
             value={form.audio_days}
+            error={errors.audio_days}
             onChange={(e) => set("audio_days")(e.target.value)}
           />
         )}
@@ -247,6 +275,7 @@ function RetentionForm({ policy, trashDays }) {
           unit="days"
           mode={form.max_audio_mode}
           days={form.max_audio_days}
+          error={errors.max_audio_days}
           onMode={set("max_audio_mode")}
           onDays={set("max_audio_days")}
           limitedMode="retain_days"
@@ -262,6 +291,7 @@ function RetentionForm({ policy, trashDays }) {
           style={{ maxWidth: "6rem" }}
           hint="Anything in the bin can be put back, below."
           value={form.trash_days}
+          error={errors.trash_days}
           onChange={(e) => set("trash_days")(e.target.value)}
         />
       </Section>
@@ -281,6 +311,7 @@ function RetentionForm({ policy, trashDays }) {
             min="1"
             style={{ maxWidth: "6rem" }}
             value={form.transcript_months}
+            error={errors.transcript_months}
             onChange={(e) => set("transcript_months")(e.target.value)}
           />
         )}
@@ -289,6 +320,7 @@ function RetentionForm({ policy, trashDays }) {
           unit="months"
           mode={form.max_transcript_mode}
           days={form.max_transcript_months}
+          error={errors.max_transcript_months}
           onMode={set("max_transcript_mode")}
           onDays={set("max_transcript_months")}
           limitedMode="retain_months"
@@ -300,7 +332,7 @@ function RetentionForm({ policy, trashDays }) {
         </p>
       </Section>
 
-      {save.status === "done" && (
+      {save.status === "done" && !Object.values(errors).some(Boolean) && (
         <Banner kind="quiet" title="Saved">
           The nightly clean-up uses these from tonight.
         </Banner>
@@ -328,12 +360,12 @@ function RetentionForm({ policy, trashDays }) {
       >
         <p style={{ margin: 0 }}>
           <b className="modal__danger">
-            {affected?.length === 1 ? "1 campaign keeps more than this today." : `${affected?.length} campaigns keep more than this today.`}
+            {affected?.campaigns.length === 1 ? "1 campaign keeps more than this today." : `${affected?.campaigns.length} campaigns keep more than this today.`}
           </b>{" "}
           Under the new cap, the sessions below go to the bin the next time the nightly clean-up runs.
         </p>
         <ul className="ownlist">
-          {affected?.map((c) => (
+          {affected?.campaigns.map((c) => (
             <li key={c.campaign_id}>
               <span>
                 <b>{c.name}</b>

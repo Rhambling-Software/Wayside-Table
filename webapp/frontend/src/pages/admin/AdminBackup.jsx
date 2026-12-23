@@ -21,6 +21,7 @@ import { useState } from "react";
 import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { fetchBackupConfig, fetchBackupLogs, saveBackupConfig, triggerBackup } from "../../api/sessions.js";
+import { readNumber } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const STATUS = {
@@ -109,12 +110,13 @@ function BackupForm({ config: initial }) {
     include_audio: initial.include_audio,
     include_media: initial.include_media,
   }));
+  const [keepError, setKeepError] = useState(null);
   const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
-  const save = useAsync(async () => {
+  const save = useAsync(async (retention_count) => {
     const updated = await saveBackupConfig({
       enabled: form.enabled,
       destination_path: form.destination_path,
-      retention_count: Math.max(1, parseInt(form.retention_count, 10) || 1),
+      retention_count,
       remote: form.remote,
       include_audio: form.include_audio,
       include_media: form.include_media,
@@ -128,6 +130,12 @@ function BackupForm({ config: initial }) {
   const running = logs.status === "done" && logs.result[0]?.status === "pending";
   usePoll(logs.retry, 3000, { on: running });
 
+  const submit = () => {
+    const keep = readNumber(form.retention_count, { min: 1 });
+    setKeepError(keep.error ?? null);
+    if (!keep.error) save.run(keep.value);
+  };
+
   const handleRunNow = async () => {
     await run.run();
     logs.retry();
@@ -135,7 +143,7 @@ function BackupForm({ config: initial }) {
 
   return (
     <>
-      <Form onSubmit={() => save.run()}>
+      <Form noValidate onSubmit={submit}>
         <Section
           first
           title={<><Icon name="clock" /> When and where</>}
@@ -158,7 +166,11 @@ function BackupForm({ config: initial }) {
             min="1"
             style={{ maxWidth: "6rem" }}
             value={form.retention_count}
-            onChange={(e) => set("retention_count")(e.target.value)}
+            error={keepError}
+            onChange={(e) => {
+              setKeepError(null);
+              set("retention_count")(e.target.value);
+            }}
           />
           <Field
             label="And somewhere else"
@@ -191,7 +203,7 @@ function BackupForm({ config: initial }) {
             checked={!!form.include_media}
             onChange={set("include_media")}
           />
-          {save.status === "done" && (
+          {save.status === "done" && !keepError && (
             <Banner kind="quiet" title="Saved">The next backup runs at 3:00 AM UTC.</Banner>
           )}
           {save.failed && (

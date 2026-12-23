@@ -87,4 +87,34 @@ describe("AdminEmail", () => {
     expect(await screen.findByText("Not set up")).toBeVisible();
     expect(screen.getByRole("button", { name: "Send me a test" })).toHaveAttribute("aria-disabled", "true");
   });
+
+  // #1678: every keystroke that left the box empty put 587 back in it.
+  it("lets the port be cleared and typed again, and sends a number", async () => {
+    api.saveNotificationSettings.mockResolvedValue(SETTINGS);
+    const user = userEvent.setup();
+    renderPage();
+    const port = await screen.findByLabelText("Port");
+    await user.clear(port);
+    expect(port).toHaveValue(null);
+    await user.type(port, "465");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(api.saveNotificationSettings).toHaveBeenCalledWith({ smtp: expect.objectContaining({ port: 465 }) }),
+    );
+  });
+
+  it.each(["", "70000"])("neither saves nor tests with %j as the port", async (typed) => {
+    const user = userEvent.setup();
+    renderPage();
+    const port = await screen.findByLabelText("Port");
+    await user.clear(port);
+    if (typed) await user.type(port, typed);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Send me a test" }));
+
+    expect(await screen.findByText("Type a whole number from 1 to 65535.")).toBeVisible();
+    expect(api.saveNotificationSettings).not.toHaveBeenCalled();
+    expect(api.sendTestEmail).not.toHaveBeenCalled();
+  });
 });

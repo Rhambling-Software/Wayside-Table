@@ -73,6 +73,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { ContextWindowField } from "./admin/ContextWindowField.jsx";
+import { readNumber, readNumbers } from "../utils/readNumber.js";
 import { pageTitle } from "../vocabulary.js";
 import {
   READY,
@@ -325,12 +326,17 @@ function BackupsStep({ foot, registerSave }) {
     [c, edits],
   );
 
+  const [keepError, setKeepError] = useState(null);
+
   const save = useCallback(async () => {
     if (!form) return;
+    const keep = readNumber(form.retention_count, { min: 1 });
+    setKeepError(keep.error ?? null);
+    if (keep.error) throw new Error(`Keep the last: ${keep.error}`);
     await saveBackupConfig({
       enabled: form.enabled,
       destination_path: form.destination_path,
-      retention_count: parseInt(form.retention_count, 10) || 1,
+      retention_count: keep.value,
       remote: form.remote,
       include_audio: form.include_audio,
     });
@@ -371,7 +377,7 @@ function BackupsStep({ foot, registerSave }) {
       {config.failed && <Failed title="The backup settings would not load" run={config} />}
 
       {form && (
-        <Form onSubmit={() => check.run()}>
+        <Form noValidate onSubmit={() => check.run()}>
           <div className="form__two">
             <Field
               label="On this machine, in"
@@ -386,7 +392,11 @@ function BackupsStep({ foot, registerSave }) {
               inputMode="numeric"
               value={form.retention_count}
               hint="Older ones are removed as new ones are taken."
-              onChange={(e) => edit({ retention_count: e.target.value })}
+              error={keepError}
+              onChange={(e) => {
+                setKeepError(null);
+                edit({ retention_count: e.target.value });
+              }}
             />
           </div>
           <Field
@@ -554,15 +564,27 @@ function RetentionStep({ foot, registerSave }) {
     [p, edits],
   );
 
+  const [errors, setErrors] = useState({});
+
   const save = useCallback(async () => {
     if (!form) return;
+    // A box its choice has put away isn't read: what is stored is sent.
+    const boxes = {};
+    if (form.audio_mode === "retain_days") boxes.audio_days = [form.audio_days, { min: 1 }];
+    if (form.transcript_mode === "retain_months") {
+      boxes.transcript_months = [form.transcript_months, { min: 1 }];
+    }
+    const { values, errors: wrong } = readNumbers(boxes);
+    setErrors(wrong ?? {});
+    if (wrong?.audio_days) throw new Error(`Days: ${wrong.audio_days}`);
+    if (wrong?.transcript_months) throw new Error(`Months: ${wrong.transcript_months}`);
     await updateRetentionPolicy({
       audio_mode: form.audio_mode,
-      audio_days: parseInt(form.audio_days, 10) || 1,
+      audio_days: values.audio_days ?? p.audio_days ?? 7,
       transcript_mode: form.transcript_mode,
-      transcript_months: parseInt(form.transcript_months, 10) || 1,
+      transcript_months: values.transcript_months ?? p.transcript_months ?? 12,
     });
-  }, [form]);
+  }, [form, p]);
 
   useEffect(() => registerSave(save), [registerSave, save]);
 
@@ -595,7 +617,11 @@ function RetentionStep({ foot, registerSave }) {
                 min="1"
                 inputMode="numeric"
                 value={form.audio_days}
-                onChange={(e) => edit({ audio_days: e.target.value })}
+                error={errors.audio_days}
+                onChange={(e) => {
+                  setErrors((was) => ({ ...was, audio_days: undefined }));
+                  edit({ audio_days: e.target.value });
+                }}
               />
             )}
             <p className="form__hint">
@@ -622,7 +648,11 @@ function RetentionStep({ foot, registerSave }) {
                 min="1"
                 inputMode="numeric"
                 value={form.transcript_months}
-                onChange={(e) => edit({ transcript_months: e.target.value })}
+                error={errors.transcript_months}
+                onChange={(e) => {
+                  setErrors((was) => ({ ...was, transcript_months: undefined }));
+                  edit({ transcript_months: e.target.value });
+                }}
               />
             )}
             <p className="form__hint">
