@@ -10,6 +10,7 @@ along with a carried or copied card.
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.scene import Scene
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
+from app.services import scene_service
 
 
 def _scenes(campaign: Campaign) -> str:
@@ -97,6 +99,41 @@ async def test_a_name_taken_ignoring_case_and_spacing_is_a_409_naming_the_scene(
 
     listed = (await gm_client.get(_scenes(campaign))).json()
     assert [s["name"] for s in listed] == ["The docks"]
+
+
+@pytest.mark.parametrize("change", ["create", "rename", "restore"])
+async def test_a_name_taken_in_the_same_moment_is_the_same_409(
+    gm_client: AsyncClient, campaign: Campaign, monkeypatch, change: str
+):
+    """Two requests that both found the name free: the index refuses the
+    second, and that is a name taken, not a server error (#1703)."""
+    base = _scenes(campaign)
+    taken = "The docks"
+    if change == "restore":
+        mine = (await gm_client.post(base, json={"name": taken})).json()
+        await gm_client.delete(f"{base}/{mine['id']}")
+    else:
+        mine = (await gm_client.post(base, json={"name": "The keep"})).json()
+    theirs = (await gm_client.post(base, json={"name": taken})).json()
+
+    look, looks = scene_service.find_live_by_name, []
+
+    async def missed_the_first_time(*args, **kwargs):
+        looks.append(args)
+        return None if len(looks) == 1 else await look(*args, **kwargs)
+
+    monkeypatch.setattr(scene_service, "find_live_by_name", missed_the_first_time)
+    if change == "create":
+        resp = await gm_client.post(base, json={"name": taken})
+    elif change == "rename":
+        resp = await gm_client.patch(f"{base}/{mine['id']}", json={"name": taken})
+    else:
+        resp = await gm_client.post(f"{base}/{mine['id']}/restore")
+
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["scene"]["id"] == theirs["id"]
+    names = [s["name"] for s in (await gm_client.get(base)).json()]
+    assert names.count(taken) == 1
 
 
 async def test_the_same_name_is_fine_in_another_campaign(

@@ -219,19 +219,20 @@ async def session_and_campaign(
 
 
 async def showing(db: AsyncSession, session_id: uuid.UUID) -> ShelfReveal | None:
-    """The newest live reveal made to the screen. Only frozen title and player
-    text are ever read from it."""
+    """The newest reveal made to the screen, or None once it has been taken
+    back: that clears the screen rather than putting the one before it up again
+    (D410). Only frozen title and player text are ever read from it."""
     rows = await db.execute(
         select(ShelfReveal)
         .where(
             ShelfReveal.session_id == session_id,
-            ShelfReveal.revoked_at.is_(None),
             ShelfReveal.targets.contains([REVEAL_TARGET_SCREEN]),
         )
         .order_by(ShelfReveal.revealed_at.desc())
         .limit(1)
     )
-    return rows.scalar_one_or_none()
+    newest = rows.scalar_one_or_none()
+    return None if newest is None or newest.revoked_at is not None else newest
 
 
 async def sweep(db: AsyncSession, now: datetime) -> dict[str, int]:

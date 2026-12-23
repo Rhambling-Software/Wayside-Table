@@ -13,6 +13,7 @@ import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import select
 
 from app.models.map import Atlas, Map, MapLink, MapMarker, TrailStop
@@ -669,6 +670,62 @@ async def test_a_map_cannot_open_from_itself_or_from_inside_itself(api, world, d
         json={"parent_marker_id": str(uuid.uuid4())},
     )
     assert r.status_code == 422
+
+
+async def test_a_new_map_opens_only_from_a_marker_in_its_campaign(api, world, db):
+    atlas = await _atlas(db, world)
+    top = await _map(db, world, atlas, name="Top")
+    here = await _marker(db, top)
+    _, theirs = await _other_marker(db, world)
+    gone = await _map(db, world, atlas, name="Gone")
+    on_gone = await _marker(db, gone)
+    await _binned(db, gone)
+    await db.commit()
+    url = _u(world, f"/atlases/{atlas.id}/maps")
+
+    for stray in (theirs.id, on_gone.id, uuid.uuid4()):
+        r = await api(
+            "dana", "POST", url, json={"name": "Sub", "parent_marker_id": str(stray)}
+        )
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"] == "That marker isn't on a map in this campaign."
+    r = await api(
+        "dana", "POST", url, json={"name": "Sub", "parent_marker_id": str(here.id)}
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["parent_marker_id"] == str(here.id)
+
+
+@pytest.mark.parametrize("far", ["NaN", "Infinity", "-Infinity", "1e400", "5e9"])
+async def test_a_position_no_map_has_is_refused(api, world, db, far):
+    """JSON's own numbers can't say the first three, but the parser takes them."""
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    marker = await _marker(db, m, created_by=world.users["priya"].id)
+    party = await _party(db, world.campaign)
+    await db.commit()
+    before = (marker.x, marker.y)
+    sent = {"headers": {"content-type": "application/json"}}
+    for who, method, path, body in (
+        (
+            "priya",
+            "POST",
+            f"/maps/{m.id}/markers",
+            f'{{"kind": "note", "label": "Here", "x": {far}, "y": 1, "audience": {{"kind": "table"}}}}',
+        ),
+        ("priya", "PATCH", f"/markers/{marker.id}", f'{{"y": {far}}}'),
+        (
+            "dana",
+            "POST",
+            f"/parties/{party.id}/trail",
+            f'{{"map_id": "{m.id}", "x": 1, "y": {far}}}',
+        ),
+    ):
+        r = await api(who, method, _u(world, path), content=body, **sent)
+        assert r.status_code == 422, (path, r.text)
+        assert r.json()["detail"] == "That position isn't on the map."
+    await db.refresh(marker)
+    assert (marker.x, marker.y) == before
 
 
 async def test_a_gm_changes_an_atlas(api, world, db):

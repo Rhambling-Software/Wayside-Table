@@ -17,8 +17,8 @@ contract between the backend and the frontend. Wording follows
    the GM shows something. The screen has **no controls of its own**.
 3. Revealing a card offers **The shared screen** as a target, beside Players'
    screens and Discord, while a screen is paired (D36: no option for nothing).
-   The screen shows the newest reveal to it that hasn't been taken back.
-   Taking it back clears the screen.
+   The screen shows the newest reveal to it. Taking that back clears the
+   screen: the one before it doesn't come up again (D410).
 4. A screen that can't reach Quest Board keeps the last thing up and, after
    30 s, adds "Lost contact with Quest Board. Still showing the last thing."
 5. The GM sees each paired screen in the Show on a screen dialog ("Screen 1,
@@ -51,7 +51,7 @@ more than a day ago, and revokes screens 12 h after their session ended.
 - The token is 32 random bytes, URL-safe; the page keeps it in `localStorage`
   so a reload stays paired. Only its sha256 is stored.
 - `showing` is the newest reveal of the paired session whose targets include
-  `screen` and that isn't revoked: frozen title and player text only, never
+  `screen`, or null once that one is revoked (D410): frozen title and player text only, never
   GM-only fields, member names or anything else of the campaign.
 - `last_seen_at` is touched at most once a minute.
 - Errors are `{"detail": ...}`.

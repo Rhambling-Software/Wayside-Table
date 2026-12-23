@@ -1,5 +1,6 @@
 """The shared screen (#1552): docs/design/shared-screen.md is the contract."""
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from httpx import AsyncClient
@@ -298,6 +299,80 @@ async def test_me_after_pairing_shows_nothing_then_the_newest_screen_reveal(
     assert revoke.status_code == 200
     got = (await gm_client.get("/api/screens/me", headers=headers)).json()
     assert got["showing"] is None
+
+
+async def _showing(client: AsyncClient, headers: dict) -> str | None:
+    got = (await client.get("/api/screens/me", headers=headers)).json()["showing"]
+    return got and got["id"]
+
+
+async def test_taking_back_what_is_up_clears_the_screen(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """The one before it doesn't come up again (D410, #1703)."""
+    _, headers, _ = await _paired(gm_client, confirmed_session)
+    ids = []
+    for minutes in (3, 2, 1):
+        resp = await _reveal(
+            gm_client, confirmed_session, campaign, db, gm_user, ["screen"]
+        )
+        ids.append(resp.json()["id"])
+        # One transaction runs the whole test, so each would have its time.
+        row = await db.get(ShelfReveal, uuid.UUID(ids[-1]))
+        row.revealed_at = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        await db.flush()
+    first, _, last = ids
+    revoke = f"/api/sessions/{confirmed_session.id}/revealed/{{}}/revoke"
+
+    # Taking back something that is no longer up changes nothing.
+    assert (await gm_client.post(revoke.format(first))).status_code == 200
+    assert await _showing(gm_client, headers) == last
+
+    assert (await gm_client.post(revoke.format(last))).status_code == 200
+    assert await _showing(gm_client, headers) is None
+
+    # The next thing shown comes up.
+    resp = await _reveal(
+        gm_client, confirmed_session, campaign, db, gm_user, ["screen"]
+    )
+    assert await _showing(gm_client, headers) == resp.json()["id"]
+
+
+async def test_a_screen_shows_only_its_own_sessions_reveals(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    other = Campaign(name="Hollow & Ash", game_system="D&D 5e", owner_id=gm_user.id)
+    db.add(other)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=other.id, user_id=gm_user.id, role=MemberRole.gm))
+    theirs = Session(
+        campaign_id=other.id,
+        title="Elsewhere",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=3),
+        created_by=gm_user.id,
+    )
+    db.add(theirs)
+    await db.flush()
+    _, here, _ = await _paired(gm_client, confirmed_session)
+    _, there, _ = await _paired(gm_client, theirs)
+
+    a = await _reveal(gm_client, confirmed_session, campaign, db, gm_user, ["screen"])
+    assert await _showing(gm_client, here) == a.json()["id"]
+    assert await _showing(gm_client, there) is None
+
+    b = await _reveal(gm_client, theirs, other, db, gm_user, ["screen"])
+    assert await _showing(gm_client, here) == a.json()["id"]
+    assert await _showing(gm_client, there) == b.json()["id"]
 
 
 async def test_the_screen_never_gets_gm_only_content(

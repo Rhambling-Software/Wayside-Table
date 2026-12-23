@@ -1,0 +1,2 @@
+- **[webapp] Taking back what is on the shared screen clears it (#1703).** The thing shown before it used to come up again.
+- **[webapp] Smaller map and scene fixes (#1703).** Two people naming a scene the same at the same moment are told the name is taken, instead of seeing an error. A new map can open only from a marker in its own campaign, and a marker can't be placed at a position no map has.

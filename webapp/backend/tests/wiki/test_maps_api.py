@@ -316,6 +316,25 @@ async def test_an_out_of_audience_member_gets_404_for_a_tile(api, world, db):
     assert "x-accel-redirect" in {k.lower() for k in response.headers}
 
 
+async def test_only_a_map_the_table_sees_has_tiles_a_browser_keeps(api, world, db):
+    atlas = await _atlas(db, world)
+    kept = {}
+    for kind in ("gm", "table"):
+        m = await _map(
+            db,
+            world,
+            atlas,
+            audience_kind=kind,
+            tiles_status="ready",
+            image_path=f"campaigns/{world.campaign.id}/maps/{uuid.uuid4()}/original.png",
+        )
+        await db.commit()
+        response = await api("dana", "GET", _tile_url(world.campaign.id, m.id))
+        assert response.status_code == 200
+        kept[kind] = response.headers["cache-control"]
+    assert kept == {"gm": "private, no-store", "table": "private, max-age=3600"}
+
+
 async def test_a_tile_404s_before_tiling_finishes(api, world, db):
     atlas = await _atlas(db, world)
     m = await _map(

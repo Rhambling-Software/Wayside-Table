@@ -14,6 +14,7 @@ the same 409.
 """
 
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from sqlalchemy import func, literal, select
@@ -137,13 +138,20 @@ async def _next_sort(db: AsyncSession, campaign_id: uuid.UUID) -> int:
     return 0 if highest is None else highest + 1
 
 
-async def _flush_or_taken(
+@asynccontextmanager
+async def _taking_the_name(
     db: AsyncSession, campaign_id: uuid.UUID, name: str, scene_id: uuid.UUID
-) -> None:
-    """Flush a pending write to *scene*; if the index refuses the name (another
-    request took it in the meantime), raise :class:`SceneNameTaken`."""
+):
+    """Make the change that gives scene *scene_id* its *name* inside this block.
+    If the index refuses the name (another request took it in the meantime),
+    raises :class:`SceneNameTaken`.
+
+    The change has to be made in here: a pending one is written before the
+    savepoint starts, and its refusal then ends the whole transaction (#1703).
+    """
     try:
         async with db.begin_nested():
+            yield
             await db.flush()
     except IntegrityError:
         taken = await find_live_by_name(db, campaign_id, name, excluding=scene_id)
@@ -177,8 +185,8 @@ async def create_scene(
         session_id=session_id,
         created_by=user_id,
     )
-    db.add(scene)
-    await _flush_or_taken(db, campaign_id, name, scene.id)
+    async with _taking_the_name(db, campaign_id, name, scene.id):
+        db.add(scene)
     await db.commit()
     await db.refresh(scene)
     return scene
@@ -211,10 +219,11 @@ async def update_scene(
         taken = await find_live_by_name(db, scene.campaign_id, name, excluding=scene.id)
         if taken is not None:
             raise SceneNameTaken(taken)
-        scene.name = name
-    if sort is not None:
-        scene.sort = sort
-    await _flush_or_taken(db, scene.campaign_id, scene.name, scene.id)
+    async with _taking_the_name(db, scene.campaign_id, name or scene.name, scene.id):
+        if name is not None:
+            scene.name = name
+        if sort is not None:
+            scene.sort = sort
     await db.commit()
     await db.refresh(scene)
     return scene
@@ -263,8 +272,8 @@ async def restore_scene(db: AsyncSession, scene: Scene) -> Scene:
     # Another scene may have taken its map while it was deleted. Before it is
     # live again, so the unique index never sees two.
     await release_foundry_map_if_taken(db, scene)
-    scene.deleted_at = None
-    await _flush_or_taken(db, scene.campaign_id, scene.name, scene.id)
+    async with _taking_the_name(db, scene.campaign_id, scene.name, scene.id):
+        scene.deleted_at = None
     await db.commit()
     await db.refresh(scene)
     return scene

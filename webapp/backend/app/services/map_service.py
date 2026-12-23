@@ -147,6 +147,10 @@ async def create_map(
     scale_label: str | None = None,
     created_by: uuid.UUID | None,
 ) -> Map:
+    """Make a map. :class:`MapError` for a parent marker that isn't on a live
+    map in this campaign."""
+    if parent_marker_id is not None:
+        await _marker_to_open_from(db, campaign_id, parent_marker_id)
     map_ = Map(
         campaign_id=campaign_id,
         atlas_id=atlas_id,
@@ -216,6 +220,17 @@ async def _descendant_map_ids(db: AsyncSession, map_id: uuid.UUID) -> set[uuid.U
     return seen
 
 
+async def _marker_to_open_from(
+    db: AsyncSession, campaign_id: uuid.UUID, marker_id: uuid.UUID
+) -> MapMarker:
+    """The marker a map is to open from: this campaign's, on a live map."""
+    marker = await get_marker(db, marker_id)
+    host = await get_map(db, marker.map_id) if marker is not None else None
+    if host is None or host.campaign_id != campaign_id:
+        raise MapError("That marker isn't on a map in this campaign.")
+    return marker
+
+
 async def update_map(
     db: AsyncSession,
     map_: Map,
@@ -241,10 +256,7 @@ async def update_map(
         await _set_people(db, map_, MapAudiencePerson, audience)
     if "parent_marker_id" in fields:
         if parent_marker_id is not None:
-            marker = await get_marker(db, parent_marker_id)
-            host = await get_map(db, marker.map_id) if marker is not None else None
-            if host is None or host.campaign_id != map_.campaign_id:
-                raise MapError("That marker isn't on a map in this campaign.")
+            marker = await _marker_to_open_from(db, map_.campaign_id, parent_marker_id)
             if marker.map_id in await _descendant_map_ids(db, map_.id):
                 raise MapError(
                     "A map can't open from a marker on itself or on a map inside it."
@@ -428,6 +440,19 @@ async def upload_map_image(db: AsyncSession, map_: Map, upload) -> Map:
 # ── Markers ──────────────────────────────────────────────────────────────────
 
 
+#: Further out than any map reaches: a picture's side is 16,384 at most.
+FURTHEST = 1_000_000
+
+
+def _check_position(*coordinates: float | None) -> None:
+    """:class:`MapError` for a position no map has: not a number, endless, or
+    so far out that nobody could get to it. ``None`` is no position."""
+    for value in coordinates:
+        # NaN compares false with everything, so it is refused here too.
+        if value is not None and not abs(value) <= FURTHEST:
+            raise MapError("That position isn't on the map.")
+
+
 async def create_marker(
     db: AsyncSession,
     map_id: uuid.UUID,
@@ -443,6 +468,8 @@ async def create_marker(
     org_entry_id: uuid.UUID | None = None,
     created_by: uuid.UUID | None,
 ) -> MapMarker:
+    """Place a marker. :class:`MapError` for a position no map has."""
+    _check_position(x, y)
     marker = MapMarker(
         map_id=map_id,
         x=x,
@@ -493,7 +520,8 @@ async def update_marker(
 ) -> MapMarker:
     """Apply *changes* (column name to value; a ``None`` value clears) to a
     marker, and *audience* when one is given. The route has decided who may
-    change what."""
+    change what. :class:`MapError` for a position no map has."""
+    _check_position(changes.get("x"), changes.get("y"))
     for key, value in changes.items():
         setattr(marker, key, value)
     if audience is not None:
@@ -605,6 +633,7 @@ async def add_trail_stop(
         map_id, x, y = marker.map_id, marker.x, marker.y
         marker_audience_kind = marker.audience_kind
     else:
+        _check_position(x, y)
         marker_audience_kind = None
     stop = TrailStop(
         party_id=party_id,

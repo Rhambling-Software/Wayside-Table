@@ -501,16 +501,19 @@ async def create_map(
     await _atlas_or_404(db, campaign_id, atlas_id)
     roster = await load_roster(db, campaign_id)
     audience = await _audience_or_table(roster, body.audience, current_user.id)
-    m = await map_service.create_map(
-        db,
-        campaign_id,
-        atlas_id,
-        body.name,
-        audience,
-        parent_marker_id=body.parent_marker_id,
-        scale_label=body.scale_label,
-        created_by=current_user.id,
-    )
+    try:
+        m = await map_service.create_map(
+            db,
+            campaign_id,
+            atlas_id,
+            body.name,
+            audience,
+            parent_marker_id=body.parent_marker_id,
+            scale_label=body.scale_label,
+            created_by=current_user.id,
+        )
+    except MapError as exc:
+        _raise(exc)
     await db.commit()
     return _map_out(m, roster)
 
@@ -762,20 +765,23 @@ async def create_marker(
             )
     audience = await _audience_or_table(roster, body.audience, current_user.id)
     await _check_marker_links(db, campaign_id, body)
-    marker = await map_service.create_marker(
-        db,
-        map_id,
-        x=body.x,
-        y=body.y,
-        kind=body.kind,
-        label=body.label,
-        audience=audience,
-        line=body.line,
-        lore_entry_id=body.lore_entry_id,
-        child_map_id=body.child_map_id,
-        org_entry_id=body.org_entry_id,
-        created_by=current_user.id,
-    )
+    try:
+        marker = await map_service.create_marker(
+            db,
+            map_id,
+            x=body.x,
+            y=body.y,
+            kind=body.kind,
+            label=body.label,
+            audience=audience,
+            line=body.line,
+            lore_entry_id=body.lore_entry_id,
+            child_map_id=body.child_map_id,
+            org_entry_id=body.org_entry_id,
+            created_by=current_user.id,
+        )
+    except MapError as exc:
+        _raise(exc)
     await db.commit()
     return _marker_out(marker, roster)
 
@@ -897,7 +903,10 @@ async def update_marker(
     }
     if audience is not None:
         changes["revealed_at"] = None
-    await map_service.update_marker(db, marker, changes, audience=audience)
+    try:
+        await map_service.update_marker(db, marker, changes, audience=audience)
+    except MapError as exc:
+        _raise(exc)
     await db.commit()
     return _marker_out(marker, roster)
 
