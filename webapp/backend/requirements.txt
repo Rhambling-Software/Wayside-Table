@@ -47,7 +47,7 @@ python-magic==0.4.27
 # ── Document processing (handout PDFs, lane 8 PR 5, #734) ──────────────────────
 # Page count only — Quest Board never renders a PDF server-side, so pypdf's pure
 # Python parser (no native extension) is enough.
-pypdf==6.21.4
+pypdf==7.2.0
 
 # ── Observability ──────────────────────────────────────────────────────────────
 prometheus-client==0.26.0
