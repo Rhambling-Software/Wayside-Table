@@ -4,6 +4,7 @@ transcribed, a member who has already gone, a file that will not go (#1582).
 
 import asyncio
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -179,6 +180,43 @@ async def test_a_recording_still_to_be_transcribed_will_leave_them_out(
     if raw:
         # The bot may still be writing it.
         assert raw.exists()
+    # Whoever asked is told that something of theirs is still there.
+    assert result["recordings_not_ready"] == bool(raw)
+    assert result["left_behind"] is bool(raw)
+
+
+async def test_a_waiting_recording_may_hold_somebody_with_no_account(db, audio_root):
+    table = Table(db)
+    ade = await table.person("Ade", linked=False)
+    session = await table.session()
+    wav = _wav(audio_root, session, "777")
+
+    result = await run_member_erasure(db, table.campaign.id, ade.id)
+
+    # Nothing says whose it is, so it is kept, and said.
+    assert wav.exists()
+    assert result["recordings_not_ready"] == 1 and result["left_behind"] is True
+    assert (await table.audit()).context["recordings_not_ready"] == 1
+
+
+async def test_erasing_again_keeps_the_account_they_had_before(db):
+    from app.services import member_erasure
+
+    table = Table(db)
+    ade = await table.person("Ade")
+    session = await table.session()
+    for account in ("111", "222", None, "333", "222"):
+        member_erasure.add_note(
+            session,
+            member_user_id=ade.id,
+            erased_at=datetime.now(timezone.utc),
+            discord_user_id=account,
+            name_hashes=[],
+            removed=False,
+        )
+    [note] = session.erasure_notes
+    assert note["discord_user_id"] == "222"
+    assert note["earlier_discord_user_ids"] == ["111", "333"]
 
 
 async def test_the_wordless_note_is_not_shown(gm_client, db, campaign, gm_user):

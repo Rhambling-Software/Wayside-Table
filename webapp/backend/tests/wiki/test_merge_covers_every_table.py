@@ -536,6 +536,52 @@ async def test_what_was_shown_counts_as_reading(db, world):
     assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
 
 
+@pytest.mark.parametrize("joined", [True, False])
+async def test_pages_of_two_players_are_refused(db, world, joined):
+    """The other page's owner would read what was kept for this one's (#1594)."""
+    target, source = await _pages(db, world)
+    if joined:
+        first, second = world.id("priya"), world.id("dana")
+        model, column = LoreEntryOwner, "user_id"
+    else:
+        people = [
+            UnlinkedMember(
+                campaign_id=world.campaign.id, display_name=n, role=MemberRole.player
+            )
+            for n in ("Rowan", "Sil")
+        ]
+        db.add_all(people)
+        await db.flush()
+        first, second = (p.id for p in people)
+        model, column = UnlinkedLoreEntryOwner, "unlinked_member_id"
+
+    def owns(page, who):
+        return model(
+            lore_entry_id=page.id,
+            owner_role=LoreEntryOwnerRole.primary,
+            **{column: who},
+        )
+
+    db.add(owns(source, first))
+    await db.flush()
+    # Nobody else's page: nobody gains anything.
+    assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
+
+    of_target = owns(target, second)
+    db.add(of_target)
+    await db.flush()
+    why = await wiki_merge.merge_blocker(db, target=target, source=source)
+    assert why is not None and "belong to different players" in why
+    with pytest.raises(wiki_merge.MergeRefused):
+        await _merge(db, world, target, source)
+
+    await db.delete(of_target)
+    await db.flush()
+    db.add(owns(target, first))
+    await db.flush()
+    assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
+
+
 async def test_two_sheets_are_refused(db, world):
     target, source = await _pages(db, world)
     await _sheet(db, world, target)

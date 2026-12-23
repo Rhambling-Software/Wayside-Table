@@ -3369,14 +3369,13 @@ def process_audio(
                 # highlights. Erasure deletes the track when it knows the member's
                 # Discord account; this is the defence for when it did not, or for
                 # a track put back by hand. Their erasure note stays.
-                erased_owners, erased_hashes = await _erased_speakers(db, session)
-                if erased_owners or erased_hashes:
+                erased = await _erased_speakers(db, session)
+                erased_owners = erased[0]
+                if any(erased):
                     erased_tracks = [
                         t
                         for t in tracks
-                        if _is_erased(
-                            by_owner.get(t.owner_id), erased_owners, erased_hashes
-                        )
+                        if _is_erased(by_owner.get(t.owner_id), *erased)
                     ]
                     if erased_tracks:
                         logger.info(
@@ -3835,11 +3834,11 @@ def process_audio(
                 # already cleared or cleared after.
                 await member_erasure.lock(db, session.campaign_id)
                 await db.refresh(session, ["erasure_notes"])
-                erased_owners, erased_hashes = await _erased_speakers(db, session)
+                erased = await _erased_speakers(db, session)
                 gone = {
                     owner
                     for owner, identity in by_owner.items()
-                    if _is_erased(identity, erased_owners, erased_hashes)
+                    if _is_erased(identity, *erased)
                 }
                 if gone:
                     logger.info(
@@ -6265,9 +6264,10 @@ def erasure_name_hash(name: str) -> str:
     return hmac.new(key, normal.encode(), hashlib.sha256).hexdigest()
 
 
-async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
-    """Who was erased from *session*: their track owners, and the keyed hashes
-    of their names (#1491).
+async def _erased_speakers(db, session) -> tuple[set[str], set[str], set[str]]:
+    """Who was erased from *session*: their track owners, the keyed hashes of
+    their names (#1491), and the hashes that only count for a track whose
+    account nobody has linked.
 
     From the session's erasure notes (#118). A note written since #1491 carries
     the member's Discord id and the hashes of every name they spoke under, as
@@ -6287,15 +6287,21 @@ async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
 
     owners: set[str] = set()
     hashes: set[str] = set()
+    unlinked_hashes: set[str] = set()
     # getattr: the pipeline's test seams drive it with a stand-in row.
     for note in getattr(session, "erasure_notes", None) or []:
         if not isinstance(note, dict):
             continue
         if note.get("discord_user_id"):
             owners.add(str(note["discord_user_id"]))
-        # The account settles whose track it is. A name decides only when no
-        # account was known: a character can pass to another player, and their
-        # track must not be left out for it (#1581).
+            owners.update(str(x) for x in note.get("earlier_discord_user_ids") or [])
+            # The account settles whose track it is, where the track's account
+            # is somebody's: a character can pass to another player, and their
+            # track must not be left out for it (#1581). One nobody has linked
+            # may be this member's other account.
+            unlinked_hashes.update(
+                str(x) for x in note.get("speaker_name_hashes") or [] if x
+            )
         elif isinstance(note.get("speaker_name_hashes"), list):
             hashes.update(str(x) for x in note["speaker_name_hashes"] if x)
         member_id = note.get("member_user_id")
@@ -6332,10 +6338,15 @@ async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
             names.update(member.character_names)
         names -= await _ambiguous_labels(db, session.campaign_id, member_uuid, names)
         hashes |= {erasure_name_hash(n) for n in names}
-    return owners, hashes
+    return owners, hashes, unlinked_hashes
 
 
-def _is_erased(identity, owners: set[str], name_hashes: set[str]) -> bool:
+def _is_erased(
+    identity,
+    owners: set[str],
+    name_hashes: set[str],
+    unlinked_hashes: set[str] = frozenset(),
+) -> bool:
     """Whether a track's speaker is an erased member: by the account that owns
     the track, or by a name they were known under, compared by its keyed hash
     (the speaker legend's label, and the display and character names from
@@ -6346,6 +6357,8 @@ def _is_erased(identity, owners: set[str], name_hashes: set[str]) -> bool:
         return True
     names = {identity.label, identity.display_name, identity.character_name}
     names.update(identity.characters or ())
+    if identity.role == "unknown":
+        name_hashes = name_hashes | unlinked_hashes
     return bool(name_hashes & {erasure_name_hash(n) for n in names if n})
 
 
@@ -6355,12 +6368,12 @@ async def _without_erased_quotes(db, session, highlights, segments, identities):
     Under whatever name each spoke in it: the label of a line or a track that
     is theirs, or a name the note recognises.
     """
-    owners, hashes = await _erased_speakers(db, session)
+    owners, hashes, unlinked = await _erased_speakers(db, session)
     # A room recording's voices are owned by the member, not a Discord account.
     for note in getattr(session, "erasure_notes", None) or []:
         if isinstance(note, dict) and note.get("member_user_id"):
             owners |= {note["member_user_id"], f"room:{note['member_user_id']}"}
-    if not owners and not hashes:
+    if not (owners or hashes or unlinked):
         return highlights
     names = {
         seg.get("speaker")
@@ -6368,7 +6381,7 @@ async def _without_erased_quotes(db, session, highlights, segments, identities):
         if str(seg.get("track_owner_id") or "") in owners
     }
     for identity in identities:
-        if _is_erased(identity, owners, hashes):
+        if _is_erased(identity, owners, hashes, unlinked):
             names |= {
                 identity.label,
                 identity.display_name,
@@ -6567,6 +6580,7 @@ async def run_member_erasure(
     Returns a counts dict:
     ``{sessions_scrubbed, wavs_deleted, wavs_not_deleted, cache_rows,
     quotes_deleted, quotes_withheld, sessions_to_review,
+    sessions_from_another_account, recordings_not_ready,
     transcript_versions_scrubbed, changed, left_behind}`` (and the Foundry chat
     counts). ``left_behind`` is whether anything that is or may be theirs is
     still there.
@@ -6809,17 +6823,36 @@ async def run_member_erasure(
         # is incomplete rather than implying it finished (#407).
         "quotes_withheld": quotes_withheld,
         "sessions_to_review": len(review_ids),
+        # Lines under their name from an account that isn't the one linked now.
+        "sessions_from_another_account": sum(s.owner_mismatch for s in plan.scrubs),
+        "recordings_not_ready": member_erasure.capture_tracks_left(
+            plan.pending_session_ids, plan.discord_user_id
+        ),
     }
 
-    # ── 7. One audit entry — only when something actually changed ─────────────
+    def _left_behind() -> bool:
+        return any(
+            counts[key]
+            for key in (
+                "wavs_not_deleted",
+                "quotes_withheld",
+                "sessions_to_review",
+                "foundry_chat_withheld",
+                "sessions_from_another_account",
+                "recordings_not_ready",
+            )
+        )
+
+    # ── 7. One audit entry, when something changed or something is left ───────
+    # Whoever asked is sent to the audit log for what is left (#1582).
     entry = None
-    if changed_anything:
+    if changed_anything or _left_behind():
         entry = await audit_service.log_event(
             db,
             event="member.recordings_erased",
             description=(
-                f"Recordings scrubbed for member {member_user_id} in "
-                f"campaign {campaign_id}"
+                f"Recordings {'scrubbed' if changed_anything else 'not erased'} "
+                f"for member {member_user_id} in campaign {campaign_id}"
             ),
             actor_id=actor_id,
             campaign_id=campaign_id,
@@ -6858,15 +6891,7 @@ async def run_member_erasure(
     return {
         **counts,
         "changed": changed_anything,
-        "left_behind": any(
-            counts[key]
-            for key in (
-                "wavs_not_deleted",
-                "quotes_withheld",
-                "sessions_to_review",
-                "foundry_chat_withheld",
-            )
-        ),
+        "left_behind": _left_behind(),
     }
 
 

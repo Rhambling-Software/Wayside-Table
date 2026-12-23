@@ -286,6 +286,18 @@ async def test_an_unlinked_member_is_found_by_name_only_when_one_account_has_it(
     assert two.transcript == "[00:00:00] Ade: [removed]"
 
 
+async def test_lines_from_another_account_under_their_name_are_said(db):
+    table = Table(db)
+    ade = await table.person("Ade")
+    session = await table.session([("777", "Ade", "From an older account?")])
+
+    result = await run_member_erasure(db, table.campaign.id, ade.id)
+
+    assert "From an older account?" in session.transcript
+    assert result["sessions_from_another_account"] == 1
+    assert result["left_behind"] is True
+
+
 async def test_an_unlinked_member_with_two_accounts_under_their_name(db):
     table = Table(db)
     ade = await table.person("Ade", linked=False)

@@ -65,6 +65,28 @@ def recordings_not_handed_over(sessions: list[Session]) -> dict[uuid.UUID, Path]
     return found
 
 
+def capture_tracks_left(session_ids, account: str | None) -> int:
+    """How many of these waiting recordings still hold audio that is, or may
+    be, *account*'s. The bot may be writing a capture track, so an erasure
+    leaves it; a later run of the recording leaves it out. With no account
+    known, nothing says whose track any of them is, so every one counts."""
+    if account is None:
+        return len(session_ids)
+    wanted = {str(session_id) for session_id in session_ids}
+    found = set()
+    try:
+        names = [entry.name for entry in get_audio_root().iterdir()]
+    except OSError:
+        return 0
+    for name in names:
+        raw = _RAW_TRACK.match(name)
+        if raw is None or raw.group(1).lower() not in wanted:
+            continue
+        if f"_{account}_raw." in name:
+            found.add(raw.group(1).lower())
+    return len(found)
+
+
 def awaiting_transcript(session: Session) -> bool:
     """Whether a run is, or will be, writing this session's transcript."""
     status = session.audio_processing_status
@@ -119,7 +141,15 @@ def add_note(
             continue
         if said and not removed:
             note |= {"note": said, "erased_at": old.get("erased_at")}
+        # An account they have since changed still names their older tracks.
+        accounts = {
+            *(old.get("earlier_discord_user_ids") or []),
+            old.get("discord_user_id"),
+        }
         note["discord_user_id"] = discord_user_id or old.get("discord_user_id")
+        accounts -= {None, note["discord_user_id"]}
+        if accounts:
+            note["earlier_discord_user_ids"] = sorted(accounts)
         note["speaker_name_hashes"] = sorted(
             {*name_hashes, *(old["speaker_name_hashes"] or [])}
         )

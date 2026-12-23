@@ -732,7 +732,10 @@ deleted soon”.
 `erasure_finished` and `erasure_incomplete` (gm_tasks, #1582) answer whoever
 asked for a member's recordings to be erased: “Ade's recordings were erased”,
 or “Not all of Ade's recordings could be erased” when a file wouldn't delete, a
-name could have been somebody else's, or the erasure kept failing. The audit
+name could have been somebody else's, lines under their name came from another
+Discord account, a recording that may hold them was still waiting, or the
+erasure kept
+failing. The audit
 log has the detail.
 
 `calendar_invites` is the grid's mail-only row (SH-133): the self-updating
@@ -8224,6 +8227,7 @@ If a merge is refused, nothing is changed. The conditions are checked when the d
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `422`: `"A page can't be merged into itself."`
 - `422`: someone who can read this page can't read the other one, or the other one has been shown to someone who can't read this one
+- `422`: the pages have different primary owners, and each may hold something only its own can read
 - `422`: both pages have a character sheet
 - `422`: a player's suggestion is waiting on the other page
 - `422` (approving only): the other page is in the trash

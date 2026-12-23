@@ -823,6 +823,7 @@ def rerun(monkeypatch, tmp_path):
             character_name="Thoradin",
         ),
     ]
+    seam["identities"] = identities
 
     async def _identities(*a, **k):
         return list(identities)
@@ -927,6 +928,34 @@ def test_a_rerun_keeps_whoever_plays_the_erased_members_character_now(rerun):
     process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
 
     assert sorted(rerun["transcribed"]) == ["Bob", "Kira"]
+
+
+def test_a_rerun_leaves_out_an_erased_members_other_account(rerun):
+    """Nobody has linked the track's account, so the name decides."""
+    from dataclasses import replace
+
+    from app.tasks.reminder_tasks import erasure_name_hash, process_audio
+
+    rerun["identities"][1] = replace(rerun["identities"][1], role="unknown")
+    rerun["session"].erasure_notes = [
+        _erased_note(
+            discord_user_id="999", speaker_name_hashes=[erasure_name_hash("bob")]
+        )
+    ]
+    process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
+
+    _assert_bob_is_nowhere(rerun)
+
+
+def test_a_rerun_leaves_out_an_account_the_member_had_before(rerun):
+    from app.tasks.reminder_tasks import process_audio
+
+    rerun["session"].erasure_notes = [
+        _erased_note(discord_user_id="999", earlier_discord_user_ids=["333"])
+    ]
+    process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
+
+    _assert_bob_is_nowhere(rerun)
 
 
 def test_a_session_with_no_erasure_transcribes_every_track(rerun):

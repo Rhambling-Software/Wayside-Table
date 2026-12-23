@@ -53,6 +53,7 @@ from app.models.lore_entry import (
     LoreEntry,
     LoreEntryAlias,
     LoreEntryOwner,
+    LoreEntryOwnerRole,
     LoreLink,
     LoreNameTarget,
     LoreReference,
@@ -146,6 +147,24 @@ def _covered(inner: Audience, outers: Iterable[Audience], roster: Roster) -> boo
     return roster.members_of(inner) <= reached
 
 
+async def _main_owners(db: AsyncSession, entry_id: uuid.UUID) -> set[uuid.UUID]:
+    """A page's primary owners, those who haven't joined since an import too."""
+    found: set[uuid.UUID] = set()
+    for model, person in (
+        (LoreEntryOwner, LoreEntryOwner.user_id),
+        (UnlinkedLoreEntryOwner, UnlinkedLoreEntryOwner.unlinked_member_id),
+    ):
+        found.update(
+            await db.scalars(
+                select(person).where(
+                    model.lore_entry_id == entry_id,
+                    model.owner_role == LoreEntryOwnerRole.primary,
+                )
+            )
+        )
+    return found
+
+
 async def merge_blocker(
     db: AsyncSession, *, target: LoreEntry, source: LoreEntry
 ) -> str | None:
@@ -181,6 +200,16 @@ async def merge_blocker(
     if not all(_covered(a, target_readers, roster) for a in shown[source.id]):
         return (
             "{source} has been shown to someone who can’t read {target}." + same_first
+        ).format(**names)
+
+    # A page's main owners read what was kept for its player: old "player
+    # private" facts, and the sheet's own private fields.
+    owners = await _main_owners(db, source.id), await _main_owners(db, target.id)
+    if all(owners) and owners[0] != owners[1]:
+        return (
+            "{source} and {target} belong to different players, and each may hold "
+            "something only its own player can read. Give both pages the same "
+            "owner first, then merge them."
         ).format(**names)
 
     with_sheet = await db.scalar(
