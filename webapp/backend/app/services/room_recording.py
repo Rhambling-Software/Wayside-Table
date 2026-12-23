@@ -326,6 +326,7 @@ def part_out(part: RoomRecordingPart) -> dict:
         "kind": part.kind,
         "filename": part.filename,
         "content_type": part.content_type,
+        "size": part.size,
         "bytes_received": int(part.bytes_received or 0),
         "seconds_received": part.seconds_received,
         "created_at": part.created_at,

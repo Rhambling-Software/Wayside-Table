@@ -50,7 +50,9 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
   `mic`/`file`; `filename` TEXT NULL (a file's own name, shown back to the GM);
   `content_type` TEXT NOT NULL; `bytes_received` BIGINT NOT NULL DEFAULT 0;
   `seconds_received` DOUBLE PRECISION NULL (mic: what the browser says it has
-  recorded and sent); `created_at`; `closed_at` NULL; `created_by_id` FK users
+  recorded and sent); `size` BIGINT NULL (a file's whole size, so the same file
+  can be told from another when it is resumed; NULL on parts from before
+  `f1727a1b2c3d`); `created_at`; `closed_at` NULL; `created_by_id` FK users
   ON DELETE SET NULL.
 - `session_voices`: `id` UUID PK; `session_id` FK sessions ON DELETE CASCADE;
   `number` INT (Voice N; unique with `session_id`); `label` TEXT (the server's
@@ -76,8 +78,9 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
 | `POST /api/sessions/{id}/room-recording/parts/{seq}/close` | | 200 `Part` |
 | `POST /api/sessions/{id}/room-recording/finish` | `{end_session: bool}` | 202 `{status: "processing"}` |
 | `DELETE /api/sessions/{id}/room-recording` | | 204 (only before finish) |
+| `DELETE /api/sessions/{id}/room-recording/parts/{seq}` | | 204 (only before finish); the other parts stay |
 
-`Part` = `{seq, kind, filename, content_type, bytes_received, seconds_received, created_at, closed_at}`.
+`Part` = `{seq, kind, filename, content_type, size, bytes_received, seconds_received, created_at, closed_at}`.
 
 - `chunk_bytes` = 8 MiB; `max_bytes` (whole recording) = 2 GiB. Over either: 413.
 - `PUT` appends only when `offset == bytes_received`; otherwise 409 with

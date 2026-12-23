@@ -6,11 +6,15 @@
  * so a half-sent file resumes and a refused one says why.
  *
  * The session is already played, so finishing the upload does not end it.
+ *
+ * A session can be marked played before its microphone recording was finished
+ * (#1727). That recording is said here, with a way to end it; a file added
+ * instead goes after it.
  */
 
 import { useRef } from "react";
 import { sessionLabel } from "../../vocabulary.js";
-import { FilePart, MicPart, Sent, useRoomStatus } from "./RoomRecording.jsx";
+import { FilePart, MicPart, Sent, useEndHere, useRoomStatus } from "./RoomRecording.jsx";
 import { ACCEPT, leftOpen } from "./roomRecording.js";
 import { useFileUpload } from "./useFileUpload.js";
 import { useRoomRecorder } from "./useRoomRecorder.js";
@@ -33,6 +37,8 @@ export default function RecordingUpload({ session, onChanged }) {
   const picker = useRef(null);
   const resuming = useRef(null);
   const left = leftOpen(room, session);
+  const { ending, endHere, banner } = useEndHere(session.id, left, { endSession: false, onChanged, refresh });
+  const micLeft = left?.last.kind === "mic" && !file.active && file.status !== "done" ? left : null;
 
   const openPicker = (existing = null) => {
     resuming.current = existing;
@@ -52,10 +58,19 @@ export default function RecordingUpload({ session, onChanged }) {
 
   return (
     <div className="recp">
+      {micLeft && (
+        <>
+          <MicPart mic={mic} left={micLeft} end={false} canStart={false} ending={ending} onEndHere={endHere} />
+          {banner}
+        </>
+      )}
       <p className="recp__line">
         <b>A recording you already have</b>
       </p>
       <p className="form__hint recp__line">Upload a file recorded somewhere else. It can be an .mp3, .m4a or .wav.</p>
+      {micLeft && (
+        <p className="form__hint recp__line">It goes after what the microphone recorded, in the same recording.</p>
+      )}
       <FilePart
         file={file}
         left={left?.last.kind === "file" ? left : null}

@@ -268,6 +268,75 @@ async def test_discard_removes_an_unfinished_recording(
     assert (await gm_client.get(base(mic_session))).json()["parts"] == []
 
 
+async def test_a_files_size_is_kept_and_given_back(gm_client, mic_session):
+    made = await new_part(
+        gm_client, mic_session, kind="file", ct="audio/mpeg", filename="a.mp3", size=900
+    )
+    assert made.json()["size"] == 900
+    listing = (await gm_client.get(base(mic_session))).json()
+    assert listing["parts"][0]["size"] == 900
+
+
+async def test_discarding_one_part_keeps_the_others(
+    gm_client, mic_session, audio_root, db
+):
+    await new_part(gm_client, mic_session)
+    await put(gm_client, mic_session, 1, 0, EBML + b"a" * 96)
+    await gm_client.post(f"{base(mic_session)}/parts/1/close")
+    await new_part(
+        gm_client, mic_session, kind="file", ct="audio/mpeg", filename="a.mp3"
+    )
+    await put(gm_client, mic_session, 2, 0, MP3)
+    room = audio_root / str(mic_session.id) / "room"
+    assert len(list(room.iterdir())) == 2
+
+    r = await gm_client.delete(f"{base(mic_session)}/parts/2")
+    assert r.status_code == 204, r.text
+    assert [p.name for p in room.iterdir()] == ["part-001.webm"]
+    assert (room / "part-001.webm").read_bytes() == EBML + b"a" * 96
+    rows = (await db.scalars(select(RoomRecordingPart))).all()
+    assert [(p.seq, p.kind) for p in rows] == [(1, "mic")]
+
+    # Its number is free again, and the next part starts from nothing.
+    again = await new_part(
+        gm_client, mic_session, kind="file", ct="audio/mpeg", filename="b.mp3"
+    )
+    assert again.json()["seq"] == 2 and again.json()["bytes_received"] == 0
+
+
+async def test_discarding_a_part_that_is_not_there_is_404(gm_client, mic_session):
+    r = await gm_client.delete(f"{base(mic_session)}/parts/4")
+    assert r.status_code == 404
+
+
+async def test_a_part_already_sent_cannot_be_discarded(
+    gm_client, mic_session, queued, audio_root
+):
+    await new_part(gm_client, mic_session)
+    await put(gm_client, mic_session, 1, 0, EBML + b"a" * 96)
+    sent = await gm_client.post(
+        f"{base(mic_session)}/finish", json={"end_session": False}
+    )
+    assert sent.status_code == 202
+    r = await gm_client.delete(f"{base(mic_session)}/parts/1")
+    assert r.status_code == 409
+    assert (audio_root / str(mic_session.id) / "room" / "part-001.webm").exists()
+
+
+async def test_a_player_cannot_discard_a_part(
+    player_client, campaign_with_player, mic_session, db
+):
+    db.add(
+        RoomRecordingPart(
+            session_id=mic_session.id, seq=1, kind="mic", content_type="audio/webm"
+        )
+    )
+    await db.flush()
+    r = await player_client.delete(f"{base(mic_session)}/parts/1")
+    assert r.status_code == 403
+    assert await db.scalar(select(RoomRecordingPart.seq)) == 1
+
+
 async def test_a_failed_discord_recording_cant_be_discarded_or_taken_over(
     gm_client, mic_session, db, queued, audio_root
 ):
@@ -298,3 +367,15 @@ def test_a_room_recording_cant_be_processed_again_through_the_discord_path():
     s.audio_processing_status = AudioProcessingStatus.ready
     s.audio_file_path = "/tmp/questboard-audio/x"
     assert reprocess_service.refusal(s) == reprocess_service.ROOM
+
+
+@pytest.mark.parametrize("seconds", ["nan", "inf", "-1"])
+async def test_seconds_that_are_not_a_length_are_refused(
+    gm_client, mic_session, db, seconds
+):
+    """The poller does date arithmetic with this for every session at once, so
+    one row holding NaN would stop it for everyone (#1726)."""
+    await new_part(gm_client, mic_session)
+    r = await put(gm_client, mic_session, 1, 0, EBML, seconds=seconds)
+    assert r.status_code == 422
+    assert await db.scalar(select(RoomRecordingPart.seconds_received)) is None

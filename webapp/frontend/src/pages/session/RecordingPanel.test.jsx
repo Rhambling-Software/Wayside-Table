@@ -56,7 +56,7 @@ vi.mock("../../api/roomRecording.js", () => ({
   putRoomPart: vi.fn(),
   closeRoomPart: vi.fn(),
   finishRoomRecording: vi.fn(),
-  cancelRoomRecording: vi.fn(),
+  deleteRoomPart: vi.fn(),
 }));
 
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress" };

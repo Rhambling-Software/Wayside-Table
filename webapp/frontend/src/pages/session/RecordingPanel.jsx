@@ -29,7 +29,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Banner, Button, Choices, Chip, Icon, PersonDisc, Toggle } from "../../ui/index.js";
-import { closeRoomPart, finishRoomRecording } from "../../api/roomRecording.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { useSeconds } from "../../shell/usePoll.js";
 import {
@@ -47,7 +46,7 @@ import {
 } from "./recording.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { RecWord } from "./RecWord.jsx";
-import { FilePart, MicPart, Sent, useRoomStatus } from "./RoomRecording.jsx";
+import { FilePart, MicPart, Sent, useEndHere, useRoomStatus } from "./RoomRecording.jsx";
 import { ACCEPT, leftOpen } from "./roomRecording.js";
 import { useFileUpload } from "./useFileUpload.js";
 import { useRoomRecorder } from "./useRoomRecorder.js";
@@ -112,8 +111,6 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
   const mic = useRoomRecorder(sessionId, { onChanged, onSettled: refresh, label: sessionLabel(session) });
   const file = useFileUpload(sessionId, { onChanged, onSettled: refresh, endSession: RECORDABLE.has(session.status) });
   const [chosen, setChosen] = useState(null);
-  const [ending, setEnding] = useState(false);
-  const [endProblem, setEndProblem] = useState(null);
   const picker = useRef(null);
   const resuming = useRef(null);
 
@@ -145,20 +142,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
   const showChooser =
     !rec.isLive && !rec.other && !sent && !roomBusy && !left && file.status === "idle" && mic.status !== "blocked";
 
-  const endHere = async () => {
-    setEnding(true);
-    setEndProblem(null);
-    try {
-      if (left?.open) await closeRoomPart(sessionId, left.last.seq);
-      await finishRoomRecording(sessionId, { endSession: end });
-      await onChanged?.();
-      refresh();
-    } catch (e) {
-      setEndProblem(e?.message || "Try again.");
-    } finally {
-      setEnding(false);
-    }
-  };
+  const { ending, endHere, banner: endProblem } = useEndHere(sessionId, left, { endSession: end, onChanged, refresh });
 
   const chooseFile = (ev) => {
     const f = ev.target.files?.[0];
@@ -206,11 +190,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
             onResumeOld={() => openPicker(left?.last)}
           />
         )}
-        {endProblem && (
-          <Banner kind="warn" title="Quest Board couldn’t end the recording">
-            {endProblem}
-          </Banner>
-        )}
+        {endProblem}
         <input
           ref={picker}
           type="file"

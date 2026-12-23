@@ -37,6 +37,7 @@ class PartOut(BaseModel):
     kind: str
     filename: str | None
     content_type: str
+    size: int | None
     bytes_received: int
     seconds_received: float | None
     created_at: datetime
@@ -153,6 +154,7 @@ async def create_part(
         seq=await rr.next_part_seq(db, session.id),
         kind=body.kind,
         filename=body.filename,
+        size=body.size,
         content_type=body.content_type.split(";", 1)[0].strip().lower()
         if body.kind == "file"
         else body.content_type,
@@ -293,6 +295,32 @@ def _refuse_discord_recording(session: Session) -> None:
     clearing it would orphan real people's WAVs from retention."""
     if session.recording_source != "room" and session.audio_file_path:
         raise rr.conflict("This session already has a Discord recording.")
+
+
+@router.delete(
+    "/sessions/{session_id}/room-recording/parts/{seq}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def discard_part(
+    seq: int,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Throw away one part and keep the others (#1727): cancelling a file must
+    not take the microphone's recording with it."""
+    await _lock(db, session)
+    if session.audio_processing_status is not None:
+        raise rr.conflict("This session's recording has already been sent.")
+    if session.transcript_updated_at is not None:
+        raise rr.conflict("This session already has a transcript.")
+    _refuse_discord_recording(session)
+    part = await _locked_part(db, session.id, seq)
+    # Before the commit: once the row is gone its number, and so its file
+    # name, can be given to the next part.
+    await asyncio.to_thread(rr.part_path(session.id, part).unlink, missing_ok=True)
+    await db.delete(part)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

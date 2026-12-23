@@ -11,14 +11,16 @@
  * for a session already played.
  *
  * `existing` is a part an earlier page left half-sent: the same file, chosen
- * again, continues it.
+ * again, continues it, and a different one is refused (#1727). Cancelling
+ * removes this file's part only: a microphone recording of the same session is
+ * another part, and stays.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  cancelRoomRecording,
   closeRoomPart,
   createRoomPart,
+  deleteRoomPart,
   fetchRoomRecording,
   finishRoomRecording,
   putRoomPart,
@@ -34,10 +36,23 @@ export const FILE_INITIAL = {
   sent: 0,
   bytesPerSecond: 0,
   problem: null,
+  cancelling: false,
 };
+
+/** Not the file this part was started with. The size is unknown on a part made before it was kept. */
+const isAnother = (file, part) =>
+  (part.filename != null && part.filename !== file.name) ||
+  (part.size != null ? part.size !== file.size : file.size < part.bytes_received);
+
+const anotherFile = (part) => ({
+  title: "That isn’t the file you started",
+  text: `Choose ${part.filename ?? "the same file"} to continue, or cancel the upload and start again.`,
+});
 
 export function useFileUpload(sessionId, { onChanged, onSettled, endSession = false } = {}) {
   const [view, setView] = useState(FILE_INITIAL);
+  // The upload in hand: `{file, seq, chunkBytes, sent, over, finishing, finishTried, abort}`. `over` is "cancelled"
+  // or "left" (the page closed), and is looked at after every wait. `finishTried`: a finish went unanswered.
   const run = useRef(null);
   const handlers = useRef({});
   useEffect(() => {
@@ -45,10 +60,20 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
   });
   useEffect(
     () => () => {
-      run.current?.abort?.abort();
+      const r = run.current;
+      if (!r) return;
+      r.over = "left";
+      r.abort?.abort();
     },
     [],
   );
+
+  const done = useCallback((r) => {
+    run.current = null;
+    setView((v) => ({ ...v, status: "done", sent: r.file.size, problem: null, cancelling: false }));
+    handlers.current.onChanged?.();
+    handlers.current.onSettled?.();
+  }, []);
 
   /** Send from the server's count to the end, then finish. */
   const send = useCallback(
@@ -60,6 +85,7 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
       setView((v) => ({ ...v, status: "sending", problem: null }));
       try {
         while (r.sent < r.file.size) {
+          if (r.over) return;
           const slice = r.file.slice(r.sent, r.sent + r.chunkBytes);
           try {
             const part = await putRoomPart(sessionId, r.seq, slice, { offset: r.sent, signal: abort.signal });
@@ -69,6 +95,7 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
             if (have == null || have === r.sent) throw e;
             r.sent = have;
           }
+          if (r.over === "cancelled") return;
           const seconds = (Date.now() - began) / 1000;
           setView((v) => ({
             ...v,
@@ -76,10 +103,23 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
             bytesPerSecond: seconds > 0 ? (r.sent - from) / seconds : 0,
           }));
         }
+        // All of it is there, so leaving the page now doesn't stop it. Cancelling does.
         await closeRoomPart(sessionId, r.seq);
-        await finishRoomRecording(sessionId, { endSession: Boolean(handlers.current.endSession) });
+        if (r.over === "cancelled") return;
+        r.finishing = true;
+        try {
+          await finishRoomRecording(sessionId, { endSession: Boolean(handlers.current.endSession) });
+        } catch (e) {
+          // An earlier finish got through and only its answer was lost.
+          if (!(r.finishTried && e?.status === 409)) {
+            r.finishTried ||= e?.status == null || e.status >= 500;
+            throw e;
+          }
+        } finally {
+          r.finishing = false;
+        }
       } catch (e) {
-        if (abort.signal.aborted) return;
+        if (r.over || abort.signal.aborted) return;
         if (e?.status === 415) {
           setView({ ...FILE_INITIAL, status: "wrong", name: r.file.name, problem: { title: "Quest Board can’t use this file", text: e.message } });
           run.current = null;
@@ -93,12 +133,9 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
         }));
         return;
       }
-      run.current = null;
-      setView((v) => ({ ...v, status: "done", sent: r.file.size }));
-      handlers.current.onChanged?.();
-      handlers.current.onSettled?.();
+      done(r);
     },
-    [sessionId],
+    [sessionId, done],
   );
 
   /** A file chosen: checked, a part made, sent. `existing` continues a half-sent part of the same file. */
@@ -109,27 +146,54 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
         setView({ ...FILE_INITIAL, status: "wrong", name: file.name, problem: wrongFile(file.name) });
         return;
       }
+      const r = { file, seq: existing?.seq ?? null, chunkBytes: DEFAULT_CHUNK, sent: 0, over: null };
+      run.current = r;
       setView({ ...FILE_INITIAL, status: "sending", name: file.name, size: file.size });
-      let seq;
-      let chunkBytes;
-      let sent = 0;
       try {
         const room = await fetchRoomRecording(sessionId);
-        chunkBytes = room.chunk_bytes || DEFAULT_CHUNK;
-        if (existing && room.open_seq === existing.seq) {
-          seq = existing.seq;
-          sent = room.parts.find((p) => p.seq === seq)?.bytes_received ?? 0;
+        if (r.over) return;
+        r.chunkBytes = room.chunk_bytes || DEFAULT_CHUNK;
+        // A half-sent file the page didn't know of counts as started too: closing it would join two files into one.
+        const started =
+          room.parts.find((p) => p.seq === existing?.seq) ??
+          room.parts.find((p) => p.seq === room.open_seq && p.kind === "file");
+        r.seq = started?.seq ?? null;
+        const another = started != null && isAnother(file, started);
+        if (another && started.bytes_received > 0) {
+          run.current = null;
+          setView({ ...FILE_INITIAL, problem: anotherFile(started) });
+          handlers.current.onSettled?.();
+          return;
+        }
+        const open = started != null && started.seq === room.open_seq;
+        if (started && !another && (open || started.bytes_received === file.size)) {
+          r.sent = started.bytes_received;
         } else {
-          if (room.open_seq != null) await closeRoomPart(sessionId, room.open_seq);
+          if (started) {
+            // Nothing in it, or closed before all of it was sent (it takes no more): send this file from the start.
+            await deleteRoomPart(sessionId, started.seq);
+            r.seq = null;
+          }
+          if (r.over) return;
+          if (room.open_seq != null && !open) await closeRoomPart(sessionId, room.open_seq);
+          if (r.over) return;
           const part = await createRoomPart(sessionId, {
             kind: "file",
             content_type: contentTypeOf(file),
             filename: file.name,
             size: file.size,
           });
-          seq = part.seq;
+          r.seq = part.seq;
+          if (r.over === "cancelled") {
+            // Cancelled while the server was making it, when there was no part to name yet.
+            await deleteRoomPart(sessionId, part.seq).catch(() => {});
+            handlers.current.onSettled?.();
+          }
+          if (r.over) return;
         }
       } catch (e) {
+        if (r.over) return;
+        run.current = null;
         const type = e?.status === 415;
         setView({
           ...FILE_INITIAL,
@@ -141,9 +205,7 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
         });
         return;
       }
-      const r = { file, seq, chunkBytes, sent };
-      run.current = r;
-      setView((v) => ({ ...v, sent }));
+      setView((v) => ({ ...v, sent: r.sent }));
       await send(r);
     },
     [sessionId, send],
@@ -158,23 +220,57 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
       const part = room.parts.find((p) => p.seq === r.seq);
       if (part) r.sent = part.bytes_received;
     } catch {
-      setView((v) => ({ ...v, status: "paused" }));
+      if (!r.over) setView((v) => ({ ...v, status: "paused" }));
       return;
     }
+    if (r.over) return;
     await send(r);
   }, [sessionId, send]);
 
-  const cancel = useCallback(async () => {
-    run.current?.abort?.abort();
-    try {
-      await cancelRoomRecording(sessionId);
-    } catch {
-      /* nothing was kept, or it was already finished: the page re-reads */
-    }
-    run.current = null;
-    setView({ ...FILE_INITIAL });
-    handlers.current.onSettled?.();
-  }, [sessionId]);
+  /** Cancel upload: this file's part goes, and nothing else. `oldSeq` is a part an earlier page left. */
+  const cancel = useCallback(
+    async (oldSeq = null) => {
+      const r = run.current;
+      if (r?.finishing) return; // every byte is in and it is being handed over: too late to take back
+      const seq = r ? r.seq : oldSeq;
+      if (r) {
+        r.over = "cancelled";
+        r.abort?.abort();
+      }
+      if (seq != null) {
+        setView((v) => ({ ...v, cancelling: true }));
+        try {
+          await deleteRoomPart(sessionId, seq);
+        } catch (e) {
+          if (e?.status === 409 && r?.finishTried) {
+            done(r);
+            return;
+          }
+          if (e?.status !== 404) {
+            if (r) r.over = null;
+            setView((v) => ({
+              ...v,
+              status: r ? "paused" : "idle",
+              cancelling: false,
+              problem: {
+                title: "Quest Board couldn’t cancel the upload",
+                text:
+                  e?.status == null || e.status >= 500
+                    ? "What was sent is still saved. Check your connection, then cancel it again."
+                    : e.message,
+              },
+            }));
+            if (e?.status === 409) handlers.current.onChanged?.();
+            return;
+          }
+        }
+      }
+      run.current = null;
+      setView({ ...FILE_INITIAL });
+      handlers.current.onSettled?.();
+    },
+    [sessionId, done],
+  );
 
   const dismiss = useCallback(() => setView({ ...FILE_INITIAL }), []);
 

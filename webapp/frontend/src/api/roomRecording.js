@@ -47,8 +47,9 @@ export const closeRoomPart = (sessionId, seq) =>
 export const finishRoomRecording = (sessionId, { endSession = false } = {}) =>
   request(`${base(sessionId)}/finish`, { method: "POST", body: JSON.stringify({ end_session: endSession }) });
 
-/** Throw away what was sent, before it is finished. */
-export const cancelRoomRecording = (sessionId) => request(base(sessionId), { method: "DELETE" });
+/** Throw away one part, before the recording is finished; the other parts are kept. */
+export const deleteRoomPart = (sessionId, seq) =>
+  request(`${base(sessionId)}/parts/${seq}`, { method: "DELETE" });
 
 /* ── Naming the voices ─────────────────────────────────────────────────── */
 

@@ -50,6 +50,9 @@ class RoomRecordingPart(Base):
     bytes_received: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=0, server_default="0"
     )
+    #: A file's whole size, as the browser gave it (#1727). NULL for a
+    #: microphone part, and for a part made before this was kept.
+    size: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     seconds_received: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

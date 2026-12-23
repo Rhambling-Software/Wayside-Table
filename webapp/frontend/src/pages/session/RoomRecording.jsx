@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import { Banner, Button, Icon } from "../../ui/index.js";
 import { hms } from "../../shell/usePoll.js";
-import { fetchRoomRecording } from "../../api/roomRecording.js";
+import { closeRoomPart, fetchRoomRecording, finishRoomRecording } from "../../api/roomRecording.js";
 import { leftWords, megabytes, sentLine, stoppedAt, uploadLine, waitingLine } from "./roomRecording.js";
 import "./RoomRecording.css";
 
@@ -29,6 +29,32 @@ export function useRoomStatus(sessionId, on = true) {
     };
   }, [sessionId, on, tick]);
   return { room: got.id === sessionId ? got.room : null, refresh: () => setTick((n) => n + 1) };
+}
+
+/** "End the recording here": what an earlier page sent is the whole recording. */
+export function useEndHere(sessionId, left, { endSession, onChanged, refresh }) {
+  const [ending, setEnding] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const endHere = async () => {
+    setEnding(true);
+    setProblem(null);
+    try {
+      if (left?.open) await closeRoomPart(sessionId, left.last.seq);
+      await finishRoomRecording(sessionId, { endSession });
+      await onChanged?.();
+      refresh();
+    } catch (e) {
+      setProblem(e?.message || "Try again.");
+    } finally {
+      setEnding(false);
+    }
+  };
+  const banner = problem && (
+    <Banner kind="warn" title="Quest Board couldn’t end the recording">
+      {problem}
+    </Banner>
+  );
+  return { ending, endHere, banner };
 }
 
 export function Level({ level }) {
@@ -73,8 +99,11 @@ export function Sent({ name }) {
   );
 }
 
-/** The microphone's states: recording, offline, sending, stopped, blocked, idle. */
-export function MicPart({ mic, left, end, onEndHere, ending, routed }) {
+/**
+ * The microphone's states: recording, offline, sending, stopped, blocked, idle. `canStart` is off on a session
+ * already played: the microphone can't add to it, only end what it recorded (D10).
+ */
+export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = true }) {
   const stopped = left && !mic.active && mic.status !== "done" ? left : null;
   const live = mic.status === "recording";
   const sending = mic.status === "stopping";
@@ -98,7 +127,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed }) {
   } else {
     head = <Word>Not recording</Word>;
     // One device, one microphone: it is recording another session (#1726).
-    act = mic.elsewhere ? null : (
+    act = mic.elsewhere || !canStart ? null : (
       <Button variant="primary" busy={mic.status === "starting"} onClick={mic.start}>
         <Icon name="record" /> {stopped ? "Record the rest" : "Start recording"}
       </Button>
@@ -114,7 +143,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed }) {
         {act}
       </div>
 
-      {mic.elsewhere && (
+      {canStart && mic.elsewhere && (
         <Banner
           kind="warn"
           title={`This device is recording ${mic.elsewhere.label ?? "another session"}`}
@@ -195,7 +224,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed }) {
           <Banner kind="warn" title={`The recording on this device stopped at ${stoppedAt(stopped.seconds)}`}>
             Quest Board was closed or the device went to sleep. Everything up to {stoppedAt(stopped.seconds)} is saved.
           </Banner>
-          {!mic.elsewhere && <p className="form__hint recp__line">Record the rest adds to the same recording.</p>}
+          {canStart && !mic.elsewhere && <p className="form__hint recp__line">Record the rest adds to the same recording.</p>}
           <div className="row-wrap">
             <Button variant="ghost" busy={ending} onClick={onEndHere}>
               End the recording here
@@ -210,7 +239,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed }) {
 /** A file's states: choosing, sending, stopped, refused, uploaded. */
 export function FilePart({ file, left, onChoose, onResumeOld }) {
   const old = left && !file.active && file.status !== "done" ? left : null;
-  const name = file.name ?? old?.last.filename ?? "the file";
+  const name = (old ? old.last.filename : file.name) ?? "the file";
   const wrong = file.status === "wrong";
 
   let word = "Not recording";
@@ -223,6 +252,13 @@ export function FilePart({ file, left, onChoose, onResumeOld }) {
   );
   const showChoose = file.status === "idle" && !old;
 
+  const cancel = (
+    <div className="row-wrap">
+      <Button variant="ghost" busy={file.cancelling} onClick={() => file.cancel(left?.last.seq)}>
+        Cancel upload
+      </Button>
+    </div>
+  );
   const at = file.status === "paused" ? file.sent : (old?.last.bytes_received ?? 0);
   return (
     <>
@@ -243,7 +279,7 @@ export function FilePart({ file, left, onChoose, onResumeOld }) {
           kind="warn"
           title={file.problem?.title ?? "Quest Board can’t use this file"}
           actions={
-            <Button size="sm" onClick={onChoose}>
+            <Button size="sm" onClick={old ? onResumeOld : onChoose}>
               Choose a file
             </Button>
           }
@@ -258,11 +294,7 @@ export function FilePart({ file, left, onChoose, onResumeOld }) {
             <b>{file.name}</b> <span className="faint">· {uploadLine(file.sent, file.size, file.bytesPerSecond)}</span>
           </p>
           <Progress value={file.sent / file.size} label={`Uploading ${file.name}`} />
-          <div className="row-wrap">
-            <Button variant="ghost" onClick={file.cancel}>
-              Cancel upload
-            </Button>
-          </div>
+          {file.sent < file.size && cancel}
         </>
       )}
 
@@ -281,11 +313,7 @@ export function FilePart({ file, left, onChoose, onResumeOld }) {
               ? `Quest Board lost the connection. Resume upload continues from ${megabytes(at)}.`
               : `Choose ${name} again and Resume upload continues from ${megabytes(at)}.`}
           </Banner>
-          <div className="row-wrap">
-            <Button variant="ghost" onClick={file.cancel}>
-              Cancel upload
-            </Button>
-          </div>
+          {cancel}
         </>
       )}
 

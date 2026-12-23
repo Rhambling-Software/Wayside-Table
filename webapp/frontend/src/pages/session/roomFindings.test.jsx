@@ -27,7 +27,7 @@ vi.mock("../../api/roomRecording.js", () => ({
   putRoomPart: vi.fn(),
   closeRoomPart: vi.fn(),
   finishRoomRecording: vi.fn(),
-  cancelRoomRecording: vi.fn(),
+  deleteRoomPart: vi.fn(),
   fetchVoices: vi.fn(),
   saveVoices: vi.fn(),
   writeSummaryFromVoices: vi.fn(),
