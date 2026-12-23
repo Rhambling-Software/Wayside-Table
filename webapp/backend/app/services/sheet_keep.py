@@ -123,14 +123,32 @@ _NARROWEST = (
 )
 
 
+def _stays_within(a: Audience, b: Audience) -> bool:
+    """Whether *a*, inside *b* today, stays there when a party changes or a
+    character changes hands: it names its people, or *b* follows it."""
+    return (
+        b.kind == AUDIENCE_TABLE
+        or a.kind in (AUDIENCE_GM, AUDIENCE_MINE)
+        or (
+            a.kind == AUDIENCE_CHOSEN
+            and (
+                not a.character_ids
+                or (b.kind == AUDIENCE_CHOSEN and a.character_ids <= b.character_ids)
+            )
+        )
+    )
+
+
 def narrower(
     a: Audience, b: Audience, roster: Roster, nobody: Audience = GM_ONLY
 ) -> Audience:
     """The more private of two audiences: the one inside the other, or the
-    people in both when neither is (*nobody* when they share no player)."""
+    people in both, by name, when neither is or when it is so only until a
+    party changes (*nobody* when they share no player)."""
     if a == b:
         return a
-    a_in_b, b_in_a = roster.within(a, b), roster.within(b, a)
+    a_in_b = roster.within(a, b) and _stays_within(a, b)
+    b_in_a = roster.within(b, a) and _stays_within(b, a)
     if a_in_b and b_in_a:
 
         def width(audience: Audience) -> tuple[int, int]:
@@ -183,7 +201,8 @@ def narrower_visibility(
 ) -> dict[str, dict]:
     """The ``field_visibility`` under which each field is as private as the
     more private of *then* and *now* (D408). *columns* are the lists' columns,
-    which can have an audience of their own. *players* are who play the sheet:
+    which can have an audience of their own. The two may be of different
+    versions of the rules; the answer is for *then*'s. *players* are who play the sheet:
     they read all of it whatever is said, and it is never GMs only (L5)."""
     own = frozenset(players)
     nobody = GM_ONLY
@@ -198,7 +217,8 @@ def narrower_visibility(
     def wanted(key: str) -> Audience:
         return least(then.audience(key), now.audience(key))
 
-    if then.stored == now.stored:
+    same_rules = then.fields == now.fields and then.groups == now.groups
+    if same_rules and then.stored == now.stored:
         return copy.deepcopy(then.stored)
     # What was said of a group stays said of the group …
     out: dict[str, dict] = {

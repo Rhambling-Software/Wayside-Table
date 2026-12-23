@@ -1849,8 +1849,11 @@ async def hp_follows_max(
     """The current hit points move by as much as a level, or a version put
     back, moved the maximum from *before*: gained with it, and given up with
     it, so that going up, back and up again heals nobody (#1708). Giving some
-    up leaves at least 1. Returns the evaluation, new when they moved."""
+    up leaves at least 1. Hit points the GM locked stay as the GM left them.
+    Returns the evaluation, new when they moved."""
     sheet = ctx.sheet
+    if _locked_by(ctx, "hp.current", sheet.locked_paths or []):
+        return evaluation
     after = (evaluation.get("values") or {}).get("hp.max")
     hp = (sheet.resources or {}).get("hp")
     if not (
@@ -1972,6 +1975,8 @@ async def restore(
         )
     before = await resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
     hp_max = (run(ctx, _state(ctx.sheet), before).get("values") or {}).get("hp.max")
+    # Read under the definition it was said under, which may be about to change.
+    visible_now = ctx.visibility()
     if version.definition_version != ctx.sheet.definition_version:
         # From before (or after) an Update to version n (#958): the sheet goes
         # back onto the definition it had then, which only a GM may decide.
@@ -2029,7 +2034,7 @@ async def restore(
             )
     change.visibility = sheet_keep.narrower_visibility(
         ctx.visibility(change.visibility),
-        ctx.visibility(),
+        visible_now,
         sheet_keep.audience_columns(ctx.definition, ctx.fields),
         ctx.roster,
         [

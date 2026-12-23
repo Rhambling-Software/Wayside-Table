@@ -4,6 +4,7 @@ cast, rested and hurt at the table, and who may read each field (D408)."""
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import random
 import uuid
@@ -205,6 +206,26 @@ async def test_levelling_up_and_back_heals_nobody(api, world, db):
     assert seen == [[seen[0][0], 5]] * 3
 
 
+async def test_hit_points_the_gm_locked_stay_where_they_are(api, world, db):
+    """A lock is not got round by a version put back: from 1, down a level and
+    up again would otherwise leave more than there was."""
+    sheet, _ = await levelup._tam(api, world, db)
+    up = await levelup._apply(
+        api,
+        "dana",
+        world,
+        sheet,
+        hp={"method": "fixed"},
+        choices={"asi_or_feat": {"mode": "asi", "plus": {"str": 2}}},
+    )
+    before = next(v for v in await _versions(api, up) if v["kind"] == "level_before")
+    await _hot(api, "dana", up, path="hp", op="set", value=9)
+    r = await _patch(api, "dana", up, locks={"hp": True})
+    assert r.status_code == 200, r.text
+    back = await _put_back(api, "priya", r.json(), before["id"])
+    assert back["resources"]["hp"]["current"] == 9
+
+
 async def test_put_back_does_not_show_what_was_hidden_since(api, world, db):
     sheet = await _tam(api, db, world)
     r = await _patch(api, "priya", sheet, visibility={"level": {"kind": "mine"}})
@@ -338,3 +359,48 @@ def test_nothing_changes_when_nothing_did():
     v = Visibility("character", {"level": {}}, [], stored)
     assert sheet_keep.narrower_visibility(v, v, {}, roster) == stored
     assert audience_from_json(stored["*"]).user_id == ids[1]
+
+
+def test_a_party_joined_later_shows_nothing_the_other_audience_kept():
+    """Inside it today is not enough: the party can change (D408)."""
+    roster, ids = _roster()
+    main = next(p.id for p in roster.parties.values() if p.is_main)
+    party = Audience("party", party_id=main)
+    named = Audience("chosen", user_ids=frozenset(ids[1:4]))
+    played = Audience("chosen", character_ids=frozenset(list(roster.characters)[:2]))
+    joined = list(roster.characters)[3]
+    later = dataclasses.replace(
+        roster,
+        characters={
+            **roster.characters,
+            joined: dataclasses.replace(roster.characters[joined], is_active=True),
+        },
+        memberships={**roster.memberships, joined: frozenset({main})},
+    )
+    assert later.members_of(party) > roster.members_of(party)
+    for other in (named, played):
+        for a, b in ((party, other), (other, party)):
+            got = sheet_keep.narrower(a, b, roster)
+            assert roster.members_of(got) == roster.members_of(a, b)
+            assert later.members_of(got) <= later.members_of(other)
+    assert sheet_keep.narrower(party, Audience("table"), roster) == party
+
+
+def test_each_side_is_read_under_its_own_rules():
+    """Put back across an update of the rules: a group only the newer rules
+    have still hides its fields, whatever the older rules call them."""
+    roster, ids = _roster()
+    mine = audience_to_json(Audience("mine", user_id=ids[1]))
+    fields = {"level": {}, "deity": {}}
+    said = {"faith": mine}
+    now = Visibility("character", fields, [("faith", ["deity"])], said)
+    for groups in ([], [("faith", ["level"])]):
+        then = Visibility("character", fields, groups, said if groups else {})
+        out = Visibility(
+            "character",
+            fields,
+            groups,
+            sheet_keep.narrower_visibility(then, now, {}, roster),
+        )
+        assert out.audience("deity").kind == "mine"
+        assert out.audience("level").kind == then.audience("level").kind
