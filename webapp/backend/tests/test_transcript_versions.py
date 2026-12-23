@@ -533,11 +533,15 @@ async def test_export_and_import_carry_every_version_of_both_texts(
     with zipfile.ZipFile(io.BytesIO(exported.content)) as z:
         data = json.loads(z.read("data.json"))
     (row,) = [s for s in data["sessions"] if s["title"] == "Audio Ready Session"]
-    assert [v["text"] for v in row["transcript_versions"]] == [
-        f"transcript take {n}" for n in range(4)
+    # The last of each is the text showing, which the row has already: it says
+    # so and does not write it out again (#1652).
+    assert [v.get("text", v.get("current")) for v in row["transcript_versions"]] == [
+        *(f"transcript take {n}" for n in range(3)),
+        True,
     ]
-    assert [v["text"] for v in row["summary_versions"]] == [
-        f"summary take {n}" for n in range(3)
+    assert [v.get("text", v.get("current")) for v in row["summary_versions"]] == [
+        *(f"summary take {n}" for n in range(2)),
+        True,
     ]
 
     r = import_answer(

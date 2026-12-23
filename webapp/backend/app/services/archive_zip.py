@@ -607,6 +607,11 @@ def _declared_directory(fileobj: IO[bytes]) -> tuple[int, int] | None:
     return theirs if theirs is not None else mine
 
 
+#: The Markdown an export writes for a person to read. ``data.json`` never
+#: names one, so an import never opens it.
+_READING_COPY = re.compile(r"(?:sessions|wiki)/[^/]+\.md")
+
+
 def _too_many_entries() -> Refused:
     return Refused(
         f"This archive has more than {MAX_ENTRIES:,} files in it, which is "
@@ -623,7 +628,7 @@ class Archive:
 
     Opening refuses (:class:`Refused`) a file that is not a zip, one with
     more than :data:`MAX_ENTRIES` entries, one where two entries share a
-    name, and one with an encrypted entry. The entry count is judged from the
+    name (but for the Markdown a person reads, :data:`_READING_COPY`), and one with an encrypted entry. The entry count is judged from the
     file's end record first, before ``zipfile`` reads the directory, and
     again from what it actually read.
 
@@ -650,8 +655,15 @@ class Archive:
         if len(entries) > MAX_ENTRIES:
             raise _too_many_entries()
         self._entries: dict[str, zipfile.ZipInfo] = {}
+        repeated: set[str] = set()
         for info in entries:
             if info.filename in self._entries:
+                # An export made before #1652 gave two pages of one title one
+                # file name. Nothing reads those files, so a repeat costs the
+                # import nothing, and neither can be read under that name.
+                if _READING_COPY.fullmatch(info.filename):
+                    repeated.add(info.filename)
+                    continue
                 raise Refused(
                     f"This archive holds two files named '{info.filename}'. "
                     "A Quest Board export never does. Nothing was imported."
@@ -674,6 +686,8 @@ class Archive:
                     "a Quest Board export never uses. Nothing was imported."
                 )
             self._entries[info.filename] = info
+        for name in repeated:
+            del self._entries[name]
 
     @classmethod
     def from_bytes(cls, content: bytes, budget_bytes: int | None = None) -> Archive:

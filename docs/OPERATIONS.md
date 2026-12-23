@@ -3205,7 +3205,9 @@ may unpack to at most **24 MB** and hold at most **1,200,000 values**
 they were 8 MB and 400,000, set against a backend with about 120 MB to spare.
 They are still far below the import limit because parsing costs many times
 the file's size: text with one emoji in it is held at 4 bytes a character,
-twice over, and every object is a few hundred bytes.
+twice over, and every object is a few hundred bytes. An export keeps its own
+`data.json` within the 24 MB by leaving out the oldest versions of transcripts,
+then of summaries, and its README lists what it left out (#1652).
 
 What a file at the bounds costs, measured in a container of 1 GB running the
 worker's own code (the process starts at about 100 MB; "cost" is its peak

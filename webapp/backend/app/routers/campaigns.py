@@ -8796,7 +8796,9 @@ async def regenerate_session_title_suggestions(
 # Still 21, additively (#1491, Q286): each session's ``summary_versions`` and
 # ``transcript_versions``, every version oldest first (``text``, ``source``,
 # ``created_at``, ``author_member_key``). An older Quest Board ignores them and
-# imports the texts showing, as it always did.
+# imports the texts showing, as it always did. A version that is the text
+# showing carries ``current: true`` in place of ``text`` (#1652), which an older
+# Quest Board leaves unread: it records the text showing itself.
 EXPORT_SCHEMA_VERSION = "21"
 
 
@@ -8807,20 +8809,27 @@ def _safe_filename(text: str, max_len: int = 60) -> str:
     return text[:max_len] or "untitled"
 
 
+def _entry_namer():
+    """A namer for one archive's Markdown files: the name asked for, or that
+    name with a number when another file has it (#1652). Two pages may share a
+    title, and two titles may differ only in what a filename cannot hold. Case
+    is no difference, as it is none on the disks most of these are unpacked on.
+    """
+    taken: set[str] = set()
+
+    def name(stem: str) -> str:
+        candidate, n = stem, 1
+        while candidate.casefold() in taken:
+            n += 1
+            candidate = f"{stem}_{n}"
+        taken.add(candidate.casefold())
+        return f"{candidate}.md"
+
+    return name
+
+
 def _iso(dt) -> str | None:
     return dt.isoformat() if dt is not None else None
-
-
-def _version_dict(version, member_key: dict) -> dict:
-    """One summary or transcript version as an export carries it (#1491)."""
-    return {
-        "text": version.text,
-        "source": version.source,
-        "created_at": _iso(version.created_at),
-        "author_member_key": member_key.get(version.created_by)
-        if version.created_by
-        else None,
-    }
 
 
 def _export_kind(row, main_party: uuid.UUID | None) -> str:
@@ -8923,6 +8932,7 @@ async def build_campaign_export(
         quest_archive,
         safety_service,
         sheet_archive,
+        versions_archive,
     )
     from app.services.image_service import get_entry_image_path
 
@@ -9483,14 +9493,16 @@ async def build_campaign_export(
                 # Every version of the summary and the transcript (Q286,
                 # #1491), oldest first. Additive; an older file has neither
                 # key. A binned transcript's versions stay with it.
-                "summary_versions": [
-                    _version_dict(v, member_key)
-                    for v in summary_versions_by_session.get(s.id, [])
-                ],
-                "transcript_versions": [
-                    _version_dict(v, member_key)
-                    for v in transcript_versions_by_session.get(s.id, [])
-                ]
+                "summary_versions": versions_archive.as_dicts(
+                    summary_versions_by_session.get(s.id, []),
+                    s.summary,
+                    member_key,
+                ),
+                "transcript_versions": versions_archive.as_dicts(
+                    transcript_versions_by_session.get(s.id, []),
+                    readable_transcript(s),
+                    member_key,
+                )
                 if readable_transcript(s) is not None
                 else [],
                 # D97's audiences (v11). ``author_member_key`` is a ``mine``
@@ -9931,9 +9943,16 @@ async def build_campaign_export(
             f"Exported from Quest Board — {len(non_cancelled)} session(s), "
             f"{len(approved_lore)} wiki entry/entries, {len(milestones)} milestone(s), "
             f"{len(npcs)} NPC(s).",
+        ]
+        # Before anything is written: what is left out is left out of the
+        # import's own limit on ``data.json`` (#1652).
+        old_versions = versions_archive.fit(data)
+        warning = versions_archive.readme_too_large(data)
+        readme_lines += warning or [
             "",
             "_This archive contains a `data.json` file that can be imported back into Quest Board._",
         ]
+        entry_name = _entry_namer()
         if binned_pages:
             # Said, not shown: a page in the bin has no file under wiki/ and
             # is in no count above.
@@ -9957,7 +9976,9 @@ async def build_campaign_export(
             date_prefix = (
                 s.confirmed_time.strftime("%Y-%m-%d") if s.confirmed_time else "undated"
             )
-            fname = f"sessions/{date_prefix}_{_safe_filename(s.title or 'untitled')}.md"
+            fname = entry_name(
+                f"sessions/{date_prefix}_{_safe_filename(s.title or 'untitled')}"
+            )
             lines = [f"# {display_title(s)}"]
             if s.confirmed_time:
                 lines.append(
@@ -9977,7 +9998,9 @@ async def build_campaign_export(
 
         # wiki/<type>_<title>.md
         for entry in approved_lore:
-            fname = f"wiki/{entry.entry_type.value}_{_safe_filename(entry.title)}.md"
+            fname = entry_name(
+                f"wiki/{entry.entry_type.value}_{_safe_filename(entry.title)}"
+            )
             lines = [
                 f"# {entry.title}",
                 f"\n**Type:** {entry.entry_type.value}",
@@ -10098,6 +10121,7 @@ async def build_campaign_export(
         left_out = files_archive.settle(zf, data, export_files, import_limit)
         archive_zip.write_json(zf, "data.json", data)
         files_archive.write_files(zf, export_files)
+        readme_lines.extend(versions_archive.readme_left_out(old_versions))
         readme_lines.extend(files_archive.readme_left_out(left_out, import_limit))
         zf.writestr("README.md", "\n".join(readme_lines))
 

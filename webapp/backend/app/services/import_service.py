@@ -145,6 +145,7 @@ from app.services import (
     files_service,
     image_service,
     import_bounds,
+    versions_archive,
     wiki_facts,
     wiki_text,
 )
@@ -321,18 +322,10 @@ def _transcript_of(s: dict):
     return None if archive_bin.transcript_binned(s) else s.get("transcript")
 
 
-def _versions_in(s: dict, key: str) -> list[dict]:
-    """The versions of one text a session carries (Q286, #1491), oldest first:
-    each an object with its ``text``. Anything else is left unread, and a file
-    written before them has none."""
-    rows = s.get(key)
-    if not isinstance(rows, list):
-        return []
-    return [v for v in rows if isinstance(v, dict) and isinstance(v.get("text"), str)]
-
-
 def _summary_versions_of(s: dict) -> list[dict]:
-    return _versions_in(s, "summary_versions")
+    """A session's summary versions (Q286, #1491), oldest first. A file written
+    before them has none."""
+    return versions_archive.read(s.get("summary_versions"), s.get("summary"))
 
 
 def _transcript_versions_of(s: dict) -> list[dict]:
@@ -340,9 +333,11 @@ def _transcript_versions_of(s: dict) -> list[dict]:
     for a transcript the file says was in the bin (#680)."""
     from app.models.session_transcript_version import KEEP_VERSIONS
 
-    if _transcript_of(s) is None:
+    transcript = _transcript_of(s)
+    if transcript is None:
         return []
-    return _versions_in(s, "transcript_versions")[-KEEP_VERSIONS:]
+    carried = versions_archive.read(s.get("transcript_versions"), transcript)
+    return carried[-KEEP_VERSIONS:]
 
 
 def _version_dates(versions: list[dict]) -> list[datetime | None]:

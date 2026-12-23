@@ -470,8 +470,10 @@ def test_every_module_an_import_builds_through_is_read_for_its_models():
     }
     read = {module.__name__.rsplit(".", 1)[1] for module in BUILDERS}
     # Reads only: what this server holds of the records a file names, and the
-    # settings a setup file carries (#125), which build no rows of their own.
-    assert archives - read == {"rules_archive", "setup_archive"}
+    # settings a setup file carries (#125), which build no rows of their own;
+    # and the versions of a text, which transcript_versions and
+    # summary_versions write, the last few of each session (#1652).
+    assert archives - read == {"rules_archive", "setup_archive", "versions_archive"}
 
 
 # ── Every kind: at its bound, and one over ───────────────────────────────────
