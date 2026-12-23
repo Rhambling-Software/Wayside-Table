@@ -256,6 +256,9 @@ def seam(monkeypatch, tmp_path):
         def add(self, obj):
             pass
 
+        async def rollback(self):
+            pass
+
         async def commit(self):
             pass
 

@@ -1,0 +1,531 @@
+"""A recording that failed: shown as failed, and Try again runs what is left.
+
+#1605 (a failure that never reached the session), #1606 (Try again on a room
+recording) and #1607 (a failed summary threw the transcript away).
+"""
+
+import asyncio
+import os
+import uuid
+import wave
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.config import settings
+from app.models.campaign import Campaign
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
+from app.models.session_transcript_version import (
+    SOURCE_GM_EDIT,
+    SOURCE_PIPELINE,
+    SessionTranscriptVersion,
+)
+from app.models.user import User
+from tests.test_hallucination_filter import FAKE_SEGMENTS, build_seam
+
+PROCESSING = AudioProcessingStatus.processing
+FAILED = AudioProcessingStatus.failed
+READY = AudioProcessingStatus.ready
+
+
+@pytest.fixture(autouse=True)
+def audio_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "audio_temp_dir", str(tmp_path))
+    return tmp_path
+
+
+def _count_asr(monkeypatch) -> list:
+    from app.services import audio_service
+
+    runs: list = []
+
+    async def _transcribe(tracks, *a, **k):
+        runs.append(1)
+        return (
+            [dict(s, speaker="Kira", track_owner_id="222") for s in FAKE_SEGMENTS[:1]],
+            None,
+            None,
+        )
+
+    monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", _transcribe)
+    return runs
+
+
+# ── The pipeline, without a database ──────────────────────────────────────────
+
+
+@pytest.fixture
+def seam(monkeypatch, tmp_path):
+    s = build_seam(monkeypatch, tmp_path)
+    from app.tasks import reminder_tasks
+
+    s["notices"] = []
+
+    async def _notice(db, session):
+        s["notices"].append(session.audio_processing_status)
+
+    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _notice)
+    s["session"].audio_processing_status = PROCESSING
+    s["dir"] = tmp_path / "session"
+    return s
+
+
+def _run(seam, **kwargs):
+    from app.tasks.reminder_tasks import process_audio
+
+    process_audio.run(seam["session_id"], "/audio/session", "", "", 300, **kwargs)
+
+
+@pytest.mark.parametrize("case", ["silent", "short", "badjson", "listjson", "nowav"])
+def test_an_early_failure_is_shown_as_failed(seam, monkeypatch, case):
+    from app.services import audio_service
+
+    if case == "silent":
+        monkeypatch.setattr(audio_service, "drop_silent_tracks", lambda t: ([], t))
+    elif case == "short":
+
+        def _short(*a, **k):
+            raise RuntimeError("Track durations do not cover the session")
+
+        monkeypatch.setattr(audio_service, "check_tracks_cover_session", _short)
+    elif case == "badjson":
+        (seam["dir"] / "speakers.json").write_text("{trunc")
+    elif case == "listjson":
+        (seam["dir"] / "speakers.json").write_text("[1, 2]")
+    else:
+        for track in seam["dir"].glob("*.wav"):
+            track.unlink()
+    with pytest.raises(Exception):
+        _run(seam)
+    assert seam["session"].audio_processing_status == FAILED
+    assert seam["session"].audio_processing_error
+    assert seam["notices"] == [FAILED]
+
+
+def test_a_failed_summary_keeps_the_transcript(seam, monkeypatch):
+    from app.services import audio_service
+
+    _count_asr(monkeypatch)
+    monkeypatch.setattr(
+        audio_service, "summarise", AsyncMock(side_effect=RuntimeError("no memory"))
+    )
+    with pytest.raises(RuntimeError):
+        _run(seam)
+    assert seam["session"].transcript
+    assert seam["session"].audio_processing_status == FAILED
+
+
+def test_a_database_error_is_not_quoted_to_the_gms():
+    from sqlalchemy.exc import DataError
+
+    from app.tasks.reminder_tasks import failure_message
+
+    exc = DataError("UPDATE sessions", {"t": "Kira: a secret"}, Exception("bad"))
+    assert "secret" in str(exc)
+    said = failure_message(exc)
+    assert "secret" not in said and "UPDATE" not in said
+
+
+# ── The pipeline, on a real database ──────────────────────────────────────────
+
+
+@pytest.fixture
+def worker(engine, monkeypatch, tmp_path):
+    """The seam's fakes for ASR and the LLM, over sessions a worker opens."""
+    seam = build_seam(monkeypatch, tmp_path)
+    from app.tasks import reminder_tasks
+
+    @asynccontextmanager
+    async def _task_session():
+        own = create_async_engine(os.environ["TEST_DATABASE_URL"], poolclass=NullPool)
+        async with AsyncSession(own, expire_on_commit=False) as db:
+            seam["db"] = db
+            yield db
+        await own.dispose()
+
+    monkeypatch.setattr("app.database.task_session", _task_session)
+    monkeypatch.setattr(
+        reminder_tasks, "_persist_summarisation_run", AsyncMock(return_value=None)
+    )
+    notices: list = []
+
+    async def _notice(db, session):
+        notices.append(session.audio_processing_status)
+
+    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _notice)
+    ids: dict = {}
+
+    async def _make():
+        async with _task_session() as db:
+            user = User(
+                display_name="g",
+                email=f"{uuid.uuid4()}@x.invalid",
+                oidc_sub=str(uuid.uuid4()),
+                oidc_issuer="http://x",
+            )
+            db.add(user)
+            await db.flush()
+            campaign = Campaign(name="C", owner_id=user.id)
+            db.add(campaign)
+            await db.flush()
+            session = Session(
+                campaign_id=campaign.id,
+                title="S",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                audio_processing_status=PROCESSING,
+                audio_processing_started_at=datetime.now(timezone.utc),
+            )
+            db.add(session)
+            await db.commit()
+            ids.update(user=user.id, campaign=campaign.id, session=session.id)
+
+    async def _clean():
+        async with _task_session() as db:
+            await db.execute(
+                text("delete from campaigns where id = :i"), {"i": ids["campaign"]}
+            )
+            await db.execute(
+                text("delete from users where id = :i"), {"i": ids["user"]}
+            )
+            await db.commit()
+
+    async def _read():
+        async with _task_session() as db:
+            return await db.get(Session, ids["session"])
+
+    async def _change(**values):
+        async with _task_session() as db:
+            session = await db.get(Session, ids["session"])
+            for key, value in values.items():
+                setattr(session, key, value)
+            await db.commit()
+
+    asyncio.run(_make())
+    seam.update(
+        id=str(ids["session"]),
+        notices=notices,
+        task_session=_task_session,
+        read=lambda: asyncio.run(_read()),
+        change=_change,
+    )
+    yield seam
+    asyncio.run(_clean())
+
+
+@pytest.mark.parametrize("how", ["connection", "statement"])
+def test_a_database_error_still_marks_the_session_failed(worker, monkeypatch, how):
+    from app.services import audio_service
+    from app.tasks.reminder_tasks import process_audio
+
+    async def _break(*a, **k):
+        db = worker["db"]
+        if how == "statement":
+            await db.execute(text("select 1/0"))
+        pid = (await db.execute(text("select pg_backend_pid()"))).scalar()
+        own = create_async_engine(os.environ["TEST_DATABASE_URL"], poolclass=NullPool)
+        async with own.begin() as other:
+            await other.execute(text("select pg_terminate_backend(:p)"), {"p": pid})
+        await own.dispose()
+        await asyncio.sleep(0.2)
+        await db.execute(text("select 1"))
+
+    monkeypatch.setattr(audio_service, "summarise", _break)
+    with pytest.raises(Exception):
+        process_audio.run(worker["id"], "/audio/session", "", "", 300)
+    session = worker["read"]()
+    assert session.audio_processing_status == FAILED
+    assert session.transcript
+    assert worker["notices"] == [FAILED]
+
+
+def test_an_llm_blip_does_not_transcribe_again_or_cry_failure(worker, monkeypatch):
+    from app.services import audio_service
+    from app.tasks.reminder_tasks import process_audio
+
+    runs = _count_asr(monkeypatch)
+    monkeypatch.setattr(
+        audio_service, "summarise", AsyncMock(side_effect=httpx.ConnectError("down"))
+    )
+    process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
+    assert len(runs) == 1
+    assert worker["notices"] == [FAILED]
+
+
+def test_a_retry_keeps_the_edit_a_gm_made_meanwhile(worker, monkeypatch):
+    from app.services import audio_service
+    from app.tasks.reminder_tasks import process_audio
+
+    runs = _count_asr(monkeypatch)
+    tries: list = []
+
+    async def _summary(transcript, *a, **k):
+        tries.append(transcript)
+        if len(tries) == 1:
+            await worker["change"](
+                transcript="Kira: as the GM corrected it",
+                transcript_updated_at=datetime.now(timezone.utc),
+            )
+            raise httpx.ConnectError("down")
+        return "the summary"
+
+    monkeypatch.setattr(audio_service, "summarise", _summary)
+    process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
+    session = worker["read"]()
+    assert len(runs) == 1
+    assert len(tries) == 2
+    assert session.audio_processing_status == READY
+    assert session.transcript == "Kira: as the GM corrected it"
+    assert session.summary == "the summary"
+    assert worker["notices"] == []
+
+
+def test_a_finished_run_delivered_twice_does_not_write_its_summary_again(
+    worker, monkeypatch
+):
+    from app.services import audio_service
+    from app.tasks.reminder_tasks import process_audio
+
+    _count_asr(monkeypatch)
+    summary = AsyncMock(return_value="the summary")
+    monkeypatch.setattr(audio_service, "summarise", summary)
+    process_audio.run(worker["id"], "/audio/session", "", "", 300)
+    assert worker["read"]().audio_processing_status == READY
+    calls = summary.await_count
+    process_audio.run(worker["id"], "/audio/session", "", "", 300)
+    assert summary.await_count == calls
+
+
+# ── Try again ─────────────────────────────────────────────────────────────────
+
+
+def _wav(path, seconds=2):
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(100)
+        out.writeframes(bytes(200 * seconds))
+
+
+async def _session(db, campaign, gm_user, root, **values) -> Session:
+    values.setdefault("audio_processing_status", FAILED)
+    folder = root / uuid.uuid4().hex
+    folder.mkdir()
+    _wav(folder / "1.wav")
+    session = Session(
+        campaign_id=campaign.id,
+        title="S",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path=str(folder),
+        **values,
+    )
+    db.add(session)
+    await db.flush()
+    return session
+
+
+async def _try_again(client, session):
+    """Press Try again; what was queued, as (task, args, kwargs)."""
+    sent: list = []
+
+    async def _enqueue(task, *args, **kwargs):
+        sent.append((task.name.rsplit(".", 1)[-1], args, kwargs))
+
+    with patch("app.routers.sessions.enqueue", _enqueue):
+        r = await client.post(f"/api/sessions/{session.id}/audio/retry")
+    return r, sent
+
+
+@pytest.mark.parametrize(
+    "transcribed, task",
+    [(False, "process_room_audio"), (True, "summarise_session")],
+)
+async def test_a_room_recording_is_retried_by_its_own_task(
+    gm_client, db, campaign, gm_user, audio_root, transcribed, task
+):
+    values = (
+        {"transcript": "A: hi", "transcript_updated_at": datetime.now(timezone.utc)}
+        if transcribed
+        else {}
+    )
+    session = await _session(
+        db, campaign, gm_user, audio_root, recording_source="room", **values
+    )
+    r, sent = await _try_again(gm_client, session)
+    assert r.status_code == 202, r.text
+    assert sent == [(task, (str(session.id),), {})]
+
+
+async def test_a_room_recording_with_its_transcript_in_the_bin_is_refused(
+    gm_client, db, campaign, gm_user, audio_root
+):
+    now = datetime.now(timezone.utc)
+    session = await _session(
+        db,
+        campaign,
+        gm_user,
+        audio_root,
+        recording_source="room",
+        transcript="A: hi",
+        transcript_updated_at=now,
+        transcript_trashed_at=now,
+    )
+    r, sent = await _try_again(gm_client, session)
+    assert r.status_code == 409
+    assert sent == []
+
+
+@pytest.mark.parametrize("saved_by_this_run", [True, False])
+async def test_only_a_transcript_this_run_saved_is_kept(
+    gm_client, db, campaign, gm_user, audio_root, saved_by_this_run
+):
+    """A GM's edit after a failed re-run moves the transcript's own date, and
+    must not pass for the re-run having got that far."""
+    now = datetime.now(timezone.utc)
+    session = await _session(
+        db,
+        campaign,
+        gm_user,
+        audio_root,
+        transcript="A: hi",
+        transcript_updated_at=now,
+        audio_processing_started_at=now - timedelta(hours=1),
+    )
+    made = now - timedelta(minutes=30 if saved_by_this_run else 300)
+    db.add_all(
+        [
+            SessionTranscriptVersion(
+                session_id=session.id,
+                text="A: hi",
+                source=SOURCE_PIPELINE,
+                created_at=made,
+            ),
+            SessionTranscriptVersion(
+                session_id=session.id, text="A: hi", source=SOURCE_GM_EDIT
+            ),
+        ]
+    )
+    await db.flush()
+    r, sent = await _try_again(gm_client, session)
+    assert r.status_code == 202, r.text
+    [(task, args, kwargs)] = sent
+    assert task == "process_audio"
+    assert kwargs == ({"from_transcript": True} if saved_by_this_run else {})
+
+
+async def _refused_while_the_queue_is_down(client, db, session, module, path):
+    with patch(
+        f"app.routers.{module}.enqueue", AsyncMock(side_effect=OSError("redis"))
+    ):
+        r = await client.post(f"{path}/sessions/{session.id}/audio/retry")
+    assert r.status_code == 503
+    assert "redis" not in r.text
+    await db.refresh(session)
+    assert session.audio_processing_status == FAILED
+    assert session.audio_processing_error == "ASR down"
+
+
+async def test_try_again_with_the_queue_down_can_be_pressed_again(
+    gm_client, db, campaign, gm_user, audio_root
+):
+    session = await _session(
+        db, campaign, gm_user, audio_root, audio_processing_error="ASR down"
+    )
+    await _refused_while_the_queue_is_down(gm_client, db, session, "sessions", "/api")
+
+
+async def test_an_admin_try_again_with_the_queue_down_can_be_pressed_again(
+    admin_client, db, campaign, gm_user, audio_root
+):
+    session = await _session(
+        db, campaign, gm_user, audio_root, audio_processing_error="ASR down"
+    )
+    await _refused_while_the_queue_is_down(
+        admin_client, db, session, "admin", "/api/admin"
+    )
+
+
+async def test_try_again_with_an_empty_track_file(
+    gm_client, db, campaign, gm_user, audio_root
+):
+    session = await _session(db, campaign, gm_user, audio_root)
+    from pathlib import Path
+
+    (Path(session.audio_file_path) / "2.wav").write_bytes(b"")
+    r, sent = await _try_again(gm_client, session)
+    assert r.status_code == 202
+    assert len(sent) == 1
+
+
+async def test_a_handoff_with_the_queue_down_leaves_try_again(
+    bot_client, db, campaign, gm_user, audio_root
+):
+    campaign.guild_id = "1"
+    session = await _session(
+        db, campaign, gm_user, audio_root, audio_processing_status=None
+    )
+    with patch("app.routers.bot.enqueue", AsyncMock(side_effect=OSError("redis"))):
+        r = await bot_client.post(
+            f"/api/bot/sessions/{session.id}/audio",
+            json={
+                "session_dir": session.audio_file_path,
+                "duration_seconds": 2,
+                "guild_id": "1",
+                "channel_id": "2",
+            },
+        )
+    assert r.status_code == 503, r.text
+    await db.refresh(session)
+    assert session.audio_processing_status == FAILED
+
+
+# ── The sweep and the queue timeout ───────────────────────────────────────────
+
+
+async def test_an_edit_does_not_postpone_the_stuck_sweep(
+    db, campaign, gm_user, audio_root, same_task_session, monkeypatch
+):
+    from app.tasks import reminder_tasks
+
+    notice = AsyncMock()
+    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", notice)
+    # updated_at is now, as if someone had just changed the title.
+    session = await _session(
+        db,
+        campaign,
+        gm_user,
+        audio_root,
+        audio_processing_status=PROCESSING,
+        audio_processing_started_at=datetime.now(timezone.utc) - timedelta(hours=30),
+    )
+    await reminder_tasks._unstick_lost_tasks_async()
+    await db.refresh(session)
+    assert session.audio_processing_status == FAILED
+    notice.assert_awaited_once()
+
+
+async def test_a_late_queue_timeout_leaves_a_finished_session_alone(
+    db, campaign, gm_user, audio_root, same_task_session
+):
+    from app.tasks.reminder_tasks import _record_audio_queue_timeout
+
+    session = await _session(
+        db, campaign, gm_user, audio_root, audio_processing_status=READY
+    )
+    await _record_audio_queue_timeout(str(session.id), "full")
+    await db.refresh(session)
+    assert session.audio_processing_status == READY

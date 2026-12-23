@@ -79,6 +79,10 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
 
 log = logging.getLogger(__name__)
 
+#: What reading a WAV raises when the file is missing, damaged or cut short. An
+#: empty file is an ``EOFError``, not a ``wave.Error`` (#1605).
+UNREADABLE_WAV = (OSError, wave.Error, EOFError)
+
 # The GPU-profile baselines. What is actually used is ``ai_timeouts()``,
 # resolved per call, so the CPU profile can multiply them (#353). Kept as names
 # because they are still the numbers to reason about, and because
@@ -2641,7 +2645,13 @@ def drop_silent_tracks(tracks: list[Track]) -> tuple[list[Track], list[Track]]:
     for track in tracks:
         try:
             audible = has_audible_speech(track.path, _SILENT_TRACK_PEAK)
-        except (OSError, wave.Error) as exc:
+        except EOFError:
+            # The file ends inside its own header, so it holds no audio. One
+            # such track must not stop everyone else's from being transcribed.
+            log.warning("The file for %r is empty; leaving it out", track.label)
+            silent.append(track)
+            continue
+        except UNREADABLE_WAV as exc:
             # Unreadable is not the same as silent — let transcription decide,
             # rather than quietly dropping a speaker over a stat() failure.
             log.warning(
@@ -2817,7 +2827,7 @@ def audible_extent_seconds(tracks: list[Track], threshold: int = 0) -> float | N
     for track in tracks:
         try:
             end = last_audible_second(track.path, threshold)
-        except (OSError, wave.Error) as exc:
+        except UNREADABLE_WAV as exc:
             log.warning(
                 "Could not measure the audible extent of %r: %s", track.label, exc
             )
@@ -2851,7 +2861,7 @@ def derive_session_duration(audio_dir: Path) -> int:
     for wav in sorted(audio_dir.glob("*.wav")):
         try:
             longest = max(longest, _wav_duration_seconds(wav))
-        except (OSError, wave.Error) as exc:
+        except UNREADABLE_WAV as exc:
             log.warning("Could not read %s while sizing the session: %s", wav.name, exc)
     return int(longest)
 
@@ -2871,7 +2881,12 @@ def check_tracks_cover_session(tracks: list[Track], duration_seconds: int) -> No
     if duration_seconds <= DURATION_GUARD_MIN_SECONDS:
         return
     for track in tracks:
-        track_seconds = _wav_duration_seconds(track.path)
+        try:
+            track_seconds = _wav_duration_seconds(track.path)
+        except UNREADABLE_WAV as exc:
+            # One damaged file says nothing about the others' timeline.
+            log.warning("Could not measure %r for coverage: %s", track.label, exc)
+            continue
         if track_seconds < TRACK_COVERAGE_MIN * duration_seconds:
             raise RuntimeError(
                 f"Track for {track.label!r} covers {track_seconds:.0f}s of a "

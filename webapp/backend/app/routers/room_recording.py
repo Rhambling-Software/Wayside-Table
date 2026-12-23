@@ -24,7 +24,7 @@ from app.models.room_recording import RoomRecordingPart, SessionVoice
 from app.models.session import AudioProcessingStatus, Session, SessionStatus
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services import room_recording as rr
+from app.services import reprocess_service, room_recording as rr
 
 router = APIRouter(tags=["room-recording"])
 
@@ -320,6 +320,7 @@ async def finish_recording(
     if not any(int(p.bytes_received or 0) > 0 for p in parts):
         raise rr.conflict("There is nothing recorded yet. Record or add a file first.")
 
+    previous = reprocess_service.snapshot(session)
     session.recording_source = "room"
     session.audio_file_path = str(rr.session_dir(session.id))
     session.audio_processing_status = AudioProcessingStatus.processing
@@ -341,7 +342,13 @@ async def finish_recording(
 
     from app.tasks.room_tasks import process_room_audio
 
-    await enqueue(process_room_audio, str(session.id))
+    await reprocess_service.publish(
+        db,
+        session,
+        previous,
+        lambda: enqueue(process_room_audio, str(session.id)),
+        "start transcribing this recording",
+    )
     return {"status": "processing"}
 
 
@@ -426,11 +433,12 @@ async def write_summary(
     await _lock(db, session)
     voices = await rr.list_voices(db, session.id)
     _require_nameable(session, voices)
-    previous = await rr.save_assignments(db, session, voices, body.voices)
+    named_before = await rr.save_assignments(db, session, voices, body.voices)
     # Voices the payload did not mention keep what they had.
     for voice in voices:
-        previous.setdefault(voice.number, voice.assignment)
-    await rr.apply_names(db, session, voices, previous, created_by_id=user.id)
+        named_before.setdefault(voice.number, voice.assignment)
+    await rr.apply_names(db, session, voices, named_before, created_by_id=user.id)
+    previous = reprocess_service.snapshot(session)
     now = datetime.now(timezone.utc)
     session.voices_named_at = now
     session.audio_processing_status = AudioProcessingStatus.processing
@@ -440,7 +448,13 @@ async def write_summary(
 
     from app.tasks.room_tasks import summarise_session
 
-    await enqueue(summarise_session, str(session.id))
+    await reprocess_service.publish(
+        db,
+        session,
+        previous,
+        lambda: enqueue(summarise_session, str(session.id)),
+        "start the summary",
+    )
     return {"status": "summarising"}
 
 

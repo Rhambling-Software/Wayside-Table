@@ -3031,6 +3031,7 @@ def process_audio(
     channel_id: str,
     duration_seconds: int,
     replace_existing: bool = False,
+    from_transcript: bool = False,
 ) -> None:
     """Transcribe and summarise per-speaker WAVs uploaded by the Discord bot.
 
@@ -3050,6 +3051,12 @@ def process_audio(
     are therefore unused. They stay in the signature because a task queued by
     an older backend, still sitting in the broker across an upgrade, carries
     them positionally.
+
+    The transcript is saved before the summary is written, so a run that is
+    retried (by Celery, or by a worker picking up a lost one's job) starts at
+    the summary rather than transcribing the recording again (#1607).
+    *from_transcript* says the same for a GM's Try again: the run it follows
+    had already saved its transcript.
 
     The session directory is NEVER deleted here — it stays until a GM approves it.
     """
@@ -3071,9 +3078,13 @@ def process_audio(
         from sqlalchemy import delete as _delete
 
         from app.models.session import AudioProcessingStatus, Session
+        from app.models.session_transcript_version import (
+            SOURCE_PIPELINE as TRANSCRIPT_SOURCE_PIPELINE,
+        )
         from app.models.transcript_segment import TranscriptSegment
         from app.providers.errors import ProviderRateLimitError
         from app.providers.registry import resolve_asr_provider
+        from app.services import transcript_versions
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
             TRANSCRIPT_COVERAGE_MIN,
@@ -3181,45 +3192,6 @@ def process_audio(
                 llm_endpoint_host=usage_llm_host,
             )
 
-        # ── Path traversal guard ──────────────────────────────────────────────
-        session_dir = validate_audio_path(
-            audio_dir_path,
-            require_exists=True,
-            require_directory=True,
-        )
-
-        # ── Discover WAV tracks and speaker names ─────────────────────────────
-        wav_files = sorted(session_dir.glob("*.wav"))
-        if not wav_files:
-            raise FileNotFoundError(
-                f"No WAV files found in session directory: {session_dir}"
-            )
-
-        speakers_file = session_dir / "speakers.json"
-        if speakers_file.exists():
-            # discord_user_id (str) → display_name
-            speakers: dict[str, str] = _json.loads(speakers_file.read_text())
-        else:
-            speakers = {}
-
-        # Normalise so every discovered track has an entry. A WAV missing from
-        # speakers.json previously fell through as a raw Discord snowflake in
-        # the transcript, which the LLM would then read as a person's name and
-        # merge into or guess at (#344).
-        #
-        # `or` alone is not enough, and 2114f42 fixed only the producer. It
-        # catches a *missing* key; a snowflake **present as the value** is
-        # truthy and walks straight through. That is not hypothetical: every
-        # speakers.json the bot wrote before 2114f42 has exactly that shape, the
-        # per-session audio directory is never deleted automatically, and
-        # reprocess is one of four documented ways back into this task. So an
-        # old recording reprocessed on a new backend would reproduce #344
-        # verbatim. Checked symmetrically against the stem instead.
-        speakers = {
-            wav.stem: resolved_speaker_name(speakers.get(wav.stem), wav.stem)
-            for wav in wav_files
-        }
-
         async with task_session() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
             if session is None:
@@ -3240,7 +3212,19 @@ def process_audio(
             # So the rule lives with the write it protects. A caller that
             # genuinely means to replace existing content says so; retry and
             # admin reprocess do.
-            if session.transcript_updated_at is not None and not replace_existing:
+            # Only while the run is unfinished: a finished one delivered twice
+            # must not write its summary over again.
+            resume = (
+                session.audio_processing_status == AudioProcessingStatus.processing
+                and await transcript_saved_by_run(
+                    db, session, from_transcript=from_transcript
+                )
+            )
+            if (
+                session.transcript_updated_at is not None
+                and not replace_existing
+                and not resume
+            ):
                 logger.warning(
                     "process_audio: session %s already has a transcript "
                     "(updated %s) and replace_existing was not set — refusing to "
@@ -3250,198 +3234,259 @@ def process_audio(
                 )
                 return
 
-            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-            campaign_name = campaign.name if campaign else "Quest Board"
-            game_system = (
-                await resolve_system_prompt_context(db, campaign) if campaign else None
-            )
-
-            # ── Resolve every track owner to a transcript identity (#329) ──────
-            # Attribution is settled here, in code, before the model sees
-            # anything: labels are derived from the Discord user id that owns
-            # each file, are unique within the session, and the GM is always
-            # GM. The prompt is no longer asked to rename anyone or to guess
-            # which lines are NPCs speaking.
-            identities = await resolve_speakers(
-                db, session.campaign_id, speakers, session_id=session.id
-            )
-            by_owner = {ident.owner_id: ident for ident in identities}
-            speaker_legend = format_legend(identities)
-
-            tracks = [
-                Track(path=wav, label=by_owner[wav.stem].label, owner_id=wav.stem)
-                for wav in wav_files
-            ]
-
-            logger.info(
-                "process_audio: session=%s speakers=%s",
-                session_id_str,
-                [(i.label, i.role) for i in identities],
-            )
-
-            # Fail before a byte reaches the GPU if the tracks cannot possibly
-            # produce a correct transcript (#324).
-            check_tracks_cover_session(tracks, duration_seconds)
-
-            # A member erased from this session (#118, D94) stays erased when
-            # the recording is run again (#1491): their track is not
-            # transcribed, and their names leave the legend, so nothing they
-            # said reaches the transcript, the summary, the events or the
-            # highlights. Erasure deletes the track when it knows the member's
-            # Discord account; this is the defence for when it did not, or for
-            # a track put back by hand. Their erasure note stays.
-            erased_owners, erased_hashes = await _erased_speakers(db, session)
-            if erased_owners or erased_hashes:
-                erased_tracks = [
-                    t
-                    for t in tracks
-                    if _is_erased(
-                        by_owner.get(t.owner_id), erased_owners, erased_hashes
+            # Everything from here can fail, and a failure must reach the
+            # session and its GMs, so all of it is under the one handler (#1605).
+            asr_lease = None
+            try:
+                # ── Path traversal guard ──────────────────────────────────────────────
+                try:
+                    session_dir = validate_audio_path(
+                        audio_dir_path,
+                        require_exists=True,
+                        require_directory=True,
                     )
+                except ValueError as exc:
+                    logger.error("process_audio: unusable audio path: %s", exc)
+                    raise RuntimeError(
+                        "Quest Board can't find this recording's files."
+                    ) from exc
+
+                # ── Discover WAV tracks and speaker names ─────────────────────────────
+                wav_files = sorted(session_dir.glob("*.wav"))
+                if not wav_files:
+                    logger.error("process_audio: no WAV files in %s", session_dir)
+                    raise RuntimeError(
+                        "This recording's folder has no audio files in it."
+                    )
+
+                speakers_file = session_dir / "speakers.json"
+                if speakers_file.exists():
+                    # discord_user_id (str) → display_name
+                    try:
+                        speakers: dict[str, str] = dict(
+                            _json.loads(speakers_file.read_text())
+                        )
+                    except (OSError, ValueError, TypeError) as exc:
+                        raise RuntimeError(
+                            "Quest Board can't read this recording's list of speakers."
+                        ) from exc
+                else:
+                    speakers = {}
+
+                # Normalise so every discovered track has an entry. A WAV missing from
+                # speakers.json previously fell through as a raw Discord snowflake in
+                # the transcript, which the LLM would then read as a person's name and
+                # merge into or guess at (#344).
+                #
+                # `or` alone is not enough, and 2114f42 fixed only the producer. It
+                # catches a *missing* key; a snowflake **present as the value** is
+                # truthy and walks straight through. That is not hypothetical: every
+                # speakers.json the bot wrote before 2114f42 has exactly that shape, the
+                # per-session audio directory is never deleted automatically, and
+                # reprocess is one of four documented ways back into this task. So an
+                # old recording reprocessed on a new backend would reproduce #344
+                # verbatim. Checked symmetrically against the stem instead.
+                speakers = {
+                    wav.stem: resolved_speaker_name(speakers.get(wav.stem), wav.stem)
+                    for wav in wav_files
+                }
+
+                campaign = await campaign_service.get_live_campaign(
+                    db, session.campaign_id
+                )
+                campaign_name = campaign.name if campaign else "Quest Board"
+                game_system = (
+                    await resolve_system_prompt_context(db, campaign)
+                    if campaign
+                    else None
+                )
+
+                # ── Resolve every track owner to a transcript identity (#329) ──────
+                # Attribution is settled here, in code, before the model sees
+                # anything: labels are derived from the Discord user id that owns
+                # each file, are unique within the session, and the GM is always
+                # GM. The prompt is no longer asked to rename anyone or to guess
+                # which lines are NPCs speaking.
+                identities = await resolve_speakers(
+                    db, session.campaign_id, speakers, session_id=session.id
+                )
+                by_owner = {ident.owner_id: ident for ident in identities}
+                speaker_legend = format_legend(identities)
+
+                tracks = [
+                    Track(path=wav, label=by_owner[wav.stem].label, owner_id=wav.stem)
+                    for wav in wav_files
                 ]
-                if erased_tracks:
+
+                logger.info(
+                    "process_audio: session=%s speakers=%s",
+                    session_id_str,
+                    [(i.label, i.role) for i in identities],
+                )
+
+                # Fail before a byte reaches the GPU if the tracks cannot possibly
+                # produce a correct transcript (#324).
+                check_tracks_cover_session(tracks, duration_seconds)
+
+                # A member erased from this session (#118, D94) stays erased when
+                # the recording is run again (#1491): their track is not
+                # transcribed, and their names leave the legend, so nothing they
+                # said reaches the transcript, the summary, the events or the
+                # highlights. Erasure deletes the track when it knows the member's
+                # Discord account; this is the defence for when it did not, or for
+                # a track put back by hand. Their erasure note stays.
+                erased_owners, erased_hashes = await _erased_speakers(db, session)
+                if erased_owners or erased_hashes:
+                    erased_tracks = [
+                        t
+                        for t in tracks
+                        if _is_erased(
+                            by_owner.get(t.owner_id), erased_owners, erased_hashes
+                        )
+                    ]
+                    if erased_tracks:
+                        logger.info(
+                            "process_audio: leaving out %d erased member track(s) "
+                            "(session=%s)",
+                            len(erased_tracks),
+                            session_id_str,
+                        )
+                        gone = {t.owner_id for t in erased_tracks}
+                        tracks = [t for t in tracks if t.owner_id not in gone]
+                        speakers = narrow_speakers_to_captured(speakers, erased_tracks)
+                        identities = [i for i in identities if i.owner_id not in gone]
+                        by_owner = {i.owner_id: i for i in identities}
+                        speaker_legend = format_legend(identities)
+                    if not tracks:
+                        raise RuntimeError(
+                            "Every track in this recording belongs to a member whose "
+                            "words were erased — there is nothing to transcribe."
+                        )
+
+                # A track with no speech in it must not be transcribed (#348).
+                # Whisper hallucinates phantom text on silence and attribution is
+                # per track, so it would be published under that speaker's name.
+                # The bot already declines to upload these, but it cannot be the
+                # only line of defence — this also catches an older recording, a
+                # hand-placed directory, or a bot one version behind.
+                tracks, silent_tracks = drop_silent_tracks(tracks)
+                if silent_tracks:
                     logger.info(
-                        "process_audio: leaving out %d erased member track(s) "
-                        "(session=%s)",
-                        len(erased_tracks),
+                        "process_audio: skipping %d silent track(s) (session=%s): %s",
+                        len(silent_tracks),
                         session_id_str,
+                        ", ".join(t.label for t in silent_tracks),
                     )
-                    gone = {t.owner_id for t in erased_tracks}
-                    tracks = [t for t in tracks if t.owner_id not in gone]
-                    speakers = narrow_speakers_to_captured(speakers, erased_tracks)
-                    identities = [i for i in identities if i.owner_id not in gone]
-                    by_owner = {i.owner_id: i for i in identities}
-                    speaker_legend = format_legend(identities)
+                    # A dropped owner is no longer a captured speaker (#432). The
+                    # necessary counterpart to merge_uncaptured_members below —
+                    # see that pair's docstrings for why omitting this made #425's
+                    # fix do nothing.
+                    speakers = narrow_speakers_to_captured(speakers, silent_tracks)
                 if not tracks:
                     raise RuntimeError(
-                        "Every track in this recording belongs to a member whose "
-                        "words were erased — there is nothing to transcribe."
+                        "Every track in this recording is silent — there is nothing "
+                        "to transcribe. Check that the bot could hear the channel."
                     )
 
-            # A track with no speech in it must not be transcribed (#348).
-            # Whisper hallucinates phantom text on silence and attribution is
-            # per track, so it would be published under that speaker's name.
-            # The bot already declines to upload these, but it cannot be the
-            # only line of defence — this also catches an older recording, a
-            # hand-placed directory, or a bot one version behind.
-            tracks, silent_tracks = drop_silent_tracks(tracks)
-            if silent_tracks:
-                logger.info(
-                    "process_audio: skipping %d silent track(s) (session=%s): %s",
-                    len(silent_tracks),
-                    session_id_str,
-                    ", ".join(t.label for t in silent_tracks),
+                # Both sides resolved against this session's campaign (#128), so a
+                # group that brought its own transcription and/or its own LLM pays
+                # its own bill for its own recording. Each side falls back to the
+                # instance default independently. Resolved here, before anything
+                # downstream reads them, so provider slots, capability gaps and the
+                # usage row all describe the providers this run actually used.
+                whisper_cfg = await get_whisper_config(
+                    db, campaign_id=session.campaign_id
                 )
-                # A dropped owner is no longer a captured speaker (#432). The
-                # necessary counterpart to merge_uncaptured_members below —
-                # see that pair's docstrings for why omitting this made #425's
-                # fix do nothing.
-                speakers = narrow_speakers_to_captured(speakers, silent_tracks)
-            if not tracks:
-                raise RuntimeError(
-                    "Every track in this recording is silent — there is nothing "
-                    "to transcribe. Check that the bot could hear the channel."
-                )
+                llm_cfg = await get_llm_config(db, campaign_id=session.campaign_id)
+                vad_cfg = await get_vad_config(db)
 
-            # Both sides resolved against this session's campaign (#128), so a
-            # group that brought its own transcription and/or its own LLM pays
-            # its own bill for its own recording. Each side falls back to the
-            # instance default independently. Resolved here, before anything
-            # downstream reads them, so provider slots, capability gaps and the
-            # usage row all describe the providers this run actually used.
-            whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
-            llm_cfg = await get_llm_config(db, campaign_id=session.campaign_id)
-            vad_cfg = await get_vad_config(db)
+                # ── Usage telemetry: who is about to serve this (#502) ────────────
+                #
+                # Captured here, next to the configs, so the failure paths below
+                # record it too — a run that dies in transcription has already been
+                # billed for the transcription. Resolution is free: constructing an
+                # adapter reads no network and touches no database.
+                (
+                    usage_asr_provider,
+                    usage_asr_model,
+                    usage_asr_host,
+                ) = resolve_asr_identity(whisper_cfg)
+                (
+                    usage_llm_provider,
+                    usage_llm_model,
+                    usage_llm_host,
+                ) = resolve_llm_identity(llm_cfg)
 
-            # ── Usage telemetry: who is about to serve this (#502) ────────────
-            #
-            # Captured here, next to the configs, so the failure paths below
-            # record it too — a run that dies in transcription has already been
-            # billed for the transcription. Resolution is free: constructing an
-            # adapter reads no network and touches no database.
-            (
-                usage_asr_provider,
-                usage_asr_model,
-                usage_asr_host,
-            ) = resolve_asr_identity(whisper_cfg)
-            (
-                usage_llm_provider,
-                usage_llm_model,
-                usage_llm_host,
-            ) = resolve_llm_identity(llm_cfg)
-
-            # ── Wait for a turn on the transcriber (#356) ─────────────────────
-            #
-            # Sessions arrive in bursts — most groups play Friday or Saturday
-            # evening — and the transcriber is the narrowest thing in the
-            # pipeline: one model on one GPU for the bundled server, and a CPU
-            # deployment is more serial still. Two workers against it do not go
-            # twice as fast; they interleave, both get slower, and on a hosted
-            # provider they collect 429s.
-            #
-            # So this is a queue, not a failure. With no slot free the worker
-            # gives itself back to the pool on a short jittered countdown and
-            # Celery gets on with other work meanwhile. Nobody needs their
-            # recap inside thirty seconds; what they need is for it to arrive,
-            # and for the wait to be visible while it has not — which is what
-            # the qb:session_wait record the session page reads is for.
-            #
-            # Placed here rather than at the top of the task deliberately: which
-            # slot to take is not knowable until the endpoint is read, and
-            # everything above this line is local work. No provider request has
-            # been made yet, so a re-queue costs a re-read of some WAV headers
-            # and nothing at all on the wire.
-            provider_slots.current_session_id.set(session_id_str)
-            asr_lease = None
-            asr_caps = None
-            if whisper_cfg is not None:
-                try:
-                    # Read, deliberately not probed (#352). A session waiting
-                    # for a slot must cost nothing on the wire — that is the
-                    # whole of #356 — and probing here would put a ``/health``
-                    # request in front of the decision *not* to make a request.
-                    #
-                    # The cost of reading the last known answer is at worst a
-                    # cap of 1 on the first session a worker handles, which is
-                    # both the pre-#352 behaviour and what the bundled server
-                    # reports anyway. Erring low over-queues; erring high would
-                    # overload the GPU this cap exists to protect.
-                    asr_caps = resolve_asr_provider(
-                        whisper_cfg.endpoint_url,
-                        provider=whisper_cfg.provider,
-                        api_key=whisper_cfg.api_key,
-                    ).capabilities
-                except Exception as exc:  # noqa: BLE001
-                    # A provider name that does not resolve is a real
-                    # misconfiguration, and the block below already reports it
-                    # properly. Failing here instead would raise it outside the
-                    # handler that marks the session failed, so the GM would get
-                    # a spinner rather than the message.
-                    logger.warning(
-                        "process_audio: could not resolve the ASR provider for "
-                        "session=%s (%s); running this one without a "
-                        "concurrency cap",
-                        session_id_str,
-                        exc,
+                # ── Wait for a turn on the transcriber (#356) ─────────────────────
+                #
+                # Sessions arrive in bursts — most groups play Friday or Saturday
+                # evening — and the transcriber is the narrowest thing in the
+                # pipeline: one model on one GPU for the bundled server, and a CPU
+                # deployment is more serial still. Two workers against it do not go
+                # twice as fast; they interleave, both get slower, and on a hosted
+                # provider they collect 429s.
+                #
+                # So this is a queue, not a failure. With no slot free the worker
+                # gives itself back to the pool on a short jittered countdown and
+                # Celery gets on with other work meanwhile. Nobody needs their
+                # recap inside thirty seconds; what they need is for it to arrive,
+                # and for the wait to be visible while it has not — which is what
+                # the qb:session_wait record the session page reads is for.
+                #
+                # Placed here rather than at the top of the task deliberately: which
+                # slot to take is not knowable until the endpoint is read, and
+                # everything above this line is local work. No provider request has
+                # been made yet, so a re-queue costs a re-read of some WAV headers
+                # and nothing at all on the wire.
+                provider_slots.current_session_id.set(session_id_str)
+                asr_caps = None
+                if whisper_cfg is not None:
+                    try:
+                        # Read, deliberately not probed (#352). A session waiting
+                        # for a slot must cost nothing on the wire — that is the
+                        # whole of #356 — and probing here would put a ``/health``
+                        # request in front of the decision *not* to make a request.
+                        #
+                        # The cost of reading the last known answer is at worst a
+                        # cap of 1 on the first session a worker handles, which is
+                        # both the pre-#352 behaviour and what the bundled server
+                        # reports anyway. Erring low over-queues; erring high would
+                        # overload the GPU this cap exists to protect.
+                        asr_caps = resolve_asr_provider(
+                            whisper_cfg.endpoint_url,
+                            provider=whisper_cfg.provider,
+                            api_key=whisper_cfg.api_key,
+                        ).capabilities
+                    except Exception as exc:  # noqa: BLE001
+                        # A provider name that does not resolve is a real
+                        # misconfiguration, and the block below already reports it
+                        # properly. Failing here instead would raise it outside the
+                        # handler that marks the session failed, so the GM would get
+                        # a spinner rather than the message.
+                        logger.warning(
+                            "process_audio: could not resolve the ASR provider for "
+                            "session=%s (%s); running this one without a "
+                            "concurrency cap",
+                            session_id_str,
+                            exc,
+                        )
+                if asr_caps is not None and not resume:
+                    asr_lease = await provider_slots.acquire_now(
+                        provider_slots.KIND_ASR,
+                        asr_caps.name,
+                        provider_slots.endpoint_host(whisper_cfg.endpoint_url),
+                        limit=provider_slots.resolve_limit(
+                            provider_slots.KIND_ASR, asr_caps.concurrency_limit
+                        ),
+                        ttl=provider_slots.ASR_LEASE_TTL_SECONDS,
+                        renew_every=provider_slots.ASR_RENEW_SECONDS,
+                        session_id=session_id_str,
                     )
-            if asr_caps is not None:
-                asr_lease = await provider_slots.acquire_now(
-                    provider_slots.KIND_ASR,
-                    asr_caps.name,
-                    provider_slots.endpoint_host(whisper_cfg.endpoint_url),
-                    limit=provider_slots.resolve_limit(
-                        provider_slots.KIND_ASR, asr_caps.concurrency_limit
-                    ),
-                    ttl=provider_slots.ASR_LEASE_TTL_SECONDS,
-                    renew_every=provider_slots.ASR_RENEW_SECONDS,
-                    session_id=session_id_str,
-                )
-                if asr_lease is None:
-                    raise _AsrShouldRequeue(
-                        "every transcription slot is in use",
-                    )
+                    if asr_lease is None:
+                        raise _AsrShouldRequeue(
+                            "every transcription slot is in use",
+                        )
 
-            try:
                 if whisper_cfg is None:
                     raise RuntimeError(
                         "Whisper endpoint not configured. Set it in Admin → Bot Settings."
@@ -3450,6 +3495,48 @@ def process_audio(
                     raise RuntimeError(
                         "LLM endpoint not configured. Set it in Admin → Bot Settings."
                     )
+
+                async def _publish(**made) -> None:
+                    await _summarise_and_publish(
+                        db,
+                        session,
+                        campaign=campaign,
+                        campaign_name=campaign_name,
+                        game_system=game_system,
+                        whisper_cfg=whisper_cfg,
+                        llm_cfg=llm_cfg,
+                        identities=identities,
+                        speaker_legend=speaker_legend,
+                        usage_meter=usage_meter,
+                        record_usage=_record_usage,
+                        session_dir=session_dir,
+                        speakers=speakers,
+                        silent_tracks=silent_tracks,
+                        track_count=len(tracks),
+                        first_time=True,
+                        **made,
+                    )
+
+                if resume:
+                    from app.retention import readable_transcript
+
+                    # The transcript of this run is saved, with any edit a GM
+                    # has made since. Only the summary is left to write.
+                    logger.info(
+                        "process_audio: session=%s already has this run's "
+                        "transcript; writing the summary from it",
+                        session_id_str,
+                    )
+                    await _publish(
+                        transcript=readable_transcript(session),
+                        all_segments=await _saved_segments(db, session),
+                        hallucination_drops=None,
+                        name_snaps=None,
+                        vocabulary_style=None,
+                        play=await _play_record(db, session),
+                    )
+                    return
+
                 # When VAD is disabled this is byte-identical to the untrimmed
                 # path (single /transcribe/session request).  When enabled, each
                 # track is trimmed to its speech spans, transcribed per-span, and
@@ -3698,15 +3785,7 @@ def process_audio(
                 # costs the play record's help, never the transcript.
                 from app.services import play_evidence
 
-                try:
-                    play = await play_evidence.load(db, session)
-                except Exception as play_exc:  # noqa: BLE001
-                    logger.warning(
-                        "process_audio: play record unavailable (session=%s): %s",
-                        session_id_str,
-                        type(play_exc).__name__,
-                    )
-                    play = play_evidence.PlayEvidence()
+                play = await _play_record(db, session)
                 try:
                     typed_owners = await play_evidence.chat_owners(
                         db, session.campaign_id, play
@@ -3785,30 +3864,36 @@ def process_audio(
                     session_id_str,
                 )
 
-                await _summarise_and_publish(
+                # Saved now, before the summary is attempted (#1607). The
+                # transcription is the slow half and often the paid one: a
+                # summary that fails must not cost it.
+                saved_at = _usage_datetime.now(_usage_tz.utc)
+                session.transcript = transcript
+                session.transcript_updated_at = saved_at
+                # Write-once (#791): the retention clock starts when the
+                # recording is first transcribed and a reprocess never
+                # restarts it. It is how long we have held this recording,
+                # not when its transcript was last rewritten.
+                if session.audio_processed_at is None:
+                    session.audio_processed_at = saved_at
+                # A version (#1491): a reprocess keeps the old one as a version
+                # the GM can put back, the last five of them. Its date is also
+                # how a retry knows this run got this far.
+                await transcript_versions.record(
                     db,
                     session,
-                    campaign=campaign,
-                    campaign_name=campaign_name,
-                    game_system=game_system,
-                    whisper_cfg=whisper_cfg,
-                    llm_cfg=llm_cfg,
+                    source=TRANSCRIPT_SOURCE_PIPELINE,
+                    created_at=saved_at,
+                )
+                await db.commit()
+
+                await _publish(
                     transcript=transcript,
                     all_segments=all_segments,
-                    identities=identities,
-                    speaker_legend=speaker_legend,
                     hallucination_drops=hallucination_drops,
                     name_snaps=name_snaps,
                     vocabulary_style=vocabulary_style,
-                    usage_meter=usage_meter,
-                    record_usage=_record_usage,
                     play=play,
-                    session_dir=session_dir,
-                    speakers=speakers,
-                    silent_tracks=silent_tracks,
-                    track_count=len(tracks),
-                    first_time=True,
-                    record_transcript_version=True,
                 )
 
             except _AsrShouldRequeue:
@@ -3828,14 +3913,23 @@ def process_audio(
                 # waiting shows up.
                 raise
             except Exception as exc:
-                error_msg = str(exc)
+                error_msg = failure_message(exc)
                 logger.error(
                     "process_audio failed: session=%s error=%s",
                     session_id_str,
                     error_msg,
                 )
-                session.audio_processing_status = AudioProcessingStatus.failed
-                session.audio_processing_error = error_msg
+                # Whatever was half written goes with the failure. It also
+                # clears a database error, after which nothing else could be
+                # saved and the session would stay on "processing" (#1605).
+                await db.rollback()
+                session = await db.get(Session, _uuid.UUID(session_id_str))
+                if session is None:
+                    raise
+                retrying = will_retry(self, exc)
+                if not retrying:
+                    session.audio_processing_status = AudioProcessingStatus.failed
+                    session.audio_processing_error = error_msg
 
                 # ── Usage telemetry: the row (#357) ──────────────────────────
                 # A failed run still cost money. Transcription is the expensive
@@ -3850,8 +3944,10 @@ def process_audio(
 
                 # The GMs hear about it, in Quest Board; the channel does not
                 # (D96). It used to be a notice to the whole table (#372), for
-                # a problem only a GM can act on.
-                await _notify_gms_processing_failed(db, session)
+                # a problem only a GM can act on. Not while another attempt is
+                # coming: the session is still processing until the last one.
+                if not retrying:
+                    await _notify_gms_processing_failed(db, session)
                 raise
             finally:
                 # A no-op on the ordinary path — the ASR phase released it
@@ -3927,6 +4023,110 @@ def process_audio(
             raise
 
 
+def will_retry(task, exc: Exception) -> bool:
+    """Is Celery about to run *task* again because of *exc*?
+
+    The recording tasks' ``autoretry_for`` and ``max_retries``, read back: a
+    failure that is about to be retried is not one to show a GM yet (#1607).
+    """
+    import httpx
+
+    return (
+        isinstance(exc, (httpx.TransportError, TimeoutError, ConnectionError))
+        and not task.request.called_directly
+        and task.request.retries < task.max_retries
+    )
+
+
+def failure_message(exc: Exception) -> str:
+    """What a failed recording tells its GMs about *exc*.
+
+    A database error's own text quotes the statement and its values, which here
+    are lines of the transcript, so it is never stored or shown.
+    """
+    from sqlalchemy.exc import SQLAlchemyError
+
+    if isinstance(exc, SQLAlchemyError):
+        return (
+            "Quest Board couldn't save this recording's results. The recording "
+            f"is safe. Try again. (Details: {type(exc).__name__})"
+        )
+    return str(exc)
+
+
+async def transcript_saved_by_run(
+    db, session, *, from_transcript: bool = False
+) -> bool:
+    """Did the current run of *session*'s audio get as far as its transcript?
+
+    A run saves its transcript as a ``pipeline`` version before it writes the
+    summary, so one dated since the run was queued is this run's own. The
+    transcript's own date will not do: a GM's edit moves it. *from_transcript*
+    is the caller's word for it, for a Try again, which restarts the clock.
+    """
+    if (
+        not (getattr(session, "transcript", None) or "").strip()
+        or getattr(session, "transcript_trashed_at", None) is not None
+    ):
+        return False
+    if from_transcript:
+        return True
+    started = getattr(session, "audio_processing_started_at", None)
+    if started is None:
+        return False
+
+    from sqlalchemy import select
+
+    from app.models.session_transcript_version import (
+        SOURCE_PIPELINE,
+        SessionTranscriptVersion,
+    )
+
+    return (
+        await db.scalar(
+            select(SessionTranscriptVersion.id)
+            .where(
+                SessionTranscriptVersion.session_id == session.id,
+                SessionTranscriptVersion.source == SOURCE_PIPELINE,
+                SessionTranscriptVersion.created_at >= started,
+            )
+            .limit(1)
+        )
+    ) is not None
+
+
+async def _saved_segments(db, session) -> list[dict]:
+    """The stored transcript lines, in the shape the summary stage reads."""
+    from sqlalchemy import select
+
+    from app.models.transcript_segment import TranscriptSegment
+    from app.services.room_recording import _line_dict
+
+    rows = await db.scalars(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.session_id == session.id)
+        .order_by(TranscriptSegment.seq)
+    )
+    return [_line_dict(row) for row in rows]
+
+
+async def _play_record(db, session):
+    """The session's Foundry play record, or an empty one. Never raises."""
+    import logging
+
+    from app.services import play_evidence
+
+    try:
+        return await play_evidence.load(db, session)
+    except Exception as exc:  # noqa: BLE001 - it only helps the summary
+        logging.getLogger(__name__).warning(
+            "process_audio: play record unavailable (session=%s): %s",
+            session.id,
+            type(exc).__name__,
+        )
+        return play_evidence.PlayEvidence()
+
+
 async def _record_audio_queue_timeout(session_id_str: str, reason: str) -> None:
     """Mark a session failed after it never got onto the transcriber (#356).
 
@@ -3952,7 +4152,12 @@ async def _record_audio_queue_timeout(session_id_str: str, reason: str) -> None:
     try:
         async with task_session() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
-            if session is None:
+            # Another run may have finished, or the recording may have been
+            # binned, while this one waited (#1605).
+            if (
+                session is None
+                or session.audio_processing_status != AudioProcessingStatus.processing
+            ):
                 return
             session.audio_processing_status = AudioProcessingStatus.failed
             session.audio_processing_error = message
@@ -3992,7 +4197,6 @@ async def _summarise_and_publish(
     silent_tracks,
     track_count,
     first_time,
-    record_transcript_version,
     attendance_user_ids=None,
 ) -> None:
     """The summary stage of a recording, shared by both pipelines (#1541).
@@ -4003,8 +4207,8 @@ async def _summarise_and_publish(
     fan-out cannot drift apart. Nothing in this body is specific to either: what
     differs is passed in.
 
-    *record_transcript_version* is False when the transcript was already
-    recorded as a version by whoever wrote it (naming the voices does).
+    The transcript is already saved, by whoever made it, and is not written
+    here: a GM may have edited it while the summary was being written.
     *attendance_user_ids*, when given, proposes attendance from those members
     rather than from Discord ids. Commits the session.
     """
@@ -4117,12 +4321,9 @@ async def _summarise_and_publish(
         model=llm_cfg.model,
     )
 
-    from datetime import datetime, timezone
-
     from app.models.session_summary_version import SOURCE_PIPELINE
     from app.services import summary_versions
 
-    session.transcript = transcript
     session.summary = summary
     # Every write of the summary is a version (IS-379), committed
     # with it below. A reprocess or a retry is a new one, not an
@@ -4133,23 +4334,6 @@ async def _summarise_and_publish(
         source=SOURCE_PIPELINE,
         run_id=(summarisation_run.id if summarisation_run is not None else None),
     )
-    # And the transcript's (#1491): a reprocess keeps the old one
-    # as a version the GM can put back, the last five of them.
-    from app.models.session_transcript_version import (
-        SOURCE_PIPELINE as TRANSCRIPT_SOURCE_PIPELINE,
-    )
-    from app.services import transcript_versions
-
-    if record_transcript_version:
-        await transcript_versions.record(db, session, source=TRANSCRIPT_SOURCE_PIPELINE)
-    processed_at = datetime.now(timezone.utc)
-    session.transcript_updated_at = processed_at
-    # Write-once (#791): the retention clock starts at the first
-    # successful run and a reprocess never restarts it — it is how
-    # long we have held this recording, not when its transcript was
-    # last rewritten.
-    if session.audio_processed_at is None:
-        session.audio_processed_at = processed_at
     session.audio_processing_status = AudioProcessingStatus.ready
     session.audio_processing_error = None
     # Wiki-suggestion generation no longer starts here (#610) — it
@@ -8982,7 +9166,7 @@ async def _unstick_lost_tasks_async(
     import logging
     from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     from app.database import task_session
     from app.models.backup_log import BackupLog, BackupStatus
@@ -9014,8 +9198,9 @@ async def _unstick_lost_tasks_async(
     # The message every unstuck row carries. It says what happened and what to
     # do, because this text is what a GM actually sees on the session.
     reason = (
-        "Processing did not finish — the worker was lost (restarted, killed, or "
-        "timed out). Nothing was deleted. Retry to run it again."
+        "Processing did not finish: the worker was lost (restarted, killed, or "
+        "timed out), or the job never reached it. Nothing was deleted. Retry to "
+        "run it again."
     )
 
     # ── Campaign imports the worker never finished (#1054) ────────────────────
@@ -9045,7 +9230,13 @@ async def _unstick_lost_tasks_async(
                     select(Session).where(
                         Session.audio_processing_status
                         == AudioProcessingStatus.processing,
-                        Session.updated_at < cutoff,
+                        # When the run started, not when the row was last
+                        # touched: an edit to the session's title must not
+                        # postpone this (#1605).
+                        func.coalesce(
+                            Session.audio_processing_started_at, Session.updated_at
+                        )
+                        < cutoff,
                     )
                 )
             )
@@ -9226,6 +9417,9 @@ async def _unstick_lost_tasks_async(
             )
             if stuck_backups:
                 await _tell_admins_a_backup_failed(db, [b.id for b in stuck_backups])
+            # As any other failed recording: the GMs hear about it (#1605).
+            for session in stuck_audio:
+                await _notify_gms_processing_failed(db, session)
         else:
             logger.info("unstick_lost_tasks: nothing stranded")
 

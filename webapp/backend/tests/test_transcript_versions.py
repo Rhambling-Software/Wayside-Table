@@ -94,7 +94,7 @@ async def test_the_cap_is_per_session(db, ready_audio_session, confirmed_session
 #: is the moment to decide how it records a version.
 WRITERS = {
     # The pipeline: first run, retry and Process again.
-    ("app/tasks/reminder_tasks.py", "_summarise_and_publish"): "records",
+    ("app/tasks/reminder_tasks.py", "process_audio._run"): "records",
     # A room recording's transcription, naming its voices and naming a line (#1541).
     ("app/tasks/room_tasks.py", "_run_process_room_audio"): "records",
     ("app/services/room_recording.py", "rebuild_transcript"): "records",

@@ -25,6 +25,7 @@ import math
 import uuid
 from datetime import datetime, timezone
 
+from fastapi import HTTPException, status as http_status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -113,11 +114,8 @@ async def start(
     picks the job up straight away finds the status already ``processing``.
     """
     from app.enqueue import enqueue
-    from app.models.campaign import Campaign
     from app.services import audit_service
     from app.services.audio_path_service import validate_audio_path
-    from app.services.audio_service import derive_session_duration
-    from app.tasks.reminder_tasks import process_audio
 
     reason = refusal(session)
     if reason is not None:
@@ -129,6 +127,8 @@ async def start(
     except ValueError:
         raise ValueError(FILES_MISSING) from None
 
+    duration_seconds = _recording_length(session, audio_path)
+    previous = snapshot(session)
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
@@ -144,28 +144,176 @@ async def start(
     )
     await db.commit()
 
-    campaign = await db.get(Campaign, session.campaign_id)
-    guild_id = (campaign.guild_id or "") if campaign else ""
-    channel_id = (campaign.notification_channel_id or "") if campaign else ""
+    await publish(
+        db,
+        session,
+        previous,
+        await _process_audio_job(db, session, audio_path, duration_seconds, enqueue),
+        "process this recording again",
+    )
 
-    # Recovered from the tracks, as on a retry, so the duration invariants run
-    # (#421).
-    duration_seconds = derive_session_duration(audio_path)
-    if not duration_seconds:
+
+def _recording_length(session: Session, audio_path) -> int:
+    """The recording's length from its tracks, so the duration invariants run
+    on a second attempt too (#421)."""
+    from app.services.audio_service import derive_session_duration
+
+    seconds = derive_session_duration(audio_path)
+    if not seconds:
         logger.warning(
             "reprocess: could not size session %s from its audio; the track and "
             "transcript coverage guards will not run",
             session.id,
         )
+    return seconds
 
-    await enqueue(
-        process_audio,
-        str(session.id),
-        str(audio_path),
-        guild_id,
-        channel_id,
-        duration_seconds,
-        # replace_existing: replacing the transcript and summary is the point,
-        # and both are kept as versions first (#397, #1491).
-        True,
+
+async def _process_audio_job(
+    db: AsyncSession, session: Session, audio_path, duration_seconds, enqueue, **kwargs
+):
+    """The ``process_audio`` publish for *session*, ready for :func:`publish`."""
+    from app.models.campaign import Campaign
+    from app.tasks.reminder_tasks import process_audio
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    guild_id = (campaign.guild_id or "") if campaign else ""
+    channel_id = (campaign.notification_channel_id or "") if campaign else ""
+
+    async def send() -> None:
+        await enqueue(
+            process_audio,
+            str(session.id),
+            str(audio_path),
+            guild_id,
+            channel_id,
+            duration_seconds,
+            # replace_existing: replacing the transcript and summary is the
+            # point, and both are kept as versions first (#397, #1491).
+            True,
+            **kwargs,
+        )
+
+    return send
+
+
+def snapshot(session: Session) -> tuple:
+    """The processing state to go back to if a job can't be queued."""
+    return (
+        session.audio_processing_status,
+        session.audio_processing_error,
+        session.audio_processing_started_at,
     )
+
+
+async def publish(
+    db: AsyncSession, session: Session, previous: tuple, send, action: str
+) -> None:
+    """Queue a recording's job with *send*, or put *session* back and say so.
+
+    The status is committed as ``processing`` before the job is queued, so a
+    queue that is down would leave the session processing for hours with no way
+    to press the button again (#1605). *previous* is :func:`snapshot`, taken
+    before the change. Raises a 503 whose sentence names *action*.
+    """
+    session_id = session.id
+    try:
+        await send()
+    except Exception as exc:
+        logger.error(
+            "could not queue the recording job for session %s: %s",
+            session_id,
+            type(exc).__name__,
+        )
+        (
+            session.audio_processing_status,
+            session.audio_processing_error,
+            session.audio_processing_started_at,
+        ) = previous
+        await db.commit()
+        raise HTTPException(
+            status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"Quest Board couldn't {action} just now. The recording is safe. "
+                "Try again in a few minutes."
+            ),
+        ) from exc
+
+
+async def retry(
+    db: AsyncSession, session: Session, *, enqueue, before_commit=None
+) -> None:
+    """Try again after a failed run, for the GM's route and the admin's.
+
+    Runs the half that failed, by the task that does it. A room recording has
+    its own two tasks (#1606): ``process_audio`` looks for one track per person
+    and finds none. A recording whose transcript was saved before the summary
+    failed gets the summary only (#1607). *before_commit* is awaited just
+    before the commit, for the admin route's audit entry.
+    """
+    from app.services.audio_path_service import validate_audio_path
+    from app.tasks.reminder_tasks import transcript_saved_by_run
+
+    if session.audio_processing_status != AudioProcessingStatus.failed:
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail=(
+                "Quest Board retries only audio that failed to process. This "
+                f"session's audio is {session.audio_processing_status}."
+            ),
+        )
+    if not session.audio_file_path:
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail="Quest Board has no audio file for this session, so it can't retry.",
+        )
+    try:
+        audio_path = validate_audio_path(
+            session.audio_file_path, require_exists=True, require_directory=True
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail=(
+                "This session's stored audio path isn't valid, so Quest Board "
+                f"can't retry. Details: {exc}"
+            ),
+        ) from exc
+
+    if session.recording_source == "room":
+        from app.tasks.room_tasks import process_room_audio, summarise_session
+
+        if session.transcript_trashed_at is not None:
+            raise HTTPException(
+                status_code=http_status.HTTP_409_CONFLICT, detail=TRANSCRIPT_IN_BIN
+            )
+
+        task = (
+            summarise_session
+            if session.transcript_updated_at is not None
+            else process_room_audio
+        )
+
+        async def send() -> None:
+            await enqueue(task, str(session.id))
+
+    else:
+        # Asked before the clock restarts below: it is dated from this run.
+        resume = await transcript_saved_by_run(db, session)
+        send = await _process_audio_job(
+            db,
+            session,
+            audio_path,
+            _recording_length(session, audio_path),
+            enqueue,
+            **({"from_transcript": True} if resume else {}),
+        )
+
+    previous = snapshot(session)
+    session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_started_at = datetime.now(timezone.utc)
+    session.audio_processing_error = None
+    session.audio_file_path = str(audio_path)
+    if before_commit is not None:
+        await before_commit()
+    await db.commit()
+    await publish(db, session, previous, send, "try this recording again")

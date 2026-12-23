@@ -69,6 +69,8 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
         resolve_asr_vocabulary,
         resolve_character_aliases,
         resolve_person_names,
+        failure_message,
+        will_retry,
     )
     from datetime import datetime, timezone
 
@@ -113,11 +115,11 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                 meter=UsageMeter(),
             )
 
-        whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
-        asr_identity = resolve_asr_identity(whisper_cfg)
         provider_slots.current_session_id.set(session_id_str)
         lease = None
         try:
+            whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
+            asr_identity = resolve_asr_identity(whisper_cfg)
             if whisper_cfg is None:
                 raise RuntimeError(
                     "Whisper endpoint not configured. Set it in Admin → Bot Settings."
@@ -361,17 +363,25 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             raise
         except Exception as exc:
             logger.error(
-                "process_room_audio failed: session=%s error=%s", session_id_str, exc
+                "process_room_audio failed: session=%s error=%s",
+                session_id_str,
+                failure_message(exc),
             )
             # Segments, voices or a transcript written before the failure are
             # not kept: roll back, read the session again, mark it failed.
             await db.rollback()
             session = await db.get(Session, uuid.UUID(session_id_str))
-            session.audio_processing_status = AudioProcessingStatus.failed
-            session.audio_processing_error = str(exc)
+            if session is None:
+                raise
+            # Still processing while another attempt is coming (#1607).
+            retrying = will_retry(task, exc)
+            if not retrying:
+                session.audio_processing_status = AudioProcessingStatus.failed
+                session.audio_processing_error = failure_message(exc)
             await _usage(USAGE_STATUS_FAILED)
             await db.commit()
-            await _notify_gms_processing_failed(db, session)
+            if not retrying:
+                await _notify_gms_processing_failed(db, session)
             raise
         finally:
             await provider_slots.release(lease)
@@ -453,6 +463,8 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
     from app.tasks.reminder_tasks import (
         _notify_gms_processing_failed,
         _summarise_and_publish,
+        failure_message,
+        will_retry,
     )
 
     started = datetime.now(timezone.utc)
@@ -572,23 +584,30 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
                 silent_tracks=[],
                 track_count=len(identities),
                 first_time=not (session.summary or "").strip(),
-                record_transcript_version=False,
                 attendance_user_ids=members_user_ids(voices),
             )
         except Exception as exc:
             logger.error(
-                "summarise_session failed: session=%s error=%s", session_id_str, exc
+                "summarise_session failed: session=%s error=%s",
+                session_id_str,
+                failure_message(exc),
             )
             # Whatever was half written goes with the failure, then the session
             # is read again and marked failed (a transcript without the rest of
             # its run is worse than none).
             await db.rollback()
             session = await db.get(Session, uuid.UUID(session_id_str))
-            session.audio_processing_status = AudioProcessingStatus.failed
-            session.audio_processing_error = str(exc)
+            if session is None:
+                raise
+            # Still processing while another attempt is coming (#1607).
+            retrying = will_retry(task, exc)
+            if not retrying:
+                session.audio_processing_status = AudioProcessingStatus.failed
+                session.audio_processing_error = failure_message(exc)
             await _usage(USAGE_STATUS_FAILED)
             await db.commit()
-            await _notify_gms_processing_failed(db, session)
+            if not retrying:
+                await _notify_gms_processing_failed(db, session)
             raise
 
 

@@ -140,8 +140,8 @@ def first_processed_at(session: Session) -> datetime | None:
     """When this session's content was made: its first successful processing.
 
     The clock both retention windows count from (#791, the owner's R1).
-    ``audio_processed_at`` is write-once — stamped by ``process_audio``'s
-    success path the first time only — so neither a member erase nor a
+    ``audio_processed_at`` is write-once — stamped the first time
+    ``process_audio`` saves a transcript, before its summary (#1607) — so neither a member erase nor a
     reprocess moves it. Anchoring on ``transcript_updated_at``, which both of
     those rewrite, meant erasing one member from a session restarted the clock
     on everybody else's audio and words in it: a privacy control that caused
@@ -198,8 +198,10 @@ def audio_retention_anchor(session: Session) -> datetime | None:
 def transcribed_successfully(session: Session) -> bool:
     """Is this the state ``process_audio``'s success path leaves a session in?
 
-    That path writes the transcript, stamps ``audio_processed_at`` (the first
-    time) and ``transcript_updated_at``, and sets the status to ``ready``.
+    That path saves the transcript, stamping ``audio_processed_at`` (the first
+    time) and ``transcript_updated_at``, then writes the summary and sets the
+    status to ``ready``. A run whose summary failed has the stamps and is
+    ``failed`` (#1607).
     Nothing bins audio at that point any more (#834): under
     ``trash_after_approval`` this is "the audio waiting on the GM's approval",
     which :func:`audio_window_catches` only catches once
@@ -213,7 +215,7 @@ def transcribed_successfully(session: Session) -> bool:
 
     Keyed on :func:`first_processed_at` since #791. That is not a change of
     meaning: the stamp is only ever set alongside ``transcript_updated_at``
-    (by the success path, or copied from it by the migration), and neither is
+    (when a transcript is saved, or copied from it by the migration), and neither is
     ever cleared, so one is present exactly when the other is.
     """
     return (

@@ -31,6 +31,7 @@ from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.schemas.safety import SAFETY_SUBMISSION_TEXT_MAX, SafetySubmissionSent
 from app.services import (
+    reprocess_service,
     attendance_service,
     discord_delivery_service,
     game_system_service,
@@ -1670,6 +1671,7 @@ async def bot_upload_audio(
             ),
         )
 
+    previous = reprocess_service.snapshot(session)
     session.audio_file_path = str(session_dir)
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
@@ -1706,18 +1708,32 @@ async def bot_upload_audio(
 
     from app.tasks.reminder_tasks import process_audio
 
-    await enqueue(
-        process_audio,
-        str(session_id),
-        str(session_dir),
-        data.guild_id,
-        data.channel_id,
-        data.duration_seconds,
-        # This endpoint already refused above unless the caller passed force,
-        # so reaching here with force set is an explicit decision to replace
-        # (#397). The task re-checks rather than trusting that, since it is
-        # reachable from three other places.
-        data.force,
+    async def send() -> None:
+        await enqueue(
+            process_audio,
+            str(session_id),
+            str(session_dir),
+            data.guild_id,
+            data.channel_id,
+            data.duration_seconds,
+            # This endpoint already refused above unless the caller passed force,
+            # so reaching here with force set is an explicit decision to replace
+            # (#397). The task re-checks rather than trusting that, since it is
+            # reachable from three other places.
+            data.force,
+        )
+
+    if previous[0] not in (AudioProcessingStatus.ready, AudioProcessingStatus.failed):
+        # A first recording has no state to go back to: failed gives the GM
+        # Try again, and the bot keeps sending it as well.
+        previous = (
+            AudioProcessingStatus.failed,
+            "The recording arrived, but Quest Board couldn't start transcribing "
+            "it. The recording is safe. Try again in a few minutes.",
+            session.audio_processing_started_at,
+        )
+    await reprocess_service.publish(
+        db, session, previous, send, "start transcribing this recording"
     )
 
     return {"detail": "processing queued"}

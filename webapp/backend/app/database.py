@@ -14,6 +14,8 @@ from app.config import settings
 engine = create_async_engine(
     settings.database_url,
     echo=False,
+    # An error names the statement, never its values: those are people's words.
+    hide_parameters=True,
     pool_pre_ping=True,
     # Bound the pool explicitly rather than relying on the 5 + 10 defaults. Under
     # bursts of concurrent requests (and long-lived endpoints like the SSE record
@@ -43,6 +45,7 @@ async def task_session() -> AsyncGenerator[AsyncSession, None]:
     task_engine = create_async_engine(
         settings.database_url,
         echo=False,
+        hide_parameters=True,
         poolclass=NullPool,
     )
     session_factory = async_sessionmaker(

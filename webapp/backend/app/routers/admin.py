@@ -282,7 +282,7 @@ async def admin_retry_audio(
 
     Identical to the GM endpoint but accessible from the admin console.
     """
-    from app.services import audit_service
+    from app.services import audit_service, reprocess_service
 
     session = await db.get(Session, session_id)
     if session is None:
@@ -291,76 +291,18 @@ async def admin_retry_audio(
             detail="Quest Board can't find that session. Check the link and try again.",
         )
 
-    if session.audio_processing_status != AudioProcessingStatus.failed:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Quest Board retries only audio that failed to process. This session's audio is {session.audio_processing_status}."
-            ),
-        )
-    if not session.audio_file_path:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Quest Board has no audio file for this session, so it can't retry.",
-        )
-    try:
-        audio_path = validate_audio_path(
-            session.audio_file_path,
-            require_exists=True,
-            require_directory=True,
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"This session's stored audio path isn't valid, so Quest Board can't retry. Details: {exc}",
+    async def audit() -> None:
+        await audit_service.log_event(
+            db,
+            event="admin.audio.retry_queued",
+            description="Failed audio processing re-queued from the admin console",
+            actor_id=current_user.id,
+            target_type="session",
+            target_id=str(session_id),
+            campaign_id=session.campaign_id,
         )
 
-    session.audio_processing_status = AudioProcessingStatus.processing
-    session.audio_processing_started_at = datetime.now(timezone.utc)
-    session.audio_processing_error = None
-    session.audio_file_path = str(audio_path)
-    await audit_service.log_event(
-        db,
-        event="admin.audio.retry_queued",
-        description="Failed audio processing re-queued from the admin console",
-        actor_id=current_user.id,
-        target_type="session",
-        target_id=str(session_id),
-        campaign_id=session.campaign_id,
-    )
-    await db.commit()
-
-    campaign = await db.get(Campaign, session.campaign_id)
-    guild_id = campaign.guild_id or "" if campaign else ""
-    channel_id = campaign.notification_channel_id or "" if campaign else ""
-
-    from app.services.audio_service import derive_session_duration
-    from app.tasks.reminder_tasks import process_audio
-
-    # Recovered from the tracks rather than passed as 0, so the duration
-    # invariants actually run on a reprocess — see derive_session_duration
-    # (#421). The admin path had the same hole as the GM-facing one.
-    duration_seconds = derive_session_duration(audio_path)
-    if not duration_seconds:
-        import logging
-
-        logging.getLogger(__name__).warning(
-            "reprocess_audio: could not size session %s from its audio; the "
-            "track and transcript coverage guards will not run",
-            session_id,
-        )
-
-    await enqueue(
-        process_audio,
-        str(session_id),
-        str(audio_path),
-        guild_id,
-        channel_id,
-        duration_seconds,
-        # Reprocessing is the whole point of this endpoint, so replacing
-        # existing content is deliberate here (#397).
-        True,
-    )
+    await reprocess_service.retry(db, session, enqueue=enqueue, before_commit=audit)
     return {"detail": "Audio processing re-queued."}
 
 

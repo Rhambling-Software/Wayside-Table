@@ -2321,74 +2321,9 @@ async def retry_audio(
 
     Requires audio_processing_status = 'failed' and audio_file_path to be set.
     """
-    from app.models.session import AudioProcessingStatus
+    from app.services import reprocess_service
 
-    if session.audio_processing_status != AudioProcessingStatus.failed:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Quest Board retries only audio that failed to process. This session's audio is {session.audio_processing_status}."
-            ),
-        )
-    if not session.audio_file_path:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Quest Board has no audio file for this session, so it can't retry.",
-        )
-    from app.services.audio_path_service import validate_audio_path
-
-    try:
-        audio_path = validate_audio_path(
-            session.audio_file_path,
-            require_exists=True,
-            require_directory=True,
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"This session's stored audio path isn't valid, so Quest Board can't retry. Details: {exc}",
-        )
-
-    from datetime import datetime, timezone
-
-    session.audio_processing_status = AudioProcessingStatus.processing
-    session.audio_processing_started_at = datetime.now(timezone.utc)
-    session.audio_processing_error = None
-    session.audio_file_path = str(audio_path)
-    await db.commit()
-
-    # guild_id / channel_id are not stored on the session; the task will
-    # notify the bot using the campaign's default notification_channel_id.
-    campaign = await db.get(Campaign, session.campaign_id)
-    guild_id = campaign.guild_id or "" if campaign else ""
-    channel_id = campaign.notification_channel_id or "" if campaign else ""
-
-    from app.services.audio_service import derive_session_duration
-    from app.tasks.reminder_tasks import process_audio
-
-    # Recovered from the tracks rather than passed as 0, so the duration
-    # invariants actually run on a retry — see derive_session_duration (#421).
-    duration_seconds = derive_session_duration(audio_path)
-    if not duration_seconds:
-        import logging
-
-        logging.getLogger(__name__).warning(
-            "retry_audio: could not size session %s from its audio; the track "
-            "and transcript coverage guards will not run for this reprocess",
-            session_id,
-        )
-
-    await enqueue(
-        process_audio,
-        str(session_id),
-        str(audio_path),
-        guild_id,
-        channel_id,
-        duration_seconds,
-        # Reprocessing is the whole point of this endpoint, so replacing
-        # existing content is deliberate here (#397).
-        True,
-    )
+    await reprocess_service.retry(db, session, enqueue=enqueue)
     return {"detail": "Audio processing re-queued."}
 
 

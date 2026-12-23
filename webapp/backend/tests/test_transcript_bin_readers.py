@@ -110,6 +110,10 @@ SEGMENT_USES = {
     ("tasks/reminder_tasks.py", "_load_transcript_rows"): (
         "the erase's rows, in the bin or out of it"
     ),
+    ("tasks/reminder_tasks.py", "_saved_segments"): (
+        "a resumed run's rows, read only when transcript_saved_by_run has found"
+        " the transcript out of the bin"
+    ),
     ("tasks/reminder_tasks.py", "generate_lore_proposals._run"): (
         "the lore task: rows are read only when readable_transcript is not None"
     ),

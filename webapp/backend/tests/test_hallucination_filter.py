@@ -897,6 +897,9 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         async def commit(self):
             pass
 
+        async def rollback(self):
+            pass
+
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
