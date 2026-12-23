@@ -1186,6 +1186,7 @@ async def import_campaign(
                     session_id=session.id,
                     user_id=importing_user.id,
                     attended=any_attended,
+                    attended_set_at=datetime.now(timezone.utc),
                 )
             )
         await written.more(2)

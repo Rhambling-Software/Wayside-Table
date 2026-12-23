@@ -350,9 +350,49 @@ async def test_discord_reaction_writes_the_same_rsvp_the_web_roster_reads(
     row = await _row(db, s.id, player_user.id)
     assert row is not None
     assert row.rsvp_status == RsvpStatus.yes
-    # ...and the pre-existing effect on `attended` is untouched, so the recap
-    # email recipients and the GM's panel behave exactly as before.
-    assert row.attended is True
+    # ...and nothing about who turned up at a session still to come (#1634).
+    assert row.attended is False
+    assert row.attended_set_at is None
+
+
+async def test_removing_a_reaction_takes_back_only_its_own_answer(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    discord_link: PlatformLink,
+    gm_user: User,
+    player_user: User,
+    db: AsyncSession,
+):
+    """#1615: changing ❌ to ✅ reaches us as "✅ added", then "❌ removed"."""
+    s = await _session_on(db, campaign_with_player, gm_user)
+    url = f"/api/bot/sessions/{s.id}/attendance/{discord_link.platform_user_id}"
+    await bot_client.put(url, json={"attended": False})
+    await bot_client.put(url, json={"attended": True})
+
+    resp = await bot_client.delete(url, params={"answer": "no"})
+    assert resp.status_code == 200
+    assert resp.json() == {"withdrawn": False}
+    row = await _row(db, s.id, player_user.id)
+    assert row.rsvp_status == RsvpStatus.yes
+
+    resp = await bot_client.delete(url, params={"answer": "yes"})
+    assert resp.json() == {"withdrawn": True}
+    await db.refresh(row)
+    assert row.rsvp_status is None
+    assert row.rsvp_at is None
+
+
+async def test_taking_back_an_rsvp_needs_a_linked_account(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    s = await _session_on(db, campaign_with_player, gm_user)
+    resp = await bot_client.delete(
+        f"/api/bot/sessions/{s.id}/attendance/123", params={"answer": "yes"}
+    )
+    assert resp.status_code == 404
 
 
 async def test_discord_negative_reaction_records_an_rsvp_of_no(

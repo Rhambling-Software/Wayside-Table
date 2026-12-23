@@ -35,8 +35,9 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``f1602a1b2c3d``, a failed backup's notification, #1602,
-    which revises ``f1553a1b2c3d``, turns and lines on the screen, #1553,
+    the head is now ``f1634a1b2c3d``, decided attendance, #1634, which
+    revises ``f1602a1b2c3d``, a failed backup's notification, #1602, which
+    revises ``f1553a1b2c3d``, turns and lines on the screen, #1553,
     which revises ``f1552a1b2c3d``, the shared screen, #1552, which revises
     ``e1541a1b2c3d``, recording the room, #1541, which revises ``d1382a1b2c3d``, Foundry's clock and handouts, #1382,
     which revises ``b689a1b2c3d4``, a scene and its Foundry map, #689, which
@@ -45,7 +46,8 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f1602a1b2c3d"]
+    assert list(scripts.get_heads()) == ["f1634a1b2c3d"]
+    assert scripts.get_revision("f1634a1b2c3d").down_revision == "f1602a1b2c3d"
     assert scripts.get_revision("f1602a1b2c3d").down_revision == "f1553a1b2c3d"
     assert scripts.get_revision("f1553a1b2c3d").down_revision == "f1552a1b2c3d"
     assert scripts.get_revision("f1552a1b2c3d").down_revision == "e1541a1b2c3d"

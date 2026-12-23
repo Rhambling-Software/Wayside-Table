@@ -13,6 +13,9 @@ They are separate columns because they are separate claims: "I intend to be
 there" is not evidence that anyone was. NULL ``rsvp_status`` means "has not
 answered", which a boolean could not express — that gap is the whole reason
 #370 could not simply reuse ``attended``.
+
+A row can therefore exist for the RSVP alone. ``attended_set_at`` says whether
+anybody has decided the other half (#1634).
 """
 
 import enum
@@ -63,6 +66,11 @@ class SessionAttendance(Base):
     )
     attended: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
+    )
+    # When the GM or a recording last decided ``attended``. NULL = nobody has:
+    # the row is only an RSVP, and ``attended`` on it says nothing (#1634).
+    attended_set_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     # NULL = no answer yet. Never derived from ``attended``: a GM marking
     # somebody present after the fact is not that person having RSVPed.

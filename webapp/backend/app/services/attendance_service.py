@@ -8,15 +8,17 @@ docstring for why they are separate columns):
 * ``rsvp_status`` — who said they were coming. Member-owned, set before the
   session by the web RSVP control (#370) or a Discord reaction.
 
-Nothing here derives one from the other in either direction.
+Nothing here derives one from the other in either direction. Because an RSVP
+alone creates the row, "has the attendance been decided" is
+``attended_set_at``, never "does a row exist" (#1634).
 """
 
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, and_, delete, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.attendance_proposal import (
     AttendanceProposal,
@@ -68,7 +70,7 @@ async def upsert_attendance(
     user_id: uuid.UUID,
     attended: bool,
 ) -> SessionAttendance:
-    """Create or update an attendance record for a (session, user) pair."""
+    """Record the GM's word on whether *user_id* turned up."""
     result = await db.execute(
         select(SessionAttendance).where(
             SessionAttendance.session_id == session_id,
@@ -80,11 +82,10 @@ async def upsert_attendance(
         record = SessionAttendance(
             session_id=session_id,
             user_id=user_id,
-            attended=attended,
         )
         db.add(record)
-    else:
-        record.attended = attended
+    record.attended = attended
+    record.attended_set_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(record)
     return record
@@ -119,10 +120,10 @@ async def upsert_rsvp(
 
     Deliberately does **not** touch ``attended``. An RSVP is a statement of
     intent; ``attended`` is a record of fact that the GM signs off on and that
-    ``bulk_insert_attendance_absent`` refuses to overwrite once a row exists.
+    ``bulk_insert_attendance_absent`` refuses to overwrite once decided.
     Writing "yes" through to ``attended`` would both assert something untrue of
     a session that has not happened and quietly disable the recording auto-fill
-    for everyone who RSVPed (#114's invariant: the existing row always wins).
+    for everyone who RSVPed.
     """
     record = await _get_or_create_row(db, session_id, user_id)
     record.rsvp_status = status
@@ -142,29 +143,17 @@ async def set_rsvp_from_reaction(
 ) -> SessionAttendance:
     """Apply a Discord ✅/❌/❔ reaction (#370, EX-023, D50).
 
-    ✅/❌ (``attended`` given, ``rsvp`` None) behave exactly as before: both
-    facts on the row change together — an older reading of the same reaction,
-    kept so the recap-email recipient query and the GM's attendance panel
-    behave exactly as before. The RSVP is written alongside it so a reaction
-    on Discord and a click on the web control land in the same place and the
-    roster shows both.
-
-    ❔ (``rsvp=RsvpStatus.maybe``) writes only the soft answer and leaves
-    ``attended`` exactly as it was: a "maybe" says nothing about whether the
-    player will actually turn up, which is the fact ``attended`` records —
-    the same separation ``upsert_rsvp`` keeps for the web control.
+    ✅/❌ arrive as *attended*, ❔ as *rsvp*: the shape the bot has always sent.
+    All three are answers to "are you coming?", so all three write the RSVP and
+    none writes ``attended``, exactly like the web control (``upsert_rsvp``).
+    ✅ used to mark the player as having attended a session still to come, and
+    any answer kept the recording from filling the attendance in (#1634).
 
     Exactly one of *attended* or *rsvp* is given; the caller (the bot
     endpoint) has already refused a request with neither.
     """
     record = await _get_or_create_row(db, session_id, user_id)
-    if rsvp is not None:
-        record.rsvp_status = rsvp
-        if rsvp is not RsvpStatus.maybe:
-            record.attended = rsvp is RsvpStatus.yes
-    else:
-        record.attended = bool(attended)
-        record.rsvp_status = RsvpStatus.yes if attended else RsvpStatus.no
+    record.rsvp_status = rsvp or (RsvpStatus.yes if attended else RsvpStatus.no)
     record.rsvp_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(record)
@@ -230,19 +219,58 @@ async def get_session_rsvps(
     return entries
 
 
-# ── Attendance auto-fill from recording speakers (#114) ────────────────────────
+async def withdraw_rsvp(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    user_id: uuid.UUID,
+    answer: RsvpStatus,
+) -> bool:
+    """Take back an RSVP if it is still *answer* (#1615). Returns whether it was.
 
-
-async def _existing_attendance_user_ids(
-    db: AsyncSession, session_id: uuid.UUID
-) -> set[uuid.UUID]:
-    """Return the set of user_ids that already have a SessionAttendance row."""
-    rows = await db.execute(
-        select(SessionAttendance.user_id).where(
-            SessionAttendance.session_id == session_id
+    The row is locked: a changed answer on Discord arrives as the new reaction
+    and the removal of the old one at the same moment, and the removal must not
+    clear the answer that replaced it.
+    """
+    record = await db.scalar(
+        select(SessionAttendance)
+        .where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.user_id == user_id,
         )
+        .with_for_update()
     )
-    return set(rows.scalars().all())
+    withdrawn = record is not None and record.rsvp_status is answer
+    if withdrawn:
+        record.rsvp_status = None
+        record.rsvp_at = None
+    await db.commit()
+    return withdrawn
+
+
+def was_there(session_id: uuid.UUID) -> ColumnElement[bool]:
+    """The ``SessionAttendance`` rows of the people who were at a session.
+
+    Those marked as attended. When nobody has been, those who said they were
+    coming and have not been marked absent: the best answer there is until the
+    GM fills the attendance in.
+    """
+    other = aliased(SessionAttendance)
+    return and_(
+        SessionAttendance.session_id == session_id,
+        or_(
+            SessionAttendance.attended.is_(True),
+            and_(
+                SessionAttendance.rsvp_status == RsvpStatus.yes,
+                SessionAttendance.attended_set_at.is_(None),
+                ~exists().where(
+                    other.session_id == session_id, other.attended.is_(True)
+                ),
+            ),
+        ),
+    )
+
+
+# ── Attendance auto-fill from recording speakers (#114) ────────────────────────
 
 
 async def bulk_insert_attendance_absent(
@@ -251,32 +279,41 @@ async def bulk_insert_attendance_absent(
     user_ids: list[uuid.UUID],
     attended: bool = True,
 ) -> tuple[int, int]:
-    """Insert attendance rows ONLY for pairs with no existing row.
+    """Record attendance ONLY for people whose attendance is not decided yet.
 
-    This is the single invariant-enforcing chokepoint: a pre-existing
-    ``SessionAttendance`` row is NEVER overwritten — the existing row always
-    wins. Used by both ``apply`` and the ``auto_apply`` pipeline path. Does not
-    commit (the caller owns the transaction).
+    This is the single invariant-enforcing chokepoint: attendance somebody has
+    already decided is NEVER overwritten. A row that holds only an RSVP has not
+    been decided, so it is filled in and the RSVP kept (#1634). Used by both
+    ``apply`` and the ``auto_apply`` pipeline path. Does not commit (the caller
+    owns the transaction).
 
-    Returns ``(inserted, skipped_existing)``.
+    Returns ``(applied, skipped_decided)``.
     """
     unique_ids = list(dict.fromkeys(user_ids))  # dedupe, preserve order
     if not unique_ids:
         return (0, 0)
-    existing = await _existing_attendance_user_ids(db, session_id)
+    rows = await db.scalars(
+        select(SessionAttendance)
+        .where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.user_id.in_(unique_ids),
+        )
+        .with_for_update()
+    )
+    existing = {row.user_id: row for row in rows}
+    now = datetime.now(timezone.utc)
     inserted = 0
     skipped = 0
     for uid in unique_ids:
-        if uid in existing:
+        record = existing.get(uid)
+        if record is None:
+            record = SessionAttendance(session_id=session_id, user_id=uid)
+            db.add(record)
+        elif record.attended_set_at is not None:
             skipped += 1
             continue
-        db.add(
-            SessionAttendance(
-                session_id=session_id,
-                user_id=uid,
-                attended=attended,
-            )
-        )
+        record.attended = attended
+        record.attended_set_at = now
         inserted += 1
     return (inserted, skipped)
 
@@ -338,7 +375,7 @@ async def generate_attendance_proposals(
       * ``off``   → generate nothing (no proposals, no unmatched, no writes).
       * ``propose`` (default) → write proposals + unmatched speaker names.
       * ``auto_apply`` → the above AND insert attendance for each matched member
-        that has no existing attendance row (THE INVARIANT is respected via
+        whose attendance is not decided yet (THE INVARIANT is respected via
         :func:`bulk_insert_attendance_absent`).
 
     Idempotent: existing proposals for the session are deleted before the fresh

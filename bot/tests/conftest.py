@@ -130,6 +130,7 @@ def mock_api():
     api.get_session_history = AsyncMock(return_value=[])
     api.put_vote = AsyncMock(return_value={})
     api.put_attendance = AsyncMock(return_value={})
+    api.withdraw_attendance = AsyncMock(return_value={"withdrawn": True})
     api.put_transcript_feedback = AsyncMock(return_value={})
     api.delete_transcript_feedback = AsyncMock(return_value={})
     api.delete_platform_link = AsyncMock(return_value=True)

@@ -211,9 +211,69 @@ async def test_removing_a_slot_shrinks_the_poll_and_clears_its_letter(
 
     await cog.on_bot_notify(_payload("session_slate_changed", {"title": "T"}))
 
-    assert (await cog.get_message_mapping(message.id))["slot_order"] == [SLOT_A]
+    assert (await cog.get_message_mapping(message.id))["slot_order"] == [SLOT_A, ""]
     # 🇧 now maps to nothing; leaving it would be a button that silently fails.
     assert "🇧" in [c.args[0] for c in poll_message.clear_reaction.call_args_list]
+
+
+def _posted(bot, channel, message):
+    """The poll as it stands in the channel, to be edited."""
+    poll = AsyncMock()
+    poll.id = message.id
+    poll.embeds = [discord.Embed(title="x")]
+    channel.fetch_message = AsyncMock(return_value=poll)
+    bot.get_channel.return_value = channel
+    return poll
+
+
+async def test_removing_the_first_time_leaves_every_other_letter_alone(
+    cog, channel, message, bot
+):
+    """#1615: 🇧 was pressed for the second time and must go on meaning it."""
+    slots = [f"aaaaaaaa-0000-0000-0000-00000000000{n}" for n in range(1, 8)]
+    await _post_poll(cog, bot, slots[:3])
+    poll = _posted(bot, channel, message)
+
+    bot.api.get_session_timeslots.return_value = _timeslots(slots[1:3])
+    await cog.on_bot_notify(_payload("session_slate_changed", {"title": "T"}))
+
+    assert (await cog.get_message_mapping(message.id))["slot_order"] == [
+        "",
+        slots[1],
+        slots[2],
+    ]
+    shown = _rendered(poll.edit.call_args.kwargs["embed"])
+    assert "🇦" not in shown and "🇧" in shown and "🇨" in shown
+    cleared = {c.args[0] for c in poll.clear_reaction.call_args_list}
+    assert "🇦" in cleared and not cleared & {"🇧", "🇨"}
+
+    # New times take unused letters first, then the retired one.
+    poll.clear_reaction.reset_mock()
+    bot.api.get_session_timeslots.return_value = _timeslots(slots[1:6])
+    await cog.on_bot_notify(
+        {**_payload("session_slate_changed", {"title": "T"}), "event_id": "evt-2"}
+    )
+    assert (await cog.get_message_mapping(message.id))["slot_order"] == [
+        slots[5],
+        slots[1],
+        slots[2],
+        slots[3],
+        slots[4],
+    ]
+    assert "🇦" in {c.args[0] for c in poll.clear_reaction.call_args_list}
+
+
+async def test_a_vote_update_uses_the_polls_own_letters(cog, channel, message, bot):
+    await _post_poll(cog, bot, [SLOT_A, SLOT_B])
+    _posted(bot, channel, message)
+    bot.api.get_session_timeslots.return_value = _timeslots([SLOT_B])
+    await cog.on_bot_notify(_payload("session_slate_changed", {"title": "T"}))
+
+    channel.send.reset_mock()
+    await cog.on_bot_notify(_payload("vote_update", {"title": "T"}))
+
+    said = _rendered(channel.send.call_args.kwargs["embed"])
+    assert "🇧" in said and "🇦" not in said
 
 
 async def test_a_slate_change_with_no_poll_is_a_no_op(cog, channel, bot):

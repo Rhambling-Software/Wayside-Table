@@ -1438,8 +1438,8 @@ async def apply_attendance_proposals(
 ) -> ApplyAttendanceProposalsResponse:
     """Apply all current proposals as attendance rows (GM only).
 
-    Only inserts attendance for members with NO existing SessionAttendance row —
-    a manually-set row always wins (THE INVARIANT), enforced by
+    Only for members whose attendance nobody has set yet: what the GM set by
+    hand always wins (THE INVARIANT), and an RSVP is not that. Enforced by
     ``bulk_insert_attendance_absent``. After applying, the session's proposals
     are deleted because they have been actioned; the ``unmatched_speakers`` list
     is left intact for separate manual handling.

@@ -321,20 +321,81 @@ async def test_attendance_clears_the_other_two_reactions(
     assert removed == {"❌", "❔"}
 
 
-async def test_attendance_un_reacting_clears_nothing(
+async def test_changing_an_rsvp_keeps_the_new_answer(
     cog, bot, notifications_cog, platform_link_response
 ):
-    """Un-reacting isn't itself an answer, so no clean-up runs for it either."""
+    """#1615: the ❌ the bot clears comes back as an event of its own.
+
+    It used to be recorded as an answer, so the player who had just said ✅ was
+    marked as not coming, or the other way round.
+    """
     notifications_cog.get_message_mapping.return_value = _attendance_mapping()
     bot.api.get_platform_link.return_value = platform_link_response
-    channel = MagicMock()
-    channel.fetch_message = AsyncMock()
-    bot.get_channel.return_value = channel
+    bot.api.withdraw_attendance.return_value = {"withdrawn": False}
+    channel = _ack_channel(bot)
 
-    payload = _make_payload(USER_ID, MESSAGE_ID, "✅")
-    await cog._handle_reaction(payload, reaction_added=False)
+    await cog._handle_reaction(
+        _make_payload(USER_ID, MESSAGE_ID, "✅"), reaction_added=True
+    )
+    said = _said(channel)
+    await cog._handle_reaction(
+        _make_payload(USER_ID, MESSAGE_ID, "❌"), reaction_added=False
+    )
 
-    channel.fetch_message.assert_not_called()
+    bot.api.put_attendance.assert_awaited_once()
+    bot.api.withdraw_attendance.assert_awaited_once_with(
+        session_id=uuid.UUID(SESSION_ID), discord_user_id=str(USER_ID), answer="no"
+    )
+    assert _said(channel) == said, "the bot's own clean-up says nothing"
+
+
+@pytest.mark.parametrize("emoji,answer", [("✅", "yes"), ("❌", "no"), ("❔", "maybe")])
+async def test_taking_off_a_reaction_takes_back_the_rsvp(
+    cog, bot, notifications_cog, platform_link_response, emoji, answer
+):
+    notifications_cog.get_message_mapping.return_value = _attendance_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    channel = _ack_channel(bot)
+
+    await cog._handle_reaction(
+        _make_payload(USER_ID, MESSAGE_ID, emoji), reaction_added=False
+    )
+
+    bot.api.put_attendance.assert_not_called()
+    assert bot.api.withdraw_attendance.call_args.kwargs["answer"] == answer
+    assert "taken back" in _said(channel)
+
+
+async def test_a_failed_account_lookup_is_said(cog, bot, notifications_cog):
+    """#1615: the reaction stays on the post, so silence reads as recorded."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.side_effect = RuntimeError("backend down")
+    channel = _ack_channel(bot)
+
+    await cog._handle_reaction(
+        _make_payload(USER_ID, MESSAGE_ID, "🎲"), reaction_added=True
+    )
+    channel.send.assert_not_called()
+
+    await cog._handle_reaction(
+        _make_payload(USER_ID, MESSAGE_ID, "🇦"), reaction_added=True
+    )
+    assert "couldn't record that" in _said(channel)
+
+
+async def test_a_retired_letter_records_nothing(
+    cog, bot, notifications_cog, platform_link_response
+):
+    notifications_cog.get_message_mapping.return_value = _voting_mapping(
+        ["", SLOT_ID_A]
+    )
+    bot.api.get_platform_link.return_value = platform_link_response
+    _ack_channel(bot)
+
+    await cog._handle_reaction(
+        _make_payload(USER_ID, MESSAGE_ID, "🇦"), reaction_added=True
+    )
+    bot.api.put_vote.assert_not_called()
 
 
 # ── Transcript feedback reactions (session_summarised) ───────────────────────

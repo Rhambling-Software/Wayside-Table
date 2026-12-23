@@ -16,6 +16,7 @@ from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services import (
+    attendance_service,
     campaign_service,
     post_session_tasks as pst,
     wiki_links,
@@ -646,8 +647,7 @@ def send_recap_email(self, session_id: str) -> None:
                         select(SessionAttendance, User)
                         .join(User, User.id == SessionAttendance.user_id)
                         .where(
-                            SessionAttendance.session_id == session.id,
-                            SessionAttendance.attended == True,  # noqa: E712
+                            attendance_service.was_there(session.id),
                             User.email.isnot(None),
                         )
                     )
@@ -2711,7 +2711,7 @@ async def _auto_complete_sessions_async() -> None:
                 absent_names = [
                     (u.display_name_override or u.display_name)
                     for sa, u in att_rows
-                    if not sa.attended
+                    if not sa.attended and sa.attended_set_at
                 ]
 
                 send_session_completed.delay(

@@ -162,7 +162,7 @@ async def recap_email_forecast(
 
     from app.models.session_attendance import SessionAttendance
     from app.models.user import User
-    from app.services import notification_settings_service
+    from app.services import attendance_service, notification_settings_service
 
     nobody = "Nobody on the attendance list has opted in to recap emails."
 
@@ -170,8 +170,7 @@ async def recap_email_forecast(
         select(SessionAttendance.user_id)
         .join(User, User.id == SessionAttendance.user_id)
         .where(
-            SessionAttendance.session_id == session_id,
-            SessionAttendance.attended == True,  # noqa: E712
+            attendance_service.was_there(session_id),
             User.email.isnot(None),
         )
     )

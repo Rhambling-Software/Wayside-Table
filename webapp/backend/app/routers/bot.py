@@ -89,9 +89,9 @@ class BotVoteRequest(BaseModel):
 class BotAttendanceRequest(BaseModel):
     """✅/❌ (as always) or ❔ (EX-023, D50): at least one of the two is sent.
 
-    ``attended`` alone is what an older bot always sent, and stays exactly
-    what it was. ``rsvp`` adds the soft "maybe" answer without touching
-    ``attended`` at all — see ``attendance_service.set_rsvp_from_reaction``.
+    Both are the player's RSVP: ``attended`` is what a ✅ or ❌ has always been
+    sent as, and ``rsvp`` adds "maybe". Neither says who turned up; see
+    ``attendance_service.set_rsvp_from_reaction``.
     """
 
     attended: bool | None = None
@@ -516,12 +516,9 @@ async def bot_set_attendance(
     """Record a ✅/❌/❔ reaction on a session_confirmed embed.
 
     Called by the voting cog when a player reacts. Despite the endpoint's name
-    this is the Discord *RSVP* path, so as of #370 it writes both facts on the
-    row for ✅/❌: ``attended`` exactly as before (nothing downstream changes),
-    and ``rsvp_status`` so the reaction shows up in the web RSVP roster
-    alongside answers given in the browser. ❔ (EX-023, D50) writes only
-    ``rsvp_status = maybe`` and leaves ``attended`` untouched — a soft answer
-    says nothing about whether the player will actually turn up.
+    and its ``attended`` field, this is the Discord *RSVP* path: it writes the
+    same answer the web RSVP control does and never whether the player turned
+    up, which is the GM's and the recording's to say (#1634).
 
     Purely additive to the request/response shape, so no bot contract bump.
     """
@@ -545,6 +542,34 @@ async def bot_set_attendance(
         rsvp=RsvpStatus(data.rsvp) if data.rsvp else None,
     )
     return {"detail": "Attendance recorded"}
+
+
+@router.delete("/bot/sessions/{session_id}/attendance/{discord_user_id}")
+@limiter.limit("120/minute")
+async def bot_withdraw_attendance(
+    request: Request,
+    session_id: uuid.UUID,
+    discord_user_id: str,
+    answer: RsvpStatus,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Take back an RSVP when its reaction is removed (#1615).
+
+    ``answer`` is the reaction that went. The RSVP is cleared only if it is
+    still that one: the bot clears the old reaction when a player changes their
+    answer, and Discord reports that like any other removal.
+    """
+    link = await _get_verified_discord_link(db, discord_user_id)
+    if link is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
+        )
+    withdrawn = await attendance_service.withdraw_rsvp(
+        db, session_id, link.user_id, answer
+    )
+    return {"withdrawn": withdrawn}
 
 
 # ── Bot ↔ Questboard integration endpoints ────────────────────────────────────

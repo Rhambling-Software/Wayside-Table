@@ -164,7 +164,8 @@ class Campaign(Base):
     # with no error anywhere, so the bot now writes what happened back here and
     # the campaign page shows it. Shape:
     #   {"state": "failing" | "ok", "reason": "not_found" | "forbidden" |
-    #    "not_text" | "invalid_id" | "cannot_send" | "unknown",
+    #    "not_text" | "invalid_id" | "cannot_send" | "cannot_react" |
+    #    "unknown",
     #    "channel_id": str, "event_type": str, "at": iso8601,
     #    "message": "human sentence"}
     # NULL means "nothing has been tried yet", which is deliberately different

@@ -1376,6 +1376,7 @@ class Builder(WikiMixin, SheetsMixin):
                     rsvp_status=RsvpStatus.yes if attended else RsvpStatus.no,
                     rsvp_at=start - timedelta(days=3),
                     noted_at=start + timedelta(hours=2),
+                    attended_set_at=start + timedelta(hours=2),
                 )
             )
         if played.number <= world.HESPER.last:
@@ -1388,6 +1389,7 @@ class Builder(WikiMixin, SheetsMixin):
                     rsvp_status=RsvpStatus.yes,
                     rsvp_at=start - timedelta(days=3),
                     noted_at=start + timedelta(hours=2),
+                    attended_set_at=start + timedelta(hours=2),
                 )
             )
         if played.after == world.AFTER_AWAITING_REVIEW:
@@ -3542,6 +3544,7 @@ class Builder(WikiMixin, SheetsMixin):
                             session_id=sid,
                             user_id=self.uid(person),
                             attended=not (person == "ines" and session.number == 2),
+                            attended_set_at=end,
                             rsvp_status=RsvpStatus.yes,
                             rsvp_at=start - timedelta(days=2),
                             noted_at=end,

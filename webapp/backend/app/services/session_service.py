@@ -1394,7 +1394,7 @@ async def complete_session(
         absent_names = [
             (u.display_name_override or u.display_name)
             for sa_row, u in att_rows
-            if not sa_row.attended
+            if not sa_row.attended and sa_row.attended_set_at
         ]
         await enqueue(
             send_session_completed,

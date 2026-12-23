@@ -25,7 +25,7 @@ from app.models.campaign import (
 )
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import SchedulingMode, Session, SessionStatus
-from app.models.session_attendance import SessionAttendance
+from app.models.session_attendance import RsvpStatus, SessionAttendance
 from app.models.user import User
 from app.services import attendance_service
 
@@ -196,8 +196,7 @@ async def test_auto_apply_never_overwrites_existing_row(
     session = await _make_session(db, campaign, gm_user)
 
     # Alice was manually marked ABSENT by the GM before processing.
-    db.add(SessionAttendance(session_id=session.id, user_id=alice.id, attended=False))
-    await db.flush()
+    await attendance_service.upsert_attendance(db, session.id, alice.id, False)
 
     counts = await attendance_service.generate_attendance_proposals(
         db, session, campaign, {"d-alice": "Alice", "d-bob": "Bob"}, []
@@ -223,6 +222,64 @@ async def test_auto_apply_never_overwrites_existing_row(
     assert bob_row is not None and bob_row.attended is True
 
 
+async def test_an_rsvp_does_not_stop_the_recording_marking_somebody_present(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """#1634: an RSVP made the row, and the row used to count as decided."""
+    campaign.attendance_autofill = AttendanceAutofillMode.auto_apply
+    session = await _make_session(db, campaign, gm_user)
+    people = {
+        answer: await _add_member(db, campaign, answer.value, f"d-{answer.value}")
+        for answer in RsvpStatus
+    }
+    for answer, user in people.items():
+        await attendance_service.upsert_rsvp(db, session.id, user.id, answer)
+
+    counts = await attendance_service.generate_attendance_proposals(
+        db, session, campaign, {f"d-{a.value}": a.value for a in RsvpStatus}, []
+    )
+    await db.flush()
+
+    assert counts["auto_applied"] == 3
+    rows = {
+        r.user_id: r
+        for r in await db.scalars(
+            select(SessionAttendance).where(SessionAttendance.session_id == session.id)
+        )
+    }
+    for answer, user in people.items():
+        assert rows[user.id].attended is True
+        assert rows[user.id].attended_set_at is not None
+        assert rows[user.id].rsvp_status is answer
+
+
+async def test_who_was_there_falls_back_to_the_rsvps(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Until anybody is marked as attended, "yes" stands in for it."""
+    session = await _make_session(db, campaign, gm_user)
+    coming = await _add_member(db, campaign, "Coming", None)
+    unsure = await _add_member(db, campaign, "Unsure", None)
+    no_show = await _add_member(db, campaign, "NoShow", None)
+    await attendance_service.upsert_rsvp(db, session.id, coming.id, RsvpStatus.yes)
+    await attendance_service.upsert_rsvp(db, session.id, unsure.id, RsvpStatus.maybe)
+    await attendance_service.upsert_rsvp(db, session.id, no_show.id, RsvpStatus.yes)
+    await attendance_service.upsert_attendance(db, session.id, no_show.id, False)
+
+    async def there():
+        return set(
+            await db.scalars(
+                select(SessionAttendance.user_id).where(
+                    attendance_service.was_there(session.id)
+                )
+            )
+        )
+
+    assert await there() == {coming.id}
+    await attendance_service.upsert_attendance(db, session.id, unsure.id, True)
+    assert await there() == {unsure.id}
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────────
 
 
@@ -235,8 +292,7 @@ async def test_get_and_apply_endpoints(
     session = await _make_session(db, campaign, gm_user)
 
     # Alice already has a manual row (present); Bob has none.
-    db.add(SessionAttendance(session_id=session.id, user_id=alice.id, attended=True))
-    await db.flush()
+    await attendance_service.upsert_attendance(db, session.id, alice.id, True)
 
     await attendance_service.generate_attendance_proposals(
         db, session, campaign, {"d-alice": "Alice", "d-bob": "Bob", "d-x": "Xor"}, []

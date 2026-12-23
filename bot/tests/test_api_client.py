@@ -137,6 +137,16 @@ async def test_put_attendance_with_rsvp_maybe(client, http):
     )
 
 
+async def test_withdraw_attendance(client, http):
+    http.delete.return_value = _mock_resp(200, {"withdrawn": False})
+    result = await client.withdraw_attendance(SESSION_UUID, "discord-123", "no")
+    http.delete.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/attendance/discord-123",
+        params={"answer": "no"},
+    )
+    assert result == {"withdrawn": False}
+
+
 # ── post_reveal_message (O10) ─────────────────────────────────────────────────
 
 

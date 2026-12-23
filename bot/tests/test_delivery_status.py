@@ -130,6 +130,37 @@ async def test_a_channel_it_cannot_post_in_is_recorded_as_cannot_send(
     assert "Send Messages" in kwargs["message"]
 
 
+@pytest.mark.parametrize("event_type", ["session_proposed", "session_confirmed"])
+async def test_a_post_it_cannot_react_to_still_counts_answers_and_says_so(
+    cog, bot, channel, message, event_type
+):
+    """#1615: the post is out, so its mapping must be too, whatever follows."""
+    bot.get_channel.return_value = channel
+    bot.api.get_session_timeslots.side_effect = RuntimeError("down")
+    message.add_reaction.side_effect = discord.Forbidden(MagicMock(), "Missing")
+    payload = _payload(event_type=event_type)
+    payload["session_id"] = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    payload["extra"] = {
+        "title": "T",
+        "slot_ids": ["aaaaaaaa-0000-0000-0000-000000000001"],
+        "confirmed_time": "2026-04-01T19:00:00+00:00",
+    }
+
+    await cog.on_bot_notify(payload)
+
+    assert await cog.get_message_mapping(message.id) is not None
+    bot.api.post_delivery_status.assert_awaited_once()
+    kwargs = bot.api.post_delivery_status.call_args.kwargs
+    assert kwargs["state"] == "failing"
+    assert kwargs["reason"] == "cannot_react"
+
+    # A reminder landing doesn't mean the next poll will have its reactions.
+    reminder = _payload()
+    reminder["event_id"] = "evt-2"
+    await cog.on_bot_notify(reminder)
+    assert bot.api.post_delivery_status.await_count == 1
+
+
 # ── The warning clears itself ─────────────────────────────────────────────────
 
 

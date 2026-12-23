@@ -3817,7 +3817,7 @@ Returns the attendance Quest Board suggests from the recording, and the speakers
 
 ### `POST /api/sessions/{session_id}/attendance-proposals/apply`
 
-Records every suggestion as attended for members who have no attendance row yet, then deletes the suggestions. A row someone set by hand is never changed.
+Records every suggestion as attended for members whose attendance isn't set yet, then deletes the suggestions. Attendance someone set by hand is never changed. An RSVP doesn't count as attendance, so a member who has only RSVPed is marked as attended and keeps their RSVP.
 
 **Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
 
@@ -13789,16 +13789,31 @@ Casts or updates a vote on behalf of a Discord user. The Discord user is resolve
 
 ### `PUT /api/bot/sessions/{session_id}/attendance/{discord_user_id}`
 
-Records a ✅ / ❌ reaction on a `session_confirmed` embed. The Discord user is resolved via their linked platform account.
+Records a ✅ / ❌ / ❔ reaction on a `session_confirmed` embed. The Discord user is resolved via their linked platform account.
 
-Despite the endpoint's name this is the Discord **RSVP** path, so it writes both facts on the `session_attendance` row: `attended` exactly as before, and `rsvp_status` (`true` → `yes`, `false` → `no`) so the reaction appears in the web RSVP roster (#370). Purely additive: the request and response shapes are unchanged and the bot contract version isn't affected.
+Despite the endpoint's name this is the Discord **RSVP** path: it writes the same RSVP the web control does, and never whether the player turned up. `attended` is `true` → `yes` and `false` → `no`; `rsvp` is `yes`, `maybe` or `no`. Send one of them.
 
 **Request body:**
 ```json
 { "attended": true }
 ```
 
-**Response `200`:** Updated `AttendanceEntry`.
+**Response `200`:** `{"detail": "Attendance recorded"}`
+
+**Error responses:**
+- `400`: neither `attended` nor `rsvp` was sent
+- `404`: Discord user has no linked account
+
+---
+
+### `DELETE /api/bot/sessions/{session_id}/attendance/{discord_user_id}`
+
+Takes back an RSVP when its reaction is removed. Additive, so the contract version is unchanged.
+
+**Query parameters:**
+- `answer` (required): `yes`, `maybe` or `no`, the reaction that was removed. The RSVP is cleared only if it's still that answer: when a player changes their answer the bot removes their old reaction, and Discord reports that like any other removal.
+
+**Response `200`:** `{"withdrawn": true}`, or `{"withdrawn": false}` when another answer stands or there was none.
 
 **Error responses:**
 - `404`: Discord user has no linked account

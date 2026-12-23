@@ -40,6 +40,7 @@ KNOWN_REASONS: frozenset[str] = frozenset(
         "forbidden",  # bot cannot see the channel
         "not_text",  # resolves, but to a voice channel / category / thread type
         "cannot_send",  # bot can see it but cannot post in it
+        "cannot_react",  # posted, but the bot may not add the reactions
         "unknown",  # anything else, with the detail in `message`
     }
 )

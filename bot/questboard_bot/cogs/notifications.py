@@ -171,6 +171,12 @@ _SLOT_EMOJIS = ["🇦", "🇧", "🇨", "🇩", "🇪"]
 # three, so only one ever stands for a given player.
 _ATTENDANCE_EMOJIS = ["✅", "❌", "❔"]
 
+# The posts players answer by reacting. Their handlers return why the reactions
+# could not be added, or None.
+_REACTION_EVENTS = frozenset(
+    {"session_proposed", "session_slate_changed", "session_confirmed"}
+)
+
 # What the reactions on a poll mean (#371) is written on the poll itself, in its
 # footer (``faces.POLL_FOOTER``): adding a slot's letter records "yes" for that
 # time and *removing* it records "no" — not "withdraw", which is what everyone
@@ -244,6 +250,12 @@ CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
         "The bot can see that channel but can't post in it. Give its role Send "
         "Messages and Embed Links permission there."
     ),
+    "cannot_react": (
+        "The bot can post in that channel but can't add reactions, so players "
+        "have nothing to press. Give its role Add Reactions permission there. "
+        "Until then, players can add the reactions themselves or answer in "
+        "Quest Board."
+    ),
     "unknown": "Discord refused the request for that channel.",
 }
 
@@ -274,6 +286,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         # empty every process, so the first success after a restart still
         # reports "ok" and clears a banner an earlier process raised.
         self._delivery_reported: dict[str, str] = {}
+        # Campaigns whose last poll or confirmation went out without reactions.
+        self._cannot_react: set[str] = set()
         # discord_user_id → the DM outcome last reported (#736). The same
         # write-suppressor, per person.
         self._dm_reported: dict[str, str] = {}
@@ -563,7 +577,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             return
 
         try:
-            await handler(channel, session_id, extra)
+            problem = await handler(channel, session_id, extra)
             # Record only after the handler completed (handle-then-mark), so a
             # failure part-way does not suppress a later legitimate retry.
             if event_id:
@@ -590,6 +604,26 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.exception(
                 "Unhandled error in %s handler (session_id=%s)", event_type, session_id
             )
+            return
+
+        if event_type in _REACTION_EVENTS:
+            if problem:
+                # Posted, but without the reactions players answer with. The
+                # mapping is stored, so an emoji they add themselves counts.
+                self._cannot_react.add(campaign_id)
+                await self._report_delivery(
+                    campaign_id,
+                    state="failing",
+                    reason=problem,
+                    channel_id=channel_id_str,
+                    event_type=event_type,
+                    message=CHANNEL_FAILURE_MESSAGES[problem],
+                )
+                return
+            self._cannot_react.discard(campaign_id)
+        elif campaign_id in self._cannot_react:
+            # A post that needs no reactions landing says nothing about
+            # whether the next poll will have any.
             return
 
         # It landed. Clear a warning left by an earlier failure — including one
@@ -773,6 +807,26 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         return channel, None
 
+    async def _seed_reactions(
+        self, message: discord.Message, emojis: list[str]
+    ) -> str | None:
+        """Add *emojis* to a post, in order. Returns why it could not, or None.
+
+        Always called after the message map is stored (#1615): the post is
+        already out, and a reaction the bot may not add must not leave it
+        unanswerable for the people who add the emoji themselves.
+        """
+        for emoji in emojis:
+            try:
+                await message.add_reaction(emoji)
+            except discord.Forbidden:
+                log.warning("Not allowed to add reactions to message %s.", message.id)
+                return "cannot_react"
+            except discord.HTTPException as exc:
+                log.warning("Could not add %s to message %s: %s", emoji, message.id, exc)
+            await asyncio.sleep(0.5)  # stay comfortably inside Discord rate limits
+        return None
+
     # ── Event handlers ─────────────────────────────────────────────────────────
     #
     # Every post is built by faces.py, in the one shape (lane 10, EXT-2). What
@@ -780,7 +834,12 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     # seeding reactions and remembering which message is which.
 
     async def _build_poll_embed(
-        self, session_id: str, extra: dict, slot_ids: list[str]
+        self,
+        session_id: str,
+        extra: dict,
+        slot_ids: list[str],
+        *,
+        keep_letters: bool = False,
     ) -> tuple[discord.Embed, list[str], dict[str, object]]:
         """Build the poll embed, the slot order its reactions map to, and each
         slot's time.
@@ -790,6 +849,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         slot_order". An embed and a mapping built by two different code paths
         would eventually disagree, and the failure mode of that disagreement is
         a vote silently recorded against the wrong time.
+
+        ``keep_letters`` is for a poll people have already reacted to: a time
+        that is gone leaves ``""`` in its place, so every other letter goes on
+        meaning the time it was pressed for (#1615). An added time takes the
+        next unused letter, and a retired one only when all five are used.
         """
         if len(slot_ids) > len(_SLOT_EMOJIS):
             log.warning(
@@ -807,7 +871,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 "Could not fetch timeslots for the poll (session_id=%s): %s",
                 session_id, exc,
             )
-            embed = faces.poll(extra, [], slot_count_if_unknown=len(slot_ids))
+            embed = faces.poll(extra, [], slot_count_if_unknown=sum(map(bool, slot_ids)))
             return embed, ordered_slot_ids, times
 
         extra = _with_session_facts(extra, timeslots)
@@ -817,23 +881,33 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         # (a GM removed it), and anything Quest Board has that the caller
         # did not name is new. Both are normal after a slate edit, so the
         # order is taken from the *caller's* list first, then extended.
-        ordered_slot_ids = [sid for sid in slot_ids if sid in slot_map]
-        ordered_slot_ids += [
-            str(s.slot_id) for s in timeslots.slots
-            if str(s.slot_id) not in ordered_slot_ids
-        ]
+        ordered_slot_ids = [sid if sid in slot_map else "" for sid in slot_ids]
+        if not keep_letters:
+            ordered_slot_ids = [sid for sid in ordered_slot_ids if sid]
+        for slot in timeslots.slots:
+            sid = str(slot.slot_id)
+            if sid in ordered_slot_ids:
+                continue
+            if len(ordered_slot_ids) >= len(_SLOT_EMOJIS) and "" in ordered_slot_ids:
+                ordered_slot_ids[ordered_slot_ids.index("")] = sid
+            else:
+                ordered_slot_ids.append(sid)
         ordered_slot_ids = ordered_slot_ids[: len(_SLOT_EMOJIS)]
-        times = {sid: slot_map[sid].proposed_time for sid in ordered_slot_ids}
+        times = {sid: slot_map[sid].proposed_time for sid in ordered_slot_ids if sid}
 
         embed = faces.poll(
             extra,
-            [(_SLOT_EMOJIS[i], times[sid]) for i, sid in enumerate(ordered_slot_ids)],
+            [
+                (_SLOT_EMOJIS[i], times[sid])
+                for i, sid in enumerate(ordered_slot_ids)
+                if sid
+            ],
         )
         return embed, ordered_slot_ids, times
 
     async def _handle_proposed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
-    ) -> None:
+    ) -> str | None:
         """EX-019: the proposed session, its poll, and one reaction per time."""
         slot_ids: list[str] = extra.get("slot_ids") or []
         embed, ordered_slot_ids, _times = await self._build_poll_embed(
@@ -842,32 +916,33 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         message = await channel.send(embed=embed)
 
-        # Seed one reaction per slot, in order.
-        for i in range(min(len(ordered_slot_ids), len(_SLOT_EMOJIS))):
-            await message.add_reaction(_SLOT_EMOJIS[i])
-            await asyncio.sleep(0.5)  # stay comfortably inside Discord rate limits
-
         await self._store_message_map(
             message.id, session_id, ordered_slot_ids, channel_id=channel.id
+        )
+        # One reaction per slot, in order.
+        problem = await self._seed_reactions(
+            message, _SLOT_EMOJIS[: len(ordered_slot_ids)]
         )
         log.info(
             "Posted session_proposed (session_id=%s message_id=%d slots=%d)",
             session_id, message.id, len(ordered_slot_ids),
         )
+        return problem
 
     async def _handle_slate_changed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
-    ) -> None:
+    ) -> str | None:
         """Rebuild an open poll after the GM added or removed one time slot (#371),
         and say so when a time was added (EX-020).
 
         Until #371 the only way to change a live slate was "Reopen for voting",
         which threw the whole thing away along with every vote already cast. A
         single-slot edit keeps the votes — but it leaves the Discord poll listing
-        the old options, and the reaction→slot mapping is positional, so a
-        removed slot silently shifts every letter after it onto a different time.
-        Editing the message and rewriting the mapping together is what keeps the
-        two halves of one poll telling the same story.
+        the old options. Editing the message and rewriting the mapping together
+        is what keeps the two halves of one poll telling the same story. The
+        reactions already on it are the third part: each letter keeps the time
+        it was pressed for, and a removed time's letter is retired rather than
+        passed on to the next one (#1615).
 
         An edit two days up the channel is read by nobody, so an *added* time
         also gets a post of its own ("A time was added · Session 14"). A removed
@@ -897,11 +972,12 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.warning(
                 "Could not fetch the poll message for session %s: %s", session_id, exc
             )
-            return
+            return None
 
         previous = await self.get_message_mapping(message.id) or {}
+        before = list(previous.get("slot_order") or [])
         embed, ordered_slot_ids, times = await self._build_poll_embed(
-            session_id, extra, list(previous.get("slot_order") or [])
+            session_id, extra, before, keep_letters=True
         )
         await message.edit(embed=embed)
 
@@ -912,20 +988,20 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             message.id, session_id, ordered_slot_ids, channel_id=target.id
         )
 
-        wanted = _SLOT_EMOJIS[: len(ordered_slot_ids)]
-        for emoji in wanted:
-            try:
-                await message.add_reaction(emoji)
-                await asyncio.sleep(0.5)
-            except Exception as exc:
-                log.warning("Could not seed %s on the rebuilt poll: %s", emoji, exc)
-        # Letters past the end of the new slate would map to nothing at all, so
-        # they are cleared rather than left as dead buttons.
-        for emoji in _SLOT_EMOJIS[len(ordered_slot_ids):]:
-            try:
-                await message.clear_reaction(emoji)
-            except Exception:
-                pass
+        # A letter with no time, or with a different one than it was pressed
+        # for, loses its old reactions: they answer a question no longer asked.
+        live: list[str] = []
+        for i, emoji in enumerate(_SLOT_EMOJIS):
+            now = ordered_slot_ids[i] if i < len(ordered_slot_ids) else ""
+            was = before[i] if i < len(before) else ""
+            if now:
+                live.append(emoji)
+            if not now or (i < len(before) and now != was):
+                try:
+                    await message.clear_reaction(emoji)
+                except Exception:
+                    pass
+        problem = await self._seed_reactions(message, live)
 
         log.info(
             "Rebuilt poll for session %s (message_id=%s slots=%d)",
@@ -937,6 +1013,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             letter = _SLOT_EMOJIS[ordered_slot_ids.index(added)]
             await target.send(embed=faces.time_added(extra, letter, times.get(added)))
             log.info("Posted time_added (session_id=%s)", session_id)
+        return problem
 
     async def _close_poll_message(self, session_id: str, extra: dict) -> None:
         """Relabel a session's poll so it stops inviting reactions (#371, EX-021).
@@ -965,24 +1042,22 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
     async def _handle_confirmed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
-    ) -> None:
+    ) -> str | None:
         """EX-022: the session is on, with the RSVP reactions."""
         message = await channel.send(embed=faces.confirmed(extra))
 
-        # Seed RSVP reactions and store the message → session mapping so the
-        # voting cog can call put_attendance when players react.
-        for emoji in _ATTENDANCE_EMOJIS:
-            await message.add_reaction(emoji)
-            await asyncio.sleep(0.5)
-
+        # The message → session mapping is what lets the voting cog record an
+        # RSVP when a player reacts.
         await self._store_message_map(
             message.id, session_id, [], map_type="attendance", channel_id=channel.id
         )
+        problem = await self._seed_reactions(message, _ATTENDANCE_EMOJIS)
         # The poll that produced this decision is still sitting in the channel
         # looking open (#371). Say so on the message itself, so it stops asking
         # for votes the backend will now refuse.
         await self._close_poll_message(session_id, extra)
         log.info("Posted session_confirmed (session_id=%s message_id=%d)", session_id, message.id)
+        return problem
 
     async def _handle_reminder(
         self, channel: discord.TextChannel, session_id: str, extra: dict
@@ -1471,9 +1546,19 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             return
 
         extra = _with_session_facts(extra, timeslots)
+        # The letters are the poll's own, which stop matching the read's order
+        # once a time has been added or removed.
+        pointer = await self.get_poll_pointer(session_id) or {}
+        mapping = (
+            await self.get_message_mapping(int(pointer["message_id"]))
+            if pointer.get("message_id")
+            else None
+        ) or {}
+        letters = dict(zip(mapping.get("slot_order") or [], _SLOT_EMOJIS))
         slots = [
             (
-                _SLOT_EMOJIS[i] if i < len(_SLOT_EMOJIS) else f"Option {i + 1}",
+                letters.get(str(slot.slot_id))
+                or (_SLOT_EMOJIS[i] if i < len(_SLOT_EMOJIS) and not letters else f"Option {i + 1}"),
                 slot.proposed_time,
                 slot.vote_counts.yes,
                 slot.vote_counts.maybe,

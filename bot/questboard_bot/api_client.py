@@ -484,6 +484,23 @@ class QuestBoardClient:
         _raise_for_status(resp)
         return resp.json()
 
+    async def withdraw_attendance(
+        self,
+        session_id: uuid.UUID,
+        discord_user_id: str,
+        answer: Literal["yes", "maybe", "no"],
+    ) -> dict:
+        """Take back a Discord user's RSVP if it is still *answer* (#1615).
+
+        Returns ``{"withdrawn": bool}``. False means another answer stands.
+        """
+        resp = await self._http.delete(
+            f"/api/bot/sessions/{session_id}/attendance/{discord_user_id}",
+            params={"answer": answer},
+        )
+        _raise_for_status(resp)
+        return resp.json()
+
     async def post_reveal_message(
         self,
         reveal_id: str,

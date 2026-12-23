@@ -91,6 +91,12 @@ _TRACKED_EMOJIS: frozenset[str] = frozenset(
     _SLOT_EMOJIS + list(_ATTENDANCE_EMOJIS) + list(_FEEDBACK_EMOJI_TO_RATING)
 )
 
+# What each kind of post asks for. Anything else pressed on it is just an emoji.
+_EMOJIS_BY_TYPE: dict[str, frozenset[str]] = {
+    "attendance": frozenset(_ATTENDANCE_EMOJIS),
+    "transcript_feedback": frozenset(_FEEDBACK_EMOJI_TO_RATING),
+}
+
 # Shown when the reaction is on a bot message whose mapping is gone — the
 # 30-day Redis TTL expired, or the bot restarted while on its in-memory
 # fallback. Distinct from a backend failure because the remedy is different:
@@ -228,6 +234,13 @@ class VotingCog(commands.Cog, name="Voting"):
             link = await self.bot.api.get_platform_link("discord", discord_user_id)
         except Exception as exc:
             log.warning("Could not check platform link for user %s: %s", discord_user_id, exc)
+            # The reaction stays on the post either way, so silence reads as
+            # "recorded" (#1615). Only for an emoji this post asks for.
+            if str(payload.emoji) in _EMOJIS_BY_TYPE.get(map_type, _EMOJI_TO_INDEX):
+                await self._notify_failure(
+                    payload,
+                    "Quest Board couldn't record that. Try again in a minute, or answer in Quest Board.",
+                )
             return
 
         if link is None:
@@ -257,7 +270,7 @@ class VotingCog(commands.Cog, name="Voting"):
     ) -> None:
         """Record an attendance RSVP when a user reacts to a session_confirmed embed.
 
-        ✅/❌ behave exactly as before. ❔ (EX-023, D50) is a soft "maybe": it
+        ✅/❌ are "coming" and "can't make it". ❔ (EX-023, D50) is a soft "maybe": it
         carries ``rsvp`` instead of ``attended``, so it says nothing about
         whether the player will actually turn up.
         """
@@ -270,6 +283,12 @@ class VotingCog(commands.Cog, name="Voting"):
             attended, rsvp = None, "maybe"
         else:
             return  # Ignore emojis other than ✅ / ❌ / ❔
+
+        if not reaction_added:
+            await self._withdraw_attendance(
+                payload, session_uuid, discord_user_id, rsvp or ("yes" if attended else "no")
+            )
+            return
 
         try:
             await self.bot.api.put_attendance(
@@ -293,11 +312,6 @@ class VotingCog(commands.Cog, name="Voting"):
             "Attendance recorded: user=%s session=%s attended=%s rsvp=%s",
             discord_user_id, session_uuid, attended, rsvp,
         )
-        if not reaction_added:
-            # Un-reacting an RSVP is not itself an answer — another reaction
-            # carries the meaning — so it gets no receipt of its own.
-            return
-
         # Mutual exclusion (EX-023): only one of ✅ ❌ ❔ stands for a player.
         # Best-effort — Manage Messages may not be granted, in which case the
         # RSVP just recorded is still correct and only the extra reaction is
@@ -312,6 +326,42 @@ class VotingCog(commands.Cog, name="Voting"):
                 "you're marked as **coming**." if attended
                 else "noted: you **can't make it**.",
             )
+
+    async def _withdraw_attendance(
+        self,
+        payload: discord.RawReactionActionEvent,
+        session_uuid: uuid.UUID,
+        discord_user_id: str,
+        answer: str,
+    ) -> None:
+        """Take back an RSVP when its own reaction is removed (#1615).
+
+        Discord reports the reactions the bot clears after a changed answer the
+        same way as one the player took off, so the answer is named and Quest
+        Board clears it only if it is still the one standing. The bot's own
+        clean-up then changes nothing and says nothing.
+        """
+        try:
+            result = await self.bot.api.withdraw_attendance(
+                session_id=session_uuid,
+                discord_user_id=discord_user_id,
+                answer=answer,
+            )
+        except Exception as exc:
+            log.warning(
+                "Failed to withdraw RSVP for user %s session %s: %s",
+                discord_user_id, session_uuid, exc,
+            )
+            await self._notify_failure(
+                payload,
+                "Quest Board couldn't take back your RSVP. Try again in a minute, or change it in Quest Board.",
+            )
+            return
+        if result.get("withdrawn"):
+            log.info(
+                "RSVP withdrawn: user=%s session=%s", discord_user_id, session_uuid
+            )
+            await self._ack_success(payload, "your RSVP is taken back.")
 
     async def _clear_other_attendance_reactions(
         self, payload: discord.RawReactionActionEvent, kept_emoji: str
@@ -376,6 +426,8 @@ class VotingCog(commands.Cog, name="Voting"):
             return
 
         slot_id_str = slot_order[slot_index]
+        if not slot_id_str:
+            return  # A removed time's letter: it asks nothing any more (#1615).
         try:
             slot_uuid = uuid.UUID(slot_id_str)
         except ValueError as exc:

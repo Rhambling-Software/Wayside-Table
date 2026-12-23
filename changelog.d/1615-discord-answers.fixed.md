@@ -1,0 +1,4 @@
+- **[bot] Changing your RSVP in Discord keeps the new answer.** The bot takes your old reaction off, and it was recording that as another answer, so a "coming" could turn into "can't make it". Taking a reaction off yourself now takes the RSVP back. (#1615)
+- **[bot] Removing a time from a vote no longer moves the other letters.** Each letter keeps the time people pressed it for, and the removed time's letter is retired. (#1615)
+- **[bot] Quest Board says when the bot can't add reactions to a post.** A poll or confirmation posted without them used to ignore every answer. Now answers count if players add the reactions themselves, and the campaign page says which permission is missing. (#1615)
+- **[bot] You're told when a reaction couldn't be recorded** because Quest Board couldn't be reached. (#1615)
