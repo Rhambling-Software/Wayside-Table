@@ -465,6 +465,11 @@ _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 
 # Hard floor on the trash grace, enforced rather than defaulted (#427). See
 # get_audio_trash_retention_days.
+# The longest any retention window can be set to: a hundred years (#1587). For
+# longer there is "keep for good", which is a mode and not a number.
+MAX_RETENTION_DAYS = 36_500
+MAX_RETENTION_MONTHS = 1_200
+
 _MIN_AUDIO_TRASH_RETENTION_DAYS = 7
 
 # Same treatment for soft-deleted records (#408). 30 days by default because
@@ -1314,6 +1319,20 @@ async def get_bot_url(db: AsyncSession) -> str:
         return ""
 
 
+def clamp_retention_days(days: int) -> int:
+    """*days* held to 1–:data:`MAX_RETENTION_DAYS` (#1587).
+
+    The API refuses more. This is for a number stored before it did: far enough
+    past the maximum, the date it works out to doesn't exist.
+    """
+    return max(1, min(MAX_RETENTION_DAYS, days))
+
+
+def clamp_retention_months(months: int) -> int:
+    """The same for months. See :func:`clamp_retention_days`."""
+    return max(1, min(MAX_RETENTION_MONTHS, months))
+
+
 async def get_audio_trash_retention_days(db: AsyncSession) -> int:
     """Return the grace period (days) before trashed audio is permanently deleted.
 
@@ -1328,7 +1347,7 @@ async def get_audio_trash_retention_days(db: AsyncSession) -> int:
     """
     value = await get_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS)
     if value and isinstance(value.get("days"), int):
-        return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, value["days"])
+        return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, clamp_retention_days(value["days"]))
     return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, _DEFAULT_AUDIO_TRASH_RETENTION_DAYS)
 
 
@@ -1344,7 +1363,7 @@ async def get_trash_retention_days(db: AsyncSession) -> int:
     """
     value = await get_setting(db, KEY_TRASH_RETENTION_DAYS)
     if value and isinstance(value.get("days"), int):
-        return max(_MIN_TRASH_RETENTION_DAYS, value["days"])
+        return max(_MIN_TRASH_RETENTION_DAYS, clamp_retention_days(value["days"]))
     return max(_MIN_TRASH_RETENTION_DAYS, _DEFAULT_TRASH_RETENTION_DAYS)
 
 
@@ -1534,7 +1553,7 @@ def _parse_audio_cap(stored: dict) -> tuple[str, int | None]:
             raw_days,
         )
         return AUDIO_RETENTION_RETAIN_INDEFINITELY, None
-    return mode, raw_days
+    return mode, clamp_retention_days(raw_days)
 
 
 def _parse_transcript_cap(stored: dict) -> tuple[str, int | None]:
@@ -1563,7 +1582,7 @@ def _parse_transcript_cap(stored: dict) -> tuple[str, int | None]:
             raw_months,
         )
         return TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY, None
-    return raw_mode, raw_months
+    return raw_mode, clamp_retention_months(raw_months)
 
 
 async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
@@ -1591,7 +1610,9 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
         audio_mode = _DEFAULT_AUDIO_RETENTION_MODE
     raw_days = audio.get("days")
     audio_days = (
-        max(1, raw_days) if isinstance(raw_days, int) else _DEFAULT_AUDIO_RETENTION_DAYS
+        clamp_retention_days(raw_days)
+        if isinstance(raw_days, int)
+        else _DEFAULT_AUDIO_RETENTION_DAYS
     )
 
     transcript_mode = transcript.get("mode")
@@ -1599,7 +1620,7 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
         transcript_mode = _DEFAULT_TRANSCRIPT_RETENTION_MODE
     raw_months = transcript.get("months")
     transcript_months = (
-        max(1, raw_months)
+        clamp_retention_months(raw_months)
         if isinstance(raw_months, int)
         else _DEFAULT_TRANSCRIPT_RETENTION_MONTHS
     )
@@ -1829,14 +1850,16 @@ def resolve_retention_overrides(
     if resolved_audio_mode is None:
         resolved_audio_mode = defaults.audio_mode
     resolved_audio_days = (
-        max(1, audio_days) if isinstance(audio_days, int) else defaults.audio_days
+        clamp_retention_days(audio_days)
+        if isinstance(audio_days, int)
+        else defaults.audio_days
     )
 
     resolved_transcript_mode = transcript_mode
     if resolved_transcript_mode not in TRANSCRIPT_RETENTION_MODES:
         resolved_transcript_mode = defaults.transcript_mode
     resolved_transcript_months = (
-        max(1, transcript_months)
+        clamp_retention_months(transcript_months)
         if isinstance(transcript_months, int)
         else defaults.transcript_months
     )

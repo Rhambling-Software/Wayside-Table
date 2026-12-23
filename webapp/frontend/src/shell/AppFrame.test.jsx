@@ -1211,6 +1211,8 @@ describe("the bell", () => {
       "level_waiting",
       "campaign_invitation",
       "backup_failed",
+      "erasure_finished",
+      "erasure_incomplete",
     ];
     for (const kind of SERVER_KINDS) {
       expect(NOTE_KIND[kind], kind).toBeDefined();

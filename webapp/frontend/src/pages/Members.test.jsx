@@ -637,6 +637,10 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
     const ade = await rowFor("Ade Bankole");
     await user.click(within(ade).getByRole("button", { name: "Remove Ade Bankole" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove Ade Bankole?" });
+    // Once they have gone there is nobody to erase (#1582).
+    expect(dialog).toHaveTextContent(
+      "What they’ve written stays, and so do recordings of them. To erase those, do it before you remove them.",
+    );
     expect(dialog).toHaveTextContent("They lose access to this campaign at once");
 
     await user.click(within(dialog).getByRole("button", { name: "Remove Ade Bankole" }));
@@ -1301,6 +1305,9 @@ describe("Members · leaving (CA-028, #644)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("You’d need a new invite to come back.");
 
+    expect(dialog).toHaveTextContent(
+      "What you’ve written stays, and so do recordings of you. To have those erased, ask a GM before you leave.",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Leave the campaign" }));
     await waitFor(() => expect(api.leaveCampaign).toHaveBeenCalledWith(CAMPAIGN));
   });

@@ -103,7 +103,7 @@ WRITERS = {
     # An import.
     ("app/services/import_service.py", "import_campaign"): "records",
     # Retention clears the text and deletes the versions with it.
-    ("app/tasks/reminder_tasks.py", "_enforce_retention_async"): "deletes",
+    ("app/tasks/reminder_tasks.py", "_sweep_retention_windows"): "deletes",
     # Erasure applies the scrub; run_member_erasure scrubs every version and
     # records the result (test below).
     ("app/tasks/reminder_tasks.py", "_apply_session_scrub"): "erasure",
@@ -912,6 +912,21 @@ def test_a_rerun_finds_an_erased_member_by_name_without_a_discord_link(rerun):
     process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
 
     _assert_bob_is_nowhere(rerun)
+
+
+def test_a_rerun_keeps_whoever_plays_the_erased_members_character_now(rerun):
+    """The note has an account, so a name it also has decides nothing (#1581)."""
+    from app.tasks.reminder_tasks import erasure_name_hash, process_audio
+
+    rerun["session"].erasure_notes = [
+        _erased_note(
+            discord_user_id="999",
+            speaker_name_hashes=[erasure_name_hash("thoradin")],
+        )
+    ]
+    process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
+
+    assert sorted(rerun["transcribed"]) == ["Bob", "Kira"]
 
 
 def test_a_session_with_no_erasure_transcribes_every_track(rerun):

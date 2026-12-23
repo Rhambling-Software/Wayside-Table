@@ -154,22 +154,28 @@ async def put_back(
     return result
 
 
-async def scrub(db: AsyncSession, session_id: uuid.UUID, labels: set[str]) -> int:
+async def scrub(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    labels: set[str],
+    lines: dict[str, str] | None = None,
+) -> int:
     """Redact every line spoken under *labels* in every stored version (D94).
 
     The same line rule erasure applies to a transcript's text
     (``_scrub_transcript_for_labels``): the timestamp and label stay, the words
     become the erasure marker. Returns how many versions changed. A version
-    holds only text, so a name is the only key to it; that is why erasure
-    passes every label the member spoke under, owner-derived ones included.
+    holds only text, so a name is the usual key to it: *labels* are the ones
+    that mean the member alone in this session. *lines* are their own lines, as
+    rendered, for a label somebody else used there too (#1581).
     """
     from app.tasks.reminder_tasks import _scrub_transcript_for_labels
 
-    if not labels:
+    if not labels and not lines:
         return 0
     changed = 0
     for version in await list_for_session(db, session_id):
-        new_text, did = _scrub_transcript_for_labels(version.text, labels)
+        new_text, did = _scrub_transcript_for_labels(version.text, labels, lines)
         if did:
             version.text = new_text or ""
             changed += 1

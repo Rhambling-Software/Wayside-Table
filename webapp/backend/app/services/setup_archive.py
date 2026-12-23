@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lore_entry import LoreEntry, LoreType
 from app.services import wiki_links, wiki_text
+from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
 
 #: The wiki kinds that start ticked in the dialog (Q189 a): the world.
 WORLD_KINDS: tuple[str, ...] = (
@@ -292,9 +293,9 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
     keep("highlights_max_quotes", _whole(0, 20))
     keep("attendance_autofill", lambda v: AttendanceAutofillMode(v))
     keep("audio_retention_mode", _validate_audio_retention_mode)
-    keep("audio_retention_days", _whole(1, 36500, nullable=True))
+    keep("audio_retention_days", _whole(1, MAX_RETENTION_DAYS, nullable=True))
     keep("transcript_retention_mode", _validate_transcript_retention_mode)
-    keep("transcript_retention_months", _whole(1, 1200, nullable=True))
+    keep("transcript_retention_months", _whole(1, MAX_RETENTION_MONTHS, nullable=True))
     keep("recording_start_window_minutes", _whole(0, 1440))
     keep("wiki_edit_mode", choice(WIKI_EDIT_MODES))
     keep("advancement", choice(ADVANCEMENT_MODES))

@@ -1798,6 +1798,11 @@ page.
 | Warned about | 3 days before it is deleted, to the campaign's GMs | the same, in the same notification when both are due together |
 | Deleted for good | once the trash's grace has passed | once the trash's grace has passed **and** the campaign's window still reaches it |
 
+The task takes one campaign at a time and saves each as it finishes. If one
+campaign can't be swept, the others still are: the task logs which one and why,
+writes how many failed in its `retention.enforced` audit entry, and tries that
+campaign again the next night.
+
 Three things to know before you change a window or the cap:
 
 - **Lengthening a transcript window empties the trash of what it no longer

@@ -579,6 +579,37 @@ describe("Recording · the cap, in each of its states (IS-312)", () => {
   });
 });
 
+describe("Recording · a number too large to keep anything for (#1587)", () => {
+  it.each([
+    ["Days to keep recordings", 36500],
+    ["Months to keep transcripts", 1200],
+  ])("says so for “%s”, and asks and saves nothing", async (label, max) => {
+    api.fetchCampaign.mockResolvedValue(
+      campaign({
+        audio_retention_mode: "retain_days",
+        audio_retention_days: 30,
+        transcript_retention_mode: "retain_months",
+        transcript_retention_months: 6,
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByLabelText(label);
+    await user.clear(box);
+    api.previewRetention.mockClear();
+    await user.type(box, String(max + 1));
+
+    expect(await screen.findByText(`${label}: Type a whole number from 1 to ${max}.`)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
+    expect(api.updateCampaign).not.toHaveBeenCalled();
+    expect(
+      api.previewRetention.mock.calls.filter(([, pair]) =>
+        [pair.audio_days, pair.transcript_months].includes(max + 1),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("Recording · Keep it, where there is no cap (CA-073)", () => {
   it("is not offered at all while the instance caps this side", async () => {
     renderPage();

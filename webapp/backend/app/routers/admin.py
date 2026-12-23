@@ -18,7 +18,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,7 @@ from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.schemas.campaign import AdminOwnerUpdate
 from app.services.session_label import display_title
+from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
 from app.services.audio_path_service import validate_audio_path
 from app.services.backup_path_service import (
     get_backup_root,
@@ -362,7 +363,7 @@ async def get_ai_queue(
 
 
 class RetentionDaysRequest(BaseModel):
-    days: int
+    days: int = Field(le=MAX_RETENTION_DAYS)
 
 
 @router.get("/admin/settings/secrets-health", status_code=status.HTTP_200_OK)
@@ -619,20 +620,20 @@ async def set_foundry_world_trust(
 
 class RetentionPolicyRequest(BaseModel):
     audio_mode: str
-    audio_days: int
+    audio_days: int = Field(le=MAX_RETENTION_DAYS)
     transcript_mode: str
-    transcript_months: int
+    transcript_months: int = Field(le=MAX_RETENTION_MONTHS)
     # The absolute cap (D24, `IS-311`). Additive and **optional**: a client
     # that predates D24 sends the four fields above, and omitting the cap
     # leaves whatever is configured alone rather than silently clearing an
     # administrator's ceiling — the same rule BackupConfigRequest.remote
-    # follows (#414). Deliberately unbounded here: the cap is a runtime
-    # setting, so no static Field(le=…) can express "no longer than the cap",
-    # and the check belongs in settings_service where the ordering lives.
+    # follows (#414). The limits here are only the longest window there is
+    # (#1587): "no longer than the cap" is a runtime setting, so that check
+    # belongs in settings_service where the ordering lives.
     max_audio_mode: str | None = None
-    max_audio_days: int | None = None
+    max_audio_days: int | None = Field(default=None, le=MAX_RETENTION_DAYS)
     max_transcript_mode: str | None = None
-    max_transcript_months: int | None = None
+    max_transcript_months: int | None = Field(default=None, le=MAX_RETENTION_MONTHS)
 
 
 def _retention_payload(policy) -> dict:
@@ -731,9 +732,11 @@ class RetentionCapPreviewItem(BaseModel):
 )
 async def preview_retention_cap(
     max_audio_mode: str | None = Query(default=None),
-    max_audio_days: int | None = Query(default=None, ge=1),
+    max_audio_days: int | None = Query(default=None, ge=1, le=MAX_RETENTION_DAYS),
     max_transcript_mode: str | None = Query(default=None),
-    max_transcript_months: int | None = Query(default=None, ge=1),
+    max_transcript_months: int | None = Query(
+        default=None, ge=1, le=MAX_RETENTION_MONTHS
+    ),
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[RetentionCapPreviewItem]:

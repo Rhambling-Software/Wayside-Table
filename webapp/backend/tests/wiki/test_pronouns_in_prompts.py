@@ -726,6 +726,9 @@ class _TaskDb:
     def add(self, obj):
         self.added.append(obj)
 
+    async def refresh(self, *a, **k):
+        pass
+
     async def commit(self):
         pass
 

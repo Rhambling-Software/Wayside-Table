@@ -182,6 +182,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         # ``e1541a1b2c3d`` (#1541).
         "voices_to_name",
         "backup_failed",  # ``f1602a1b2c3d`` (#1602)
+        "erasure_finished",  # ``f1582a1b2c3d`` (#1582)
+        "erasure_incomplete",
     }
     assert _values(widened.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later

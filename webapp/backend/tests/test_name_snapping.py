@@ -908,6 +908,9 @@ def seam(monkeypatch, tmp_path):
         def add(self, obj):
             pass
 
+        async def refresh(self, *a, **k):
+            pass
+
         async def commit(self):
             pass
 

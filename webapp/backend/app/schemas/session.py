@@ -446,6 +446,8 @@ class SessionResponse(BaseModel):
     rsvp_nudged_at: datetime | None = None
     # Accumulating per-member erasure notes (#118); read-only. Each entry is
     # {note, member_user_id, erased_at}. Null/empty when nothing was erased.
+    # A note without words is the pipeline's own, for a recording still to be
+    # transcribed, and is left out of here (#1582).
     erasure_notes: list[dict] | None = None
     # Why it was called off, when, and by whom (D101). Kept when the session is
     # put back on the calendar — "why it was called off stays in its history" —

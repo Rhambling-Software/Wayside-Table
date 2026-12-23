@@ -148,6 +148,11 @@ class NotificationKind(str, enum.Enum):
     # A scheduled backup failed (#1602). For the instance's administrators, and
     # about no campaign. Widened into the CHECK by ``f1602a1b2c3d``.
     backup_failed = "backup_failed"
+    # An erasure of a member's recordings ended, and whether anything that is or
+    # may be theirs is left (#1582). To whoever asked for it. Widened into the
+    # CHECK by ``f1582a1b2c3d``.
+    erasure_finished = "erasure_finished"
+    erasure_incomplete = "erasure_incomplete"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -188,8 +193,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` and ``SUBJECT_TYPES`` match ``f1602a1b2c3d``'s, the
-#: ones in force.
+#: and ``SUBJECT_TYPES`` ``f1602a1b2c3d``'s and ``NOTIFICATION_KINDS``
+#: ``f1582a1b2c3d``'s, the ones in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

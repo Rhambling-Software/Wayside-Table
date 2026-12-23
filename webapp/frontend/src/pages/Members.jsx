@@ -1843,7 +1843,7 @@ export default function Members() {
                 }
               >
                 <p className="muted qb-mem__wide">
-                  You can leave this campaign at any time. You’d need a new invite to come back, and what you’ve written stays.
+                  You can leave this campaign at any time. You’d need a new invite to come back. What you’ve written stays, and so do recordings of you. To have those erased, ask a GM before you leave.
                 </p>
                 {leave.failed && (
                   <InlineError onRetry={leave.retry}>
@@ -1914,7 +1914,7 @@ export default function Members() {
         onClose={() => setAsking(null)}
         tier="confirm"
         title={`Remove ${asking.member.display_name}?`}
-        consequence="They lose access to this campaign at once, and they’d need a new invite to come back. What they’ve written stays."
+        consequence="They lose access to this campaign at once, and they’d need a new invite to come back. What they’ve written stays, and so do recordings of them. To erase those, do it before you remove them."
         confirmLabel={`Remove ${asking.member.display_name}`}
         confirmVariant="danger"
         onConfirm={async () => {
@@ -1949,7 +1949,7 @@ export default function Members() {
         onClose={() => setAsking(null)}
         tier="confirm"
         title={`Leave “${campaign?.name ?? "this campaign"}”?`}
-        consequence="You’d need a new invite to come back. What you’ve written stays."
+        consequence="You’d need a new invite to come back. What you’ve written stays, and so do recordings of you. To have those erased, ask a GM before you leave."
         confirmLabel="Leave the campaign"
         confirmVariant="danger"
         busy={leave.busy}

@@ -164,6 +164,9 @@ export const NOTE_KIND = {
   campaign_invitation: "members",
   // A scheduled backup failed (#1602): the administrators' news.
   backup_failed: "backup",
+  // How an erasure of somebody's recordings ended (#1582).
+  erasure_finished: "members",
+  erasure_incomplete: "members",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

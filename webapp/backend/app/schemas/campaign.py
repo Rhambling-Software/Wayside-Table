@@ -14,6 +14,8 @@ from app.models.campaign import (
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.settings_service import (
     AUDIO_RETENTION_MODES,
+    MAX_RETENTION_DAYS,
+    MAX_RETENTION_MONTHS,
     TRANSCRIPT_RETENTION_MODES,
     normalise_audio_retention_mode,
 )
@@ -254,9 +256,11 @@ class CampaignUpdate(BaseModel):
     # the default back. GM only, as every field of this body is.
     pronoun_mix: dict | None = None
     audio_retention_mode: str | None = None
-    audio_retention_days: int | None = Field(default=None, ge=1)
+    audio_retention_days: int | None = Field(default=None, ge=1, le=MAX_RETENTION_DAYS)
     transcript_retention_mode: str | None = None
-    transcript_retention_months: int | None = Field(default=None, ge=1)
+    transcript_retention_months: int | None = Field(
+        default=None, ge=1, le=MAX_RETENTION_MONTHS
+    )
     # D123: minutes before the confirmed start a recording may begin. Absent
     # leaves it alone; null is refused (the column has no "unset").
     recording_start_window_minutes: int | None = Field(

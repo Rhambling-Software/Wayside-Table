@@ -487,6 +487,9 @@ def fake_task_db(monkeypatch):
         def add(self, obj):
             pass
 
+        async def refresh(self, *a, **k):
+            pass
+
         async def rollback(self):
             pass
 

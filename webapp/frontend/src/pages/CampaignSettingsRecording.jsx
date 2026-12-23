@@ -102,6 +102,8 @@ import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import TestTheBot from "./recording-test/TestTheBot.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
 import { plainError } from "../utils/plainError.js";
+import { MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS } from "../utils/retentionLimits.js";
+import { readNumber } from "../utils/readNumber.js";
 import {
   clearCampaignAiSettings,
   exportCampaign,
@@ -173,6 +175,20 @@ export function retentionProposal(form) {
         ? Number(form.transcriptMonths)
         : null,
   };
+}
+
+/**
+ * What is wrong with a number somebody typed for how long to keep things, or
+ * null (#1587). The server refuses the same numbers. A side nobody changed is
+ * left out: it isn't sent, so it can't hold up saving the rest of the page.
+ */
+export function retentionNumberError(proposal, { audioChanged, transcriptChanged }) {
+  const wrong = (value, max) =>
+    value === null ? null : (readNumber(value, { min: 1, max }).error ?? null);
+  const days = audioChanged ? wrong(proposal.audio_days, MAX_RETENTION_DAYS) : null;
+  if (days) return `Days to keep recordings: ${days}`;
+  const months = transcriptChanged ? wrong(proposal.transcript_months, MAX_RETENTION_MONTHS) : null;
+  return months ? `Months to keep transcripts: ${months}` : null;
 }
 
 /* ── Retention, as a (mode, quantity) pair ────────────────────────────────── */
@@ -383,6 +399,7 @@ function AudioRetention({ form, set, caps, fallback }) {
           className="field ret__n"
           type="number"
           min="1"
+          max={MAX_RETENTION_DAYS}
           inputMode="numeric"
           aria-label="Days to keep recordings"
           value={form.audioDays}
@@ -441,6 +458,7 @@ function TranscriptRetention({ form, set, caps, fallback }) {
           className="field ret__n"
           type="number"
           min="1"
+          max={MAX_RETENTION_MONTHS}
           inputMode="numeric"
           aria-label="Months to keep transcripts"
           value={form.transcriptMonths}
@@ -1405,7 +1423,12 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   const transcriptChanged =
     proposal.transcript_mode !== saved.transcript_mode ||
     proposal.transcript_months !== saved.transcript_months;
-  const preview = useRetentionPreview(campaignId, proposal, audioChanged || transcriptChanged);
+  const numberError = retentionNumberError(proposal, { audioChanged, transcriptChanged });
+  const preview = useRetentionPreview(
+    campaignId,
+    proposal,
+    (audioChanged || transcriptChanged) && !numberError,
+  );
   const refusal = refusalOf(preview.current);
 
   const body = () => ({
@@ -1449,6 +1472,8 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
       return;
     }
     setShowWindowError(false);
+    // It is already on the page, next to the boxes.
+    if (numberError) return;
     if (!audioChanged && !transcriptChanged) {
       await save.run();
       return;
@@ -1543,7 +1568,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
               {/* D24, before anyone saves: the preview answers an over-cap
                   pair with the PATCH's own refusal, so it is said here while
                   the value is still being typed. */}
-              {refusal && <InlineError>{refusal}</InlineError>}
+              {(numberError ?? refusal) && <InlineError>{numberError ?? refusal}</InlineError>}
               {policies.failed && (
                 <p className="form__hint">
                   <Icon name="warning" /> Quest Board couldn’t read this server’s own retention, so the lines above name the limit but not what it keeps by default.

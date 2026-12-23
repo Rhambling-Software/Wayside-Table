@@ -1,0 +1,180 @@
+"""What an erasure and the recording pipeline have to agree on (#1582).
+
+An erasure rewrites transcripts, versions and quotes; a recording being
+transcribed is about to write new ones, from audio it read before the erasure.
+Two erasures at once each append to the same notes. :func:`lock` puts them in
+one order, and the functions here are what each side does while holding it.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.session import AudioProcessingStatus, Session
+from app.services.audio_path_service import get_audio_root
+
+logger = logging.getLogger(__name__)
+
+#: The bot's capture files, before a recording is handed over:
+#: ``{session}_{take}_{user}_raw.16k-mono.s16le``, and older names without the
+#: take. Only the session is read from it.
+_RAW_TRACK = re.compile(r"^([0-9a-fA-F-]{36})_.+_raw\.")
+
+
+async def lock(db: AsyncSession, campaign_id) -> None:
+    """Hold this campaign's erasure lock until the transaction ends."""
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"qb:erasure:{campaign_id}"},
+    )
+
+
+def _handed_over(session: Session) -> bool:
+    return bool(session.audio_file_path)
+
+
+def recordings_not_handed_over(sessions: list[Session]) -> dict[uuid.UUID, Path]:
+    """The sessions with audio on the volume that the backend has not been told
+    about, and the folder each one's converted tracks are (or will be) in.
+
+    A recording under way, one whose upload failed, and one a crash cut short
+    all look like this. The bot's test recordings (``tests/``) are nobody's
+    session and are never looked at.
+    """
+    root = get_audio_root()
+    waiting = {str(s.id): s for s in sessions if not _handed_over(s)}
+    if not waiting:
+        return {}
+    try:
+        names = [entry.name for entry in root.iterdir()]
+    except OSError:
+        return {}
+    found: dict[uuid.UUID, Path] = {}
+    for name in names:
+        raw = _RAW_TRACK.match(name)
+        session = waiting.get((raw.group(1) if raw else name).lower())
+        if session is not None:
+            found[session.id] = root / str(session.id)
+    return found
+
+
+def awaiting_transcript(session: Session) -> bool:
+    """Whether a run is, or will be, writing this session's transcript."""
+    status = session.audio_processing_status
+    if status == AudioProcessingStatus.processing:
+        return True
+    return status == AudioProcessingStatus.failed and not session.transcript
+
+
+def add_note(
+    session: Session,
+    *,
+    member_user_id,
+    erased_at: datetime,
+    discord_user_id: str | None,
+    name_hashes: list[str],
+    removed: bool,
+) -> None:
+    """Record on *session* that this member was erased.
+
+    ``removed`` is whether anything was taken out of it. When nothing was, the
+    note has no words: it is there only so that a recording still to be
+    transcribed leaves them out, and nobody is shown it. A note this member
+    already has is brought up to date where it can be, so an erasure that is
+    tried again says so once.
+    """
+    day = erased_at.date().isoformat()
+    note = {
+        "member_user_id": str(member_user_id),
+        "erased_at": erased_at.isoformat(),
+        # What a later run of the recording (Process again, a retry) needs to
+        # leave this member out, even after they have left the campaign and
+        # their names can no longer be looked up (#1491): ids, and a keyed hash
+        # of each name, never the name (#1377). Never sent to a browser either:
+        # the session response passes on only the words and the date.
+        "discord_user_id": discord_user_id,
+        "speaker_name_hashes": sorted(name_hashes),
+    }
+    if removed:
+        note["note"] = f"Contributions from a former member were removed on {day}"
+    # A new list each time, so SQLAlchemy sees that the JSONB column changed.
+    notes = list(session.erasure_notes or [])
+    for index, old in enumerate(notes):
+        if (
+            not isinstance(old, dict)
+            or old.get("member_user_id") != note["member_user_id"]
+            # Written before #1491: it has nothing a later run can use.
+            or "speaker_name_hashes" not in old
+        ):
+            continue
+        said = old.get("note")
+        if removed and said and not str(old.get("erased_at", "")).startswith(day):
+            continue
+        if said and not removed:
+            note |= {"note": said, "erased_at": old.get("erased_at")}
+        note["discord_user_id"] = discord_user_id or old.get("discord_user_id")
+        note["speaker_name_hashes"] = sorted(
+            {*name_hashes, *(old["speaker_name_hashes"] or [])}
+        )
+        notes[index] = note
+        break
+    else:
+        notes.append(note)
+    session.erasure_notes = notes
+
+
+def delete_files(files) -> tuple[int, int]:
+    """Delete an erased member's audio. Returns how many files went and how
+    many would not. Never raises: the caller says what stayed."""
+    went = stayed = 0
+    for path in files:
+        try:
+            Path(path).unlink()
+            went += 1
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            stayed += 1
+            logger.warning(
+                "An erased member's audio could not be deleted: %s",
+                type(exc).__name__,
+            )
+    return went, stayed
+
+
+async def tell_requester(
+    db: AsyncSession, *, campaign_id, member_user_id, requester_id, complete: bool
+) -> None:
+    """Tell whoever asked for an erasure how it went. Never raises: the audit
+    log already says."""
+    from app.models.campaign import CampaignMember
+    from app.models.notification import NotificationKind
+    from app.services.notification_service import notify
+
+    try:
+        # An administrator need not be in the campaign, and a notification
+        # naming a campaign is hidden from anyone outside it.
+        inside = await db.get(CampaignMember, (campaign_id, requester_id))
+        await notify(
+            db,
+            kind=(
+                NotificationKind.erasure_finished
+                if complete
+                else NotificationKind.erasure_incomplete
+            ),
+            subject_type="membership",
+            subject_id=member_user_id,
+            recipients=[requester_id],
+            campaign_id=campaign_id if inside is not None else None,
+        )
+        await db.commit()
+    except Exception:
+        logger.exception("Could not tell the person who asked about an erasure")
+        await db.rollback()

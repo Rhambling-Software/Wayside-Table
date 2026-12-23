@@ -1,0 +1,1 @@
+- **[webapp] Erasing one person's recordings no longer touches anyone else's words.** A name that several people have spoken under, such as "GM" when two people take turns running the game, is now matched only in the sessions where it was theirs. Where Quest Board can't tell whose words they are, it leaves them and says so in the audit log. (#1581)

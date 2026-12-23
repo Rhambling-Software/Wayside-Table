@@ -448,7 +448,8 @@ async def build_session_response(
         erasure_notes=[
             {k: v for k, v in note.items() if k in ("note", "erased_at")}
             for note in (session.erasure_notes or [])
-            if isinstance(note, dict)
+            # One without words removed nothing (#1582).
+            if isinstance(note, dict) and note.get("note")
         ],
         transcript_feedback_counts=counts,
         my_feedback=my_feedback,

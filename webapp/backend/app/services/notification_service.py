@@ -1052,6 +1052,14 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
     if kind is NotificationKind.backup_failed:
         return "A scheduled backup failed", "/admin/backup"
 
+    if kind in (NotificationKind.erasure_finished, NotificationKind.erasure_incomplete):
+        who = ctx.people.get(notification.subject_id, "Someone")
+        # An administrator outside the campaign has no page of it to go to.
+        href = f"{campaign_href}/members" if notification.campaign_id else None
+        if kind is NotificationKind.erasure_finished:
+            return f"{who}’s recordings were erased", href
+        return f"Not all of {who}’s recordings could be erased", href
+
     if kind in DISCUSSION_KINDS:
         # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;
         # reaching here means a discussion row whose subject type is wrong.

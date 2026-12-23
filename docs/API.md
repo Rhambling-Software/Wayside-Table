@@ -575,7 +575,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting | erasure_finished | erasure_incomplete",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -728,6 +728,12 @@ the star-and-wish ask, D161, never in the bell), and the GM-only
 trash (#680): one row per session, whose sentence names what is about to go:
 “…'s recording”, “…'s transcript” or “…'s recording and transcript will be
 deleted soon”.
+
+`erasure_finished` and `erasure_incomplete` (gm_tasks, #1582) answer whoever
+asked for a member's recordings to be erased: “Ade's recordings were erased”,
+or “Not all of Ade's recordings could be erased” when a file wouldn't delete, a
+name could have been somebody else's, or the erasure kept failing. The audit
+log has the detail.
 
 `calendar_invites` is the grid's mail-only row (SH-133): the self-updating
 `.ics` a confirmed or rescheduled session sends, stored as
@@ -1205,7 +1211,9 @@ a campaign whose override predates the cap can still save everything else
 (the stored value is clamped on read, and that is what the sweep obeys). An
 instance that hasn't set a cap refuses
 nothing; an absent cap means "keep it as long as you like", which is what
-every instance did before D24. The cap itself comes back read-only on
+every instance did before D24. `audio_retention_days` is at most 36500 and
+`transcript_retention_months` at most 1200 (a hundred years); more is a `422`
+(#1587). The cap itself comes back read-only on
 `CampaignResponse.retention_caps`:
 
 ```json
@@ -1224,7 +1232,8 @@ What a retention pair would take **before it is saved** (#778, `IS-313`). GM
 only. The query is the four retention fields exactly as the PATCH above would
 carry them (`audio_mode`, `audio_days`, `transcript_mode`,
 `transcript_months`) and one left out means "the instance's", as a null does
-on the campaign. Nothing is written.
+on the campaign. `audio_days` is at most 36500 and `transcript_months` at most
+1200. Nothing is written.
 
 The answer is the nightly `enforce_retention` sweep's **own selection**, run
 with that pair (resolved and clamped to the cap exactly as the sweep resolves
@@ -2820,6 +2829,29 @@ canceled.
 **Error responses:**
 - `400`: Removing yourself, removing the owner, or not a member
 - `403`: Caller is neither a GM nor the owner, or a GM removing another GM
+
+---
+
+### `POST /api/campaigns/{campaign_id}/members/{user_id}/erase-recordings`
+
+Queues the erasure of one member's recordings, transcript lines and quotes in
+this campaign. This campaign's GM, or an instance admin. No body.
+
+**Response `202 Accepted`.** The work happens in the worker, and whoever asked
+gets an `erasure_finished` or `erasure_incomplete` notification at the end. A
+failure is retried four times first.
+
+- **Ask before they leave.** The member must still be in the campaign. Who they
+  were is read at the request, so removing them, or deleting their account,
+  while the erasure waits doesn't change what it reaches.
+- **A recording still to be transcribed**, or being transcribed as this runs,
+  leaves them out: the session keeps a note that the pipeline reads before it
+  saves anything. For a recording in progress that means their whole track.
+- **The words go first.** Files are deleted only once the redacted text is
+  saved. One that won't delete is counted in the audit log
+  (`wavs_not_deleted`), and running the erasure again finishes it.
+
+**Error responses:** `403`: not the GM or an admin · `404`: not a member
 
 ---
 
@@ -12369,7 +12401,7 @@ Sets how many days trashed audio stays in the trash.
 
 **Auth:** `require_admin`.
 
-**Request body:** `{"days": 7}` (integer). A value under 1 is saved as 1.
+**Request body:** `{"days": 7}` (integer, at most 36500). A value under 1 is saved as 1.
 
 **Response `200`:** `{"days": 7}`, the value saved. The change is written to the audit log.
 
@@ -12443,7 +12475,7 @@ Sets the instance's default retention policy and, optionally, the cap above it.
 }
 ```
 
-The first four fields are required. The four `max_` fields are optional: leaving them out keeps the cap as it is. A cap is a mode plus its number, so `max_audio_days` needs `max_audio_mode` and `max_transcript_months` needs `max_transcript_mode`. A day or month count under 1 is saved as 1. Quest Board checks both halves before it saves either. The change is written to the audit log and marks the "what is kept" setup step done.
+The first four fields are required. The four `max_` fields are optional: leaving them out keeps the cap as it is. A cap is a mode plus its number, so `max_audio_days` needs `max_audio_mode` and `max_transcript_months` needs `max_transcript_mode`. A day or month count under 1 is saved as 1. Days are at most 36500 and months at most 1200; more is refused. Quest Board checks both halves before it saves either. The change is written to the audit log and marks the "what is kept" setup step done.
 
 **Response `200`:** the saved policy, as in `GET /api/admin/settings/retention`.
 
@@ -12461,7 +12493,7 @@ Lists the campaigns a proposed cap would newly affect, before it is saved.
 
 **Auth:** `require_admin`.
 
-**Query (all optional):** `max_audio_mode` (string), `max_audio_days` (integer, at least 1), `max_transcript_mode` (string), `max_transcript_months` (integer, at least 1). A field left out keeps the current cap for that field.
+**Query (all optional):** `max_audio_mode` (string), `max_audio_days` (integer, 1 to 36500), `max_transcript_mode` (string), `max_transcript_months` (integer, 1 to 1200). A field left out keeps the current cap for that field.
 
 Quest Board applies each campaign's own override to the current cap and to the proposed one, runs the retention sweep's selection on both, and lists a campaign only when the proposed cap catches a session the current one doesn't. Campaigns in the trash are skipped.
 

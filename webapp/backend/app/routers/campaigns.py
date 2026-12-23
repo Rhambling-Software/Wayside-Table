@@ -149,6 +149,7 @@ from app.services.audience_service import (
 from app.services.bot_post_facts import display_name
 from app.services.url_policy_service import is_discord_webhook_url
 from app.services.session_label import display_title
+from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
 from app.services.generation_service import NameStyleRef
 from app.schemas.campaign_import import (
     ImportJobResponse,
@@ -1849,11 +1850,11 @@ async def retention_preview(
         "retain_indefinitely",
     ]
     | None = Query(default=None),
-    audio_days: int | None = Query(default=None, ge=1),
+    audio_days: int | None = Query(default=None, ge=1, le=MAX_RETENTION_DAYS),
     transcript_mode: Literal["retain_months", "retain_indefinitely"] | None = Query(
         default=None
     ),
-    transcript_months: int | None = Query(default=None, ge=1),
+    transcript_months: int | None = Query(default=None, ge=1, le=MAX_RETENTION_MONTHS),
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RetentionPreviewResponse:
@@ -3649,6 +3650,7 @@ async def erase_member_recordings_endpoint(
     from app.tasks.reminder_tasks import (
         erase_member_recordings,
         member_foundry_actor_ids,
+        member_speaker_identity,
     )
     from app.services.foundry_members import member_foundry_user_ids
 
@@ -3656,6 +3658,8 @@ async def erase_member_recordings_endpoint(
     # and so the link to what they typed in Foundry, with them (#1382).
     actor_ids = await member_foundry_actor_ids(db, campaign_id, member_id)
     user_ids = await member_foundry_user_ids(db, campaign_id, member_id)
+    # The names they spoke under go the same way (#1582).
+    names, discord_user_id = await member_speaker_identity(db, campaign_id, member_id)
     await enqueue(
         erase_member_recordings,
         str(campaign_id),
@@ -3663,6 +3667,8 @@ async def erase_member_recordings_endpoint(
         actor_id=str(current_user.id),
         foundry_actor_ids=actor_ids or None,
         foundry_user_ids=user_ids or None,
+        speaker_names=sorted(names) or None,
+        discord_user_id=discord_user_id,
     )
     return {"detail": "Recording erasure has been queued."}
 

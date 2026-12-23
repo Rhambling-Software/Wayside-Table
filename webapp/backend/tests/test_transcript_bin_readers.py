@@ -50,7 +50,7 @@ TRANSCRIPT_READS = {
         "the sweep's prefilter, a column in a WHERE; binned rows are excluded"
     ),
     # ── The sweep and its warning ────────────────────────────────────────────
-    ("tasks/reminder_tasks.py", "_enforce_retention_async"): (
+    ("tasks/reminder_tasks.py", "_sweep_retention_windows"): (
         "bins and destroys; reads only whether there is text"
     ),
     ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async"): (
@@ -62,6 +62,9 @@ TRANSCRIPT_READS = {
         "in the bin or out of it, and never served from here"
     ),
     # ── A member erase must reach a binned transcript ────────────────────────
+    ("services/member_erasure.py", "awaiting_transcript"): (
+        "only whether there is any text yet, in the bin or out of it"
+    ),
     ("tasks/reminder_tasks.py", "_plan_session_scrub"): (
         "the erase: the stored words, in the bin or out of it"
     ),
@@ -104,7 +107,7 @@ SEGMENT_USES = {
     ("services/person_rename.py", "rename_person"): (
         "a writer: relabels the person's own segment rows, never serves them"
     ),
-    ("tasks/reminder_tasks.py", "_enforce_retention_async"): (
+    ("tasks/reminder_tasks.py", "_sweep_retention_windows"): (
         "deletes a destroyed transcript's rows"
     ),
     ("tasks/reminder_tasks.py", "_load_transcript_rows"): (

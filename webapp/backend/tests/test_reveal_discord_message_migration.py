@@ -74,6 +74,8 @@ def test_the_check_is_the_union_and_the_models_list():
         "campaign_invitation",
         "voices_to_name",
         "backup_failed",
+        "erasure_finished",
+        "erasure_incomplete",
     }
     module = _module()
     assert _values(module.KINDS_SQL) == tuple(

@@ -113,29 +113,16 @@ def joined_path(session_id: uuid.UUID) -> Path:
     return room_dir(session_id) / JOINED_NAME
 
 
-def delete_room_audio(session_id: uuid.UUID) -> int:
-    """Delete a room recording's audio (its parts and the joined WAV).
+def room_audio_files(session_id: uuid.UUID) -> list[Path]:
+    """A room recording's audio: its parts and the joined WAV.
 
-    Member erasure calls this: one mixed track can't lose one person's voice,
-    so it all goes (#1541). The transcript and the rest of the session stay.
-    Returns how many files went; never raises on a missing file.
+    Member erasure deletes them all: one mixed track can't lose one person's
+    voice (#1541). The transcript and the rest of the session stay.
     """
-    deleted = 0
     folder = room_dir(session_id)
     if not folder.is_dir():
-        return 0
-    for item in folder.iterdir():
-        try:
-            if item.is_file():
-                item.unlink()
-                deleted += 1
-        except OSError as exc:  # pragma: no cover - defensive
-            logger.warning(
-                "room audio for session %s not deleted: %s",
-                session_id,
-                type(exc).__name__,
-            )
-    return deleted
+        return []
+    return [item for item in folder.iterdir() if item.is_file()]
 
 
 def extension_for(content_type: str) -> str | None:

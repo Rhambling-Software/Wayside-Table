@@ -100,6 +100,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and k != "voices_to_name"
         # And again (``f1602a1b2c3d``, ``backup_failed``, #1602).
         and k != "backup_failed"
+        # And again (``f1582a1b2c3d``, how an erasure ended, #1582).
+        and k not in ("erasure_finished", "erasure_incomplete")
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS

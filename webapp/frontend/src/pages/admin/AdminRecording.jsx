@@ -59,6 +59,7 @@ import {
   updateRetentionPolicy,
 } from "../../api/sessions.js";
 import { readNumbers } from "../../utils/readNumber.js";
+import { MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS } from "../../utils/retentionLimits.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const AUDIO_DEFAULT_OPTIONS = [
@@ -207,7 +208,12 @@ function RetentionForm({ policy, trashDays }) {
     if (form.max_audio_mode === "retain_days") boxes.max_audio_days = form.max_audio_days;
     if (form.max_transcript_mode === "retain_months") boxes.max_transcript_months = form.max_transcript_months;
     const read = readNumbers(
-      Object.fromEntries(Object.entries(boxes).map(([key, text]) => [key, [text, { min: 1 }]])),
+      Object.fromEntries(
+        Object.entries(boxes).map(([key, text]) => {
+          const max = key.endsWith("_months") ? MAX_RETENTION_MONTHS : MAX_RETENTION_DAYS;
+          return [key, [text, { min: 1, max }]];
+        }),
+      ),
     );
     return {
       errors: read.errors,
