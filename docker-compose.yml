@@ -240,6 +240,9 @@ services:
       migrate:
         condition: service_completed_successfully
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    # Celery is PID 1 and does not reap processes it did not start, so the
+    # health check below can leave zombies behind. An init process reaps them.
+    init: true
     healthcheck:
       # `-d celery@$$HOSTNAME` targets only this container's own worker
       # (the doubled `$$` escapes compose variable interpolation so a
