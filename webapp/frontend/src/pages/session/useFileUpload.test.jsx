@@ -64,6 +64,17 @@ describe("useFileUpload", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
+  it("adds nothing while another device is recording the session (#1728)", async () => {
+    api.fetchRoomRecording.mockResolvedValue({ open_seq: 1, live: true, chunk_bytes: 10, parts: [{ seq: 1, kind: "mic" }] });
+    const onSettled = vi.fn();
+    const { result } = renderHook(() => useFileUpload("s-1", { onSettled }));
+    await act(async () => result.current.choose(file("phone.m4a", 5)));
+    expect(api.closeRoomPart).not.toHaveBeenCalled();
+    expect(api.createRoomPart).not.toHaveBeenCalled();
+    expect(result.current.problem.title).toBe("This session is being recorded");
+    expect(onSettled).toHaveBeenCalled();
+  });
+
   it("stops at a lost connection and resumes from the server's count", async () => {
     const { result } = renderHook(() => useFileUpload("s-1"));
     let n = 0;

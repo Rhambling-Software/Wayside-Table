@@ -53,6 +53,8 @@ const flush = () => act(async () => vi.advanceTimersByTimeAsync(0));
 beforeEach(() => {
   auth.user = { id: "u-1" };
   recorder = null;
+  localStorage.clear();
+  Object.assign(track, { muted: false, onmute: null, onunmute: null });
   track.stop.mockClear(); // the last test's page lets go after its mocks are cleared
   vi.useFakeTimers();
   vi.stubGlobal("MediaRecorder", FakeRecorder);
@@ -329,5 +331,96 @@ describe("the app's recorder", () => {
     await settle(() => seen.panel.stop());
     expect(mine).toHaveBeenCalledTimes(1);
     expect(other).not.toHaveBeenCalled();
+  });
+});
+
+/* One recording, several devices (#1728). */
+describe("useRoomRecorder and another device", () => {
+  const theirs = { open_seq: 1, live: true, total_seconds: 60, chunk_bytes: 100, parts: [{ seq: 1, kind: "mic" }] };
+  const closed = (bytes) =>
+    new ApiError("This part of the recording is closed.", 409, { part: { bytes_received: bytes, closed_at: "2026-12-23T20:00:00Z" } });
+
+  it("doesn't start over a recording that is running elsewhere", async () => {
+    api.fetchRoomRecording.mockResolvedValue(theirs);
+    const onSettled = vi.fn();
+    const hook = await started({ onSettled });
+    expect(api.closeRoomPart).not.toHaveBeenCalled();
+    expect(api.createRoomPart).not.toHaveBeenCalled();
+    expect(hook.result.current.status).toBe("idle");
+    expect(track.stop).toHaveBeenCalled();
+    expect(onSettled).toHaveBeenCalled();
+  });
+
+  it("takes it over when asked, from what the other device had sent", async () => {
+    api.fetchRoomRecording.mockResolvedValueOnce(theirs).mockResolvedValue({ ...theirs, open_seq: null, total_seconds: 65 });
+    api.createRoomPart.mockResolvedValue({ seq: 2 });
+    const hook = renderHook(() => useRoomRecorder("s-1"));
+    await act(async () => {
+      hook.result.current.takeOver();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.closeRoomPart).toHaveBeenCalledWith("s-1", 1);
+    expect(hook.result.current.status).toBe("recording");
+    expect(hook.result.current.sentSeconds).toBe(65);
+  });
+
+  it("stops when its part was closed from elsewhere, and says what wasn't sent", async () => {
+    const onChanged = vi.fn();
+    const hook = await started({ onChanged });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      recorder.emit(10);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    api.putRoomPart.mockRejectedValueOnce(closed(10));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      recorder.emit(10);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(hook.result.current.status).toBe("idle");
+    expect(hook.result.current.problem.title).toBe("This recording was stopped from another device");
+    expect(hook.result.current.problem.text).toMatch(/^Everything up to 0:00:05 is saved\. The last 5 seconds weren’t sent\.$/);
+    expect(api.finishRoomRecording).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("doesn't finish a recording another device went on with", async () => {
+    const hook = await started();
+    api.fetchRoomRecording.mockResolvedValue({ ...theirs, open_seq: 2 });
+    await act(async () => {
+      hook.result.current.stop({ end: true });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await flush();
+    expect(api.finishRoomRecording).not.toHaveBeenCalled();
+    expect(hook.result.current.problem.title).toBe("This recording was stopped from another device");
+  });
+
+  it("goes on sending after a refused piece, on Try again, without stopping", async () => {
+    const hook = await started();
+    api.putRoomPart.mockRejectedValueOnce(new ApiError("This recording is too large.", 413, {}));
+    await act(async () => {
+      recorder.emit(10);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(hook.result.current.problem).toBeTruthy();
+    await act(async () => {
+      hook.result.current.retry();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.putRoomPart).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.problem).toBeNull();
+    expect(hook.result.current.status).toBe("recording");
+    expect(api.closeRoomPart).not.toHaveBeenCalled();
+  });
+
+  it("says the microphone is muted for as long as it is", async () => {
+    const hook = await started();
+    await act(async () => track.onmute());
+    expect(hook.result.current.muted).toBe(true);
+    await act(async () => track.onunmute());
+    expect(hook.result.current.muted).toBe(false);
   });
 });

@@ -15,6 +15,11 @@
  * - Stop closes the part, waits for the queue, then finishes the recording with
  *   the panel's "End the session when I stop".
  * - A level meter, from an AnalyserNode, and "very quiet" after about 20 s of it.
+ * - A muted microphone (a phone call, another app) is said, not called quiet.
+ * - **One device records at a time (#1728, D407).** Start on a session another
+ *   device is recording does nothing until the GM chooses "Take over", which
+ *   closes that device's part. The other device hears of it on its next piece,
+ *   stops, and says what it hadn't sent.
  * - A Screen Wake Lock while it records, taken again when the page comes back
  *   (skipped where the browser has none); and a warning before Quest Board is
  *   closed or reloaded while it records or is still sending.
@@ -49,8 +54,10 @@ import {
   levelBars,
   pickMimeType,
   serverBytes,
+  takenOverText,
   transient,
 } from "./roomRecording.js";
+import { holderOf, isElsewhere, writeMark } from "./recordingMark.js";
 import { RecorderContext } from "./recorderContext.js";
 
 const TIMESLICE_MS = 5000;
@@ -67,6 +74,7 @@ export const INITIAL = {
   sentSeconds: 0,
   level: 0,
   quiet: false,
+  muted: false,
   progress: null,
   problem: null,
 };
@@ -112,6 +120,8 @@ export function useRecorderEngine() {
     r.wake?.release?.().catch?.(() => {});
     document.removeEventListener("visibilitychange", r.onVisible);
     window.removeEventListener("beforeunload", r.onUnload);
+    window.removeEventListener("pagehide", r.onHide);
+    writeMark(r.sessionId, r.seq, false);
     run.current = null;
   }, []);
 
@@ -131,10 +141,32 @@ export function useRecorderEngine() {
       offline: r.offline,
       elapsed,
       sentSeconds: r.base + r.sentSeconds,
+      muted: r.muted && r.status === "recording",
       progress: r.status === "stopping" && r.queuedBytes > 0 ? r.sentBytes / r.queuedBytes : null,
       ...patch,
     }));
   }, []);
+
+  /** Another device or tab closed this recording's part, to carry on itself or to end it (#1728). */
+  const takenOver = useCallback(
+    (r) => {
+      r.userStop = true;
+      const saved = r.base + r.sentSeconds;
+      const lost = ((r.stoppedAtMs ?? Date.now()) - r.startedAt) / 1000 - r.sentSeconds;
+      release();
+      const panel = watcherOf(r.sessionId);
+      setView({
+        ...INITIAL,
+        sessionId: r.sessionId,
+        label: r.label,
+        stopped: !panel, // with no panel on screen, the bar has to say it
+        problem: { title: "This recording was stopped from another device", text: takenOverText(saved, lost) },
+      });
+      panel?.handlers.current.onChanged?.();
+      panel?.handlers.current.onSettled?.();
+    },
+    [release],
+  );
 
   /** The pieces, in order. One loop at a time; it ends when the queue is empty or something is refused. */
   const pump = useCallback(() => {
@@ -153,8 +185,12 @@ export function useRecorderEngine() {
           r.offline = false;
           publish();
         } catch (e) {
+          if (r.dead) break;
           const have = e?.status === 409 ? serverBytes(e) : null;
-          if (have != null && have > item.offset) {
+          if (have != null && e.body.part.closed_at) {
+            for (const q of r.queue) if (q.offset + q.size <= have) r.sentSeconds = q.seconds;
+            takenOver(r);
+          } else if (have != null && have > item.offset) {
             // The server has more than we thought: a repeat of a piece it already holds.
             const end = item.offset + item.size;
             if (have >= end) {
@@ -181,12 +217,13 @@ export function useRecorderEngine() {
       r.pumping = null;
     })();
     return r.pumping;
-  }, [publish]);
+  }, [publish, takenOver]);
 
   const enqueue = useCallback(
     (blob) => {
       const r = run.current;
       if (!r || !blob?.size) return;
+      writeMark(r.sessionId, r.seq, true);
       const seconds = (Date.now() - r.startedAt) / 1000;
       for (let at = 0; at < blob.size; at += r.chunkBytes) {
         const piece = blob.slice(at, at + r.chunkBytes);
@@ -237,6 +274,12 @@ export function useRecorderEngine() {
       }
       await persistently(r, () => closeRoomPart(r.sessionId, r.seq));
       if (!r.interrupted) {
+        // Another device went on with it while this one was out of reach: the recording is that one's to end.
+        const room = await persistently(r, () => fetchRoomRecording(r.sessionId));
+        if (room.open_seq != null && room.open_seq !== r.seq) {
+          takenOver(r);
+          return;
+        }
         await persistently(r, () => finishRoomRecording(r.sessionId, { endSession: r.endSession }));
       }
     } catch (e) {
@@ -257,9 +300,10 @@ export function useRecorderEngine() {
       panel?.handlers.current.onChanged?.();
     }
     panel?.handlers.current.onSettled?.();
-  }, [persistently, pump, publish, release]);
+  }, [persistently, pump, publish, release, takenOver]);
 
-  const start = useCallback(async (sessionId, label = null) => {
+  /** Start on *sessionId*. `takeOver` stops the device that is recording it now; without it, that one is left alone. */
+  const start = useCallback(async (sessionId, label = null, { takeOver = false } = {}) => {
     if (run.current || starting.current) return;
     const mine = { ...INITIAL, sessionId, label };
     const mime = pickMimeType();
@@ -306,7 +350,19 @@ export function useRecorderEngine() {
     try {
       room = await fetchRoomRecording(sessionId);
       if (attempt.dead) return letGo();
-      if (room.open_seq != null) await closeRoomPart(sessionId, room.open_seq);
+      if (!takeOver && isElsewhere(holderOf(sessionId, room))) {
+        letGo();
+        starting.current = null;
+        setView(INITIAL);
+        watcherOf(sessionId)?.handlers.current.onSettled?.();
+        return;
+      }
+      if (room.open_seq != null) {
+        await closeRoomPart(sessionId, room.open_seq);
+        // What the other device sent up to the moment it was stopped counts too.
+        room = await fetchRoomRecording(sessionId);
+        if (attempt.dead) return letGo();
+      }
       part = await createRoomPart(sessionId, { kind: "mic", content_type: baseType(mime) });
     } catch (e) {
       letGo();
@@ -338,13 +394,17 @@ export function useRecorderEngine() {
       offline: false,
       endSession: false,
       lowSince: null,
+      muted: false,
+      onHide: () => writeMark(sessionId, part.seq, false),
       onUnload: (ev) => {
         // Always, not only with pieces unsent: closing it stops the recording.
         ev.preventDefault();
         ev.returnValue = "";
       },
       onVisible: () => {
-        if (document.visibilityState === "visible" && run.current?.status === "recording") acquireWake(run.current);
+        if (document.visibilityState !== "visible" || run.current?.status !== "recording") return;
+        acquireWake(run.current);
+        wakeMeter(run.current);
       },
     };
     run.current = r;
@@ -386,10 +446,22 @@ export function useRecorderEngine() {
       t.onended = () => {
         if (run.current === r && !r.userStop && recorder.state !== "inactive") recorder.stop();
       };
+      // A phone call or another app has the microphone: silence that is not a quiet room.
+      const muted = (is) => () => {
+        r.muted = is;
+        r.lowSince = null;
+        if (!is) wakeMeter(r);
+        if (run.current === r) publish({ quiet: false });
+      };
+      t.onmute = muted(true);
+      t.onunmute = muted(false);
+      if (t.muted) r.muted = true;
     });
 
     window.addEventListener("beforeunload", r.onUnload);
+    window.addEventListener("pagehide", r.onHide);
     document.addEventListener("visibilitychange", r.onVisible);
+    writeMark(sessionId, part.seq, true);
     acquireWake(r);
 
     r.timer = setInterval(() => {
@@ -402,7 +474,7 @@ export function useRecorderEngine() {
         level = levelBars(Math.sqrt(sum / r.samples.length));
       }
       const now = Date.now();
-      if (level <= QUIET_BARS) r.lowSince ??= now;
+      if (level <= QUIET_BARS && !r.muted) r.lowSince ??= now;
       else r.lowSince = null;
       publish({ level, quiet: r.lowSince != null && now - r.lowSince >= QUIET_AFTER_MS });
     }, 250);
@@ -437,7 +509,14 @@ export function useRecorderEngine() {
     [publish, wrapUp],
   );
 
-  const retry = useCallback(() => wrapUp(), [wrapUp]);
+  /** After a refusal: go on sending while it records, or go on finishing once it stopped. */
+  const retry = useCallback(() => {
+    const r = run.current;
+    if (r?.status !== "recording") return wrapUp();
+    r.fatal = null;
+    publish({ problem: null });
+    return pump();
+  }, [publish, pump, wrapUp]);
 
   /** Let go of everything, and forget it: signed out. What was sent is saved. */
   const reset = useCallback(() => {
@@ -450,8 +529,12 @@ export function useRecorderEngine() {
     const me = { sessionId, handlers };
     watcher.current = me;
     setWatched(sessionId);
-    // The panel says where it stopped, from what the server kept.
-    setView((v) => (v.stopped && v.status === "idle" && v.sessionId === sessionId ? INITIAL : v));
+    // The panel says where it stopped, from what the server kept. What another device did to it, only this one knows.
+    setView((v) =>
+      v.stopped && v.status === "idle" && v.sessionId === sessionId
+        ? { ...INITIAL, sessionId, label: v.label, problem: v.problem }
+        : v,
+    );
     return () => {
       if (watcher.current !== me) return;
       watcher.current = null;
@@ -480,17 +563,24 @@ export function useRoomRecorder(sessionId, { onChanged, onSettled, label = null 
   useEffect(() => attach(sessionId, handlers), [attach, sessionId]);
 
   const begin = useCallback(() => start(sessionId, label), [start, sessionId, label]);
+  const takeOver = useCallback(() => start(sessionId, label, { takeOver: true }), [start, sessionId, label]);
   const other = view.sessionId !== sessionId;
   const seen = other ? INITIAL : view;
   return {
     ...seen,
     start: begin,
+    takeOver,
     stop,
     retry,
     active: seen.status === "recording" || seen.status === "stopping",
     // This device is already recording another session, and has one microphone.
     elsewhere: other && isBusy(view.status) ? { sessionId: view.sessionId, label: view.label } : null,
   };
+}
+
+/** The level meter's clock, which a phone call or a hidden page can suspend; without it every room reads as silent. */
+function wakeMeter(r) {
+  if (r.ctx && r.ctx.state !== "running") r.ctx.resume?.()?.catch?.(() => {});
 }
 
 /** Keep the screen on while it records, where the browser lets us; silently not, where it doesn't. */

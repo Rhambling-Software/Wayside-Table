@@ -5,6 +5,7 @@
  */
 
 import { hms } from "../../shell/usePoll.js";
+import { isElsewhere } from "./recordingMark.js";
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 
@@ -113,11 +114,29 @@ export const serverBytes = (e) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** An open part left by a page that closed: the last one, while the recording is not finished. */
-export function leftOpen(room, session) {
+/** What a device lost when another one took the recording over (#1728). */
+export function takenOverText(savedSeconds, lostSeconds) {
+  const saved = `Everything up to ${stoppedAt(savedSeconds)} is saved.`;
+  if (lostSeconds < 1) return saved;
+  const one = Math.ceil(lostSeconds) === 1 || (lostSeconds >= 60 && Math.ceil(lostSeconds / 60) === 1);
+  return `${saved} The last ${leftWords(lostSeconds)} ${one ? "wasn’t" : "weren’t"} sent.`;
+}
+
+/**
+ * The recording this page isn't making: the last part, while the recording is not finished. `holder` is
+ * `recordingMark.js`'s: `elsewhere` when it is running in another tab or on another device, `here` when it
+ * was this browser's.
+ */
+export function leftOpen(room, session, holder = null) {
   if (!room || session?.recording_source === "room") return null;
   const parts = room.parts ?? [];
   if (!parts.length) return null;
   const last = parts[parts.length - 1];
-  return { last, open: room.open_seq != null && last.seq === room.open_seq, seconds: room.total_seconds ?? 0 };
+  return {
+    last,
+    open: room.open_seq != null && last.seq === room.open_seq,
+    seconds: room.total_seconds ?? 0,
+    elsewhere: isElsewhere(holder) ? holder : null,
+    here: holder === "here",
+  };
 }

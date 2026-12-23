@@ -20,6 +20,11 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
    connection loses only what was not yet sent. "Record the rest" starts a new part
    of the same recording. The session isn't completed by the clock while a
    microphone part is still being fed.
+   One device records a session at a time (#1728, D407). Another device says the
+   session is being recorded and offers only "Take over", which stops the first
+   one; that one hears of it on its next piece, and says what it hadn't sent.
+   `pages/session/recordingMark.js` tells this browser's own recording from
+   another device's. A muted microphone (a phone call, another app) is said.
 3. When the GM stops (or the upload completes), Quest Board joins the parts into
    one 16 kHz mono WAV and sends it to the ASR server with `diarize=true`
    (iac-repo #1271, ASR API v3). The transcript is written with the labels
@@ -72,7 +77,7 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /api/sessions/{id}/room-recording` | | `{parts: [Part], open_seq, total_bytes, total_seconds, max_bytes, chunk_bytes}` |
+| `GET /api/sessions/{id}/room-recording` | | `{parts: [Part], open_seq, live, total_bytes, total_seconds, max_bytes, chunk_bytes}` |
 | `POST /api/sessions/{id}/room-recording/parts` | `{kind: "mic"\|"file", content_type, filename?, size?}` | 201 `Part` |
 | `PUT /api/sessions/{id}/room-recording/parts/{seq}?offset=N[&seconds=S]` | raw bytes, `application/octet-stream`, at most `chunk_bytes` | 200 `Part` |
 | `POST /api/sessions/{id}/room-recording/parts/{seq}/close` | | 200 `Part` |
@@ -87,6 +92,10 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
   `detail` "Quest Board has N bytes of this part. Send from N." and the part in
   the body under `part`, so a client resumes from the server's count. A repeated
   chunk (offset already passed) is therefore refused, never doubled.
+- A `PUT` to a closed part is 409 with the part too; its `closed_at` tells the
+  device that another one stopped it (#1728).
+- `live` is true while an open microphone part's audio is within 2 minutes of
+  the clock (`LIVE_WITHIN`).
 - Only one open part at a time: `POST parts` while one is open is 409.
 - A mic part needs a confirmed or in-progress session (D10). A file part needs a
   session that is confirmed, in progress or played. Either is 409 when the
@@ -99,7 +108,8 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
   `recording_source = room`, `audio_file_path`, `audio_processing_status =
   processing`, `audio_processing_started_at`, `audio_received_at` (write-once),
   and queues `process_room_audio`. `end_session: true` marks the session played,
-  as "End the session when I stop" does for Discord today.
+  as "End the session when I stop" does for Discord today. Asked again for a
+  recording already sent, it gives the same answer and queues nothing (#1728).
 
 ### Naming the voices
 

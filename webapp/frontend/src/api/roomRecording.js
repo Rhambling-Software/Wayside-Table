@@ -8,7 +8,38 @@ import { ApiError, request } from "./client.js";
 
 const base = (sessionId) => `/api/sessions/${sessionId}/room-recording`;
 
-/** `{parts, open_seq, total_bytes, total_seconds, max_bytes, chunk_bytes}`; never cached, it is read to resume. */
+/** How long one call may take before it is tried again; a piece gets longer the bigger it is. */
+const ANSWER_MS = 30_000;
+const PIECE_MS = 20_000;
+const SLOWEST_BYTES_PER_MS = 16;
+
+/**
+ * Give up on a call that hangs (#1728): a connection that died without saying so
+ * would otherwise hold the queue for good. It fails like a lost connection does,
+ * with no status, so the caller tries again; the caller's own abort stays an abort.
+ */
+async function within(ms, call, signal) {
+  const own = new AbortController();
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    own.abort();
+  }, ms);
+  const relay = () => own.abort();
+  if (signal?.aborted) relay();
+  signal?.addEventListener("abort", relay, { once: true });
+  try {
+    return await call(own.signal);
+  } catch (e) {
+    if (late) throw new Error("Quest Board took too long to answer.", { cause: e });
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", relay);
+  }
+}
+
+/** `{parts, open_seq, live, total_bytes, total_seconds, max_bytes, chunk_bytes}`; never cached, it is read to resume. `live`: a microphone is feeding it now. */
 export const fetchRoomRecording = (sessionId, options = {}) =>
   request(base(sessionId), { ...options, cache: false });
 
@@ -21,31 +52,40 @@ export const createRoomPart = (sessionId, body) =>
  * fetch rather than the shared client: a piece every few seconds would empty
  * the client's read cache and wake every listener of a write each time.
  * A 409 carries the part under `error.body.part`, so the caller resumes from
- * the server's count.
+ * the server's count, or learns that the part was closed from elsewhere.
  */
-export async function putRoomPart(sessionId, seq, blob, { offset, seconds, signal } = {}) {
+export function putRoomPart(sessionId, seq, blob, { offset, seconds, signal } = {}) {
   const query = new URLSearchParams({ offset: String(offset) });
   if (seconds != null) query.set("seconds", String(Math.round(seconds * 10) / 10));
-  const response = await fetch(`${base(sessionId)}/parts/${seq}?${query}`, {
-    method: "PUT",
-    credentials: "include",
-    headers: { "Content-Type": "application/octet-stream" },
-    body: blob,
-    signal,
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new ApiError(body.detail ?? `Request failed: ${response.status}`, response.status, body);
-  }
-  return response.json();
+  const send = async (stop) => {
+    const response = await fetch(`${base(sessionId)}/parts/${seq}?${query}`, {
+      method: "PUT",
+      credentials: "include",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: blob,
+      signal: stop,
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new ApiError(body.detail ?? `Request failed: ${response.status}`, response.status, body);
+    }
+    return response.json();
+  };
+  return within(PIECE_MS + (blob?.size ?? 0) / SLOWEST_BYTES_PER_MS, send, signal);
 }
 
 export const closeRoomPart = (sessionId, seq) =>
-  request(`${base(sessionId)}/parts/${seq}/close`, { method: "POST" });
+  within(ANSWER_MS, (signal) => request(`${base(sessionId)}/parts/${seq}/close`, { method: "POST", signal }));
 
-/** Join the parts and start the transcript; `endSession` marks the session played. */
+/** Join the parts and start the transcript; `endSession` marks the session played. Asking twice is safe. */
 export const finishRoomRecording = (sessionId, { endSession = false } = {}) =>
-  request(`${base(sessionId)}/finish`, { method: "POST", body: JSON.stringify({ end_session: endSession }) });
+  within(ANSWER_MS, (signal) =>
+    request(`${base(sessionId)}/finish`, {
+      method: "POST",
+      body: JSON.stringify({ end_session: endSession }),
+      signal,
+    }),
+  );
 
 /** Throw away one part, before the recording is finished; the other parts are kept. */
 export const deleteRoomPart = (sessionId, seq) =>

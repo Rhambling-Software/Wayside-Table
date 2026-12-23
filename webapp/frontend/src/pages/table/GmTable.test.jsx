@@ -214,6 +214,8 @@ describe("a recording from this device", () => {
 
   it.each([
     ["The recording on this device stopped", { status: "idle", stopped: true }],
+    ["The recording on this device stopped", { status: "idle", stopped: true, problem: true }],
+    ["The microphone is muted", { muted: true }],
     ["The recording isn’t being saved", { problem: true }],
     ["The end of the recording isn’t sent", { status: "stopping", problem: true }],
   ])("says %s, with the way to it", async (words, change) => {

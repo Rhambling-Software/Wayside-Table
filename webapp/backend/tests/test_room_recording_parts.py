@@ -1,6 +1,6 @@
 """The upload side of recording the room (#1541): parts, chunks, finish."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -119,6 +119,38 @@ async def test_a_closed_part_takes_no_more(gm_client, mic_session):
     await gm_client.post(f"{base(mic_session)}/parts/1/close")
     r = await put(gm_client, mic_session, 1, 0, b"x")
     assert r.status_code == 409
+    # The device still sending learns that it was closed, not that it is behind (#1728).
+    assert r.json()["part"]["closed_at"] is not None
+    assert r.json()["part"]["bytes_received"] == 0
+
+
+async def test_a_recording_is_live_while_a_microphone_feeds_it(
+    gm_client, mic_session, db
+):
+    """#1728: another device can tell "recording now" from "it stopped"."""
+
+    async def live():
+        return (await gm_client.get(base(mic_session))).json()["live"]
+
+    assert await live() is False
+    await new_part(gm_client, mic_session)
+    assert await live() is True
+
+    # Started an hour ago and fed to the start only: that device has gone.
+    part = (await db.execute(select(RoomRecordingPart))).scalars().one()
+    part.created_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    await db.flush()
+    assert await live() is False
+    await put(gm_client, mic_session, 1, 0, EBML + b"x" * 6, seconds=3595)
+    assert await live() is True
+
+    await gm_client.post(f"{base(mic_session)}/parts/1/close")
+    assert await live() is False
+
+
+async def test_a_file_going_up_is_not_live(gm_client, mic_session):
+    await new_part(gm_client, mic_session, kind="file", ct="audio/mpeg")
+    assert (await gm_client.get(base(mic_session))).json()["live"] is False
 
 
 async def test_a_chunk_over_the_limit_is_413(gm_client, mic_session, monkeypatch):
@@ -249,12 +281,14 @@ async def test_finish_closes_the_part_marks_the_session_and_queues_the_task(
     assert part.closed_at is not None
     queued.assert_awaited_once()
     assert queued.await_args.args[1] == str(mic_session.id)
-    # Sent: no more parts, no second finish.
+    # Sent: no more parts. A second finish is the first one asked again, its
+    # answer having been lost, and nothing is started twice (#1728).
     assert (await new_part(gm_client, mic_session)).status_code == 409
     again = await gm_client.post(
         f"{base(mic_session)}/finish", json={"end_session": False}
     )
-    assert again.status_code == 409
+    assert again.status_code == 202 and again.json() == {"status": "processing"}
+    queued.assert_awaited_once()
 
 
 async def test_discard_removes_an_unfinished_recording(

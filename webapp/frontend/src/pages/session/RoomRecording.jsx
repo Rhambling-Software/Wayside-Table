@@ -7,28 +7,40 @@
  * what happens is `useRoomRecorder` and `useFileUpload`.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner, Button, Icon } from "../../ui/index.js";
-import { hms } from "../../shell/usePoll.js";
+import { hms, usePoll } from "../../shell/usePoll.js";
 import { closeRoomPart, fetchRoomRecording, finishRoomRecording } from "../../api/roomRecording.js";
 import { leftWords, megabytes, sentLine, stoppedAt, uploadLine, waitingLine } from "./roomRecording.js";
+import { holderOf } from "./recordingMark.js";
 import "./RoomRecording.css";
 
-/** What Quest Board holds of this session's room recording; read again on `refresh`. A failure is "nothing". */
+/**
+ * What Quest Board holds of this session's room recording, and who is making it (`recordingMark.js`); read again on
+ * `refresh`. With nothing read yet a failure is "nothing"; after that the last reading stays.
+ */
 export function useRoomStatus(sessionId, on = true) {
-  const [got, setGot] = useState({ id: null, room: null });
+  const [got, setGot] = useState({ id: null, room: null, holder: null });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!on || !sessionId) return undefined;
     let gone = false;
     fetchRoomRecording(sessionId)
-      .then((room) => !gone && setGot({ id: sessionId, room }))
-      .catch(() => !gone && setGot({ id: sessionId, room: null }));
+      .then((room) => !gone && setGot({ id: sessionId, room, holder: holderOf(sessionId, room) }))
+      .catch(() => !gone && setGot((was) => (was.id === sessionId ? was : { id: sessionId, room: null, holder: null })));
     return () => {
       gone = true;
     };
   }, [sessionId, on, tick]);
-  return { room: got.id === sessionId ? got.room : null, refresh: () => setTick((n) => n + 1) };
+  const mine = got.id === sessionId;
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
+  return { room: mine ? got.room : null, holder: mine ? got.holder : null, refresh };
+}
+
+/** Keep reading while a microphone this page doesn't hold has the recording open: it stops, or goes quiet (#1728). */
+export function useFollowElsewhere(left, mic, refresh) {
+  const on = Boolean(left?.open && left.last.kind === "mic" && !mic.active && mic.status !== "starting");
+  usePoll(refresh, 15_000, { on });
 }
 
 /** "End the recording here": what an earlier page sent is the whole recording. */
@@ -100,11 +112,13 @@ export function Sent({ name }) {
 }
 
 /**
- * The microphone's states: recording, offline, sending, stopped, blocked, idle. `canStart` is off on a session
+ * The microphone's states: recording, muted, offline, sending, on another device, stopped, blocked, idle. `canStart` is off on a session
  * already played: the microphone can't add to it, only end what it recorded (D10).
  */
 export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = true }) {
-  const stopped = left && !mic.active && mic.status !== "done" ? left : null;
+  const others = left && !mic.active && mic.status !== "done" ? left : null;
+  const elsewhere = others?.elsewhere ?? null;
+  const stopped = elsewhere ? null : others;
   const live = mic.status === "recording";
   const sending = mic.status === "stopping";
 
@@ -124,6 +138,13 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
     );
   } else if (sending) {
     head = <Word spin>Sending the end of the recording</Word>;
+  } else if (elsewhere) {
+    head = <Word live>{elsewhere === "tab" ? "Recording in another tab" : "Recording on another device"}</Word>;
+    act = mic.elsewhere || !canStart ? null : (
+      <Button busy={mic.status === "starting"} onClick={mic.takeOver}>
+        Take over
+      </Button>
+    );
   } else {
     head = <Word>Not recording</Word>;
     // One device, one microphone: it is recording another session (#1726).
@@ -170,7 +191,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
           kind="warn"
           title={mic.problem.title}
           actions={
-            sending ? (
+            live || sending ? (
               <Button size="sm" onClick={mic.retry}>
                 Try again
               </Button>
@@ -181,9 +202,28 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
         </Banner>
       )}
 
-      {live && mic.offline && (
+      {(live || sending) && mic.offline && (
         <Banner kind="warn" title="Quest Board can’t reach the server">
-          This device keeps recording and sends the rest when the connection is back.
+          {live
+            ? "This device keeps recording and sends the rest when the connection is back."
+            : "The rest is sent when the connection is back."}
+        </Banner>
+      )}
+
+      {live && mic.muted && (
+        <Banner kind="warn" title="The microphone is muted">
+          A phone call or another app may be using it. Nothing is heard until it’s free.
+        </Banner>
+      )}
+
+      {elsewhere && canStart && !mic.elsewhere && (
+        <Banner kind="warn" title={`Taking over stops the other ${elsewhere === "tab" ? "tab" : "device"}`}>
+          What it hasn’t sent yet is lost. Quest Board has everything up to {stoppedAt(others.seconds)}.
+        </Banner>
+      )}
+      {elsewhere && !canStart && (
+        <Banner kind="quiet" title={`Stop the recording ${elsewhere === "tab" ? "in the other tab" : "on the other device"}`}>
+          Quest Board has everything up to {stoppedAt(others.seconds)}. The transcript starts when it stops.
         </Banner>
       )}
 
@@ -221,8 +261,14 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
 
       {stopped && !live && !sending && (
         <>
-          <Banner kind="warn" title={`The recording on this device stopped at ${stoppedAt(stopped.seconds)}`}>
-            Quest Board was closed or the device went to sleep. Everything up to {stoppedAt(stopped.seconds)} is saved.
+          <Banner
+            kind="warn"
+            title={`The recording ${stopped.here ? "on this device " : ""}stopped at ${stoppedAt(stopped.seconds)}`}
+          >
+            {stopped.here
+              ? "Quest Board was closed or the device went to sleep."
+              : "Nothing has arrived since then from the device that was recording."}{" "}
+            Everything up to {stoppedAt(stopped.seconds)} is saved.
           </Banner>
           {canStart && !mic.elsewhere && <p className="form__hint recp__line">Record the rest adds to the same recording.</p>}
           <div className="row-wrap">

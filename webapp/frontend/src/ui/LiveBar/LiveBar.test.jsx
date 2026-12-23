@@ -35,6 +35,7 @@ describe("LiveBar", () => {
 
   it.each([
     ["mic-failing", "the recording isn’t being saved", "livebar--stale"],
+    ["mic-muted", "the microphone is muted", "livebar--stale"],
     ["mic-sending", "sending the end of the recording", "livebar--quiet"],
     ["mic-unsent", "the end of the recording isn’t sent", "livebar--stale"],
     ["mic-stopped", "the recording on this device stopped", "livebar--stale"],

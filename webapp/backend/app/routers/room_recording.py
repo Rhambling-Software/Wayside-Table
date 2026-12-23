@@ -47,6 +47,7 @@ class PartOut(BaseModel):
 class RoomRecordingOut(BaseModel):
     parts: list[PartOut]
     open_seq: int | None
+    live: bool
     total_bytes: int
     total_seconds: float
     max_bytes: int
@@ -170,6 +171,15 @@ async def create_part(
     return rr.part_out(part)
 
 
+def _part_conflict(detail: str, part: RoomRecordingPart) -> JSONResponse:
+    """A refused piece, with the part as it is: how much of it is here, and
+    whether it was closed."""
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={"detail": detail, "part": jsonable_encoder(rr.part_out(part))},
+    )
+
+
 async def _locked_part(
     db: AsyncSession, session_id: uuid.UUID, seq: int
 ) -> RoomRecordingPart:
@@ -213,17 +223,13 @@ async def append_chunk(
         raise rr.too_large("Send the recording in pieces of 8 MB or less.")
     part = await _locked_part(db, session.id, seq)
     if part.closed_at is not None:
-        raise rr.conflict("This part of the recording is closed.")
+        return _part_conflict("This part of the recording is closed.", part)
     if session.audio_processing_status is not None:
         raise rr.conflict("This session's recording has already been sent.")
     have = int(part.bytes_received or 0)
     if offset != have:
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT,
-            content={
-                "detail": f"Quest Board has {have} bytes of this part. Send from {have}.",
-                "part": jsonable_encoder(rr.part_out(part)),
-            },
+        return _part_conflict(
+            f"Quest Board has {have} bytes of this part. Send from {have}.", part
         )
     body = bytearray()
     async for piece in request.stream():
@@ -334,6 +340,9 @@ async def finish_recording(
 ) -> dict:
     await _lock(db, session)
     if session.audio_processing_status not in (None, AudioProcessingStatus.failed):
+        if session.recording_source == "room":
+            # Finished already: the first answer was lost on the way (#1728).
+            return {"status": "processing"}
         raise rr.conflict("This session's recording has already been sent.")
     if session.transcript_updated_at is not None:
         raise rr.conflict("This session already has a transcript.")

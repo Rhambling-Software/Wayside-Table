@@ -13,7 +13,7 @@ import logging
 import shutil
 import subprocess
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -37,6 +37,10 @@ MAX_BYTES = 2 * 1024 * 1024 * 1024
 CLIP_MIN_SECONDS = 1.5
 CLIP_MAX_SECONDS = 8.0
 CLIPS_PER_VOICE = 2
+
+# A microphone sends a piece every few seconds. Its audio this far behind the
+# clock means the device has gone, or can't reach Quest Board (#1728).
+LIVE_WITHIN = timedelta(minutes=2)
 
 ROOM_DIR = "room"
 JOINED_NAME = "room.wav"
@@ -334,11 +338,22 @@ def part_out(part: RoomRecordingPart) -> dict:
     }
 
 
+def is_live(part: RoomRecordingPart | None) -> bool:
+    """Whether a microphone is feeding *part* now (#1728): its audio reaches to
+    within ``LIVE_WITHIN`` of this moment. A device that lost its connection
+    stops counting as live until it catches up."""
+    if part is None or part.kind != "mic" or part.closed_at is not None:
+        return False
+    fed_to = part.created_at + timedelta(seconds=float(part.seconds_received or 0.0))
+    return fed_to > datetime.now(timezone.utc) - LIVE_WITHIN
+
+
 def recording_out(parts: list[RoomRecordingPart]) -> dict:
     open_part = next((p for p in parts if p.closed_at is None), None)
     return {
         "parts": [part_out(p) for p in parts],
         "open_seq": open_part.seq if open_part else None,
+        "live": is_live(open_part),
         "total_bytes": sum(int(p.bytes_received or 0) for p in parts),
         "total_seconds": sum(float(p.seconds_received or 0.0) for p in parts),
         "max_bytes": MAX_BYTES,

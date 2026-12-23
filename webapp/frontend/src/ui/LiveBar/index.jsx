@@ -26,10 +26,11 @@
  *
  * A microphone recording belongs to the device it runs on, not to the page
  * (#1726), so the bar also speaks for this device while its recorder is off
- * screen. `mic` is one that is being captured; the other four are the ways it
+ * screen. `mic` is one that is being captured; the other five are the ways it
  * can need somebody, and each is said in the bold line like the rest:
  *
  *   mic-failing  still recording, and Quest Board isn't saving it
+ *   mic-muted    still recording, and hearing nothing: a phone call has the microphone
  *   mic-sending  stopped, and the end is still being sent
  *   mic-unsent   stopped, and the end couldn't be sent
  *   mic-stopped  the microphone stopped by itself
@@ -50,6 +51,7 @@ const STATES = {
   playing: { cls: "livebar--quiet", icon: "table", said: "not being recorded" },
   mic: { cls: "", said: "recording from a microphone" },
   "mic-failing": { cls: "livebar--stale", icon: "warning", said: "the recording isn’t being saved" },
+  "mic-muted": { cls: "livebar--stale", icon: "warning", said: "the microphone is muted" },
   "mic-sending": { cls: "livebar--quiet", icon: "clock", said: "sending the end of the recording" },
   "mic-unsent": { cls: "livebar--stale", icon: "warning", said: "the end of the recording isn’t sent" },
   "mic-stopped": { cls: "livebar--stale", icon: "warning", said: "the recording on this device stopped" },

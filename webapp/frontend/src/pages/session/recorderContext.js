@@ -19,13 +19,14 @@ const NOTHING = {
   since: null,
   watched: false,
   stopped: false,
+  muted: false,
   problem: false,
 };
 
 export const RecorderStatusContext = createContext(NOTHING);
 
 /**
- * `{ sessionId, label, status, since, watched, stopped, problem }`: what this
+ * `{ sessionId, label, status, since, watched, stopped, muted, problem }`: what this
  * device's recorder is doing. `watched` is whether its panel is on screen.
  */
 export const useRecorderStatus = () => useContext(RecorderStatusContext);

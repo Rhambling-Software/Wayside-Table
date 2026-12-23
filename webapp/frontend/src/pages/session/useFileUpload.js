@@ -25,6 +25,7 @@ import {
   finishRoomRecording,
   putRoomPart,
 } from "../../api/roomRecording.js";
+import { holderOf, isElsewhere } from "./recordingMark.js";
 import { contentTypeOf, isAudioFile, serverBytes, wrongFile } from "./roomRecording.js";
 
 const DEFAULT_CHUNK = 8 * 1024 * 1024;
@@ -48,6 +49,11 @@ const anotherFile = (part) => ({
   title: "That isn’t the file you started",
   text: `Choose ${part.filename ?? "the same file"} to continue, or cancel the upload and start again.`,
 });
+
+const beingRecorded = {
+  title: "This session is being recorded",
+  text: "Stop that recording first, then add the file.",
+};
 
 export function useFileUpload(sessionId, { onChanged, onSettled, endSession = false } = {}) {
   const [view, setView] = useState(FILE_INITIAL);
@@ -152,6 +158,13 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
       try {
         const room = await fetchRoomRecording(sessionId);
         if (r.over) return;
+        if (isElsewhere(holderOf(sessionId, room))) {
+          // Adding the file would close, and so stop, a recording that is running somewhere else (#1728).
+          run.current = null;
+          setView({ ...FILE_INITIAL, problem: beingRecorded });
+          handlers.current.onSettled?.();
+          return;
+        }
         r.chunkBytes = room.chunk_bytes || DEFAULT_CHUNK;
         // A half-sent file the page didn't know of counts as started too: closing it would join two files into one.
         const started =

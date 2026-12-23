@@ -898,16 +898,18 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   );
 
   // The microphone's own trouble, which its panel would say if it were on screen.
-  const recMic = micHere && (recorder.stopped || recorder.problem) && (
+  const recMic = micHere && (recorder.stopped || recorder.problem || recorder.muted) && (
     <Banner
       kind="warn"
       className="tm__recproblem"
       title={
-        !recorder.problem
+        recorder.stopped
           ? "The recording on this device stopped"
-          : recorder.status === "recording"
-            ? "The recording isn’t being saved"
-            : "The end of the recording isn’t sent"
+          : !recorder.problem
+            ? "The microphone is muted"
+            : recorder.status === "recording"
+              ? "The recording isn’t being saved"
+              : "The end of the recording isn’t sent"
       }
       actions={
         <Button size="sm" {...routed(`/sessions/${sessionId}#recording`)}>
@@ -915,7 +917,11 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         </Button>
       }
     >
-      {recorder.problem ? "See what happened on the session page." : "Record the rest from the session page."}
+      {recorder.problem
+        ? "See what happened on the session page."
+        : recorder.stopped
+          ? "Record the rest from the session page."
+          : "A phone call or another app may be using it. Nothing is heard until it’s free."}
     </Banner>
   );
 

@@ -1477,6 +1477,8 @@ describe("this device's recording, on another page", () => {
     ["sending the end of the recording", { status: "stopping" }],
     ["the end of the recording isn’t sent", { status: "stopping", problem: true }],
     ["the recording on this device stopped", { status: "idle", stopped: true }],
+    ["the recording on this device stopped", { status: "idle", stopped: true, problem: true }],
+    ["the microphone is muted", { muted: true }],
   ])("says %s", async (words, change) => {
     recorder.status = { ...MINE, ...change };
     const bar = await barAt("/dashboard");

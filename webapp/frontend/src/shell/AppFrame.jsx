@@ -606,16 +606,18 @@ function minutesAgo(at) {
 }
 
 /** This device's recorder, while its panel is not on screen; null when there is nothing to say. */
-function deviceBar({ sessionId, label, status, since, watched, stopped, problem }) {
+function deviceBar({ sessionId, label, status, since, watched, stopped, muted, problem }) {
   const active = status === "recording" || status === "stopping";
   if (watched || !(active || stopped)) return null;
   const props = {
     session: label,
     action: { label: "Open the recording", href: `/sessions/${sessionId}#recording`, icon: "record" },
   };
-  if (problem) return { ...props, state: status === "recording" ? "mic-failing" : "mic-unsent" };
+  // Stopped comes first: from another device, it stopped with something to read about it (#1728).
   if (stopped) return { ...props, state: "mic-stopped" };
+  if (problem) return { ...props, state: status === "recording" ? "mic-failing" : "mic-unsent" };
   if (status === "stopping") return { ...props, state: "mic-sending" };
+  if (muted) return { ...props, state: "mic-muted" };
   return {
     ...props,
     state: "mic",

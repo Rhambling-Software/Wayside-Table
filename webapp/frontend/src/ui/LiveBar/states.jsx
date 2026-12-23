@@ -73,11 +73,11 @@ export default {
     },
     {
       name: "The recording on this device needs somebody",
-      note: "Four ways it can, each in its own words.",
+      note: "Five ways it can, each in its own words.",
       width: "full",
       render: () => (
         <>
-          {["mic-failing", "mic-sending", "mic-unsent", "mic-stopped"].map((state) => (
+          {["mic-failing", "mic-muted", "mic-sending", "mic-unsent", "mic-stopped"].map((state) => (
             <LiveBar
               key={state}
               state={state}

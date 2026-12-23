@@ -46,7 +46,7 @@ import {
 } from "./recording.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { RecWord } from "./RecWord.jsx";
-import { FilePart, MicPart, Sent, useEndHere, useRoomStatus } from "./RoomRecording.jsx";
+import { FilePart, MicPart, Sent, useEndHere, useFollowElsewhere, useRoomStatus } from "./RoomRecording.jsx";
 import { ACCEPT, leftOpen } from "./roomRecording.js";
 import { useFileUpload } from "./useFileUpload.js";
 import { useRoomRecorder } from "./useRoomRecorder.js";
@@ -107,7 +107,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
   const [end, setEnd] = useState(true);
 
   // Recording the room (#1541): this device's microphone, or a file.
-  const { room, refresh } = useRoomStatus(sessionId);
+  const { room, holder, refresh } = useRoomStatus(sessionId);
   const mic = useRoomRecorder(sessionId, { onChanged, onSettled: refresh, label: sessionLabel(session) });
   const file = useFileUpload(sessionId, { onChanged, onSettled: refresh, endSession: RECORDABLE.has(session.status) });
   const [chosen, setChosen] = useState(null);
@@ -122,7 +122,8 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
   const nobody = rec.isLive && rec.speakers.length === 0 && rec.waiting.length === 0;
   const worst = rec.lagging.reduce((m, s) => Math.max(m, rec.elapsed - s.track_seconds), 0);
 
-  const left = leftOpen(room, session);
+  const left = leftOpen(room, session, holder);
+  useFollowElsewhere(left, mic, refresh);
   const roomBusy = mic.active || file.active || mic.status === "starting";
   const source =
     mic.active || mic.status === "starting" || mic.status === "blocked"
@@ -200,7 +201,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
           aria-label="Choose a recording"
           onChange={chooseFile}
         />
-        {source === "mic" && !sent && (
+        {source === "mic" && !sent && !(left?.elsewhere && !mic.active) && (
           <Toggle
             className="recp__end-toggle"
             label="End the session when I stop"

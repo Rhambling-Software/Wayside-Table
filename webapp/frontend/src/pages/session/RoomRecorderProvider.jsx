@@ -17,13 +17,13 @@ export function RoomRecorderProvider({ children }) {
   const who = user?.id ?? null;
   useEffect(() => () => reset(), [who, reset]);
 
-  const { sessionId, label, status, stopped } = engine.view;
+  const { sessionId, label, status, stopped, muted } = engine.view;
   const since = status === "recording" ? engine.view.since : null;
   const problem = Boolean(engine.view.problem);
   const watched = sessionId != null && engine.watched === sessionId;
   const summary = useMemo(
-    () => ({ sessionId, label, status, since, watched, stopped, problem }),
-    [sessionId, label, status, since, watched, stopped, problem],
+    () => ({ sessionId, label, status, since, watched, stopped, muted, problem }),
+    [sessionId, label, status, since, watched, stopped, muted, problem],
   );
 
   return (

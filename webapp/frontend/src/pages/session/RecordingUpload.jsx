@@ -14,7 +14,7 @@
 
 import { useRef } from "react";
 import { sessionLabel } from "../../vocabulary.js";
-import { FilePart, MicPart, Sent, useEndHere, useRoomStatus } from "./RoomRecording.jsx";
+import { FilePart, MicPart, Sent, useEndHere, useFollowElsewhere, useRoomStatus } from "./RoomRecording.jsx";
 import { ACCEPT, leftOpen } from "./roomRecording.js";
 import { useFileUpload } from "./useFileUpload.js";
 import { useRoomRecorder } from "./useRoomRecorder.js";
@@ -30,13 +30,14 @@ export const canAddRecording = (session) =>
   !(session.transcript ?? "").trim();
 
 export default function RecordingUpload({ session, onChanged }) {
-  const { room, refresh } = useRoomStatus(session.id);
+  const { room, holder, refresh } = useRoomStatus(session.id);
   const file = useFileUpload(session.id, { onChanged, onSettled: refresh, endSession: false });
   // Marked played while this device was still recording it (#1726): its Stop is here.
   const mic = useRoomRecorder(session.id, { onChanged, onSettled: refresh, label: sessionLabel(session) });
   const picker = useRef(null);
   const resuming = useRef(null);
-  const left = leftOpen(room, session);
+  const left = leftOpen(room, session, holder);
+  useFollowElsewhere(left, mic, refresh);
   const { ending, endHere, banner } = useEndHere(session.id, left, { endSession: false, onChanged, refresh });
   const micLeft = left?.last.kind === "mic" && !file.active && file.status !== "done" ? left : null;
 
@@ -54,6 +55,15 @@ export default function RecordingUpload({ session, onChanged }) {
 
   if (mic.active || mic.status === "done") {
     return <div className="recp">{mic.active ? <MicPart mic={mic} end={false} /> : <Sent />}</div>;
+  }
+
+  // Still being recorded somewhere else (#1728): a file added now would stop it.
+  if (micLeft?.elsewhere) {
+    return (
+      <div className="recp">
+        <MicPart mic={mic} left={micLeft} end={false} canStart={false} />
+      </div>
+    );
   }
 
   return (

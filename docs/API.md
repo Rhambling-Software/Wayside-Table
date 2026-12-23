@@ -8988,12 +8988,15 @@ Lists the parts recorded so far. Requires GM role.
     }
   ],
   "open_seq": "integer | null",
+  "live": false,
   "total_bytes": 0,
   "total_seconds": 0.0,
   "max_bytes": 2147483648,
   "chunk_bytes": 8388608
 }
 ```
+
+`live` is true while a microphone is feeding the open part: its audio is within 2 minutes of the clock.
 
 ---
 
@@ -9036,7 +9039,7 @@ Adds one piece to an open part. Requires GM role.
 
 **Response `200`:** the part.
 
-- `409`: the part is closed, the recording was already sent, or `offset` doesn't match. For a mismatch, the body also carries the part, so the client can resend from `bytes_received`:
+- `409`: the part is closed, the recording was already sent, or `offset` doesn't match. For a mismatch, the body also carries the part, so the client can resend from `bytes_received`. For a closed part it carries the part with its `closed_at`: another device stopped the recording.
 ```json
 {
   "detail": "Quest Board has 1048576 bytes of this part. Send from 1048576.",
@@ -9072,7 +9075,9 @@ Sends the recording for transcription. Quest Board closes any open part, then qu
 { "status": "processing" }
 ```
 
-- `409`: nothing is recorded yet, the recording was already sent, or the session already has a transcript or a Discord recording.
+Asking again for a recording that was already sent gives the same answer and queues nothing.
+
+- `409`: nothing is recorded yet, or the session already has a transcript or a Discord recording.
 
 ---
 

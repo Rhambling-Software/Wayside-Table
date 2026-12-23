@@ -12,6 +12,7 @@ import * as campaignsApi from "../../api/campaigns.js";
 import * as roomApi from "../../api/roomRecording.js";
 import { INITIAL } from "./useRoomRecorder.js";
 import { RecorderContext } from "./recorderContext.js";
+import { writeMark } from "./recordingMark.js";
 import { ApiError } from "../../api/client.js";
 import {
   behindBy,
@@ -82,6 +83,7 @@ function renderPanel({ session = SESSION, onChanged = vi.fn(), routed } = {}) {
 
 beforeEach(() => {
   eventSources.length = 0;
+  localStorage.clear();
   global.EventSource = MockEventSource;
   sessionsApi.fetchRecordingLive.mockResolvedValue(LIVE);
   campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
@@ -347,6 +349,7 @@ describe("recording the room (#1541)", () => {
     });
     roomApi.closeRoomPart.mockResolvedValue({});
     roomApi.finishRoomRecording.mockResolvedValue({ status: "processing" });
+    writeMark("s-14", 1, false);
     const { onChanged } = renderPanel();
     expect(await screen.findByText("The recording on this device stopped at 1:12:40")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Record the rest/ })).toBeInTheDocument();
@@ -355,6 +358,39 @@ describe("recording the room (#1541)", () => {
     await waitFor(() => expect(roomApi.finishRoomRecording).toHaveBeenCalledWith("s-14", { endSession: true }));
     expect(roomApi.closeRoomPart).toHaveBeenCalledWith("s-14", 1);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  const OPEN = {
+    parts: [{ seq: 1, kind: "mic", bytes_received: 5000, closed_at: null }],
+    open_seq: 1,
+    total_seconds: 4360,
+    chunk_bytes: 100,
+  };
+
+  it("says a recording is running on another device, and offers only to take it over (#1728)", async () => {
+    roomApi.fetchRoomRecording.mockResolvedValue({ ...OPEN, live: true });
+    renderPanel();
+    expect(await screen.findByText("Recording on another device")).toBeInTheDocument();
+    expect(screen.getByText("Taking over stops the other device")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take over" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "End the recording here" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Record the rest/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/stopped at/)).not.toBeInTheDocument();
+  });
+
+  it("knows another tab of this browser from another device", async () => {
+    writeMark("s-14", 1, true);
+    roomApi.fetchRoomRecording.mockResolvedValue({ ...OPEN, live: true });
+    renderPanel();
+    expect(await screen.findByText("Recording in another tab")).toBeInTheDocument();
+    expect(screen.getByText("Taking over stops the other tab")).toBeInTheDocument();
+  });
+
+  it("doesn't call it this device's when another one went quiet", async () => {
+    roomApi.fetchRoomRecording.mockResolvedValue({ ...OPEN, live: false });
+    renderPanel();
+    expect(await screen.findByText("The recording stopped at 1:12:40")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Record the rest/ })).toBeInTheDocument();
   });
 
   /* One device, one microphone (#1726). */
@@ -368,6 +404,20 @@ describe("recording the room (#1541)", () => {
     );
     return engine;
   };
+
+  it.each([
+    ["The microphone is muted", { status: "recording", muted: true }],
+    ["Quest Board can’t reach the server", { status: "stopping", offline: true }],
+  ])("says %s", async (words, view) => {
+    onDevice({ sessionId: "s-14", ...view });
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it("offers Try again for a piece refused while it still records", async () => {
+    const engine = onDevice({ sessionId: "s-14", status: "recording", problem: { title: "Quest Board can’t save it", text: "The disk is full." } });
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(engine.retry).toHaveBeenCalled();
+  });
 
   it("offers no second recording while this device records another session, and leads to it", async () => {
     onDevice({ sessionId: "s-13", label: "Session 13", status: "recording" });
