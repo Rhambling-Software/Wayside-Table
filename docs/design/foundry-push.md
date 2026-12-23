@@ -537,5 +537,7 @@ and, when `show`, calls core's `Journal.show(journal, {force: false, users})`.
 (it waits 10 minutes at most); a take-back waits as long as any command.
 Foundry → Quest Board: `event handout_shown` `{kind: journal|image, title, text,
 image}`, reported only for a show to everyone, only for pages whose effective
-default ownership is at least OBSERVER, never for a journal carrying our link;
+default ownership is at least OBSERVER, never for a journal carrying our link,
+and without the parts of a page the players can't see (an unrevealed secret
+block, an element marked for the GM or an owner: `publicText.js`);
 stored only while a session is in progress.

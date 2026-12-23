@@ -34,6 +34,7 @@ def combat_event(**data):
                 "name": "Ambusher",
                 "initiative": 14,
                 "hidden": True,
+                "name_hidden": True,
                 "defeated": False,
             },
         ],
@@ -77,6 +78,7 @@ async def test_the_holders_combat_is_applied_then_ended(
     assert fight.current == "c2"
     assert [e["name"] for e in fight.entries] == ["Ossian Vale", "Ambusher"]
     assert fight.entries[1]["hidden"] is True
+    assert [e["name_hidden"] for e in fight.entries] == [False, True]
 
     ws.feed(combat_event(round=3, turn=0))
     assert await wait_for(lambda: _fight_is(env, session, lambda f: f.round == 3))

@@ -5,7 +5,9 @@ Quest Board, or, while the session's connected Foundry world runs a combat,
 Foundry does and this module only stores what the holder's module reports.
 
 A player (and the shared screen) never sees an entry the GM marked ``hidden``
-(D399), nor ``current`` when it points at one. Nothing here logs a name.
+(D399), nor ``current`` when it points at one. An entry marked
+``name_hidden`` (its name is kept from the players in Foundry) is there under
+"A creature" (D366). Nothing here logs a name.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.foundry_play import plain
+from app.services.foundry_play import PUBLIC_SPEAKER, plain
 from app.models.campaign_character import CampaignCharacter
 from app.models.session import Session, SessionStatus
 from app.models.session_fight import FIGHT_FOUNDRY, FIGHT_QUEST_BOARD, SessionFight
@@ -105,6 +107,11 @@ def visible(entries: list[dict]) -> list[dict]:
     return [e for e in entries if not e.get("hidden")]
 
 
+def public_name(entry: dict) -> str:
+    """The name a player or the shared screen reads."""
+    return PUBLIC_SPEAKER if entry.get("name_hidden") else entry["name"]
+
+
 def next_names(entries: list[dict], current: str | None) -> list[str]:
     """Names of who goes after *current*, hidden ones skipped, wrapping round
     the order and never naming the current entry. At most NEXT_NAMES."""
@@ -115,15 +122,15 @@ def next_names(entries: list[dict], current: str | None) -> list[str]:
         e = entries[(start + step) % len(entries)]
         if e["id"] == current or e.get("hidden"):
             continue
-        out.append(e["name"])
+        out.append(public_name(e))
         if len(out) >= NEXT_NAMES:
             break
     return out
 
 
 def fight_out(fight: SessionFight, *, gm: bool) -> dict:
-    """The ``Fight`` of the contract. A player's has no hidden entry and no
-    ``current`` that points at one (D399)."""
+    """The ``Fight`` of the contract. A player's has no hidden entry, no
+    ``current`` that points at one (D399) and no name kept from the players."""
     entries = list(fight.entries or [])
     current = fight.current
     if not gm:
@@ -131,7 +138,8 @@ def fight_out(fight: SessionFight, *, gm: bool) -> dict:
         if current in hidden_ids:
             current = None
         entries = [
-            {k: v for k, v in e.items() if k != "character_id"}
+            {k: v for k, v in e.items() if k not in ("character_id", "name_hidden")}
+            | {"name": public_name(e)}
             for e in visible(entries)
         ]
     return {
@@ -152,7 +160,7 @@ def screen_view(fight: SessionFight | None) -> dict | None:
     cur = by_id.get(fight.current)
     return {
         "round": fight.round,
-        "current": None if cur is None or cur.get("hidden") else cur["name"],
+        "current": None if cur is None or cur.get("hidden") else public_name(cur),
         "next": next_names(entries, fight.current) if entries else [],
     }
 
@@ -318,6 +326,7 @@ def validate_combat(data: Any) -> dict | None:
                 "name": name or "Unnamed",
                 "initiative": _initiative(raw.get("initiative")),
                 "hidden": raw.get("hidden") is True,
+                "name_hidden": raw.get("name_hidden") is True,
                 "defeated": raw.get("defeated") is True,
             }
         )
@@ -363,6 +372,7 @@ async def apply_foundry(db: AsyncSession, session: Session, report: dict) -> str
             "name": r["name"],
             "initiative": r["initiative"],
             "hidden": r["hidden"],
+            "name_hidden": r["name_hidden"],
             "kind": "creature",
         }
         for r in rows

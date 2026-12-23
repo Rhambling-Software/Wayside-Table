@@ -425,6 +425,36 @@ async def test_a_report_of_no_combat_leaves_a_quest_board_fight_alone(
     assert (await _fight(db, confirmed_session)).source == "quest_board"
 
 
+async def test_a_name_kept_from_the_players_in_foundry_is_the_gms_only(
+    db: AsyncSession, confirmed_session: Session
+):
+    report = _report(
+        combatants=[
+            {"id": "c1", "name": "Ossian", "initiative": 18, "name_hidden": False},
+            {"id": "c2", "name": "The Duke", "initiative": 14, "name_hidden": True},
+            {"id": "c3", "name": "Wren", "initiative": 9},
+        ],
+        turn=1,
+    )
+    await turns_service.apply_foundry(db, confirmed_session, report)
+    fight = await _fight(db, confirmed_session)
+
+    gm = turns_service.fight_out(fight, gm=True)
+    assert [e["name"] for e in gm["entries"]] == ["Ossian", "The Duke", "Wren"]
+    assert [e["name_hidden"] for e in gm["entries"]] == [False, True, False]
+
+    player = turns_service.fight_out(fight, gm=False)
+    assert [e["name"] for e in player["entries"]] == ["Ossian", "A creature", "Wren"]
+    assert player["current"] == "c2"
+    assert all("name_hidden" not in e for e in player["entries"])
+
+    screen = turns_service.screen_view(fight)
+    assert screen["current"] == "A creature"
+    assert screen["next"] == ["Wren", "Ossian"]
+    fight.current = "c1"
+    assert turns_service.screen_view(fight)["next"] == ["A creature", "Wren"]
+
+
 def test_validate_combat_refuses_other_shapes():
     v = turns_service.validate_combat
     assert v("x") is None and v([]) is None

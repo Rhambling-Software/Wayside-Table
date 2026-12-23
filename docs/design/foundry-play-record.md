@@ -28,6 +28,10 @@ marked **[FR1]**–**[FR4]** below.
   typed chat and the summariser read only the public one. Blind rolls and
   whispers stay `gm`, and so does the turn of a hidden token; a visible token
   whose name players can't see gets a public "A creature's turn (round N)".
+- **Text the players can't see is left out.** An unrevealed secret block and an
+  element marked for the GM or an owner (`data-visibility`) are dropped from
+  chat text and flavor in the module, before the tags are stripped
+  (`publicText.js`). A GM reads the line without them too.
 - **A target that is the speaker is dropped** before any name check (pf2e puts
   the roller in `flags.pf2e.context.target.actor` on a save): it neither names
   nor hides the event. A token's UUID matches by token id; a plain actor UUID by

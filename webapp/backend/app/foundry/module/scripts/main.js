@@ -680,6 +680,10 @@ Hooks.once("ready", () => {
   for (const hook of ["createCombat", "updateCombat", "deleteCombat", "createCombatant", "updateCombatant", "deleteCombatant"]) {
     Hooks.on(hook, () => combatReport.changed());
   }
+  // Whether the players see a creature's name is its token's setting.
+  Hooks.on("updateToken", (_token, change) => {
+    if ("displayName" in change || "name" in change) combatReport.changed();
+  });
   Hooks.on("createScene", () => sceneList.changed());
   Hooks.on("deleteScene", () => sceneList.changed());
 

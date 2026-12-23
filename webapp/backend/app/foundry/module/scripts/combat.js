@@ -8,7 +8,9 @@
 // whole initiative roll is one update per combatant) sends once.
 //
 // Quest Board leaves a combatant Foundry marks `hidden` off the players' view
-// (D399); the name still travels, because the GM's own view lists it.
+// (D399), and shows the players "A creature" for one whose token keeps its name
+// from them (`name_hidden`, D366). Both names still travel, because the GM's own
+// view lists them.
 
 export const MAX_COMBATANTS = 100;
 export const NAME_MAX = 100;
@@ -18,6 +20,14 @@ const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 
 const cleanName = (v) =>
   (typeof v === "string" ? v.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "").slice(0, NAME_MAX);
+
+/** Whether the players can't see a combatant's name on its token; one that
+ *  can't be read counts as hidden, and a combatant with no token has no name
+ *  kept from them. CHECK: combatant.token is the TokenDocument and
+ *  TokenDocument#playersCanSeeName a getter over its displayName mode. */
+function nameHidden(c) {
+  try { return c.token?.playersCanSeeName === false; } catch { return true; }
+}
 
 function initiativeOf(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -45,6 +55,7 @@ export function combatData(combat) {
       name: cleanName(c.name) || "Unnamed",
       initiative: initiativeOf(c.initiative),
       hidden: c.hidden === true,
+      name_hidden: nameHidden(c),
       defeated: c.isDefeated === true || c.defeated === true,
     });
   }

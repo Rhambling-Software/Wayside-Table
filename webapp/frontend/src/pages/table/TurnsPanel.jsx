@@ -180,7 +180,9 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
                   </span>
                   {e.kind !== "character" &&
                     (foundry ? (
-                      <span className="tag">{e.hidden ? "Hidden" : "Shown"}</span>
+                      <span className="tag">
+                        {e.hidden ? "Hidden" : e.name_hidden ? "Name hidden" : "Shown"}
+                      </span>
                     ) : (
                       <Button
                         size="sm"

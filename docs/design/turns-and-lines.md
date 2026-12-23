@@ -17,7 +17,8 @@ session's connected Foundry world is running a combat, Foundry does (D398).
 unique; `source` TEXT CHECK `quest_board`/`foundry`; `foundry_combat_id` TEXT
 NULL; `round` INT NOT NULL DEFAULT 1; `current` TEXT NULL (an entry id);
 `entries` JSONB NOT NULL DEFAULT `[]` — `[{id, name, initiative (number or
-null), hidden (bool), kind ("character"|"creature"|"name"), character_id?}]`,
+null), hidden (bool), kind ("character"|"creature"|"name"), character_id?,
+name_hidden? (bool, a Foundry fight only)}]`,
 kept in turn order (highest initiative first; ties keep their order);
 `started_at`, `updated_at`. A row exists only while a fight runs; ending it
 deletes the row.
@@ -34,7 +35,9 @@ deletes the row.
 
 `Fight` = `{active: true, source, round, current, entries}`. For a player,
 entries that are `hidden` are left out (D399), and so is `current` when it
-points at one. While `source = foundry`, the write routes answer 409 "Foundry
+points at one. An entry with `name_hidden` keeps its place and is named "A
+creature" for a player and on the shared screen (D366); only the GM gets the
+real name and the flag. While `source = foundry`, the write routes answer 409 "Foundry
 is running this fight. Change it in Foundry."
 
 Starting, changing and ending a fight need a confirmed or in-progress session.
@@ -46,11 +49,13 @@ the way it reports other events: on `createCombat`, `updateCombat`,
 `updateCombatant`, `createCombatant`, `deleteCombatant` and `deleteCombat`,
 debounced, only by the holder (as the other reports are). Payload
 `{combat_id, round, turn, combatants: [{id, name, initiative, hidden,
-defeated}]}` in turn order; `deleteCombat` (or a combat with no combatants)
+name_hidden, defeated}]}` in turn order; `deleteCombat` (or a combat with no combatants)
 ends it. The backend writes it into `session_fights` with `source = foundry`
 for the session being played, replacing a Quest Board fight. When Foundry's
 combat ends, the fight row is deleted. `hidden` is Foundry's combatant
-`hidden`. Each new `// CHECK:` Foundry API use is listed in the module.
+`hidden`; `name_hidden` is true when the token's name setting keeps its name
+from the players, and a change to a token's name or that setting reports again.
+Each new `// CHECK:` Foundry API use is listed in the module.
 
 ### Screens
 

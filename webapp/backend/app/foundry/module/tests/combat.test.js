@@ -17,7 +17,19 @@ test("combatData reads round, turn and the combatants in turn order", () => {
   assert.equal(d.round, 3);
   assert.equal(d.turn, 0);
   assert.deepEqual(d.combatants.map((c) => c.name), ["Ossian Vale", "Goblin Boss", "Wren Halloway"]);
-  assert.deepEqual(d.combatants[1], { id: "c2", name: "Goblin Boss", initiative: 14, hidden: true, defeated: false });
+  assert.deepEqual(d.combatants[1], { id: "c2", name: "Goblin Boss", initiative: 14, hidden: true, name_hidden: false, defeated: false });
+});
+
+test("combatData says whose name the players can't see on the token", () => {
+  const unreadable = { get playersCanSeeName() { throw new Error("no"); } };
+  const d = combatData(combat({ turns: [
+    cb("c1", "A", 4, { token: { playersCanSeeName: true } }),
+    cb("c2", "B", 3, { token: { playersCanSeeName: false } }),
+    cb("c3", "C", 2, { token: unreadable }),
+    cb("c4", "D", 1, { token: null }),
+  ] }));
+  assert.deepEqual(d.combatants.map((c) => c.name_hidden), [false, true, true, false]);
+  assert.equal(d.combatants[1].name, "B");
 });
 
 test("combatData reads defeated, an empty initiative, and a turn before the first", () => {

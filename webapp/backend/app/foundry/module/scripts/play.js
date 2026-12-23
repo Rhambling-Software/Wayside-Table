@@ -8,6 +8,7 @@
 // shape), and never logs a name, a roll or a line of chat.
 
 import { PATH_RE, KEY_RE, cleanValue, userId } from "./members.js";
+import { publicHtml } from "./publicText.js";
 
 export const MAX_FIELDS = 20;
 export const BATCH_SIZE = 20;
@@ -26,10 +27,11 @@ export const BOOKMARKS_BUFFERED_MAX = 20;
 
 const UUID_RE = /^(Actor|Scene)\.[A-Za-z0-9.]{1,200}$/;
 
-/** Plain text from a string that may hold HTML: tags gone, spaces collapsed, cut. */
+/** Plain text from a string that may hold HTML: what the players can't see and
+ *  the tags gone, spaces collapsed, cut. */
 export function plainText(value, limit = TEXT_MAX) {
   if (typeof value !== "string") return "";
-  return value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, limit);
+  return publicHtml(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, limit);
 }
 
 /** The request's chat fields if every one passes the shape check, else null.

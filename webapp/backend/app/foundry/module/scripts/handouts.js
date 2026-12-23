@@ -13,6 +13,8 @@
 // is never reported back: that would loop. An image goes as an `https:` address
 // only; a path inside the world is dropped and the image goes by its title.
 
+import { publicHtml } from "./publicText.js";
+
 export const TEXT_MAX = 20000;
 export const TITLE_MAX = 200;
 export const IMAGE_MAX = 500;
@@ -20,10 +22,11 @@ const FLAG_SCOPE = "quest-board";
 
 const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
 
-/** HTML as plain paragraphs: block ends become blank lines, tags and entities go. */
+/** HTML as plain paragraphs: what the players can't see goes first, then block
+ *  ends become blank lines, and tags and entities go. */
 export function htmlToText(html) {
   if (typeof html !== "string") return "";
-  return html
+  return publicHtml(html)
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\/\s*(p|div|h[1-6]|li|blockquote)\s*>/gi, "\n\n")
     .replace(/<[^>]*>/g, "")

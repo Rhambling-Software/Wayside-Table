@@ -154,6 +154,19 @@ describe("the turns panel", () => {
     expect(screen.getByRole("list", { name: "Turn order" })).toHaveTextContent("Ossian Vale");
   });
 
+  it("tells the GM when Foundry keeps a creature's name from the players", async () => {
+    const entries = [
+      entry("a", "The Duke", { kind: "creature", name_hidden: true }),
+      entry("b", "Stirge", { kind: "creature", hidden: true, name_hidden: true }),
+      entry("c", "Guard", { kind: "creature", name_hidden: false }),
+    ];
+    await open({ ...FIGHT, source: "foundry", current: "a", entries });
+    const rows = within(screen.getByRole("list", { name: "Turn order" })).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent(/The Duke.*Name hidden/);
+    expect(within(rows[1]).getByText("Hidden")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Shown")).toBeInTheDocument();
+  });
+
   it("says what the server said when a change does not go through", async () => {
     await open(FIGHT);
     api.nextTurn.mockRejectedValue(new ApiError("Foundry is running this fight. Change it in Foundry.", 409));
