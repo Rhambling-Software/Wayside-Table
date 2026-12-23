@@ -46,6 +46,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
     from app.services import (
         campaign_service,
         fact_suggestions,
+        member_erasure,
         notification_service,
         play_evidence,
         provider_slots,
@@ -245,6 +246,11 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                 seg["voice_number"] = n
                 seg["speaker"] = voice_label(n)
                 seg["track_owner_id"] = voice_owner_id(n)
+
+            # From here to the commit an erasure waits, so it finds what this
+            # saves; one that finished first has already cleared the chat read
+            # next (#1582).
+            await member_erasure.lock(db, session.campaign_id)
 
             # Typed chat from the Foundry play record, as for Discord (D358).
             try:

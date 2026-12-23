@@ -185,6 +185,39 @@ async def test_a_recording_still_to_be_transcribed_will_leave_them_out(
     assert result["left_behind"] is bool(raw)
 
 
+@pytest.mark.parametrize("linked", [True, False])
+@pytest.mark.parametrize("state", ["recording", "processing", "failed", "no audio"])
+async def test_a_waiting_room_recording_is_said(db, audio_root, state, linked):
+    """One track of everybody: a linked account says nothing about whose voice
+    is in it."""
+    table = Table(db)
+    ade = await table.person("Ade", linked=linked)
+    session = await table.session()
+    session.recording_source = "room"
+    folder = room_recording.room_dir(session.id)
+    folder.mkdir(parents=True)
+    if state != "no audio":
+        (folder / "part-1.webm").write_bytes(b"x")
+    if state != "recording":
+        session.audio_file_path = str(folder)
+        session.audio_processing_status = (
+            AudioProcessingStatus.processing
+            if state == "processing"
+            else AudioProcessingStatus.failed
+        )
+    await db.flush()
+
+    result = await run_member_erasure(db, table.campaign.id, ade.id)
+
+    # Nobody known is in a recording whose audio has gone, but with no account
+    # nothing waiting is ruled out.
+    left = state != "no audio" or not linked
+    assert result["recordings_not_ready"] == left
+    assert result["left_behind"] is left
+    [note] = session.erasure_notes
+    assert note["member_user_id"] == str(ade.id)
+
+
 async def test_a_waiting_recording_may_hold_somebody_with_no_account(db, audio_root):
     table = Table(db)
     ade = await table.person("Ade", linked=False)

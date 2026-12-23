@@ -280,6 +280,32 @@ async def test_there_is_a_transcript_but_no_summary_and_the_gms_are_told(
     assert [n.user_id for n in note] == [gm_user.id]
 
 
+async def test_an_erasure_waits_from_before_the_typed_chat_is_read(
+    db, finished_session, same_task_session
+):
+    """The run reads typed chat and saves it as lines: with no lock taken first,
+    an erasure in between would leave the erased person's lines saved after it."""
+    from app.services import member_erasure, play_evidence
+
+    order = []
+    real_lock, real_load = member_erasure.lock, play_evidence.load
+
+    async def lock(*args, **kwargs):
+        order.append("lock")
+        return await real_lock(*args, **kwargs)
+
+    async def load(*args, **kwargs):
+        order.append("read")
+        return await real_load(*args, **kwargs)
+
+    with (
+        patch.object(member_erasure, "lock", lock),
+        patch.object(play_evidence, "load", load),
+    ):
+        await run(finished_session, StubProvider(), db, same_task_session)
+    assert order == ["lock", "read"]
+
+
 async def test_a_server_that_cannot_separate_voices_fails_the_run_plainly(
     db, finished_session, same_task_session, rollback_to_the_start_of_the_run
 ):

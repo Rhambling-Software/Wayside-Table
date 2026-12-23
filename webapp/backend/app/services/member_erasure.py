@@ -81,9 +81,38 @@ def capture_tracks_left(
     to somebody else: it is under the member's account now or one they had
     before, or under one nobody has linked. With no account known, or a volume
     that can't be read, nothing says whose any of it is, so all of it counts.
+    So does a room recording that still has audio: it is one track of everybody.
     """
     if account is None:
         return len(waiting)
+    rooms = {s.id for s in sessions if s.id in waiting and s.recording_source == "room"}
+    held = sum(_room_audio_left(session_id) for session_id in rooms)
+    return held + _separate_tracks_left(
+        sessions,
+        waiting - rooms,
+        member_user_id=member_user_id,
+        account=account,
+        others=others,
+    )
+
+
+def _room_audio_left(session_id: uuid.UUID) -> bool:
+    from app.services.room_recording import room_audio_files
+
+    try:
+        return bool(room_audio_files(session_id))
+    except OSError:
+        return True
+
+
+def _separate_tracks_left(
+    sessions: list[Session],
+    waiting: set[uuid.UUID],
+    *,
+    member_user_id,
+    account: str,
+    others: set[str],
+) -> int:
     ids = {str(session_id) for session_id in waiting}
     try:
         names = [entry.name for entry in get_audio_root().iterdir()]
