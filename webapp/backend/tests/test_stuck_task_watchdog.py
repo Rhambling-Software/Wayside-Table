@@ -97,6 +97,8 @@ async def _cleanup(campaign_id, user_id):
         )
         await db.execute(sa_delete(Campaign).where(Campaign.id == campaign_id))
         await db.execute(sa_delete(User).where(User.id == user_id))
+        # The watchdog commits its own audit row, which would outlive the test.
+        await db.execute(sa_delete(AuditLog).where(AuditLog.event == "tasks.unstuck"))
         await db.commit()
 
 

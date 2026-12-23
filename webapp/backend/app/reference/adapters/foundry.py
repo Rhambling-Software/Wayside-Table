@@ -494,7 +494,9 @@ def _iter_documents(path: Path) -> Iterator[tuple[str, dict]]:
             candidate
             for candidate in path.rglob("*.json")
             if candidate.is_file()
-            and not any(part.startswith(".") for part in candidate.parts)
+            and not any(
+                part.startswith(".") for part in candidate.relative_to(path).parts
+            )
         )
         if not files:
             raise AdapterError(

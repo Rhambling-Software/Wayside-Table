@@ -15,6 +15,7 @@ tests exist to catch.
 
 import json
 import logging
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -164,6 +165,17 @@ def test_pf2e_folder_reads_as_a_pf2e_pack():
     # 4 documents + a two-page journal.
     assert meta.extra["documents"] == 5
     assert len(records) == 6
+
+
+def test_a_pack_inside_a_hidden_folder_is_read(tmp_path):
+    """Only a hidden file or folder inside the pack is skipped."""
+    pack = tmp_path / ".cache" / "pack"
+    shutil.copytree(PF2E_PACK, pack)
+    (pack / ".git").mkdir()
+    (pack / ".git" / "broken.json").write_text("not json")
+    assert [name for name, _ in foundry._iter_documents(pack)] == sorted(
+        p.relative_to(PF2E_PACK).as_posix() for p in PF2E_PACK.rglob("*.json")
+    )
 
 
 def test_pack_licence_is_the_most_common_record_licence():
