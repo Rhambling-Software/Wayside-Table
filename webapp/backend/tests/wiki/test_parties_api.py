@@ -417,6 +417,40 @@ async def test_an_unidentified_item_is_named_as_the_party_knows_it(api, world):
     assert loot["name"] == "Ring of the Drowned Tide"
 
 
+async def test_an_unidentified_item_on_a_hidden_page_keeps_its_name(api, world):
+    """#1627: the line is on everyone's ledger while its page is the GMs'."""
+    ring = await _page(
+        api,
+        world,
+        "Ring of the Drowned Tide",
+        "A plain silver band.",
+        entry_type="artifact",
+        audience={"kind": "gm"},
+    )
+    named = await api(
+        "dana",
+        "PUT",
+        _url(world, f"/lore/{ring['id']}/identity"),
+        json={"player_title": "A tarnished silver ring"},
+    )
+    assert named.status_code == 200
+    made = await api(
+        "dana",
+        "POST",
+        _url(world, "/loot"),
+        json={"name": "Ring of the Drowned Tide", "lore_entry_id": ring["id"]},
+    )
+
+    async def line(who):
+        rows = (await api(who, "GET", _url(world, "/loot"))).json()
+        return next(i for i in rows if i["id"] == made.json()["id"])
+
+    hers = await line("priya")
+    assert hers["name"] == "A tarnished silver ring"
+    assert hers["page"] is None
+    assert (await line("dana"))["name"] == "Ring of the Drowned Tide"
+
+
 # ── XP and gold by character, removal undone ─────────────────────────────────
 
 

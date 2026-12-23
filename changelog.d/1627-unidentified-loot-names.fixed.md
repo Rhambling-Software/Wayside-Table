@@ -1,0 +1,1 @@
+- **[webapp] The loot list keeps an unidentified item's real name from players even when they can't open its page.** Before, the party's name for the item was used only when the player could read the page. (#1627)

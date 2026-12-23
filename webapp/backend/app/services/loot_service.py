@@ -566,8 +566,11 @@ async def restore_gold(db: AsyncSession, entry: GoldLedgerEntry) -> GoldLedgerEn
 class LedgerReader:
     """What one reader may see of the pages and characters a ledger names."""
 
-    def __init__(self, reader):
+    def __init__(self, reader, party_names: dict[uuid.UUID, str] | None = None):
         self._reader = reader
+        #: What the party calls each unidentified item these lines link to,
+        #: including one whose page the reader can't open. Empty for a GM.
+        self.party_names = party_names or {}
 
     @property
     def viewer(self):
@@ -610,20 +613,27 @@ async def ledger_reader(
     ids = {e.holder_entry_id for e in entries} | {e.lore_entry_id for e in entries}
     for row in custody:
         ids |= {row.from_entry_id, row.to_entry_id, row.lore_entry_id}
-    return LedgerReader(await reader_for(db, campaign_id, user_id, ids))
+    reader = await reader_for(db, campaign_id, user_id, ids)
+    party_names = {}
+    linked = {e.lore_entry_id for e in entries} - {None}
+    if linked and not reader.viewer.is_gm:
+        from app.services.wiki_audience import is_unidentified
+
+        rows = await db.execute(
+            select(LoreEntry.id, LoreEntry.player_title, LoreEntry.identified_at).where(
+                LoreEntry.id.in_(linked), LoreEntry.campaign_id == campaign_id
+            )
+        )
+        party_names = {r.id: r.player_title for r in rows if is_unidentified(r)}
+    return LedgerReader(reader, party_names)
 
 
 def loot_view(entry: LootEntry, reader: LedgerReader) -> dict:
     """A line as *reader* reads it (the legacy fields and the new ones)."""
     page = reader.page(entry.lore_entry_id)
-    name = entry.name
-    if page is not None and not reader.viewer.is_gm:
-        linked = reader._reader.pages.get(entry.lore_entry_id)
-        from app.services.wiki_audience import is_unidentified
-
-        if linked is not None and is_unidentified(linked):
-            # The party knows it by the name its page gives it (IS-122).
-            name = page["title"]
+    # The party knows an unidentified item by the name its page gives it
+    # (IS-122), whether or not this reader can open that page (#1627).
+    name = reader.party_names.get(entry.lore_entry_id, entry.name)
     return {
         "id": entry.id,
         "campaign_id": entry.campaign_id,
