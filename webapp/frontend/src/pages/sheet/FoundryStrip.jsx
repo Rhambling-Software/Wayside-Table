@@ -46,6 +46,9 @@ export const SAYS = {
   waiting: "Waiting for Foundry. It goes when a GM opens the world.",
   failed: (error) => `Foundry couldn’t take it: ${error}`,
   retry: "Try again",
+  // #1747: the page looked for 30 s and stopped.
+  noAnswer: "Foundry hasn’t answered yet.",
+  checkAgain: "Check again",
   inFoundry: (name) => (name ? `In Foundry as ${name}` : "In Foundry"),
   heard: (when) => `From Foundry, ${when}`,
   oldModule: "Update the Quest Board module in Foundry to send characters.",
@@ -172,19 +175,27 @@ const listOf = (field) => LISTS[field] ?? "Rows";
  * The server's answer for this page, kept fresh: read on mount, read again
  * after an action, and polled every 2 s (for 30 s) while a send is waiting.
  * `state` is null until the first answer; `{available: false}` draws nothing.
+ * `gaveUp` is true once the 30 s passed with the send still waiting;
+ * `checkAgain` looks for another 30 s. A read that gets no answer keeps what
+ * was there (#1747), so an error and its Try again stay on the page.
  */
 export function useFoundrySheet(campaignId, entryId, enabled = true) {
   const [state, setState] = useState(null);
+  const [gaveUp, setGaveUp] = useState(false);
   const alive = useRef(true);
   const timer = useRef(null);
 
   const read = useCallback(async () => {
     try {
       const answer = await fetchPageFoundrySheet(campaignId, entryId);
-      if (alive.current) setState(answer);
+      if (alive.current) {
+        setState(answer);
+        if (!answer?.waiting) setGaveUp(false);
+      }
       return answer;
-    } catch {
-      if (alive.current) setState({ available: false });
+    } catch (err) {
+      const refused = err?.status >= 400 && err.status < 500;
+      if (alive.current) setState((was) => (was && !refused ? was : { available: false }));
       return null;
     }
   }, [campaignId, entryId]);
@@ -205,20 +216,27 @@ export function useFoundrySheet(campaignId, entryId, enabled = true) {
   // While a send is queued, look again every 2 s for 30 s.
   const waiting = Boolean(state?.waiting);
   useEffect(() => {
-    if (!waiting) return undefined;
+    if (!waiting || gaveUp) return undefined;
     let spent = 0;
     const tick = () => {
       timer.current = setTimeout(async () => {
         spent += POLL_MS;
         await read();
-        if (alive.current && spent < POLL_FOR_MS) tick();
+        if (!alive.current) return;
+        if (spent < POLL_FOR_MS) tick();
+        else setGaveUp(true);
       }, POLL_MS);
     };
     tick();
     return () => clearTimeout(timer.current);
-  }, [waiting, read]);
+  }, [waiting, gaveUp, read]);
 
-  return { state, reload: read };
+  const checkAgain = useCallback(async () => {
+    setGaveUp(false);
+    await read();
+  }, [read]);
+
+  return { state, reload: read, gaveUp: waiting && gaveUp, checkAgain };
 }
 
 function Diff({ lines }) {
@@ -334,8 +352,10 @@ function Choice({ campaignId, state, version, onDone, onSheet, name }) {
  */
 export function FoundryStrip({ campaignId, entryId, enabled = true, version, onSheet, foundry, name }) {
   const own = useFoundrySheet(campaignId, entryId, enabled && !foundry);
-  const { state, reload } = foundry ?? own;
+  const { state, reload, gaveUp, checkAgain } = foundry ?? own;
   const [busy, setBusy] = useState(null);
+  // {action, text, again}: what failed, so Try again repeats that and not a
+  // send (#1747). `again` is false when repeating it can't be right.
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [diff, setDiff] = useState(null);
@@ -352,7 +372,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       setNotice(out.delivery === "unchanged" ? SAYS.unchanged : out.delivery === "waiting" ? SAYS.waiting : SAYS.sending);
       await reload();
     } catch (err) {
-      setError(err.message);
+      setError({ action: "send", text: err.message, again: true });
     } finally {
       setBusy(null);
     }
@@ -365,7 +385,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
     try {
       setDiff(await fetchCharacterDiff(campaignId, id));
     } catch (err) {
-      setError(err.message);
+      setError({ action: "diff", text: err.message, again: true });
     } finally {
       setBusy(null);
     }
@@ -385,7 +405,10 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       setNotice(SAYS.updated);
       await reload();
     } catch (err) {
-      setError(err.message);
+      // Refused because something moved: the list on the page is out of date,
+      // and taking Foundry's build again unseen is not a retry.
+      if (err.status === 409) setDiff(null);
+      setError({ action: "update", text: err.message, again: err.status !== 409 });
       await reload();
     } finally {
       setBusy(null);
@@ -410,7 +433,9 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
   const hpAverage = (state.report ?? []).find((r) => r.kind === "hp_average" && Array.isArray(r.levels) && r.levels.length);
   const held = linked && state.state === "differs" && Boolean(state.held);
   const hatNotSent = (state.report ?? []).find((r) => r.kind === "hat_not_sent" && r.text);
-  const sendLabel = busy === "send" || state.waiting ? SAYS.sending : linked ? SAYS.sendAgain : SAYS.send;
+  const actions = { send, diff: seeDiff, update };
+  const canRepeat = error?.again && (error.action === "send" ? state.can_send : state.state === "differs");
+  const sendLabel = busy === "send" || (state.waiting && !gaveUp) ? SAYS.sending : linked ? SAYS.sendAgain : SAYS.send;
   return (
     <section className="cs-foundry" aria-label="Foundry">
       <div className="row-wrap cs-foundry__row">
@@ -430,6 +455,14 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       {linked && state.connected ? <p className="cs-foundry__fine">{SAYS.controlsLocked}</p> : null}
       {linked && !state.connected ? <p className="cs-foundry__fine">{SAYS.controlsClosed}</p> : null}
       {state.waiting && !busy && !state.connected ? <p className="cs-foundry__fine">{SAYS.waiting}</p> : null}
+      {gaveUp && !busy ? (
+        <p role="status" className="cs-foundry__fine">
+          {state.connected ? `${SAYS.noAnswer} ` : null}
+          <Button variant="quiet" onClick={checkAgain}>
+            {SAYS.checkAgain}
+          </Button>
+        </p>
+      ) : null}
       {held ? <p className="cs-foundry__fine">{SAYS.held}</p> : null}
       {linked && notSent.length ? <p className="cs-foundry__fine">{SAYS.notSent(notSent.join(", "))}</p> : null}
       {linked && otherEdition ? <p className="cs-foundry__fine">{SAYS.otherEdition(otherEdition.rules, otherEdition.names.join(", "))}</p> : null}
@@ -461,11 +494,11 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       {diff ? <Diff lines={diff.lines} /> : null}
       {error ? (
         <InlineError>
-          {error}
-          {state.can_send ? (
+          {error.text}
+          {canRepeat ? (
             <>
               {" "}
-              <Button variant="quiet" onClick={send}>
+              <Button variant="quiet" onClick={actions[error.action]} disabled={Boolean(busy)}>
                 {SAYS.retry}
               </Button>
             </>

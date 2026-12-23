@@ -4,9 +4,9 @@
  * Update from Foundry, an old module, and the closed/connected lines.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FoundryStrip, SAYS, lineText, noteText } from "./FoundryStrip.jsx";
+import { FoundryStrip, POLL_FOR_MS, POLL_MS, SAYS, lineText, noteText } from "./FoundryStrip.jsx";
 
 const api = vi.hoisted(() => ({
   fetchPageFoundrySheet: vi.fn(),
@@ -265,4 +265,85 @@ test("a send with nothing new says Foundry already has it", async () => {
   await userEvent.click(await screen.findByRole("button", { name: SAYS.sendAgain }));
   expect(await screen.findByText(SAYS.unchanged)).toBeInTheDocument();
   expect(screen.queryByText(SAYS.sent)).toBeNull();
+});
+
+describe("Try again repeats what failed (#1747)", () => {
+  const differs = { state: "differs", can_send: true, connected: true, differs: { count: 1, summary: ["Level 3 to 4"] } };
+
+  test("a failed Update from Foundry is tried again as an update, never a send", async () => {
+    ask(differs);
+    api.updateFromFoundry.mockRejectedValueOnce(new Error("Quest Board didn't answer.")).mockResolvedValue({ sheet: { version: 5 } });
+    const onSheet = vi.fn();
+    draw({ onSheet });
+    await userEvent.click(await screen.findByRole("button", { name: SAYS.update }));
+    await userEvent.click(await screen.findByRole("button", { name: SAYS.retry }));
+    await waitFor(() => expect(onSheet).toHaveBeenCalledWith({ sheet: { version: 5 } }));
+    expect(api.updateFromFoundry).toHaveBeenCalledTimes(2);
+    expect(api.sendCharacter).not.toHaveBeenCalled();
+    expect(screen.queryByText(/didn't answer/)).toBeNull();
+  });
+
+  test("the error stays when the page can't be read again either", async () => {
+    ask(differs);
+    api.updateFromFoundry.mockRejectedValue(new Error("Quest Board didn't answer."));
+    draw();
+    const button = await screen.findByRole("button", { name: SAYS.update });
+    api.fetchPageFoundrySheet.mockRejectedValue(new Error("Quest Board didn't answer."));
+    await userEvent.click(button);
+    expect(await screen.findByRole("button", { name: SAYS.retry })).toBeEnabled();
+  });
+
+  test("a build that changed since it was looked at is not taken by Try again", async () => {
+    ask(differs);
+    api.fetchCharacterDiff.mockResolvedValue({ hash: "h1", lines: [{ kind: "added", field: "feats", name: "Toughness" }] });
+    api.updateFromFoundry.mockRejectedValue(Object.assign(new Error("Foundry's build changed. Look at what's different again."), { status: 409 }));
+    draw();
+    await userEvent.click(await screen.findByRole("button", { name: SAYS.seeDiff }));
+    await screen.findByText(/Toughness/);
+    await userEvent.click(screen.getByRole("button", { name: SAYS.update }));
+    await screen.findByText(/build changed/);
+    expect(screen.queryByRole("button", { name: SAYS.retry })).toBeNull();
+    expect(screen.queryByText(/Toughness/)).toBeNull();
+    expect(screen.getByRole("button", { name: SAYS.seeDiff })).toBeEnabled();
+  });
+
+  test("a list that failed to load is asked for again", async () => {
+    ask(differs);
+    api.fetchCharacterDiff.mockRejectedValueOnce(new Error("Quest Board didn't answer.")).mockResolvedValue({ hash: "h1", lines: [{ kind: "added", field: "feats", name: "Toughness" }] });
+    draw();
+    await userEvent.click(await screen.findByRole("button", { name: SAYS.seeDiff }));
+    await userEvent.click(await screen.findByRole("button", { name: SAYS.retry }));
+    expect(await screen.findByText(/Toughness/)).toBeInTheDocument();
+    expect(api.sendCharacter).not.toHaveBeenCalled();
+  });
+});
+
+describe("a send nobody answers (#1747)", () => {
+  afterEach(() => vi.useRealTimers());
+  const pass = async (ms) => {
+    for (let t = 0; t < ms; t += POLL_MS) await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+  };
+
+  test("after 30 s the strip says so and offers to check again", async () => {
+    vi.useFakeTimers();
+    ask({ state: "linked", can_send: true, connected: true, waiting: true });
+    draw();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole("button", { name: SAYS.sending })).toBeDisabled();
+    expect(screen.queryByText(SAYS.noAnswer)).toBeNull();
+    await pass(POLL_FOR_MS);
+    expect(screen.getByText(SAYS.noAnswer)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: SAYS.sending })).toBeNull();
+    const asked = api.fetchPageFoundrySheet.mock.calls.length;
+    await pass(POLL_FOR_MS);
+    expect(api.fetchPageFoundrySheet).toHaveBeenCalledTimes(asked);
+
+    fireEvent.click(screen.getByRole("button", { name: SAYS.checkAgain }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.queryByText(SAYS.noAnswer)).toBeNull();
+    ask({ state: "linked", can_send: true, connected: true, waiting: false });
+    await pass(POLL_MS);
+    expect(screen.getByRole("button", { name: SAYS.sendAgain })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: SAYS.checkAgain })).toBeNull();
+  });
 });
