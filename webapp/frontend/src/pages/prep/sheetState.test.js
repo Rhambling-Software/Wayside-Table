@@ -75,6 +75,43 @@ describe("the plan, edited one part a line", () => {
     expect(back.npcs[0].note).toBe("the clerk");
   });
 
+  describe("when a line is taken out, added or moved (#1752)", () => {
+    const LONG = {
+      ...PLAN,
+      scenes: [
+        { text: "The coast road.", shelf_card_id: "card-1", on_shelf: true },
+        { text: "The ferry.", shelf_card_id: "card-2", on_shelf: false },
+        { text: "The camp.", shelf_card_id: null, on_shelf: false },
+      ],
+      npcs: [
+        { name: "Odile Marsh", note: "the surveyor", lore_entry_id: "lore-1", shelf_card_id: "card-3", on_shelf: true },
+        { name: "Aldous Pellow", note: "the clerk", lore_entry_id: "lore-2", shelf_card_id: null, on_shelf: false },
+      ],
+    };
+    const cards = (scenes) => textToPlan({ ...planToText(LONG), scenes }, LONG).scenes.map((s) => s.shelf_card_id);
+
+    it("leaves every other part its own card", () => {
+      expect(cards("The ferry.\nThe camp.")).toEqual(["card-2", null]);
+      expect(cards("Fog.\nThe coast road.\nThe ferry.\nThe camp.")).toEqual([null, "card-1", "card-2", null]);
+      expect(cards("The camp.\nThe ferry.\nThe coast road.")).toEqual([null, "card-2", "card-1"]);
+    });
+
+    it("gives a card to one part only", () => {
+      expect(cards("The coast road.\nThe coast road.\nThe ferry.\nThe camp.")).toEqual(["card-1", null, "card-2", null]);
+    });
+
+    it("leaves the next NPC its own article and card", () => {
+      const [aldous] = textToPlan({ ...planToText(LONG), npcs: "Aldous Pellow — the clerk" }, LONG).npcs;
+      expect(aldous).toEqual({ name: "Aldous Pellow", note: "the clerk", lore_entry_id: "lore-2", shelf_card_id: null });
+    });
+
+    it("draws what is left with its own shelf state", () => {
+      const shown = shownPlan({ ...planToText(LONG), scenes: "The ferry.\nThe camp.", npcs: "Aldous Pellow" }, LONG);
+      expect(shown.scenes.map((s) => s.on_shelf)).toEqual([false, false]);
+      expect(shown.npcs[0].on_shelf).toBe(false);
+    });
+  });
+
   it("draws an edit with the server's shelf state, part by part", () => {
     const shown = shownPlan(planToText(PLAN), PLAN);
     expect(shown.scenes[0].on_shelf).toBe(true);

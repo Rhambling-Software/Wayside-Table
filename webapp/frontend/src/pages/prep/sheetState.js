@@ -75,30 +75,65 @@ const nonBlank = (text) =>
     .filter(Boolean);
 
 /**
+ * The server's part each edited line is, or null for a new one.
+ *
+ * First by its words, so taking a line out or moving one leaves every other
+ * part itself. Then, when the list is as long as it was, a line that matched
+ * nothing is the part that stood in its place, reworded. A longer or shorter
+ * list can't say that: the line after a deleted one stands in its place too.
+ */
+function partsWere(keys, old, keyOf) {
+  const list = old ?? [];
+  const taken = new Set();
+  const take = (i) => {
+    taken.add(i);
+    return list[i];
+  };
+  const were = keys.map((key) => {
+    const i = list.findIndex((o, at) => !taken.has(at) && keyOf(o) === key);
+    return i < 0 ? null : take(i);
+  });
+  if (keys.length !== list.length) return were;
+  return were.map((o, i) => o ?? (taken.has(i) ? null : take(i)));
+}
+
+const partKey = (p) => String(p?.text ?? "").trim();
+const npcKey = (n) => String(n?.name ?? "").trim().toLowerCase();
+
+const linesWere = (parts, old) => partsWere(parts.map(partKey), old, partKey);
+const npcsWere = (npcs, old) => partsWere(npcs.map(npcKey), old, npcKey);
+
+/**
  * The edit form's texts back to the plan the server takes (`PrepPlanIn`).
  *
- * A part keeps the card it went to the shelf as, by its place in the list:
- * rewording a secret is still the same secret. An NPC keeps its wiki article
+ * A part keeps the card it went to the shelf as (`partsWere`): rewording a
+ * secret is still the same secret. An NPC keeps its wiki article
  * only while it keeps its name; renamed, it is somebody else.
  */
 export function textToPlan(text, prev) {
   const was = prev ?? {};
-  const parts = (lines, old) =>
-    nonBlank(lines).map((t, i) => ({ text: t, shelf_card_id: old?.[i]?.shelf_card_id ?? null }));
+  const parts = (lines, old) => {
+    const now = nonBlank(lines).map((t) => ({ text: t }));
+    const were = linesWere(now, old);
+    return now.map((p, i) => ({ ...p, shelf_card_id: were[i]?.shelf_card_id ?? null }));
+  };
+  const npcs = nonBlank(text.npcs).map((line) => {
+    const at = line.indexOf(DASH.trim());
+    return {
+      name: (at > 0 ? line.slice(0, at) : line).trim(),
+      note: at > 0 ? line.slice(at + 1).trim() : "",
+    };
+  });
+  const npcWas = npcsWere(npcs, was.npcs);
   return {
     strong_start: String(text.strong_start ?? "").trim(),
     scenes: parts(text.scenes, was.scenes),
     secrets: parts(text.secrets, was.secrets),
-    npcs: nonBlank(text.npcs).map((line, i) => {
-      const at = line.indexOf(DASH.trim());
-      const name = (at > 0 ? line.slice(0, at) : line).trim();
-      const note = at > 0 ? line.slice(at + 1).trim() : "";
-      const old = was.npcs?.[i];
-      const same = old && old.name?.trim().toLowerCase() === name.toLowerCase();
+    npcs: npcs.map((n, i) => {
+      const old = npcWas[i];
       return {
-        name,
-        note,
-        lore_entry_id: same ? (old.lore_entry_id ?? null) : null,
+        ...n,
+        lore_entry_id: old && npcKey(old) === npcKey(n) ? (old.lore_entry_id ?? null) : null,
         shelf_card_id: old?.shelf_card_id ?? null,
       };
     }),
@@ -108,17 +143,17 @@ export function textToPlan(text, prev) {
 
 /**
  * The plan to draw: the server's, or — while the GM has edited it — the edit,
- * with each part's shelf state taken from the server's part in the same place.
+ * with each part's shelf state taken from the server's part that it is.
  */
 export function shownPlan(localText, serverPlan) {
   if (!localText) return serverPlan ?? null;
   const plan = textToPlan(localText, serverPlan);
-  const onShelf = (list, i) => Boolean(serverPlan?.[list]?.[i]?.on_shelf);
+  const withShelf = (parts, were) => parts.map((p, i) => ({ ...p, on_shelf: Boolean(were[i]?.on_shelf) }));
   return {
     ...plan,
-    scenes: plan.scenes.map((s, i) => ({ ...s, on_shelf: onShelf("scenes", i) })),
-    secrets: plan.secrets.map((s, i) => ({ ...s, on_shelf: onShelf("secrets", i) })),
-    npcs: plan.npcs.map((n, i) => ({ ...n, on_shelf: onShelf("npcs", i) })),
+    scenes: withShelf(plan.scenes, linesWere(plan.scenes, serverPlan?.scenes)),
+    secrets: withShelf(plan.secrets, linesWere(plan.secrets, serverPlan?.secrets)),
+    npcs: withShelf(plan.npcs, npcsWere(plan.npcs, serverPlan?.npcs)),
   };
 }
 

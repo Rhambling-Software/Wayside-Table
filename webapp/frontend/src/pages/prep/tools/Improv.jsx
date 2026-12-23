@@ -60,6 +60,9 @@ function ReadAloud({ initialRun }) {
   const [entry, setEntry] = useState(null);
   const [tone, setTone] = useState(p.tone ?? "");
   const [error, setError] = useState(null);
+  // What the result on screen was made from. The fields above can have moved on
+  // since (#1752), and its name and "Append to…" must not follow them.
+  const [madeFrom, setMadeFrom] = useState({ subject: p.subject ?? "", entry: null });
   const run = useToolRun({ campaignId, sessionId, toolId: "description", initialRun });
 
   const go = () => {
@@ -68,6 +71,7 @@ function ReadAloud({ initialRun }) {
       return;
     }
     setError(null);
+    setMadeFrom({ subject: subject.trim(), entry });
     run.go({
       ...(subject.trim() ? { subject: subject.trim() } : {}),
       ...(entry ? { entry_id: entry.id } : {}),
@@ -76,7 +80,7 @@ function ReadAloud({ initialRun }) {
   };
   const o = run.output ?? {};
   const text = [o.one_liner, o.paragraph].filter(Boolean).join("\n\n");
-  const what = subject.trim() || entry?.title || "Read-aloud";
+  const what = madeFrom.subject || madeFrom.entry?.title || "Read-aloud";
   return (
     <>
       <TextField label="What to describe" value={subject} onChange={setSubject} error={error} placeholder="the assay yard at dusk" />
@@ -99,7 +103,7 @@ function ReadAloud({ initialRun }) {
             what={what}
             text={text}
             title={what}
-            append={entry ? { entryId: entry.id, title: entry.title } : null}
+            append={madeFrom.entry ? { entryId: madeFrom.entry.id, title: madeFrom.entry.title } : null}
           />
         </>
       )}
@@ -116,6 +120,7 @@ function RandomTable({ initialRun }) {
   const [die, setDie] = useState(String(p.die_size ?? 6));
   const [entries, setEntries] = useState([]);
   const [error, setError] = useState(null);
+  const [madeFrom, setMadeFrom] = useState(p.prompt ?? "");
   const run = useToolRun({ campaignId, sessionId, toolId: "random_table", initialRun });
 
   const go = () => {
@@ -124,6 +129,7 @@ function RandomTable({ initialRun }) {
       return;
     }
     setError(null);
+    setMadeFrom(prompt.trim());
     run.go({
       prompt: prompt.trim(),
       die_size: Number(die),
@@ -132,7 +138,7 @@ function RandomTable({ initialRun }) {
   };
   const rows = run.output?.entries ?? [];
   const text = rows.map((e) => `${e.roll}. ${e.text}`).join("\n");
-  const what = prompt.trim() || "Random table";
+  const what = madeFrom || "Random table";
   return (
     <>
       <TextField label="A table of" value={prompt} onChange={setPrompt} error={error} placeholder="what the surveyors want" />
@@ -245,6 +251,7 @@ function Loot({ initialRun }) {
   const [source, setSource] = useState(p.source ?? "");
   const [party, setParty] = useState(p.party_level ?? "");
   const [error, setError] = useState(null);
+  const [madeFrom, setMadeFrom] = useState(p.source ?? "");
   const run = useToolRun({ campaignId, sessionId, toolId: "loot_parcel", initialRun });
 
   const go = () => {
@@ -253,6 +260,7 @@ function Loot({ initialRun }) {
       return;
     }
     setError(null);
+    setMadeFrom(source.trim());
     run.go({ source: source.trim(), ...(party.trim() ? { party_level: party.trim() } : {}) });
   };
   const items = run.output?.items ?? [];
@@ -279,7 +287,7 @@ function Loot({ initialRun }) {
               ))}
             </ul>
           </div>
-          <ResultActions runId={run.runId} what={source.trim() || "Loot"} text={text} wiki={false} />
+          <ResultActions runId={run.runId} what={madeFrom || "Loot"} text={text} wiki={false} />
         </>
       )}
     </>

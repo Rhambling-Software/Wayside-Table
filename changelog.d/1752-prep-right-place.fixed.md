@@ -1,0 +1,1 @@
+- **[webapp] Prep sheets keep links and results with what they belong to.** Deleting or adding a line in the drafted plan no longer moves shelf cards and wiki links to the next scene or NPC, and voice cues or read-aloud text stay with the article they were made for after you pick another. (#1752)

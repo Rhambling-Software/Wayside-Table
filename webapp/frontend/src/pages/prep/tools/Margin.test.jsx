@@ -277,6 +277,43 @@ describe("Improv (IS-340)", () => {
   });
 });
 
+describe("a result once the fields have moved on (#1752)", () => {
+  it("keeps the name it was made from", async () => {
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(
+      ready("run-1", "description", { one_liner: "The gates are shut.", paragraph: "Lamplight on wet stone." }),
+    );
+    renderAt();
+    const drawer = await openDrawer("Improv");
+    const box = within(drawer).getByRole("textbox", { name: "What to describe" });
+    await userEvent.type(box, "the assay yard");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Write it" }));
+    await within(drawer).findByText("Lamplight on wet stone.");
+    await userEvent.clear(box);
+    await userEvent.type(box, "the ferry");
+    expect(within(drawer).getByRole("button", { name: "Add to shelf: the assay yard" })).toBeInTheDocument();
+  });
+
+  it("offers voice cues for the NPC they were made for, not the one picked since", async () => {
+    campaignsApi.fetchLoreEntries.mockResolvedValue([
+      { id: "n1", title: "Sister Quill", entry_type: "npc" },
+      { id: "n2", title: "Captain Thane", entry_type: "npc" },
+    ]);
+    workbenchApi.generateWorkbenchTool.mockResolvedValue(ready("run-v", "npc_voice", { cues: ["Whispers"] }));
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Voice cues" }));
+    await userEvent.type(within(drawer).getByRole("searchbox"), "qu");
+    await userEvent.click(await within(drawer).findByRole("button", { name: /Sister Quill/ }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Find their voice" }));
+    await within(drawer).findByText("Whispers");
+    await userEvent.click(within(drawer).getByRole("button", { name: /Take off Sister Quill/ }));
+    await userEvent.type(within(drawer).getByRole("searchbox"), "th");
+    await userEvent.click(await within(drawer).findByRole("button", { name: /Captain Thane/ }));
+    expect(within(drawer).getByRole("button", { name: /^Append to Sister Quill/ })).toBeInTheDocument();
+    expect(within(drawer).queryByRole("button", { name: /^Append to Captain Thane/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("NPCs", () => {
   it("draws an NPC for this sheet, and Conjure another", async () => {
     workbenchApi.drawWorkbenchItem.mockResolvedValue({

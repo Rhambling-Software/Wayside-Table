@@ -205,6 +205,9 @@ function VoiceCues({ initialRun }) {
   const { campaignId, sessionId } = usePrepTools();
   const [entry, setEntry] = useState(null);
   const [error, setError] = useState(null);
+  // What the result on screen was made from. The picker can have moved on
+  // since (#1752), and its name and "Append to…" must not follow them.
+  const [madeFor, setMadeFor] = useState(null);
   const run = useToolRun({ campaignId, sessionId, toolId: "npc_voice", initialRun });
   const go = () => {
     if (!entry) {
@@ -212,10 +215,11 @@ function VoiceCues({ initialRun }) {
       return;
     }
     setError(null);
+    setMadeFor(entry);
     run.go({ entry_id: entry.id });
   };
   const cues = run.output?.cues ?? [];
-  const who = entry?.title ?? "them";
+  const who = madeFor?.title ?? "them";
   return (
     <>
       <ArticlePicker campaignId={campaignId} label="For" value={entry} onChange={setEntry} entryType="npc" />
@@ -245,7 +249,7 @@ function VoiceCues({ initialRun }) {
             text={cues.map((c) => `- ${c}`).join("\n")}
             title={`${who} — voice`}
             kind="npc"
-            append={entry ? { entryId: entry.id, title: entry.title } : null}
+            append={madeFor ? { entryId: madeFor.id, title: madeFor.title } : null}
           />
         </>
       )}
