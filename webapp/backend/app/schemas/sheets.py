@@ -65,9 +65,14 @@ class CreationChoices(BaseModel):
 
 class SheetPatch(BaseModel):
     """Autosave (D40): the changes, on the version the page loaded. A
-    ``null`` value clears (a source value, an override, an audience)."""
+    ``null`` value clears (a source value, an override, an audience).
+
+    ``resources_rev`` is the hot half its lists were read with. Without the
+    current one, what a list says of its hot columns (a use's ``spent``) is
+    old, and the sheet's own is kept (#1708)."""
 
     expected_version: int
+    resources_rev: int | None = None
     data: dict[str, Any] | None = None
     entries: EntriesPatch | None = None
     overrides: dict[str, OverrideIn | None] | None = None
@@ -89,7 +94,9 @@ class EntryPost(BaseModel):
 class ResourceOp(BaseModel):
     """One change to the hot half. ``row`` + ``column`` change one hot
     column of one row of a list (an ``entries`` row's id, a ``rows`` row's
-    index): Cast's ``expended``, a feature's ``spent``."""
+    index): Cast's ``expended``, a feature's ``spent``. ``name`` is what a
+    ``rows`` row is called: its index can be out of date, and then the row of
+    that name is the one changed (#1708)."""
 
     path: str = Field(max_length=200)
     op: Literal["set", "add", "reset"]
@@ -97,6 +104,7 @@ class ResourceOp(BaseModel):
     part: Literal["current", "temp"] | None = None
     row: str | int | None = None
     column: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, max_length=200)
 
 
 class ResourcesIn(BaseModel):

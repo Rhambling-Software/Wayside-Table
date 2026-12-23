@@ -1942,26 +1942,7 @@ async def apply(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict:
         db, ctx, change, kind="level_up", summary=summary
     )
     # Hit points gained are hit points had: the current rises with the max.
-    hp_after = (evaluation.get("values") or {}).get("hp.max")
-    hp = (sheet.resources or {}).get("hp")
-    if (
-        _num(hp_before)
-        and _num(hp_after)
-        and hp_after > hp_before
-        and isinstance(hp, Mapping)
-        and _num(hp.get("current"))
-    ):
-        res = copy.deepcopy(sheet.resources or {})
-        res["hp"] = {
-            **hp,
-            "current": min(hp["current"] + hp_after - hp_before, hp_after),
-        }
-        sheet.resources = res
-        sheet.resources_rev = (sheet.resources_rev or 0) + 1
-        await db.flush()
-        state = S._state(sheet)
-        evaluation = S.run(ctx, state, resolved)
-        await S.write_projection(db, ctx, state, evaluation)
+    evaluation = await S.hp_follows_max(db, ctx, hp_before, resolved, evaluation)
     milestone = await _milestone(db, ctx, n, now)
     # The level is reached, by its player or by the GM: nothing is waiting.
     await clear_mark(db, ctx)

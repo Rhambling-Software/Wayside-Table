@@ -41,6 +41,13 @@ export const initialEditor = {
   from: null,
   base: null,
   draft: EMPTY_DRAFT,
+  /**
+   * The `resources_rev` the draft's lists are up with (#1708). A list is saved
+   * whole, uses spent and all, so the save names it: when it is not the
+   * sheet's own any more (or is null, not known) the server keeps what was
+   * spent at the table since.
+   */
+  hotBase: null,
   save: "saved",
   savedAt: null,
   failures: 0,
@@ -102,12 +109,15 @@ export const draftSize = (d) =>
   creationSize(d.creation);
 export const isDirty = (state) => draftSize(state.draft) > 0;
 
+const hasList = (data) => Object.values(data).some(Array.isArray);
+
 /** The PATCH for the draft, on the version the edits sit on. */
 export function saveBody(state, toWire) {
   const { data, visibility, locks } = state.draft;
   const entries = state.draft.entries ?? {};
   const body = { expected_version: state.base };
   if (Object.keys(data).length) body.data = data;
+  if (hasList(data) && Number.isInteger(state.hotBase)) body.resources_rev = state.hotBase;
   if (Object.keys(entries).length) {
     const update = Object.entries(entries)
       .filter(([, fields]) => fields !== null)
@@ -165,6 +175,66 @@ export function withHot(sheet, hot) {
     derivations: hot.derivations ?? sheet.derivations,
     absent: hot.absent ?? sheet.absent,
   };
+}
+
+const rowName = (row) => String(row?.name || row?.label || "").trim().toLowerCase();
+
+/**
+ * For each row of *rows*, the index of the row of *old* it is, or null: the
+ * server's own rule (`sheet_keep.match_rows`), because a list has no ids.
+ */
+function matchRows(rows, old, hot) {
+  const cold = (row) =>
+    row && typeof row === "object"
+      ? Object.fromEntries(Object.entries(row).filter(([k, v]) => !hot.has(k) && v !== null && v !== undefined))
+      : row;
+  const found = rows.map(() => null);
+  const free = new Set(old.keys());
+  const claim = (i, j) => {
+    found[i] = j;
+    free.delete(j);
+  };
+  const take = (alike) => {
+    rows.forEach((row, i) => {
+      if (found[i] === null && free.has(i) && alike(row, old[i])) claim(i, i);
+    });
+    rows.forEach((row, i) => {
+      if (found[i] !== null) return;
+      const j = [...free].sort((a, b) => a - b).find((k) => alike(row, old[k]));
+      if (j !== undefined) claim(i, j);
+    });
+  };
+  take((a, b) => same(cold(a), cold(b)));
+  take((a, b) => rowName(a) !== "" && rowName(a) === rowName(b));
+  if (rows.length === old.length) {
+    rows.forEach((_, i) => {
+      if (found[i] === null && free.has(i)) claim(i, i);
+    });
+  }
+  return found;
+}
+
+/**
+ * The lists being typed in, with what was just spent at the table laid over
+ * them. A use typed here and not saved yet stays as typed.
+ */
+function draftWithHot(data, sheet, hot) {
+  let out = data;
+  for (const [field, rows] of Object.entries(hot.rows ?? {})) {
+    const list = data[field];
+    const old = sheet.data?.[field];
+    if (!Array.isArray(list) || !Array.isArray(old)) continue;
+    const columns = new Set(Object.values(rows).flatMap((row) => Object.keys(row ?? {})));
+    const at = matchRows(list, old, columns);
+    const next = list.map((row, i) => {
+      const now = at[i] === null ? null : rows[String(at[i])];
+      if (!now || !row || typeof row !== "object") return row;
+      const untouched = Object.entries(now).filter(([k]) => same(row[k], old[at[i]]?.[k]));
+      return { ...row, ...Object.fromEntries(untouched) };
+    });
+    out = { ...out, [field]: next };
+  }
+  return out;
 }
 
 /** A path's own problems (`attributes[0].value` belongs to `attributes`). */
@@ -247,6 +317,8 @@ export function editorReducer(state, action) {
       return {
         ...state,
         draft: { ...state.draft, data },
+        // The first list typed in was read with the hot half on screen now.
+        hotBase: hasList(state.draft.data) ? state.hotBase : (state.server?.resources_rev ?? null),
         problems: state.problems.filter((p) => fieldOfPath(p.path) !== fieldOfPath(path)),
         refusal: null,
         ...pastRefusal(state),
@@ -281,7 +353,14 @@ export function editorReducer(state, action) {
       if (!s || (action.hot?.resources_rev ?? 0) < (s.resources_rev ?? 0)) return state;
       // A write of mine that landed is past any lock that refused the last one.
       const refusal = action.mine && state.save !== "failed" ? null : state.refusal;
-      return { ...state, server: withHot(s, action.hot), refusal };
+      const next = { ...state, server: withHot(s, action.hot), refusal };
+      // Lists already behind stay behind: the server settles those.
+      if (!hasList(state.draft.data) || state.hotBase === null || state.hotBase !== s.resources_rev) return next;
+      return {
+        ...next,
+        draft: { ...state.draft, data: draftWithHot(state.draft.data, s, action.hot) },
+        hotBase: next.server.resources_rev,
+      };
     }
 
     // A hot write the GM's lock refused: nothing changed on the server, and
@@ -364,7 +443,7 @@ export function editorReducer(state, action) {
 
     // Keep what I typed, on top of what they saved.
     case "keepMine":
-      return { ...state, server: state.current, base: state.current.version, save: "saved", current: null, failures: 0 };
+      return { ...state, server: state.current, base: state.current.version, hotBase: null, save: "saved", current: null, failures: 0 };
 
     // Take what they saved; what I typed goes.
     case "takeTheirs":
@@ -383,6 +462,8 @@ export function editorReducer(state, action) {
         server: action.sheet,
         base: action.sheet.version,
         draft,
+        // What was typed came from another version's lists.
+        hotBase: null,
         // A refusal that left nothing to save is not a failed save.
         save: left > 0 && !restGoes ? state.save : "saved",
         retryable: restGoes ? true : state.retryable,

@@ -750,6 +750,44 @@ describe("the draft", () => {
     });
   });
 
+  describe("a list, saved whole, uses spent and all (#1708)", () => {
+    const wind = { name: "Second Wind", max: 2, spent: 0 };
+    const surge = { name: "Action Surge", max: 1, spent: 0 };
+    const listed = { ...server, resources_rev: 5, data: { ...server.data, limited_uses: [wind, surge] } };
+    const from = editorReducer(initialEditor, { type: "reset", sheet: listed });
+    const type = (state, value) => editorReducer(state, { type: "edit", path: "limited_uses", value });
+    const spent = (rev, rows) => ({ type: "hot", hot: { resources: {}, resources_rev: rev, rows: { limited_uses: rows } } });
+    const renamed = { ...wind, name: "Second Wind (bonus action)" };
+
+    it("says which uses it was read with, and only when there is a list", () => {
+      expect(saveBody(type(from, [renamed, surge]), (a) => a).resources_rev).toBe(5);
+      const level = editorReducer(from, { type: "edit", path: "level", value: 7 });
+      expect(saveBody(level, (a) => a)).not.toHaveProperty("resources_rev");
+    });
+
+    it("takes a use spent at the table while the list is being typed in, wherever its row is now", () => {
+      const s = editorReducer(type(from, [surge, renamed]), spent(6, { 1: { spent: 1 } }));
+      expect(s.draft.data.limited_uses).toEqual([{ ...surge, spent: 1 }, renamed]);
+      expect(saveBody(s, (a) => a).resources_rev).toBe(6);
+    });
+
+    it("keeps a use that was typed here and not saved yet", () => {
+      const s = editorReducer(type(from, [{ ...wind, spent: 2 }, surge]), spent(6, { 0: { spent: 1 }, 1: { spent: 1 } }));
+      expect(s.draft.data.limited_uses.map((r) => r.spent)).toEqual([2, 1]);
+    });
+
+    it("names nothing for a list kept over someone else's save, or from another visit", () => {
+      const current = { ...listed, version: 4, resources_rev: 9 };
+      const mine = editorReducer({ ...type(from, [renamed, surge]), current }, { type: "keepMine" });
+      expect(saveBody(mine, (a) => a)).toEqual({ expected_version: 4, data: { limited_uses: [renamed, surge] } });
+      // Hearing of the table again doesn't make the old list a current one.
+      expect(saveBody(editorReducer(mine, spent(10, {})), (a) => a)).not.toHaveProperty("resources_rev");
+      const restored = { base: 3, draft: { data: { limited_uses: [renamed, surge] }, visibility: {}, locks: {} } };
+      const kept = editorReducer(initialEditor, { type: "reset", sheet: listed, restored });
+      expect(saveBody(kept, (a) => a)).not.toHaveProperty("resources_rev");
+    });
+  });
+
   it("lays only what the draft changes over the server's own values", () => {
     const { sheet, definition } = ossian();
     const live = liveSheet(sheet, definition, { data: { level: 7 }, visibility: {}, locks: {} });

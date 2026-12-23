@@ -70,7 +70,7 @@ from app.models.user import User
 from app.services import foundry_autosend
 from app.services import lore_service, sheet_values, wiki_audience, wiki_text
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_projection
+from app.services import sheet_keep, sheet_projection
 from app.services.audience_service import (
     AUDIENCE_GM,
     AudienceError,
@@ -1451,12 +1451,20 @@ class Change:
         self.problems: list[tuple[str, str]] = []
         self.summary: list[str] = []
         self.changed = False
+        #: The lists in this change are from before something happened at the
+        #: table (#1708): their hot columns are the sheet's, not the change's.
+        self.hot_is_stale = False
 
     # data ---------------------------------------------------------------
 
     def set_data(self, values: Mapping[str, Any]) -> None:
         ctx = self.ctx
         labels: list[str] = []
+        hot = (
+            hot_columns(ctx.definition, linked=ctx.foundry_linked)
+            if self.hot_is_stale
+            else {}
+        )
         for path, value in values.items():
             # ``hp.max`` of a creature is typed by hand (its resource has no
             # formula), and a legacy block's hit points land there (D205).
@@ -1476,6 +1484,8 @@ class Change:
             if found:
                 self.problems.extend(found)
                 continue
+            if path in hot and isinstance(clean, list):
+                clean = sheet_keep.keep_hot_rows(clean, self.data.get(path), hot[path])
             if self.data.get(path) != clean:
                 self.data[path] = clean
                 labels.append(ctx.label(path))
@@ -1833,6 +1843,39 @@ async def _save(
     return resolved, evaluation
 
 
+async def hp_follows_max(
+    db: AsyncSession, ctx: Ctx, before: Any, resolved: Resolved, evaluation: dict
+) -> dict:
+    """The current hit points move by as much as a level, or a version put
+    back, moved the maximum from *before*: gained with it, and given up with
+    it, so that going up, back and up again heals nobody (#1708). Giving some
+    up leaves at least 1. Returns the evaluation, new when they moved."""
+    sheet = ctx.sheet
+    after = (evaluation.get("values") or {}).get("hp.max")
+    hp = (sheet.resources or {}).get("hp")
+    if not (
+        sheet_values._number(before)
+        and sheet_values._number(after)
+        and after != before
+        and isinstance(hp, Mapping)
+        and sheet_values._number(hp.get("current"))
+    ):
+        return evaluation
+    was = hp["current"]
+    now = min(was + after - before, after)
+    if after < before:
+        now = max(now, min(was, 1))
+    if now == was:
+        return evaluation
+    sheet.resources = {**copy.deepcopy(sheet.resources), "hp": {**hp, "current": now}}
+    sheet.resources_rev = (sheet.resources_rev or 0) + 1
+    await db.flush()
+    state = _state(sheet)
+    evaluation = run(ctx, state, resolved)
+    await write_projection(db, ctx, state, evaluation)
+    return evaluation
+
+
 async def patch_sheet(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> dict:
     """Route #5: autosave. Raises :class:`SheetChanged` for a stale
     ``expected_version`` (the router answers 409 with ``current``)."""
@@ -1840,6 +1883,7 @@ async def patch_sheet(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> di
     if body.get("expected_version") != ctx.sheet.version:
         raise SheetChanged()
     change = Change(ctx)
+    change.hot_is_stale = body.get("resources_rev") != ctx.sheet.resources_rev
     if body.get("creation"):
         from app.services import sheet_creation
 
@@ -1904,7 +1948,11 @@ async def restore(
 ) -> dict:
     """Route #10, "Put back": the source half as that version left it, as a
     new ``restore`` version. A player's Put back keeps the GM's locks, and
-    the locked values as they are now."""
+    the locked values as they are now.
+
+    What happened at the table since is not undone (#1708): uses spent and
+    spells cast stay so, damage stays taken, and each field stays as private
+    as it has since become (D408)."""
     _editor(ctx)
     if expected_version != ctx.sheet.version:
         raise SheetChanged()
@@ -1922,6 +1970,8 @@ async def restore(
             "game's. It is kept, but can't be put back onto this sheet.",
             409,
         )
+    before = await resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
+    hp_max = (run(ctx, _state(ctx.sheet), before).get("values") or {}).get("hp.max")
     if version.definition_version != ctx.sheet.definition_version:
         # From before (or after) an Update to version n (#958): the sheet goes
         # back onto the definition it had then, which only a GM may decide.
@@ -1970,9 +2020,28 @@ async def restore(
             for r in change.entries
             if not _locked_by(ctx, str(r.get("field")), change.locked)
         ] + copy.deepcopy(kept)
+    hot = hot_columns(ctx.definition, linked=ctx.foundry_linked)
+    sheet_keep.keep_hot_entries(change.entries, ctx.sheet.entries or [], hot)
+    for path, columns in hot.items():
+        if isinstance(change.data.get(path), list):
+            change.data[path] = sheet_keep.keep_hot_rows(
+                change.data[path], (ctx.sheet.data or {}).get(path), columns
+            )
+    change.visibility = sheet_keep.narrower_visibility(
+        ctx.visibility(change.visibility),
+        ctx.visibility(),
+        sheet_keep.audience_columns(ctx.definition, ctx.fields),
+        ctx.roster,
+        [
+            user_id
+            for user_id in ctx.roster.people
+            if _plays(ctx.roster, user_id, ctx.entry, ctx.sheet)
+        ],
+    )
     resolved, evaluation = await _save(
         db, ctx, change, kind="restore", summary=f"Put back version {version.number}"
     )
+    evaluation = await hp_follows_max(db, ctx, hp_max, resolved, evaluation)
     return await sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
 
 
@@ -2219,6 +2288,8 @@ def _row_op(ctx: Ctx, lists: dict, op: Mapping[str, Any], where: str, problems) 
     else:
         rows = lists["data"].get(path)
         index = int(key) if key.isdigit() else -1
+        if op.get("name") and isinstance(rows, list):
+            index = _row_named(rows, str(op["name"]), index)
         holder = (
             rows[index]
             if isinstance(rows, list)
@@ -2250,6 +2321,18 @@ def _row_op(ctx: Ctx, lists: dict, op: Mapping[str, Any], where: str, problems) 
     else:
         holder[column] = new
     lists["changed"] = True
+
+
+def _row_named(rows: list, name: str, index: int) -> int:
+    """Where the row called *name* is: at *index*, unless the list has moved
+    since it was read (#1708)."""
+    name = name.strip().casefold()
+    called = [i for i, row in enumerate(rows) if sheet_keep.row_name(row) == name]
+    if index in called:
+        return index
+    if len(called) != 1:
+        raise SheetError("That list has changed. Reload the page and try again.", 409)
+    return called[0]
 
 
 async def _condition(db, ctx, res, slug, kind, value, where, problems) -> None:
