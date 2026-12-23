@@ -122,6 +122,45 @@ def test_a_code_fence_does_not_make_a_block_into_text():
     assert "hidden" not in wt.render_for(text, viewer("priya"), ROSTER)
 
 
+@pytest.mark.parametrize("mark", ["> ", ">", " >\t", "> > "])
+def test_a_block_inside_a_quotation_is_a_block(mark):
+    """The page draws it as one (#1714), so it is one here too."""
+    text = "\n".join(
+        ["Open.", ""]
+        + [f"{mark}{line}" for line in ("said", ":::gm", "hidden", ":::", "more")]
+    )
+    assert wt.render_for(text, viewer("priya"), ROSTER) == "\n".join(
+        ["Open.", "", f"{mark}said", f"{mark}more"]
+    )
+    assert wt.render_for(text, viewer("dana"), ROSTER) == text
+    wt.check_writable(text, ROSTER, viewer("dana"))
+    assert wt.gm_block_text(text) == f"{mark}hidden".strip()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "> :::gm\n> hidden\n:::\nhidden too",
+        ":::gm\nhidden\n> :::\nhidden too\n:::",
+        "> :::gm\n> > :::\n> hidden\n> :::",
+    ],
+)
+def test_a_block_closes_only_at_the_depth_it_opened(text):
+    assert "hidden" not in wt.render_for(text, viewer("priya"), ROSTER)
+
+
+def test_a_player_cannot_write_a_gm_block_inside_a_quotation():
+    with pytest.raises(wt.WikiTextError):
+        wt.check_writable("> :::gm\n> x\n> :::", ROSTER, viewer("priya"))
+
+
+def test_an_unclosed_block_in_a_quotation_is_kept_closed_by_a_players_edit():
+    text = "Open.\n\n> :::gm\n> hidden"
+    merged = wt.merge_edit(text, "Open.\n\nMine.", viewer("priya"), ROSTER)
+    assert "> hidden\n> :::" in merged
+    assert wt.render_for(merged, viewer("priya"), ROSTER) == "Open.\n\nMine."
+
+
 def test_a_stray_closer_and_an_escaped_marker_are_text():
     text = "a\n:::\n\\:::gm\nb"
     assert wt.render_for(text, viewer("ade"), ROSTER) == text
@@ -148,6 +187,7 @@ def test_windows_line_endings_read_the_same():
         ("a\n:::\n", 2, "isn't open"),
         ("a\n:::gm\nb", 2, "never closed"),
         ("a\n\n:::secret\nb\n:::", 3, ":::gm, :::party, or :::for"),
+        ("> :::gm\n> b\n:::", 1, "End it with > :::"),
         (":::for\nb\n:::", 1, ":::gm, :::party, or :::for"),
         (":::for Sister Quill\nb\n:::", 1, "No character in this campaign"),
         (":::for @Kit\nb\n:::", 1, "Nobody at this table"),

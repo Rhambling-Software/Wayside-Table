@@ -895,8 +895,7 @@ def rewrite_block_names(text: str | None, old_name: str, new_name: str) -> str:
         if list(names) == list(header.names):
             out.append(line)
             continue
-        indent = line[: len(line) - len(line.lstrip(" \t"))]
-        out.append(indent + ":::for " + ", ".join(names))
+        out.append(wiki_text.marker_lead(line) + ":::for " + ", ".join(names))
     return "\n".join(out)
 
 
@@ -919,8 +918,7 @@ def rewrite_party_blocks(text: str | None, old_name: str, new_name: str) -> str:
         ):
             out.append(line)
             continue
-        indent = line[: len(line) - len(line.lstrip(" \t"))]
-        out.append(f"{indent}:::party {new_name}")
+        out.append(f"{wiki_text.marker_lead(line)}:::party {new_name}")
     return "\n".join(out)
 
 

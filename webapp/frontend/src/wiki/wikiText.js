@@ -36,14 +36,21 @@
 
 // ── Lines ────────────────────────────────────────────────────────────────────
 
-/** A marker line: `:::` after only spaces or tabs (`wiki_text.py`'s `MARKER`). */
-export const MARKER = /^[ \t]*:::(.*)$/;
+/** A marker line: `:::` after only spaces or tabs. A quotation's `>` is taken
+ * off before its lines are read, so one inside a quotation is found here too
+ * (`wiki_text.py`'s `MARKER` reads the `>` itself). */
+const LINE_MARKER = /^[ \t]*:::(.*)$/;
+/** A marker line in a text read line by line, inside a quotation or not:
+ * exactly `wiki_text.py`'s `MARKER`. */
+export const MARKER = /^(?:[ \t]*>)*[ \t]*:::(.*)$/;
 /** `\:::`, however many backslashes: how a literal `:::` is written. */
 const ESCAPED = /^([ \t]*)\\(\\*:::.*)$/;
 const HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
 const HR = /^(-{3,}|\*{3,})\s*$/;
 const FENCE_OPEN = /^(`{3,}|~{3,})(.*)$/;
-const QUOTE = /^>\s?(.*)$/;
+/** A quotation's line. Only spaces and tabs may come before or after its `>`,
+ * so this and `wiki_text.py` agree on where a block inside one starts. */
+const QUOTE = /^[ \t]*>[ \t]?(.*)$/;
 const LIST_ITEM = /^([-*+]|\d+[.)])\s+(.*)$/;
 const TABLE_SEP = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/;
 const FOOTNOTE_DEF = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*?)[ \t]*$/;
@@ -120,13 +127,13 @@ function parseBlocks(lines) {
       continue;
     }
 
-    const marker = MARKER.exec(raw);
+    const marker = LINE_MARKER.exec(raw);
     if (marker) {
       flushPara();
       const header = parseHeader(marker[1]);
       const inner = [];
       i += 1;
-      while (i < lines.length && MARKER.exec(lines[i])?.[1]?.trim() !== "" && lines[i].trim() !== ":::") {
+      while (i < lines.length && LINE_MARKER.exec(lines[i])?.[1]?.trim() !== "" && lines[i].trim() !== ":::") {
         inner.push(lines[i]);
         i += 1;
       }
@@ -173,11 +180,11 @@ function parseBlocks(lines) {
       continue;
     }
 
-    if (/^>/.test(t)) {
+    if (QUOTE.test(raw)) {
       flushPara();
       const quote = [];
-      while (i < lines.length && /^>/.test(lines[i].trim())) {
-        quote.push(QUOTE.exec(lines[i].trim())[1]);
+      while (i < lines.length && QUOTE.test(lines[i])) {
+        quote.push(QUOTE.exec(lines[i])[1]);
         i += 1;
       }
       out.push({ type: "blockquote", children: parseBlocks(quote) });

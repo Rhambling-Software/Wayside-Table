@@ -29,8 +29,10 @@ The syntax (drawn in ``shared/wiki.js``'s ``blocks``)::
     The GMs and that party, by name (lane 8 PR 3).
     :::
 
-A marker is any line whose first characters, after spaces or tabs, are
-``:::``. A line starting ``\\:::`` is text (that is how a literal ``:::`` is
+A marker is any line whose first characters, after spaces, tabs or a
+quotation's ``>``, are ``:::``. A block that opens inside a quotation closes
+inside it, at the same depth (``> :::``); the page draws it the same way
+(``wikiText.js``), and the two must stay in step. A line starting ``\\:::`` is text (that is how a literal ``:::`` is
 written, and how old bodies were escaped by the migration). Markers are
 recognised everywhere, code fences included: a fence a writer adds must never
 be able to turn a GM's block into visible text.
@@ -107,14 +109,15 @@ __all__ = [
     "unescape_markers",
 ]
 
-#: A marker line: ``:::`` after optional spaces or tabs.
-MARKER = re.compile(r"^[ \t]*:::(.*)$")
-#: An escaped marker: ``\:::`` after optional spaces or tabs.
-ESCAPED = re.compile(r"^([ \t]*)\\(\\*:::.*)$")
-#: A line escaping touches: ``:::`` after optional spaces or tabs and any
+#: A marker line: ``:::`` after optional spaces, tabs and quotation marks
+#: (``>``). Group 1 is what follows ``:::``; see :func:`marker_lead`.
+MARKER = re.compile(r"^(?:[ \t]*>)*[ \t]*:::(.*)$")
+#: An escaped marker: ``\:::`` where a marker's ``:::`` could be.
+ESCAPED = re.compile(r"^((?:[ \t]*>)*[ \t]*)\\(\\*:::.*)$")
+#: A line escaping touches: ``:::`` where a marker's could be, after any
 #: number of backslashes. Escaping adds one backslash and unescaping takes one
 #: away, so a line that already read ``\:::`` survives the round trip.
-MARKER_LIKE = re.compile(r"^([ \t]*)(\\*:::.*)$")
+MARKER_LIKE = re.compile(r"^((?:[ \t]*>)*[ \t]*)(\\*:::.*)$")
 
 KIND_GM = "gm"
 KIND_PARTY = "party"
@@ -271,10 +274,17 @@ def normalise(text: str | None) -> str:
     return (text or "").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def marker_lead(line: str) -> str:
+    """What a marker line has before its ``:::``: spaces, tabs, ``>``."""
+    return line[: line.index(":::")]
+
+
 @dataclass
 class _Block:
     header: Header
     start: int
+    depth: int = 0
+    """How many quotations deep it opened: only a closer there closes it."""
     end: int | None = None
 
 
@@ -299,24 +309,28 @@ def _scan(lines: list[str]) -> _Scan:
             stacks.append(tuple(stack))
             continue
         header = parse_header(m.group(1))
+        depth = marker_lead(line).count(">")
         if header is None:
-            if stack:
+            if stack and blocks[stack[-1]].depth == depth:
                 stacks.append(tuple(stack))
                 blocks[stack.pop()].end = i
             else:
-                # Nothing is open: a stray closer is only text, and harmless.
+                # Nothing is open here: a stray closer is only text, and
+                # harmless. One at another depth of quotation leaves the
+                # block open, as the page draws it.
                 problems.append((i, "stray"))
-                stacks.append(())
+                stacks.append(tuple(stack))
             continue
         if stack:
             problems.append((i, "nested"))
         if header.kind == KIND_UNKNOWN:
             problems.append((i, "unknown"))
-        blocks.append(_Block(header, i))
+        blocks.append(_Block(header, i, depth))
         stack.append(len(blocks) - 1)
         stacks.append(tuple(stack))
     for index in stack:
-        problems.append((blocks[index].start, "unclosed"))
+        kind = "unclosed_quote" if blocks[index].depth else "unclosed"
+        problems.append((blocks[index].start, kind))
     return _Scan(lines, blocks, stacks, problems)
 
 
@@ -449,6 +463,10 @@ _PROBLEM_TEXT = {
     "nested": "A block can't go inside another block (line {n}).",
     "stray": "Line {n} closes a block that isn't open.",
     "unclosed": "The block that starts on line {n} is never closed with :::.",
+    "unclosed_quote": (
+        "The block that starts on line {n} is inside a quotation and is never "
+        "closed there. End it with > :::."
+    ),
 }
 
 
@@ -512,16 +530,8 @@ def _position_map(old: list[str], new: list[str]) -> list[int]:
 def _balanced(lines: list[str]) -> list[str]:
     """A hidden run that never closes (an unclosed block at the very end) is
     closed where it ends, so whatever a writer adds after it stays theirs."""
-    depth = 0
-    for line in lines:
-        m = MARKER.match(line)
-        if m is None:
-            continue
-        if parse_header(m.group(1)) is None:
-            depth = max(0, depth - 1)
-        else:
-            depth += 1
-    return lines + [":::"] * depth
+    open_blocks = [b for b in _scan(lines).blocks if b.end is None]
+    return lines + [f"{'> ' * block.depth}:::" for block in reversed(open_blocks)]
 
 
 def merge_edit(

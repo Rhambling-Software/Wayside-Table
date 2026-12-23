@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asideLabel, parseInline, parseWikiDoc } from "./wikiText.js";
+import { MARKER, asideLabel, parseInline, parseWikiDoc } from "./wikiText.js";
 
 describe("parseWikiDoc — block structure", () => {
   it("splits paragraphs on blank lines", () => {
@@ -284,6 +284,26 @@ describe("parseInline — web links and pictures (lane 8 PR P3)", () => {
     expect(parseInline("[[Kettlebridge]]")).toEqual([
       { type: "link", embed: false, title: "Kettlebridge", section: null, display: null },
     ]);
+  });
+});
+
+describe("blocks inside a quotation (#1714)", () => {
+  // The server hides exactly these (`tests/wiki/test_wiki_text.py`).
+  it.each(["> ", ">", " >\t"])("draws a GM block written after %j as one", (mark) => {
+    const { blocks } = parseWikiDoc([":::gm", "x", ":::"].map((l) => mark + l).join("\n"));
+    expect(blocks[0].children[0]).toMatchObject({ type: "aside", kind: "gm" });
+    expect(MARKER.test(`${mark}:::gm`)).toBe(true);
+  });
+
+  it("draws no block where the server would not see one", () => {
+    // A no-break space before the marker is not a space to the server.
+    const { blocks } = parseWikiDoc("\u00a0> :::gm\n\u00a0> x\n\u00a0> :::");
+    expect(JSON.stringify(blocks)).not.toContain("aside");
+  });
+
+  it("does not end an outer block at a quoted closer", () => {
+    const { blocks } = parseWikiDoc(":::gm\na\n> :::\nb\n:::");
+    expect(blocks).toHaveLength(1);
   });
 });
 

@@ -70,7 +70,11 @@ class _Gen:
         body = [self.line() for _ in range(self.rng.randint(0, 3))]
         if self.rng.random() < 0.2:
             body.insert(self.rng.randint(0, len(body)), "")
-        return [header, *body, ":::"]
+        block = [header, *body, ":::"]
+        if self.rng.random() < 0.2:
+            # Inside a quotation: the same block, every line with its ``>``.
+            return [f"> {line}".rstrip() for line in block]
+        return block
 
     def valid_text(self) -> str:
         """Paragraphs and blocks, as a writer could have saved them."""
@@ -106,6 +110,9 @@ class _Gen:
                         "  :::for Ossian Vale",
                         "\\:::gm",
                         "```",
+                        "> :::gm",
+                        "> :::",
+                        "> > :::",
                         self.line(),
                     ]
                 ),
@@ -282,7 +289,15 @@ def test_hostile_edits_never_reach_a_hidden_block(seed):
             view.insert(
                 gen.rng.randint(0, len(view)),
                 gen.rng.choice(
-                    [":::", ":::gm", ":::party", ":::for Ossian Vale", "```"]
+                    [
+                        ":::",
+                        ":::gm",
+                        ":::party",
+                        ":::for Ossian Vale",
+                        "```",
+                        "> :::",
+                        "> :::gm",
+                    ]
                 ),
             )
         _check_merge(seed, text, name, "\n".join(view))
@@ -291,7 +306,7 @@ def test_hostile_edits_never_reach_a_hidden_block(seed):
 @pytest.mark.parametrize("seed", range(20))
 def test_the_old_pages_boxes_round_trip_whatever_they_hold(seed):
     rng = random.Random(30000 + seed)
-    pieces = ["", "x", ":::", ":::gm", "a\n\nb", "  \n", "\\:::", "T1 words"]
+    pieces = ["", "x", ":::", ":::gm", "> :::", "a\n\nb", "  \n", "\\:::", "T1 words"]
     for _ in range(50):
         gm = "\n".join(rng.choice(pieces) for _ in range(rng.randint(0, 3)))
         private = "\n".join(rng.choice(pieces) for _ in range(rng.randint(0, 3)))

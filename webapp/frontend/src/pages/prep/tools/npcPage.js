@@ -18,7 +18,8 @@ export function oneLine(value, { alone = true } = {}) {
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^#+\s*/, "");
-  if (alone && /^[ \t]*:::/.test(line)) line = `\\${line}`;
+  // A quotation mark before it makes no difference: `> :::` is one too.
+  if (alone) line = line.replace(/^((?:[ \t]*>)*[ \t]*):::/, "$1\\:::");
   return line;
 }
 
