@@ -81,7 +81,7 @@ import "./Draft.css";
 // and puts each back where it was on approve (#1195). Said beside the draft
 // when the page has any, so the GM doesn't take them for dropped.
 export const GM_TEXT_KEPT = "Your GM-only text isn’t shown here. It stays on the page when you approve.";
-const GM_BLOCK = /^:::[ \t]*gm\b/m;
+const GM_BLOCK = /^(?:[ \t]*>)*[ \t]*:::[ \t]*gm\b/im;
 export function hasGmText(text) {
   return GM_BLOCK.test(text ?? "");
 }
@@ -101,7 +101,28 @@ function rowsFrom(d) {
   if (d?.current_stats != null) return null;
   const rows = d?.current_sidebar_fields;
   if (rows == null) return null;
+  if (d.mode === "suggestion") return rows.map((f) => ({ ...suggestedFrom(f), label: f.label ?? "", value: f.value ?? "" }));
   return rows.map((f) => ({ label: f.label ?? "", value: f.value ?? "", visibility: f.visibility ?? "gm" }));
+}
+
+// A suggested fact or timeline row keeps the audience its player chose until
+// the GM chooses another (`_reviewed_items` on the server). An audience the
+// 3 words below can't say reads as "theirs".
+const THEIRS = "theirs";
+const AUDIENCE_WORDS = { table: "public", gm: "gm" };
+const wordOf = (audience) => AUDIENCE_WORDS[audience.kind] ?? THEIRS;
+
+function suggestedFrom(item) {
+  const audience = item.audience ?? item.suggested_audience ?? null;
+  return {
+    id: item.id,
+    audience,
+    visibility: item.audience ? wordOf(item.audience) : (item.visibility ?? "public"),
+  };
+}
+
+function suggestedPatch({ audience, visibility, ...row }) {
+  return audience && visibility === wordOf(audience) ? { ...row, audience } : { ...row, visibility };
 }
 
 /** A staged value as a line: a sheet's rows (strikes, abilities) read by their text. */
@@ -135,6 +156,10 @@ function formFrom(d) {
     pronouns: d?.current_pronouns ?? "",
     body: d?.current_body ?? "",
     rows: rowsFrom(d),
+    events:
+      d?.mode === "suggestion" && d.current_timeline_events
+        ? d.current_timeline_events.map((e) => ({ ...suggestedFrom(e), title: e.title ?? "", details: e.details ?? "" }))
+        : null,
   };
 }
 
@@ -142,7 +167,8 @@ const sameForm = (a, b) =>
   a.title === b.title &&
   a.pronouns === b.pronouns &&
   a.body === b.body &&
-  JSON.stringify(a.rows) === JSON.stringify(b.rows);
+  JSON.stringify(a.rows) === JSON.stringify(b.rows) &&
+  JSON.stringify(a.events) === JSON.stringify(b.events);
 
 /* ── Who sees a stat row (the server's three old words) ──────────────────── */
 
@@ -162,9 +188,10 @@ const pillOf = (visibility) =>
       ? { kind: "chosen", people: [{ name: "its player" }] }
       : { kind: "gm", people: [] };
 
-function SeesSelect({ label, value, onChange, disabled }) {
+function SeesSelect({ label, value, onChange, disabled, theirs = null }) {
   return (
     <Select label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      {theirs && <option value={THEIRS}>{theirs}</option>}
       {ROW_SEES.map(([v, l]) => (
         <option key={v} value={v}>
           {l}
@@ -499,7 +526,12 @@ export default function Draft() {
 
   const patchBody = () => {
     const body = { current_title: form.title, current_pronouns: form.pronouns || null, current_body: form.body };
-    if (form.rows !== null) body.current_sidebar_fields = form.rows;
+    if (form.rows !== null) {
+      body.current_sidebar_fields = draft.mode === "suggestion" ? form.rows.map(suggestedPatch) : form.rows;
+    }
+    if (form.events !== null) {
+      body.current_timeline_events = form.events.map((e) => suggestedPatch({ id: e.id, audience: e.audience, visibility: e.visibility }));
+    }
     const c = cleanedStats();
     if (c) body.current_stats = c;
     return body;
@@ -802,6 +834,24 @@ export default function Draft() {
   /* The right side: the draft, or the stats it proposes. */
   const notesByKey = Object.fromEntries((draft.current_stats_notes ?? []).filter((n) => n?.key).map((n) => [n.key, n]));
   const statRows = Object.entries(draft.current_stats?.values ?? {});
+  const setItem = (list, i, patch) => setForm((f) => ({ ...f, [list]: f[list].map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
+  const itemSees = (list, item, i, name) => (
+    <div className="draft-row__sees">
+      {item.visibility !== THEIRS && <AudiencePill audience={pillOf(item.visibility)} />}
+      <SeesSelect
+        label="Who sees it"
+        value={item.visibility}
+        disabled={!editable}
+        theirs={item.audience && wordOf(item.audience) === THEIRS ? `Who ${who ?? "they"} chose` : null}
+        onChange={(v) => setItem(list, i, { visibility: v })}
+      />
+      {editable && (
+        <Button size="sm" variant="ghost" aria-label={`Leave out ${name}`} onClick={() => setForm((f) => ({ ...f, [list]: f[list].filter((_, j) => j !== i) }))}>
+          Leave it out
+        </Button>
+      )}
+    </div>
+  );
   let right;
   if (statDraft && (kind === "convert_stats" || draft.current_stats != null)) {
     right = (
@@ -862,7 +912,7 @@ export default function Draft() {
         )}
       </>
     );
-  } else if (form.rows !== null) {
+  } else if (form.rows !== null && kind !== "suggestion") {
     const setRow = (i, patch) => setForm((f) => ({ ...f, rows: f.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
     right = (
       <>
@@ -915,6 +965,43 @@ export default function Draft() {
           disabled={!editable}
           onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
         />
+        {form.rows !== null && (form.rows.length > 0 || editable) && (
+          <>
+            <h3 className="draft-cmp__h">The facts</h3>
+            {form.rows.length > 0 && (
+              <ul className="draft-rows" aria-label="The facts">
+                {form.rows.map((r, i) => (
+                  <li key={r.id ?? `new-${i}`} className="draft-row">
+                    <Field label={`Fact ${i + 1}: what`} value={r.label} maxLength={80} disabled={!editable} onChange={(e) => setItem("rows", i, { label: e.target.value })} />
+                    <Field label="Value" value={r.value} maxLength={300} disabled={!editable} onChange={(e) => setItem("rows", i, { value: e.target.value })} />
+                    {itemSees("rows", r, i, r.label || `fact ${i + 1}`)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {editable && (
+              <Button size="sm" variant="ghost" onClick={() => setForm((f) => ({ ...f, rows: [...f.rows, { label: "", value: "", visibility: "gm" }] }))}>
+                <Icon name="add" /> Add a fact
+              </Button>
+            )}
+          </>
+        )}
+        {form.events?.length > 0 && (
+          <>
+            <h3 className="draft-cmp__h">The timeline</h3>
+            <ul className="draft-rows" aria-label="The timeline">
+              {form.events.map((e, i) => (
+                <li key={e.id} className="draft-row">
+                  <div>
+                    <strong>{e.title}</strong>
+                    {e.details && <p className="muted">{e.details}</p>}
+                  </div>
+                  {itemSees("events", e, i, e.title)}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </>
     );
   }

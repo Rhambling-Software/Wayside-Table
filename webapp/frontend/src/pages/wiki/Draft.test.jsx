@@ -152,6 +152,47 @@ describe("a player's suggestion (IS-054)", () => {
     expect(await screen.findByText("The article")).toBeInTheDocument();
   });
 
+  it("sends who the GM chose for each fact and timeline row (#1713)", async () => {
+    const some = { kind: "chosen", people: [{ user_id: "u-marcus" }] };
+    api.fetchLoreSuggestions.mockResolvedValue([
+      {
+        ...SUGGESTION,
+        current_sidebar_fields: [
+          { id: "f1", label: "Home", value: "Tallow Lane", audience: { kind: "table" } },
+          { id: "f2", label: "Debt", value: "40 gold", audience: some },
+          { id: "f3", label: "Age", value: "50", visibility: "public" },
+        ],
+        current_timeline_events: [{ id: "t1", title: "Drowned", details: null, visibility: "public" }],
+      },
+    ]);
+    api.patchLoreDraft.mockImplementation(async (_c, _e, _d, body) => ({ ...SUGGESTION, ...body }));
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    const facts = await screen.findByRole("list", { name: "The facts" });
+    // The words of the suggestion are still there to change.
+    expect(screen.getByLabelText("The text")).toBeInTheDocument();
+    const [home, debt] = within(facts).getAllByLabelText("Who sees it");
+    expect(home).toHaveValue("public");
+    expect(within(debt).getByRole("option", { name: "Who Priya chose" }).selected).toBe(true);
+    await userEvent.selectOptions(home, "gm");
+    await userEvent.click(within(facts).getByRole("button", { name: "Leave out Age" }));
+    const events = screen.getByRole("list", { name: "The timeline" });
+    await userEvent.selectOptions(within(events).getByLabelText("Who sees it"), "gm");
+    await userEvent.click(screen.getByRole("button", { name: "Put it in the page" }));
+    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalled());
+    expect(api.patchLoreDraft).toHaveBeenLastCalledWith(
+      "c1",
+      "entry-1",
+      "sg-1",
+      expect.objectContaining({
+        current_sidebar_fields: [
+          { id: "f1", label: "Home", value: "Tallow Lane", visibility: "gm" },
+          { id: "f2", label: "Debt", value: "40 gold", audience: some },
+        ],
+        current_timeline_events: [{ id: "t1", visibility: "gm" }],
+      }),
+    );
+  });
+
   it("says so when the suggestion has gone", async () => {
     api.fetchLoreSuggestions.mockResolvedValue([]);
     renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");

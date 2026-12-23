@@ -8084,17 +8084,26 @@ Applies the GM's own edits to a draft. It makes no model call.
   "current_pronouns": "string | null",
   "current_body": "string",
   "current_sidebar_fields": [{}],
+  "current_timeline_events": [{}],
   "current_stats": {}
 }
 ```
 
 `current_title` is at most 200 characters and can't be empty. `current_pronouns` is at most 100, `current_body` at most 100000. `current_stats` counts only for stat block and stat conversion drafts, and is checked against the campaign's game system.
 
+For a player's suggestion, `current_sidebar_fields` and `current_timeline_events` are each the whole list, and approving publishes them as they were sent here:
+- A row is matched to the player's by `id`. One left out is removed. A fact with no `id` is the GM's own; a timeline event can't be added.
+- `audience`, sent back as it was read, keeps who the player chose. Without it, `visibility` (`public`, `gm` or `player_private`) is who sees the row. After a change the player's choice is kept in the row's `suggested_audience`, and can be sent back as `audience`.
+- A timeline row's own words can't be changed here.
+
+`current_timeline_events` is ignored for any other draft.
+
 **Response `200`:** the draft, as above.
 
 **Errors:**
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `404`: `"Quest Board can't find that draft. Check the link and try again."`
+- `400`: for a player's suggestion, a message saying what can't be kept: a row that isn't in the suggestion, a fact with no name or value, or stats.
 - `400`: `"current_title cannot be empty"`, or a message that the stat block no longer exists or the stats aren't valid.
 
 ---

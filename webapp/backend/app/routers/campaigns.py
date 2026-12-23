@@ -7809,7 +7809,11 @@ class LoreDraftPatch(BaseModel):
     # tweak values and, crucially, flip each row's player-visibility in the
     # review UI before approving. Rows are re-normalised (visibility clamped,
     # defaulting to 'gm') by the service.
+    #
+    # For a player's suggestion the rows are matched to theirs by ``id``.
     current_sidebar_fields: list[dict] | None = None
+    # A player's suggestion only: who sees each timeline row, and which stay.
+    current_timeline_events: list[dict] | None = None
     # Edited staged stat envelope (#213) — lets the GM correct a proposed stat
     # VALUE before approving a generate_statblock / convert_stats draft. Only
     # ``values`` and ``visibility`` are honoured; ``system`` / ``schema_version``
@@ -7837,6 +7841,8 @@ class LoreDraftResponse(BaseModel):
     # Proposed structured stat-block rows staged for review (generate_statblock
     # only; null for other modes). Each row carries its own per-row visibility.
     current_sidebar_fields: list[dict] | None = None
+    # A player's suggestion only: the timeline rows as they wrote them.
+    current_timeline_events: list[dict] | None = None
     # Proposed structured stat envelope staged for review (#142) — the
     # schema-targeted generate_statblock path; null for free-form / other modes.
     current_stats: dict | None = None
@@ -7868,6 +7874,7 @@ def _draft_response(draft) -> LoreDraftResponse:
         current_body=draft.current_body or "",
         current_linked_session_id=draft.current_linked_session_id,
         current_sidebar_fields=draft.current_sidebar_fields,
+        current_timeline_events=draft.current_timeline_events,
         current_stats=draft.current_stats,
         current_stats_notes=draft.current_stats_notes,
         iteration_count=draft.iteration_count or 0,

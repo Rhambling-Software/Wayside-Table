@@ -107,12 +107,36 @@ async def suggest_edit(
     draft.current_pronouns = pronouns
     draft.current_body = text
     draft.current_linked_session_id = entry.linked_session_id
-    draft.current_sidebar_fields = sidebar_fields
-    draft.current_timeline_events = timeline_events
+    draft.current_sidebar_fields = _with_chosen_audiences(
+        sidebar_fields, entry.sidebar_fields, entry
+    )
+    draft.current_timeline_events = _with_chosen_audiences(
+        timeline_events, entry.timeline_events, entry
+    )
     draft.base_version_id = entry.version_id
     draft.last_error = None
     await db.flush()
     return draft
+
+
+def _with_chosen_audiences(
+    staged: list[dict] | None, page: list[dict] | None, entry: LoreEntry
+) -> list[dict] | None:
+    """*staged* with :data:`_AUDIENCE_CHOSEN` on each row whose audience the
+    player chose: one that is new, or that the page gives another audience."""
+    from app.services import wiki_audience
+
+    if staged is None:
+        return None
+    now = {str(item["id"]): item for item in page or [] if item.get("id")}
+    out = []
+    for item in staged:
+        found = now.get(str(item.get("id")))
+        chosen = found is None or wiki_audience.item_audience(
+            item, entry
+        ) != wiki_audience.item_audience(found, entry)
+        out.append({**item, _AUDIENCE_CHOSEN: True} if chosen else dict(item))
+    return out
 
 
 async def list_suggestions(
@@ -479,8 +503,11 @@ async def patch_draft(
     allowed = {"current_title", "current_pronouns", "current_body"}
     for key, value in updates.items():
         if is_suggestion(draft) and key not in allowed:
-            # A suggestion's facts and timeline are the player's, audiences
-            # and all; the review changes its words (lane 8 PR 2a).
+            # What is published is what the GM chose, so a change that can't
+            # be kept is refused rather than answered as if it were.
+            if key not in _SUGGESTED_ITEMS:
+                raise ValueError("A player's suggestion has no stats to change.")
+            setattr(draft, key, _reviewed_items(key, getattr(draft, key), value))
             continue
         if key == "current_sidebar_fields":
             # Re-normalise edited stat-block rows: clamps each row's visibility
@@ -767,7 +794,19 @@ async def _accept_suggestion(
             for item in (getattr(target, field) or [])
             if not wiki_audience.item_visible(writer, item, target)
         ]
-        updates[field] = list(staged) + hidden
+        # One the GM has hidden from them since they suggested it stays as the
+        # page has it: their copy would publish it again.
+        hidden_ids = {str(item["id"]) for item in hidden if item.get("id")}
+        on_page = {
+            str(item["id"]): item
+            for item in (getattr(target, field) or [])
+            if item.get("id")
+        }
+        updates[field] = [
+            _published_item(item, on_page.get(str(item.get("id"))))
+            for item in staged
+            if str(item.get("id")) not in hidden_ids
+        ] + hidden
     updated = await lore_service.update_lore_entry(
         db, target, updates, editor_id=draft.suggested_by
     )
@@ -775,6 +814,23 @@ async def _accept_suggestion(
     await db.commit()
     refreshed = await lore_service.get_lore_entry(db, updated.id, updated.campaign_id)
     return refreshed or updated
+
+
+def _published_item(item: dict, on_page: dict | None) -> dict:
+    """A suggested row as the page gets it. Unless the player or the GM chose
+    who sees it, that is whoever the page says **now**: it may have been
+    narrowed since the suggestion was made."""
+    out = {
+        k: v
+        for k, v in item.items()
+        if k not in (_SUGGESTED_AUDIENCE, _AUDIENCE_CHOSEN)
+    }
+    if on_page is not None and not item.get(_AUDIENCE_CHOSEN):
+        for key in ("audience", "visibility"):
+            out.pop(key, None)
+            if key in on_page:
+                out[key] = on_page[key]
+    return out
 
 
 # How long a draft may sit in `generating` before a GM is allowed to declare it
@@ -836,6 +892,85 @@ async def discard_draft(db: AsyncSession, draft: LoreEntryDraft) -> None:
 
 
 _VALID_STRUCTURED_VISIBILITY = {"public", "gm", "player_private"}
+
+
+# A suggestion's structured items, each with the text a GM may change in review
+# and the longest it may be.
+_SUGGESTED_ITEMS: dict[str, dict[str, int]] = {
+    "current_sidebar_fields": {"label": 80, "value": 300},
+    "current_timeline_events": {},
+}
+# Kept on a staged item whose audience the GM has changed, so they can put the
+# player's own choice back. Never written to the page.
+_SUGGESTED_AUDIENCE = "suggested_audience"
+# On a staged item whose audience the player or the GM chose, rather than left
+# as the page had it. Never written to the page.
+_AUDIENCE_CHOSEN = "audience_chosen"
+
+
+def _reviewed_items(
+    key: str, staged: list[dict] | None, rows: list[dict] | None
+) -> list[dict] | None:
+    """A suggestion's facts or timeline rows as the GM left them in review.
+
+    *rows* is the whole list. A row is matched to the player's by ``id`` and
+    keeps everything the review doesn't show; one left out is removed; a fact
+    with no ``id`` is the GM's own. A row's ``audience`` is the player's
+    choice, sent back unchanged; without it, ``visibility`` is who the GM chose.
+    Raises ``ValueError`` for anything that can't be kept as sent.
+    """
+    if staged is None or rows is None:
+        if staged is None and not rows:
+            return None
+        raise ValueError(
+            "This suggestion's facts and timeline have changed. Reload it and try again."
+        )
+    limits = _SUGGESTED_ITEMS[key]
+    theirs = {str(item.get("id")): item for item in staged}
+    out: list[dict] = []
+    for row in rows:
+        words = {name: str(row.get(name) or "").strip() for name in limits}
+        row_id = row.get("id")
+        if row_id is None:
+            if not limits:
+                raise ValueError("A review can't add a timeline event.")
+            if not any(words.values()):
+                continue  # A row added and not filled in yet.
+            item: dict[str, Any] = {"id": str(uuid.uuid4())}
+        else:
+            found = theirs.pop(str(row_id), None)
+            if found is None:
+                raise ValueError(
+                    "This suggestion has changed. Reload it and try again."
+                )
+            item = dict(found)
+        if not all(words.values()):
+            raise ValueError("Each fact needs a name and a value.")
+        for name, longest in limits.items():
+            if len(words[name]) > longest:
+                raise ValueError(f"A fact's {name} can be {longest} characters long.")
+        item.update(words)
+        before = (item.get("audience"), item.get("visibility"))
+
+        chosen = item.get(_SUGGESTED_AUDIENCE) or item.get("audience")
+        if row.get("audience") is not None:
+            if row["audience"] != chosen:
+                raise ValueError("Choose who sees it from the list.")
+            item["audience"] = chosen
+            item.pop("visibility", None)
+            item.pop(_SUGGESTED_AUDIENCE, None)
+        else:
+            visibility = row.get("visibility")
+            if visibility not in _VALID_STRUCTURED_VISIBILITY:
+                raise ValueError("Choose who sees it from the list.")
+            if chosen is not None:
+                item[_SUGGESTED_AUDIENCE] = chosen
+            item.pop("audience", None)
+            item["visibility"] = visibility
+        if row_id is None or before != (item.get("audience"), item.get("visibility")):
+            item[_AUDIENCE_CHOSEN] = True
+        out.append(item)
+    return out
 
 
 def _staged_sidebar_rows(rows: list[dict] | None) -> list[dict]:
