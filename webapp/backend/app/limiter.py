@@ -6,6 +6,8 @@ from ipaddress import ip_address
 from fastapi import Request
 from slowapi import Limiter
 
+from app.auth.cookies import SESSION_COOKIE
+
 
 def _is_private_or_loopback(host: str) -> bool:
     """Return True when the immediate peer is a private/loopback address."""
@@ -43,7 +45,7 @@ def get_user_rate_limit_key(request: Request) -> str:
     """Per signed-in person: a hash of the session cookie, else the client IP.
 
     The cookie is hashed so a raw session token is never held as a counter key."""
-    cookie = request.cookies.get("qb_session")
+    cookie = request.cookies.get(SESSION_COOKIE)
     if cookie:
         return "user:" + hashlib.sha256(cookie.encode()).hexdigest()[:32]
     return get_rate_limit_key(request)

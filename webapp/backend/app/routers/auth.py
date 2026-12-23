@@ -18,6 +18,7 @@ from app.auth.link_pages import (
     link_conflict_page,
     link_expired_page,
 )
+from app.auth.cookies import SESSION_COOKIE, cookie_options, cookie_secure
 from app.auth.oidc import (
     build_authorization_url,
     exchange_code_for_tokens,
@@ -71,8 +72,6 @@ def _client_ip(request: Request) -> str:
         request.client.host if request.client else "unknown"
     )
 
-
-_COOKIE_NAME = "qb_session"
 
 #: Marks the browser that started a sign-in, so the callback only signs in that
 #: one. One value per browser rather than per sign-in: two tabs may each start
@@ -210,19 +209,6 @@ def _passes_instance_gate(invite_code: str) -> bool:
     )
 
 
-def _cookie_secure() -> bool:
-    """Return whether auth cookies should require HTTPS."""
-    return settings.app_url.startswith("https://")
-
-
-def _cookie_opts() -> dict:
-    return {
-        "httponly": True,
-        "samesite": "lax",
-        "secure": _cookie_secure(),
-    }
-
-
 def _error_redirect(message: str) -> RedirectResponse:
     """Redirect the browser to the frontend error page with a human-readable message."""
     return RedirectResponse(
@@ -291,7 +277,7 @@ async def login(
         value=browser,
         max_age=_SIGN_IN_COOKIE_SECONDS,
         path="/auth",
-        **_cookie_opts(),
+        **cookie_options(),
     )
     return response
 
@@ -501,10 +487,10 @@ async def callback(
         redirect_target = f"{settings.app_url}/dashboard"
     response = RedirectResponse(url=redirect_target, status_code=302)
     response.set_cookie(
-        key=_COOKIE_NAME,
+        key=SESSION_COOKIE,
         value=session_id,
         max_age=settings.session_ttl_seconds,
-        **_cookie_opts(),
+        **cookie_options(),
     )
     return response
 
@@ -513,7 +499,7 @@ async def callback(
 @limiter.limit("10/minute")
 async def logout(
     request: Request,
-    qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
+    qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
 ) -> JSONResponse:
     """Delete the server-side session and clear the cookie (#1163).
 
@@ -530,7 +516,7 @@ async def logout(
     logger.info("logout", extra={"ip": _client_ip(request)})
 
     response = JSONResponse({"redirect": f"{settings.app_url}/login"})
-    response.delete_cookie(key=_COOKIE_NAME, samesite="lax", secure=_cookie_secure())
+    response.delete_cookie(key=SESSION_COOKIE, samesite="lax", secure=cookie_secure())
     return response
 
 
@@ -597,7 +583,7 @@ async def _linked_discord(db: AsyncSession, user: User) -> PlatformLink | None:
 async def discord_link(
     request: Request,
     token: str = Query(...),
-    qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
+    qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Ask the signed-in user to confirm linking the Discord account behind a token.
@@ -627,7 +613,7 @@ async def discord_link(
 async def confirm_discord_link(
     request: Request,
     token: str = Form(...),
-    qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
+    qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Use the one-time token and link its Discord account to the signed-in user.

@@ -470,7 +470,7 @@ async def test_the_session_cookie_is_kept_from_scripts_and_other_sites(
     cookie = next(
         c
         for c in resp.headers.get_list("set-cookie")
-        if c.startswith(f"{auth._COOKIE_NAME}=")
+        if c.startswith(f"{auth.SESSION_COOKIE}=")
     ).lower()
     assert "httponly" in cookie
     assert "samesite=lax" in cookie

@@ -7,18 +7,19 @@ import uuid
 from fastapi import Cookie, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import HTTPConnection
 
+from app.auth.cookies import SESSION_COOKIE
 from app.auth.session import get_session
 from app.database import get_db
 from app.logging_config import user_id_ctx
+from app.middleware.session_cookie import keep_signed_in
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.user import User
 from app.services import session_service
 
 logger = logging.getLogger(__name__)
-
-_COOKIE_NAME = "qb_session"
 
 
 async def get_screen(
@@ -44,7 +45,8 @@ async def get_screen(
 
 
 async def get_current_user(
-    cookie_token: str | None = Cookie(default=None, alias=_COOKIE_NAME),
+    connection: HTTPConnection,
+    cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Return the authenticated User, or raise 401.
@@ -71,6 +73,7 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Quest Board can't find that person. Check the link and try again.",
         )
+    keep_signed_in(connection, cookie_token)
     # Inject user_id into log context so all downstream log records include it.
     user_id_ctx.set(str(user.id))
     return user

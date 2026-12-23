@@ -32,6 +32,7 @@ from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.request_scope import RequestScopeMiddleware
 from app.middleware.security import SecurityHeadersMiddleware
+from app.middleware.session_cookie import SessionCookieMiddleware
 from app.routers import (
     admin,
     auth,
@@ -199,6 +200,9 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # ── Middleware (outermost first) ────────────────────────────────────────────────
 # FastAPI/Starlette applies middleware in reverse registration order, so the last
 # add_middleware() call here becomes the outermost (first to see requests).
+#
+# Keeps the session cookie alive for as long as the session is used (#1729).
+app.add_middleware(SessionCookieMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestIDMiddleware)
 # Marks request scope so no handler can block on a provider queue (#356).
