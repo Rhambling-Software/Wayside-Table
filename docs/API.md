@@ -285,12 +285,12 @@ Deletes an account (#117): personal data is removed and authored history is
 reassigned to the reserved "Deleted user". The admin route runs the same
 cascade on someone else's account.
 
-Refused while the user **owns** any campaign, trashed ones included (#644) (
+Refused while the user **owns** any campaign, trashed ones included (#644):
 ownership has to move first, by transfer or by
 `PUT /api/admin/campaigns/{id}/owner`. Before #644 the block was being a
 campaign's *only GM*; that no longer blocks, and the campaign is left
 with no GM. Also refused while the user is the only administrator (#835), or
-is the server's owner (D68)) the owner has to hand the server on first (see
+is the server's owner (D68): the owner has to hand the server on first (see
 "The server's own owner" below), whether or not another administrator exists.
 And refused while a campaign import the user started is waiting or being read
 (#1054): it is making a campaign they will own, and it ends within the hour.
@@ -344,7 +344,7 @@ Archived and trashed campaigns contribute nothing.
 | `in_progress` | any member | A session is being played right now | session time |
 | `vote` | any member | A vote-mode proposed session this user hasn't voted on | earliest proposed slot |
 | `rsvp` | any member | A confirmed session in the next 14 days with no RSVP from this user | session time |
-| `approve_transcript` | GM only | A summary awaiting sign-off (`content_approved_at` null) whose audio is `ready`, or `trashed` and still in the trash (a retention mode can move the audio to the trash before the GM has looked) | when the transcript landed |
+| `approve_transcript` | GM only | A summary awaiting sign-off (`content_approved_at` null) whose audio is `ready`, or `trashed` and still in the trash (a retention mode can move the audio to the trash) before the GM has looked | when the transcript landed |
 | `wiki_suggestions` | GM only | Pending suggested wiki updates, one row per campaign with a `count` | null |
 | `question_for_you` | a player | A GM's open question chosen for them (by name or by character), that they haven't posted in; `title` is the question, `href` the thread (IS-152) | when it was asked |
 | `question_for_party` | a player | The same, for a question to the table or the party | when it was asked |
@@ -702,7 +702,7 @@ last reminder before a session is in the bell), `feedback_requested` (sessions;
 the star-and-wish ask, D161, never in the bell), and the GM-only
 `session_at_risk` and `audio_deletion_pending` (gm_tasks, D151).
 `audio_deletion_pending` also carries the warning for a transcript in the
-trash (#680): one row per session, whose sentence names what is about to go)
+trash (#680): one row per session, whose sentence names what is about to go:
 “…'s recording”, “…'s transcript” or “…'s recording and transcript will be
 deleted soon”.
 
@@ -779,8 +779,8 @@ session with no time that isn't canceled.
 
 **`POST` body** `{"t": "<token>", "rsvp": "yes|maybe|no"}` records the answer
 only while `state` is `open` (`200`, `{"session_number", "rsvp"}`). A started or
-canceled session answers `409` (`"Session 14 has started"` / `"Session 14 was
-canceled"`) and records nothing. `400` for an unknown `rsvp`.
+canceled session answers `409` (`"Session 14 has started, so Quest Board didn't record your answer."` /
+`"The GM canceled session 14, so Quest Board didn't record your answer."`) and records nothing. `400` for an unknown `rsvp`.
 
 ---
 
@@ -1648,7 +1648,7 @@ Everything the campaign's front page draws, in one read (#729, CAMP-1): when,
 who is coming, and what still needs doing. Requires campaign membership.
 
 Replaces five or six requests (the next session, its RSVP roster, the at-risk
-evaluation, the open vote's options, and the last session played) none of
+evaluation, the open vote's options, and the last session played): none of
 which the page could draw without.
 
 **Response `200`:**
@@ -1865,12 +1865,12 @@ Whisper won't overturn a common English word the audio genuinely matches,
 whether the names are sent as an initial prompt or as hotwords. What each run
 corrected is reported as `name_snaps` on its summarization run.
 
-Always a list, never null (`[]` means nothing is listed. On `PATCH`, omitting
+Always a list, never null: `[]` means nothing is listed. On `PATCH`, omitting
 it or sending `null` leaves the stored list alone and `[]` clears it. Rejected
 with `422` for more than 20 entries, an entry that is blank or longer than 50
 characters after trimming, or the same entry twice (case-insensitively); with
 `400` for an entry equal to the character's own name, or to another character's
-name in the same campaign) that is a typo, not a rule, and honouring it would
+name in the same campaign: that is a typo, not a rule, and honouring it would
 rewrite every mention of the other character.
 
 ---
@@ -2738,12 +2738,12 @@ transcript content, including a line another member has since had erased, so
 this isn't player-visible.
 
 `hallucinations_dropped` is how many segments the hallucination filter removed
-before this run read the transcript (#569) (Whisper's caption credits, bare
+before this run read the transcript (#569): Whisper's caption credits, bare
 "Thank you.", lone dots, decoder loops, and terms echoed back out of the
 vocabulary prompt. `hallucination_drops` is the same figure split by rule
 (`artefact`, `repetition`, `prompt_echo`, `script_mismatch`, `no_speech`); it is
 `null` for a run that didn't transcribe, where `{}` would claim the filter ran
-and found nothing. Counts only) the dropped lines are never stored or logged.
+and found nothing. Counts only: the dropped lines are never stored or logged.
 
 `name_snaps` is which character names this run's transcript had to be corrected
 to, and how often (#579); `{"Viq": 22}` means 22 mentions were written as one
@@ -2758,18 +2758,18 @@ nothing to fix.
 the transcriber in (#577): `"initial_prompt"`, `"hotwords"`, or `"none"` for a
 run that transcribed with no vocabulary bias at all. `null` means the run
 recorded nothing (it predates the column, or it didn't transcribe, since a
-re-summarization reads a transcript somebody else's ASR produced. Treat it as a
+re-summarization reads a transcript somebody else's ASR produced). Treat it as a
 free-form string rather than a closed set: the styles belong to the provider
 layer and a client written against three of them must not break on a fourth.
 The count of terms isn't carried here, so a run whose campaign wiki was empty
 records the style it would have used. Which style a deployment sends is set with
-`QB_ASR_VOCABULARY_STYLE`) see `docs/OPERATIONS.md` → "Which field the campaign
+`QB_ASR_VOCABULARY_STYLE`: see `docs/OPERATIONS.md` → "Which field the campaign
 names ride in on".
 
 `windows_failed` is which extraction windows the summarizer never returned
 anything for, by index (#572). Beat extraction reads a session in consecutive
 windows, and one that failed every call in every pass is a stretch of the
-session the summary doesn't cover, on the run that motivated this it was
+session the summary doesn't cover: on the run that motivated this it was
 window 4 of 5, the payoff, and the only trace was a worker log line ending in
 the provider's empty error message. The summary itself now says so in a plain
 sentence naming the time range; this is the same fact in a form a client can
@@ -3189,10 +3189,10 @@ Per-speaker statistics read from this session's persisted `transcript_segments`
 rows (#335): segment count, total spoken duration, and first/last timestamp,
 one entry per `(track_owner_id, speaker_label)` pair. Requires GM role.
 
-Answers "how much did each speaker's transcript contain" (useful for
+Answers "how much did each speaker's transcript contain": useful for
 spotting a track with a suspiciously low segment count or spoken duration
 next to the others. It does **not** answer "was this track transcribed at
-all when it had speech") the audio duration captured per track isn't
+all when it had speech": the audio duration captured per track isn't
 stored alongside the rows, so confirming that requires listening to (or
 reprocessing) the source audio; this endpoint can only raise the suspicion,
 not resolve it on its own.
@@ -4373,7 +4373,7 @@ thread instead).
 A GM makes a marked answer, or a confirmed rumor's opening post, canon (IS-146).
 **Request body:** `{ "target": "new", "title": "The twelfth landing", "entry_type": "historical_event" }`:
 a new article whose text is the post, or
-`{ "target": "section", "lore_entry_id": "uuid", "heading": "The twelfth landing" }`;
+`{ "target": "section", "lore_entry_id": "uuid", "heading": "The twelfth landing" }`:
 appended to that article as `## heading` and the post, recorded as a version
 through the wiki's own path. **Response `201`:** `{ "lore_entry_id": "uuid" }`;
 the post then carries `canon`.
@@ -5620,7 +5620,7 @@ Three routes take a picture as `multipart/form-data` with one part, `file`:
 
 `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image/from-url` (GM only, body `{ "url": "https://…" }`) fetches a picture and puts it through the same check as the first row.
 
-A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips every scrap of metadata on every path (EXIF (a phone photo's **GPS** above all), XMP, ICC profiles, JPEG and GIF comments, and PNG text chunks) keeping only what a format needs to render (transparency, and an animation's frame timing). Before the EXIF goes, the orientation it carries is applied to the pixels (#1079): a photograph a phone stored as landscape pixels with `Orientation` 6 is stored upright, as every viewer showed it, and so for each of the eight orientations in a JPEG, a PNG or a WebP. A size told in a refusal, and a map's `width` and `height`, are the upright ones. An orientation that isn't 1 to 8, or an EXIF block that can't be read, is ignored and the picture is stored as its pixels lie. A picture stored before this isn't changed: its orientation went with its EXIF, so one that is on its side is put right by uploading it again. A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
+A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `Content-Type`. It is re-encoded before it is stored, which strips every scrap of metadata on every path: EXIF (a phone photo's **GPS** above all), XMP, ICC profiles, JPEG and GIF comments, and PNG text chunks, keeping only what a format needs to render (transparency, and an animation's frame timing). Before the EXIF goes, the orientation it carries is applied to the pixels (#1079): a photograph a phone stored as landscape pixels with `Orientation` 6 is stored upright, as every viewer showed it, and so for each of the eight orientations in a JPEG, a PNG or a WebP. A size told in a refusal, and a map's `width` and `height`, are the upright ones. An orientation that isn't 1 to 8, or an EXIF block that can't be read, is ignored and the picture is stored as its pixels lie. A picture stored before this isn't changed: its orientation went with its EXIF, so one that is on its side is put right by uploading it again. A WebP is stored as a JPEG, or as a PNG if it has transparency or was stored without loss; the others keep their type.
 
 **The pixels are counted from the picture's header, before anything is decoded (#1074).** Memory to decode a picture goes by its pixels and not by the size of its file: a 450 KB PNG of 12000×12000 in one flat color used to end the backend. The count is width × height × frames, and each side may be at most 16,384. Two kinds cost more to check and count for more, and an animated GIF has a rule of its own:
 
@@ -6099,7 +6099,7 @@ A place has no `rule_ref` when the exporting server no longer has the record, or
 
 **A file older than schema 20** carries the old server's ids. They are dropped, a `rule_ref` in one isn't read, and every row comes in standing alone, with its name, kind, slug and snapshot. That is how such a row has always read on another server. **On the server the file came from it used to find its record again by the id, and no longer does**: export the campaign again from a Quest Board with schema 20 to keep the links.
 
-#### What is in the trash does not travel (#990)
+#### What is in the trash, other than a wiki page, does not travel (#990)
 
 A soft-deleted row other than a wiki page is left out of the archive, `data.json` and the Markdown files alike, and so is everything in the file that hangs off it. An import can't put those rows in the trash, so one in a file could only come back live.
 

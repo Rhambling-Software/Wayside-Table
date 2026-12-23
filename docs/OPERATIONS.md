@@ -257,10 +257,10 @@ transcribed in a fraction of the time. `Admin → AI models` will show the
 difference in the "What your AI can and can't do" panel: the
 bundled server lists two gaps there, the OpenAI-compatible one lists none.
 
-**The numbers behind that trade**: published list rates per hour of audio for
+**The numbers behind that trade** (published list rates per hour of audio for
 every candidate transcription and summarization provider, what a 3.5-hour
 5-player session costs on each, and a side-by-side of what each one keeps and
-for how long: are in the provider evaluation attached to issue #360 (an internal working
+for how long) are in the provider evaluation attached to issue #360 (an internal working
 document, kept out of the published tree). Two
 findings from it are worth knowing even without the file: ASR dominates a
 managed session's bill, so the silence-trimming pre-pass is the biggest cost
