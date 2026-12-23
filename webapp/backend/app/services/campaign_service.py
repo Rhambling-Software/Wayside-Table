@@ -1366,8 +1366,15 @@ async def assign_unlinked_member(
     campaign_id: uuid.UUID,
     unlinked_member_id: uuid.UUID,
     user_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID,
 ) -> CampaignMember:
-    """Assign an imported member stub to a real user account."""
+    """Assign an imported member stub to a real user account.
+
+    The stub's GM role is kept only when *actor_id* owns the campaign: roles
+    are the owner's to give (#644), so for any other GM the person joins as a
+    player, as they would through :func:`add_member`.
+    """
     from sqlalchemy.orm import selectinload
     from app.models.lore_entry import LoreEntryOwner, LoreType
     from app.models.unlinked_member import UnlinkedMember
@@ -1410,10 +1417,13 @@ async def assign_unlinked_member(
                 character_lore_entry_id = entry.id
                 break
 
+    owner_id = await db.scalar(
+        select(Campaign.owner_id).where(Campaign.id == campaign_id)
+    )
     member = CampaignMember(
         campaign_id=campaign_id,
         user_id=user_id,
-        role=stub.role,
+        role=stub.role if actor_id == owner_id else MemberRole.player,
         joined_at=stub.original_joined_at or datetime.now(timezone.utc),
     )
     db.add(member)
@@ -1482,7 +1492,14 @@ async def assign_unlinked_member(
             db, campaign_id, user_id, character.id
         )
 
+    from app.services import invite_service, notification_service
+
+    await invite_service.clear_join_request(db, campaign_id, user_id)
     await db.delete(stub)
+    await db.flush()
+    await notification_service.notify_member_joined(
+        db, campaign_id, user_id, actor_id=actor_id
+    )
     await db.commit()
     await db.refresh(member)
     return member

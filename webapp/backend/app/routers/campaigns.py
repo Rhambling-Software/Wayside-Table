@@ -3199,13 +3199,17 @@ async def assign_unlinked_member(
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberResponse:
-    """Assign an imported member stub to a real user account (GM only)."""
+    """Assign an imported member stub to a real user account (GM only).
+
+    An imported GM comes back as a GM only when the owner assigns them; roles
+    are the owner's to give (#644)."""
     try:
         member = await campaign_service.assign_unlinked_member(
             db,
             campaign_id=campaign_id,
             unlinked_member_id=unlinked_member_id,
             user_id=body.user_id,
+            actor_id=current_user.id,
         )
     except ValueError as exc:
         detail = str(exc)
@@ -3215,6 +3219,23 @@ async def assign_unlinked_member(
             else status.HTTP_400_BAD_REQUEST
         )
         raise HTTPException(status_code=status_code, detail=detail)
+    await audit_service.log_event(
+        db,
+        event="campaign.member.assigned",
+        description=(
+            f"Imported member {unlinked_member_id} assigned to {body.user_id} "
+            f"in campaign {campaign_id}"
+        ),
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="member",
+        target_id=str(body.user_id),
+        context={
+            "unlinked_member_id": str(unlinked_member_id),
+            "role": member.role.value,
+        },
+    )
+    await db.commit()
     members = await campaign_service.list_members(
         db, campaign_id, viewer_id=current_user.id
     )
@@ -4048,6 +4069,7 @@ async def create_milestone(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MilestoneResponse:
     """Create a new milestone (GM only)."""
+    await _validate_session_in_campaign(db, campaign_id, data.session_id)
     milestone = await milestone_service.create_milestone(
         db,
         campaign_id=campaign_id,
@@ -4089,6 +4111,7 @@ async def update_milestone(
     updates = data.model_dump(exclude_unset=True)
     if not updates:
         return MilestoneResponse.model_validate(milestone)
+    await _validate_session_in_campaign(db, campaign_id, updates.get("session_id"))
     updated = await milestone_service.update_milestone(db, milestone, updates)
     return MilestoneResponse.model_validate(updated)
 
@@ -4417,6 +4440,12 @@ async def create_lore_entry(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=_NOT_THIS_CAMPAIGNS_MAP,
         )
+    await _validate_session_in_campaign(
+        db,
+        campaign_id,
+        data.linked_session_id,
+        *(data.session_appearance_ids or ()),
+    )
     try:
         wiki_text.check_writable(data.body, reader.roster, reader.viewer)
         audience = wiki_audience.audience_from_request(
@@ -6133,7 +6162,10 @@ async def get_lore_entry(
     session_stubs: list[SessionStub] = []
     if appearance_ids:
         sessions_result = await db.execute(
-            sel(SessionModel).where(SessionModel.id.in_(appearance_ids))
+            sel(SessionModel).where(
+                SessionModel.id.in_(appearance_ids),
+                SessionModel.campaign_id == campaign_id,
+            )
         )
         session_stubs = [
             SessionStub(
@@ -6572,6 +6604,12 @@ async def update_lore_entry(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=_NOT_THIS_CAMPAIGNS_MAP,
         )
+    await _validate_session_in_campaign(
+        db,
+        campaign_id,
+        updates.get("linked_session_id"),
+        *(session_appearance_ids or ()),
+    )
     if not is_gm:
         allowed_fields = {
             "title",
@@ -7620,6 +7658,11 @@ async def list_handout_reveals(
 ) -> list[HandoutRevealResponse]:
     """Who this handout has been shown to (GM only): the GM's own "who has
     this" list, per session and between."""
+    if await lore_service.get_lore_entry(db, entry_id, campaign_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     roster = await load_roster(db, campaign_id)
     reveals = await handout_service.list_handout_reveals(db, entry_id)
     return [_reveal_response(r, roster) for r in reveals]
@@ -10687,16 +10730,19 @@ async def _require_can_modify_ledger(
 
 
 async def _validate_session_in_campaign(
-    db: AsyncSession, campaign_id: uuid.UUID, session_id: uuid.UUID | None
+    db: AsyncSession, campaign_id: uuid.UUID, *session_ids: uuid.UUID | None
 ) -> None:
-    if session_id is None:
+    """Refuse a write that names a session this campaign doesn't have. A None
+    is a session left out, and passes."""
+    wanted = {session_id for session_id in session_ids if session_id is not None}
+    if not wanted:
         return
-    exists = await db.scalar(
+    found = await db.scalars(
         sel(Session.id).where(
-            Session.id == session_id, Session.campaign_id == campaign_id
+            Session.id.in_(wanted), Session.campaign_id == campaign_id
         )
     )
-    if exists is None:
+    if set(found) != wanted:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="That session isn't in this campaign.",

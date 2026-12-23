@@ -1,0 +1,1 @@
+- **[webapp] Assigning an imported member no longer hands out the GM role unless the campaign's owner does it.** For any other GM, the person joins as a player. Assigning someone also clears their waiting request to join, tells the GMs they joined, and is written to the audit log. (#1625)
