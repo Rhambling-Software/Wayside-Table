@@ -218,6 +218,14 @@ test("set_play sets a linked character's portrait and token, and nothing else (#
   const refused = await w.applier.apply(frame("set_play", { document_id: theirs.id, values: [], picture: { img } }, "c5"));
   assert.equal(refused.frame.error_code, "not_allowed");
   assert.equal(theirs.img, undefined);
+  // An actor the GM linked by hand, sent with adopt: taken on, once (#1765).
+  const adopted = await w.applier.apply(frame("set_play", { document_id: theirs.id, values: [], picture: { img }, adopt: true, link: "L2" }, "c6"));
+  assert.equal(adopted.ok, true, adopted.error);
+  assert.equal(theirs.img, img);
+  assert.equal(theirs.flags["quest-board"].link, "L2");
+  const other = w.makeActor({ type: "character", name: "C", flags: {}, system: {} });
+  const unnamed = await w.applier.apply(frame("set_play", { document_id: other.id, values: [], picture: { img }, adopt: true }, "c7"));
+  assert.equal(unnamed.frame.error_code, "not_allowed");
 });
 
 test("the character kinds are refused when the module cannot apply them", async () => {

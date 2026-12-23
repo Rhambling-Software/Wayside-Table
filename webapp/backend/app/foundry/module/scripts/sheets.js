@@ -521,7 +521,12 @@ export function createCharacterApplier(deps) {
     if (!target) throw new Refused("invalid", "That actor isn't in this world.");
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     // A portrait goes only to an actor Quest Board made or adopted (its link flag).
-    if (picture !== undefined && !target.flags?.[FLAG_SCOPE]) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
+    // An actor the GM linked by hand has no flag until something is sent with
+    // `adopt`: it gets our link flag, as an update's does (#1765).
+    if (picture !== undefined && !qb(target)) {
+      if (payload.adopt !== true || typeof payload.link !== "string" || !payload.link) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
+      patch[`flags.${FLAG_SCOPE}.link`] = payload.link;
+    }
     if (Object.keys(patch).length) await updateActor(target, patch);
     // The party ledger (#1464): coins by the difference, and only the items
     // carrying the ledger's flag.

@@ -499,6 +499,15 @@ def push_hash(payload: dict[str, Any]) -> str:
     )
 
 
+def _aim(payload: dict[str, Any], character: CampaignCharacter) -> None:
+    """Point a payload at the character's actor. One the GM or the name match
+    linked was made in Foundry and may carry no Quest Board flag yet, whatever
+    was chosen for it, so the module is told it may take it on (#1765)."""
+    payload["document_id"] = character.foundry_document_id
+    if character.foundry_link_source != "sent":
+        payload["adopt"] = True
+
+
 async def send(
     db: AsyncSession,
     redis,
@@ -563,7 +572,7 @@ async def _queue_build(
         # Still waiting for the world: the newer build replaces it.
         if push_hash(existing.payload or {}) != digest:
             if existing.kind == "update_character":
-                payload["document_id"] = character.foundry_document_id
+                _aim(payload, character)
             existing.payload = payload
             existing.label = str(
                 ctx.sheet.data.get("name") or character.name or "Unnamed"
@@ -576,7 +585,7 @@ async def _queue_build(
         kind = "create_character"
     else:
         kind = "update_character"
-        payload["document_id"] = character.foundry_document_id
+        _aim(payload, character)
     size = len(str(payload).encode("utf-8"))
     if size > PAYLOAD_MAX:
         raise SheetFoundryError(422, MSG_TOO_BIG)
@@ -922,11 +931,8 @@ async def auto_picture(
         img = safe_img(img)
     if not img:
         return "no_picture"
-    payload = {
-        "document_id": character.foundry_document_id,
-        "values": [],
-        "picture": {"img": img},
-    }
+    payload = {"values": [], "picture": {"img": img}, "link": str(link.id)}
+    _aim(payload, character)
     existing = await foundry_push._active_command(
         db, character.campaign_id, SOURCE_TYPE, character.id, PICTURE_INDEX
     )

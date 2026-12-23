@@ -477,6 +477,8 @@ async def test_a_new_picture_goes_to_the_portrait_and_token(db, world, redis):
         "document_id": character.foundry_document_id,
         "values": [],
         "picture": {"img": PICTURE},
+        "link": str((await link_of(db, row, character)).id),
+        "adopt": True,
     }
     # a hero point reset's stale check never drops it
     kept = await foundry_sheets.drop_stale_resets(db, row.campaign_id, [cmd], NOW)
@@ -488,6 +490,17 @@ async def test_a_new_picture_goes_to_the_portrait_and_token(db, world, redis):
     assert out == "coalesced"
     (cmd,) = await _commands(db, kind="set_play")
     assert cmd.payload["picture"]["img"].endswith("ossian-2.png")
+
+
+async def test_a_picture_for_an_actor_quest_board_made_needs_no_adopting(
+    db, world, redis
+):
+    page, row, character = await _pictured(db, world)
+    character.foundry_link_source = "sent"
+    await db.flush()
+    await foundry_sheets.auto_picture(db, redis, page.id, _by(world), now=NOW)
+    (cmd,) = await _commands(db, kind="set_play")
+    assert "adopt" not in cmd.payload
 
 
 async def test_a_gm_may_set_it_too(db, world, redis):

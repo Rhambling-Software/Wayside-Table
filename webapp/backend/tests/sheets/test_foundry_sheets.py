@@ -477,6 +477,64 @@ async def chosen(db, world, level=3):
     return page, sheet, row, character
 
 
+async def test_a_send_after_keeping_foundrys_may_take_the_actor_on(
+    api, world, db, redis
+):
+    """#1765: "Keep Foundry's" writes nothing to Foundry, so the actor carries
+    no Quest Board flag and the module needs telling, on every later send."""
+    page, sheet, row = await setup(db, world)
+    character = world.characters["Ossian Vale"]
+    await observe(db, row, character, level=5)
+    sheet_row = await db.get(CharacterSheet, uuid.UUID(str(sheet["id"])))
+    r = await api(
+        "priya",
+        "POST",
+        url(world, character, "choose"),
+        json={
+            "choice": "foundry",
+            "confirm": True,
+            "expected_version": sheet_row.version,
+        },
+    )
+    assert r.status_code == 200, r.text
+    r = await api("priya", "POST", url(world, character, "send"), json={"force": True})
+    assert r.status_code == 202, r.text
+    cmd = await db.scalar(select(FoundryCommand))
+    assert cmd.kind == "update_character" and cmd.payload["adopt"] is True
+    # A newer build folded into the waiting one keeps it.
+    sheet_row.data = {**sheet_row.data, "name": "Ossian the Bold"}
+    await db.flush()
+    out = await foundry_sheets.auto_send(
+        db, redis, sheet_row.id, world.users["priya"].id, now=NOW
+    )
+    assert out == "coalesced"
+    await db.refresh(cmd)
+    assert cmd.payload["document"]["name"] == "Ossian the Bold"
+    assert cmd.payload["adopt"] is True
+
+
+async def test_a_send_after_a_failed_adoption_still_adopts(api, world, db, redis):
+    page, sheet, row = await setup(db, world)
+    character = world.characters["Ossian Vale"]
+    await observe(db, row, character, level=5)
+    r = await api(
+        "priya",
+        "POST",
+        url(world, character, "choose"),
+        json={"choice": "quest_board", "confirm": True},
+    )
+    assert r.status_code == 200, r.text
+    first = await db.scalar(select(FoundryCommand))
+    failed = {"ok": False, "error_code": "foundry_error", "error": "No compendium."}
+    await foundry_push.apply_result(db, world.campaign.id, first.id, failed, NOW)
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 202, r.text
+    again = await db.scalar(
+        select(FoundryCommand).where(FoundryCommand.status == "queued")
+    )
+    assert again.payload["adopt"] is True
+
+
 async def test_differs_and_update_from_foundry_with_a_level(api, world, db, redis):
     page, sheet, row, character = await chosen(db, world, level=1)
     state = (await api("priya", "GET", url(world, character, "sheet"))).json()

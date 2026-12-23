@@ -333,7 +333,10 @@ payload is a whole document the adapter built; the browser builds nothing).
 **Create versus update.** The route looks at `foundry_links` (below) and the
 member link: no actor id → `create_character`; an actor id with a link row →
 `update_character`; an actor id with **no** link row is the first-link case
-(section 5), which ends in `update_character` with `adopt: true`. If the
+(section 5), which ends in `update_character` with `adopt: true`. Every later
+build and portrait for an actor Quest Board did not make carries `adopt` too,
+because the choice may have been "Keep Foundry's" (which writes nothing to
+Foundry) and the one adopting command may have failed (#1765). If the
 actor has vanished in Foundry, `update` falls back to the link flag, then to a
 create and answers `created: true` (the existing fall-through), and the server
 moves the link.
