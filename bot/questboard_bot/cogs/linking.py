@@ -89,7 +89,7 @@ class LinkingCog(commands.Cog, name="Linking"):
 
         # Register the token in Quest Board's Redis so /auth/link can consume it.
         try:
-            await self.bot.api.post_linking_token(token, str(user.id))
+            await self.bot.api.post_linking_token(token, str(user.id), user.name)
         except Exception as exc:
             log.warning("Failed to register linking token for user %s: %s", user.id, exc)
             try:
@@ -110,7 +110,8 @@ class LinkingCog(commands.Cog, name="Linking"):
                 f"**Link your Quest Board account**\n\n"
                 f"Use this link to connect your Discord account:\n"
                 f"{link_url}\n\n"
-                f"This link expires in **10 minutes**; after that, run `/link` again."
+                f"It's only for you, so don't share it. It expires in **10 minutes**; "
+                f"after that, run `/link` again."
             )
         except discord.Forbidden:
             log.warning(

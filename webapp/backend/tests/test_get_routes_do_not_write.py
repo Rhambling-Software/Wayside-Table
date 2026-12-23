@@ -86,10 +86,6 @@ ALLOWED: dict[tuple[str, str], str] = {
         "OIDC callback: protocol-bound, protected by the single-use state value "
         "(PKCE); creates/updates the user and starts the session"
     ),
-    ("auth", "discord_link"): (
-        "Discord link: protected by the single-use link token from Redis; "
-        "creates the platform link"
-    ),
     ("content_packs", "export_campaign_pack"): _EXPORT_AUDIT,
     ("content_packs", "export_pack_admin"): _EXPORT_AUDIT,
 }

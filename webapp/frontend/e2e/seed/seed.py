@@ -920,7 +920,7 @@ def link_discord(
     What `/link` does in Discord, step for step: the bot stores a one-time token
     for the Discord account (`POST /api/bot/linking-tokens`, which lands as
     `discord_link:<token>` in Redis DB 0), the person opens `/auth/link?token=`
-    while signed in, and the backend writes a verified `platform_link` and
+    while signed in and confirms, and the backend writes a verified `platform_link` and
     records the outcome for the bot to poll. Nothing is written behind the
     product's back, so attribution below resolves the track the way it would
     for a real table.
@@ -934,7 +934,10 @@ def link_discord(
         ),
         201,
     )
-    landed = client.get(f"{APP}/auth/link", params={"token": token})
+    asked = client.get(f"{APP}/auth/link", params={"token": token})
+    if asked.status_code != 200 or 'action="/auth/link"' not in asked.text:
+        fail(f"{who} wasn't asked to confirm the link (HTTP {asked.status_code})")
+    landed = client.post(f"{APP}/auth/link", data={"token": token})
     if landed.status_code != 200 or "linked=discord" not in str(landed.url):
         fail(
             f"linking {who}'s Discord ended at {landed.url} "

@@ -3,15 +3,21 @@
 import hmac
 import logging
 import re
+import secrets
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Cookie, Depends, Query, Request
+from fastapi import APIRouter, Cookie, Depends, Form, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.link_pages import (
+    link_confirm_page,
+    link_conflict_page,
+    link_expired_page,
+)
 from app.auth.oidc import (
     build_authorization_url,
     exchange_code_for_tokens,
@@ -23,14 +29,21 @@ from app.auth.oidc import (
     validate_id_token,
 )
 from app.auth.session import (
+    DiscordAccount,
+    consume_discord_link_token,
     consume_pkce_state,
     create_session,
     delete_session,
+    get_session,
+    read_discord_link_token,
+    store_discord_link_done,
+    store_discord_link_failure,
     store_pkce_state,
 )
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
+from app.models.platform_link import PlatformLink, PlatformType
 from app.models.user import User
 from app.services import invite_service
 
@@ -60,6 +73,12 @@ def _client_ip(request: Request) -> str:
 
 
 _COOKIE_NAME = "qb_session"
+
+#: Marks the browser that started a sign-in, so the callback only signs in that
+#: one. One value per browser rather than per sign-in: two tabs may each start
+#: one, and either may finish first.
+_SIGN_IN_COOKIE = "qb_sign_in"
+_SIGN_IN_COOKIE_SECONDS = 600  # as long as the state it is checked against
 
 #: The one shape of `?next=` that also carries a campaign invite code
 #: (`_safe_next` handles the general same-origin case separately — see its
@@ -226,6 +245,7 @@ async def login(
     next: str | None = Query(
         default=None, description="Path to redirect to after login"
     ),
+    qb_sign_in: str | None = Cookie(default=None, alias=_SIGN_IN_COOKIE),
 ) -> RedirectResponse:
     """Initiate the OIDC authorization flow with PKCE.
 
@@ -233,6 +253,7 @@ async def login(
     invite code from an allowlisted `/join/<code>` next) in Redis for 10
     minutes, then redirects the browser to the provider's authorization
     endpoint.  next is filtered through `_safe_next` to prevent open redirects.
+    A short-lived cookie marks this browser as the one the callback may sign in.
     """
     logger.info("login_initiated", extra={"ip": _client_ip(request)})
     try:
@@ -253,6 +274,7 @@ async def login(
 
     code_verifier, code_challenge = generate_pkce_pair()
     state = generate_state()
+    browser = qb_sign_in or secrets.token_urlsafe(32)
 
     await store_pkce_state(
         state,
@@ -260,9 +282,18 @@ async def login(
         invite_code or "",
         next_url=safe_next,
         campaign_invite_code=campaign_invite_code,
+        browser=browser,
     )
     auth_url = build_authorization_url(discovery, state, code_challenge)
-    return RedirectResponse(url=auth_url, status_code=302)
+    response = RedirectResponse(url=auth_url, status_code=302)
+    response.set_cookie(
+        key=_SIGN_IN_COOKIE,
+        value=browser,
+        max_age=_SIGN_IN_COOKIE_SECONDS,
+        path="/auth",
+        **_cookie_opts(),
+    )
+    return response
 
 
 @router.get("/callback", include_in_schema=True)
@@ -271,6 +302,7 @@ async def callback(
     request: Request,
     code: str = Query(...),
     state: str = Query(...),
+    qb_sign_in: str | None = Cookie(default=None, alias=_SIGN_IN_COOKIE),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RedirectResponse:
     """Handle the OIDC provider redirect after the user authenticates.
@@ -285,6 +317,17 @@ async def callback(
         logger.warning("auth_invalid_state", extra={"ip": _client_ip(request)})
         return _error_redirect(
             "The sign-in request expired or was already used. Please try again."
+        )
+    # The browser finishing a sign-in must be the one that started it, or a
+    # callback URL sent to someone else would sign them in as the sender.
+    started_by: str = pkce_data.get("browser", "")
+    if not started_by or not hmac.compare_digest(
+        (qb_sign_in or "").encode(), started_by.encode()
+    ):
+        logger.warning("auth_other_browser", extra={"ip": _client_ip(request)})
+        return _error_redirect(
+            "This sign-in was started in another browser, or this browser is "
+            "blocking cookies. Start again from here."
         )
 
     code_verifier: str = pkce_data["code_verifier"]
@@ -498,6 +541,57 @@ async def logout_link(request: Request) -> RedirectResponse:
     return RedirectResponse(url=f"{settings.app_url}/", status_code=302)
 
 
+async def _session_user(db: AsyncSession, qb_session: str | None) -> User | None:
+    """The signed-in user, or None. A browser opened these routes, so the caller
+    sends it to sign in rather than answering 401."""
+    user_id = await get_session(qb_session) if qb_session else None
+    return await db.get(User, uuid.UUID(user_id)) if user_id else None
+
+
+def _sign_in_then_link(token: str) -> RedirectResponse:
+    """Sign in first, then come back to the page that asks to confirm."""
+    next_path = f"/auth/link?token={quote(token)}"
+    return RedirectResponse(url=f"/auth/login?next={quote(next_path)}", status_code=303)
+
+
+async def _link_dead_end(
+    db: AsyncSession, token: str, account: DiscordAccount | None, user: User
+) -> Response | None:
+    """The page for a link that can't be made, or None when it can.
+
+    The bot is told too, so its poller can stop waiting and say the right thing
+    rather than "your link expired" (#392).
+    """
+    if account is None:
+        await store_discord_link_failure(token, "expired")
+        return link_expired_page()
+    taken = await db.scalar(
+        select(PlatformLink.id).where(
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.platform_user_id == account.user_id,
+            PlatformLink.user_id != user.id,
+        )
+    )
+    if taken:
+        # The one dead end a player cannot reason their way out of: running
+        # `/link` again produces this same answer for ever, because the
+        # conflict is on the *other* account. The page names `/unlink`, and the
+        # recorded failure makes the bot's DM name it too (#392).
+        await consume_discord_link_token(token)
+        await store_discord_link_failure(token, "conflict")
+        return link_conflict_page()
+    return None
+
+
+async def _linked_discord(db: AsyncSession, user: User) -> PlatformLink | None:
+    return await db.scalar(
+        select(PlatformLink).where(
+            PlatformLink.user_id == user.id,
+            PlatformLink.platform == PlatformType.discord,
+        )
+    )
+
+
 @router.get("/link")
 @limiter.limit("10/minute")
 async def discord_link(
@@ -506,86 +600,59 @@ async def discord_link(
     qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
-    """Consume a bot-generated Discord linking token and create a platform_link record.
+    """Ask the signed-in user to confirm linking the Discord account behind a token.
 
+    Changes nothing: the page names the account and posts back to make the link.
     If the user is not logged in they are redirected to /auth/login with a
     next= param so they land back here after authenticating.
+    """
+    user = await _session_user(db, qb_session)
+    if user is None:
+        return _sign_in_then_link(token)
+    account = await read_discord_link_token(token)
+    dead_end = await _link_dead_end(db, token, account, user)
+    if dead_end is not None:
+        return dead_end
+    mine = await _linked_discord(db, user)
+    return link_confirm_page(
+        token,
+        account.name,
+        user.effective_display_name,
+        replaces=mine is not None and mine.platform_user_id != account.user_id,
+    )
+
+
+@router.post("/link")
+@limiter.limit("10/minute")
+async def confirm_discord_link(
+    request: Request,
+    token: str = Form(...),
+    qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Use the one-time token and link its Discord account to the signed-in user.
+
     On success, redirects to /profile?linked=discord.
     """
-    from app.auth.link_pages import link_conflict_page, link_expired_page
-    from app.auth.session import (
-        consume_discord_link_token,
-        get_session,
-        store_discord_link_done,
-        store_discord_link_failure,
-    )
-    from app.models.platform_link import PlatformLink, PlatformType
+    user = await _session_user(db, qb_session)
+    if user is None:
+        return _sign_in_then_link(token)
+    account = await consume_discord_link_token(token)
+    dead_end = await _link_dead_end(db, token, account, user)
+    if dead_end is not None:
+        return dead_end
 
-    # Resolve current user without raising 401 — redirect to login instead.
-    current_user: User | None = None
-    if qb_session:
-        user_id = await get_session(qb_session)
-        if user_id:
-            result = await db.execute(select(User).where(User.id == uuid.UUID(user_id)))
-            current_user = result.scalar_one_or_none()
-
-    if current_user is None:
-        next_path = f"/auth/link?token={quote(token)}"
-        return RedirectResponse(
-            url=f"/auth/login?next={quote(next_path)}",
-            status_code=302,
-        )
-
-    # 1. Consume the token (GETDEL — single use, 10-minute TTL set by bot)
-    discord_user_id = await consume_discord_link_token(token)
-    if not discord_user_id:
-        # A browser opened this from a DM, so it gets a page rather than
-        # `{"detail": "..."}` (#392). The bot is told too, so its poller can
-        # stop waiting and say the right thing instead of the timeout message.
-        await store_discord_link_failure(token, "expired")
-        return link_expired_page()
-
-    # 2. Reject if this Discord ID is already linked to a DIFFERENT Questboard user
-    existing_other = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.platform_user_id == discord_user_id,
-            PlatformLink.user_id != current_user.id,
-        )
-    )
-    if existing_other:
-        # The one dead end a player cannot reason their way out of: running
-        # `/link` again produces this same answer for ever, because the
-        # conflict is on the *other* account. The page names `/unlink`, and the
-        # recorded failure makes the bot's DM name it too (#392).
-        await store_discord_link_failure(token, "conflict")
-        return link_conflict_page()
-
-    # 3. Upsert the platform_link for the current user
-    existing_mine = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.user_id == current_user.id,
-            PlatformLink.platform == PlatformType.discord,
-        )
-    )
-    if existing_mine:
-        existing_mine.platform_user_id = discord_user_id
-        existing_mine.verified_at = datetime.now(timezone.utc)
-    else:
-        db.add(
-            PlatformLink(
-                user_id=current_user.id,
-                platform=PlatformType.discord,
-                platform_user_id=discord_user_id,
-                verified_at=datetime.now(timezone.utc),
-            )
-        )
+    mine = await _linked_discord(db, user)
+    if mine is None:
+        mine = PlatformLink(user_id=user.id, platform=PlatformType.discord)
+        db.add(mine)
+    mine.platform_user_id = account.user_id
+    mine.verified_at = datetime.now(timezone.utc)
     await db.commit()
 
-    # 4. Store the completion record so the bot can poll for success (15-min TTL)
-    await store_discord_link_done(token, str(current_user.id))
-
+    # The completion record the bot polls for (15-min TTL).
+    await store_discord_link_done(token, str(user.id))
     return RedirectResponse(
         url=f"{settings.app_url}/profile?linked=discord",
-        status_code=302,
+        status_code=303,
     )

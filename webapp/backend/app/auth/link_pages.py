@@ -1,7 +1,12 @@
-"""The two pages the Discord linking flow can dead-end on (#392, #728).
+"""The pages of the Discord linking flow (#392, #728): one that asks the person
+to confirm the link, and the two it can dead-end on.
 
-`GET /auth/link` is opened by a **browser**, from a link the bot DMs, and two
-of its outcomes used to answer that browser with raw JSON:
+Opening the link only asks. It names both accounts, and the link is made when
+the person presses the button, because the URL can reach someone other than the
+person who ran `/link`.
+
+`GET /auth/link` is opened by a **browser**, from a link the bot DMs, and the
+two dead ends used to answer that browser with raw JSON:
 
     {"detail":"Link token is invalid or expired"}
     {"detail":"This Discord account is already linked to a different Questboard user"}
@@ -30,6 +35,8 @@ look, #661) rather than referenced. Light and dark both apply, chosen by
 opened straight from a Discord DM never runs the app's theme bootstrap.
 """
 
+from html import escape
+
 from fastapi import status
 from fastapi.responses import HTMLResponse
 
@@ -54,6 +61,13 @@ _STYLE = """
     padding: 0.1rem 0.35rem; font-size: 0.95em; color: #163d84;
   }
   .hint { color: #596175; font-size: 0.875rem; }
+  strong { color: #161a24; overflow-wrap: anywhere; }
+  button {
+    font: inherit; font-weight: 600; min-height: 2.75rem; cursor: pointer;
+    padding: 0.5rem 1.25rem; margin: 0 0 1rem; border: 0; border-radius: 10px;
+    background: #163d84; color: #ffffff;
+  }
+  button:focus-visible { outline: 3px solid #7c5400; outline-offset: 2px; }
   @media (prefers-color-scheme: dark) {
     body { background: #0f131c; color: #e8ecf5; }
     main { background: #161c28; border-color: #252d3c; border-left-color: #e3b35c; }
@@ -61,6 +75,9 @@ _STYLE = """
     p { color: #b4bccd; }
     code { background: #0a0d14; border-color: #252d3c; color: #c3d4ff; }
     .hint { color: #919bb0; }
+    strong { color: #e8ecf5; }
+    button { background: #c3d4ff; color: #0a0d14; }
+    button:focus-visible { outline-color: #e3b35c; }
   }
 """
 
@@ -75,6 +92,42 @@ def _page(title: str, heading: str, body: str, status_code: int) -> HTMLResponse
         f"<body><main><h1>{heading}</h1>{body}</main></body></html>"
     )
     return HTMLResponse(content=html, status_code=status_code)
+
+
+def link_confirm_page(
+    token: str, discord_name: str, account_name: str, *, replaces: bool
+) -> HTMLResponse:
+    """Ask before linking, naming the Discord account and the Quest Board one.
+
+    *replaces* says this person already has another Discord account linked,
+    which this one takes the place of.
+    """
+    who = (
+        f"The Discord account <strong>@{escape(discord_name)}</strong>"
+        if discord_name
+        else "The Discord account that ran <code>/link</code>"
+    )
+    replaced = (
+        "<p>It replaces the Discord account you have linked now.</p>"
+        if replaces
+        else ""
+    )
+    return _page(
+        "Link Discord account",
+        "Link this Discord account?",
+        (
+            f"<p>{who} will be linked to your Quest Board account, "
+            f"<strong>{escape(account_name)}</strong>. What it does in Discord "
+            "will count as you.</p>"
+            f"{replaced}"
+            '<form method="post" action="/auth/link">'
+            f'<input type="hidden" name="token" value="{escape(token)}">'
+            '<button type="submit">Link Discord account</button></form>'
+            '<p class="hint">Not your Discord account? Close this page and '
+            "nothing changes.</p>"
+        ),
+        status.HTTP_200_OK,
+    )
 
 
 def link_expired_page() -> HTMLResponse:

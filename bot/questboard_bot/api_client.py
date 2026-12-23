@@ -1058,16 +1058,21 @@ class QuestBoardClient:
         return True
 
     async def post_linking_token(
-        self, token: str, discord_user_id: str
+        self, token: str, discord_user_id: str, discord_name: str = ""
     ) -> dict:
         """Register a one-time linking token in Quest Board's Redis.
 
         The token is stored as discord_link:<token> with a 10-minute TTL.
-        Quest Board's /auth/link endpoint consumes it when the user clicks the link.
+        Quest Board's /auth/link page names *discord_name* and asks the user to confirm, which
+        consumes the token.
         """
         resp = await self._http.post(
             "/api/bot/linking-tokens",
-            json={"token": token, "discord_user_id": discord_user_id},
+            json={
+                "token": token,
+                "discord_user_id": discord_user_id,
+                "discord_name": discord_name,
+            },
         )
         _raise_for_status(resp)
         return resp.json()

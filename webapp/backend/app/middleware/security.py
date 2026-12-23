@@ -16,21 +16,21 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # API-only backend: deny all resource loads and framing.
         #
         # Except that it is not *quite* API-only. `/auth/link` is opened by a
-        # browser and can dead-end, and #392 gives those two dead ends a real
-        # page instead of raw JSON. `default-src 'none'` covers style-src by
+        # browser: it asks for confirmation, and #392 gives its two dead ends a
+        # real page instead of raw JSON. `default-src 'none'` covers style-src by
         # fallback, so under the blanket policy those pages would render
         # unstyled — and nginx adds its own CSP to proxied responses, so the
         # browser enforces the intersection of the two and the backend's is the
         # binding one.
         #
-        # The concession is narrow on purpose: inline *style* only, on HTML
-        # responses only. Scripts, images, fonts and connections stay denied,
-        # and the pages contain no user-controlled text — they are fixed
-        # strings — so there is nothing for a style injection to attach to.
+        # The concession is narrow on purpose: inline *style*, and a form that
+        # posts back to this site, on HTML responses only. Scripts, images,
+        # fonts and connections stay denied, and the only text on these pages
+        # that isn't fixed (two account names) is escaped.
         if response.headers.get("content-type", "").startswith("text/html"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; style-src 'unsafe-inline'; "
-                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             )
         else:
             response.headers["Content-Security-Policy"] = (

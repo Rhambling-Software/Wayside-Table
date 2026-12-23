@@ -1,4 +1,7 @@
-"""The two dead ends of the Discord linking flow (#392).
+"""The Discord linking page (#1621) and its two dead ends (#392).
+
+Opening the link only asks; the link is made when the person confirms, because
+the URL can reach someone other than the person who ran `/link`.
 
 `GET /auth/link` is opened by a **browser**, from a link the bot DMs, and two
 of its outcomes answered that browser with raw JSON — including the one a
@@ -11,15 +14,20 @@ DMing "your link expired" at somebody whose link had been *refused*.
 """
 
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import session as auth_session
 from app.auth.link_pages import link_conflict_page, link_expired_page
+from app.auth.session import read_discord_link_token, store_discord_link_token
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.user import User
+from app.routers import auth
+from tests.test_auth_callback import _FakeRedis
 
 
 # ── The pages themselves ──────────────────────────────────────────────────────
@@ -53,105 +61,163 @@ def test_the_two_pages_are_distinguishable():
 # ── Through the route a browser actually hits ─────────────────────────────────
 
 
+COOKIE = {"Cookie": "qb_session=sid"}
+
+
 @pytest.fixture
-def logged_in(monkeypatch, player_user: User):
-    """Resolve the session cookie to player_user without a real Redis."""
+def fake_redis(monkeypatch):
+    fake = _FakeRedis()
+    monkeypatch.setattr(auth_session, "_redis", lambda: fake)
+    return fake
 
-    async def _get_session(_session_id):
-        return str(player_user.id)
 
-    monkeypatch.setattr(auth_session, "get_session", _get_session)
+@pytest.fixture
+def logged_in(monkeypatch, fake_redis, player_user: User):
+    """Resolve the session cookie to player_user."""
+    monkeypatch.setattr(
+        auth, "get_session", AsyncMock(return_value=str(player_user.id))
+    )
     return player_user
 
 
-async def test_an_expired_token_renders_a_page_not_json(
-    anon_client: AsyncClient, monkeypatch, logged_in
+async def _discord_of(db: AsyncSession, user: User) -> str | None:
+    return await db.scalar(
+        select(PlatformLink.platform_user_id).where(PlatformLink.user_id == user.id)
+    )
+
+
+async def _link(db: AsyncSession, user: User, discord_id: str) -> None:
+    db.add(
+        PlatformLink(
+            user_id=user.id,
+            platform=PlatformType.discord,
+            platform_user_id=discord_id,
+        )
+    )
+    await db.flush()
+
+
+async def test_opening_the_link_asks_and_changes_nothing(
+    anon_client: AsyncClient, db: AsyncSession, logged_in
 ):
-    async def _consume(_token):
-        return None
+    await store_discord_link_token("t", "discord-new", "sam<b>")
 
-    recorded = {}
+    resp = await anon_client.get("/auth/link?token=t", headers=COOKIE)
 
-    async def _fail(token, reason):
-        recorded[token] = reason
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "@sam&lt;b&gt;" in resp.text
+    assert logged_in.effective_display_name in resp.text
+    assert "It replaces" not in resp.text
+    assert "form-action 'self'" in resp.headers["content-security-policy"]
+    assert await _discord_of(db, logged_in) is None
+    assert await read_discord_link_token("t") is not None
 
-    monkeypatch.setattr(auth_session, "consume_discord_link_token", _consume)
-    monkeypatch.setattr(auth_session, "store_discord_link_failure", _fail)
 
-    resp = await anon_client.get(
-        "/auth/link?token=dead-token", headers={"Cookie": "qb_session=sid"}
+async def test_the_page_says_when_it_replaces_another_discord_account(
+    anon_client: AsyncClient, db: AsyncSession, logged_in
+):
+    await _link(db, logged_in, "discord-old")
+    await store_discord_link_token("t", "discord-new", "sam")
+
+    resp = await anon_client.get("/auth/link?token=t", headers=COOKIE)
+
+    assert "It replaces the Discord account you have linked now" in resp.text
+    assert await _discord_of(db, logged_in) == "discord-old"
+
+
+@pytest.mark.parametrize("stored", ["discord-new", '{"user_id": "discord-new"}'])
+async def test_a_token_with_no_name_still_asks(
+    anon_client: AsyncClient, fake_redis, logged_in, stored
+):
+    """An older bot sends no name, and an older backend stored a bare id."""
+    fake_redis.store["discord_link:t"] = stored
+
+    resp = await anon_client.get("/auth/link?token=t", headers=COOKIE)
+
+    assert resp.status_code == 200
+    assert "The Discord account that ran" in resp.text
+
+
+async def test_confirming_links_the_account_once(
+    anon_client: AsyncClient, db: AsyncSession, logged_in
+):
+    await _link(db, logged_in, "discord-old")
+    await store_discord_link_token("t", "discord-new", "sam")
+
+    resp = await anon_client.post("/auth/link", data={"token": "t"}, headers=COOKIE)
+
+    assert resp.status_code == 303
+    assert resp.headers["location"].endswith("/profile?linked=discord")
+    assert await _discord_of(db, logged_in) == "discord-new"
+    assert await auth_session.consume_discord_link_done("t") == str(logged_in.id)
+
+    again = await anon_client.post("/auth/link", data={"token": "t"}, headers=COOKIE)
+    assert again.status_code == 400
+    assert "That link has run out" in again.text
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_signed_out_goes_to_sign_in_and_back_to_the_question(
+    anon_client: AsyncClient, fake_redis, method
+):
+    await store_discord_link_token("t", "discord-new", "sam")
+
+    resp = await anon_client.request(
+        method,
+        "/auth/link",
+        **{"params" if method == "GET" else "data": {"token": "t"}},
+    )
+
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/auth/login?next=/auth/link%3Ftoken%3Dt"
+    assert await read_discord_link_token("t") is not None
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_an_expired_token_renders_a_page_not_json(
+    anon_client: AsyncClient, logged_in, method
+):
+    resp = await anon_client.request(
+        method,
+        "/auth/link",
+        headers=COOKIE,
+        **{"params" if method == "GET" else "data": {"token": "dead"}},
     )
 
     assert resp.status_code == 400
     assert resp.headers["content-type"].startswith("text/html")
     assert "That link has run out" in resp.text
     # The bot is told too, so its poller stops waiting out the window.
-    assert recorded["dead-token"] == "expired"
+    assert await auth_session.consume_discord_link_failure("dead") == "expired"
+    # Relaxed for inline style and this form only: scripts, images and
+    # connections stay denied.
+    csp = resp.headers["content-security-policy"]
+    assert "style-src 'unsafe-inline'" in csp
+    assert "default-src 'none'" in csp
+    assert "script-src" not in csp
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
 async def test_a_discord_account_on_another_user_renders_the_conflict_page(
-    anon_client: AsyncClient,
-    db: AsyncSession,
-    monkeypatch,
-    logged_in,
-    gm_user: User,
+    anon_client: AsyncClient, db: AsyncSession, logged_in, gm_user: User, method
 ):
-    db.add(
-        PlatformLink(
-            user_id=gm_user.id,
-            platform=PlatformType.discord,
-            platform_user_id="discord-taken",
-        )
-    )
-    await db.flush()
+    await _link(db, gm_user, "discord-taken")
+    await store_discord_link_token("t", "discord-taken", "sam")
 
-    async def _consume(_token):
-        return "discord-taken"
-
-    recorded = {}
-
-    async def _fail(token, reason):
-        recorded[token] = reason
-
-    monkeypatch.setattr(auth_session, "consume_discord_link_token", _consume)
-    monkeypatch.setattr(auth_session, "store_discord_link_failure", _fail)
-
-    resp = await anon_client.get(
-        "/auth/link?token=t", headers={"Cookie": "qb_session=sid"}
+    resp = await anon_client.request(
+        method,
+        "/auth/link",
+        headers=COOKIE,
+        **{"params" if method == "GET" else "data": {"token": "t"}},
     )
 
     assert resp.status_code == 409
     assert resp.headers["content-type"].startswith("text/html")
     assert "/unlink" in resp.text
-    assert recorded["t"] == "conflict"
-
-
-async def test_the_page_is_allowed_to_carry_its_own_styling(
-    anon_client: AsyncClient, monkeypatch, logged_in
-):
-    """The API-wide `default-src 'none'` would render these pages unstyled.
-
-    Relaxed for HTML responses only, and only for inline style — scripts,
-    images and connections stay denied.
-    """
-
-    async def _consume(_token):
-        return None
-
-    async def _fail(_token, _reason):
-        return None
-
-    monkeypatch.setattr(auth_session, "consume_discord_link_token", _consume)
-    monkeypatch.setattr(auth_session, "store_discord_link_failure", _fail)
-
-    resp = await anon_client.get(
-        "/auth/link?token=dead", headers={"Cookie": "qb_session=sid"}
-    )
-
-    csp = resp.headers["content-security-policy"]
-    assert "style-src 'unsafe-inline'" in csp
-    assert "default-src 'none'" in csp
-    assert "script-src" not in csp  # falls back to default-src 'none'
+    assert await auth_session.consume_discord_link_failure("t") == "conflict"
+    assert await read_discord_link_token("t") is None
+    assert await _discord_of(db, logged_in) is None
 
 
 async def test_json_endpoints_keep_the_strict_policy(bot_client: AsyncClient):

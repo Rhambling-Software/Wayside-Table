@@ -261,10 +261,14 @@ async def test_delete_platform_link_not_found_returns_false(client, http):
 
 async def test_post_linking_token(client, http):
     http.post.return_value = _mock_resp(200, {"ok": True})
-    result = await client.post_linking_token("tok-abc", "discord-123")
+    result = await client.post_linking_token("tok-abc", "discord-123", "sam")
     http.post.assert_called_once_with(
         "/api/bot/linking-tokens",
-        json={"token": "tok-abc", "discord_user_id": "discord-123"},
+        json={
+            "token": "tok-abc",
+            "discord_user_id": "discord-123",
+            "discord_name": "sam",
+        },
     )
     assert result == {"ok": True}
 

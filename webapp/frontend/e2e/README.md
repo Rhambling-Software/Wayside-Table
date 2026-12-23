@@ -501,7 +501,7 @@ Then, once for all three evenings and then for each:
 1. **Priya's Discord account is linked through the bot's own flow** (once). The seed
    stores a one-time token as the bot does (`POST /api/bot/linking-tokens`,
    which lands as `discord_link:<token>` in Redis DB 0), opens
-   `/auth/link?token=` as Priya, and polls `GET /api/bot/link-status/{token}`.
+   `/auth/link?token=` as Priya and confirms it, and polls `GET /api/bot/link-status/{token}`.
    Dana's is left unlinked, so one track resolves to a campaign member and the
    other stays an unmatched speaker (SE-142).
 2. **It writes the tracks at run time.** One 16 kHz mono WAV per speaker, named

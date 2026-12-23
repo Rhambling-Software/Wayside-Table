@@ -40,11 +40,13 @@ async def test_link_sends_dm_with_link_url(cog, bot, interaction):
     dm_text = user.send.call_args.args[0]
     assert "questboard.example.com" in dm_text
     assert "/auth/link?token=" in dm_text
+    assert "don't share it" in dm_text
 
 
 async def test_link_registers_token_with_api(cog, bot, interaction):
     user = AsyncMock(spec=discord.User)
     user.id = USER_ID
+    user.name = "sam"
     interaction.user = user
 
     await cog.link(interaction)
@@ -56,6 +58,8 @@ async def test_link_registers_token_with_api(cog, bot, interaction):
     discord_user_id = call_kwargs.args[1]
     assert len(token) == 64
     assert discord_user_id == str(USER_ID)
+    # The page asks the user to confirm this name.
+    assert call_kwargs.args[2] == "sam"
 
 
 async def test_link_api_error_sends_dm_error(cog, bot, interaction):

@@ -12,18 +12,22 @@ and a campaign invite that can be redeemed *right now* admits a new user. The
 user row and the redemption are one savepoint, so every refusal is asserted
 twice: the redirect says no, and there is no ``users`` row.
 
-The callback had no tests before this file. State is seeded through the real
+The callback had no tests before this file. It also holds the sign-in's own
+checks (#1621): only the browser that started a sign-in can finish it, a state
+works once, and the ID token's signature and claims are verified. State is seeded through the real
 ``store_pkce_state`` (and, for the full flow, the real ``/auth/login``) against
 an in-process Redis; the three provider calls are mocked.
 """
 
 import logging
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, quote, urlparse
 
 import pytest
+from authlib.jose import JsonWebKey, jwt
 from sqlalchemy import func, select, update
 
 from app.auth.session import store_pkce_state
@@ -104,7 +108,8 @@ def gated(monkeypatch):
 
 async def _callback(client, **state_fields):
     state = f"state-{uuid.uuid4()}"
-    await store_pkce_state(state, "verifier", **state_fields)
+    await store_pkce_state(state, "verifier", browser="this-one", **state_fields)
+    client.cookies.set("qb_sign_in", "this-one", path="/auth")
     return await client.get(
         "/auth/callback", params={"code": "auth-code", "state": state}
     )
@@ -400,3 +405,143 @@ async def test_the_campaign_record_is_untouched_by_a_refused_sign_up(
     await _login_then_callback(anon_client, "/join/last-one")
 
     assert await db.get(Campaign, campaign.id) is not None
+
+
+# ── Only the browser that started a sign-in finishes it (#1621) ───────────────
+
+
+async def _start(client) -> str:
+    """Start a sign-in through `/auth/login`; return its state."""
+    login = await client.get("/auth/login")
+    return parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+
+
+async def _finish(client, state: str):
+    return await client.get(
+        "/auth/callback", params={"code": "auth-code", "state": state}
+    )
+
+
+@pytest.mark.parametrize("cookie", [None, "another-browser", "café"])
+async def test_another_browser_cannot_finish_a_sign_in(
+    anon_client, db, userinfo, cookie
+):
+    state = await _start(anon_client)
+    anon_client.cookies.clear()
+    headers = {"Cookie": f"qb_sign_in={cookie}".encode()} if cookie else {}
+
+    resp = await anon_client.get(
+        "/auth/callback", params={"code": "auth-code", "state": state}, headers=headers
+    )
+
+    assert "started in another browser" in _message(resp)
+    assert "qb_session" not in resp.headers.get("set-cookie", "")
+    assert await _user_row(db, userinfo["sub"]) is None
+
+
+async def test_a_state_with_no_browser_recorded_is_refused(anon_client, userinfo):
+    """An empty marker must not match a browser that sends no cookie."""
+    await store_pkce_state("bare", "verifier")
+
+    assert "another browser" in _message(await _finish(anon_client, "bare"))
+
+
+async def test_two_tabs_can_each_start_a_sign_in(anon_client, userinfo):
+    first = await _start(anon_client)
+    second = await _start(anon_client)
+
+    for state in (first, second):
+        resp = await _finish(anon_client, state)
+        assert resp.headers["location"] == "http://app.test/dashboard"
+
+
+async def test_a_state_works_once(anon_client, userinfo):
+    state = await _start(anon_client)
+    assert "/dashboard" in (await _finish(anon_client, state)).headers["location"]
+
+    assert "already used" in _message(await _finish(anon_client, state))
+
+
+async def test_the_session_cookie_is_kept_from_scripts_and_other_sites(
+    anon_client, userinfo
+):
+    resp = await _callback(anon_client)
+
+    cookie = next(
+        c
+        for c in resp.headers.get_list("set-cookie")
+        if c.startswith(f"{auth._COOKIE_NAME}=")
+    ).lower()
+    assert "httponly" in cookie
+    assert "samesite=lax" in cookie
+    assert "path=/;" in cookie + ";"
+
+
+# ── The ID token (#1621) ──────────────────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def provider_key():
+    return JsonWebKey.generate_key("RSA", 2048, {"kid": "k"}, is_private=True)
+
+
+@pytest.fixture
+def id_token(monkeypatch, userinfo, provider_key):
+    """Make the provider return an ID token with these claims."""
+    published = {"keys": [provider_key.as_dict(is_private=False)]}
+    monkeypatch.setattr(auth, "fetch_jwks", AsyncMock(return_value=published))
+
+    def _issue(key=provider_key, **claims):
+        token = jwt.encode(
+            {"alg": "RS256", "kid": "k"},
+            {
+                "iss": ISSUER,
+                "aud": auth.settings.oidc_client_id,
+                "sub": userinfo["sub"],
+                "exp": int(time.time()) + 300,
+                **claims,
+            },
+            key,
+        ).decode()
+        monkeypatch.setattr(
+            auth,
+            "exchange_code_for_tokens",
+            AsyncMock(return_value={"access_token": "access", "id_token": token}),
+        )
+
+    return _issue
+
+
+async def test_a_good_id_token_signs_in(anon_client, id_token):
+    id_token()
+
+    resp = await _callback(anon_client)
+
+    assert resp.headers["location"] == "http://app.test/dashboard"
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"iss": "http://another-issuer"},
+        {"aud": "another-client"},
+        {"exp": 1_000_000_000},
+    ],
+    ids=["issuer", "audience", "expired"],
+)
+async def test_an_id_token_with_a_wrong_claim_is_refused(
+    anon_client, db, userinfo, id_token, claims
+):
+    id_token(**claims)
+
+    assert "invalid token" in _message(await _callback(anon_client))
+    assert await _user_row(db, userinfo["sub"]) is None
+
+
+async def test_an_id_token_signed_by_another_key_is_refused(
+    anon_client, db, userinfo, id_token
+):
+    id_token(key=JsonWebKey.generate_key("RSA", 2048, {"kid": "k"}, is_private=True))
+
+    assert "invalid token" in _message(await _callback(anon_client))
+    assert await _user_row(db, userinfo["sub"]) is None

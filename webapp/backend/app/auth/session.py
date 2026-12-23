@@ -9,6 +9,7 @@ they share the same Redis connection and follow the same pattern.
 
 import json
 import secrets
+from typing import NamedTuple
 
 import redis.asyncio as aioredis
 
@@ -80,6 +81,7 @@ async def store_pkce_state(
     invite_code: str = "",
     next_url: str = "",
     campaign_invite_code: str = "",
+    browser: str = "",
 ) -> None:
     """Store PKCE state with a 10-minute TTL.
 
@@ -87,7 +89,9 @@ async def store_pkce_state(
     ``/auth/login``. ``campaign_invite_code`` is the code from a ``/join/<code>``
     return path (#643): with ``INVITE_CODE`` set, a redeemable campaign invite
     is what lets a new player through the registration gate, and the callback
-    has no other way to learn which invite they followed.
+    has no other way to learn which invite they followed. ``browser`` is the
+    sign-in cookie of the browser that started this, which the callback must
+    present again.
     """
     payload = json.dumps(
         {
@@ -95,6 +99,7 @@ async def store_pkce_state(
             "invite_code": invite_code,
             "next_url": next_url,
             "campaign_invite_code": campaign_invite_code,
+            "browser": browser,
         }
     )
     async with _redis() as r:
@@ -124,18 +129,45 @@ _DISCORD_LINK_TTL = 600  # 10 minutes — set by bot, consumed by /auth/link
 _DISCORD_LINK_DONE_TTL = 900  # 15 minutes — set by /auth/link, consumed by bot poll
 
 
-async def store_discord_link_token(token: str, discord_user_id: str) -> None:
+class DiscordAccount(NamedTuple):
+    """The Discord account a linking token stands for."""
+
+    user_id: str
+    #: Their Discord username. Empty when an older bot stored the token.
+    name: str = ""
+
+
+def _discord_account(stored: str | None) -> DiscordAccount | None:
+    if not stored:
+        return None
+    if not stored.startswith("{"):  # a bare id, stored before names were kept
+        return DiscordAccount(stored)
+    return DiscordAccount(**json.loads(stored))
+
+
+async def store_discord_link_token(
+    token: str, discord_user_id: str, discord_name: str = ""
+) -> None:
     """Store a one-time linking token (called by the bot via POST /api/bot/linking-tokens)."""
+    account = DiscordAccount(discord_user_id, discord_name)
     async with _redis() as r:
         await r.setex(
-            f"{_DISCORD_LINK_PREFIX}{token}", _DISCORD_LINK_TTL, discord_user_id
+            f"{_DISCORD_LINK_PREFIX}{token}",
+            _DISCORD_LINK_TTL,
+            json.dumps(account._asdict()),
         )
 
 
-async def consume_discord_link_token(token: str) -> str | None:
-    """Atomically read and delete the token. Returns discord_user_id or None if expired/missing."""
+async def read_discord_link_token(token: str) -> DiscordAccount | None:
+    """The account behind a token, leaving the token usable. None if it is gone."""
     async with _redis() as r:
-        return await r.getdel(f"{_DISCORD_LINK_PREFIX}{token}")
+        return _discord_account(await r.get(f"{_DISCORD_LINK_PREFIX}{token}"))
+
+
+async def consume_discord_link_token(token: str) -> DiscordAccount | None:
+    """Atomically read and delete the token. Returns the account, or None if it is gone."""
+    async with _redis() as r:
+        return _discord_account(await r.getdel(f"{_DISCORD_LINK_PREFIX}{token}"))
 
 
 async def store_discord_link_done(token: str, user_id: str) -> None:
