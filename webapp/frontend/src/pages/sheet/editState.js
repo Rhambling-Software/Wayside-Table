@@ -87,6 +87,13 @@ function withoutLocked(draft, sheet, definition) {
  */
 const pastRefusal = (state) => (state.save === "failed" && !state.retryable ? { save: "saved", retryable: true } : {});
 
+/**
+ * Whether typing *what the server holds* undoes an edit. Not while a save is on
+ * its way: the server is about to hold what that save carries, so a value put
+ * back is an edit like any other (#1748).
+ */
+const undoes = (state) => state.save !== "saving";
+
 const isBlank = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
 /** Deep equality for what a sheet holds (numbers, text, lists, rows). */
@@ -312,7 +319,7 @@ export function editorReducer(state, action) {
       const { path, value } = action;
       const data = { ...state.draft.data };
       const was = state.server?.data?.[path];
-      if (same(value, was) && !(value === null && was !== undefined)) delete data[path];
+      if (undoes(state) && same(value, was) && !(value === null && was !== undefined)) delete data[path];
       else data[path] = value;
       return {
         ...state,
@@ -333,7 +340,7 @@ export function editorReducer(state, action) {
         entries[action.id] = null;
       } else {
         const now = { ...(entries[action.id] ?? {}), [action.key]: action.value };
-        if (same(action.value, was?.fields?.[action.key])) delete now[action.key];
+        if (undoes(state) && same(action.value, was?.fields?.[action.key])) delete now[action.key];
         if (Object.keys(now).length) entries[action.id] = now;
         else delete entries[action.id];
       }
@@ -401,7 +408,7 @@ export function editorReducer(state, action) {
     case "lock": {
       const now = new Set(state.server?.locked_paths ?? []).has(action.key);
       const locks = { ...state.draft.locks };
-      if (now === action.on) delete locks[action.key];
+      if (undoes(state) && now === action.on) delete locks[action.key];
       else locks[action.key] = action.on;
       return { ...state, draft: { ...state.draft, locks }, refusal: null, ...pastRefusal(state) };
     }
@@ -454,6 +461,12 @@ export function editorReducer(state, action) {
     case "adopt": {
       const draft = action.keepDraft ? withoutLocked(state.draft, action.sheet, action.definition) : EMPTY_DRAFT;
       const left = draftSize(draft);
+      // Which version wins is still being asked: the answer is about the newest
+      // one, and it is still the person's to give.
+      if (state.save === "conflict" && left > 0) {
+        const newest = (action.sheet?.version ?? 0) >= (state.current?.version ?? 0) ? action.sheet : state.current;
+        return { ...state, draft, current: newest };
+      }
       // What was refused is gone and the rest is not: the rest saves by itself,
       // and the line still says what could not be kept.
       const restGoes = action.keepDraft && left > 0 && left < draftSize(state.draft) && state.save === "failed" && !state.retryable;

@@ -1,0 +1,1 @@
+- **[webapp] Character sheets and prep sheets no longer lose what you type during a save.** Leaving the page mid-save, putting a value back, and typing after a refused save all keep your last edit, and **Draft the plan** waits until the sheet is saved. (#1748)

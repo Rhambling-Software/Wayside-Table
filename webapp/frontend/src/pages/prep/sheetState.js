@@ -245,6 +245,9 @@ export function sheetReducer(state, action) {
         ...state,
         local: { ...state.local, [action.field]: action.value },
         edits: { ...state.edits, [action.field]: state.edits[action.field] + 1 },
+        // Past a refusal, it saves by itself again: only the same words would
+        // be refused again, and these are others (#1748).
+        ...(state.save === "failed" && !state.retryable ? { save: "idle", retryable: true, failure: null } : {}),
       };
     case "saveStart":
       return { ...state, save: "saving", writes: state.writes + 1 };

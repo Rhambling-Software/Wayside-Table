@@ -328,6 +328,16 @@ describe("the plan (D38)", () => {
     expect(await screen.findByText("Drafting from the sheet above")).toBeInTheDocument();
   });
 
+  it("does not draft from an older sheet when what was typed could not be saved (#1748)", async () => {
+    prepApi.savePrepSheet.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderAt();
+    const want = await screen.findByRole("textbox", { name: "What I want from this session" });
+    await userEvent.type(want, " Quickly.");
+    await userEvent.click(screen.getByRole("button", { name: /Draft the plan/ }));
+    expect(await screen.findByText(/What you typed isn’t saved yet/)).toBeInTheDocument();
+    expect(prepApi.draftPlan).not.toHaveBeenCalled();
+  });
+
   it("says a draft still going after a minute will land here (PR-146)", async () => {
     const created = new Date(Date.now() - 90_000).toISOString();
     prepApi.fetchPrepSheet.mockResolvedValue(

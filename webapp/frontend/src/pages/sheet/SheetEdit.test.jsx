@@ -700,6 +700,7 @@ describe("the draft", () => {
     const s = editorReducer(initialEditor, { type: "reset", sheet: now, restored });
     expect(s.draft.data).toEqual({ name: "Ossian" });
     expect(s.base).toBe(3);
+    expect(saveBody(s, (x) => x).expected_version).toBe(3);
   });
 
   it("lets go of a step's choices and a row's fields the server already holds", () => {

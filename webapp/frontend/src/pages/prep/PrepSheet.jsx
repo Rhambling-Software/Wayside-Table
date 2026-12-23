@@ -719,7 +719,11 @@ function Sheet({ sessionId }) {
 
   const draft = async () => {
     // The plan reads the saved sheet, so what was just typed goes first.
-    await sheet.flush();
+    const saved = await sheet.flush();
+    if (saved === "failed" || saved === "conflict") {
+      setPlanFailure("What you typed isn’t saved yet. Save it first, then draft the plan.");
+      return;
+    }
     setBusy("draft");
     setPlanFailure(null);
     try {
