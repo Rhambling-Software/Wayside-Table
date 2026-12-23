@@ -31,6 +31,8 @@
  * depend on how React happens to schedule.
  */
 
+import { hasUnsavedWork } from "./hooks/unsavedWork.js";
+
 /** The one sentence of `SH-013`, exported so the page and its test agree. */
 export const FETCHING_NEW_VERSION = "Quest Board has been updated. Fetching the new version…";
 
@@ -50,6 +52,24 @@ export function subscribeNewVersion(onChange) {
   return () => watchers.delete(onChange);
 }
 
+// Storage can be refused outright. The reload then goes ahead with the time
+// kept in the history entry, which a reload keeps too, so it can't loop.
+function lastReload(win) {
+  try {
+    return Number(win.sessionStorage.getItem(GUARD_KEY) || 0);
+  } catch {
+    return Number(win.history?.state?.[GUARD_KEY] || 0);
+  }
+}
+
+function noteReload(win, now) {
+  try {
+    win.sessionStorage.setItem(GUARD_KEY, String(now));
+  } catch {
+    win.history?.replaceState({ ...win.history.state, [GUARD_KEY]: now }, "");
+  }
+}
+
 /**
  * Listen for a chunk that is no longer on the server, and reload once.
  *
@@ -58,13 +78,17 @@ export function subscribeNewVersion(onChange) {
  */
 export function watchForNewVersion(win = window) {
   win.addEventListener("vite:preloadError", () => {
+    // Offline, every chunk not yet fetched fails, and a reload would swap a
+    // working page for the browser's own error. With an editor unsaved, it
+    // would take the text (#1755). The error boundary gets both.
+    if (win.navigator?.onLine === false || hasUnsavedWork()) return;
     const now = Date.now();
-    const last = Number(win.sessionStorage.getItem(GUARD_KEY) || 0);
+    const last = lastReload(win);
     // Already reloaded a moment ago: the chunk is missing for some other
     // reason, and a second reload would only start a loop. The error boundary
     // gets it, which is the honest answer.
     if (now - last <= GUARD_MS) return;
-    win.sessionStorage.setItem(GUARD_KEY, String(now));
+    noteReload(win, now);
 
     fetching = true;
     for (const watcher of watchers) watcher();

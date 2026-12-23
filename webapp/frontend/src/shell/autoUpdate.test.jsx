@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, renderHook } from "@testing-library/react";
 import { BANNER_AFTER_MS, IDLE_MS, UPDATED_FLAG, isHeldPage, useAutoUpdate } from "./autoUpdate.js";
 import { registerUnsavedWork } from "../hooks/unsavedWork.js";
 
@@ -45,6 +45,33 @@ describe("useAutoUpdate", () => {
     expect(apply).not.toHaveBeenCalled();
     withdraw();
     rerender({ pathname: "/c" });
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds while a box that no editor guards has text in it (#1755)", () => {
+    const { apply } = setup();
+    const box = document.createElement("textarea");
+    document.body.append(box);
+    fireEvent.input(box, { target: { value: "Half a reply" } });
+    act(() => hide());
+    act(() => vi.advanceTimersByTime(IDLE_MS));
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.input(box, { target: { value: "" } });
+    act(() => hide());
+    expect(apply).toHaveBeenCalledTimes(1);
+    box.remove();
+  });
+
+  it("counts text typed before the update arrived, and lets go once the box is gone (#1755)", () => {
+    const { apply, rerender } = setup({ ready: false });
+    const box = document.createElement("input");
+    document.body.append(box);
+    fireEvent.input(box, { target: { value: "A new name" } });
+    rerender({ ready: true });
+    act(() => hide());
+    expect(apply).not.toHaveBeenCalled();
+    box.remove();
+    rerender({ ready: true, pathname: "/b" });
     expect(apply).toHaveBeenCalledTimes(1);
   });
 

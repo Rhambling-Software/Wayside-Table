@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { Banner, Button } from "../ui/index.js";
 import { useOnline } from "../hooks/useOnline.js";
 import { useAppUpdate } from "../pwaUpdate.js";
+import { hasTypedText, hasUnsavedWork } from "../hooks/unsavedWork.js";
 import { clearUpdatedFlag, peekUpdatedFlag, useAutoUpdate } from "./autoUpdate.js";
 
 /** UP4: how long "Quest Board was updated." stays after an automatic update. */
@@ -66,7 +67,9 @@ export function StatusBanners({ className, pathname, liveSessionId }) {
             </Button>
           }
         >
-          Reload to use the new version. Nothing you’ve typed is lost.
+          {hasUnsavedWork() || hasTypedText()
+            ? "Save what you’re writing, then reload to use the new version."
+            : "Reload to use the new version."}
         </Banner>
       )}
     </div>

@@ -42,6 +42,7 @@ describe("StatusBanners", () => {
     expect(screen.queryByText("Quest Board has been updated")).toBeNull();
     act(() => vi.advanceTimersByTime(BANNER_AFTER_MS));
     expect(screen.getByText("Quest Board has been updated")).toBeInTheDocument();
+    expect(screen.getByText(/^Save what you’re writing, then reload/)).toBeInTheDocument();
     act(() => screen.getByRole("button", { name: "Reload the page" }).click());
     expect(update.reload).toHaveBeenCalled();
     withdraw();

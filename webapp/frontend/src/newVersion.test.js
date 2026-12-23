@@ -97,4 +97,47 @@ describe("watchForNewVersion", () => {
     expect(told).not.toHaveBeenCalled();
     expect(mod.isFetchingNewVersion()).toBe(true);
   });
+
+  it("leaves the page alone while offline, or while an editor is unsaved (#1755)", async () => {
+    vi.resetModules();
+    const mod = await import("./newVersion.js");
+    const { registerUnsavedWork } = await import("./hooks/unsavedWork.js");
+    const win = fakeWindow();
+    win.navigator = { onLine: false };
+    mod.watchForNewVersion(win);
+    win.listeners["vite:preloadError"]();
+    expect(win.queued).toHaveLength(0);
+
+    win.navigator.onLine = true;
+    const withdraw = registerUnsavedWork();
+    win.listeners["vite:preloadError"]();
+    expect(win.queued).toHaveLength(0);
+    expect(mod.isFetchingNewVersion()).toBe(false);
+
+    withdraw();
+    win.listeners["vite:preloadError"]();
+    expect(win.queued).toHaveLength(1);
+  });
+
+  it("reloads once when storage is refused, and doesn't loop (#1755)", async () => {
+    vi.resetModules();
+    const mod = await import("./newVersion.js");
+    const win = fakeWindow();
+    Object.defineProperty(win, "sessionStorage", {
+      get() {
+        throw new DOMException("Refused", "SecurityError");
+      },
+    });
+    win.history = {
+      state: { idx: 3 },
+      replaceState: (state) => {
+        win.history.state = state;
+      },
+    };
+    mod.watchForNewVersion(win);
+    win.listeners["vite:preloadError"]();
+    win.listeners["vite:preloadError"]();
+    expect(win.queued).toHaveLength(1);
+    expect(win.history.state.idx).toBe(3);
+  });
 });

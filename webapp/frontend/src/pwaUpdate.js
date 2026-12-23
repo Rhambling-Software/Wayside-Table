@@ -23,10 +23,32 @@
  * hook.
  */
 
+import { useCallback, useRef, useState } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
 
-/** `{ ready, reload }` — `ready` is true once a new build is waiting. */
+/**
+ * `{ ready, reload }` — `ready` is true once a new build is waiting, or once
+ * another tab has switched to it.
+ *
+ * One worker serves every tab, so when one tab takes the new version the
+ * others change hands too. Left alone, the plugin reloads them all there and
+ * then, whatever is being typed in them (#1755). `onNeedReload` takes that
+ * over: only the tab that asked reloads at once, and the others go on waiting
+ * for their own safe moment. Nothing is waiting for them to activate by then,
+ * so their `reload()` is a plain reload.
+ */
 export function useAppUpdate() {
-  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW();
-  return { ready: needRefresh, reload: () => updateServiceWorker(true) };
+  const asked = useRef(false);
+  const [replaced, setReplaced] = useState(false);
+  const onNeedReload = useCallback(() => {
+    if (asked.current) window.location.reload();
+    else setReplaced(true);
+  }, []);
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({ onNeedReload });
+  const reload = () => {
+    asked.current = true;
+    if (replaced) window.location.reload();
+    else updateServiceWorker(true);
+  };
+  return { ready: needRefresh || replaced, reload };
 }

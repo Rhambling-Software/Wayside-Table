@@ -7,13 +7,13 @@
  *
  * A safe moment (UP1) is an in-app route change, the tab becoming hidden, or
  * two minutes with no input — and only when nothing is unsaved
- * (`hasUnsavedWork`), the connection is up, and the person is not on the table
+ * (`hasUnsavedWork`, `hasTypedText`), the connection is up, and the person is not on the table
  * or a live session's page (UP2). The banner (UP3) is the fallback, shown
  * only once the update has waited half an hour without one.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { hasUnsavedWork } from "../hooks/unsavedWork.js";
+import { hasTypedText, hasUnsavedWork, watchTyping } from "../hooks/unsavedWork.js";
 
 export const IDLE_MS = 120000;
 export const BANNER_AFTER_MS = 1800000;
@@ -75,12 +75,16 @@ export function useAutoUpdate({ ready, apply, pathname, liveSessionId }) {
     const { ready: r, apply: go, pathname: p, liveSessionId: live } = latest.current;
     if (!r || applied.current || !go) return false;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
-    if (isHeldPage(p, live) || hasUnsavedWork()) return false;
+    if (isHeldPage(p, live) || hasUnsavedWork() || hasTypedText()) return false;
     applied.current = true;
     markUpdated();
     go();
     return true;
   }, []);
+
+  // From the start, not from when an update is waiting: what was typed before
+  // it arrived counts too.
+  useEffect(() => watchTyping(), []);
 
   // The banner's clock starts when the update starts waiting.
   useEffect(() => {
