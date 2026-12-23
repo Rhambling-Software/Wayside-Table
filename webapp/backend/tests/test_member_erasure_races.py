@@ -234,6 +234,36 @@ async def test_a_capture_track_under_another_account(db, audio_root, whose, coun
     assert result["left_behind"] is counted
 
 
+async def test_an_old_account_named_only_on_another_session_counts(db, audio_root):
+    """The other session was erased under the account they had then, and nobody
+    has brought its note up to date since."""
+    from app.services import member_erasure
+
+    table = Table(db)
+    ade = await table.person("Ade")
+    scrubbed, waiting = await table.session(), await table.session()
+    member_erasure.add_note(
+        scrubbed,
+        member_user_id=ade.id,
+        erased_at=datetime.now(timezone.utc),
+        discord_user_id="111",
+        name_hashes=[],
+        removed=True,
+    )
+    audio_root.mkdir(parents=True, exist_ok=True)
+    (audio_root / f"{waiting.id}_1_111_raw.16k-mono.s16le").write_bytes(b"x")
+
+    left = member_erasure.capture_tracks_left(
+        [scrubbed, waiting],
+        {waiting.id},
+        member_user_id=ade.id,
+        account=table.track(ade),
+        others={"111"},
+    )
+
+    assert left == 1
+
+
 async def test_a_volume_that_cannot_be_read_is_said(db, audio_root, monkeypatch):
     from app.services import member_erasure
 

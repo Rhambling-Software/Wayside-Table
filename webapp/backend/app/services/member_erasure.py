@@ -92,8 +92,14 @@ def capture_tracks_left(
     theirs = {str(account)}
     for session in sessions:
         for note in session.erasure_notes or ():
-            if note.get("member_user_id") == str(member_user_id):
-                theirs.update(note.get("earlier_discord_user_ids") or ())
+            if isinstance(note, dict) and note.get("member_user_id") == str(
+                member_user_id
+            ):
+                used = [
+                    note.get("discord_user_id"),
+                    *(note.get("earlier_discord_user_ids") or ()),
+                ]
+                theirs.update(str(x) for x in used if x)
     found = set()
     for name in names:
         raw = _RAW_TRACK.match(name)

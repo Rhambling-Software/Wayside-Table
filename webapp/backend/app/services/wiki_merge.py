@@ -151,8 +151,9 @@ async def _players(
     db: AsyncSession, entry_id: uuid.UUID
 ) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
     """A page's primary owners, and whoever plays the character it is about,
-    those who haven't joined since an import too. The first read its "player
-    private" facts, and both read its sheet's private fields."""
+    those who haven't joined since an import too. The owners read its "player
+    private" facts, and only the players its sheet's private fields
+    (``Roster.plays_page``)."""
     owners: set[uuid.UUID] = set()
     for model, person in (
         (LoreEntryOwner, LoreEntryOwner.user_id),
@@ -166,7 +167,7 @@ async def _players(
                 )
             )
         )
-    players = set(owners)
+    players: set[uuid.UUID] = set()
     for person, page in (
         (CampaignCharacter.user_id, CampaignCharacter.lore_entry_id),
         (UnlinkedMember.id, UnlinkedMember.character_lore_entry_id),

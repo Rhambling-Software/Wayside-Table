@@ -623,6 +623,35 @@ async def test_a_sheet_does_not_reach_the_other_pages_player(db, world, held, jo
     assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
 
 
+@pytest.mark.parametrize("held", ["target", "source"])
+async def test_owning_a_page_does_not_open_its_sheet(db, world, held):
+    """Only whoever plays the character reads the sheet's private fields. An
+    owner who plays the other page would gain them by the merge (#1594)."""
+    target, source = await _pages(db, world)
+    with_sheet, other = (target, source) if held == "target" else (source, target)
+    await _sheet(db, world, with_sheet)
+    db.add_all(
+        [
+            LoreEntryOwner(
+                lore_entry_id=with_sheet.id,
+                user_id=world.id("priya"),
+                owner_role=LoreEntryOwnerRole.primary,
+            ),
+            CampaignCharacter(
+                campaign_id=world.campaign.id,
+                user_id=world.id("priya"),
+                name="Rowan",
+                is_active=False,
+                position=9,
+                lore_entry_id=other.id,
+            ),
+        ]
+    )
+    await db.flush()
+    why = await wiki_merge.merge_blocker(db, target=target, source=source)
+    assert why is not None and "don’t have the same player" in why
+
+
 @pytest.mark.parametrize("column", ["sidebar_fields", "timeline_events"])
 async def test_a_players_own_facts_do_not_reach_the_other_pages_owner(
     db, world, column
