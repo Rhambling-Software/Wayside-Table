@@ -1936,6 +1936,13 @@ async def bot_set_reveal_message(
     reveal.discord_channel_id = data.channel_id
     reveal.discord_message_id = data.message_id
     await db.commit()
+    await shelf_service.delete_late_message(
+        db,
+        reveal,
+        channel_id=data.channel_id,
+        message_id=data.message_id,
+        dm=False,
+    )
     return {"detail": "ok"}
 
 
@@ -1983,16 +1990,22 @@ async def bot_add_reveal_dm_message(
             ShelfRevealMessage.message_id == data.message_id,
         )
     )
-    if seen is not None:
-        return {"detail": "ok"}
-    db.add(
-        ShelfRevealMessage(
-            reveal_id=reveal.id,
-            channel_id=data.channel_id,
-            message_id=data.message_id,
+    if seen is None:
+        db.add(
+            ShelfRevealMessage(
+                reveal_id=reveal.id,
+                channel_id=data.channel_id,
+                message_id=data.message_id,
+            )
         )
+        await db.commit()
+    await shelf_service.delete_late_message(
+        db,
+        reveal,
+        channel_id=data.channel_id,
+        message_id=data.message_id,
+        dm=True,
     )
-    await db.commit()
     return {"detail": "ok"}
 
 

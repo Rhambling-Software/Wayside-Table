@@ -1933,11 +1933,14 @@ async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) ->
     place that matters.
     """
     from app.models.shelf_reveal import ShelfRevealMessage
-    from app.services.bot_pubsub import publish_bot_event_async
 
     if campaign is None or not campaign.guild_id:
         return
 
+    # The bot stores a post's ids after posting it, so they may have landed
+    # since this reveal was read. A post that lands after this read is deleted
+    # by :func:`delete_late_message` instead (#1618).
+    await db.refresh(reveal, ["discord_channel_id", "discord_message_id"])
     post = None
     if reveal.discord_message_id and reveal.discord_channel_id:
         post = {
@@ -1952,8 +1955,15 @@ async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) ->
     messages = ([post] if post else []) + [
         {"channel_id": m.channel_id, "message_id": m.message_id} for m in rows.scalars()
     ]
-    if not messages:
-        return
+    if messages:
+        await _ask_bot_to_delete(campaign, reveal, messages, post)
+
+
+async def _ask_bot_to_delete(
+    campaign, reveal: ShelfReveal, messages: list[dict], post: dict | None
+) -> None:
+    """Publish one ``reveal_taken_back``; *post* is the channel post, if any."""
+    from app.services.bot_pubsub import publish_bot_event_async
 
     extra: dict = {"messages": messages}
     if post:
@@ -1968,6 +1978,46 @@ async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) ->
             "extra": extra,
         }
     )
+
+
+async def delete_late_message(
+    db: AsyncSession,
+    reveal: ShelfReveal,
+    *,
+    channel_id: str,
+    message_id: str,
+    dm: bool,
+) -> None:
+    """Delete a post the bot reports only after its reveal was taken back
+    (#1618).
+
+    The GM can press Undo while the bot is still posting. ``take_back`` then
+    finds no message to delete, so whoever stores the message has to look.
+    Call this once the message is committed: each side commits before it reads
+    the other's half, so at least one of them sees both. Asking twice is
+    harmless, since the bot ignores a message that is already gone.
+    """
+    from app.models.campaign import Campaign
+    from app.models.lore_entry import LoreEntry
+    from app.models.session import Session
+
+    await db.refresh(reveal, ["revoked_at"])
+    if reveal.revoked_at is None:
+        return
+    campaign_id = None
+    if reveal.session_id:
+        campaign_id = await db.scalar(
+            select(Session.campaign_id).where(Session.id == reveal.session_id)
+        )
+    elif reveal.lore_entry_id:
+        campaign_id = await db.scalar(
+            select(LoreEntry.campaign_id).where(LoreEntry.id == reveal.lore_entry_id)
+        )
+    campaign = await db.get(Campaign, campaign_id) if campaign_id else None
+    if campaign is None or not campaign.guild_id:
+        return
+    message = {"channel_id": channel_id, "message_id": message_id}
+    await _ask_bot_to_delete(campaign, reveal, [message], None if dm else message)
 
 
 async def revoke_reveal(

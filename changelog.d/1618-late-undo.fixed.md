@@ -1,0 +1,1 @@
+- **[webapp] Undoing a reveal also removes a Discord post that was still on its way.** Pressing Undo while the bot was posting used to leave the message in the channel or DM (#1618).

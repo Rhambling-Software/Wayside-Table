@@ -7,7 +7,7 @@ dependency with an unauthenticated client.
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
@@ -1470,3 +1470,73 @@ async def test_audio_handoff_ignores_an_unbelievable_t0_utc(
     assert resp.status_code == 202
     await db.refresh(s)
     assert s.recording_t0 is None
+
+
+# ── Undo pressed while the bot was still posting (#1618) ──────────────────────
+
+_PUBLISH_BOT_EVENT = "app.services.bot_pubsub.publish_bot_event_async"
+
+
+async def _session_reveal(db, session, *, taken_back: bool):
+    from app.models.shelf_reveal import ShelfReveal
+
+    reveal = ShelfReveal(
+        session_id=session.id,
+        title="A torn letter",
+        player_text="",
+        targets=[],
+        audience_kind="table",
+        revoked_at=datetime.now(timezone.utc) if taken_back else None,
+    )
+    db.add(reveal)
+    await db.flush()
+    return reveal
+
+
+@pytest.mark.parametrize("route", ["message", "dm-message"])
+async def test_a_post_reported_after_undo_is_deleted(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+    route: str,
+):
+    campaign.guild_id = "g1"
+    reveal = await _session_reveal(db, confirmed_session, taken_back=True)
+
+    with patch(_PUBLISH_BOT_EVENT, new=AsyncMock()) as publish:
+        resp = await bot_client.post(
+            f"/api/bot/reveals/{reveal.id}/{route}",
+            json={"channel_id": "111", "message_id": "222"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    publish.assert_awaited_once()
+    event = publish.await_args.args[0]
+    assert event["event_type"] == "reveal_taken_back"
+    assert event["campaign_id"] == str(campaign.id)
+    assert event["guild_id"] == "g1"
+    assert event["extra"]["messages"] == [{"channel_id": "111", "message_id": "222"}]
+    # Only a channel post has the single-post shape an older bot reads.
+    assert event["channel_id"] == ("111" if route == "message" else "")
+
+
+@pytest.mark.parametrize("route", ["message", "dm-message"])
+async def test_a_post_of_a_standing_reveal_is_left_alone(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+    route: str,
+):
+    campaign.guild_id = "g1"
+    reveal = await _session_reveal(db, confirmed_session, taken_back=False)
+
+    with patch(_PUBLISH_BOT_EVENT, new=AsyncMock()) as publish:
+        resp = await bot_client.post(
+            f"/api/bot/reveals/{reveal.id}/{route}",
+            json={"channel_id": "111", "message_id": "222"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    publish.assert_not_awaited()
