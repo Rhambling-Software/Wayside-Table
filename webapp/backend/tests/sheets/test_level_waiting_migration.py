@@ -83,6 +83,7 @@ def test_the_check_is_the_union_and_the_models_list():
             "backup_failed",
             "erasure_finished",
             "erasure_incomplete",
+            "vote_undecided",
         )
     )
     before = _load(VERSIONS / "8a7b8c9d0e1f_handouts_reveals.py", "m8a7b8c9d0e1f")

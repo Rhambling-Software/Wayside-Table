@@ -1226,6 +1226,7 @@ describe("the bell", () => {
       "backup_failed",
       "erasure_finished",
       "erasure_incomplete",
+      "vote_undecided",
     ];
     for (const kind of SERVER_KINDS) {
       expect(NOTE_KIND[kind], kind).toBeDefined();

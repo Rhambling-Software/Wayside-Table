@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -27,7 +27,7 @@ from app.schemas.session import (
     TranscriptFeedbackCounts,
 )
 from app.models.session_reminder_sent import SessionReminderSent
-from app.services import series_service, settings_service
+from app.services import series_service, session_clock, settings_service
 from app.services.bot_post_facts import (
     display_name,
     played_facts,
@@ -186,6 +186,7 @@ async def _announce_vote(
         actor_id=actor_id,
     )
 
+    session.voting_opened_at = datetime.now(timezone.utc)
     task_id = await _schedule_vote_close(session, campaign)
     if task_id:
         session.vote_close_task_id = task_id
@@ -238,13 +239,19 @@ async def _announce_pencilled(
 
 
 async def _revoke_vote_close(session: Session) -> None:
-    """Cancel the pending vote auto-close task if one was scheduled."""
+    """Cancel the pending vote auto-close task if one was scheduled.
+
+    A courtesy only: workers forget a revoke when they restart, so the task
+    itself checks that it is still the one the session names (#1636). And it
+    isn't terminated: one that has already started is confirming a time, and
+    killing its worker process would take whatever else it runs with it.
+    """
     if not session.vote_close_task_id:
         return
     from app.tasks.celery_app import celery_app as _celery
 
     # A broadcast over the broker, so as blocking as a publish (#841).
-    await off_loop(_celery.control.revoke, session.vote_close_task_id, terminate=True)
+    await off_loop(_celery.control.revoke, session.vote_close_task_id)
     session.vote_close_task_id = None
 
 
@@ -807,9 +814,18 @@ async def _put_at(
     Its one slot becomes the new time, its sent-reminder records go so the
     poller reminds for the new time, and its answers are cleared: they were
     about the old one. Title, notes and everything else it is stay as they are.
+
+    Moved to a time still to come, it has not been played yet, whatever the
+    clock or an early recording said about the old time (#1636): it is
+    confirmed again and has no start.
     """
     if session.status != SessionStatus.proposed:
         session.confirmed_time = new_time
+        if new_time > datetime.now(timezone.utc):
+            if session.status == SessionStatus.in_progress:
+                session.status = SessionStatus.confirmed
+            session.started_at = None
+            session.auto_complete_skipped_at = None
     session.end_time = new_end
     existing = await db.execute(
         select(TimeSlot).where(TimeSlot.session_id == session.id)
@@ -839,9 +855,12 @@ async def retime_series_sessions(
     time, so they are cleared, and the confirmation notice goes out again.
     Commits before it queues, so a worker reads the new times.
     """
+    was_playing = any(s.status == SessionStatus.in_progress for s, _, _ in moves)
     for session, new_time, new_end in moves:
         await _put_at(db, session, new_time, new_end)
     await db.commit()
+    if was_playing:
+        await _play_changed(db, moves[0][0].campaign_id)
     if campaign is None:
         return
     for session, new_time, _ in moves:
@@ -1008,6 +1027,8 @@ async def update_session_with_plan(
             # the old one (D99).
             await clear_answers(db, session.id)
 
+    was_playing = session.status == SessionStatus.in_progress
+
     # Handle reschedule_time — move the session, and the series after it
     plan: MovePlan | None = None
     if "reschedule_time" in updates:
@@ -1077,6 +1098,8 @@ async def update_session_with_plan(
     # stamps explicitly for this reason.
     session.updated_at = datetime.now(timezone.utc)
     await db.commit()
+    if was_playing and session.status != SessionStatus.in_progress:
+        await _play_changed(db, session.campaign_id)
 
     if "summary" in updates:
         # Summary changed after the fact (GM hand-edit) — not the initial
@@ -1366,7 +1389,9 @@ async def start_by_recording(
     """Starting the recording starts the session (D116, #731).
 
     A confirmed session becomes ``in_progress``, stamped ``started_at`` now; a
-    session already in progress keeps the start it has. One conditional
+    session already in progress keeps the start it has. One a GM had moved back
+    from completed starts afresh, so the clock counts from this recording and
+    not from the evening that was already over (#1636). One conditional
     ``UPDATE``, so a session cancelled or completed while the bot was being
     asked is never pulled back into play. Commits.
 
@@ -1378,7 +1403,11 @@ async def start_by_recording(
         .where(Session.id == session_id, Session.status == SessionStatus.confirmed)
         .values(
             status=SessionStatus.in_progress,
-            started_at=func.coalesce(Session.started_at, now),
+            started_at=case(
+                (Session.auto_complete_skipped_at.is_not(None), now),
+                else_=func.coalesce(Session.started_at, now),
+            ),
+            auto_complete_skipped_at=None,
         )
         # "fetch": a Session already loaded in this unit of work (the request's
         # own, from ``get_session_for_gm``) is brought up to date too.
@@ -1498,12 +1527,19 @@ async def uncomplete_session(db: AsyncSession, session: Session) -> Session:
       plain text a GM may have since edited, so there is no safe automatic
       unmerge. ``harvest_notes_on_complete`` is idempotent per card, so
       completing again will not append them twice.
+
+    When its time is already up, the clock would complete it again within five
+    minutes, so it is marked for the poller to leave alone (#1636).
     """
     if session.status != SessionStatus.completed:
         raise ValueError(
             f"Cannot un-complete a session with status '{session.status.value}'"
         )
     session.status = SessionStatus.confirmed
+    now = datetime.now(timezone.utc)
+    session.auto_complete_skipped_at = (
+        now if session_clock.time_is_up(session, now) else None
+    )
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
@@ -1699,12 +1735,14 @@ async def reopen_session_for_voting(
         db.add(TimeSlot(session_id=session.id, proposed_time=t))
 
     session.scheduling_mode = SchedulingMode.vote
+    was_playing = session.status == SessionStatus.in_progress
     session.status = SessionStatus.proposed
     was_at, was_until = session.confirmed_time, session.end_time
     session.confirmed_time = None
     # Back to a vote means it has not been played after all (D116): a start
     # stamped by an early recording must not outlive the time it was for.
     session.started_at = None
+    session.auto_complete_skipped_at = None
     await db.flush()
 
     campaign = await db.get(Campaign, session.campaign_id)
@@ -1726,6 +1764,8 @@ async def reopen_session_for_voting(
             )
 
     await db.commit()
+    if was_playing:
+        await _play_changed(db, session.campaign_id)
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 

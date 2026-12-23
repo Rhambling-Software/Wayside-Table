@@ -71,6 +71,8 @@ GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
         NotificationKind.audio_deletion_pending,
         # A reveal taken back down is the GM's business (O10, lane 10 PR 4b).
         NotificationKind.reveal_taken_back,
+        # A vote nobody could decide (D405): theirs to pick a time for.
+        NotificationKind.vote_undecided,
     }
 )
 
@@ -869,6 +871,12 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         noun = "option" if options == 1 else "options"
         return (
             f"A time vote opened for {title}: {options} {noun}",
+            f"{session_href}#vote",
+        )
+
+    if kind is NotificationKind.vote_undecided:
+        return (
+            f"Nobody is free at any of the times for {title}. The vote is still open",
             f"{session_href}#vote",
         )
 

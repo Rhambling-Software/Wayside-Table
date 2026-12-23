@@ -35,7 +35,8 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``f1727a1b2c3d``, the size of a recording's parts, #1727,
+    the head is now ``f1636a1b2c3d``, when a vote opened, #1636, which revises
+    ``f1727a1b2c3d``, the size of a recording's parts, #1727,
     which revises ``f1714a1b2c3d``, a quoted block's old records, #1714,
     which revises ``f1582a1b2c3d``, how an erasure ended, #1582, which
     revises ``f1634a1b2c3d``, decided attendance, #1634, which
@@ -49,7 +50,8 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f1727a1b2c3d"]
+    assert list(scripts.get_heads()) == ["f1636a1b2c3d"]
+    assert scripts.get_revision("f1636a1b2c3d").down_revision == "f1727a1b2c3d"
     assert scripts.get_revision("f1727a1b2c3d").down_revision == "f1714a1b2c3d"
     assert scripts.get_revision("f1714a1b2c3d").down_revision == "f1582a1b2c3d"
     assert scripts.get_revision("f1582a1b2c3d").down_revision == "f1634a1b2c3d"
@@ -378,12 +380,14 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
 
     templates = load("a125c0b1e5e1")
     # Widened again since by ``e1541a1b2c3d`` (#1541), then by
-    # ``f1602a1b2c3d`` (#1602) and ``f1582a1b2c3d`` (#1582), whose kinds are the
-    # model's now.
+    # ``f1602a1b2c3d`` (#1602), ``f1582a1b2c3d`` (#1582) and ``f1636a1b2c3d``
+    # (#1636), whose kinds are the model's now.
     room = load("e1541a1b2c3d")
     backup = load("f1602a1b2c3d")
     erasure = load("f1582a1b2c3d")
-    assert (*erasure.KINDS_BEFORE, *erasure.ERASURE_KINDS) == NOTIFICATION_KINDS
+    undecided = load("f1636a1b2c3d")
+    assert (*undecided.KINDS_BEFORE, undecided.NEW_KIND) == NOTIFICATION_KINDS
+    assert (*erasure.KINDS_BEFORE, *erasure.ERASURE_KINDS) == undecided.KINDS_BEFORE
     assert (*backup.KINDS_BEFORE, "backup_failed") == erasure.KINDS_BEFORE
     assert (*backup.SUBJECT_TYPES_BEFORE, "backup_log") == SUBJECT_TYPES
     assert values(room.KINDS_SQL) == backup.KINDS_BEFORE
@@ -391,7 +395,13 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
     assert values(templates.KINDS_SQL) == tuple(
         k
         for k in NOTIFICATION_KINDS
-        if k not in ("voices_to_name", "backup_failed", *erasure.ERASURE_KINDS)
+        if k
+        not in (
+            "voices_to_name",
+            "backup_failed",
+            *erasure.ERASURE_KINDS,
+            undecided.NEW_KIND,
+        )
     )
     assert values(templates.SUBJECT_TYPES_SQL) == backup.SUBJECT_TYPES_BEFORE
     assert values(templates.KINDS_SQL_BEFORE) == values(load("c1007a1b2c3d").KINDS_SQL)

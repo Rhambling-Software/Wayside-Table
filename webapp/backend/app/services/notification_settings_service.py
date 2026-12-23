@@ -95,6 +95,7 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.backup_failed: NotificationCategory.gm_tasks,
     NotificationKind.erasure_finished: NotificationCategory.gm_tasks,
     NotificationKind.erasure_incomplete: NotificationCategory.gm_tasks,
+    NotificationKind.vote_undecided: NotificationCategory.gm_tasks,
     NotificationKind.member_joined: NotificationCategory.gm_tasks,
     NotificationKind.ownership_offer: NotificationCategory.gm_tasks,
     NotificationKind.ownership_answered: NotificationCategory.gm_tasks,

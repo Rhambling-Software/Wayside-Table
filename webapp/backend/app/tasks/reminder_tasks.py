@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import html
 import logging
+import re
 
 from celery.exceptions import Retry as CeleryRetry
 import httpx  # noqa: F401 — used by process_audio's autoretry_for (#398)
@@ -1847,36 +1848,44 @@ def send_vote_notification(
 
 
 @celery_app.task(
+    bind=True,
     name="app.tasks.reminder_tasks.auto_close_voting",
 )
-def auto_close_voting(session_id: str) -> None:
-    """Auto-close a vote-mode session by confirming the highest-scored time slot.
+def auto_close_voting(self, session_id: str) -> None:
+    """Close a time vote by confirming the time most people can make.
 
-    Scheduled when a vote-mode session is created (if the campaign has
-    vote_auto_close_hours set).  Fires silently if the session was already
-    confirmed or cancelled by the GM.
+    Scheduled when a vote opens (if the campaign has vote_auto_close_hours
+    set). Does nothing if the GM has already confirmed or canceled the session,
+    or has started the vote again.
     """
     import asyncio
 
-    asyncio.run(_auto_close_voting_async(session_id))
+    asyncio.run(_auto_close_voting_async(session_id, self.request.id))
 
 
-async def _auto_close_voting_async(session_id: str) -> None:
+async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None:
+    """The body. *task_id* is the running task's own id: it closes the vote only
+    while the session still names it (#1636). A vote started again names its own
+    task, and the first one's revoke is forgotten when a worker restarts.
+    """
     import uuid
 
     from sqlalchemy import func, select
 
     from app.database import task_session
+    from app.models.notification import NotificationKind
     from app.models.session import SchedulingMode, Session, SessionStatus
     from app.models.timeslot import TimeSlot
     from app.models.vote import Availability, Vote
-    from app.services import session_service
+    from app.services import notification_service, session_service
 
     async with task_session() as db:
-        result = await db.execute(
-            select(Session).where(Session.id == uuid.UUID(session_id))
+        # Locked, so a GM starting the vote again waits for this or is seen by it.
+        session = await db.scalar(
+            select(Session)
+            .where(Session.id == uuid.UUID(session_id))
+            .with_for_update(of=Session)
         )
-        session = result.scalar_one_or_none()
 
         # Only act on vote-mode sessions still in proposed state
         if (
@@ -1885,22 +1894,30 @@ async def _auto_close_voting_async(session_id: str) -> None:
             or session.scheduling_mode != SchedulingMode.vote
         ):
             return
-
-        # Find all time slots and pick the highest-scored one
-        slots_result = await db.execute(
-            select(TimeSlot).where(TimeSlot.session_id == session.id)
-        )
-        slots = slots_result.scalars().all()
-        if not slots:
+        if task_id is None or session.vote_close_task_id != task_id:
+            logger.info(
+                "auto_close_voting: not this vote's task session=%s", session_id
+            )
             return
+
+        # Times still to come, earliest first: a tie goes to the earliest.
+        slots = (
+            await db.scalars(
+                select(TimeSlot)
+                .where(
+                    TimeSlot.session_id == session.id,
+                    TimeSlot.proposed_time > datetime.now(timezone.utc),
+                )
+                .order_by(TimeSlot.proposed_time)
+            )
+        ).all()
 
         # One grouped aggregate for all slots (O(1) queries) instead of a vote
         # query per slot (see #96). Score = 2·yes + 1·maybe; assemble in Python.
-        slot_ids = [slot.id for slot in slots]
-        scores: dict[uuid.UUID, int] = {slot_id: 0 for slot_id in slot_ids}
+        scores: dict[uuid.UUID, int] = {slot.id: 0 for slot in slots}
         counts_result = await db.execute(
             select(Vote.time_slot_id, Vote.availability, func.count())
-            .where(Vote.time_slot_id.in_(slot_ids))
+            .where(Vote.time_slot_id.in_(list(scores)))
             .group_by(Vote.time_slot_id, Vote.availability)
         )
         for time_slot_id, availability, count in counts_result.all():
@@ -1909,13 +1926,28 @@ async def _auto_close_voting_async(session_id: str) -> None:
             elif availability == Availability.maybe:
                 scores[time_slot_id] += 1 * count
 
-        best_slot = slots[0]
-        best_score = -1
-        for slot in slots:
-            score = scores.get(slot.id, 0)
-            if score > best_score:
-                best_score = score
-                best_slot = slot
+        # This task has run. Forgotten before confirming, which would otherwise
+        # revoke the task that is doing it.
+        session.vote_close_task_id = None
+
+        best_slot = max(slots, key=lambda slot: scores[slot.id], default=None)
+        if best_slot is None or scores[best_slot.id] == 0:
+            # Nobody is free: no time is better than another, so the vote stays
+            # open and the GMs are told (D405).
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+            if campaign and not _archived_so_stays_quiet(
+                campaign, "auto_close_voting", session.id
+            ):
+                await notification_service.notify_campaign(
+                    db,
+                    kind=NotificationKind.vote_undecided,
+                    campaign_id=session.campaign_id,
+                    subject_type="session",
+                    subject_id=session.id,
+                    gm_only=True,
+                )
+            await db.commit()
+            return
 
         try:
             await session_service.confirm_session(db, session, best_slot.id)
@@ -2620,8 +2652,12 @@ def auto_complete_sessions() -> None:
 
     Transitions:
     - confirmed  → in_progress  when confirmed_time has passed
-    - in_progress → completed   when end_time has passed, OR when
-                                confirmed_time + 8 h has passed (safety fallback)
+    - in_progress → completed   when its time is up
+                                (``session_clock.time_is_up``) and nothing is
+                                still recording it
+
+    A session its GM moved back from completed after its time was up is left
+    alone (``auto_complete_skipped_at``, #1636).
     """
     import asyncio
 
@@ -2629,168 +2665,225 @@ def auto_complete_sessions() -> None:
 
 
 async def _auto_complete_sessions_async() -> None:
-    from datetime import datetime, timedelta, timezone
-
-    from sqlalchemy import and_, func, or_, select
+    """Each session on its own (#1636): read again under a lock when its turn
+    comes, and committed before the next, so one that fails, or that its GM is
+    changing at that moment, holds up nobody else's."""
+    from sqlalchemy import select
 
     from app.database import task_session
-    from app.models.room_recording import RoomRecordingPart
     from app.models.session import Session, SessionStatus
-    from app.models.session_attendance import SessionAttendance
-    from app.models.user import User
-    from app.services.settings_service import get_bot_api_key, get_bot_url
 
     now = datetime.now(timezone.utc)
+    recording_now: dict[str, str | None] = {}
+
     async with task_session() as db:
-        bot_url = await get_bot_url(db)
-        bot_key = await get_bot_api_key(db) or ""
 
-        # ── confirmed → in_progress ────────────────────────────────────────────
-        starting = (
-            (
-                await db.execute(
-                    select(Session).where(
-                        Session.status == SessionStatus.confirmed,
-                        Session.confirmed_time < now,
-                    )
+        async def candidates(*where) -> list:
+            return list(
+                await db.scalars(
+                    select(Session.id)
+                    .where(Session.auto_complete_skipped_at.is_(None), *where)
+                    .order_by(Session.confirmed_time)
                 )
             )
-            .scalars()
-            .all()
-        )
 
-        from app.services import sheet_rest
-
-        for session in starting:
-            session.status = SessionStatus.in_progress
-            # D116: when it began. The confirmed time, not ``now`` — this runs
-            # every five minutes, and the session was due at its time, not at
-            # whichever minute the poller happened to notice.
-            if session.started_at is None:
-                session.started_at = session.confirmed_time
-            # D209: hero points come back at the start of the session.
-            await sheet_rest.session_started_safely(db, session.campaign_id, session.id)
-
-        # ── in_progress → completed ────────────────────────────────────────────
-        # A session completes when its explicit end_time has passed, or when 8 h
-        # have elapsed since it started (safety fallback). "Started" is
-        # ``started_at`` where there is one, because starting the recording
-        # starts the session (D116) and may do so well before the confirmed
-        # time; the confirmed time for anything older.
-        finishing = (
+        for step, ids in (
             (
-                await db.execute(
-                    select(Session).where(
-                        Session.status == SessionStatus.in_progress,
-                        or_(
-                            # An end that is not after the start is no end at
-                            # all (#1159): only the 8 h rule completes it.
-                            and_(
-                                Session.end_time < now,
-                                Session.end_time
-                                > func.coalesce(
-                                    Session.started_at, Session.confirmed_time
-                                ),
-                            ),
-                            func.coalesce(Session.started_at, Session.confirmed_time)
-                            < now - timedelta(hours=8),
-                        ),
-                        # Still being recorded from a microphone (#1726): the
-                        # evening ran past its end. The recorder's stop
-                        # completes it; one that went quiet doesn't hold it.
-                        ~select(RoomRecordingPart.id)
-                        .where(
-                            RoomRecordingPart.session_id == Session.id,
-                            RoomRecordingPart.kind == "mic",
-                            RoomRecordingPart.closed_at.is_(None),
-                            RoomRecordingPart.created_at
-                            + func.make_interval(
-                                0,
-                                0,
-                                0,
-                                0,
-                                0,
-                                0,
-                                func.coalesce(RoomRecordingPart.seconds_received, 0.0),
-                            )
-                            > now - _MIC_STILL_FED,
-                        )
-                        .exists(),
+                _start_by_the_clock,
+                await candidates(
+                    Session.status == SessionStatus.confirmed,
+                    Session.confirmed_time < now,
+                ),
+            ),
+            (_complete_by_the_clock, None),
+        ):
+            if ids is None:  # asked for now, so it includes the ones just started
+                ids = await candidates(Session.status == SessionStatus.in_progress)
+            for session_id in ids:
+                try:
+                    await step(db, session_id, now, recording_now)
+                except Exception:  # noqa: BLE001 - the others still get their turn
+                    logger.exception(
+                        "auto_complete_sessions: %s failed session=%s",
+                        step.__name__,
+                        session_id,
                     )
-                )
-            )
-            .scalars()
-            .all()
-        )
+                    if not db.is_active:
+                        await db.rollback()
 
-        from app.services import session_feedback_service, shelf_service
 
-        for session in finishing:
-            session.status = SessionStatus.completed
-            await shelf_service.harvest_notes_on_complete(db, session)
-            # The star-and-wish ask, by email or DM to whoever wants it (D161).
-            await session_feedback_service.notify_asked(db, session)
+async def _locked_session(db, session_id):
+    """The session as it is now, locked until the next commit."""
+    from sqlalchemy import select
 
-        if not starting and not finishing:
+    from app.models.session import Session
+
+    return await db.scalar(
+        select(Session)
+        .where(Session.id == session_id)
+        .with_for_update(of=Session)
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _start_by_the_clock(db, session_id, now, recording_now) -> None:
+    from app.models.session import SessionStatus
+    from app.services import foundry_play, sheet_rest
+
+    async with db.begin_nested():
+        session = await _locked_session(db, session_id)
+        if (
+            session is None
+            or session.status != SessionStatus.confirmed
+            or session.auto_complete_skipped_at is not None
+            or session.confirmed_time is None
+            or session.confirmed_time >= now
+        ):
             return
+        session.status = SessionStatus.in_progress
+        # D116: when it began. The confirmed time, not ``now`` — this runs
+        # every five minutes, and the session was due at its time, not at
+        # whichever minute the poller happened to notice.
+        if session.started_at is None:
+            session.started_at = session.confirmed_time
+        # D209: hero points come back at the start of the session.
+        await sheet_rest.session_started_safely(db, session.campaign_id, session.id)
+    await db.commit()
+    # The Foundry play record starts and stops capturing with the session
+    # (#1382). Best effort: it never raises.
+    await foundry_play.nudge(db, session.campaign_id)
 
-        play_campaigns = {s.campaign_id for s in (*starting, *finishing)}
-        await db.commit()
 
-        # The Foundry play record starts and stops capturing with the session
-        # (#1382). Best effort: it never raises.
-        from app.services import foundry_play
+async def _complete_by_the_clock(db, session_id, now, recording_now) -> None:
+    from app.models.session import SessionStatus
+    from app.services import (
+        foundry_play,
+        session_clock,
+        session_feedback_service,
+        shelf_service,
+    )
 
-        for campaign_id in play_campaigns:
-            await foundry_play.nudge(db, campaign_id)
+    async with db.begin_nested():
+        session = await _locked_session(db, session_id)
+        if (
+            session is None
+            or session.status != SessionStatus.in_progress
+            or session.auto_complete_skipped_at is not None
+            or not session_clock.time_is_up(session, now)
+            or await _still_being_recorded(db, session, now, recording_now)
+        ):
+            return
+        session.status = SessionStatus.completed
+        await shelf_service.harvest_notes_on_complete(db, session)
+        # The star-and-wish ask, by email or DM to whoever wants it (D161).
+        await session_feedback_service.notify_asked(db, session)
+    await db.commit()
+    await foundry_play.nudge(db, session.campaign_id)
+    await _post_played(db, session)
 
-        # Notify the bot for each newly completed session (if bot-connected)
-        for session in finishing:
-            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-            # The status transitions above are unconditional — an archived
-            # campaign's sessions still complete, they just do it quietly.
-            if (
-                campaign
-                and campaign.guild_id
-                and not _archived_so_stays_quiet(
-                    campaign, "auto_complete_sessions", session.id
-                )
-            ):
-                att_rows = (
-                    await db.execute(
-                        select(SessionAttendance, User)
-                        .join(User, User.id == SessionAttendance.user_id)
-                        .where(SessionAttendance.session_id == session.id)
-                    )
-                ).all()
-                attended_names = [
-                    (u.display_name_override or u.display_name)
-                    for sa, u in att_rows
-                    if sa.attended
-                ]
-                absent_names = [
-                    (u.display_name_override or u.display_name)
-                    for sa, u in att_rows
-                    if not sa.attended and sa.attended_set_at
-                ]
 
-                send_session_completed.delay(
-                    session_id=str(session.id),
-                    campaign_id=str(campaign.id),
-                    campaign_name=campaign.name,
-                    session_title=display_title(session),
-                    guild_id=campaign.guild_id,
-                    notification_channel_id=campaign.notification_channel_id or "",
-                    bot_url=bot_url,
-                    bot_key=bot_key,
-                    attended=attended_names,
-                    absent=absent_names,
-                    post_extra={
-                        **played_facts(session, campaign),
-                        # One star, one wish, asked in the channel too (#1255).
-                        **await session_feedback_service.discord_ask(db, session),
-                    },
-                )
+async def _still_being_recorded(db, session, now, recording_now) -> bool:
+    """The evening ran past its end: something is recording it still. Stopping
+    the recording completes the session.
+
+    A room recording fed from a microphone (#1726; one that went quiet doesn't
+    hold it), or the bot's own in Discord (#1636). *recording_now* remembers
+    each server's answer for the length of one poll.
+    """
+    from sqlalchemy import func, select
+
+    from app.models.room_recording import RoomRecordingPart
+    from app.services.bot_pubsub import get_cached_recording_status
+
+    fed = await db.scalar(
+        select(RoomRecordingPart.id)
+        .where(
+            RoomRecordingPart.session_id == session.id,
+            RoomRecordingPart.kind == "mic",
+            RoomRecordingPart.closed_at.is_(None),
+            RoomRecordingPart.created_at
+            + func.make_interval(
+                0, 0, 0, 0, 0, 0, func.coalesce(RoomRecordingPart.seconds_received, 0.0)
+            )
+            > now - _MIC_STILL_FED,
+        )
+        .limit(1)
+    )
+    if fed is not None:
+        return True
+
+    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+    guild_id = campaign.guild_id if campaign else None
+    if not guild_id:
+        return False
+    if guild_id not in recording_now:
+        try:
+            status = await get_cached_recording_status(guild_id) or {}
+        except Exception as exc:  # noqa: BLE001 - Redis down must not stop the clock
+            logger.warning(
+                "auto_complete_sessions: no recording status guild=%s: %s",
+                guild_id,
+                exc,
+            )
+            status = {}
+        # A bot test carries no ``session_id``, so it holds nothing.
+        recording_now[guild_id] = (
+            status.get("session_id") if status.get("active") else None
+        )
+    return recording_now[guild_id] == str(session.id)
+
+
+async def _post_played(db, session) -> None:
+    """Tell the bot a session was completed by the clock, if there is one."""
+    from sqlalchemy import select
+
+    from app.models.session_attendance import SessionAttendance
+    from app.models.user import User
+    from app.services import session_feedback_service
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+    # The status transitions are unconditional — an archived campaign's
+    # sessions still complete, they just do it quietly.
+    if (
+        campaign is None
+        or not campaign.guild_id
+        or _archived_so_stays_quiet(campaign, "auto_complete_sessions", session.id)
+    ):
+        return
+    att_rows = (
+        await db.execute(
+            select(SessionAttendance, User)
+            .join(User, User.id == SessionAttendance.user_id)
+            .where(SessionAttendance.session_id == session.id)
+        )
+    ).all()
+    attended_names = [
+        (u.display_name_override or u.display_name) for sa, u in att_rows if sa.attended
+    ]
+    absent_names = [
+        (u.display_name_override or u.display_name)
+        for sa, u in att_rows
+        if not sa.attended and sa.attended_set_at
+    ]
+
+    send_session_completed.delay(
+        session_id=str(session.id),
+        campaign_id=str(campaign.id),
+        campaign_name=campaign.name,
+        session_title=display_title(session),
+        guild_id=campaign.guild_id,
+        notification_channel_id=campaign.notification_channel_id or "",
+        bot_url=await get_bot_url(db),
+        bot_key=await get_bot_api_key(db) or "",
+        attended=attended_names,
+        absent=absent_names,
+        post_extra={
+            **played_facts(session, campaign),
+            # One star, one wish, asked in the channel too (#1255).
+            **await session_feedback_service.discord_ask(db, session),
+        },
+    )
 
 
 @celery_app.task(
@@ -2871,6 +2964,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
     from app.models.timeslot import TimeSlot
     from app.models.user import User
     from app.models.vote import Vote
+    from app.services import session_clock
     from app.services.settings_service import get_bot_api_key, get_bot_url
 
     now = datetime.now(timezone.utc)
@@ -2888,10 +2982,9 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
         ):
             return False
 
-        created_at = session.created_at
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
-        if created_at > now - _VOTE_NONRESPONDER_DELAY:
+        # From when this vote opened, not when the session was made: a vote
+        # started again gives people their three days again (#1636).
+        if session_clock.vote_opened_at(session) > now - _VOTE_NONRESPONDER_DELAY:
             return False
 
         campaign = await campaign_service.get_live_campaign(db, session.campaign_id)

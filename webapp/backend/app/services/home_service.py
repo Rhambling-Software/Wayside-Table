@@ -38,7 +38,7 @@ confirmed is worse than either answer.
 
 import uuid
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,7 +58,7 @@ from app.schemas.home import (
     HomeThisWeek,
     HomeVote,
 )
-from app.services import game_system_service, wiki_links
+from app.services import game_system_service, session_clock, wiki_links
 from app.services.settings_service import get_trash_retention_days
 
 #: How much of the summary the card's recap line is: its first sentence.
@@ -258,12 +258,10 @@ def _this_week_for(
         return None
     vote = None
     if session.status == SessionStatus.proposed:
-        closes_at = None
-        if campaign.vote_auto_close_hours:
-            closes_at = session.created_at + timedelta(
-                hours=campaign.vote_auto_close_hours
-            )
-        vote = HomeVote(options=options.get(session.id, 0), closes_at=closes_at)
+        vote = HomeVote(
+            options=options.get(session.id, 0),
+            closes_at=session_clock.vote_closes_at(session, campaign),
+        )
     return HomeThisWeek(
         session_id=session.id,
         number=session.number,

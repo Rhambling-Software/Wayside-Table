@@ -25,12 +25,13 @@ class HomeVote(BaseModel):
 
     options: int
     # When the vote is *due* to close, from the campaign's auto-close window
-    # (``vote_auto_close_hours``) measured from the session's creation. Null
-    # when the campaign does not auto-close at all, which is the default.
+    # (``vote_auto_close_hours``) measured from when this vote opened. Null when
+    # the campaign does not auto-close at all, which is the default, and once
+    # that time has passed with nobody free: the vote then waits for the GM
+    # (D405).
     #
-    # Deliberately an estimate and named as one: the real deadline is a Celery
-    # eta held in ``sessions.vote_close_task_id`` and nowhere readable, so a
-    # vote whose times were re-proposed has a later true deadline than this.
+    # Still an estimate: the real deadline is a Celery eta, set from the hours
+    # the campaign had when the vote opened, and changing them doesn't move it.
     # The card does not draw it; it is here so the session pages (lane 4) have
     # the same answer to work from rather than inventing a second one.
     closes_at: datetime | None = None

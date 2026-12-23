@@ -718,7 +718,7 @@ function GeneralForm({ campaignId, campaign }) {
               placeholder="never"
               value={form.voteHours}
               onChange={(e) => set({ voteHours: e.target.value })}
-              hint="Hours. Blank means it stays open until you confirm one."
+              hint="Hours. The time most people can make is confirmed, the earliest if there's a tie. If nobody can make any, the vote stays open and Quest Board tells the GMs. Leave it blank and it stays open until you confirm a time."
             />
           </FormTwo>
 

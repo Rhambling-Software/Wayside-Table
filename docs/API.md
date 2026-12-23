@@ -470,11 +470,13 @@ answer `403`. An instance admin may also un-archive and isn't counted here.
 8:00 PM CDT" because that is the night the table agreed, and a player
 traveling should still read the same one.
 
-`vote.closes_at` is an **estimate**: the campaign's `vote_auto_close_hours`
-measured from the session's creation, and null when the campaign doesn't
-auto-close (the default). The real deadline is a Celery eta held in
-`sessions.vote_close_task_id` and readable nowhere, so a vote whose times were
-re-proposed closes later than this says.
+`vote.closes_at` is the campaign's `vote_auto_close_hours` measured from when
+this vote opened. It is null when the campaign doesn't auto-close (the default),
+and once that time has passed: a vote still open then had nobody free at any
+time still to come, so it stays open and its GMs are told (`vote_undecided`,
+D405). It is an **estimate**: a vote closes on the hours the campaign had when
+it opened, so changing them while it is open moves this and not the real
+deadline.
 
 `last_time` is the most recent `completed` session, with `recap_line` set to
 the **first sentence** of its summary, or null when it has none ("No recap
@@ -575,7 +577,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting | erasure_finished | erasure_incomplete",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting | erasure_finished | erasure_incomplete | vote_undecided",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -647,7 +649,7 @@ badge doesn't count.
 Kind → category: **sessions** = `session_*`, `vote_opened`, `rsvp_requested`,
 `calendar_invite`; **recaps** = `summary_ready`; **wiki** = `wiki_suggestions`;
 **gm_tasks** = `transcript_ready`, `transcript_failed`, `member_joined`,
-`ownership_*`, `safety_waiting`; **discussions** = `thread_started`,
+`ownership_*`, `safety_waiting`, `vote_undecided`; **discussions** = `thread_started`,
 `thread_reply`, `rumour_decided`, `thread_widened` (the settings row's "new
 threads, replies to you, and questions for you").
 
@@ -728,6 +730,10 @@ the star-and-wish ask, D161, never in the bell), and the GM-only
 trash (#680): one row per session, whose sentence names what is about to go:
 “…'s recording”, “…'s transcript” or “…'s recording and transcript will be
 deleted soon”.
+
+`vote_undecided` (gm_tasks, GM-only, D405, #1636) says a time vote came to its
+closing time with nobody free at any time still to come: “Nobody is free at any
+of the times for Session 14. The vote is still open”.
 
 `erasure_finished` and `erasure_incomplete` (gm_tasks, #1582) answer whoever
 asked for a member's recordings to be erased: “Ade's recordings were erased”,

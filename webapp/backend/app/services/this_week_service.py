@@ -31,7 +31,7 @@ was played last — which is what the archived drawing shows.
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,6 +58,7 @@ from app.services import (
     home_service,
     planning_service,
     rsvp_nudge_service,
+    session_clock,
 )
 
 
@@ -82,10 +83,7 @@ async def _vote(
 ) -> HomeVote | None:
     """The open vote on this session's time, if it is one.
 
-    ``closes_at`` is worked out the way Home works it out, and carries Home's
-    caveat with it: it is when the vote is *due* to close, from the campaign's
-    auto-close window, and a vote whose times were re-proposed has a later true
-    deadline held in a Celery eta that nothing can read.
+    ``closes_at`` is Home's own answer (``session_clock.vote_closes_at``).
     """
     if session.status != SessionStatus.proposed:
         return None
@@ -94,10 +92,10 @@ async def _vote(
         .select_from(TimeSlot)
         .where(TimeSlot.session_id == session.id)
     )
-    closes_at = None
-    if campaign.vote_auto_close_hours:
-        closes_at = session.created_at + timedelta(hours=campaign.vote_auto_close_hours)
-    return HomeVote(options=int(options or 0), closes_at=closes_at)
+    return HomeVote(
+        options=int(options or 0),
+        closes_at=session_clock.vote_closes_at(session, campaign),
+    )
 
 
 def _utc(value: datetime) -> datetime:

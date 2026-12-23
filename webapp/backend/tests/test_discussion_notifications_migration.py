@@ -86,6 +86,7 @@ def test_the_lists_are_the_models():
         "backup_failed",  # ``f1602a1b2c3d`` (#1602)
         "erasure_finished",  # ``f1582a1b2c3d`` (#1582)
         "erasure_incomplete",
+        "vote_undecided",  # ``f1636a1b2c3d`` (#1636)
     }
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later

@@ -169,6 +169,8 @@ export const NOTE_KIND = {
   // How an erasure of somebody's recordings ended (#1582).
   erasure_finished: "members",
   erasure_incomplete: "members",
+  // A time vote came to its closing time with nobody free (D405).
+  vote_undecided: "vote",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

@@ -153,6 +153,9 @@ class NotificationKind(str, enum.Enum):
     # CHECK by ``f1582a1b2c3d``.
     erasure_finished = "erasure_finished"
     erasure_incomplete = "erasure_incomplete"
+    # A time vote came to its closing time with nobody free, so it stays open
+    # (#1636, D405). GM-only. Widened into the CHECK by ``f1636a1b2c3d``.
+    vote_undecided = "vote_undecided"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -194,7 +197,7 @@ class NotificationChannel(str, enum.Enum):
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
 #: and ``SUBJECT_TYPES`` ``f1602a1b2c3d``'s and ``NOTIFICATION_KINDS``
-#: ``f1582a1b2c3d``'s, the ones in force.
+#: ``f1636a1b2c3d``'s, the ones in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

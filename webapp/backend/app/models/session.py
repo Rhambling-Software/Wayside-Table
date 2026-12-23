@@ -166,7 +166,8 @@ class Session(Base):
     # session (``now``, and the session goes ``in_progress`` with it), or the
     # lifecycle poller flipping it at its confirmed time (the confirmed time,
     # which is when it was due, not the minute the poller happened to run).
-    # Cleared only when the session goes back to a vote. NULL for a session
+    # Cleared when the session goes back to a vote, or moves to a time still to
+    # come (#1636). NULL for a session
     # never played, and for sessions played before the column existed that
     # were not in progress when it arrived.
     started_at: Mapped[datetime | None] = mapped_column(
@@ -226,6 +227,18 @@ class Session(Base):
     celery_task_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Celery task ID for the vote auto-close task (vote-mode sessions only)
     vote_close_task_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the vote that is open now opened (#1636). The nudge below and the
+    # "closes at" count from it: ``created_at`` is wrong for a vote that was
+    # started again. ``session_clock.vote_opened_at`` reads it.
+    voting_opened_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # A GM moved this session back from completed after its time was up
+    # (#1636). The poller leaves it alone while this is set; moving the session
+    # to a time still to come, recording it or putting it to a vote clears it.
+    auto_complete_skipped_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Set after the one-time "please vote" nudge for non-responders is delivered.
     vote_reminder_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
