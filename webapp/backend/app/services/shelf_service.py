@@ -924,6 +924,13 @@ async def add_card(
     copies included, and its HP starts fresh. If the GM had taken that card off the shelf, adding it again
     puts it back as it was (filed in ``scene_id`` when one is given).
     """
+    # One add at a time per session: two at once would both find the card (or
+    # the next copy number) free, and one would fail on the unique index (#1640).
+    await db.execute(
+        select(Session.id)
+        .where(Session.id == session.id)
+        .with_for_update(key_share=True)
+    )
     scene_id = await _scene_to_add_into(db, session, payload.scene_id)
 
     existing = None

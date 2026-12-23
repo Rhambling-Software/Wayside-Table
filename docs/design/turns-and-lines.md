@@ -29,7 +29,7 @@ deletes the row.
 |---|---|---|---|
 | `GET /api/sessions/{id}/turns` | member | | `Fight` or `{active: false}` |
 | `POST /api/sessions/{id}/turns` | GM | `{}` | 201 `Fight` — starts a fight with the party's active characters (initiative empty) |
-| `PUT /api/sessions/{id}/turns` | GM | `{entries, round, current}` | `Fight` — add, remove, rename, set initiative, hide or show, reorder |
+| `PUT /api/sessions/{id}/turns` | GM | `{entries, round, current, expected_updated_at?}` | `Fight` — add, remove, rename, set initiative, hide or show, reorder |
 | `POST /api/sessions/{id}/turns/next` | GM | | `Fight` — next entry; after the last, round + 1 and back to the first |
 | `DELETE /api/sessions/{id}/turns` | GM | | 204 — ends the fight |
 
@@ -37,10 +37,16 @@ deletes the row.
 entries that are `hidden` are left out (D399), and so is `current` when it
 points at one. An entry with `name_hidden` keeps its place and is named "A
 creature" for a player and on the shared screen (D366); only the GM gets the
-real name and the flag. While `source = foundry`, the write routes answer 409 "Foundry
+real name and the flag, and `updated_at`. `PUT` replaces the whole fight, so the
+page sends the `updated_at` it last saw as `expected_updated_at`; a fight changed
+since answers 409 and the page reads it again and repeats its one edit (#1640).
+While `source = foundry`, the write routes answer 409 "Foundry
 is running this fight. Change it in Foundry."
 
-Starting, changing and ending a fight need a confirmed or in-progress session.
+Starting and changing a fight need a confirmed or in-progress session. Ending one
+works whatever the session's status. A session that completes or is cancelled
+ends its fight. Disconnecting the Foundry world ends the fights it was running,
+and a Foundry fight can be ended here when no world is connected (#1640).
 
 ### Foundry (the module, `webapp/backend/app/foundry/module`)
 

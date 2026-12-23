@@ -4,6 +4,8 @@ player's view leaves out hidden entries, D399); only a GM changes it, and not
 while Foundry runs it (D398). Errors are ``{"detail": "..."}``.
 """
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -27,6 +29,8 @@ class FightIn(BaseModel):
     entries: list[dict] = Field(max_length=svc.MAX_ENTRIES)
     round: int = Field(ge=1, le=svc.ROUND_MAX)
     current: str | None = Field(default=None, max_length=svc.ID_MAX)
+    # The fight's ``updated_at`` as the page last saw it (#1640).
+    expected_updated_at: datetime | None = None
 
 
 def _raise(exc: svc.TurnsError):
@@ -70,7 +74,14 @@ async def put_turns(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     try:
-        fight = await svc.replace(db, session, body.entries, body.round, body.current)
+        fight = await svc.replace(
+            db,
+            session,
+            body.entries,
+            body.round,
+            body.current,
+            body.expected_updated_at,
+        )
     except svc.TurnsError as exc:
         _raise(exc)
     return svc.fight_out(fight, gm=True)

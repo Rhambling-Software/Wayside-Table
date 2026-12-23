@@ -2761,6 +2761,7 @@ async def _complete_by_the_clock(db, session_id, now, recording_now) -> None:
         session_clock,
         session_feedback_service,
         shelf_service,
+        turns_service,
     )
 
     async with db.begin_nested():
@@ -2774,6 +2775,7 @@ async def _complete_by_the_clock(db, session_id, now, recording_now) -> None:
         ):
             return
         session.status = SessionStatus.completed
+        await turns_service.clear(db, session)
         await shelf_service.harvest_notes_on_complete(db, session)
         # The star-and-wish ask, by email or DM to whoever wants it (D161).
         await session_feedback_service.notify_asked(db, session)

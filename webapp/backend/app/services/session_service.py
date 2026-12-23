@@ -1217,9 +1217,10 @@ async def cancel_session(
     session.cancelled_by_id = by.id if by is not None else None
     session.uncancelled_at = None
     # A cancelled session happened nowhere in the story (#126, C9).
-    from app.services import world_calendar_service
+    from app.services import turns_service, world_calendar_service
 
     world_calendar_service.clear_session_dates(session)
+    await turns_service.clear(db, session)
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign:
         # In-app alongside the Discord post and the iTIP cancellation (#655).
@@ -1447,8 +1448,9 @@ async def complete_session(
             f"Cannot complete a session with status '{session.status.value}'"
         )
     session.status = SessionStatus.completed
-    from app.services import session_feedback_service, shelf_service
+    from app.services import session_feedback_service, shelf_service, turns_service
 
+    await turns_service.clear(db, session)
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign and campaign.guild_id:
         bot_url = await settings_service.get_bot_url(db)

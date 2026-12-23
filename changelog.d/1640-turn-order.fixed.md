@@ -1,0 +1,2 @@
+- **[webapp] The turn order can be edited after Next, and a fight can always be ended.** That includes a fight from Foundry after Foundry is disconnected. Completing a session ends its fight, and two GMs changing the turn order at once no longer overwrite each other. (#1640)
+- **[webapp] Two people starting a fight, adding the same card to the table, or moving the same character to a party at the same moment no longer get a server error.** (#1640)

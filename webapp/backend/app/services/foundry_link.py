@@ -204,6 +204,8 @@ async def unpair_world(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     await foundry_push.cancel_all_for_unpair(db, campaign_id, _utcnow())
     # The characters' links to the old world's actors (its snapshot cascades).
     await foundry_members.clear_links(db, campaign_id)
+    # A combat it was running has nobody left to end it (#1640).
+    await turns_service.end_foundry_fights(db, campaign_id)
     await db.flush()
 
 

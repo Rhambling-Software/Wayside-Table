@@ -9386,11 +9386,12 @@ Returns the fight. Requires campaign membership (`get_session_for_member`).
       "kind": "character | creature | name",
       "character_id": "uuid"
     }
-  ]
+  ],
+  "updated_at": "ISO 8601"
 }
 ```
 
-For a player, `entries` leaves out hidden entries and `character_id`, and `current` is `null` when it points at a hidden entry.
+For a player, `updated_at` is left out, `entries` leaves out hidden entries and `character_id`, and `current` is `null` when it points at a hidden entry.
 
 ---
 
@@ -9422,16 +9423,19 @@ Replaces the whole fight. Requires GM role.
     }
   ],
   "round": 1,
-  "current": "string | null"
+  "current": "string | null",
+  "expected_updated_at": "ISO 8601 | null"
 }
 ```
+
+Send the fight's `updated_at` as `expected_updated_at`. When someone else has changed the fight since, the answer is `409` and nothing is saved. Without it, the write replaces whatever is there.
 
 Entries stay in the order sent, and "Next turn" follows that order. At most 100 entries. `name` is at most 100 characters. `round` is from 1 to 100,000. `current` must be the `id` of an entry. An `id` that isn't a UUID, or that repeats, gets a new one. `initiative` is a number from -1,000,000 to 1,000,000, or `null`; any other value becomes `null`. `character_id` is kept only for `kind: "character"`.
 
 **Response `200`:** the fight.
 
 - `404`: `"There is no fight running."`
-- `409`: as for `POST`.
+- `409`: `"Someone else changed the turns just now. Try again."`, or as for `POST`.
 - `422`: `"Every entry needs a name."` or `"The current turn must be one of the entries."`
 
 ---
@@ -9449,9 +9453,9 @@ Moves to the next entry in the list. Requires GM role. After the last entry, it 
 
 ### `DELETE /api/sessions/{session_id}/turns`
 
-Ends the fight. Requires GM role.
+Ends the fight, whatever the session's status. Requires GM role. A session that completes or is cancelled ends its fight by itself.
 
-**Response `204`.** `409` as for `POST`.
+**Response `204`.** `409`: `"Foundry is running this fight. Change it in Foundry."`, while a Foundry world is connected.
 
 ---
 

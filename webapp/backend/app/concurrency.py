@@ -38,13 +38,8 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
-def require_unmodified_since(
-    current: datetime | None,
-    expected: datetime | None,
-    *,
-    what: str,
-) -> None:
-    """Reject a write whose base version is stale.
+def unchanged_since(current: datetime | None, expected: datetime | None) -> bool:
+    """Whether the row is still the one the client saw.
 
     ``expected`` is what the client last saw. ``None`` means the client made no
     claim, so there is nothing to check and the write proceeds — see the module
@@ -55,8 +50,18 @@ def require_unmodified_since(
     means the row genuinely moved on.
     """
     if expected is None:
-        return
-    if current is not None and _as_utc(current) == _as_utc(expected):
+        return True
+    return current is not None and _as_utc(current) == _as_utc(expected)
+
+
+def require_unmodified_since(
+    current: datetime | None,
+    expected: datetime | None,
+    *,
+    what: str,
+) -> None:
+    """Reject a write whose base version is stale (:func:`unchanged_since`)."""
+    if unchanged_since(current, expected):
         return
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,

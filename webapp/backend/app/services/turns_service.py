@@ -18,10 +18,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.concurrency import unchanged_since
 from app.services.foundry_play import PUBLIC_SPEAKER, plain
 from app.models.campaign_character import CampaignCharacter
+from app.models.foundry import FoundryWorld
 from app.models.session import Session, SessionStatus
 from app.models.session_fight import FIGHT_FOUNDRY, FIGHT_QUEST_BOARD, SessionFight
 
@@ -38,6 +41,7 @@ FOUNDRY_RUNS_IT = "Foundry is running this fight. Change it in Foundry."
 WRONG_STATUS = "A fight can be run once the session is confirmed."
 NO_FIGHT = "There is no fight running."
 ALREADY = "A fight is already running."
+CHANGED = "Someone else changed the turns just now. Try again."
 NEEDS_ENTRIES = "Add someone to the fight first."
 
 
@@ -71,6 +75,14 @@ def order(entries: list[dict]) -> list[dict]:
     )
 
 
+def _uuid_text(value: Any) -> str | None:
+    """*value* in the one spelling entry ids are kept in, or None."""
+    try:
+        return str(uuid.UUID(value)) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
 def clean_entry(raw: Any) -> dict | None:
     """One entry from a request, or None when it is not one."""
     if not isinstance(raw, dict):
@@ -78,14 +90,8 @@ def clean_entry(raw: Any) -> dict | None:
     name = plain(raw.get("name"), NAME_MAX)
     if not name:
         return None
-    entry_id = raw.get("id")
-    try:
-        # A client-made id is kept when it is a UUID; anything else is replaced.
-        entry_id = str(uuid.UUID(entry_id)) if isinstance(entry_id, str) else None
-    except ValueError:
-        entry_id = None
-    if entry_id is None:
-        entry_id = str(uuid.uuid4())
+    # A client-made id is kept when it is a UUID; anything else is replaced.
+    entry_id = _uuid_text(raw.get("id")) or str(uuid.uuid4())
     kind = raw.get("kind") if raw.get("kind") in KINDS else "name"
     entry: dict[str, Any] = {
         "id": entry_id,
@@ -142,13 +148,17 @@ def fight_out(fight: SessionFight, *, gm: bool) -> dict:
             | {"name": public_name(e)}
             for e in visible(entries)
         ]
-    return {
+    out = {
         "active": True,
         "source": fight.source,
         "round": fight.round,
         "current": current,
         "entries": entries,
     }
+    if gm:
+        # What a GM's page sends back, so a stale one can't undo someone's edit.
+        out["updated_at"] = fight.updated_at.isoformat()
+    return out
 
 
 def screen_view(fight: SessionFight | None) -> dict | None:
@@ -168,14 +178,19 @@ def screen_view(fight: SessionFight | None) -> dict | None:
 # ── Reads and writes ─────────────────────────────────────────────────────────
 
 
-async def get_fight(db: AsyncSession, session_id: uuid.UUID) -> SessionFight | None:
-    return (
-        await db.execute(
-            select(SessionFight)
-            .where(SessionFight.session_id == session_id)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one_or_none()
+async def get_fight(
+    db: AsyncSession, session_id: uuid.UUID, *, lock: bool = False
+) -> SessionFight | None:
+    """The session's fight. *lock* holds the row until the commit, for a write
+    that depends on what it reads."""
+    stmt = (
+        select(SessionFight)
+        .where(SessionFight.session_id == session_id)
+        .execution_options(populate_existing=True)
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    return (await db.execute(stmt)).scalar_one_or_none()
 
 
 def _gate(session: Session, fight: SessionFight | None) -> None:
@@ -183,6 +198,13 @@ def _gate(session: Session, fight: SessionFight | None) -> None:
         raise TurnsError(409, WRONG_STATUS)
     if fight is not None and fight.source == FIGHT_FOUNDRY:
         raise TurnsError(409, FOUNDRY_RUNS_IT)
+
+
+async def _written(db: AsyncSession, fight: SessionFight) -> SessionFight:
+    await db.flush()
+    # Set by the database, so it has to be read back before it is shown.
+    await db.refresh(fight, ["updated_at"])
+    return fight
 
 
 async def start(db: AsyncSession, session: Session) -> SessionFight:
@@ -208,7 +230,7 @@ async def start(db: AsyncSession, session: Session) -> SessionFight:
     )
     entries = [
         {
-            "id": uuid.uuid4().hex,
+            "id": str(uuid.uuid4()),
             "name": c.name.strip()[:NAME_MAX] or "Character",
             "initiative": None,
             "hidden": False,
@@ -220,9 +242,13 @@ async def start(db: AsyncSession, session: Session) -> SessionFight:
     fight = SessionFight(
         session_id=session.id, source=FIGHT_QUEST_BOARD, round=1, entries=entries
     )
-    db.add(fight)
-    await db.flush()
-    return fight
+    try:
+        async with db.begin_nested():
+            db.add(fight)
+    except IntegrityError as exc:
+        # Another GM started one between the read above and this write.
+        raise TurnsError(409, ALREADY) from exc
+    return await _written(db, fight)
 
 
 async def replace(
@@ -231,11 +257,17 @@ async def replace(
     entries: list[Any],
     round_: int,
     current: str | None,
+    expected_updated_at: datetime | None = None,
 ) -> SessionFight:
-    fight = await get_fight(db, session.id)
+    """The whole fight, as the GM's page has it. *expected_updated_at* is the
+    fight that page last saw: a write from an older one is refused, so it can't
+    put back what someone else just changed (#1640)."""
+    fight = await get_fight(db, session.id, lock=True)
     if fight is None:
         raise TurnsError(404, NO_FIGHT)
     _gate(session, fight)
+    if not unchanged_since(fight.updated_at, expected_updated_at):
+        raise TurnsError(409, CHANGED)
     if len(entries) > MAX_ENTRIES:
         raise TurnsError(422, f"A fight holds at most {MAX_ENTRIES} entries.")
     cleaned: list[dict] = []
@@ -249,17 +281,19 @@ async def replace(
         seen.add(e["id"])
         cleaned.append(e)
     cleaned = order(cleaned)
+    # Same spelling as the ids above: a fight started before #1640 names its
+    # entries without dashes.
+    current = _uuid_text(current) or current
     if current is not None and current not in seen:
         raise TurnsError(422, "The current turn must be one of the entries.")
     fight.entries = cleaned
     fight.round = max(1, min(round_, ROUND_MAX))
     fight.current = current
-    await db.flush()
-    return fight
+    return await _written(db, fight)
 
 
 async def advance(db: AsyncSession, session: Session) -> SessionFight:
-    fight = await get_fight(db, session.id)
+    fight = await get_fight(db, session.id, lock=True)
     if fight is None:
         raise TurnsError(404, NO_FIGHT)
     _gate(session, fight)
@@ -275,13 +309,27 @@ async def advance(db: AsyncSession, session: Session) -> SessionFight:
             fight.round = min(fight.round + 1, ROUND_MAX)
             i = 0
         fight.current = ids[i]
-    await db.flush()
-    return fight
+    return await _written(db, fight)
 
 
 async def end(db: AsyncSession, session: Session) -> None:
-    fight = await get_fight(db, session.id)
-    _gate(session, fight)
+    """End the fight, whatever became of the session: one left behind by a
+    session that finished could never be cleared (#1640). Foundry's own fight
+    ends in Foundry, unless no world is connected to end it."""
+    fight = await get_fight(db, session.id, lock=True)
+    if fight is not None and fight.source == FIGHT_FOUNDRY:
+        connected = await db.scalar(
+            select(FoundryWorld.id).where(
+                FoundryWorld.campaign_id == session.campaign_id
+            )
+        )
+        if connected is not None:
+            raise TurnsError(409, FOUNDRY_RUNS_IT)
+    await clear(db, session)
+
+
+async def clear(db: AsyncSession, session: Session) -> None:
+    """The session is over, or was called off: its fight goes with it."""
     await db.execute(delete(SessionFight).where(SessionFight.session_id == session.id))
     await db.flush()
 

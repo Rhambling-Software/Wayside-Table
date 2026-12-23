@@ -6,17 +6,19 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
+from app.models.foundry import FoundryWorld
 from app.models.safety import SafetyEntry
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_fight import SessionFight
 from app.models.user import User
-from app.services import turns_service
+from app.services import foundry_link, session_service, turns_service
 
 
 async def _party(db: AsyncSession, campaign: Campaign, player: User) -> None:
@@ -191,6 +193,87 @@ async def test_end_deletes_the_fight(
     assert (await gm_client.get(_url(confirmed_session))).json() == {"active": False}
 
 
+async def test_a_new_fight_can_be_edited_after_next_turn(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    confirmed_session: Session,
+    player_user: User,
+    db: AsyncSession,
+):
+    """The ids given at the start are the ids kept (#1640)."""
+    await _party(db, campaign_with_player, player_user)
+    started = (await gm_client.post(_url(confirmed_session), json={})).json()
+    fight = (await gm_client.post(_url(confirmed_session, "/next"))).json()
+    assert fight["current"] == started["entries"][0]["id"]
+    fight["entries"][0]["initiative"] = 17
+    resp = await gm_client.put(
+        _url(confirmed_session),
+        json={k: fight[k] for k in ("entries", "round", "current")},
+    )
+    assert resp.status_code == 200, resp.text
+    got = resp.json()
+    assert got["current"] == fight["current"]
+    assert [e["id"] for e in got["entries"]] == [e["id"] for e in started["entries"]]
+    assert got["entries"][0]["initiative"] == 17
+
+
+async def test_a_fight_started_with_undashed_ids_recovers(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    old = uuid.uuid4().hex
+    row = {"id": old, "name": "Wren", "initiative": None, "hidden": False}
+    await _seed(db, confirmed_session, old, [row | {"kind": "name"}])
+    resp = await gm_client.put(
+        _url(confirmed_session),
+        json={"entries": [row], "round": 1, "current": old},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["current"] == resp.json()["entries"][0]["id"]
+
+
+async def test_an_edit_from_an_older_fight_is_refused(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    fight = (await gm_client.post(_url(confirmed_session), json={})).json()
+    body = {"entries": [_e("Adder", 11, id="a")], "round": 1, "current": None}
+    seen = datetime.fromisoformat(fight["updated_at"])
+    stale = await gm_client.put(
+        _url(confirmed_session),
+        json=body | {"expected_updated_at": (seen - timedelta(seconds=1)).isoformat()},
+    )
+    assert stale.status_code == 409
+    assert stale.json() == {"detail": turns_service.CHANGED}
+    assert (await _fight(db, confirmed_session)).entries == []
+    fresh = await gm_client.put(
+        _url(confirmed_session),
+        json=body | {"expected_updated_at": fight["updated_at"]},
+    )
+    assert fresh.status_code == 200, fresh.text
+
+
+async def test_two_starts_at_once_give_the_second_a_409(
+    confirmed_session: Session, db: AsyncSession, monkeypatch
+):
+    await turns_service.start(db, confirmed_session)
+
+    async def none_yet(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(turns_service, "get_fight", none_yet)
+    with pytest.raises(turns_service.TurnsError) as exc:
+        await turns_service.start(db, confirmed_session)
+    assert (exc.value.status_code, exc.value.detail) == (409, turns_service.ALREADY)
+
+
+@pytest.mark.parametrize("how", ["complete_session", "cancel_session"])
+async def test_a_session_that_is_over_ends_its_fight(
+    confirmed_session: Session, db: AsyncSession, how
+):
+    await turns_service.start(db, confirmed_session)
+    await getattr(session_service, how)(db, confirmed_session)
+    assert await _fight(db, confirmed_session) is None
+
+
 # ── What a player sees (D399) ────────────────────────────────────────────────
 # One client per test: both auth overrides sit on the same app, so the fight is
 # seeded in the database and read as a player.
@@ -333,12 +416,25 @@ async def test_a_fight_needs_a_confirmed_or_in_progress_session(
     confirmed_session.status = SessionStatus.cancelled
     await db.flush()
     assert (await gm_client.post(_url(confirmed_session, "/next"))).status_code == 409
-    assert (await gm_client.delete(_url(confirmed_session))).status_code == 409
+    # A fight left behind can always be cleared (#1640).
+    assert (await gm_client.delete(_url(confirmed_session))).status_code == 204
+    assert await _fight(db, confirmed_session) is None
 
 
 async def test_foundry_running_the_fight_refuses_every_write(
     gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
 ):
+    db.add(
+        FoundryWorld(
+            campaign_id=confirmed_session.campaign_id,
+            world_id="ember-coast",
+            world_title="The Ember Coast",
+            system_id="dnd5e",
+            system_version="4.3.0",
+            core_version="13.351",
+            module_version="0.1.0",
+        )
+    )
     db.add(
         SessionFight(
             session_id=confirmed_session.id,
@@ -369,6 +465,27 @@ async def test_foundry_running_the_fight_refuses_every_write(
         assert resp.json() == sentence
     got = (await gm_client.get(_url(confirmed_session))).json()
     assert got["source"] == "foundry" and got["round"] == 2
+
+
+async def test_a_foundry_fight_can_be_ended_once_no_world_is_connected(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    def fight():
+        return SessionFight(
+            session_id=confirmed_session.id,
+            source="foundry",
+            foundry_combat_id="cmb1",
+            entries=[],
+        )
+
+    db.add(fight())
+    await db.flush()
+    assert (await gm_client.delete(_url(confirmed_session))).status_code == 204
+    # Disconnecting the world ends it without being asked.
+    db.add(fight())
+    await db.flush()
+    await foundry_link.unpair_world(db, confirmed_session.campaign_id)
+    assert await _fight(db, confirmed_session) is None
 
 
 # ── Foundry's combat, applied ────────────────────────────────────────────────

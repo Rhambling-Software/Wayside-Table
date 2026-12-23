@@ -363,6 +363,14 @@ async def add_member(
     place = await _check_page(db, cid, place_entry_id)
 
     now = _now()
+    # One move at a time per character or page: two at once would both find them
+    # free, and one would fail on the unique index (#1640).
+    who = (
+        select(CampaignCharacter.id).where(CampaignCharacter.id == character_id)
+        if character_id is not None
+        else select(LoreEntry.id).where(LoreEntry.id == lore_entry_id)
+    )
+    await db.execute(who.with_for_update(key_share=True))
     current = await _current(db, character_id=character_id, lore_entry_id=lore_entry_id)
     if current is not None:
         if current.party_id == party.id:
