@@ -526,13 +526,15 @@ async def create_campaign(
     from app.services.party_service import MAIN_PARTY_NAME
 
     db.add(Party(campaign_id=campaign.id, name=MAIN_PARTY_NAME, is_main=True))
-    await db.commit()
-    await db.refresh(campaign)
+    await db.flush()
 
     # After the member row, not before: creating a session notifies the
-    # campaign's members, and the creator has to already be one of them.
+    # campaign's members, and the creator has to already be one of them. In
+    # this transaction, so a one-shot is never left without its session.
     if data.one_shot is not None:
         await _create_one_shot_session(db, campaign, creator, data.one_shot)
+    await db.commit()
+    await db.refresh(campaign)
 
     return await _reload_with_game_system(db, campaign)
 

@@ -28,9 +28,11 @@ import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.campaign import CampaignMember
 from app.models.campaign_character import CampaignCharacter, SessionCharacterOverride
+from app.models.lore_entry import LoreEntry
 
 
 #: Most misspellings one character may be listed under (#579).
@@ -324,7 +326,9 @@ async def create_character(
     await db.flush()
 
     if link_lore:
-        await _ensure_lore_link(db, character, actor_id=actor_id)
+        await _ensure_lore_link(
+            db, character, actor_id=actor_id, page_chosen=lore_entry_id is not None
+        )
 
     if make_active:
         await set_active(db, campaign_id, user_id, character.id)
@@ -384,12 +388,18 @@ async def update_character(
         )
         character.heard_as = aliases
 
+    page_before = character.lore_entry_id
     for key in ("pronouns", "sheet_url", "sheet_notes", "lore_entry_id"):
         if key in fields:
             setattr(character, key, fields[key])
 
     await db.flush()
-    await _ensure_lore_link(db, character, actor_id=actor_id)
+    await _ensure_lore_link(
+        db,
+        character,
+        actor_id=actor_id,
+        page_chosen=character.lore_entry_id != page_before,
+    )
     return character
 
 
@@ -646,19 +656,84 @@ async def session_character_pins(
 # ── Wiki linkage ──────────────────────────────────────────────────────────────
 
 
+async def _page_to_adopt(
+    db: AsyncSession,
+    character: CampaignCharacter,
+    name: str,
+    actor_id: uuid.UUID | None,
+) -> LoreEntry | None:
+    """The page already waiting under this character's name, if it is free.
+
+    Linking makes the player the page's owner, so a name is only enough for a
+    page that belongs to nobody else: no other owner, nobody else's character,
+    no imported player still to be claimed, and nothing the actor couldn't
+    open themselves. A GM who means one of the others picks the page.
+    """
+    from app.models.lore_entry import LoreEntryOwner, LoreType
+    from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
+    from app.models.unlinked_member import UnlinkedMember
+    from app.services import audience_service
+    from app.services.wiki_audience import page_audience
+
+    taken = (
+        select(LoreEntryOwner.lore_entry_id)
+        .where(
+            LoreEntryOwner.lore_entry_id == LoreEntry.id,
+            LoreEntryOwner.user_id != character.user_id,
+        )
+        .exists(),
+        select(CampaignCharacter.id)
+        .where(
+            CampaignCharacter.lore_entry_id == LoreEntry.id,
+            CampaignCharacter.id != character.id,
+        )
+        .exists(),
+        select(UnlinkedLoreEntryOwner.lore_entry_id)
+        .where(UnlinkedLoreEntryOwner.lore_entry_id == LoreEntry.id)
+        .exists(),
+        select(UnlinkedMember.id)
+        .where(UnlinkedMember.character_lore_entry_id == LoreEntry.id)
+        .exists(),
+    )
+    pages = (
+        await db.scalars(
+            select(LoreEntry)
+            .where(
+                LoreEntry.campaign_id == character.campaign_id,
+                LoreEntry.entry_type == LoreType.player_character,
+                func.lower(LoreEntry.title) == name.lower(),
+                # Matching a trashed page would re-link and resurrect it (#408).
+                LoreEntry.deleted_at.is_(None),
+                *(~t for t in taken),
+            )
+            .options(selectinload(LoreEntry.audience_people))
+            .order_by(LoreEntry.created_at)
+        )
+    ).all()
+    if not pages or actor_id is None:
+        return pages[0] if pages else None
+    roster = await audience_service.load_roster(db, character.campaign_id)
+    viewer = roster.viewer(actor_id)
+    return next((p for p in pages if viewer.can_see(page_audience(p))), None)
+
+
 async def _ensure_lore_link(
     db: AsyncSession,
     character: CampaignCharacter,
     actor_id: uuid.UUID | None,
+    *,
+    page_chosen: bool = False,
 ) -> None:
     """Link or create the player-character wiki entry for this character.
 
     Carried over from `campaign_service._ensure_character_lore_link`, which did
     this for the one inline character. Keyed per character now, so a player's
     second character gets its own page rather than retitling the first's.
+
+    *page_chosen* says this change is what set the page, so one in the trash is
+    refused. A character whose page was thrown away later can still be edited.
     """
     from app.models.lore_entry import (
-        LoreEntry,
         LoreEntryOwner,
         LoreEntryOwnerRole,
         LoreType,
@@ -679,17 +754,13 @@ async def _ensure_lore_link(
             raise ValueError(
                 "Linked character wiki page must be a player-character entry."
             )
+        if page_chosen and entry.deleted_at is not None:
+            raise ValueError(
+                "That wiki page is in the trash. Restore it first, or choose another."
+            )
 
     if entry is None:
-        entry = await db.scalar(
-            select(LoreEntry).where(
-                LoreEntry.campaign_id == character.campaign_id,
-                LoreEntry.entry_type == LoreType.player_character,
-                func.lower(LoreEntry.title) == name.lower(),
-                # Matching a trashed page would re-link and resurrect it (#408).
-                LoreEntry.deleted_at.is_(None),
-            )
-        )
+        entry = await _page_to_adopt(db, character, name, actor_id)
         if entry is None:
             entry = LoreEntry(
                 campaign_id=character.campaign_id,

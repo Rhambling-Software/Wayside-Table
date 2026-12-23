@@ -213,7 +213,7 @@ PAGE_TITLES = {
         1,
         "an ORDER BY under a LIMIT; each page is named by table_title",
     ),
-    ("services/campaign_character_service.py", "_ensure_lore_link", "LoreEntry"): (
+    ("services/campaign_character_service.py", "_page_to_adopt", "LoreEntry"): (
         1,
         "finds a character's own page by name, to link it",
     ),
