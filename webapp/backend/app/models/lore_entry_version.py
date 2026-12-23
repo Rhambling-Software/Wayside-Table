@@ -52,6 +52,11 @@ class LoreEntryVersion(Base):
         nullable=True,
         default=None,
     )
+    # Who could read the page then, stored as a fact's audience is (#1644). NULL
+    # on versions from before it was recorded (``app.services.wiki_history``).
+    audience: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text(), none_as_null=True), nullable=True, default=None
+    )
     edited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),

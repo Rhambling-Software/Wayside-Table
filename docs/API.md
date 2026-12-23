@@ -7019,7 +7019,14 @@ the pages being suggestions (`proposed_by_bot`), and `403` for facts on an exist
 
 ### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/versions`
 
-Returns the edit history for a page, newest first. Requires GM role.
+Returns the edit history for a page, newest first, to anyone who may edit the
+page. GMs get all of it. For anyone else it starts where the page was last
+shared with them (D409, #1644): the newest version they could not have read,
+and everything before it, is left out. A version from before Quest Board
+recorded who could read it is included only if they made the page or had edited
+it by then. A name the page no longer goes by is given only if they can see it
+among its other names. `POST …/versions/{version_id}/restore` takes the same
+versions, and answers `404` for any other.
 
 **Response `200`:**
 ```json

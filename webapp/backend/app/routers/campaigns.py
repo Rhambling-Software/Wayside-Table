@@ -130,6 +130,7 @@ from app.services import (
     wiki_facts,
     wiki_feed,
     wiki_health,
+    wiki_history,
     wiki_links,
     wiki_notes,
     wiki_settings_service,
@@ -6192,7 +6193,9 @@ async def list_lore_versions(
     """Return edit history for a lore entry, newest first.
 
     Every version's text is rendered for the reader, as the page is: an old
-    version never shows a block the reader couldn't read today (lane 8).
+    version never shows a block the reader couldn't read today (lane 8). For a
+    player the history starts where the page was last shared with them (D409,
+    ``wiki_history``).
 
     D69: anyone who may edit the page sees its History — not only the GM and
     the primary owner, as it was before wiki_edit_mode existed. A version
@@ -6207,11 +6210,9 @@ async def list_lore_versions(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You can't see this page's history.",
         )
-    versions = await lore_service.list_lore_versions(db, entry_id)
-    # A version keeps the page's true title as it was. Until the item is
-    # identified a player reads the party's name for every one of them, as
-    # they do on the page itself (IS-122, #877).
-    hides_title = not reader.is_gm and wiki_audience.is_unidentified(entry)
+    versions = wiki_history.readable_versions(
+        reader.viewer, await lore_service.list_lore_versions(db, entry_id), entry
+    )
     newer_view = wiki_feed.reader_view(
         entry.body,
         entry.sidebar_fields,
@@ -6238,10 +6239,10 @@ async def list_lore_versions(
             {
                 "id": str(v.id),
                 "entry_type": v.entry_type,
-                "title": wiki_audience.title_for(entry, reader.viewer)
-                if hides_title
-                else v.title,
-                "pronouns": v.pronouns,
+                "title": wiki_history.version_title(reader.viewer, v, entry),
+                # Beside a name kept from a player, the old pronouns say as
+                # much as the name would.
+                "pronouns": v.pronouns if reader.is_gm else entry.pronouns,
                 "body": split.body,
                 "gm_notes": split.gm_notes if reader.is_gm else None,
                 "player_private_notes": split.private_notes,
@@ -6740,6 +6741,7 @@ async def update_lore_entry(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"That isn't a page type. Use one of: {[t.value for t in LoreType]}.",
             )
+    audience = None
     if wants_audience:
         try:
             audience = wiki_audience.audience_from_request(
@@ -6747,13 +6749,18 @@ async def update_lore_entry(
             )
         except AudienceError as exc:
             raise _audience_error(exc) from None
-        await wiki_audience.set_page_audience(db, entry, audience)
-        if not updates:
-            await db.commit()
     if updates:
         entry = await lore_service.update_lore_entry(
-            db, entry, updates, editor_id=current_user.id, rename_kind=rename_kind
+            db,
+            entry,
+            updates,
+            editor_id=current_user.id,
+            rename_kind=rename_kind,
+            audience=audience,
         )
+    elif audience is not None:
+        await wiki_audience.set_page_audience(db, entry, audience)
+        await db.commit()
     if other is not None and other_title:
         # D72: the other page carries its kind too; its bare name is an
         # alias of neither, and opens the disambiguation page.
@@ -6887,16 +6894,11 @@ async def restore_lore_version(
 
     Restoring snapshots the current state first, so the restore is itself a
     version and is itself undoable. D69: the GM, and a character's own
-    player on their own page (matching who may see History in the first
-    place); everyone else's write path stays through the ordinary save.
+    player on their own page, from the versions their History shows (#1644);
+    everyone else's write path stays through the ordinary save.
     """
     reader = await _page_reader(db, campaign_id, current_user.id)
-    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
-        )
+    entry = await _readable_entry(db, campaign_id, entry_id, reader)
     if not reader.is_gm and not reader.roster.plays_page(current_user.id, entry.id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -6925,6 +6927,11 @@ async def restore_lore_version(
     # Scoped to this entry, so a version id belonging to another entry — or
     # another campaign — cannot be written over this one.
     version = await lore_service.get_lore_version(db, version_id, entry_id)
+    if version is not None and not reader.is_gm:
+        shown = wiki_history.readable_versions(
+            reader.viewer, await lore_service.list_lore_versions(db, entry_id), entry
+        )
+        version = version if version in shown else None
     if version is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

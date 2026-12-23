@@ -257,6 +257,16 @@ async def set_page_audience(
         )
 
 
+async def audience_to_keep(db: AsyncSession, entry: LoreEntry) -> dict:
+    """The page's audience now, for the version about to be saved (#1644).
+    Read from the database: the page's people may not be loaded, or be old."""
+    if entry.proposed_by_bot:
+        return {"kind": AUDIENCE_GM}
+    if entry.audience_kind != AUDIENCE_CHOSEN:
+        return stored_audience(page_audience(entry, ()))
+    return stored_audience((await page_audiences(db, [entry.id]))[entry.id])
+
+
 def audience_out(entry: LoreEntry, roster: Roster) -> dict:
     """The page's audience as a page reads it (lane 7's :func:`to_wire`)."""
     return to_wire(page_audience(entry), roster)
@@ -392,6 +402,12 @@ def item_audience_from_request(
     audience = from_wire(
         AudienceIn.model_validate(wire), roster, writer_id=writer.user_id
     )
+    return stored_audience(audience)
+
+
+def stored_audience(audience: Audience) -> dict:
+    """*audience* in the shape a fact, a former name or an old version keeps
+    it in; :func:`item_audience` reads it back."""
     stored: dict = {"kind": audience.kind}
     if audience.user_id:
         stored["user_id"] = str(audience.user_id)
@@ -523,6 +539,7 @@ __all__ = [
     "AudienceError",
     "audience_from_request",
     "audience_out",
+    "audience_to_keep",
     "can_see_page",
     "item_audience",
     "item_audience_from_request",
@@ -537,6 +554,7 @@ __all__ = [
     "sql_table_pages",
     "sql_table_title",
     "sql_title_for",
+    "stored_audience",
     "table_text",
     "table_title",
     "title_for",

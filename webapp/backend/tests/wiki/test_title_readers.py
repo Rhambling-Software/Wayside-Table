@@ -348,10 +348,10 @@ PAGE_TITLES = {
         3,
         "the Reword picker (get_session_for_gm): table-audience NPC pages only",
     ),
-    ("routers/campaigns.py", "list_lore_versions", "v"): (
-        1,
-        "History: an old title, for a GM or once the item is identified; "
-        "else title_for",
+    ("services/wiki_history.py", "version_title", "version"): (
+        3,
+        "History: an old title, for a GM or when it is a name the reader can "
+        "see; else title_for",
     ),
     ("routers/campaigns.py", "list_unlinked_members", "assignment.lore_entry"): (
         1,

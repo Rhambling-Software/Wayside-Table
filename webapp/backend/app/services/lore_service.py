@@ -1376,8 +1376,13 @@ async def update_lore_entry(
     rename_kind: str | None = None,
     made: dict | None = None,
     commit: bool = True,
+    audience: Audience | None = None,
 ) -> LoreEntry:
     """Snapshot current content, then apply a partial update.
+
+    *audience*, if given, is the page's new audience. A save that also changes
+    who may read the page passes it here rather than setting it first, so the
+    version kept is the page as it was, with the audience it had (#1644).
 
     With *commit* off the change is flushed and the page returned as it is,
     for a caller whose save is one transaction with others (#1328).
@@ -1466,6 +1471,7 @@ async def update_lore_entry(
                 sidebar_fields=entry.sidebar_fields or [],
                 timeline_events=entry.timeline_events or [],
                 stats=entry.stats,
+                audience=await wiki_audience.audience_to_keep(db, entry),
                 edited_by=editor_id,
                 # The clock, not the transaction's start: two saves in one
                 # transaction (a rename and the links it rewrites) still
@@ -1478,6 +1484,8 @@ async def update_lore_entry(
             made["snapshot_id"] = snapshotted_version_id
             made["version_id"] = entry.version_id
 
+    if audience is not None:
+        await wiki_audience.set_page_audience(db, entry, audience)
     for key, value in updates.items():
         setattr(entry, key, value)
     renamed = "title" in updates and entry.title != old_title

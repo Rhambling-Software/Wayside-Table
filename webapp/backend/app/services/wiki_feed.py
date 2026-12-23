@@ -13,7 +13,8 @@ about a page outside the reader's audience is dropped outright, a ``deleted``
 event is a GM's only, and an ``updated`` or ``renamed`` event is shown only
 when the reader's own rendered view of the page actually changed — the
 version it names is the page *before* that edit, so this reader's view of it
-then is compared against the live page's view now.
+then is compared against the live page's view now. One made while the page was
+not shared with them is dropped too (#1644).
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.wiki_event import WikiEvent
-from app.services import wiki_audience, wiki_text
+from app.services import wiki_audience, wiki_history, wiki_text
 from app.services.audience_service import Roster, Viewer
 
 #: The drawing's filters (6b:1007): All, Revealed, New pages, Updated, and
@@ -177,6 +178,8 @@ async def list_recent(
         if event.kind in ("updated", "renamed") and event.version_id is not None:
             version = versions.get(event.version_id)
             if version is not None:
+                if wiki_history.was_outside(viewer, version, entry):
+                    continue
                 before = reader_view(
                     version.body,
                     version.sidebar_fields,
