@@ -8169,7 +8169,15 @@ Wiki health's "Link it": links the first bare mention of another page in this pa
 
 ### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/merge`
 
-Starts a review draft that folds another page's text into this one. Approving the draft also moves the other page's names, links, relationships, references, appearances, owners and quest threads onto this page, and moves the other page to the trash.
+Starts a review draft that folds another page's text into this one. Approving the draft also moves everything that points at the other page onto this one, and moves the other page to the trash:
+
+- its other names, links, relationships, references, appearances, owners (including people who haven't joined yet), personal notes, discussions and files
+- its sheet, map markers, places in parties, treasure and reputation records
+- its quest details and objectives, waiting fact suggestions, and shelf and prep items
+
+Where both pages have the same thing, the two are joined: one quest, one note per person, one card per shelf. The other page's history, infobox facts, timeline and picture stay with it.
+
+If a merge is refused, nothing is changed. The conditions are checked when the draft is started and again when it is approved, so approving a merge draft (`POST /api/campaigns/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/approve`) can also answer `422`.
 
 **Auth:** `require_gm`.
 
@@ -8183,6 +8191,10 @@ Starts a review draft that folds another page's text into this one. Approving th
 **Errors:**
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `422`: `"A page can't be merged into itself."`
+- `422`: someone who can read this page can't read the other one, or the other one has been shown to someone who can't read this one
+- `422`: both pages have a character sheet
+- `422`: a player's suggestion is waiting on the other page
+- `422` (approving only): the other page is in the trash
 - `409`: `"Entry {id} already has a draft"`
 
 ---

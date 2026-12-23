@@ -294,6 +294,14 @@ PAGE_TITLES = {
         1,
         "a proposal takes its page's title: proposals are the GMs' only",
     ),
+    ("services/wiki_merge.py", "merge_blocker", "source"): (
+        1,
+        "names the page to a GM who can't merge it yet",
+    ),
+    ("services/wiki_merge.py", "merge_blocker", "target"): (
+        1,
+        "names the page to a GM who can't merge it yet",
+    ),
     ("services/wiki_merge.py", "merge_pages", "source"): (
         3,
         "a GM's merge: the old title becomes an alias",

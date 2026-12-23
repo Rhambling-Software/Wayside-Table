@@ -7888,10 +7888,10 @@ async def start_lore_merge(
 ) -> LoreDraftResponse:
     """IS-060: "Merge or Keep both", from Wiki health. Starts a review draft
     that folds *from_entry_id*'s body into this page's; approving it
-    (``POST .../drafts/{id}/approve``) also moves its aliases, links,
-    relationships, references, appearances, owners and threads onto this
-    page, and trashes it (:mod:`app.services.wiki_merge`)."""
-    from app.services import draft_service
+    (``POST .../drafts/{id}/approve``) also moves everything that points at
+    it onto this page, and trashes it. 422 when the two can't be merged as
+    they are (:func:`app.services.wiki_merge.merge_blocker`)."""
+    from app.services import draft_service, wiki_merge
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
@@ -7909,6 +7909,11 @@ async def start_lore_merge(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that page. Check the link and try again.",
+        )
+    refused = await wiki_merge.merge_blocker(db, target=entry, source=other)
+    if refused is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refused
         )
     try:
         draft = await draft_service.start_merge_draft(
@@ -8268,9 +8273,10 @@ async def approve_lore_draft(
     """Persist the draft to the lore entry as a new version, then delete the draft.
 
     If the draft was created from a bot proposal, the proposal is also deleted
-    in the same transaction.
+    in the same transaction. A draft that merges two pages is a 422 if they
+    can't be merged as they are now; nothing is changed.
     """
-    from app.services import draft_service
+    from app.services import draft_service, wiki_merge
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
@@ -8292,6 +8298,10 @@ async def approve_lore_draft(
         )
     except draft_service.DraftNotReadyError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except wiki_merge.MergeRefused as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
     except wiki_text.WikiTextError as exc:
         raise _text_error(exc) from None
     return _lore_response(

@@ -166,6 +166,9 @@ NOT_A_PAGE = {
     ("tasks/reminder_tasks.py", "run_lore_entry_draft_generation", "proposal"),
     # A personal note's own body (IS-105), not a wiki page's.
     ("routers/campaigns.py", "_note_out", "note"),
+    # A person's own note on a page, moved with the page when two are merged.
+    ("services/wiki_merge.py", "merge_pages", "note"),
+    ("services/wiki_merge.py", "merge_pages", "ours"),
     ("routers/campaigns.py", "set_lore_personal_note", "data"),
 }
 

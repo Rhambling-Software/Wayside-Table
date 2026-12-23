@@ -570,7 +570,9 @@ async def approve_draft(
 
     Reuses ``update_lore_entry`` so the existing ``LoreEntryVersion`` snapshot
     logic runs unchanged. If the draft was created by approving a bot
-    proposal, the proposal row is deleted in the same commit.
+    proposal, the proposal row is deleted in the same commit. If it merges two
+    live pages, the other page is folded in and trashed in the same commit, or
+    ``wiki_merge.MergeRefused`` is raised and nothing has changed.
     """
     if draft.status != LoreDraftStatus.ready:
         raise DraftNotReadyError(
@@ -585,8 +587,22 @@ async def approve_draft(
     if is_suggestion(draft):
         return await _accept_suggestion(db, draft, target)
 
-    proposal_id = draft.source_proposal_id
+    from app.services import wiki_merge
     from app.services.audience_service import load_roster
+
+    proposal = (
+        await db.get(LoreEntry, draft.source_proposal_id)
+        if draft.source_proposal_id is not None
+        else None
+    )
+    # IS-060, from Wiki health's "Merge or Keep both": not a bot's duplicate
+    # proposal but a GM merging two real pages. Asked before anything is
+    # written, so a refusal leaves both pages as they were.
+    merging = proposal is not None and not proposal.proposed_by_bot
+    if merging:
+        refused = await wiki_merge.merge_blocker(db, target=target, source=proposal)
+        if refused is not None:
+            raise wiki_merge.MergeRefused(refused)
 
     # The draft is the table's view; every block the table can't read goes
     # back where it was, and a block the GM wrote in the review is checked
@@ -615,8 +631,11 @@ async def approve_draft(
     if staged_rows:
         updates["sidebar_fields"] = list(target.sidebar_fields or []) + staged_rows
 
+    # A merge's text and everything it moves are saved together or not at all
+    # (#1594), so the text waits for the commit below.
+    body_changed = body != target.body
     updated = await lore_service.update_lore_entry(
-        db, target, updates, editor_id=editor_id
+        db, target, updates, editor_id=editor_id, commit=not merging
     )
 
     # Stat-block drafts (#142, #145) also stage the block's values. Since lane
@@ -630,23 +649,20 @@ async def approve_draft(
 
     # Delete the draft and the source proposal (if any) in the same transaction.
     await db.delete(draft)
-    if proposal_id is not None:
-        proposal = await db.get(LoreEntry, proposal_id)
-        if proposal is not None:
-            if proposal.proposed_by_bot:
-                await db.delete(proposal)
-            else:
-                # IS-060, from Wiki health's "Merge or Keep both": not a bot's
-                # duplicate proposal but a GM merging two real pages. Fold
-                # `proposal`'s aliases, links, relationships, references,
-                # appearances, owners and threads onto `updated`, and trash it
-                # (lane 8 PR 2b).
-                from app.services import wiki_merge
-
-                await wiki_merge.merge_pages(
-                    db, target=updated, source=proposal, actor_id=editor_id
-                )
+    if merging:
+        # Everything that points at `proposal` moves onto `updated`, and it is
+        # trashed (lane 8 PR 2b).
+        await wiki_merge.merge_pages(
+            db, target=updated, source=proposal, actor_id=editor_id
+        )
+    elif proposal is not None:
+        await db.delete(proposal)
     await db.commit()
+    if merging:
+        if body_changed:
+            await lore_service.enqueue_lore_entry_summary(updated)
+        # What the merge added is not in the lists this page was loaded with.
+        db.expire(updated, ["aliases", "owners", "session_appearances"])
 
     refreshed = await lore_service.get_lore_entry(db, updated.id, updated.campaign_id)
     return refreshed or updated

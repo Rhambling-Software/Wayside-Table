@@ -17,6 +17,8 @@ from app.models.lore_entry import (
     LoreEntryOwner,
     LoreEntryOwnerRole,
     LoreLink,
+    LoreNameTarget,
+    LoreReference,
     LoreRelationship,
     LoreSessionAppearance,
     LoreType,
@@ -328,6 +330,32 @@ async def test_merge_pages_moves_everything_and_trashes_the_source(db, world):
             position=0,
         )
     )
+    db.add_all(
+        [
+            LoreLink(
+                campaign_id=world.campaign.id,
+                from_entry_id=source.id,
+                to_entry_id=world.article.id,
+                to_title=world.article.title,
+                to_key=world.article.title.casefold(),
+                position=0,
+            ),
+            LoreNameTarget(
+                campaign_id=world.campaign.id,
+                name="The clerk",
+                name_key="the clerk",
+                lore_entry_id=source.id,
+            ),
+            LoreReference(
+                campaign_id=world.campaign.id,
+                lore_entry_id=source.id,
+                label="The first time",
+                kind="session",
+                target_id=world.played.id,
+                position=0,
+            ),
+        ]
+    )
     db.add(LoreSessionAppearance(lore_entry_id=source.id, session_id=world.played.id))
     db.add(
         LoreEntryOwner(
@@ -382,6 +410,12 @@ async def test_merge_pages_moves_everything_and_trashes_the_source(db, world):
 
     link = await db.scalar(select(LoreLink).where(LoreLink.to_entry_id == target.id))
     assert link is not None
+    out = await db.scalar(select(LoreLink).where(LoreLink.from_entry_id == target.id))
+    assert out is not None and out.to_entry_id == world.article.id
+    for moved in (LoreNameTarget, LoreReference):
+        assert await db.scalar(
+            select(moved.id).where(moved.lore_entry_id == target.id)
+        ), moved.__name__
 
     appearance = await db.scalar(
         select(LoreSessionAppearance).where(
