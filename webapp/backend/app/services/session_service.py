@@ -157,6 +157,86 @@ async def _schedule_vote_nonresponder_reminder(session: Session) -> None:
     )
 
 
+async def _announce_vote(
+    db: AsyncSession,
+    session: Session,
+    campaign: Campaign,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> None:
+    """Tell the table a vote is open, and start its clocks.
+
+    The bell row, the auto-close, the one nudge for people who haven't voted,
+    and the Discord poll. One place for the three ways a vote opens: a new
+    session, a session put back to a vote, and a canceled vote put back.
+    """
+    # One row, not two (#655). A vote-mode session *is* an open vote from the
+    # member's point of view, so ``vote_opened`` — which names the thing to do
+    # and counts the options — says everything a separate
+    # ``session_scheduled`` row would, and says it better.
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.vote_opened,
+        campaign_id=campaign.id,
+        subject_type="session",
+        subject_id=session.id,
+        actor_id=actor_id,
+    )
+
+    task_id = await _schedule_vote_close(session, campaign)
+    if task_id:
+        session.vote_close_task_id = task_id
+    await _schedule_vote_nonresponder_reminder(session)
+    if not campaign.guild_id:
+        return
+
+    await db.flush()  # ensure time slots have IDs
+    slots_result = await db.execute(
+        select(TimeSlot)
+        .where(TimeSlot.session_id == session.id)
+        .order_by(TimeSlot.created_at)
+    )
+    slot_ids = [str(s.id) for s in slots_result.scalars().all()]
+    from app.tasks.reminder_tasks import send_session_proposed
+
+    await enqueue(
+        send_session_proposed,
+        str(session.id),
+        str(session.campaign_id),
+        campaign.name,
+        display_title(session),
+        campaign.guild_id,
+        campaign.notification_channel_id or "",
+        slot_ids,
+        await settings_service.get_bot_url(db),
+        await settings_service.get_bot_api_key(db) or "",
+        post_extra=_proposed_facts(session, campaign, task_id),
+    )
+
+
+async def _announce_pencilled(
+    db: AsyncSession,
+    session: Session,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> None:
+    """The bell row for one proposed time: nobody to poll, not yet on (#655)."""
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.session_scheduled,
+        campaign_id=session.campaign_id,
+        subject_type="session",
+        subject_id=session.id,
+        actor_id=actor_id,
+    )
+
+
 async def _revoke_vote_close(session: Session) -> None:
     """Cancel the pending vote auto-close task if one was scheduled."""
     if not session.vote_close_task_id:
@@ -216,69 +296,9 @@ async def create_session(
             # Reminders are delivered by the poll_session_reminders beat task.
             pass
         elif data.scheduling_mode == SchedulingMode.vote:
-            # One row, not two (#655). A vote-mode session *is* an open vote
-            # from the member's point of view, so ``vote_opened`` — which names
-            # the thing to do and counts the options — says everything a
-            # separate ``session_scheduled`` row would, and says it better.
-            # ``session_scheduled`` is what a tentative session gets below,
-            # where there is nothing to vote on.
-            from app.models.notification import NotificationKind
-            from app.services import notification_service
-
-            await notification_service.notify_campaign(
-                db,
-                kind=NotificationKind.vote_opened,
-                campaign_id=campaign_id,
-                subject_type="session",
-                subject_id=session.id,
-                actor_id=creator.id,
-            )
-
-            bot_url = await settings_service.get_bot_url(db)
-            bot_key = await settings_service.get_bot_api_key(db) or ""
-            # Vote mode: schedule auto-close if configured
-            task_id = await _schedule_vote_close(session, campaign)
-            if task_id:
-                session.vote_close_task_id = task_id
-            await _schedule_vote_nonresponder_reminder(session)
-            # Notify bot of proposed session if Discord routing is configured
-            if campaign.guild_id:
-                await db.flush()  # ensure time slots have IDs
-                slots_result = await db.execute(
-                    select(TimeSlot)
-                    .where(TimeSlot.session_id == session.id)
-                    .order_by(TimeSlot.created_at)
-                )
-                slot_ids = [str(s.id) for s in slots_result.scalars().all()]
-                from app.tasks.reminder_tasks import send_session_proposed
-
-                await enqueue(
-                    send_session_proposed,
-                    str(session.id),
-                    str(campaign_id),
-                    campaign.name,
-                    display_title(session),
-                    campaign.guild_id,
-                    campaign.notification_channel_id or "",
-                    slot_ids,
-                    bot_url,
-                    bot_key,
-                    post_extra=_proposed_facts(session, campaign, task_id),
-                )
+            await _announce_vote(db, session, campaign, actor_id=creator.id)
         else:
-            # Tentative: a single proposed time, nobody to poll, not yet on.
-            # "A new session" is the whole of what happened (#655).
-            from app.models.notification import NotificationKind
-            from app.services import notification_service
-
-            await notification_service.notify_campaign(
-                db,
-                kind=NotificationKind.session_scheduled,
-                campaign_id=campaign_id,
-                subject_type="session",
-                subject_id=session.id,
-                actor_id=creator.id,
-            )
+            await _announce_pencilled(db, session, actor_id=creator.id)
 
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
@@ -805,6 +825,31 @@ async def _put_at(
     session.updated_at = datetime.now(timezone.utc)
 
 
+async def retime_series_sessions(
+    db: AsyncSession,
+    moves: list[tuple[Session, datetime, datetime | None]],
+    campaign: Campaign | None,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> None:
+    """Move each session to its series' new time, and tell everyone (#1635).
+
+    What moving one session by hand does (D99): the answers were about the old
+    time, so they are cleared, and the confirmation notice goes out again.
+    Commits before it queues, so a worker reads the new times.
+    """
+    for session, new_time, new_end in moves:
+        await _put_at(db, session, new_time, new_end)
+    await db.commit()
+    if campaign is None:
+        return
+    for session, new_time, _ in moves:
+        await _send_confirmation_notice(
+            db, session, campaign, new_time, actor_id=actor_id
+        )
+    await db.commit()
+
+
 async def _apply_move(
     db: AsyncSession, plan: MovePlan, end_time: datetime | None
 ) -> None:
@@ -1183,6 +1228,7 @@ async def cancel_session(
             bot_url,
             bot_key,
             reason=reason or "",
+            webhook_url=_effective_webhook(campaign) or "",
             post_extra={
                 **session_facts(session, campaign),
                 **(
@@ -1461,7 +1507,12 @@ async def uncomplete_session(db: AsyncSession, session: Session) -> Session:
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 
-async def uncancel_session(db: AsyncSession, session: Session) -> Session:
+async def uncancel_session(
+    db: AsyncSession,
+    session: Session,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> Session:
     """Reinstate a cancelled session (GM-initiated).
 
     The status it returns to is reconstructed from the session itself rather
@@ -1470,11 +1521,14 @@ async def uncancel_session(db: AsyncSession, session: Session) -> Session:
     records the prior status, and inventing a column to store it would be a
     migration in service of a guess.
 
-    Two things stay done, for the same reasons as ``uncomplete_session``:
+    Everyone was told it was off, so everyone but ``actor_id`` is told it is
+    back (#1635), the way they were told the first time: a confirmed session
+    sends its confirmation notice again, with a fresh calendar invite, and a
+    vote opens again with its clocks restarted and its votes kept. A session
+    whose times have all passed tells nobody: there is nothing to turn up to.
 
-    - The cancellation notice, and the calendar cancellations emailed to
-      members (#189). Members will need the new invite that reinstating sends
-      on the next confirm.
+    One thing stays done, for the same reasons as ``uncomplete_session``:
+
     - Carry-forward shelf cards pruned on cancel. Only cards that held no notes
       and originated elsewhere are removed, so nothing session-specific was
       lost — but they are not resurrected here, and the GM may need to re-pin.
@@ -1493,8 +1547,33 @@ async def uncancel_session(db: AsyncSession, session: Session) -> Session:
         if session.confirmed_time is not None
         else SessionStatus.proposed
     )
-    session.uncancelled_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    session.uncancelled_at = now
+    # Also the invite's SEQUENCE: it has to be later than the cancellation's
+    # for a calendar to put the event back.
+    session.updated_at = now
+    # Committed before anything is queued, so a worker that picks the notice
+    # up at once doesn't read a session that is still canceled.
     await db.commit()
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign:
+        if session.confirmed_time is not None:
+            if session.confirmed_time > now:
+                await _send_confirmation_notice(
+                    db, session, campaign, session.confirmed_time, actor_id=actor_id
+                )
+        else:
+            ahead = await db.scalar(
+                select(TimeSlot.id)
+                .where(TimeSlot.session_id == session.id, TimeSlot.proposed_time > now)
+                .limit(1)
+            )
+            if ahead is not None and session.scheduling_mode == SchedulingMode.vote:
+                await _announce_vote(db, session, campaign, actor_id=actor_id)
+            elif ahead is not None:
+                await _announce_pencilled(db, session, actor_id=actor_id)
+        await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 
@@ -1620,6 +1699,7 @@ async def reopen_session_for_voting(
 
     session.scheduling_mode = SchedulingMode.vote
     session.status = SessionStatus.proposed
+    was_at, was_until = session.confirmed_time, session.end_time
     session.confirmed_time = None
     # Back to a vote means it has not been played after all (D116): a start
     # stamped by an early recording must not outlive the time it was for.
@@ -1630,44 +1710,18 @@ async def reopen_session_for_voting(
     if campaign:
         # A fresh slate on an existing session is a vote opening, and the old
         # votes are gone with the old slots, so it goes to everyone (#655).
-        from app.models.notification import NotificationKind
-        from app.services import notification_service
-
-        await notification_service.notify_campaign(
-            db,
-            kind=NotificationKind.vote_opened,
-            campaign_id=campaign.id,
-            subject_type="session",
-            subject_id=session.id,
-        )
-
-        bot_url = await settings_service.get_bot_url(db)
-        bot_key = await settings_service.get_bot_api_key(db) or ""
-        task_id = await _schedule_vote_close(session, campaign)
-        if task_id:
-            session.vote_close_task_id = task_id
-        await _schedule_vote_nonresponder_reminder(session)
-        if campaign.guild_id:
-            slots_result = await db.execute(
-                select(TimeSlot)
-                .where(TimeSlot.session_id == session.id)
-                .order_by(TimeSlot.created_at)
-            )
-            slot_ids = [str(s.id) for s in slots_result.scalars().all()]
-            from app.tasks.reminder_tasks import send_session_proposed
+        await _announce_vote(db, session, campaign)
+        if was_at is not None:
+            # The old time is no longer happening, so it comes out of the
+            # calendars it was put in (#1635). Not ``send_session_cancelled``:
+            # the session isn't canceled, and the poll above says the rest.
+            from app.tasks.reminder_tasks import withdraw_calendar_invites
 
             await enqueue(
-                send_session_proposed,
+                withdraw_calendar_invites,
                 str(session.id),
-                str(session.campaign_id),
-                campaign.name,
-                display_title(session),
-                campaign.guild_id,
-                campaign.notification_channel_id or "",
-                slot_ids,
-                bot_url,
-                bot_key,
-                post_extra=_proposed_facts(session, campaign, task_id),
+                was_at.astimezone(timezone.utc).isoformat(),
+                was_until.astimezone(timezone.utc).isoformat() if was_until else "",
             )
 
     await db.commit()

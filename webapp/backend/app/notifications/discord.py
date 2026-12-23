@@ -34,6 +34,7 @@ class DiscordNotificationBackend:
     # Discord blurple
     _COLOR_INFO = 0x5865F2
     _COLOR_REMINDER = 0xF0A500
+    _COLOR_CANCELED = 0xB3403A
 
     def send_confirmation(
         self,
@@ -56,6 +57,37 @@ class DiscordNotificationBackend:
                             "inline": True,
                         },
                     ],
+                    "footer": {"text": "Quest Board"},
+                }
+            ]
+        }
+        self._post(webhook_url, payload, campaign_name=campaign_name)
+
+    def send_cancellation(
+        self,
+        *,
+        campaign_name: str,
+        session_title: str,
+        confirmed_time: datetime | None,
+        reason: str,
+        webhook_url: str,
+    ) -> None:
+        fields = [{"name": "Campaign", "value": campaign_name, "inline": True}]
+        if confirmed_time is not None:
+            fields.append(
+                {"name": "Was", "value": _fmt(confirmed_time), "inline": True}
+            )
+        if reason:
+            # An embed field holds 1,024 characters; one more and Discord
+            # refuses the whole post.
+            why = reason if len(reason) <= 1024 else f"{reason[:1023]}…"
+            fields.append({"name": "Why", "value": why, "inline": False})
+        payload = {
+            "embeds": [
+                {
+                    "title": f"❌ Session Canceled — {session_title}",
+                    "color": self._COLOR_CANCELED,
+                    "fields": fields,
                     "footer": {"text": "Quest Board"},
                 }
             ]

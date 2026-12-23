@@ -280,12 +280,19 @@ def lore_match_chunk_index(entry_type: str) -> int:
     return -(int(digest, 16) % 10_000 + 1)
 
 
-def _send_calendar_invites(session_id: str, method: str, reason: str = "") -> None:
+def _send_calendar_invites(
+    session_id: str,
+    method: str,
+    reason: str = "",
+    withdrawn_from: tuple[datetime, datetime | None] | None = None,
+) -> None:
     """Email opted-in campaign members a per-member iCalendar (iTIP) invite.
 
     ``method`` is ``"REQUEST"`` (session confirmed or rescheduled — called
     from send_session_confirmed) or ``"CANCEL"`` (called from
-    send_session_cancelled). Issue #189.
+    send_session_cancelled). Issue #189. ``withdrawn_from`` is the start and
+    end a ``CANCEL`` takes back when the session itself goes on without a time
+    (withdraw_calendar_invites).
 
     Additive and best-effort: any failure (bad session_id, DB hiccup, SMTP
     down) is logged and swallowed rather than raised, so this step can never
@@ -294,7 +301,9 @@ def _send_calendar_invites(session_id: str, method: str, reason: str = "") -> No
     directly with a synthetic session_id.
     """
     try:
-        _send_calendar_invites_impl(session_id, method, reason=reason)
+        _send_calendar_invites_impl(
+            session_id, method, reason=reason, withdrawn_from=withdrawn_from
+        )
     except Exception as exc:
         logger.warning(
             "Calendar invite dispatch failed (session=%s method=%s): %s",
@@ -304,7 +313,12 @@ def _send_calendar_invites(session_id: str, method: str, reason: str = "") -> No
         )
 
 
-def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") -> None:
+def _send_calendar_invites_impl(
+    session_id: str,
+    method: str,
+    reason: str = "",
+    withdrawn_from: tuple[datetime, datetime | None] | None = None,
+) -> None:
     import asyncio
     import uuid as _uuid
 
@@ -320,7 +334,17 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
         session_uuid = _uuid.UUID(session_id)
         async with task_session() as db:
             session = await db.get(_Session, session_uuid)
-            if session is None or session.confirmed_time is None:
+            if session is None:
+                return []
+            if withdrawn_from is not None:
+                if session.confirmed_time is not None:
+                    # Confirmed again before this ran: that invite replaces the
+                    # old one, and a withdrawal now would take it away.
+                    return []
+                # The old time, on a copy nothing will save.
+                db.expunge(session)
+                session.confirmed_time, session.end_time = withdrawn_from
+            if session.confirmed_time is None:
                 return []
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             if campaign is None:
@@ -360,7 +384,16 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
             # campaigns' worth of "Session Confirmed" lines needs it at a
             # glance as much as the calendar grid does.
             subject = f"[Quest Board] Session {session.number} {verb}: {title}"
-            if method == "CANCEL":
+            if withdrawn_from is not None:
+                subject = (
+                    f"[Quest Board] Session {session.number} is back to a vote: {title}"
+                )
+                heading = "🗳️ Back to a vote"
+                action = (
+                    "The GM is asking for a new time. This email removes the old "
+                    "one from your calendar. Vote in Quest Board."
+                )
+            elif method == "CANCEL":
                 heading = "❌ Session canceled"
                 action = "The GM canceled this session. This email removes it from your calendar."
             else:
@@ -7143,6 +7176,7 @@ def send_session_cancelled(
     bot_key: str = "",
     reason: str = "",
     post_extra: dict | None = None,
+    webhook_url: str = "",
 ) -> None:
     """Notify the bot when a session is cancelled, and email calendar
     cancellations to opted-in members (issue #189).
@@ -7150,9 +7184,10 @@ def send_session_cancelled(
     ``post_extra``: the session's number, who cancelled it and when it was
     to be — "Dana cancelled Session 14, planned for …" (lane 10, EX-028).
 
-    The bot notification only fires when the campaign has a guild_id — the
-    calendar step below fires unconditionally, since it's independent of
-    Discord/bot configuration.
+    The bot notification only fires when the campaign has a guild_id; one
+    without the bot gets the post on its own webhook instead, if it has one
+    (#1635), as a confirmation does. The calendar step below fires
+    unconditionally, since it's independent of Discord/bot configuration.
 
     ``reason`` is the GM's "why, for the people you are telling" (D101), empty
     when none was given. It is an additive ``extra.reason`` on the bot event —
@@ -7183,7 +7218,37 @@ def send_session_cancelled(
                 exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
             )
 
+    elif webhook_url:
+        was = (post_extra or {}).get("confirmed_time")
+        for backend in _BACKENDS:
+            backend.send_cancellation(
+                campaign_name=campaign_name,
+                session_title=session_title or _named_by_number(post_extra),
+                confirmed_time=datetime.fromisoformat(was) if was else None,
+                reason=reason,
+                webhook_url=webhook_url,
+            )
+
     _send_calendar_invites(session_id, method="CANCEL", reason=reason)
+
+
+@celery_app.task(name="app.tasks.reminder_tasks.withdraw_calendar_invites")
+def withdraw_calendar_invites(
+    session_id: str, confirmed_time_iso: str, end_time_iso: str = ""
+) -> None:
+    """Take a session's old time out of members' calendars (#1635).
+
+    For a confirmed session that went back to a vote. The session has no time
+    any more, so the one the invites carried comes with the task.
+    """
+    _send_calendar_invites(
+        session_id,
+        method="CANCEL",
+        withdrawn_from=(
+            datetime.fromisoformat(confirmed_time_iso),
+            datetime.fromisoformat(end_time_iso) if end_time_iso else None,
+        ),
+    )
 
 
 # ── Scheduled database backup ──────────────────────────────────────────────────

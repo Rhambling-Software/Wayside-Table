@@ -1,6 +1,6 @@
 """Pluggable notification backend protocol.
 
-Any notification backend must implement these two methods.  New backends
+Any notification backend must implement these three methods.  New backends
 (email, Slack, etc.) can be added without touching the service layer.
 """
 
@@ -19,6 +19,18 @@ class NotificationBackend(Protocol):
         webhook_url: str,
     ) -> None:
         """Notify members that a session has been confirmed."""
+        ...
+
+    def send_cancellation(
+        self,
+        *,
+        campaign_name: str,
+        session_title: str,
+        confirmed_time: datetime | None,
+        reason: str,
+        webhook_url: str,
+    ) -> None:
+        """Notify members that a session has been canceled."""
         ...
 
     def send_reminder(

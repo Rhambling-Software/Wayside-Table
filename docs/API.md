@@ -4288,7 +4288,7 @@ Reminds the people who haven't answered "Are you in?". It posts once in the camp
 
 ### `POST /api/sessions/{session_id}/reopen-for-voting`
 
-Puts a session to a new vote. It works from a confirmed or in-progress session, from a pencilled-in session, and from a vote already open. It replaces the time slots (which deletes their votes), clears every "Are you in?" answer, makes the session a proposed vote, and tells everyone.
+Puts a session to a new vote. It works from a confirmed or in-progress session, from a pencilled-in session, and from a vote already open. It replaces the time slots (which deletes their votes), clears every "Are you in?" answer, makes the session a proposed vote, and tells everyone. A time the session was confirmed for is withdrawn from members' calendars.
 
 **Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
 
@@ -4400,7 +4400,7 @@ Withdraws a GM's approval of the session's summary, so it can be corrected. High
 
 ### `POST /api/sessions/{session_id}/uncancel`
 
-Reinstates a canceled session. It goes back to `confirmed` when it still has a confirmed time, otherwise to `proposed`. The cancellation record (reason, time, who) stays, and `uncancelled_at` is set. The cancellation notice already sent isn't recalled. The change is audited as `session.uncancelled`.
+Reinstates a canceled session. It goes back to `confirmed` when it still has a confirmed time, otherwise to `proposed`. The cancellation record (reason, time, who) stays, and `uncancelled_at` is set. The cancellation notice already sent isn't recalled, but everyone except the GM who did it is told the session is back on: a confirmed session sends its confirmation notice and a new calendar invite, and a vote opens again with its votes kept and its closing time restarted. Nobody is told when every one of the session's times has passed. The change is audited as `session.uncancelled`.
 
 **Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Quest Board can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
 
@@ -4569,7 +4569,7 @@ Updates a series definition. Requires GM role of the series' campaign.
 - Unset fields leave the series definition unchanged.
 - `scope` (default `future_unmaterialized`):
   - `future_unmaterialized`: only the series definition changes; already-materialized occurrences are left as-is, and only future materializations use the new rule.
-  - `future_all`: also recomputes future materialized occurrences that haven't been individually rescheduled.
+  - `future_all`: also recomputes future materialized occurrences that haven't been individually rescheduled. An occurrence whose time changes is treated like any rescheduled session: its answers are cleared and everyone except the GM who did it is told. One whose new time has already passed stays where it is. A change of length alone keeps the answers and sends nothing.
 
 **Response `200`:** Updated `SeriesResponse`.
 
@@ -4583,7 +4583,7 @@ Deactivates a series so no further occurrences are materialized. Requires GM rol
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `cancel_future` | boolean | `false` | If `true`, also cancels this series' materialized sessions that haven't happened yet. |
+| `cancel_future` | boolean | `false` | If `true`, also cancels this series' materialized sessions that haven't happened yet, as `DELETE /api/sessions/{session_id}` would: everyone is told about each one, and calendar invites are withdrawn. |
 
 **Response `204 No Content`**
 

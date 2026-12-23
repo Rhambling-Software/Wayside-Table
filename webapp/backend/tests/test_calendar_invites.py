@@ -26,7 +26,11 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.services import settings_service
-from app.tasks.reminder_tasks import send_session_cancelled, send_session_confirmed
+from app.tasks.reminder_tasks import (
+    send_session_cancelled,
+    send_session_confirmed,
+    withdraw_calendar_invites,
+)
 
 
 def _nullpool_sessionmaker():
@@ -406,6 +410,65 @@ async def test_cancel_sends_method_cancel(engine):
         assert calendar_part.get_param("method") == "CANCEL"
         # No reason given, so no "Why" line (D101).
         assert "Why:" not in _html_body(msg)
+    finally:
+        await _cleanup(seed)
+
+
+async def _run_withdrawn(session_id, was: datetime, until: datetime) -> list[str]:
+    _FakeSMTP.sent = []
+    engine, factory = _nullpool_sessionmaker()
+    try:
+        with patch("smtplib.SMTP", _FakeSMTP), patch(
+            "app.database.AsyncSessionLocal", factory
+        ):
+            await asyncio.to_thread(
+                withdraw_calendar_invites.run,
+                str(session_id),
+                was.isoformat(),
+                until.isoformat(),
+            )
+    finally:
+        await engine.dispose()
+    return list(_FakeSMTP.sent)
+
+
+async def test_back_to_a_vote_takes_the_old_time_off_calendars(engine):
+    """The session has no time by then, so the old one comes with the task (#1635)."""
+    was = datetime(2031, 3, 4, 19, 0, tzinfo=timezone.utc)
+    seed = await _seed(confirmed_time=was)
+    try:
+        async with _pg_session() as db:
+            session = await db.get(Session, seed["session_id"])
+            session.confirmed_time = None
+            session.status = SessionStatus.proposed
+            await db.commit()
+
+        raws = await _run_withdrawn(seed["session_id"], was, was + timedelta(hours=2))
+
+        (msg,) = _calendar_messages(raws)
+        assert msg["To"] == seed["opted_in_email"]
+        body = _calendar_body(msg)
+        assert "METHOD:CANCEL" in body
+        assert f"UID:{seed['session_id']}@questboard" in body
+        assert "20310304T190000" in body
+        assert "20310304T210000" in body
+        # Not canceled: a new time is being chosen.
+        assert "Back to a vote" in _html_body(msg)
+        assert "canceled" not in _html_body(msg)
+
+        async with _pg_session() as db:
+            session = await db.get(Session, seed["session_id"])
+            assert session.confirmed_time is None
+    finally:
+        await _cleanup(seed)
+
+
+async def test_a_session_confirmed_again_first_keeps_its_new_invite(engine):
+    seed = await _seed()
+    try:
+        was = datetime(2031, 3, 4, 19, 0, tzinfo=timezone.utc)
+        raws = await _run_withdrawn(seed["session_id"], was, was + timedelta(hours=2))
+        assert raws == []
     finally:
         await _cleanup(seed)
 

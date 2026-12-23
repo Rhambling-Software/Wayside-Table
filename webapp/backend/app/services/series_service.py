@@ -601,6 +601,8 @@ async def update_series(
     series: SessionSeries,
     data: SeriesUpdate,
     scope: SeriesEditScope,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> SessionSeries:
     """Apply an edit to a series definition.
 
@@ -609,6 +611,11 @@ async def update_series(
     materialized occurrences that are still *unmodified* (their confirmed_time
     still matches the series-computed time for their occurrence date). Occurrences
     that were individually rescheduled are left untouched.
+
+    An occurrence that changes time is moved the way one session is (D99):
+    everyone's answer is cleared and everyone but ``actor_id`` is told. One
+    whose new time has already gone by (tonight's, moved earlier) stays where
+    it is.
     """
     campaign = await db.get(Campaign, series.campaign_id)
     tz_name = campaign.timezone if campaign else None
@@ -642,6 +649,7 @@ async def update_series(
             .scalars()
             .all()
         )
+        moves: list[tuple[Session, datetime, datetime | None]] = []
         for s in future:
             if s.series_occurrence_date is None:
                 continue
@@ -656,10 +664,18 @@ async def update_series(
                 tz_name,
                 series.default_duration_minutes,
             )
-            s.confirmed_time = new_conf
-            s.end_time = new_end
             if "title_template" in fields:
                 s.title = series.title_template
+            if _same_instant(s.confirmed_time, new_conf):
+                s.end_time = new_end
+            elif new_conf > now:
+                moves.append((s, new_conf, new_end))
+        if moves:
+            from app.services import session_service
+
+            await session_service.retime_series_sessions(
+                db, moves, campaign, actor_id=actor_id
+            )
 
     await db.commit()
     await db.refresh(series)
@@ -667,40 +683,48 @@ async def update_series(
 
 
 async def deactivate_series(
-    db: AsyncSession, series: SessionSeries, cancel_future: bool
+    db: AsyncSession,
+    series: SessionSeries,
+    cancel_future: bool,
+    *,
+    by: User | None = None,
 ) -> None:
     """Stop materialization for a series.
 
     ``cancel_future`` also cancels future materialized occurrences (those whose
-    confirmed_time is still in the future). Past sessions are never touched.
+    confirmed_time is still in the future), each the way a GM cancels one by
+    hand: everyone is told, and it comes off their calendars (#1635). ``by`` is
+    who did it. Past sessions are never touched.
     """
     series.active = False
-    await db.flush()
+    # Its own commit: each cancellation below commits, and the series has to
+    # have stopped before the first of them, or the materialiser could make
+    # another session in between.
+    await db.commit()
 
     if cancel_future:
         now = datetime.now(timezone.utc)
         future = (
             (
                 await db.execute(
-                    select(Session).where(
+                    select(Session)
+                    .where(
                         Session.series_id == series.id,
                         Session.confirmed_time > now,
                         Session.status.notin_(
                             [SessionStatus.cancelled, SessionStatus.completed]
                         ),
                     )
+                    .order_by(Session.confirmed_time)
                 )
             )
             .scalars()
             .all()
         )
-        from app.services import shelf_service
+        from app.services import session_service
 
         for s in future:
-            s.status = SessionStatus.cancelled
-            await shelf_service.prune_shelf_on_cancel(db, s)
-
-    await db.commit()
+            await session_service.cancel_session(db, s, by=by)
 
 
 async def detach_session_from_series(db: AsyncSession, session: Session) -> Session:

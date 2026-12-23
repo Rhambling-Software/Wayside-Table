@@ -612,7 +612,9 @@ async def uncancel_session(
             target_type="session",
             target_id=str(session_id),
         )
-        return await session_service.uncancel_session(db, session)
+        return await session_service.uncancel_session(
+            db, session, actor_id=current_user.id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
