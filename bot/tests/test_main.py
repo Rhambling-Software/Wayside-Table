@@ -3,6 +3,8 @@
 import os
 import time
 
+import pytest
+
 from questboard_bot.cogs.recording import HANDOFF_MARKER, PerUserPCMSink
 from questboard_bot.main import _cleanup_audio_temp
 
@@ -55,7 +57,8 @@ def test_cleanup_removes_old_session_dir_holding_only_empty_tracks(tmp_path):
     session_dir.mkdir()
     (session_dir / "123.wav").write_bytes(b"")
     (session_dir / "456.wav").write_bytes(b"")
-    _age_dir(session_dir, minutes_ago=120)
+    for f in (*session_dir.iterdir(), session_dir):
+        _age_dir(f, minutes_ago=120)
 
     _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
 
@@ -79,6 +82,79 @@ def test_cleanup_never_deletes_a_dir_holding_real_audio(tmp_path):
 
     assert session_dir.exists()
     assert (session_dir / "123.wav").read_bytes() == b"hours of real speech"
+
+
+def _room_recording(tmp_path, *files: str):
+    """An in-person recording as the backend stores it: {session}/room/..."""
+    session_dir = tmp_path / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    for name in files:
+        f = session_dir / "room" / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"a table talking")
+        _age_dir(f, minutes_ago=120)
+    _age_dir(session_dir / "room", minutes_ago=120)
+    _age_dir(session_dir, minutes_ago=120)
+    return session_dir
+
+
+@pytest.mark.parametrize(
+    "files",
+    [("take1/00000.webm", "take1/00001.webm"), ("room.wav",), ("00000.m4a",)],
+    ids=["parts so far", "finished", "another format"],
+)
+def test_cleanup_never_deletes_an_in_person_recording(tmp_path, files):
+    """The backend's own recording has no marker and no top-level WAV (#1580)."""
+    session_dir = _room_recording(tmp_path, *files)
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    for name in files:
+        assert (session_dir / "room" / name).read_bytes() == b"a table talking"
+
+
+def test_cleanup_leaves_a_room_folder_that_was_just_touched(tmp_path):
+    """A part being opened is empty, and doesn't change the session dir's time."""
+    session_dir = tmp_path / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    (session_dir / "room").mkdir(parents=True)
+    (session_dir / "room" / "00000.part").write_bytes(b"")
+    _age_dir(session_dir, minutes_ago=120)
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert (session_dir / "room" / "00000.part").exists()
+
+
+def test_cleanup_keeps_what_it_cannot_read(tmp_path, monkeypatch):
+    """Unreadable is not empty."""
+    session_dir = tmp_path / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    (session_dir / "room").mkdir(parents=True)
+    _age_dir(session_dir / "room", minutes_ago=120)
+    _age_dir(session_dir, minutes_ago=120)
+    real = os.scandir
+
+    def refuse(path):
+        if str(path).endswith("room"):
+            raise PermissionError(path)
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", refuse)
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+    monkeypatch.undo()
+
+    assert session_dir.exists()
+
+
+def test_cleanup_removes_a_dir_of_notes_about_no_audio(tmp_path):
+    """speakers.json and the manifest describe tracks; alone they are nothing."""
+    d = _pending_recording(tmp_path)
+    (d / "123.wav").write_bytes(b"")
+    for f in d.iterdir():
+        _age_dir(f, minutes_ago=120)
+    _age_dir(d, minutes_ago=120)
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert not d.exists()
 
 
 def test_cleanup_preserves_fresh_session_dir(tmp_path):

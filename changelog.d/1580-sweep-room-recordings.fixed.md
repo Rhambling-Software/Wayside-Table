@@ -1,0 +1,1 @@
+- **[bot] Restarting the bot no longer deletes in-person recordings.** Any that were more than an hour old were removed, finished or not. At startup it now removes a session's folder only when nothing in it, at any level, holds anything. (#1580)

@@ -9,6 +9,7 @@ Starts two concurrent services:
 
 import asyncio
 import logging
+import os
 import secrets
 import shutil
 import time
@@ -29,6 +30,7 @@ from questboard_bot.cogs.notifications import CHANNEL_FAILURE_MESSAGES
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
     RAW_TRACK_FORMATS,
+    RECORDING_MANIFEST,
     TESTS_DIRNAME,
     announce_interrupted_recordings,
     clear_abandoned_tests,
@@ -770,6 +772,43 @@ async def _retry_pending_handoffs(audio_temp_dir: str, api) -> int:
     return recovered
 
 
+# Written beside the tracks to describe them. They are nothing without the audio
+# they describe, so they don't keep a directory alive by themselves.
+_SESSION_DIR_NOTES = frozenset({"speakers.json", RECORDING_MANIFEST})
+
+
+def _holds_nothing(session_dir: Path, cutoff: float) -> bool:
+    """Can *session_dir* be proved to have nothing in it to lose?
+
+    The volume is shared. The backend keeps an in-person recording in
+    ``{session_id}/room/``, in parts and in formats this process never writes,
+    and marks nothing (#1580). So this looks at every depth and at every kind
+    of file, and any it does not recognise as empty is a reason to keep the lot.
+    Something changed since *cutoff* is one too: adding to a folder inside
+    leaves the session directory's own time as it was.
+    """
+
+    def unreadable(exc: OSError) -> None:
+        raise exc
+
+    try:
+        # os.walk rather than rglob, which skips what it may not read and would
+        # call an unreadable folder an empty one.
+        for root, dirs, files in os.walk(session_dir, onerror=unreadable):
+            folder = Path(root)
+            for name in (*dirs, *files):
+                if (folder / name).lstat().st_mtime >= cutoff:
+                    return False
+            for name in files:
+                if folder == session_dir and name in _SESSION_DIR_NOTES:
+                    continue
+                if (folder / name).lstat().st_size > 0:
+                    return False
+    except OSError:
+        return False
+    return True
+
+
 def _cleanup_audio_temp(
     audio_temp_dir: str, min_age_minutes: float = _DEFAULT_MIN_ORPHAN_AGE_MINUTES
 ) -> None:
@@ -777,6 +816,10 @@ def _cleanup_audio_temp(
 
     The recording architecture writes per-speaker WAVs into per-session
     subdirectories ({audio_temp}/{session_id}/*.wav) alongside a speakers.json.
+    The backend keeps an in-person recording in the same place, under
+    {audio_temp}/{session_id}/room/; that one was never the bot's to mark or
+    to hand off, and it is never the bot's to delete.
+
     A crash can leave those behind, and clearing genuinely empty ones keeps the
     volume tidy.
 
@@ -791,8 +834,8 @@ def _cleanup_audio_temp(
     bot had just told the GM in the channel that the recording was safe.
 
     So the test is no longer "is it marked and old" but **"can I prove there is
-    nothing here to lose"**. Anything holding a non-zero-byte WAV stays, marked
-    or not, and is reported instead. Disk growth is recoverable; a deleted
+    nothing here to lose"**. A directory with any non-empty file in it, at any
+    depth, stays, marked or not, and is reported instead (:func:`_holds_nothing`). Disk growth is recoverable; a deleted
     session is not — the same standard #427 settled on for the backend.
 
     Ownership rule: once RecordingCog._process gets a successful ack from
@@ -863,7 +906,8 @@ def _cleanup_audio_temp(
     # tests included, as one empty "session dir".
     removed_dirs += clear_abandoned_tests(audio_temp_dir)
 
-    # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
+    # Orphaned session subdirectories: UUID-named, holding the bot's per-speaker
+    # WAVs, the backend's room/ recording, or both.
     for d in p.iterdir():
         if not d.is_dir() or d.name == TESTS_DIRNAME:
             continue
@@ -882,12 +926,12 @@ def _cleanup_audio_temp(
         #
         # Deletion now requires positive evidence there is nothing to lose,
         # which is the same standard #427 applied on the backend side.
-        if has_captured_audio(d):
+        if not _holds_nothing(d, cutoff):
             kept += 1
             manifest = read_recording_manifest(d)
             log.warning(
-                "AUDIO_ORPHAN keeping %s — holds captured audio that was never "
-                "handed off (last error: %s). Not deleting.",
+                "AUDIO_ORPHAN keeping %s — it isn't empty and was never handed "
+                "off by the bot (last error: %s). Not deleting.",
                 d,
                 (manifest or {}).get("last_error", "unknown"),
             )
