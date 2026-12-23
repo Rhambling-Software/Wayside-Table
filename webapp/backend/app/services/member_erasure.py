@@ -24,8 +24,8 @@ logger = logging.getLogger(__name__)
 
 #: The bot's capture files, before a recording is handed over:
 #: ``{session}_{take}_{user}_raw.16k-mono.s16le``, and older names without the
-#: take. Only the session is read from it.
-_RAW_TRACK = re.compile(r"^([0-9a-fA-F-]{36})_.+_raw\.")
+#: take. The session and the Discord account are read from it.
+_RAW_TRACK = re.compile(r"^([0-9a-fA-F-]{36})_(?:.*_)?([^_]+)_raw\.")
 
 
 async def lock(db: AsyncSession, campaign_id) -> None:
@@ -65,24 +65,41 @@ def recordings_not_handed_over(sessions: list[Session]) -> dict[uuid.UUID, Path]
     return found
 
 
-def capture_tracks_left(session_ids, account: str | None) -> int:
-    """How many of these waiting recordings still hold audio that is, or may
-    be, *account*'s. The bot may be writing a capture track, so an erasure
-    leaves it; a later run of the recording leaves it out. With no account
-    known, nothing says whose track any of them is, so every one counts."""
+def capture_tracks_left(
+    sessions: list[Session],
+    waiting: set[uuid.UUID],
+    *,
+    member_user_id,
+    account: str | None,
+    others: set[str],
+) -> int:
+    """How many of the *waiting* recordings still hold audio that is, or may
+    be, this member's. The bot may be writing a capture track, so an erasure
+    leaves it; a later run of the recording leaves it out.
+
+    A track counts unless its account is one of *others*, the accounts linked
+    to somebody else: it is under the member's account now or one they had
+    before, or under one nobody has linked. With no account known, or a volume
+    that can't be read, nothing says whose any of it is, so all of it counts.
+    """
     if account is None:
-        return len(session_ids)
-    wanted = {str(session_id) for session_id in session_ids}
-    found = set()
+        return len(waiting)
+    ids = {str(session_id) for session_id in waiting}
     try:
         names = [entry.name for entry in get_audio_root().iterdir()]
     except OSError:
-        return 0
+        return len(ids)
+    theirs = {str(account)}
+    for session in sessions:
+        for note in session.erasure_notes or ():
+            if note.get("member_user_id") == str(member_user_id):
+                theirs.update(note.get("earlier_discord_user_ids") or ())
+    found = set()
     for name in names:
         raw = _RAW_TRACK.match(name)
-        if raw is None or raw.group(1).lower() not in wanted:
+        if raw is None or raw.group(1).lower() not in ids:
             continue
-        if f"_{account}_raw." in name:
+        if raw.group(2) in theirs or raw.group(2) not in others:
             found.add(raw.group(1).lower())
     return len(found)
 

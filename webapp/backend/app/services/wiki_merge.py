@@ -147,14 +147,18 @@ def _covered(inner: Audience, outers: Iterable[Audience], roster: Roster) -> boo
     return roster.members_of(inner) <= reached
 
 
-async def _main_owners(db: AsyncSession, entry_id: uuid.UUID) -> set[uuid.UUID]:
-    """A page's primary owners, those who haven't joined since an import too."""
-    found: set[uuid.UUID] = set()
+async def _players(
+    db: AsyncSession, entry_id: uuid.UUID
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """A page's primary owners, and whoever plays the character it is about,
+    those who haven't joined since an import too. The first read its "player
+    private" facts, and both read its sheet's private fields."""
+    owners: set[uuid.UUID] = set()
     for model, person in (
         (LoreEntryOwner, LoreEntryOwner.user_id),
         (UnlinkedLoreEntryOwner, UnlinkedLoreEntryOwner.unlinked_member_id),
     ):
-        found.update(
+        owners.update(
             await db.scalars(
                 select(person).where(
                     model.lore_entry_id == entry_id,
@@ -162,7 +166,13 @@ async def _main_owners(db: AsyncSession, entry_id: uuid.UUID) -> set[uuid.UUID]:
                 )
             )
         )
-    return found
+    players = set(owners)
+    for person, page in (
+        (CampaignCharacter.user_id, CampaignCharacter.lore_entry_id),
+        (UnlinkedMember.id, UnlinkedMember.character_lore_entry_id),
+    ):
+        players.update(await db.scalars(select(person).where(page == entry_id)))
+    return owners, players - {None}
 
 
 async def merge_blocker(
@@ -202,22 +212,36 @@ async def merge_blocker(
             "{source} has been shown to someone who can’t read {target}." + same_first
         ).format(**names)
 
-    # A page's main owners read what was kept for its player: old "player
-    # private" facts, and the sheet's own private fields.
-    owners = await _main_owners(db, source.id), await _main_owners(db, target.id)
-    if all(owners) and owners[0] != owners[1]:
+    # A page's players read what was kept for its player: old "player private"
+    # facts, and the sheet's own private fields. Afterwards both pages' players
+    # read the target's, and the source's sheet, which moves to it.
+    sheets = set(
+        await db.scalars(
+            select(CharacterSheet.lore_entry_id).where(
+                CharacterSheet.lore_entry_id.in_([target.id, source.id])
+            )
+        )
+    )
+    source_owners, source_players = await _players(db, source.id)
+    target_owners, target_players = await _players(db, target.id)
+    kept_private = any(
+        not isinstance(item.get("audience"), dict)
+        and item.get("visibility") == "player_private"
+        for item in (target.sidebar_fields or []) + (target.timeline_events or [])
+    )
+    if (
+        (source_owners and target_owners and source_owners != target_owners)
+        or (kept_private and source_owners - target_owners)
+        or (target.id in sheets and source_players - target_players)
+        or (source.id in sheets and target_players - source_players)
+    ):
         return (
-            "{source} and {target} belong to different players, and each may hold "
+            "{source} and {target} don’t have the same player, and one may hold "
             "something only its own player can read. Give both pages the same "
-            "owner first, then merge them."
+            "owner and character first, then merge them."
         ).format(**names)
 
-    with_sheet = await db.scalar(
-        select(func.count())
-        .select_from(CharacterSheet)
-        .where(CharacterSheet.lore_entry_id.in_([target.id, source.id]))
-    )
-    if with_sheet == 2:
+    if len(sheets) == 2:
         return (
             "{source} and {target} both have a character sheet, and a page can "
             "only have one. Remove one of the sheets first, then merge them."

@@ -6588,9 +6588,10 @@ async def run_member_erasure(
     import logging
     from datetime import datetime as _dt, timezone as _tz
 
-    from sqlalchemy import delete as _delete
+    from sqlalchemy import delete as _delete, select as _select
 
     from app.models.lore_extract_cache import LoreExtractCache
+    from app.models.platform_link import PlatformLink, PlatformType
     from app.models.session_highlight import SessionHighlight
     from app.services import audit_service
 
@@ -6809,6 +6810,15 @@ async def run_member_erasure(
         elif session_id in files or session_id in plan.pending_session_ids:
             _note(scrub, removed=False)
 
+    other_accounts = set(
+        await db.scalars(
+            _select(PlatformLink.platform_user_id).where(
+                PlatformLink.platform == PlatformType.discord,
+                PlatformLink.verified_at.is_not(None),
+                PlatformLink.user_id != member_user_id,
+            )
+        )
+    )
     counts = {
         "sessions_scrubbed": len(scrubbed_ids),
         "wavs_deleted": 0,
@@ -6826,7 +6836,11 @@ async def run_member_erasure(
         # Lines under their name from an account that isn't the one linked now.
         "sessions_from_another_account": sum(s.owner_mismatch for s in plan.scrubs),
         "recordings_not_ready": member_erasure.capture_tracks_left(
-            plan.pending_session_ids, plan.discord_user_id
+            plan.sessions,
+            plan.pending_session_ids,
+            member_user_id=member_user_id,
+            account=plan.discord_user_id,
+            others=other_accounts,
         ),
     }
 

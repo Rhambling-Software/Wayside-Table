@@ -571,13 +571,77 @@ async def test_pages_of_two_players_are_refused(db, world, joined):
     db.add(of_target)
     await db.flush()
     why = await wiki_merge.merge_blocker(db, target=target, source=source)
-    assert why is not None and "belong to different players" in why
+    assert why is not None and "don’t have the same player" in why
     with pytest.raises(wiki_merge.MergeRefused):
         await _merge(db, world, target, source)
 
     await db.delete(of_target)
     await db.flush()
     db.add(owns(target, first))
+    await db.flush()
+    assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
+
+
+@pytest.mark.parametrize("held", ["target", "source"])
+@pytest.mark.parametrize("joined", [True, False])
+async def test_a_sheet_does_not_reach_the_other_pages_player(db, world, held, joined):
+    """Playing the character a page is about opens its sheet's private fields,
+    with no owner on either page (#1594)."""
+    target, source = await _pages(db, world)
+    with_sheet, other = (target, source) if held == "target" else (source, target)
+    await _sheet(db, world, with_sheet)
+    assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
+
+    camp = world.campaign.id
+    if joined:
+        link = CampaignCharacter(
+            campaign_id=camp,
+            user_id=world.id("priya"),
+            name="Rowan",
+            is_active=False,
+            position=9,
+            lore_entry_id=other.id,
+        )
+    else:
+        link = UnlinkedMember(
+            campaign_id=camp,
+            display_name="Rowan",
+            role=MemberRole.player,
+            character_lore_entry_id=other.id,
+        )
+    db.add(link)
+    await db.flush()
+    why = await wiki_merge.merge_blocker(db, target=target, source=source)
+    assert why is not None and "don’t have the same player" in why
+
+    # The sheet's own page is theirs: they read it already.
+    if joined:
+        link.lore_entry_id = with_sheet.id
+    else:
+        link.character_lore_entry_id = with_sheet.id
+    await db.flush()
+    assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
+
+
+@pytest.mark.parametrize("column", ["sidebar_fields", "timeline_events"])
+async def test_a_players_own_facts_do_not_reach_the_other_pages_owner(
+    db, world, column
+):
+    target, source = await _pages(db, world)
+    item = {"label": "Debt", "value": "Forty crowns", "visibility": "player_private"}
+    setattr(target, column, [item])
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=source.id,
+            user_id=world.id("priya"),
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+    why = await wiki_merge.merge_blocker(db, target=target, source=source)
+    assert why is not None and "don’t have the same player" in why
+
+    setattr(target, column, [{**item, "visibility": "public"}])
     await db.flush()
     assert await wiki_merge.merge_blocker(db, target=target, source=source) is None
 

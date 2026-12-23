@@ -199,6 +199,60 @@ async def test_a_waiting_recording_may_hold_somebody_with_no_account(db, audio_r
     assert (await table.audit()).context["recordings_not_ready"] == 1
 
 
+@pytest.mark.parametrize(
+    "whose, counted",
+    [("earlier", True), ("nobody linked", True), ("somebody else", False)],
+)
+async def test_a_capture_track_under_another_account(db, audio_root, whose, counted):
+    from app.services import member_erasure
+
+    table = Table(db)
+    ade = await table.person("Ade")
+    bo = await table.person("Bo")
+    session = await table.session()
+    account = table.track(bo) if whose == "somebody else" else "777"
+    if whose == "earlier":
+        # Theirs once, and linked to Bo since.
+        account = table.track(bo)
+        for used in (account, table.track(ade)):
+            member_erasure.add_note(
+                session,
+                member_user_id=ade.id,
+                erased_at=datetime.now(timezone.utc),
+                discord_user_id=used,
+                name_hashes=[],
+                removed=False,
+            )
+    raw = audio_root / f"{session.id}_1_{account}_raw.16k-mono.s16le"
+    raw.write_bytes(b"x")
+    await db.flush()
+
+    result = await run_member_erasure(db, table.campaign.id, ade.id)
+
+    assert raw.exists()
+    assert result["recordings_not_ready"] == counted
+    assert result["left_behind"] is counted
+
+
+async def test_a_volume_that_cannot_be_read_is_said(db, audio_root, monkeypatch):
+    from app.services import member_erasure
+
+    table = Table(db)
+    ade = await table.person("Ade")
+    session = await table.session()
+    monkeypatch.setattr(member_erasure, "get_audio_root", lambda: audio_root / "gone")
+
+    left = member_erasure.capture_tracks_left(
+        [session],
+        {session.id},
+        member_user_id=ade.id,
+        account=table.track(ade),
+        others=set(),
+    )
+
+    assert left == 1
+
+
 async def test_erasing_again_keeps_the_account_they_had_before(db):
     from app.services import member_erasure
 
