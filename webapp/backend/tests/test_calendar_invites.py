@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.config import settings
+from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
@@ -181,7 +182,9 @@ async def _bump_confirmed_time(
 
 async def _clear_smtp_config():
     async with _pg_session() as db:
-        await settings_service.set_setting(db, settings_service.KEY_SMTP, None)
+        await db.execute(
+            sa_delete(AppSetting).where(AppSetting.key == settings_service.KEY_SMTP)
+        )
         await db.commit()
 
 
@@ -190,7 +193,9 @@ async def _cleanup(seed: dict):
         await db.execute(sa_delete(Session).where(Session.id == seed["session_id"]))
         await db.execute(sa_delete(Campaign).where(Campaign.id == seed["campaign_id"]))
         await db.execute(sa_delete(User).where(User.id.in_(seed["user_ids"])))
-        await settings_service.set_setting(db, settings_service.KEY_SMTP, None)
+        await db.execute(
+            sa_delete(AppSetting).where(AppSetting.key == settings_service.KEY_SMTP)
+        )
         await db.commit()
 
 
