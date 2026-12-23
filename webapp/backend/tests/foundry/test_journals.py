@@ -621,7 +621,10 @@ async def test_a_link_without_a_known_extension_is_the_404(
 
 async def test_a_tampered_token_is_the_404(db, ready, stored, anon_client):
     token = tok(ready, stored)
-    for bad in (token[:-2] + "AA", token[:30], token + "x", "x" * 64, "%00" * 8):
+    # A tail that differs whatever the token ends in: a fixed one is sometimes
+    # the token's own, and then the picture is served.
+    other = "AA" if token[-2] != "A" else "BA"
+    for bad in (token[:-2] + other, token[:30], token + "x", "x" * 64, "%00" * 8):
         r = await anon_client.get(img_path(bad))
         assert (r.status_code, r.json()) == (404, NOT_FOUND)
 
