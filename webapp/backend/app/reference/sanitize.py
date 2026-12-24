@@ -130,7 +130,7 @@ _WHITESPACE_RUN = re.compile(r"\s+")
 _ALT = r"((?:[^\[\]\n]|\[[^\[\]\n]*\])*)"
 _MD_EMPTY_IMAGE = re.compile(rf"!\[{_ALT}\]\(\s*\)")
 _MD_INLINE_IMAGE = re.compile(
-    rf"!\[{_ALT}\]\((?:\s*([^)\s]{{1,4096}})\s+\"[^\"\n]{{0,300}}\"\s*\))?"
+    rf"!\[{_ALT}\]\((?:\s*([^)\s]{{1,4096}}+)\s+\"[^\"\n]{{0,300}}\"\s*\))?"
 )
 _IMAGE_PASSES = 5
 _MD_IMAGE_TARGET = re.compile(r"\s*([^)\s]{0,4096})")

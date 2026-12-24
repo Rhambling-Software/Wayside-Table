@@ -586,6 +586,9 @@ async def get_entry(
     ``gm`` record in a *campaign* pack is visible to that pack's own campaign
     GM without the caller having to name the campaign, because the record's
     pack already does.
+
+    ``extra`` is what the source said that Quest Board does not show, kept for
+    export, so only someone who may see the pack's GM-only records gets it.
     """
     row = (
         await db.execute(
@@ -626,7 +629,7 @@ async def get_entry(
         "summary": entry.summary,
         "body_md": entry.body_md,
         "stats": entry.stats,
-        "extra": entry.extra or {},
+        "extra": (entry.extra or {}) if is_gm else {},
         "visibility": entry.visibility,
         "source_ref": entry.source_ref or {},
         "licence": entry.licence or pack.licence or {},

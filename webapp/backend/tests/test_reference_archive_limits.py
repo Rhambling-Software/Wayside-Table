@@ -58,3 +58,18 @@ def test_an_archive_over_a_limit_is_refused(tmp_path, monkeypatch, shape, limit,
     assert path.name in str(refused.value)
     assert said in str(refused.value)
     assert "smaller archives" in str(refused.value)
+
+
+@pytest.mark.parametrize("shape", [_foundry, _open5e, _native])
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_an_archive_that_cannot_be_measured_is_refused(tmp_path, shape, method):
+    """``zipfile`` unpacks these whole, whatever size they declare."""
+    adapter, path = shape(tmp_path)
+    with zipfile.ZipFile(path) as archive:
+        held = {name: archive.read(name) for name in archive.namelist()}
+    with zipfile.ZipFile(path, "w", method) as archive:
+        for name, data in held.items():
+            archive.writestr(name, data)
+    with pytest.raises(AdapterError, match="standard compression"):
+        _meta, records = adapter.read(path, system_hint=None)
+        list(records)

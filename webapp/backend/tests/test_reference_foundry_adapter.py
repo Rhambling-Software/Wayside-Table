@@ -998,6 +998,43 @@ def test_pf2e_gm_only_text_is_left_out(tmp_path):
     assert warning.startswith("1 block ")
 
 
+SECRET = '<p>Seen.</p><section class="secret"><p>It is the mayor.</p></section>'
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        DND5E_PACK / "hollowvane-sentinel.json",
+        PF2E_PACK / "cairnlight-warden.json",
+        next(UNKNOWN_PACK.glob("*.json")),
+    ],
+    ids=["dnd5e", "pf2e", "unknown"],
+)
+def test_gm_only_text_is_left_out_of_what_is_kept_for_export(tmp_path, source):
+    def change(document):
+        system = document.setdefault("system", {})
+        system["odd"] = {"notes": [{"text": SECRET}]}
+        system.setdefault("details", {})["privateNotes"] = "<p>It owes the baron.</p>"
+        system["quirk"] = {"value": "Plain.", "gm": "It owes the duke."}
+        document["items"] = []
+
+    record, told = _read_one(tmp_path, source, change)
+    kept = json.dumps([record.extra, record.fields, record.stats, record.body_md])
+    assert "Seen." in kept and "Plain." in kept
+    for hidden in ("mayor", "baron", "duke"):
+        assert hidden not in kept
+    (warning,) = told
+    assert warning.startswith("3 blocks")
+
+
+def test_empty_gm_notes_are_not_counted(tmp_path):
+    def change(document):
+        document["system"]["details"]["privateNotes"] = "<p></p>"
+
+    _record, told = _read_one(tmp_path, PF2E_PACK / "cairnlight-warden.json", change)
+    assert told == []
+
+
 # ── A dnd5e v4 weapon (#1742) ─────────────────────────────────────────────────
 
 

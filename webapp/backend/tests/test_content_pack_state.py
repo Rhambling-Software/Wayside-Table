@@ -413,8 +413,12 @@ async def _private_pack(db, campaign_id, gm_user):
     row.status_detail = "Detail for the GM"
     row.affirmation = {"user_id": str(gm_user.id), "version": 1}
     row.imported_by = gm_user.id
-    row.source = {"filename": "x.json", "url": "https://files.example/key-1234"}
+    url = "https://files.example/key-1234"
+    row.source = import_service.source_record(
+        filename=import_service._filename_from_url(url), url=url, data=b"{}"
+    )
     await db.flush()
+    return row
 
 
 async def test_a_player_is_not_shown_how_a_pack_was_loaded(
@@ -423,8 +427,20 @@ async def test_a_player_is_not_shown_how_a_pack_was_loaded(
     await _private_pack(db, campaign_with_player.id, gm_user)
     text = await _listing(player_client, campaign_with_player.id)
     assert "secretpack" in text
-    for hidden in ("Detail for the GM", str(gm_user.id), "key-1234"):
+    for hidden in ("Detail for the GM", str(gm_user.id), "key-1234", "sha256"):
         assert hidden not in text
+
+
+async def test_a_player_is_shown_the_name_of_an_uploaded_file(
+    player_client, campaign_with_player, gm_user, game_systems, db
+):
+    row = await _private_pack(db, campaign_with_player.id, gm_user)
+    row.source = import_service.source_record(
+        filename="marsh.json", url=None, data=b"{}"
+    )
+    await db.flush()
+    text = await _listing(player_client, campaign_with_player.id)
+    assert "marsh.json" in text and "sha256" not in text
 
 
 async def test_whoever_runs_the_pack_is_shown_it(

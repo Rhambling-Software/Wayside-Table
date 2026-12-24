@@ -93,15 +93,23 @@ class AdapterError(ValueError):
 #: limit, unpacks without bound (#1738).
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 MAX_ARCHIVE_MEMBERS = 25_000
+_BOUNDED = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 
 
 def check_archive(archive: zipfile.ZipFile, name: str) -> None:
     """Refuse *archive* before anything in it is unpacked.
 
-    The sizes are the ones the archive declares. ``zipfile`` never reads past a
-    member's declared size, so a false one gives a short read and not a big one.
+    The sizes are the ones the archive declares. For a stored or deflated member
+    ``zipfile`` never unpacks past the declared size, so a false one gives a
+    short read and not a big one. It has no such limit for bzip2 and LZMA, so
+    those are refused.
     """
     members = archive.infolist()
+    if any(info.compress_type not in _BOUNDED for info in members):
+        raise AdapterError(
+            f"'{name}' uses a kind of compression Quest Board doesn't read. "
+            "Zip it again with the standard compression (Deflate)."
+        )
     if len(members) > MAX_ARCHIVE_MEMBERS:
         raise AdapterError(
             f"'{name}' holds {len(members):,} files, over the limit of "

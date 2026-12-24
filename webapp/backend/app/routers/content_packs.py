@@ -397,7 +397,9 @@ def _build_pack_response(
     source = pack.source or {}
     pending = pack.pending_update
     if not runs_it:
-        source = {key: value for key, value in source.items() if key != "url"}
+        # A fetched pack's file name is the end of its address.
+        told = ("bytes",) if source.get("url") else ("bytes", "filename")
+        source = {key: source[key] for key in told if key in source}
         pending = {**pending, "detail": None} if pending else None
     return ContentPackResponse(
         id=pack.id,

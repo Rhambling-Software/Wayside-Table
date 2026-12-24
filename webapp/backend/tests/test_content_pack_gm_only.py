@@ -100,3 +100,27 @@ async def test_a_gm_is_shown_every_credit_the_pack_does_not_already_give(
         "By Nell Ardwick.",
         "From The Traitor Queen.",
     ]
+
+
+async def test_only_a_gm_is_sent_what_the_source_said_besides(
+    player_client, campaign_with_player, game_systems, db
+):
+    entry = await _entry_with_more(db, campaign_with_player)
+    resp = await player_client.get(f"/api/reference/{entry.id}")
+    assert (resp.status_code, resp.json()["extra"]) == (200, {})
+
+
+async def test_a_gm_is_sent_what_the_source_said_besides(
+    gm_client, campaign_with_player, game_systems, db
+):
+    entry = await _entry_with_more(db, campaign_with_player)
+    resp = await gm_client.get(f"/api/reference/{entry.id}")
+    assert resp.json()["extra"] == {"notes": "The mayor."}
+
+
+async def _entry_with_more(db, campaign):
+    pack = await make_pack(db, key="ours", scope="campaign", campaign_id=campaign.id)
+    entry = await make_entry(db, pack, slug="a", name="A")
+    entry.extra = {"notes": "The mayor."}
+    await db.flush()
+    return entry

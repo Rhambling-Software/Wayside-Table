@@ -103,6 +103,7 @@ _ENRICHER_HEAD = re.compile(r"@([A-Za-z]+)\[")
 _INLINE_ROLL = re.compile(r"\[\[(.{0,500}?)\]\](?!\])(?:\{(.{0,500}?)\})?", re.S)
 # Cheap test for "worth parsing": see ``_is_gm_only``.
 _GM_ONLY_MARK = re.compile(r"(?i)\bsecret\b|data-visibility")
+_TAG = re.compile(r"<[^<>]*>")
 _DAMAGE_TYPE = re.compile(r"\[([^\[\]]*)\]")
 _ROLL_COMMAND = re.compile(r"^/(?:[a-z]+)\s+")
 _ROLL_COMMENT = re.compile(r"#.*$")
@@ -288,6 +289,38 @@ def _remove_gm_only(html: str, hidden: list[int]) -> str:
         tag.extract()
     hidden.append(len(found))
     return str(soup)
+
+
+def _drop_gm_notes(node: dict, hidden: list[int]) -> None:
+    """Take a system's own GM fields out of *node*: PF2e's ``privateNotes``, and
+    the ``gm`` half of a ``{"value", "gm"}`` description."""
+    names = ["privateNotes"]
+    if "value" in node:
+        names.append("gm")
+    for name in names:
+        if isinstance(node.get(name), str) and _TAG.sub("", node.pop(name)).strip():
+            hidden.append(1)
+
+
+def _without_gm_text(doc: dict, hidden: list[int]) -> None:
+    """Clean every string of *doc* in place, before a system map reads it.
+
+    A map copies most of ``system`` into the record as it stands, so cleaning
+    only the text that becomes the body would leave the rest beside it.
+    """
+    waiting: list[Any] = [doc]
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, dict):
+            _drop_gm_notes(node, hidden)
+            places = list(node.items())
+        else:
+            places = list(enumerate(node))
+        for place, value in places:
+            if isinstance(value, (dict, list)):
+                waiting.append(value)
+            elif isinstance(value, str) and _GM_ONLY_MARK.search(value):
+                node[place] = _remove_gm_only(cap_raw(value)[0], hidden)
 
 
 def _to_markdown(html: str, hidden: list[int]) -> str:
@@ -764,6 +797,7 @@ def _records_for_document(
 def _document_record(
     doc: dict, label: str, mapping: Any, warnings: list[str], hidden: list[int]
 ) -> NormalizedRecord:
+    _without_gm_text(doc, hidden)
     kind = mapping.kind_for(doc)
     name = as_text(doc.get("name"))
     doc_id = as_text(doc.get("_id"))
