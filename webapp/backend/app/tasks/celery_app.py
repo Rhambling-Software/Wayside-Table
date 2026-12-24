@@ -3,16 +3,18 @@
 Workers are launched by the `worker` Docker service:
     celery -A app.tasks.celery_app worker --loglevel=info
 
-The beat scheduler (for ETA-based task dispatch) runs in the `beat` service:
+The beat scheduler (for scheduled tasks) runs in the `beat` service:
     celery -A app.tasks.celery_app beat --loglevel=info
 
 Redis is used as both the broker (database 1) and the result backend (database 2).
 All serialization is JSON to avoid pickle-related security risks.
 """
 
+from pathlib import Path
+
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import task_failure
+from celery.signals import after_task_publish, beat_init, task_failure
 
 from app.config import ai_timeouts, settings
 from app.metrics import celery_task_failed_total
@@ -61,9 +63,10 @@ celery_app.conf.update(
     ],  # Reject non-JSON content to prevent deserialization attacks
     timezone="UTC",
     enable_utc=True,
-    # Redis ETA tasks are re-delivered when their invisibility window expires.
-    # Reminders can be scheduled up to 7 days out, so the visibility timeout
-    # must exceed that delay or duplicate reminder executions can occur.
+    # Redis delivers a message again when it has gone unacknowledged for this
+    # long, so it must exceed the longest a task can run or wait to be retried.
+    # Nothing is held in the broker until a date: work due at a time is found by
+    # a poll, from the database (#1673).
     broker_transport_options={
         "visibility_timeout": 8 * 24 * 3600,
         # Bound how long publishing a task can block. Several enqueues happen
@@ -202,6 +205,12 @@ celery_app.conf.update(
             # campaign-set time before a confirmed session (#1158, D303).
             "task": "app.tasks.reminder_tasks.poll_rsvp_nudges",
             "schedule": 60.0,  # every minute, as the reminders are
+        },
+        "poll-votes": {
+            # Close the votes whose time is up, and nudge people who haven't
+            # voted three days in (#1673).
+            "task": "app.tasks.reminder_tasks.poll_votes",
+            "schedule": 60.0,  # every minute
         },
         "auto-complete-sessions": {
             "task": "app.tasks.reminder_tasks.auto_complete_sessions",
@@ -368,3 +377,20 @@ def _record_task_failure(sender=None, **kwargs) -> None:
     """
     task_name = getattr(sender, "name", None) or "unknown"
     celery_task_failed_total.inc(task_name)
+
+
+# Beat's container is healthy while this file is fresh (docker-compose.yml).
+# Beat itself touches it each time it hands a job to the broker, which it does
+# every minute, so a Beat that has hung or lost the broker goes stale (#1673).
+BEAT_HEARTBEAT = Path("/tmp/beat-heartbeat")
+
+
+def _beat_is_working(**_kwargs) -> None:
+    BEAT_HEARTBEAT.touch()
+
+
+@beat_init.connect
+def _keep_a_heartbeat(**_kwargs) -> None:
+    """Only Beat sends ``beat_init``, so nothing else touches the file."""
+    _beat_is_working()
+    after_task_publish.connect(_beat_is_working, weak=False)

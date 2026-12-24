@@ -293,6 +293,30 @@ async def test_the_board_pages_with_a_cursor(api):
     assert seen == ["T4", "T3", "T2", "T1", "T0"]
 
 
+async def test_a_gms_note_does_not_count_for_a_player(api):
+    """A count that moved would say a hidden post is there (#1664)."""
+    thread = await api.start(
+        "dana",
+        kind="discussion",
+        title="The ferry",
+        body="Where next?",
+        audience={"kind": "table"},
+    )
+    await api("marcus", "POST", f"/api/discussions/{thread['id']}/read")
+    counts = f"/api/campaigns/{_cid(api)}/talk-counts"
+
+    async def seen_by(who):
+        (row,) = (await _board(api, who))["threads"]
+        talk = (await api(who, "GET", counts)).json()
+        return row["reply_count"], row["unread"], talk["discussions_unread"]
+
+    before = await seen_by("marcus")
+    await api.reply("dana", thread["id"], "He is lying.", audience={"kind": "gm"})
+
+    assert await seen_by("marcus") == before == (0, 0, 0)
+    assert (await seen_by("joss"))[0] == 1
+
+
 async def test_talk_counts(api):
     w = api.world
     await api.start(

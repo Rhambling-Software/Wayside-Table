@@ -60,14 +60,14 @@ async def _undecided(db) -> list[Notification]:
 
 @pytest.fixture
 async def closing(db, vote_session):
-    """The vote's own task has come due."""
-    vote_session.vote_close_task_id = "this-vote"
+    """A vote whose time to close has come."""
+    vote_session.vote_closes_at = _now() - timedelta(minutes=1)
     await db.flush()
     return vote_session
 
 
-async def _close(session, task_id="this-vote") -> None:
-    await _auto_close_voting_async(str(session.id), task_id)
+async def _close(session) -> None:
+    await _auto_close_voting_async(session.id)
 
 
 # ── A vote closing by itself ──────────────────────────────────────────────────
@@ -83,7 +83,7 @@ async def test_a_vote_with_nobody_free_stays_open_and_tells_the_gm(
         await db.flush()
 
     await _close(closing)
-    await _close(closing)  # delivered twice
+    await _close(closing)  # two polls found it
 
     assert closing.status == SessionStatus.proposed
     assert closing.confirmed_time is None
@@ -137,14 +137,13 @@ async def test_a_time_already_past_is_not_confirmed(
     assert closing.status == SessionStatus.proposed
 
 
-async def test_the_first_votes_task_leaves_a_restarted_vote_alone(
+async def test_a_restarted_vote_is_left_to_its_own_time(
     db, campaign, gm_user, closing, same_task_session
 ):
-    """A worker that restarted has forgotten the revoke, so the old task runs."""
+    """The poll read the first vote's time just before the GM started again."""
     campaign.vote_auto_close_hours = 48
     times = [_now() + timedelta(days=9), _now() + timedelta(days=10)]
-    with patch("app.tasks.celery_app.celery_app.control.revoke"):
-        await session_service.reopen_session_for_voting(db, closing, times)
+    await session_service.reopen_session_for_voting(db, closing, times)
     slot = (await _slots(db, closing))[0]
     db.add(
         Vote(time_slot_id=slot.id, user_id=gm_user.id, availability=Availability.yes)
@@ -168,26 +167,27 @@ async def test_a_restarted_vote_gets_its_three_days_before_the_nudge(
     )
 
     with patch("app.tasks.reminder_tasks.publish_bot_event"):
-        sent = await _send_vote_nonresponders_reminder_async(str(vote_session.id))
+        sent = await _send_vote_nonresponders_reminder_async(vote_session.id)
 
     assert sent is False
 
 
-def test_closes_at_counts_from_the_vote_that_is_open():
-    campaign = SimpleNamespace(vote_auto_close_hours=48)
-    opened = _now() - timedelta(hours=1)
-    session = SimpleNamespace(
-        created_at=_now() - timedelta(days=9), voting_opened_at=opened
-    )
-    assert session_clock.vote_closes_at(session, campaign) == opened + timedelta(
-        hours=48
-    )
+async def test_closes_at_is_kept_from_when_the_vote_opened(db, campaign, vote_session):
+    campaign.vote_auto_close_hours = 48
+    times = [_now() + timedelta(days=9), _now() + timedelta(days=10)]
+    await session_service.reopen_session_for_voting(db, vote_session, times)
+    due = vote_session.voting_opened_at + timedelta(hours=48)
+    assert session_clock.vote_closes_at(vote_session) == due
+
+    # The setting is for the next vote: this one's time has been announced.
+    campaign.vote_auto_close_hours = 2
+    assert session_clock.vote_closes_at(vote_session) == due
 
     # Past its time and still open: nobody was free, so it closes at no time.
-    session.voting_opened_at = None
-    assert session_clock.vote_closes_at(session, campaign) is None
-    campaign.vote_auto_close_hours = None
-    assert session_clock.vote_closes_at(session, campaign) is None
+    vote_session.vote_closes_at = _now() - timedelta(seconds=1)
+    assert session_clock.vote_closes_at(vote_session) is None
+    vote_session.vote_closes_at = None
+    assert session_clock.vote_closes_at(vote_session) is None
 
 
 # ── Sessions the clock completes ──────────────────────────────────────────────

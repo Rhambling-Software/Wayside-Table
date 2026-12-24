@@ -118,43 +118,13 @@ async def _send_confirmation_notice(
     )
 
 
-def _proposed_facts(session: Session, campaign: Campaign, task_id: str | None) -> dict:
+def _proposed_facts(session: Session, campaign: Campaign) -> dict:
     """The poll's facts (lane 10, EX-019): the number, and ``closes_at`` when
     the campaign closes votes itself — "Voting closes Thursday"."""
     facts = {**session_facts(session, campaign), **premise_facts(session, campaign)}
-    if task_id and campaign.vote_auto_close_hours:
-        facts["closes_at"] = (
-            datetime.now(timezone.utc) + timedelta(hours=campaign.vote_auto_close_hours)
-        ).isoformat()
+    if session.vote_closes_at is not None:
+        facts["closes_at"] = session.vote_closes_at.isoformat()
     return facts
-
-
-async def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
-    """Schedule the auto-close task for a vote-mode session.
-
-    Returns the Celery task ID, or None if auto-close is not configured.
-    """
-    if not campaign.vote_auto_close_hours:
-        return None
-
-    from app.tasks.reminder_tasks import auto_close_voting
-
-    now = datetime.now(timezone.utc)
-    eta = now + timedelta(hours=campaign.vote_auto_close_hours)
-    task = await off_loop(
-        auto_close_voting.apply_async, args=[str(session.id)], eta=eta
-    )
-    return task.id
-
-
-async def _schedule_vote_nonresponder_reminder(session: Session) -> None:
-    """Schedule the default-on one-time nudge for vote-mode non-responders."""
-    from app.tasks.reminder_tasks import send_vote_nonresponders_reminder
-
-    eta = datetime.now(timezone.utc) + timedelta(days=3)
-    await off_loop(
-        send_vote_nonresponders_reminder.apply_async, args=[str(session.id)], eta=eta
-    )
 
 
 async def _announce_vote(
@@ -166,8 +136,9 @@ async def _announce_vote(
 ) -> None:
     """Tell the table a vote is open, and start its clocks.
 
-    The bell row, the auto-close, the one nudge for people who haven't voted,
-    and the Discord poll. One place for the three ways a vote opens: a new
+    The bell row, the Discord poll, and the two times ``poll_votes`` works
+    from: when the vote opened (the one nudge for people who haven't voted) and
+    when it closes by itself. One place for the three ways a vote opens: a new
     session, a session put back to a vote, and a canceled vote put back.
     """
     # One row, not two (#655). A vote-mode session *is* an open vote from the
@@ -187,10 +158,11 @@ async def _announce_vote(
     )
 
     session.voting_opened_at = datetime.now(timezone.utc)
-    task_id = await _schedule_vote_close(session, campaign)
-    if task_id:
-        session.vote_close_task_id = task_id
-    await _schedule_vote_nonresponder_reminder(session)
+    session.vote_closes_at = (
+        session.voting_opened_at + timedelta(hours=campaign.vote_auto_close_hours)
+        if campaign.vote_auto_close_hours
+        else None
+    )
     if not campaign.guild_id:
         return
 
@@ -214,7 +186,7 @@ async def _announce_vote(
         slot_ids,
         await settings_service.get_bot_url(db),
         await settings_service.get_bot_api_key(db) or "",
-        post_extra=_proposed_facts(session, campaign, task_id),
+        post_extra=_proposed_facts(session, campaign),
     )
 
 
@@ -236,23 +208,6 @@ async def _announce_pencilled(
         subject_id=session.id,
         actor_id=actor_id,
     )
-
-
-async def _revoke_vote_close(session: Session) -> None:
-    """Cancel the pending vote auto-close task if one was scheduled.
-
-    A courtesy only: workers forget a revoke when they restart, so the task
-    itself checks that it is still the one the session names (#1636). And it
-    isn't terminated: one that has already started is confirming a time, and
-    killing its worker process would take whatever else it runs with it.
-    """
-    if not session.vote_close_task_id:
-        return
-    from app.tasks.celery_app import celery_app as _celery
-
-    # A broadcast over the broker, so as blocking as a publish (#841).
-    await off_loop(_celery.control.revoke, session.vote_close_task_id)
-    session.vote_close_task_id = None
 
 
 # ── Sessions ──────────────────────────────────────────────────────────────────
@@ -1209,7 +1164,7 @@ async def cancel_session(
     if session.status == SessionStatus.cancelled:
         raise ValueError("Session is already cancelled")
     reason = (reason or "").strip() or None
-    await _revoke_vote_close(session)
+    session.vote_closes_at = None
     session.status = SessionStatus.cancelled
     session.cancel_reason = reason
     session.cancelled_at = datetime.now(timezone.utc)
@@ -1655,8 +1610,7 @@ async def confirm_session(
             raise ValueError("No time slots found for this session")
         confirmed_time = slots[0].proposed_time
 
-    # Revoke any pending auto-close task before confirming
-    await _revoke_vote_close(session)
+    session.vote_closes_at = None
 
     session.status = SessionStatus.confirmed
     session.confirmed_time = confirmed_time
@@ -1715,7 +1669,7 @@ async def reopen_session_for_voting(
             else MAX_VOTE_TIMES_MESSAGE
         )
 
-    await _revoke_vote_close(session)
+    session.vote_closes_at = None
     await clear_answers(db, session.id)
     # A fresh vote gets its nudge afresh.
     session.vote_reminder_sent_at = None

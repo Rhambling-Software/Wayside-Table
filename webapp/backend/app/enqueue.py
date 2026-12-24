@@ -21,7 +21,7 @@ process.
 Every publish reachable from an ``async def`` goes through here:
 
     await enqueue(some_task, arg1, arg2)            # some_task.delay(arg1, arg2)
-    await off_loop(some_task.apply_async, args=[...], eta=eta)
+    await off_loop(some_task.apply_async, args=[...], task_id=task_id)
     await off_loop(sync_helper_that_publishes, ...)
 
 ``tests/test_enqueue_off_loop.py`` fails the build if a publish appears on an

@@ -480,13 +480,12 @@ answer `403`. An instance admin may also un-archive and isn't counted here.
 8:00 PM CDT" because that is the night the table agreed, and a player
 traveling should still read the same one.
 
-`vote.closes_at` is the campaign's `vote_auto_close_hours` measured from when
-this vote opened. It is null when the campaign doesn't auto-close (the default),
-and once that time has passed: a vote still open then had nobody free at any
-time still to come, so it stays open and its GMs are told (`vote_undecided`,
-D405). It is an **estimate**: a vote closes on the hours the campaign had when
-it opened, so changing them while it is open moves this and not the real
-deadline.
+`vote.closes_at` is when this vote closes by itself: the campaign's
+`vote_auto_close_hours` measured from when the vote opened, settled then, so
+changing the setting counts from the next vote on. It is null when the campaign
+doesn't auto-close (the default), and once that time has passed: a vote still
+open then had nobody free at any time still to come, so it stays open and its
+GMs are told (`vote_undecided`, D405).
 
 `last_time` is the most recent `completed` session, with `recap_line` set to
 the **first sentence** of its summary, or null when it has none ("No recap

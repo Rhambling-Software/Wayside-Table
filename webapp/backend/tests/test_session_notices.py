@@ -285,7 +285,7 @@ async def test_putting_back_a_vote_reopens_it_with_its_votes(
     await session_service.uncancel_session(db, session, actor_id=gm_user.id)
 
     assert session.status == SessionStatus.proposed
-    assert session.vote_close_task_id
+    assert session.vote_closes_at
     assert PROPOSED in _names(queued)
     assert await _kinds(db, player_user) == [NotificationKind.vote_opened]
     assert await _kinds(db, gm_user) == []

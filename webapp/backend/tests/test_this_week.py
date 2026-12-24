@@ -112,7 +112,6 @@ async def test_a_session_being_played_wins_over_the_next_confirmed_one(
 async def test_an_open_vote_is_the_session_and_says_how_many_times(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):
-    campaign.vote_auto_close_hours = 48
     session = await _session(
         db,
         campaign,
@@ -122,6 +121,7 @@ async def test_an_open_vote_is_the_session_and_says_how_many_times(
         mode=SchedulingMode.vote,
         at=None,
     )
+    session.vote_closes_at = NOW + timedelta(hours=48)
     db.add(TimeSlot(session_id=session.id, proposed_time=NOW + timedelta(days=7)))
     db.add(TimeSlot(session_id=session.id, proposed_time=NOW + timedelta(days=8)))
     db.add(TimeSlot(session_id=session.id, proposed_time=NOW + timedelta(days=9)))

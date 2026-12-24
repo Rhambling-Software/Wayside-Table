@@ -67,17 +67,11 @@ def quiet_notices():
     with (
         patch("app.tasks.reminder_tasks.send_session_confirmed") as confirmed,
         patch("app.tasks.reminder_tasks.send_session_proposed") as proposed,
-        patch("app.tasks.reminder_tasks.send_vote_nonresponders_reminder") as nudge,
-        patch("app.tasks.reminder_tasks.auto_close_voting") as auto_close,
         patch("app.tasks.reminder_tasks.send_session_cancelled") as cancelled,
     ):
-        auto_close.apply_async.return_value = SimpleNamespace(id="auto-close-task")
-        nudge.apply_async.return_value = SimpleNamespace(id="nudge-task")
         yield SimpleNamespace(
             confirmed=confirmed,
             proposed=proposed,
-            nudge=nudge,
-            auto_close=auto_close,
             cancelled=cancelled,
         )
 
@@ -755,10 +749,10 @@ async def test_starting_a_vote_again_deletes_the_votes_and_asks_again(
             Notification.kind == "vote_opened",
         )
     )
-    quiet_notices.auto_close.apply_async.assert_called_once()
-    quiet_notices.nudge.apply_async.assert_called_once()
     await db.refresh(vote_session)
-    assert vote_session.vote_close_task_id == "auto-close-task"
+    assert vote_session.vote_closes_at == vote_session.voting_opened_at + timedelta(
+        hours=48
+    )
     assert vote_session.vote_reminder_sent_at is None
 
 

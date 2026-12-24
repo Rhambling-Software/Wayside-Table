@@ -826,16 +826,24 @@ async def reputation_out(
             continue
         tracks.setdefault((change.party_id, change.org_entry_id), []).append(change)
 
-    def order(change: ReputationChange):
-        number = numbers.get(change.session_id)
-        return (number if number is not None else float("inf"), change.created_at)
+    def in_order(history: list[ReputationChange]) -> list[ReputationChange]:
+        """Story order: by session, whenever each was recorded. A change with
+        no session belongs with what had been recorded by then."""
+        reached = 0
+        places = {}
+        for change in sorted(history, key=lambda c: c.created_at):
+            number = numbers.get(change.session_id)
+            if number is not None:
+                reached = max(reached, number)
+            places[change.id] = reached if number is None else number
+        return sorted(history, key=lambda c: (places[c.id], c.created_at))
 
     def level(position: int) -> str:
         return scale[min(position, len(scale)) - 1]
 
     out = []
     for (pid, org), history in tracks.items():
-        history.sort(key=order)
+        history = in_order(history)
         latest = history[-1]
         out.append(
             {

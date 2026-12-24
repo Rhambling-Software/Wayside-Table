@@ -225,8 +225,11 @@ class Session(Base):
     # Legacy: IDs of ETA-scheduled reminder tasks.  Reminders are now delivered
     # by the poll_session_reminders beat task, so nothing writes this column.
     celery_task_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
-    # Celery task ID for the vote auto-close task (vote-mode sessions only)
-    vote_close_task_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the vote that is open now closes by itself (#1673); NULL when it
+    # won't. ``poll_votes`` closes it then.
+    vote_closes_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # When the vote that is open now opened (#1636). The nudge below and the
     # "closes at" count from it: ``created_at`` is wrong for a vote that was
     # started again. ``session_clock.vote_opened_at`` reads it.

@@ -51,7 +51,7 @@ async def test_a_vote_is_closed_only_in_a_campaign_that_is_live(
     db, campaign_with_player, gm_user, vote_session, same_task_session, state
 ):
     campaign_with_player.guild_id = GUILD
-    vote_session.vote_close_task_id = "this-vote"
+    vote_session.vote_closes_at = _now()
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id).limit(1)
     )
@@ -65,7 +65,7 @@ async def test_a_vote_is_closed_only_in_a_campaign_that_is_live(
     await db.flush()
 
     with patch("app.tasks.reminder_tasks.send_session_confirmed") as announce:
-        await _auto_close_voting_async(str(vote_session.id), "this-vote")
+        await _auto_close_voting_async(vote_session.id)
 
     told = await db.scalar(select(func.count()).select_from(Notification))
     if state == "live":

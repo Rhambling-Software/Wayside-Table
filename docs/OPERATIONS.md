@@ -1458,6 +1458,12 @@ git fetch --tags && git checkout vX.Y.Z
 docker compose pull && docker compose up -d
 ```
 
+`up -d` can take up to 5 minutes when the worker is busy: it lets the jobs that
+are running finish before it replaces the container. A longer job, such as the
+transcription of a long session, is stopped. Its session is marked as failed
+some hours later and can be tried again, so update when nothing is being
+transcribed if you can.
+
 For a **risky migration**, use `make migrate-safe` in place of the `pull` and
 `up` pair. After checking out the tag:
 
@@ -3716,9 +3722,11 @@ deploying:
       -STOP 1` fails, as the image has no `kill`, and `docker compose pause`
       proves nothing, because Docker marks a paused container unhealthy itself
       without running the probe.
-- [ ] Beat healthcheck detects a dead beat process the same way (SIGSTOP from
-      the host, expect `unhealthy` once `/tmp/beat-heartbeat` goes stale past 3
-      minutes, then recovers after SIGCONT).
+- [ ] Beat healthcheck detects a hung Beat the same way (SIGSTOP from the
+      host, expect `unhealthy` about 6 minutes later, then recovers after
+      SIGCONT). Beat touches `/tmp/beat-heartbeat` each time it hands a job to
+      Redis, every minute; the check fails once the file is 3 minutes old, and
+      three failed checks make the container unhealthy.
 - [ ] Redis AOF survives a restart: log in to create a session, then `docker
       compose restart redis`, confirm the session is still valid (no forced
       re-login) and any queued Celery tasks are still listed by `docker

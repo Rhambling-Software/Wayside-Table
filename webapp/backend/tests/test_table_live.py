@@ -679,10 +679,7 @@ async def test_going_back_to_a_vote_forgets_the_start(
         started_at=now,
     )
 
-    with patch(
-        "app.tasks.reminder_tasks.send_vote_nonresponders_reminder"
-    ) as reminder, patch("app.tasks.reminder_tasks.send_session_proposed"):
-        reminder.apply_async.return_value = MagicMock(id="vote-reminder-task")
+    with patch("app.tasks.reminder_tasks.send_session_proposed"):
         await session_service.reopen_session_for_voting(
             db, session, [now + timedelta(days=3), now + timedelta(days=4)]
         )

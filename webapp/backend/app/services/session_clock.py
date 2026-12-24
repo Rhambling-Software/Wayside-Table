@@ -4,7 +4,6 @@ pages that show it."""
 
 from datetime import datetime, timedelta, timezone
 
-from app.models.campaign import Campaign
 from app.models.session import Session
 
 #: A session with no end time is over this long after it started.
@@ -38,15 +37,14 @@ def vote_opened_at(session: Session) -> datetime:
     return _utc(session.voting_opened_at or session.created_at)
 
 
-def vote_closes_at(session: Session, campaign: Campaign) -> datetime | None:
+def vote_closes_at(session: Session) -> datetime | None:
     """When Quest Board is due to close the vote, or None when it won't.
 
     None too once that time has passed: a vote still open then had nobody free
-    and waits for the GM (D405). It follows the campaign's setting as it is
-    now, so a setting changed while the vote is open moves it, although the
-    vote closes on the setting it opened with.
+    and waits for the GM (D405). The time is settled when the vote opens, so
+    changing the campaign's setting affects the next vote, not this one.
     """
-    if not campaign.vote_auto_close_hours:
+    if session.vote_closes_at is None:
         return None
-    closes = vote_opened_at(session) + timedelta(hours=campaign.vote_auto_close_hours)
+    closes = _utc(session.vote_closes_at)
     return closes if closes > datetime.now(timezone.utc) else None

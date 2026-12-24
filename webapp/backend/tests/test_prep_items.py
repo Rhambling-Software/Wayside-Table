@@ -343,6 +343,31 @@ async def test_keep_for_later_and_move_onto_a_sheet(
     ]
 
 
+async def test_a_moved_item_goes_below_what_the_sheet_has(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    (session, *_) = await _sessions(db, campaign, gm_user)
+
+    async def insert(url: str) -> str:
+        run = await _run(db, campaign)
+        response = await gm_client.post(
+            url, json={"kind": "generation", "generation_result_id": str(run.id)}
+        )
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
+    # Kept first, so neither its age nor its old place puts it last.
+    kept = await insert(_later(campaign))
+    first = await insert(_items(session))
+    second = await insert(_items(session))
+
+    moved = await gm_client.patch(_item(kept), json={"session_id": str(session.id)})
+
+    assert moved.status_code == 200
+    items = (await _sheet(gm_client, session))["items"]
+    assert [i["id"] for i in items] == [first, second, kept]
+
+
 async def test_only_something_kept_for_later_moves(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):

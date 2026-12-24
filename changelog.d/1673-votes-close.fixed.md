@@ -1,0 +1,1 @@
+- **[webapp]** **A vote on session times closes when it said it would, even if Quest Board was updated or restarted in between.** So does the reminder for people who haven't voted. Before, either could arrive days late if the update came while a transcription was running. Changing how long votes stay open now affects the next vote and leaves an open one alone. (#1673)

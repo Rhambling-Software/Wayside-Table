@@ -9,6 +9,7 @@ The invented table is lane 7's *Amberwake Accord* (``tests.discussions.world``).
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -652,6 +653,55 @@ async def test_where_the_party_stands_is_the_latest_change_you_may_see(api, worl
         json={"org_entry_id": company["id"], "level_position": 8},
     )
     assert response.status_code == 422
+
+
+async def test_a_change_with_no_session_belongs_with_what_was_recorded_by_then(
+    api, world, db
+):
+    """It used to come after every session's, so it stayed the current one."""
+    company = await _page(
+        api, world, "The Tidewatch Company", entry_type="organization"
+    )
+    start = datetime.now(timezone.utc)
+
+    async def change(minute, level, session=None):
+        response = await api(
+            "dana",
+            "POST",
+            _url(world, "/reputation"),
+            json={
+                "org_entry_id": company["id"],
+                "level_position": level,
+                "session_id": str(session.id) if session else None,
+                "note": f"level {level}",
+            },
+        )
+        assert response.status_code == 201, response.text
+        row = await db.get(ReputationChange, uuid.UUID(response.json()["id"]))
+        row.created_at = start + timedelta(minutes=minute)
+        await db.flush()
+
+    async def notes():
+        body = (await api("dana", "GET", _url(world, "/reputation"))).json()
+        (track,) = body["tracks"]
+        return track["level_position"], [h["note"] for h in track["history"]]
+
+    await change(0, 4)
+    await change(1, 1, world.played)
+    level, history = await notes()
+    assert level == 1 and set(history) == {"level 4", "level 1"}
+    newest_first = history[0] == "level 1"
+
+    # Between sessions: after the one played, and the current one again.
+    await change(2, 2)
+    assert (await notes())[0] == 2
+    # Two sessions recorded in the wrong order keep the story's order.
+    await change(3, 5, world.upcoming)
+    await change(4, 3, world.played)
+    level, history = await notes()
+    assert level == 5
+    told = history[::-1] if newest_first else history
+    assert told[0] == "level 4" and told[-1] == "level 5"
 
 
 # ── Downtime (IS-218 to IS-221) ──────────────────────────────────────────────

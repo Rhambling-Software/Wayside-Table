@@ -257,7 +257,7 @@ async def test_vote_nonresponder_reminder_mentions_only_nonvoting_linked_players
         "app.tasks.reminder_tasks._post_bot_notification",
         return_value=True,
     ) as mock_post, patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
-        sent = await _send_vote_nonresponders_reminder_async(str(session.id))
+        sent = await _send_vote_nonresponders_reminder_async(session.id)
 
     assert sent is True
     mock_post.assert_called_once()
@@ -297,7 +297,7 @@ async def test_vote_nonresponder_reminder_skips_confirmed_session(
     with patch("app.tasks.reminder_tasks._post_bot_notification") as mock_post, patch(
         "app.tasks.reminder_tasks.publish_bot_event"
     ) as mock_publish:
-        sent = await _send_vote_nonresponders_reminder_async(str(session.id))
+        sent = await _send_vote_nonresponders_reminder_async(session.id)
 
     assert sent is False
     mock_post.assert_not_called()
@@ -329,7 +329,7 @@ async def test_vote_nonresponder_reminder_is_idempotent(
     with patch("app.tasks.reminder_tasks._post_bot_notification") as mock_post, patch(
         "app.tasks.reminder_tasks.publish_bot_event"
     ) as mock_publish:
-        sent = await _send_vote_nonresponders_reminder_async(str(session.id))
+        sent = await _send_vote_nonresponders_reminder_async(session.id)
 
     assert sent is False
     mock_post.assert_not_called()

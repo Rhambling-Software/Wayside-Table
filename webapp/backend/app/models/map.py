@@ -108,7 +108,7 @@ class Atlas(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -225,7 +225,7 @@ class Map(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -341,7 +341,7 @@ class MapMarker(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
     )
     revealed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

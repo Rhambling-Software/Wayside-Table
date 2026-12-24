@@ -94,7 +94,7 @@ async def _vote(
     )
     return HomeVote(
         options=int(options or 0),
-        closes_at=session_clock.vote_closes_at(session, campaign),
+        closes_at=session_clock.vote_closes_at(session),
     )
 
 

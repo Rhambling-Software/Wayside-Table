@@ -287,7 +287,7 @@ async def test_the_vote_nudge_is_not_sent_for_an_archived_campaign(
     with patch("app.tasks.reminder_tasks._post_bot_notification") as mock_post, patch(
         "app.tasks.reminder_tasks.publish_bot_event"
     ) as mock_publish:
-        sent = await _send_vote_nonresponders_reminder_async(str(session.id))
+        sent = await _send_vote_nonresponders_reminder_async(session.id)
 
     assert sent is False
     mock_post.assert_not_called()

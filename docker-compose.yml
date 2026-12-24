@@ -240,6 +240,10 @@ services:
       migrate:
         condition: service_completed_successfully
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    # On a stop the worker finishes what it is running and hands back the rest.
+    # Killed before that (Compose's default is 10 seconds), its jobs stay
+    # assigned to it for days (#1673).
+    stop_grace_period: 5m
     # Celery is PID 1 and does not reap processes it did not start, so the
     # health check below can leave zombies behind. An init process reaps them.
     init: true
@@ -272,14 +276,10 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    # celerybeat-schedule's mtime only changes when the *schedule* changes
-    # (not on every tick), so it is not a reliable liveness signal. Instead
-    # run a background loop that touches a dedicated heartbeat file every
-    # 60s alongside beat, and have the healthcheck check its freshness.
-    command: >
-      sh -c "while true; do touch /tmp/beat-heartbeat; sleep 60; done &
-      exec celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule"
+    command: celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
     healthcheck:
+      # Beat touches this file itself each time it hands a job to the broker,
+      # which it does every minute (app/tasks/celery_app.py, #1673).
       test: ["CMD-SHELL", "find /tmp/beat-heartbeat -mmin -3 | grep -q ."]
       interval: 60s
       timeout: 10s

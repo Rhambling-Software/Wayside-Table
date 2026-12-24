@@ -1,0 +1,1 @@
+- **[webapp]** **A reputation change recorded without a session no longer stays the current one for good.** It used to count as later than every session's. It now takes its place after the sessions recorded before it, so the next change you record becomes the current standing. (#1662)

@@ -6,6 +6,7 @@ import hashlib
 import html
 import logging
 import re
+import uuid
 
 from celery.exceptions import Retry as CeleryRetry
 import httpx  # noqa: F401 — used by process_audio's autoretry_for (#398)
@@ -55,6 +56,8 @@ _BACKENDS = [discord_backend]
 logger = logging.getLogger(__name__)
 
 _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
+# How long after that the nudge may still go out, when the poll was away.
+_VOTE_NONRESPONDER_WINDOW = timedelta(days=1)
 
 # Rolling window that materialize_session_series looks ahead by. Occurrences are
 # created only up to today + this many days, so the task is cheap and re-runs
@@ -1889,28 +1892,76 @@ def send_vote_notification(
 
 
 @celery_app.task(
-    bind=True,
-    name="app.tasks.reminder_tasks.auto_close_voting",
+    name="app.tasks.reminder_tasks.poll_votes",
 )
-def auto_close_voting(self, session_id: str) -> None:
-    """Close a time vote by confirming the time most people can make.
+def poll_votes() -> None:
+    """Close the votes whose time is up, and nudge people who haven't voted.
 
-    Scheduled when a vote opens (if the campaign has vote_auto_close_hours
-    set). Does nothing if the GM has already confirmed or canceled the session,
-    or has started the vote again.
+    Runs every minute via Celery Beat. Both used to be messages held in the
+    broker until they came due, so a lost broker lost them for good (#1673).
+    They now follow from the session's own row: ``vote_closes_at``, and
+    ``voting_opened_at`` with ``vote_reminder_sent_at``.
     """
     import asyncio
 
-    asyncio.run(_auto_close_voting_async(session_id, self.request.id))
+    asyncio.run(_poll_votes_async())
 
 
-async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None:
-    """The body. *task_id* is the running task's own id: it closes the vote only
-    while the session still names it (#1636). A vote started again names its own
-    task, and the first one's revoke is forgotten when a worker restarts.
+async def _poll_votes_async() -> None:
+    from sqlalchemy import func, select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.session import SchedulingMode, Session, SessionStatus
+
+    now = datetime.now(timezone.utc)
+    open_vote = (
+        Session.status == SessionStatus.proposed,
+        Session.scheduling_mode == SchedulingMode.vote,
+    )
+    opened = func.coalesce(Session.voting_opened_at, Session.created_at)
+    nudge_from = now - _VOTE_NONRESPONDER_DELAY
+    async with task_session() as db:
+        overdue = (
+            await db.scalars(
+                select(Session.id).where(*open_vote, Session.vote_closes_at <= now)
+            )
+        ).all()
+        unanswered = (
+            await db.scalars(
+                select(Session.id)
+                .join(Campaign, Campaign.id == Session.campaign_id)
+                .where(
+                    *open_vote,
+                    Session.vote_reminder_sent_at.is_(None),
+                    opened <= nudge_from,
+                    opened > nudge_from - _VOTE_NONRESPONDER_WINDOW,
+                    Campaign.deleted_at.is_(None),
+                    Campaign.is_archived.is_(False),
+                    Campaign.guild_id.is_not(None),
+                    Campaign.notification_channel_id.is_not(None),
+                )
+            )
+        ).all()
+
+    # Closing first: a vote that has just closed needs no nudge.
+    for session_ids, act in (
+        (overdue, _auto_close_voting_async),
+        (unanswered, _send_vote_nonresponders_reminder_async),
+    ):
+        for session_id in session_ids:
+            try:
+                await act(session_id)
+            except Exception:
+                logger.exception("poll_votes: skipped session=%s", session_id)
+
+
+async def _auto_close_voting_async(session_id: uuid.UUID) -> None:
+    """Close a time vote by confirming the time most people can make.
+
+    Does nothing when the vote isn't due any more: the GM has confirmed or
+    canceled the session, or started the vote again.
     """
-    import uuid
-
     from sqlalchemy import func, select
 
     from app.database import task_session
@@ -1923,9 +1974,7 @@ async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None
     async with task_session() as db:
         # Locked, so a GM starting the vote again waits for this or is seen by it.
         session = await db.scalar(
-            select(Session)
-            .where(Session.id == uuid.UUID(session_id))
-            .with_for_update(of=Session)
+            select(Session).where(Session.id == session_id).with_for_update(of=Session)
         )
 
         # Only act on vote-mode sessions still in proposed state
@@ -1935,10 +1984,9 @@ async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None
             or session.scheduling_mode != SchedulingMode.vote
         ):
             return
-        if task_id is None or session.vote_close_task_id != task_id:
-            logger.info(
-                "auto_close_voting: not this vote's task session=%s", session_id
-            )
+        if session.vote_closes_at is None or session.vote_closes_at > datetime.now(
+            timezone.utc
+        ):
             return
 
         # Confirming announces the session, so a campaign in the trash or the
@@ -1948,7 +1996,7 @@ async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None
         if campaign is None or _archived_so_stays_quiet(
             campaign, "auto_close_voting", session.id
         ):
-            session.vote_close_task_id = None
+            session.vote_closes_at = None
             await db.commit()
             return
 
@@ -1978,9 +2026,8 @@ async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None
             elif availability == Availability.maybe:
                 scores[time_slot_id] += 1 * count
 
-        # This task has run. Forgotten before confirming, which would otherwise
-        # revoke the task that is doing it.
-        session.vote_close_task_id = None
+        # Closed once, whatever comes of it: an undecided vote is the GM's now.
+        session.vote_closes_at = None
 
         best_slot = max(slots, key=lambda slot: scores[slot.id], default=None)
         if best_slot is None or scores[best_slot.id] == 0:
@@ -3051,14 +3098,13 @@ def send_session_proposed(
         )
 
 
-async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
+async def _send_vote_nonresponders_reminder_async(session_id: uuid.UUID) -> bool:
     """Send the default-on three-day nudge to players who have not voted.
 
     Returns True when a reminder was sent. Returns False for no-op cases such as
     the session being confirmed/cancelled, being too new, or everyone having
     already voted.
     """
-    import uuid
     from sqlalchemy import and_, select
 
     from app.database import task_session
@@ -3072,10 +3118,9 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
     from app.services.settings_service import get_bot_api_key, get_bot_url
 
     now = datetime.now(timezone.utc)
-    session_uuid = uuid.UUID(session_id)
 
     async with task_session() as db:
-        session = await db.get(Session, session_uuid)
+        session = await db.get(Session, session_id)
         if session is None:
             return False
         if session.vote_reminder_sent_at is not None:
@@ -3212,25 +3257,6 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
         session.vote_reminder_sent_at = now
         await db.commit()
         return True
-
-
-@celery_app.task(
-    bind=True,
-    max_retries=3,
-    default_retry_delay=60,
-    name="app.tasks.reminder_tasks.send_vote_nonresponders_reminder",
-)
-def send_vote_nonresponders_reminder(self, session_id: str) -> None:
-    """Nudge linked players who have not voted three days after voting opens."""
-    import asyncio
-
-    try:
-        asyncio.run(_send_vote_nonresponders_reminder_async(session_id))
-    except Exception as exc:
-        raise self.retry(
-            exc=exc,
-            countdown=self.default_retry_delay * (2**self.request.retries),
-        )
 
 
 class _AsrShouldRequeue(Exception):

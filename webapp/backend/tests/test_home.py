@@ -225,7 +225,7 @@ async def test_an_open_vote_is_this_week_with_its_options(
     now = datetime.now(timezone.utc)
     for days in (5, 6, 7, 8):
         db.add(TimeSlot(session_id=s.id, proposed_time=now + timedelta(days=days)))
-    campaign.vote_auto_close_hours = 48
+    s.vote_closes_at = now + timedelta(hours=48)
     await db.flush()
 
     card = _card((await gm_client.get(ENDPOINT)).json(), campaign.name)

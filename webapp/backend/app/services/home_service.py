@@ -260,7 +260,7 @@ def _this_week_for(
     if session.status == SessionStatus.proposed:
         vote = HomeVote(
             options=options.get(session.id, 0),
-            closes_at=session_clock.vote_closes_at(session, campaign),
+            closes_at=session_clock.vote_closes_at(session),
         )
     return HomeThisWeek(
         session_id=session.id,
