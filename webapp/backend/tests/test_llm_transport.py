@@ -809,7 +809,106 @@ async def test_openai_probe_raises_the_budget():
         )
 
     assert out == "OK"
-    assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
+    assert captured["json"]["max_completion_tokens"] == _TEST_LLM_MAX_TOKENS
+
+
+# ── The output cap and the default model on OpenAI (#1712) ────────────────────
+
+
+async def _openai_probe(target):
+    from app.services.audio_service import test_llm
+
+    await test_llm(target)
+
+
+async def _openai_summary(target):
+    from app.services.audio_service import _summarise_openai
+
+    await _summarise_openai("sum it up", target)
+
+
+async def _openai_question(target):
+    from app.providers.registry import resolve_llm_provider
+    from app.services.audio_service import _qa_openai
+
+    await _qa_openai(
+        "who?",
+        target,
+        provider=resolve_llm_provider(target.endpoint_url, provider="openai"),
+    )
+
+
+async def _openai_structured(target):
+    await llm_service.generate_structured_text(
+        "make some json", target, json_mode=True, max_tokens=2048
+    )
+
+
+_OPENAI_CALLS = [_openai_probe, _openai_summary, _openai_question, _openai_structured]
+
+
+async def _sent_by(call, url, model):
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await call(_target(url, api_key="sk-test", model=model, provider="openai"))
+    return captured["json"]
+
+
+@pytest.mark.parametrize("call", _OPENAI_CALLS)
+@pytest.mark.parametrize(
+    ("url", "sent", "not_sent"),
+    [
+        (_OPENAI_URL, "max_completion_tokens", "max_tokens"),
+        (
+            "https://eu.api.openai.com/v1/chat/completions",
+            "max_completion_tokens",
+            "max_tokens",
+        ),
+        (
+            "https://api.groq.com/openai/v1/chat/completions",
+            "max_tokens",
+            "max_completion_tokens",
+        ),
+        # Names OpenAI without being it.
+        (
+            "https://api.openai.com.proxy.example/v1/chat/completions",
+            "max_tokens",
+            "max_completion_tokens",
+        ),
+        (
+            "https://fakeapi.openai.com/v1/chat/completions",
+            "max_tokens",
+            "max_completion_tokens",
+        ),
+    ],
+)
+async def test_the_output_cap_uses_the_name_the_server_accepts(
+    call, url, sent, not_sent
+):
+    """OpenAI's reasoning models refuse ``max_tokens``; another server that
+    speaks the same dialect may know nothing else."""
+    body = await _sent_by(call, url, "some-model")
+
+    assert body[sent] > 0
+    assert not_sent not in body
+
+
+@pytest.mark.parametrize("call", _OPENAI_CALLS)
+async def test_no_model_chosen_asks_for_the_default_without_hidden_reasoning(call):
+    body = await _sent_by(call, _OPENAI_URL, "")
+
+    assert body["model"] == "gpt-6-luna"
+    assert body["reasoning_effort"] == "none"
+
+
+@pytest.mark.parametrize("call", _OPENAI_CALLS)
+async def test_a_chosen_model_is_sent_as_named(call):
+    """Some models refuse a request that sets the reasoning effort."""
+    body = await _sent_by(call, _OPENAI_URL, "gpt-6.2-sol")
+
+    assert body["model"] == "gpt-6.2-sol"
+    assert "reasoning_effort" not in body
 
 
 async def test_openai_probe_reports_reasoning_only_when_billed_but_no_text():

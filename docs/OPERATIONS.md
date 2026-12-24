@@ -415,8 +415,8 @@ The summarization and lore pipelines talk to whatever endpoint you set in
 
 | Endpoint contains | Provider | Model field |
 |---|---|---|
-| `anthropic.com` | Anthropic Messages API | e.g. `claude-opus-5`; defaults to `claude-haiku-4-5-20251001` |
-| `openai.com` | OpenAI Chat Completions | e.g. `gpt-4o-mini` |
+| `anthropic.com` | Anthropic Messages API | e.g. `claude-opus-5-6`; defaults to `claude-haiku-4-5-20251001` |
+| `openai.com` | OpenAI Chat Completions | e.g. `gpt-6-luna`, which is also the default |
 | `:11434` or `ollama` | Ollama | e.g. `llama3`: **set the context window too**, see below |
 | anything else | llama.cpp / vLLM (OpenAI-compatible) | required, no default |
 
@@ -941,7 +941,14 @@ and re-check the published prices before quoting anyone.
 A model the table doesn't know gets **no cost at all** rather than a plausible
 guess. If you have pinned a recent model and see no figure, add it to
 `TOKEN_RATES` in that file (per 1M tokens, input / output / cached) and bump
-`PRICING_AS_OF`.
+`PRICING_AS_OF`. Names have to match exactly, apart from the date a vendor adds
+to pin one snapshot (`claude-haiku-4-5-20251001` is priced as
+`claude-haiku-4-5`): a new model whose name extends an old one is a different
+model, usually at a different price.
+
+Some models charge more for a long prompt, and then for the whole request. A run
+is priced request by request, so a session with a few long prompts and many
+short ones comes out right.
 
 **Transcription is priced by endpoint host *and* model**, in `ASR_HOURLY_USD`,
 not by the provider name you selected. "OpenAI-compatible" is a wire format,

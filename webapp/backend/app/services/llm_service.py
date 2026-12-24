@@ -47,7 +47,12 @@ from app.providers.llm import (
     LlmProvider,
     Usage,
 )
-from app.providers.registry import llm_provider_for, resolve_llm_provider
+from app.providers.registry import (
+    llm_provider_for,
+    openai_model_fields,
+    openai_output_cap,
+    resolve_llm_provider,
+)
 from app.services import provider_slots
 from app.services.guarded_http import ai_client
 from app.services.provider_slots import raise_for_rate_limit
@@ -1358,14 +1363,14 @@ async def _structured_openai(
     )
     headers = {"Authorization": f"Bearer {target.api_key}"}
     body: dict = {
-        "model": target.model or "gpt-4o-mini",
+        **openai_model_fields(target.model),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
     }
     if max_tokens is not None:
-        body["max_tokens"] = max_tokens
+        body.update(openai_output_cap(target.endpoint_url, max_tokens))
     if json_mode:
         body["response_format"] = {"type": "json_object"}
         # No temperature here, unlike the self-hosted paths (#423). Not an

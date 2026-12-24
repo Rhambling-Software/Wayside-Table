@@ -49,6 +49,8 @@ from app.providers.errors import ProviderInputTooLargeError, ProviderRateLimitEr
 from app.providers.llm import LLMConfig, LlmProvider
 from app.providers.registry import (
     llm_provider_for,
+    openai_model_fields,
+    openai_output_cap,
     resolve_asr_provider,
     resolve_llm_provider,
 )
@@ -6704,13 +6706,13 @@ async def _summarise_openai(
 ) -> str:
     headers = {"Authorization": f"Bearer {target.api_key}"}
     body = {
-        "model": target.model or "gpt-4o-mini",
+        **openai_model_fields(target.model),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
         # Was a flat 1024 with no finish_reason check (#338).
-        "max_tokens": max_tokens,
+        **openai_output_cap(target.endpoint_url, max_tokens),
     }
     async with ai_client(
         timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
@@ -7043,14 +7045,14 @@ async def _qa_openai(
 ) -> tuple[str, bool]:
     headers = {"Authorization": f"Bearer {target.api_key}"}
     body = {
-        "model": target.model or "gpt-4o-mini",
+        **openai_model_fields(target.model),
         "messages": [
             {"role": "system", "content": _QA_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
         # Was a flat 1024, as on the Anthropic path, and unchecked for the same
         # reason.
-        "max_tokens": max_tokens,
+        **openai_output_cap(target.endpoint_url, max_tokens),
     }
     async with ai_client(
         timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
@@ -7237,9 +7239,9 @@ async def _test_llm_anthropic(prompt: str, target: LLMConfig) -> str:
 async def _test_llm_openai(prompt: str, target: LLMConfig) -> str:
     headers = {"Authorization": f"Bearer {target.api_key}"}
     body = {
-        "model": target.model or "gpt-4o-mini",
+        **openai_model_fields(target.model),
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": _TEST_LLM_MAX_TOKENS,
+        **openai_output_cap(target.endpoint_url, _TEST_LLM_MAX_TOKENS),
     }
     async with ai_client(
         timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),

@@ -80,12 +80,50 @@ ASR_PROVIDERS: dict[str, type] = {
 #: form also matches a path or a query string. What is being decided here is
 #: which API an audio file and a key are sent to, so a look-alike match is not
 #: a small error.
-_OPENAI_ASR_HOSTS = ("api.openai.com", "api.groq.com")
+_OPENAI_API_HOST = "api.openai.com"
+_OPENAI_ASR_HOSTS = (_OPENAI_API_HOST, "api.groq.com")
 
 #: The provider assumed when nothing is configured and nothing matches. Same
 #: choice the old ``else`` branch made, so upgrade behaviour is unchanged.
 DEFAULT_LLM_PROVIDER = "llamacpp"
 DEFAULT_ASR_PROVIDER = "local_whisper"
+
+
+def _is_host(endpoint_url: str, *known: str) -> bool:
+    """Whether *endpoint_url* is served by one of *known*, or a subdomain of it."""
+    host = (urlparse(endpoint_url or "").hostname or "").lower()
+    return any(host == name or host.endswith(f".{name}") for name in known)
+
+
+#: Used when an OpenAI endpoint is configured with no model name. OpenAI names it
+#: as the replacement for ``gpt-4o-mini``, which stops answering on 14 Jan 2027.
+DEFAULT_OPENAI_MODEL = "gpt-6-luna"
+
+
+def openai_model_fields(model: str) -> dict[str, str]:
+    """The request fields that name the model of an OpenAI chat call.
+
+    The default model thinks before it answers unless told otherwise, and that
+    hidden text counts against the output cap, so a call with no model chosen
+    also asks for none. A model the admin chose is sent as named and nothing
+    else, because some models refuse the setting.
+    """
+    if model:
+        return {"model": model}
+    return {"model": DEFAULT_OPENAI_MODEL, "reasoning_effort": "none"}
+
+
+def openai_output_cap(endpoint_url: str, max_tokens: int) -> dict[str, int]:
+    """The request field that caps the output of an OpenAI-style chat call.
+
+    OpenAI has deprecated ``max_tokens`` and its reasoning models refuse a
+    request that carries it. ``max_completion_tokens`` replaces it and works on
+    every OpenAI model. Other servers that speak the same dialect may know only
+    the old name, so the new one goes to OpenAI's own address alone (#1712).
+    """
+    if _is_host(endpoint_url, _OPENAI_API_HOST):
+        return {"max_completion_tokens": max_tokens}
+    return {"max_tokens": max_tokens}
 
 
 def sniff_llm_provider(endpoint_url: str) -> str:
@@ -197,10 +235,8 @@ def sniff_asr_provider(endpoint_url: str) -> str:
     same visible exit :func:`sniff_llm_provider` has, and the reason the select
     exists at all.
     """
-    host = (urlparse(endpoint_url or "").hostname or "").lower()
-    for known in _OPENAI_ASR_HOSTS:
-        if host == known or host.endswith(f".{known}"):
-            return "openai"
+    if _is_host(endpoint_url, *_OPENAI_ASR_HOSTS):
+        return "openai"
     return DEFAULT_ASR_PROVIDER
 
 

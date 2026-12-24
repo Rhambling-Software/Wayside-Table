@@ -356,7 +356,7 @@ function LlmSection({ form, set, settings, errors, removeKey }) {
       />
       <Field
         label="Model"
-        placeholder="gpt-4o"
+        placeholder="gpt-6-luna"
         value={form.llm_model}
         onChange={(e) => set("llm_model")(e.target.value)}
       />

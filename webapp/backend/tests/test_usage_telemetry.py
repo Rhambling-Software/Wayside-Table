@@ -1158,9 +1158,8 @@ def test_the_claude_5_family_is_in_the_table(model, rates):
 
 
 def test_the_claude_5_ids_do_not_collide_with_the_4_family():
-    """Longest-prefix, and the pair that proves it: ``claude-sonnet-5`` is not a
-    prefix of ``claude-sonnet-4-5``, but an exact-or-shortest-prefix table would
-    still hand one of them the other's rate."""
+    """``claude-sonnet-4`` is the start of ``claude-sonnet-4-5``, and the ``5`` in
+    each of the other two means something different."""
     five = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-5-20260201")
     four_five = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-4-5-20251001")
     four = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-4-20250514")
@@ -1168,3 +1167,172 @@ def test_the_claude_5_ids_do_not_collide_with_the_4_family():
     assert five.input_per_mtok == Decimal("2.00")
     assert four_five.input_per_mtok == Decimal("3.00")
     assert four.input_per_mtok == Decimal("3.00")
+
+
+# ── Only the named model gets a model's price (#1711) ─────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("anthropic", "claude-opus-5-9"),
+        ("anthropic", "claude-opus-5-mini"),
+        ("anthropic", "claude-opus-5-2026"),
+        ("openai", "gpt-5.5-pro-max"),
+        ("openai", "gpt-4o-audio-preview"),
+        ("openai", "gpt-4o-2024"),
+    ],
+)
+def test_a_longer_name_is_a_different_model(provider, model):
+    assert ai_pricing.lookup_token_rates(provider, model) is None
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "rates"),
+    [
+        # Each of these was once priced as the shorter name it starts with.
+        ("anthropic", "claude-opus-5-5", ("4.00", "20.00", "0.20")),
+        ("anthropic", "claude-sonnet-5-6", ("2.00", "10.00", "0.10")),
+        ("anthropic", "claude-fable-5-2", ("8.00", "40.00", "0.20")),
+        ("openai", "gpt-5.5-pro", ("30.00", "180.00", "30.00")),
+        ("openai", "gpt-5.4-mini", ("0.75", "4.50", "0.075")),
+        ("openai", "gpt-4o-2024-08-06", ("2.50", "10.00", "1.25")),
+        ("openai", " GPT-6-Luna ", ("0.10", "0.50", "0.01")),
+    ],
+)
+def test_a_model_gets_its_own_price(provider, model, rates):
+    found = ai_pricing.lookup_token_rates(provider, model)
+    assert found is not None
+    assert (
+        str(found.input_per_mtok),
+        str(found.output_per_mtok),
+        str(found.cached_input_per_mtok),
+    ) == rates
+
+
+def test_a_transcription_model_is_matched_by_its_whole_name_too():
+    def cost(model):
+        return ai_pricing.estimate_asr_cost(
+            provider="openai",
+            host="api.openai.com",
+            model=model,
+            audio_seconds_transcribed=3_600.0,
+        )
+
+    assert cost("gpt-4o-mini-transcribe") == Decimal("0.180000")
+    assert cost("gpt-4o-mini-transcribe-2025-12-15") == Decimal("0.180000")
+    assert cost("gpt-4o-transcribe-diarize") == Decimal("0.360000")
+    assert cost("gpt-transcribe") == Decimal("0.270000")
+    assert cost("gpt-4o-transcribe-next") is None
+
+
+# ── A long prompt costs more, for the whole request (#1711) ───────────────────
+
+
+def _cost(provider, model, requests, *, split=True):
+    calls = [ai_pricing.TokenCounts(*request) for request in requests]
+    return ai_pricing.estimate_llm_cost(
+        provider=provider,
+        model=model,
+        prompt_tokens=sum(call.prompt for call in calls),
+        completion_tokens=sum(call.completion for call in calls),
+        cached_tokens=sum(call.cached for call in calls),
+        requests=calls if split else None,
+    )
+
+
+def test_each_request_is_priced_by_its_own_length():
+    # (prompt, completion, cached)
+    short, long = (100_000, 10_000, 0), (200_000, 10_000, 0)
+
+    # 100k at $0.10 + 10k at $0.50.
+    assert _cost("anthropic", "claude-haiku-5-5", [short]) == Decimal("0.015000")
+    # 200k at $0.50 + 10k at $2.50.
+    assert _cost("anthropic", "claude-haiku-5-5", [long]) == Decimal("0.125000")
+    assert _cost("anthropic", "claude-haiku-5-5", [short, long]) == Decimal("0.140000")
+
+
+def test_many_short_requests_are_not_a_long_one():
+    """Together they are far past the line; no single one is."""
+    assert _cost("anthropic", "claude-haiku-5-5", [(60_000, 0, 0)] * 10) == Decimal(
+        "0.060000"
+    )
+
+
+def test_cached_tokens_count_towards_the_length_of_a_prompt():
+    """Anthropic reports them beside the prompt, OpenAI inside it."""
+    # 60k + 60k cached is past 100k: $0.50 and $0.05 per 1M.
+    assert _cost("anthropic", "claude-haiku-5-5", [(60_000, 0, 60_000)]) == Decimal(
+        "0.033000"
+    )
+    # 200k, of which 180k cached, is not past 272k: $0.10 and $0.01 per 1M.
+    assert _cost("openai", "gpt-6-luna", [(200_000, 0, 180_000)]) == Decimal("0.003800")
+    # 300k is, whatever share of it was cached: $0.20 and $0.02 per 1M.
+    assert _cost("openai", "gpt-6-luna", [(300_000, 0, 200_000)]) == Decimal("0.024000")
+
+
+def test_totals_alone_price_only_a_run_that_must_have_been_short():
+    assert _cost(
+        "anthropic", "claude-haiku-5-5", [(50_000, 0, 0)] * 2, split=False
+    ) == Decimal("0.010000")
+    # Past the line in total: a long request or several short ones, unknowable.
+    assert (
+        _cost("anthropic", "claude-haiku-5-5", [(60_000, 0, 0)] * 2, split=False)
+        is None
+    )
+    # A model with one rate never needs the split.
+    assert _cost(
+        "anthropic", "claude-haiku-4-5", [(600_000, 0, 0)] * 2, split=False
+    ) == Decimal("1.200000")
+
+
+async def test_a_recorded_run_is_priced_request_by_request(
+    db, campaign, ready_audio_session
+):
+    """The row keeps totals, so the split has to come from the meter."""
+    meter = UsageMeter()
+    for prompt in (90_000, 90_000, 200_000):
+        meter.record(
+            provider="anthropic",
+            model="claude-haiku-5-5",
+            usage=Usage(prompt_tokens=prompt, completion_tokens=0),
+        )
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now,
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+        meter=meter,
+    )
+
+    # 180k at $0.10 + 200k at $0.50.
+    assert row.llm_cost_usd == Decimal("0.118000")
+
+
+async def test_a_meter_without_its_requests_does_not_price_the_run_at_nothing(
+    db, campaign, ready_audio_session
+):
+    """Totals over the long-prompt line and no split: unknown, not zero."""
+    meter = UsageMeter(
+        calls=2,
+        prompt_tokens=120_000,
+        provider="anthropic",
+        model="claude-haiku-5-5",
+    )
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now,
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+        meter=meter,
+    )
+
+    assert row.llm_cost_usd is None

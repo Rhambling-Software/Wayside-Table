@@ -264,7 +264,11 @@ async def record_session_usage(
         llm_seconds=float(meter.seconds),
         status=status,
     )
-    asr_cost, llm_cost, is_estimate, as_of = estimate_costs(row)
+    asr_cost, llm_cost, is_estimate, as_of = estimate_costs(
+        row,
+        # A meter filled in by hand has totals and no requests behind them.
+        llm_requests=(meter.requests if len(meter.requests) == meter.calls else None),
+    )
     row.asr_cost_usd = asr_cost
     row.llm_cost_usd = llm_cost
     row.cost_is_estimate = is_estimate

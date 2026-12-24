@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from typing import Iterator
 
 from app.providers.llm import Usage
+from app.services.ai_pricing import TokenCounts
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,13 @@ class UsageMeter:
     after.
     """
 
+    requests: list[TokenCounts] = field(default_factory=list)
+    """The same tokens, one entry per call.
+
+    Some models charge a long prompt at a higher rate for the whole request, so
+    the totals alone cannot say what a run cost (#1711).
+    """
+
     def record(
         self,
         usage: Usage,
@@ -113,9 +121,15 @@ class UsageMeter:
         self.calls += 1
         if prompt_truncated:
             self.prompt_truncations += 1
-        self.prompt_tokens += _as_int(usage.prompt_tokens)
-        self.completion_tokens += _as_int(usage.completion_tokens)
-        self.cached_tokens += _as_int(getattr(usage, "cached_tokens", None))
+        tokens = TokenCounts(
+            prompt=_as_int(usage.prompt_tokens),
+            completion=_as_int(usage.completion_tokens),
+            cached=_as_int(getattr(usage, "cached_tokens", None)),
+        )
+        self.requests.append(tokens)
+        self.prompt_tokens += tokens.prompt
+        self.completion_tokens += tokens.completion
+        self.cached_tokens += tokens.cached
         self.truncated = self.truncated or bool(getattr(usage, "truncated", False))
 
         if provider:

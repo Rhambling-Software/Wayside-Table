@@ -166,22 +166,22 @@ async def test_ollama_sends_both_num_ctx_and_num_predict():
 
 
 @pytest.mark.parametrize(
-    "url,provider",
+    "url,provider,field",
     [
-        (_ANTHROPIC_URL, "anthropic"),
-        (_OPENAI_URL, "openai"),
-        (_LLAMACPP_URL, "llamacpp"),
+        (_ANTHROPIC_URL, "anthropic", "max_tokens"),
+        (_OPENAI_URL, "openai", "max_completion_tokens"),
+        (_LLAMACPP_URL, "llamacpp", "max_tokens"),
     ],
 )
-async def test_every_provider_sends_a_real_output_cap(url, provider):
+async def test_every_provider_sends_a_real_output_cap(url, provider, field):
     """Anthropic and OpenAI hardcoded 1024 — small for prose drawn from ten
     sessions and a wiki slice — and llama.cpp sent none at all, taking whatever
     the server happened to default to."""
     captured: dict = {}
     await _ask(url, _payload(provider, cut=False), captured)
 
-    assert captured["json"]["max_tokens"] == audio_service._PROSE_MAX_TOKENS
-    assert captured["json"]["max_tokens"] > 1024
+    assert captured["json"][field] == audio_service._PROSE_MAX_TOKENS
+    assert captured["json"][field] > 1024
 
 
 async def test_a_declared_window_reaches_ollamas_num_ctx():

@@ -28,7 +28,7 @@ already on the row are that currency.
 ## Cached tokens are not a rounding error
 
 Both hosted providers bill a cached prompt prefix at a fraction of the input
-rate — a tenth on Anthropic, an eighth to a half on OpenAI — and this pipeline
+rate — from a fortieth to a half, depending on the model — and this pipeline
 sends the same campaign context on every call of a run, so on a long session the
 cached share is most of the input. Ignoring it would over-state a hosted bill
 several-fold.
@@ -45,32 +45,29 @@ other, invisibly, because both produce a plausible number.
 
 ## Where the numbers came from
 
-The OpenAI and pre-5 Anthropic token rates were read from the vendors' own
-pricing pages. **The Claude 5 family's rates (``claude-sonnet-5``,
-``claude-opus-5``, ``claude-fable-5``) were read from third-party pricing
-aggregators on 2026-09-05, not from Anthropic's page**, and are recorded here
-with that provenance because it changes how much they should be trusted: an
-aggregator lags a price change and can transcribe one wrongly, and neither
-failure announces itself. They are the best figures available for models the
-documentation actively recommends, which beats the alternative — the OPERATIONS
-example model pricing at nothing at all — but an operator quoting a customer
-from them should check the vendor first. The ASR rates below are from OpenAI's
-and Groq's own pricing pages.
+Every rate was read from the vendor's own pricing page on :data:`PRICING_AS_OF`,
+except the one Groq row, which was last confirmed earlier (see the row). Rates
+are the *standard* ones: no batch, flex, priority or regional pricing.
+
+A model its vendor has switched off has no row. Nothing can be sent to it, so
+nothing new needs pricing, and rows already stored keep the cost they were
+given at the time.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Iterable, NamedTuple
 
 #: When this table was last checked against the providers' published pricing.
 #:
-#: Deliberately the date of the *data*, not of the release. It is four months
-#: behind an operator reading this in production, and it should look it — the
-#: number on screen is only as good as this date, and someone quoting a customer
-#: price from it should re-check first.
-PRICING_AS_OF = date(2026, 9, 5)
+#: Deliberately the date of the *data*, not of the release. The number on screen
+#: is only as good as this date, and someone quoting a customer price from it
+#: should re-check first. Move it only after reading every row again.
+PRICING_AS_OF = date(2026, 12, 24)
 
 _MILLION = Decimal(1_000_000)
 #: Costs are stored in a NUMERIC(12, 6); a session's spend is cents, so six
@@ -80,65 +77,151 @@ _QUANTUM = Decimal("0.000001")
 
 @dataclass(frozen=True)
 class TokenRates:
-    """Published per-1M-token list rates for one model family, in USD."""
+    """Published per-1M-token list rates for one model, in USD.
+
+    Some models charge more for a long prompt. The higher rates then apply to
+    the **whole request**, not to the tokens past the line, so a price depends
+    on how long each request was and not only on the total. *long_prompt* holds
+    those rates and *long_prompt_over* the number of input tokens, cached ones
+    included, a request has to exceed to be charged at them.
+    """
 
     input_per_mtok: Decimal
     output_per_mtok: Decimal
     cached_input_per_mtok: Decimal
+    long_prompt_over: int | None = None
+    long_prompt: TokenRates | None = None
 
 
-def _rates(inp: str, out: str, cached: str) -> TokenRates:
-    return TokenRates(Decimal(inp), Decimal(out), Decimal(cached))
+def _rates(
+    inp: str,
+    out: str,
+    cached: str,
+    *,
+    over: int | None = None,
+    long: tuple[str, str, str] | None = None,
+) -> TokenRates:
+    return TokenRates(
+        Decimal(inp),
+        Decimal(out),
+        Decimal(cached),
+        long_prompt_over=over,
+        long_prompt=_rates(*long) if long else None,
+    )
 
 
-#: Rates by provider, keyed on a **model-id prefix**.
+#: Where OpenAI's long-context rates start, on every model that has them.
+_OPENAI_LONG = 272_000
+
+#: Rates by provider, keyed on the **exact model id**.
 #:
-#: Prefixes rather than exact ids because hosted model ids carry dated snapshot
-#: suffixes (``claude-haiku-4-5-20251001``) and an exact-match table would go
-#: stale the day a provider published a new snapshot of the same model at the
-#: same price — silently, by returning None. The longest matching prefix wins,
-#: so ``gpt-4o-mini`` is not read as ``gpt-4o``.
+#: A dated snapshot of a listed model (``claude-haiku-4-5-20251001``,
+#: ``gpt-4o-2024-08-06``) is priced as that model: see :func:`_named_row`.
+#: Nothing else is. These used to be prefixes, and every new model whose name
+#: extended an old one was then priced as the old one: ``claude-opus-5-5`` at
+#: ``claude-opus-5``'s rate, ``gpt-5.5-pro`` at ``gpt-5``'s, a twenty-fourfold
+#: miss (#1711).
 #:
 #: An unknown model gets ``None``, not a default rate. A guessed price is worse
 #: than no price: it is indistinguishable from a measured one on screen.
 TOKEN_RATES: dict[str, dict[str, TokenRates]] = {
     "anthropic": {
-        # Cache reads are 0.1x input on every current Claude model.
-        #
-        # The 5 family first: these are the ids the documentation recommends
-        # (OPERATIONS.md's Anthropic example is ``claude-opus-5``) and the
-        # table had never heard of any of them, so the models an operator is
-        # most likely to be running were the ones silently priced at nothing.
-        # Read from third-party aggregators — see the module docstring.
+        # Input, output, cache reads. The cached share of the input rate differs
+        # between models, so read all three.
+        "claude-fable-5-2": _rates("8.00", "40.00", "0.20"),
+        "claude-mythos-5-2": _rates("8.00", "40.00", "0.20"),
+        "claude-fable-5-1": _rates("10.00", "50.00", "0.25"),
+        "claude-mythos-5-1": _rates("10.00", "50.00", "0.25"),
         "claude-fable-5": _rates("10.00", "50.00", "1.00"),
+        "claude-mythos-5": _rates("10.00", "50.00", "1.00"),
+        "claude-opus-5-6": _rates("4.00", "20.00", "0.20"),
+        "claude-opus-5-5": _rates("4.00", "20.00", "0.20"),
         "claude-opus-5": _rates("5.00", "25.00", "0.50"),
-        # Sonnet 5 is *cheaper* than Sonnet 4.5, which makes the near-miss
-        # between their ids expensive in both directions. Neither is a prefix
-        # of the other, and the longest-prefix rule keeps a dated snapshot of
-        # each on its own rate rather than on "claude-sonnet-4"'s.
+        "claude-opus-4-8": _rates("5.00", "25.00", "0.50"),
+        "claude-opus-4-7": _rates("5.00", "25.00", "0.50"),
+        "claude-opus-4-6": _rates("5.00", "25.00", "0.50"),
+        "claude-opus-4-5": _rates("5.00", "25.00", "0.50"),
+        "claude-opus-4-1": _rates("15.00", "75.00", "1.50"),
+        "claude-opus-4-0": _rates("15.00", "75.00", "1.50"),
+        "claude-opus-4": _rates("15.00", "75.00", "1.50"),
+        "claude-sonnet-5-6": _rates("2.00", "10.00", "0.10"),
+        "claude-sonnet-5-5": _rates("2.00", "10.00", "0.10"),
         "claude-sonnet-5": _rates("2.00", "10.00", "0.20"),
         "claude-sonnet-4-6": _rates("3.00", "15.00", "0.30"),
-        "claude-haiku-4-5": _rates("1.00", "5.00", "0.10"),
         "claude-sonnet-4-5": _rates("3.00", "15.00", "0.30"),
+        "claude-sonnet-4-0": _rates("3.00", "15.00", "0.30"),
         "claude-sonnet-4": _rates("3.00", "15.00", "0.30"),
-        "claude-opus-4": _rates("15.00", "75.00", "1.50"),
-        # Pre-4 ids, still valid and still pinned by cost-conscious operators.
-        "claude-3-5-haiku": _rates("0.80", "4.00", "0.08"),
-        "claude-3-5-sonnet": _rates("3.00", "15.00", "0.30"),
-        "claude-3-opus": _rates("15.00", "75.00", "1.50"),
+        "claude-haiku-5-5": _rates(
+            "0.10", "0.50", "0.01", over=100_000, long=("0.50", "2.50", "0.05")
+        ),
+        "claude-haiku-4-5": _rates("1.00", "5.00", "0.10"),
     },
     "openai": {
-        "gpt-4o-mini": _rates("0.15", "0.60", "0.075"),
-        "gpt-4o": _rates("2.50", "10.00", "1.25"),
-        "gpt-4.1-nano": _rates("0.10", "0.40", "0.025"),
-        "gpt-4.1-mini": _rates("0.40", "1.60", "0.10"),
+        # Input, output, cached input.
+        "gpt-6.3-astra": _rates(
+            "8.00", "40.00", "0.40", over=_OPENAI_LONG, long=("16.00", "60.00", "0.80")
+        ),
+        "gpt-6.2-astra": _rates(
+            "8.00", "40.00", "0.40", over=_OPENAI_LONG, long=("16.00", "60.00", "0.80")
+        ),
+        "gpt-6-astra": _rates(
+            "10.00", "50.00", "1.00", over=_OPENAI_LONG, long=("20.00", "75.00", "2.00")
+        ),
+        "gpt-6.2-sol": _rates(
+            "2.00", "10.00", "0.10", over=_OPENAI_LONG, long=("4.00", "15.00", "0.20")
+        ),
+        "gpt-6.1-sol": _rates(
+            "2.00", "10.00", "0.10", over=_OPENAI_LONG, long=("4.00", "15.00", "0.20")
+        ),
+        "gpt-6-sol": _rates(
+            "2.00", "10.00", "0.20", over=_OPENAI_LONG, long=("4.00", "15.00", "0.40")
+        ),
+        "gpt-6.1-terra": _rates(
+            "1.00", "5.00", "0.05", over=_OPENAI_LONG, long=("2.00", "7.50", "0.10")
+        ),
+        "gpt-6-luna": _rates(
+            "0.10", "0.50", "0.01", over=_OPENAI_LONG, long=("0.20", "0.75", "0.02")
+        ),
+        "gpt-5.6-sol": _rates(
+            "5.00", "30.00", "0.50", over=_OPENAI_LONG, long=("10.00", "45.00", "1.00")
+        ),
+        "gpt-5.6-terra": _rates(
+            "2.00", "12.00", "0.20", over=_OPENAI_LONG, long=("4.00", "18.00", "0.40")
+        ),
+        "gpt-5.6-luna": _rates(
+            "0.20", "1.20", "0.02", over=_OPENAI_LONG, long=("0.40", "1.80", "0.04")
+        ),
+        "gpt-5.5": _rates(
+            "5.00", "30.00", "0.50", over=_OPENAI_LONG, long=("10.00", "45.00", "1.00")
+        ),
+        # The pro models have no cached rate, so a cached token costs the same
+        # as any other.
+        "gpt-5.5-pro": _rates(
+            "30.00",
+            "180.00",
+            "30.00",
+            over=_OPENAI_LONG,
+            long=("60.00", "270.00", "60.00"),
+        ),
+        "gpt-5.4": _rates(
+            "2.50", "15.00", "0.25", over=_OPENAI_LONG, long=("5.00", "22.50", "0.50")
+        ),
+        "gpt-5.4-pro": _rates(
+            "30.00",
+            "180.00",
+            "30.00",
+            over=_OPENAI_LONG,
+            long=("60.00", "270.00", "60.00"),
+        ),
+        "gpt-5.4-mini": _rates("0.75", "4.50", "0.075"),
+        "gpt-5.4-nano": _rates("0.20", "1.25", "0.02"),
+        "gpt-5.2": _rates("1.75", "14.00", "0.175"),
+        "gpt-5.2-pro": _rates("21.00", "168.00", "21.00"),
+        "gpt-5.1": _rates("1.25", "10.00", "0.125"),
         "gpt-4.1": _rates("2.00", "8.00", "0.50"),
-        "gpt-5-nano": _rates("0.05", "0.40", "0.005"),
-        "gpt-5-mini": _rates("0.25", "2.00", "0.025"),
-        "gpt-5": _rates("1.25", "10.00", "0.125"),
-        "o4-mini": _rates("1.10", "4.40", "0.275"),
-        "o3-mini": _rates("1.10", "4.40", "0.275"),
-        "o3": _rates("2.00", "8.00", "0.50"),
+        "gpt-4.1-mini": _rates("0.40", "1.60", "0.10"),
+        "gpt-4o": _rates("2.50", "10.00", "1.25"),
+        "gpt-4o-mini": _rates("0.15", "0.60", "0.075"),
     },
 }
 
@@ -166,11 +249,14 @@ ASR_HOURLY_USD: dict[str, dict[str, Decimal]] = {
         # matched.
         "whisper-1": Decimal("0.36"),
         "gpt-4o-transcribe": Decimal("0.36"),
+        "gpt-4o-transcribe-diarize": Decimal("0.36"),
+        "gpt-transcribe": Decimal("0.27"),
         # Half of it, and the reason the model matters as much as the host.
-        # Longest-prefix match keeps this one out of gpt-4o-transcribe's hands.
         "gpt-4o-mini-transcribe": Decimal("0.18"),
     },
     "api.groq.com": {
+        # Confirmed 2026-09-05, not at PRICING_AS_OF: Groq's page could not be
+        # read when the rest of this file was last checked.
         "whisper-large-v3-turbo": Decimal("0.04"),
         # ``whisper-large-v3`` is deliberately absent. It is a model Groq
         # serves and prices, but not at a figure confirmed against their
@@ -204,25 +290,23 @@ SELF_HOSTED_ASR = {"local_whisper", ""}
 SELF_HOSTED_LLM = {"ollama", "llamacpp"}
 
 
-def _longest_prefix(table: dict, model: str | None):
-    """The value in *table* whose key is the longest prefix of *model*.
+#: What a vendor appends to a model's name to pin one snapshot of it:
+#: ``-20251001`` on Anthropic, ``-2024-08-06`` on OpenAI.
+_SNAPSHOT_DATE = re.compile(r"-(?:\d{8}|\d{4}-\d{2}-\d{2})$")
 
-    Prefixes rather than exact ids, for the reason :data:`TOKEN_RATES` gives:
-    hosted ids carry dated snapshot suffixes. Longest wins, so ``gpt-4o-mini``
-    is not read as ``gpt-4o`` and ``claude-sonnet-5`` is not read as
-    ``claude-sonnet-4-5`` — and neither is the ASR pair
-    ``gpt-4o-mini-transcribe`` / ``gpt-4o-transcribe``, which is the same trap
-    one table over.
+
+def _named_row(table: dict, model: str | None):
+    """The value in *table* for *model*, or for the model it is a snapshot of.
+
+    Only a trailing date is ignored, because a dated snapshot costs what its
+    model costs. Any other difference in the name is a different model, and what
+    that one costs is not known from here (#1711).
     """
     model_id = (model or "").strip().lower()
-    if not model_id:
-        return None
-    match = max(
-        (prefix for prefix in table if model_id.startswith(prefix)),
-        key=len,
-        default=None,
-    )
-    return table[match] if match else None
+    found = table.get(model_id)
+    if found is None:
+        found = table.get(_SNAPSHOT_DATE.sub("", model_id))
+    return found
 
 
 def _normalise_host(host: str | None) -> str:
@@ -252,7 +336,7 @@ def lookup_asr_hourly_rate(host: str | None, model: str | None) -> Decimal | Non
         return None
     for known, models in ASR_HOURLY_USD.items():
         if wanted == known or wanted.endswith(f".{known}"):
-            return _longest_prefix(models, model)
+            return _named_row(models, model)
     return None
 
 
@@ -267,7 +351,7 @@ def lookup_token_rates(provider: str | None, model: str | None) -> TokenRates | 
     family = TOKEN_RATES.get((provider or "").strip().lower())
     if not family:
         return None
-    return _longest_prefix(family, model)
+    return _named_row(family, model)
 
 
 def _quantise(value: Decimal) -> Decimal:
@@ -281,6 +365,32 @@ def _as_int(value) -> int:
         return 0
 
 
+class TokenCounts(NamedTuple):
+    """The tokens of one request, or of a whole run, as the provider counts them."""
+
+    prompt: int
+    completion: int
+    cached: int
+
+
+def _charge(rates: TokenRates, tokens: TokenCounts, *, includes_cached: bool):
+    """What *tokens* cost at *rates*, in millionths of a dollar."""
+    if includes_cached:
+        # OpenAI: the cached tokens are already inside prompt_tokens, so charging
+        # both would bill them twice. Clamped at zero because a provider that
+        # reported cached > prompt is describing something we cannot model, and
+        # a negative bill is worse than a slightly high one.
+        uncached = max(0, tokens.prompt - tokens.cached)
+    else:
+        # Anthropic: input_tokens excludes them, so prompt is already uncached.
+        uncached = tokens.prompt
+    return (
+        Decimal(uncached) * rates.input_per_mtok
+        + Decimal(tokens.cached) * rates.cached_input_per_mtok
+        + Decimal(tokens.completion) * rates.output_per_mtok
+    )
+
+
 def estimate_llm_cost(
     *,
     provider: str | None,
@@ -288,32 +398,50 @@ def estimate_llm_cost(
     prompt_tokens,
     completion_tokens,
     cached_tokens,
+    requests: Iterable[TokenCounts] | None = None,
 ) -> Decimal | None:
-    """List-rate cost of one run's LLM tokens, or None if unpriceable."""
+    """List-rate cost of one run's LLM tokens, or None if unpriceable.
+
+    *requests* is the same tokens split by request, and is needed only for a
+    model that charges more for a long prompt. Without it, a run whose whole
+    input would fit in one short prompt is still certain to be all short ones.
+    A longer run could be either, so it gets no price.
+    """
     rates = lookup_token_rates(provider, model)
     if rates is None:
         return None
 
-    prompt = _as_int(prompt_tokens)
-    completion = _as_int(completion_tokens)
-    cached = _as_int(cached_tokens)
+    includes_cached = PROMPT_TOKENS_INCLUDE_CACHED.get(
+        (provider or "").strip().lower(), False
+    )
 
-    if PROMPT_TOKENS_INCLUDE_CACHED.get((provider or "").strip().lower(), False):
-        # OpenAI: the cached tokens are already inside prompt_tokens, so charging
-        # both would bill them twice. Clamped at zero because a provider that
-        # reported cached > prompt is describing something we cannot model, and
-        # a negative bill is worse than a slightly high one.
-        uncached = max(0, prompt - cached)
-    else:
-        # Anthropic: input_tokens excludes them, so prompt is already uncached.
-        uncached = prompt
+    def is_long(tokens: TokenCounts) -> bool:
+        if rates.long_prompt is None:
+            return False
+        sent = tokens.prompt if includes_cached else tokens.prompt + tokens.cached
+        return sent > rates.long_prompt_over
 
-    total = (
-        Decimal(uncached) * rates.input_per_mtok
-        + Decimal(cached) * rates.cached_input_per_mtok
-        + Decimal(completion) * rates.output_per_mtok
-    ) / _MILLION
-    return _quantise(total)
+    run = TokenCounts(
+        _as_int(prompt_tokens), _as_int(completion_tokens), _as_int(cached_tokens)
+    )
+    if not is_long(run):
+        return _quantise(
+            _charge(rates, run, includes_cached=includes_cached) / _MILLION
+        )
+    if requests is None:
+        return None
+    total = sum(
+        (
+            _charge(
+                rates.long_prompt if is_long(tokens) else rates,
+                tokens,
+                includes_cached=includes_cached,
+            )
+            for tokens in requests
+        ),
+        Decimal(0),
+    )
+    return _quantise(total / _MILLION)
 
 
 def estimate_asr_cost(
@@ -357,6 +485,8 @@ def estimate_asr_cost(
 
 def estimate_costs(
     usage_row,
+    *,
+    llm_requests: Iterable[TokenCounts] | None = None,
 ) -> tuple[Decimal | None, Decimal | None, bool, date | None]:
     """Price one usage row: ``(asr_cost, llm_cost, is_estimate, pricing_as_of)``.
 
@@ -365,6 +495,9 @@ def estimate_costs(
     is used: ``usage_service`` prices the row on the way in, so the stored
     numbers are the ones computed under the rates named by ``pricing_as_of``,
     and reading them back later needs no pricing logic at all.
+
+    *llm_requests* is the run's LLM tokens request by request, which the row
+    does not keep: see :func:`estimate_llm_cost`.
 
     ``is_estimate`` is True for everything this module computes, by definition.
     It is returned rather than assumed so the day a provider reports its actual
@@ -392,6 +525,7 @@ def estimate_costs(
         prompt_tokens=getattr(usage_row, "llm_prompt_tokens", 0),
         completion_tokens=getattr(usage_row, "llm_completion_tokens", 0),
         cached_tokens=getattr(usage_row, "llm_cached_tokens", 0),
+        requests=llm_requests,
     )
     priced = asr_cost is not None or llm_cost is not None
     return asr_cost, llm_cost, True, (PRICING_AS_OF if priced else None)

@@ -108,6 +108,7 @@ def test_explicit_setting_wins_over_everything():
     [
         ("claude-sonnet-5", 1_000_000),
         ("claude-opus-5", 1_000_000),
+        ("claude-haiku-5-5", 1_000_000),
         ("claude-haiku-4-5-20251001", 200_000),
     ],
 )
