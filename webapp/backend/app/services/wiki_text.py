@@ -71,6 +71,8 @@ from __future__ import annotations
 import difflib
 import re
 import uuid
+from bisect import bisect_left
+from collections import Counter
 from dataclasses import dataclass
 
 from app.services.audience_service import (
@@ -506,20 +508,119 @@ def check_writable(
             raise WikiTextError(detail, line=block.start + 1)
 
 
+#: How much comparing one save may cost, in steps of the longest-match search.
+#: An ordinary page is far below it.
+_COMPARE_BUDGET = 5_000_000
+
+
+def _compare_cost(old: list[str], new: list[str]) -> int:
+    """The most steps the longest-match search could take over these lines."""
+    counts = Counter(new)
+    pairs = sum(counts[line] for line in old)
+    return min(len(old), len(new)) * (len(old) + pairs)
+
+
+def _unique_anchors(old: list[str], new: list[str]) -> list[tuple[int, int]]:
+    """The lines found exactly once on both sides that kept their order: the
+    longest such run, as (place in *old*, place in *new*)."""
+    old_counts, new_counts = Counter(old), Counter(new)
+    place = {line: j for j, line in enumerate(new) if new_counts[line] == 1}
+    pairs = [
+        (i, place[line])
+        for i, line in enumerate(old)
+        if old_counts[line] == 1 and line in place
+    ]
+    # Longest increasing run of the second number.
+    tails: list[int] = []
+    tail_at: list[int] = []
+    before: list[int] = []
+    for at, (_, j) in enumerate(pairs):
+        k = bisect_left(tails, j)
+        before.append(tail_at[k - 1] if k else -1)
+        if k == len(tails):
+            tails.append(j)
+            tail_at.append(at)
+        else:
+            tails[k] = j
+            tail_at[k] = at
+    out: list[tuple[int, int]] = []
+    at = tail_at[-1] if tail_at else -1
+    while at >= 0:
+        out.append(pairs[at])
+        at = before[at]
+    out.reverse()
+    return out
+
+
+def _equal_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int]]:
+    """The runs of lines *old* and *new* share, in order, as (place in *old*,
+    place in *new*, length).
+
+    The time is bounded whatever the two texts are. A text too large to compare
+    line by line is first split at the lines it holds only once; a stretch still
+    too large after that counts as rewritten.
+    """
+    if _compare_cost(old, new) <= _COMPARE_BUDGET:
+        matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+        return [(m.a, m.b, m.size) for m in matcher.get_matching_blocks() if m.size]
+    runs: list[tuple[int, int, int]] = []
+    budget = _COMPARE_BUDGET
+
+    def compare(i1: int, i2: int, j1: int, j2: int, split: bool) -> None:
+        nonlocal budget
+        head = 0
+        while i1 + head < i2 and j1 + head < j2 and old[i1 + head] == new[j1 + head]:
+            head += 1
+        if head:
+            runs.append((i1, j1, head))
+        i1, j1 = i1 + head, j1 + head
+        tail = 0
+        while (
+            i1 < i2 - tail
+            and j1 < j2 - tail
+            and old[i2 - tail - 1] == new[j2 - tail - 1]
+        ):
+            tail += 1
+        i2, j2 = i2 - tail, j2 - tail
+        if i1 < i2 and j1 < j2:
+            a, b = old[i1:i2], new[j1:j2]
+            cost = _compare_cost(a, b)
+            if cost <= budget:
+                budget -= cost
+                matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+                runs.extend(
+                    (i1 + m.a, j1 + m.b, m.size)
+                    for m in matcher.get_matching_blocks()
+                    if m.size
+                )
+            elif split:
+                i, j = i1, j1
+                for at, to in _unique_anchors(a, b):
+                    compare(i, i1 + at, j, j1 + to, False)
+                    runs.append((i1 + at, j1 + to, 1))
+                    i, j = i1 + at + 1, j1 + to + 1
+                compare(i, i2, j, j2, False)
+        if tail:
+            runs.append((i2, j2, tail))
+
+    compare(0, len(old), 0, len(new), True)
+    return runs
+
+
 def _position_map(old: list[str], new: list[str]) -> list[int]:
     """For each place between *old*'s lines (0..len), the place in *new*
     where it ended up. A place inside a changed stretch goes to the end of
     what replaced it; the place just before a change stays before it."""
     where = [0] * (len(old) + 1)
-    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag == "equal":
-            for p in range(i1, i2 + 1):
-                where[p] = j1 + (p - i1)
-        else:
-            where[i1] = j1
-            for p in range(i1 + 1, i2 + 1):
-                where[p] = j2
+    i = j = 0
+    for at, to, size in [*_equal_runs(old, new), (len(old), len(new), 0)]:
+        if at > i:
+            where[i] = j
+            for p in range(i + 1, at + 1):
+                where[p] = to
+        for p in range(size + 1):
+            where[at + p] = to + p
+        i, j = at + size, to + size
     # What was at the very end stays at the very end: a block at a page's
     # foot (a player's private notes) is not pushed up by text appended
     # after it.
@@ -884,7 +985,7 @@ def blocks_visible(
 # ── Sections (IS-048: a phone edits one heading's section at a time) ────────
 
 #: An ATX heading: ``## Personality``.
-HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t](.+)$")
 #: A fenced code block's fence.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
@@ -903,6 +1004,19 @@ class Section:
     title: str
     start: int
     end: int
+
+
+def heading(line: str) -> tuple[int, str] | None:
+    """A heading line's level and title, or ``None`` for any other line."""
+    m = _HEADING.match(line)
+    if m is None:
+        return None
+    title = m.group(2).strip(" \t")
+    # A closing run of ``#`` is not part of the title.
+    opened = title.rstrip("#")
+    if opened != title and opened.endswith((" ", "\t")):
+        title = opened
+    return len(m.group(1)), title.strip()
 
 
 def _fenced(lines: list[str]) -> list[bool]:
@@ -945,9 +1059,9 @@ def sections(text: str | None) -> list[Section]:
     for i, line in enumerate(lines):
         if fenced[i] or MARKER.match(line):
             continue
-        m = HEADING.match(line)
-        if m:
-            heads.append((i, len(m.group(1)), m.group(2).strip()))
+        found = heading(line)
+        if found:
+            heads.append((i, *found))
 
     def closer(block: int) -> int:
         end = scan.blocks[block].end

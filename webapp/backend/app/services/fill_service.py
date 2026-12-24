@@ -545,10 +545,9 @@ async def save(
             else:
                 result.made.append((d.key, entry))
         if existing is not None:
-            await db.execute(
-                select(LoreEntry.id)
-                .where(LoreEntry.id == existing.id)
-                .with_for_update()
+            # Read again under the lock: the facts are written back as a whole.
+            existing = await lore_service.get_lore_entry(
+                db, existing.id, campaign_id, include_deleted=True, for_update=True
             )
             have = {
                 str(f.get("label") or "").strip().casefold()

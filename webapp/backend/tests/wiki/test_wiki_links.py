@@ -7,6 +7,7 @@ table in :mod:`tests.wiki.text_world`.
 
 from __future__ import annotations
 
+import time
 import uuid
 
 import pytest
@@ -309,3 +310,21 @@ def test_a_players_own_pages():
     assert not wiki_edit.owns_page(owned_npc, priya, ROSTER)
     assert wiki_edit.owns_page(_Page(created_by=U["priya"]), priya, ROSTER)
     assert not wiki_edit.owns_page(_Page(created_by=U["marcus"]), priya, ROSTER)
+
+
+@pytest.mark.parametrize(
+    ("line", "label", "target"),
+    [
+        ("[^1]: The ledger", "1", "The ledger"),
+        ("  [^a]:   The ledger \t ", "a", "The ledger"),
+        ("[^1]:", "1", ""),
+    ],
+)
+def test_a_footnotes_target_has_no_spaces_around_it(line, label, target):
+    assert wiki_links.footnote(line).groups() == (label, target)
+
+
+def test_a_footnote_with_a_long_run_of_spaces_is_read_quickly():
+    started = time.perf_counter()
+    wiki_links.parse("[^a]: x" + " " * 40_000 + "x")
+    assert time.perf_counter() - started < 5

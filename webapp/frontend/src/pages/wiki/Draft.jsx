@@ -254,8 +254,15 @@ function StatInput({ field, value, onChange, note }) {
 
 /* ── The status line (IS-002's four stages) ──────────────────────────────── */
 
-function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, onReset, onRetry, onThrow, onWrite, approveFailed, onApprove }) {
+function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, onReset, onRetry, onThrow, onWrite, approveFailed, pageMoved, onApprove }) {
   const round = (draft.iteration_count ?? 0) + 1;
+  if (pageMoved) {
+    return (
+      <Banner kind="warn" title="Quest Board didn’t change the page">
+        {pageMoved}
+      </Banner>
+    );
+  }
   if (approveFailed) {
     return (
       <Banner kind="warn" title="Quest Board didn’t change the page" actions={<Button size="sm" onClick={onApprove} busy={busy === "approve"}>Try again</Button>}>
@@ -429,6 +436,7 @@ export default function Draft() {
   const [busy, setBusy] = useState(null); // approve | send | throw | reset | check | retry | write
   const [actionError, setActionError] = useState(null);
   const [approveFailed, setApproveFailed] = useState(false);
+  const [pageMoved, setPageMoved] = useState(null); // the server's words, once the page beside the draft is reread
   const [throwOpen, setThrowOpen] = useState(false);
   const [tooSoon, setTooSoon] = useState(null);
   const [pollError, setPollError] = useState(false);
@@ -471,6 +479,7 @@ export default function Draft() {
         setSavedAt(null);
         setSaveFailed(false);
         setApproveFailed(false);
+        setPageMoved(null);
         setActionError(null);
         setTooSoon(null);
         setPollError(false);
@@ -619,14 +628,33 @@ export default function Draft() {
     }
   };
 
+  // Accepting was refused: when that is because the page has changed since it
+  // was read here, show it as it is now, so what is accepted next is on screen.
+  const rereadPage = async () => {
+    const her = loaded.her && draft.suggested_by?.user_id;
+    const [read, hers] = await Promise.all([
+      fetchLoreEntry(campaignId, entryId, { fresh: true }),
+      her ? fetchLoreEntry(campaignId, entryId, { asUser: her, fresh: true }).catch(() => null) : null,
+    ]);
+    if (read.entry.version_id === entry.version_id) return false;
+    setLoaded((prev) => ({ ...prev, read, her: hers }));
+    setDraft((prev) => ({ ...prev, page_changed_since: true }));
+    return true;
+  };
+
   const approve = () =>
     act("approve", async () => {
       setApproveFailed(false);
+      setPageMoved(null);
       try {
         await flush();
-        await approveLoreDraft(campaignId, entryId, draft.id);
+        await approveLoreDraft(campaignId, entryId, draft.id, { ifVersionId: entry.version_id });
         navigate(pagePath);
       } catch (e) {
+        if (e?.status === 409 && (await rereadPage().catch(() => false))) {
+          setPageMoved(e.message);
+          return;
+        }
         if (e?.status && e.status < 500 && e.status !== 409) setActionError(e.message);
         setApproveFailed(true);
       }
@@ -1034,6 +1062,7 @@ export default function Draft() {
           tooSoon={tooSoon}
           busy={busy}
           approveFailed={approveFailed}
+          pageMoved={pageMoved}
           onApprove={approve}
           onCheck={checkAgain}
           onReset={reset}
@@ -1053,6 +1082,12 @@ export default function Draft() {
           )}
           {herText != null && <SuggestionDiff before={herText} after={form.body} who={who ?? "they"} />}
         </Section>
+      )}
+
+      {kind !== "suggestion" && !statDraft && draft.page_changed_since && (
+        <p className="faint draft-note">
+          The page has changed since this draft was written. Accepting the draft puts it in place of the page as it is now.
+        </p>
       )}
 
       <div className="draft-cmp">

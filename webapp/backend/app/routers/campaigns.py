@@ -4957,7 +4957,7 @@ async def list_lore_suggestions(
     roster = await load_roster(db, campaign_id)
     out = []
     for draft, entry in await draft_service.list_suggestions(db, campaign_id):
-        response = _draft_response(draft).model_dump(mode="json")
+        response = _draft_response(draft, entry).model_dump(mode="json")
         response.update(
             entry_title=entry.title,
             entry_type=_kind_of(entry),
@@ -4965,7 +4965,6 @@ async def list_lore_suggestions(
                 "user_id": draft.suggested_by,
                 "name": roster.name(draft.suggested_by) or "Deleted user",
             },
-            page_changed_since=draft.base_version_id != entry.version_id,
         )
         out.append(response)
     return out
@@ -6211,9 +6210,10 @@ async def list_lore_versions(
 
     D69: anyone who may edit the page sees its History — not only the GM and
     the primary owner, as it was before wiki_edit_mode existed. A version
-    whose rendered text, facts and timeline equal the one right after it (or
-    the live page, for the newest) is left out: "the change that was only to
-    a GM block is not hers to see" (6b's "four of the five").
+    whose name, pronouns, rendered text, facts and timeline, as this reader
+    has them, equal the one right after it (or the live page, for the newest)
+    is left out: "the change that was only to a GM block is not hers to see"
+    (6b's "four of the five").
     """
     reader = await _page_reader(db, campaign_id, current_user.id)
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
@@ -6225,24 +6225,10 @@ async def list_lore_versions(
     versions = wiki_history.readable_versions(
         reader.viewer, await lore_service.list_lore_versions(db, entry_id), entry
     )
-    newer_view = wiki_feed.reader_view(
-        entry.body,
-        entry.sidebar_fields,
-        entry.timeline_events,
-        entry,
-        reader.viewer,
-        reader.roster,
-    )
+    newer_view = wiki_feed.reader_view(entry, entry, reader.viewer, reader.roster)
     out = []
     for v in versions:
-        this_view = wiki_feed.reader_view(
-            v.body,
-            v.sidebar_fields,
-            v.timeline_events,
-            entry,
-            reader.viewer,
-            reader.roster,
-        )
+        this_view = wiki_feed.reader_view(v, entry, reader.viewer, reader.roster)
         if this_view == newer_view:
             continue
         newer_view = this_view
@@ -6486,8 +6472,11 @@ async def _rewrite_links_to(
     the new one — each one the writer may edit, and each as a new version.
     The old name stays as another name, so every other link still works."""
     rewritten = 0
-    for page_id in await wiki_links.pages_linking(db, entry.id, old_title):
-        page = await lore_service.get_lore_entry(db, page_id, entry.campaign_id)
+    # In one order, so two renames at once can't each wait for the other's page.
+    for page_id in sorted(await wiki_links.pages_linking(db, entry.id, old_title)):
+        page = await lore_service.get_lore_entry(
+            db, page_id, entry.campaign_id, for_update=True
+        )
         if (
             page is None
             or page.proposed_by_bot
@@ -7799,6 +7788,8 @@ async def approve_lore_entry(
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     try:
         approved = await lore_service.approve_lore_proposal(db, entry, llm_cfg=llm_cfg)
+    except lore_service.PageChangedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except wiki_text.WikiTextError as exc:
         raise _text_error(exc) from None
     if (
@@ -7897,9 +7888,13 @@ class LoreDraftResponse(BaseModel):
     requested_by: uuid.UUID | None = None
     requested_at: datetime
     updated_at: datetime
+    # The page has been edited since the draft was written from it (#1648).
+    page_changed_since: bool = False
 
 
-def _draft_response(draft) -> LoreDraftResponse:
+def _draft_response(draft, entry: LoreEntry) -> LoreDraftResponse:
+    from app.services import draft_service
+
     status_value = (
         draft.status.value if hasattr(draft.status, "value") else str(draft.status)
     )
@@ -7924,6 +7919,7 @@ def _draft_response(draft) -> LoreDraftResponse:
         requested_by=draft.requested_by,
         requested_at=draft.requested_at,
         updated_at=draft.updated_at,
+        page_changed_since=draft_service.page_changed_since(draft, entry),
     )
 
 
@@ -7980,7 +7976,7 @@ async def start_lore_merge(
         )
     except draft_service.DraftAlreadyExistsError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
-    return _draft_response(draft)
+    return _draft_response(draft, entry)
 
 
 class ConvertStatsQueueItem(BaseModel):
@@ -8152,7 +8148,7 @@ async def create_lore_draft(
     except draft_service.DraftAlreadyExistsError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
-    return _draft_response(draft)
+    return _draft_response(draft, entry)
 
 
 class SheetDraftCreate(BaseModel):
@@ -8210,7 +8206,7 @@ async def create_sheet_draft(
         )
     except draft_service.DraftAlreadyExistsError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
-    return _draft_response(draft)
+    return _draft_response(draft, entry)
 
 
 @router.get(
@@ -8238,7 +8234,7 @@ async def get_lore_draft(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="This page has no draft."
         )
-    return _draft_response(draft)
+    return _draft_response(draft, entry)
 
 
 @router.patch(
@@ -8275,7 +8271,7 @@ async def patch_lore_draft(
         updated = await draft_service.patch_draft(db, draft, updates)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return _draft_response(updated)
+    return _draft_response(updated, entry)
 
 
 @router.post(
@@ -8315,7 +8311,7 @@ async def iterate_lore_draft(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return _draft_response(updated)
+    return _draft_response(updated, entry)
 
 
 @router.post(
@@ -8326,10 +8322,15 @@ async def approve_lore_draft(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     draft_id: uuid.UUID,
+    if_version_id: uuid.UUID | None = None,
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreEntryResponse:
     """Persist the draft to the lore entry as a new version, then delete the draft.
+
+    ``if_version_id`` is the page's ``version_id`` as the GM reviewed it: 409 if
+    the page has changed since then. Without it, 409 if the page has changed
+    since the draft was written and accepting would replace that change.
 
     If the draft was created from a bot proposal, the proposal is also deleted
     in the same transaction. A draft that merges two pages is a 422 if they
@@ -8353,9 +8354,9 @@ async def approve_lore_draft(
 
     try:
         updated_entry = await draft_service.approve_draft(
-            db, draft, editor_id=current_user.id
+            db, draft, editor_id=current_user.id, if_version_id=if_version_id
         )
-    except draft_service.DraftNotReadyError as exc:
+    except (draft_service.DraftNotReadyError, draft_service.PageChangedError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except wiki_merge.MergeRefused as exc:
         raise HTTPException(
@@ -8404,7 +8405,7 @@ async def reset_lore_draft(
         updated = await draft_service.reset_stuck_draft(db, draft)
     except (draft_service.DraftNotReadyError, draft_service.DraftNotStaleError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
-    return _draft_response(updated)
+    return _draft_response(updated, entry)
 
 
 @router.delete(
@@ -8491,7 +8492,7 @@ async def create_lore_append_draft(
     except draft_service.DraftAlreadyExistsError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
-    return _draft_response(draft)
+    return _draft_response(draft, entry)
 
 
 @router.post(

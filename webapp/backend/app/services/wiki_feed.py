@@ -11,10 +11,11 @@ so a event is never recorded for a write that then rolled back.
 cannot see has changed" (the crawl test's rule, extended here) means an event
 about a page outside the reader's audience is dropped outright, a ``deleted``
 event is a GM's only, and an ``updated`` or ``renamed`` event is shown only
-when the reader's own rendered view of the page actually changed — the
-version it names is the page *before* that edit, so this reader's view of it
-then is compared against the live page's view now. One made while the page was
-not shared with them is dropped too (#1644).
+when that edit changed the reader's own view of the page: its name, pronouns,
+text, facts or timeline. The version the event names is the page *before* the
+edit; the page after it is the version kept by the next edit, or the live page
+when there has been none. One made while the page was not shared with them is
+dropped too (#1644).
 """
 
 from __future__ import annotations
@@ -24,8 +25,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
@@ -88,26 +90,47 @@ class RecentChange:
     lines marked")."""
 
 
+def _items_as_read(
+    viewer: Viewer, items: list[dict] | None, entry: LoreEntry
+) -> list[tuple]:
+    """Each fact or timeline row *viewer* may read, whole. Who else may read it
+    is only for a GM to know, so only a GM's view changes with it."""
+    return [
+        (
+            {
+                key: value
+                for key, value in item.items()
+                if key not in ("id", "audience", "visibility")
+                and value not in (None, "")
+            },
+            wiki_audience.item_audience(item, entry) if viewer.is_gm else None,
+        )
+        for item in wiki_audience.visible_items(viewer, items, entry)
+    ]
+
+
 def reader_view(
-    body: str,
-    sidebar_fields: list[dict] | None,
-    timeline_events: list[dict] | None,
+    page: LoreEntry | LoreEntryVersion,
     entry: LoreEntry,
     viewer: Viewer,
     roster: Roster | None,
 ) -> tuple:
-    """What this reader would see of one snapshot: enough to tell whether an
-    edit changed anything *for them* (§3.5's "four of the five")."""
+    """What this reader would see of *page*, which is *entry* itself or one of
+    its old versions: enough to tell whether an edit changed anything *for
+    them* (§3.5's "four of the five"). ``entry.aliases`` and ``entry.owners``
+    must be loaded."""
+    if page is entry:
+        title = wiki_audience.title_for(entry, viewer)
+    else:
+        title = wiki_history.version_title(viewer, page, entry)
     return (
-        wiki_text.render_for(body, viewer, roster),
-        tuple(
-            (item.get("id"), item.get("label"), item.get("value"))
-            for item in wiki_audience.visible_items(viewer, sidebar_fields, entry)
-        ),
-        tuple(
-            (item.get("id"), item.get("label"), item.get("date"), item.get("text"))
-            for item in wiki_audience.visible_items(viewer, timeline_events, entry)
-        ),
+        title,
+        # Beside a name kept from a player, the old pronouns say as much as
+        # the name would.
+        (page.pronouns if viewer.is_gm else entry.pronouns) or None,
+        wiki_text.render_for(page.body, viewer, roster),
+        _items_as_read(viewer, page.sidebar_fields, entry),
+        _items_as_read(viewer, page.timeline_events, entry),
     )
 
 
@@ -121,6 +144,36 @@ def decode_cursor(cursor: str) -> datetime:
         return datetime.fromisoformat(raw)
     except (ValueError, UnicodeDecodeError) as exc:
         raise ValueError("That cursor isn't one this list gave out.") from exc
+
+
+async def _following_versions(
+    db: AsyncSession, version_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """For each of these versions that has one, the version its page kept next."""
+    if not version_ids:
+        return {}
+    pages = select(LoreEntryVersion.lore_entry_id).where(
+        LoreEntryVersion.id.in_(version_ids)
+    )
+    ordered = (
+        select(
+            LoreEntryVersion.id,
+            func.lead(LoreEntryVersion.id)
+            .over(
+                partition_by=LoreEntryVersion.lore_entry_id,
+                order_by=(LoreEntryVersion.created_at, LoreEntryVersion.id),
+            )
+            .label("next_id"),
+        )
+        .where(LoreEntryVersion.lore_entry_id.in_(pages))
+        .subquery()
+    )
+    rows = await db.execute(
+        select(ordered.c.id, ordered.c.next_id).where(
+            ordered.c.id.in_(version_ids), ordered.c.next_id.is_not(None)
+        )
+    )
+    return {version_id: next_id for version_id, next_id in rows}
 
 
 async def list_recent(
@@ -153,6 +206,7 @@ async def list_recent(
         await db.execute(
             select(WikiEvent, LoreEntry)
             .join(LoreEntry, LoreEntry.id == WikiEvent.lore_entry_id)
+            .options(selectinload(LoreEntry.aliases), selectinload(LoreEntry.owners))
             .where(*conditions, wiki_audience.sql_page_visible(viewer))
             .order_by(WikiEvent.created_at.desc(), WikiEvent.id.desc())
             .limit(_CANDIDATE_LIMIT)
@@ -160,11 +214,13 @@ async def list_recent(
     ).all()
 
     version_ids = {e.version_id for e, _ in rows if e.version_id is not None}
+    following = await _following_versions(db, version_ids)
     versions: dict[uuid.UUID, LoreEntryVersion] = {}
     if version_ids:
+        wanted = version_ids | set(following.values())
         for v in (
             await db.execute(
-                select(LoreEntryVersion).where(LoreEntryVersion.id.in_(version_ids))
+                select(LoreEntryVersion).where(LoreEntryVersion.id.in_(wanted))
             )
         ).scalars():
             versions[v.id] = v
@@ -178,25 +234,16 @@ async def list_recent(
         if event.kind in ("updated", "renamed") and event.version_id is not None:
             version = versions.get(event.version_id)
             if version is not None:
-                if wiki_history.was_outside(viewer, version, entry):
+                after = versions.get(following.get(event.version_id), entry)
+                if any(
+                    wiki_history.was_outside(viewer, page, entry)
+                    for page in (version, after)
+                    if page is not entry
+                ):
                     continue
-                before = reader_view(
-                    version.body,
-                    version.sidebar_fields,
-                    version.timeline_events,
-                    entry,
-                    viewer,
-                    roster,
-                )
-                after = reader_view(
-                    entry.body,
-                    entry.sidebar_fields,
-                    entry.timeline_events,
-                    entry,
-                    viewer,
-                    roster,
-                )
-                if before == after:
+                if reader_view(version, entry, viewer, roster) == reader_view(
+                    after, entry, viewer, roster
+                ):
                     continue
         page_audience = wiki_audience.page_audience(entry)
         out.append(

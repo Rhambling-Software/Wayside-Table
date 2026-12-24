@@ -7,6 +7,7 @@ table reads or saves.
 
 from __future__ import annotations
 
+import time
 import uuid
 
 import pytest
@@ -389,3 +390,55 @@ def test_the_resolved_audiences():
     assert audience.kind == AUDIENCE_CHOSEN
     assert audience.character_ids == {C["Ossian Vale"][0]}
     assert audience.user_ids == {U["ines"]}
+
+
+# ── Headings, and very long texts ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("line", "title"),
+    [
+        ("## The weir", "The weir"),
+        ("##   The weir   ", "The weir"),
+        ("## The weir ##", "The weir"),
+        ("## The weir ## \t", "The weir"),
+        ("# C#", "C#"),
+        ("# a # b #", "a # b"),
+    ],
+)
+def test_what_a_heading_says(line, title):
+    assert wt.heading(line)[1] == title
+
+
+@pytest.mark.parametrize("line", ["##", "##The weir", "####### Seven", "The ## weir"])
+def test_what_is_not_a_heading(line):
+    assert wt.heading(line) is None
+
+
+def test_long_runs_of_spaces_and_blank_lines_are_read_quickly():
+    started = time.perf_counter()
+    assert wt.sections("# x" + " " * 40_000 + "x")
+    blank = "\n" * 10_000
+    stored = ":::gm\nSister Quill forged it.\n:::\n" + blank
+    saved = blank[:5_000] + "z\n" + blank[5_000:]
+    merged = wt.merge_edit(stored, saved, wt.TABLE_VIEWER, None)
+    assert time.perf_counter() - started < 5
+    assert "Sister Quill forged it." in merged
+    assert "\nz\n" in merged
+
+
+def test_a_hidden_block_keeps_its_place_in_a_very_long_page():
+    """Too long to compare line by line, so it goes by the lines found once."""
+    lines = [f"Line {i}" if i % 10 == 0 else "" for i in range(8_000)]
+    at = lines.index("Line 4000")
+    block = [":::gm", "Sister Quill forged it.", ":::"]
+    stored = "\n".join([*lines[: at + 1], "", *block, "", *lines[at + 1 :]])
+    shown = wt.render_for(stored, wt.TABLE_VIEWER)
+    assert "Quill" not in shown
+    saved = shown.replace("Line 100\n", "Line one hundred\n").replace(
+        "Line 7000\n", "Line seven thousand\n"
+    )
+    merged = wt.merge_edit(stored, saved, wt.TABLE_VIEWER, None).split("\n")
+    where = merged.index(":::gm")
+    assert "Line 4000" in merged[where - 4 : where]
+    assert "Line one hundred" in merged and "Line seven thousand" in merged

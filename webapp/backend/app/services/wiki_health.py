@@ -182,11 +182,11 @@ _OVER_URL = re.compile(r"https?://\S{501}", re.IGNORECASE)
 #: trimmed line, any indent). A line it calls any of these is **not prose**:
 #: the server's own reading may differ, so where the two could disagree the
 #: line is blanked, never linked.
-_FE_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
+_FE_HEADING = re.compile(r"^#{1,6}\s+\S")
 _FE_HR = re.compile(r"^(-{3,}|\*{3,})\s*$")
 _FE_FENCE_OPEN = re.compile(r"^(`{3,}|~{3,})(.*)$")
 _FE_FENCE_CLOSE = re.compile(r"^(`{3,}|~{3,})\s*$")
-_FE_FOOTNOTE_DEF = re.compile(r"^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*?)[ \t]*$")
+_FE_FOOTNOTE_DEF = re.compile(r"^ {0,3}\[\^[^\]\s]+\]:")
 _FE_LIST = re.compile(r"^([-*+]|\d+[.)])\s+(.*)$")
 _FE_TABLE_ROW = re.compile(r"^\|.*\|$")
 _EOL = re.compile(r"(\r\n|\r|\n)")

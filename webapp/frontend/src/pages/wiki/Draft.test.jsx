@@ -148,7 +148,7 @@ describe("a player's suggestion (IS-054)", () => {
   it("puts it in the page through the suggestion's own draft", async () => {
     renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
     await userEvent.click(await screen.findByRole("button", { name: "Put it in the page" }));
-    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "sg-1"));
+    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "sg-1", { ifVersionId: "v1" }));
     expect(await screen.findByText("The article")).toBeInTheDocument();
   });
 
@@ -209,6 +209,47 @@ describe("a player's suggestion (IS-054)", () => {
   });
 });
 
+describe("a page that changed after its draft was written (#1648)", () => {
+  const NOTE = /The page has changed since this draft was written/;
+
+  it("says so, except for a draft that leaves the text alone", async () => {
+    api.fetchLoreDraft.mockResolvedValue(draftOf({ page_changed_since: true }));
+    const { unmount } = renderAt();
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    unmount();
+    api.fetchLoreDraft.mockResolvedValue(draftOf({ mode: "convert_stats", page_changed_since: true }));
+    renderAt();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it("shows the page as it is now when accepting is refused, and accepts against that", async () => {
+    renderAt();
+    const accept = await screen.findByRole("button", { name: "Replace the page with this" });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    api.approveLoreDraft.mockRejectedValueOnce(
+      Object.assign(new Error("Someone changed this page after the draft was written."), { status: 409 }),
+    );
+    api.fetchLoreEntry.mockResolvedValue(article({ ...ENTRY, text: "Odile has drowned.", version_id: "v2" }));
+    await userEvent.click(accept);
+    expect(await screen.findByText("Someone changed this page after the draft was written.")).toBeInTheDocument();
+    expect(screen.getByText("Odile has drowned.")).toBeInTheDocument();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByText("The article")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Replace the page with this" }));
+    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenLastCalledWith("c1", "entry-1", "d-1", { ifVersionId: "v2" }));
+    expect(await screen.findByText("The article")).toBeInTheDocument();
+  });
+
+  it("offers another try when the refusal was about something else", async () => {
+    api.approveLoreDraft.mockRejectedValue(Object.assign(new Error("Not ready"), { status: 409 }));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Replace the page with this" }));
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
 describe("a draft, ready", () => {
   // #1195: the draft leaves GM-only text out, and says so, so the GM does not
   // take it for dropped.
@@ -243,7 +284,7 @@ describe("a draft, ready", () => {
     // …and the table's view in the draft, which never held it.
     expect(screen.getByLabelText("The text")).toHaveValue("Odile maps the coast.\n\nShe keeps a ledger.");
     await userEvent.click(screen.getByRole("button", { name: "Replace the page with this" }));
-    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "d-1"));
+    await waitFor(() => expect(api.approveLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "d-1", { ifVersionId: "v1" }));
     expect(await screen.findByText("The article")).toBeInTheDocument();
   });
 

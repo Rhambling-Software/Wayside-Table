@@ -314,6 +314,10 @@ PAGE_TITLES = {
         1,
         "an import, into a new campaign whose only member is its GM",
     ),
+    ("services/draft_service.py", "_drop_unchanged", "version"): (
+        1,
+        "a comparison, never shown: whether the draft only copied this title",
+    ),
     ("services/draft_service.py", "start_rephrase_draft", "entry"): (
         1,
         "a GM's draft (require_gm): the title an approval writes back",

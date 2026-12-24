@@ -8324,6 +8324,8 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 else str(entry.entry_type)
             )
             base_body = wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER)
+            # The draft is now written from the page as it is here (#1648).
+            base_version_id = entry.version_id
 
             if mode_value == "expand_backstory":
                 from app.services.audio_service import expand_lore_entry_backstory
@@ -8402,6 +8404,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         for row in (result.get("sidebar_fields") or [])
                     ]
                     draft.current_stats = None
+            draft.base_version_id = base_version_id
         elif mode_value == "convert_stats":
             # Conversion wizard (#145): MAP the entry's EXISTING free-form data
             # (body + loose sidebar_fields) into a schema-validated stats
@@ -8513,6 +8516,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             )
             from app.services.audio_service import promote_lore_entry_body
 
+            base_version_id = entry.version_id
             draft.current_body = wiki_text.escape_markers(
                 await promote_lore_entry_body(
                     wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
@@ -8524,6 +8528,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                     pronouns=prompt_pronouns,
                 )
             )
+            draft.base_version_id = base_version_id
         elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
             # (source_proposal_id fallback keeps pre-#130 in-flight merge drafts

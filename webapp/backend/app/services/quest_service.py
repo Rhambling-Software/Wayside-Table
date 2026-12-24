@@ -333,6 +333,9 @@ async def set_status(
     if details.status == status:
         return
     details.status = status
+    # The timeline is written back as a whole: read it again, under a lock.
+    await db.flush()
+    await db.refresh(entry, ["timeline_events"], with_for_update=True)
     events = list(entry.timeline_events or [])
     line = {"title": STATUS_LINE[status], "visibility": "public"}
     if session_id is not None:

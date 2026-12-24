@@ -203,3 +203,62 @@ async def test_a_suggested_page_was_the_gms(world, db):
     await lore_service.update_lore_entry(db, entry, {"body": OPEN}, made=made)
     version = await db.get(LoreEntryVersion, made["snapshot_id"])
     assert version.audience == GM
+
+
+async def test_a_rename_is_a_change(api, world, page):
+    await _save(api, world, page, audience=TABLE)
+    before = await _recent(api, world, "ade")
+    await _save(api, world, page, title="Prior Corvane", rename_kind="alias")
+    assert await _recent(api, world, "ade") == sorted([*before, "renamed"])
+    for who in ("ade", "dana"):
+        titles = [v["title"] for v in await _history(api, world, page, who)]
+        assert titles[0] == "Abbot Corvane"
+
+
+async def test_a_change_to_the_timeline_only(api, world, page):
+    built = [{"id": "e1", "title": "Built", "details": "By monks."}]
+    await _save(api, world, page, audience=TABLE, timeline_events=built)
+    before = await _recent(api, world, "ade")
+    await _save(api, world, page, timeline_events=[{**built[0], "title": "Burned"}])
+    assert await _recent(api, world, "ade") == sorted([*before, "updated"])
+
+    [kept, *_] = await _history(api, world, page, "ade")
+    assert [e["title"] for e in kept["timeline_events"]] == ["Built"]
+    restored = await api(
+        "dana", "POST", _lore(world, f"{page}/versions/{kept['id']}/restore")
+    )
+    assert restored.status_code == 200, restored.text
+    now = await api("ade", "GET", _lore(world, page))
+    assert [e["title"] for e in now.json()["entry"]["timeline_events"]] == ["Built"]
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        {"text": f"{OPEN}\n\n:::gm\n{SECRET}\n:::"},
+        {
+            "sidebar_fields": [
+                {"id": "f1", "label": "Vice", "value": "Theft", "audience": GM}
+            ]
+        },
+    ],
+    ids=["block", "fact"],
+)
+async def test_a_change_only_the_gms_can_see(api, world, page, secret):
+    """It is not a player's news, and a later public edit doesn't make it so."""
+    await _save(api, world, page, body=OPEN, audience=TABLE)
+    before = await _recent(api, world, "ade")
+    gms = await _recent(api, world, "dana")
+    await _save(api, world, page, **secret)
+    assert await _recent(api, world, "ade") == before
+    assert await _recent(api, world, "dana") == sorted([*gms, "updated"])
+    assert await _history(api, world, page, "ade") == []
+
+    await _save(
+        api,
+        world,
+        page,
+        timeline_events=[{"id": "e1", "title": "Built", "details": "By monks."}],
+    )
+    assert await _recent(api, world, "ade") == sorted([*before, "updated"])
+    assert len(await _history(api, world, page, "ade")) == 1

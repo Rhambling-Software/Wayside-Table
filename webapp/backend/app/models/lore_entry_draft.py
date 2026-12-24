@@ -172,8 +172,9 @@ class LoreEntryDraft(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=True,
     )
-    # The page's ``version_id`` the suggestion was written against, so the
-    # review can say the page has changed since.
+    # The page's ``version_id`` the draft or suggestion was written against, so
+    # the review can say the page has changed since, and accepting it doesn't
+    # quietly replace that change (#1648). NULL on drafts older than that.
     base_version_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )

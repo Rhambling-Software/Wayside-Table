@@ -33,12 +33,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enqueue import off_loop
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
+from app.models.lore_entry_version import LoreEntryVersion
 from app.services import wiki_text
 
 log = logging.getLogger(__name__)
 
 
-def _table_view(entry: LoreEntry) -> str:
+def _table_view(entry: LoreEntry | LoreEntryVersion) -> str:
     """What a draft starts from: the page as everyone at the table reads it."""
     return wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER)
 
@@ -52,6 +53,56 @@ class DraftAlreadyExistsError(Exception):
 
 class DraftNotReadyError(Exception):
     """Raised on operations (approve, iterate) that require status == ready."""
+
+
+class PageChangedError(Exception):
+    """Accepting the draft would put it in place of a change to the page that
+    whoever is accepting it hasn't been shown. The message is for them."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Someone changed this page after the draft was written. Read the page "
+            "as it is now, then accept the draft again."
+        )
+
+
+def page_changed_since(draft: LoreEntryDraft, entry: LoreEntry) -> bool:
+    """Whether the page has been edited since the draft was written from it.
+    False for a draft from before that was recorded: nothing says either way."""
+    return (
+        draft.base_version_id is not None and draft.base_version_id != entry.version_id
+    )
+
+
+async def _kept_since(
+    db: AsyncSession, draft: LoreEntryDraft
+) -> list[LoreEntryVersion]:
+    """The page as it was before each edit made since the draft was started,
+    oldest first: so the first is the page the draft was started from."""
+    return list(
+        await db.scalars(
+            select(LoreEntryVersion)
+            .where(
+                LoreEntryVersion.lore_entry_id == draft.lore_entry_id,
+                LoreEntryVersion.created_at >= draft.requested_at,
+            )
+            .order_by(LoreEntryVersion.created_at, LoreEntryVersion.id)
+        )
+    )
+
+
+def _drop_unchanged(
+    updates: dict[str, Any], draft: LoreEntryDraft, kept: list[LoreEntryVersion]
+) -> None:
+    """Take out of *updates* the name and pronouns the draft only copied from
+    the page. Writing them back would undo a rename made in the meantime."""
+    if any(version.title == draft.current_title for version in kept):
+        updates.pop("title")
+    if any(
+        (version.pronouns or None) == (draft.current_pronouns or None)
+        for version in kept
+    ):
+        updates.pop("pronouns")
 
 
 async def get_draft_for_entry(
@@ -198,6 +249,7 @@ async def start_rephrase_draft(
         if (directives and directives.strip())
         else None,
         requested_by=requested_by,
+        base_version_id=entry.version_id,
     )
     db.add(draft)
     await db.commit()
@@ -237,6 +289,7 @@ async def start_expand_backstory_draft(
         if (directives and directives.strip())
         else None,
         requested_by=requested_by,
+        base_version_id=entry.version_id,
     )
     db.add(draft)
     await db.commit()
@@ -276,6 +329,7 @@ async def start_promote_draft(
         current_linked_session_id=entry.linked_session_id,
         last_directive=source_text or None,
         requested_by=requested_by,
+        base_version_id=entry.version_id,
     )
     db.add(draft)
     await db.commit()
@@ -316,6 +370,7 @@ async def start_generate_statblock_draft(
         if (directives and directives.strip())
         else None,
         requested_by=requested_by,
+        base_version_id=entry.version_id,
     )
     db.add(draft)
     await db.commit()
@@ -364,6 +419,7 @@ async def start_convert_stats_draft(
         if (directives and directives.strip())
         else None,
         requested_by=requested_by,
+        base_version_id=entry.version_id,
     )
     db.add(draft)
     await db.commit()
@@ -408,6 +464,7 @@ async def start_merge_draft(
         current_linked_session_id=proposal.linked_session_id
         or target.linked_session_id,
         requested_by=requested_by,
+        base_version_id=target.version_id,
     )
     db.add(draft)
     await db.commit()
@@ -457,6 +514,7 @@ async def start_append_draft(
         current_body=new_body,
         current_linked_session_id=entry.linked_session_id,
         requested_by=requested_by,
+        base_version_id=entry.version_id,
     )
     db.add(draft)
     await db.commit()
@@ -592,8 +650,14 @@ async def approve_draft(
     draft: LoreEntryDraft,
     *,
     editor_id: uuid.UUID | None,
+    if_version_id: uuid.UUID | None = None,
 ) -> LoreEntry:
     """Persist the draft contents to the lore entry and delete the draft.
+
+    *if_version_id* is the page's version the GM had in front of them.
+    ``PageChangedError`` is raised when the page has moved on from it, and when
+    it isn't given and the draft would replace an edit made since the draft was
+    written (#1648).
 
     Reuses ``update_lore_entry`` so the existing ``LoreEntryVersion`` snapshot
     logic runs unchanged. If the draft was created by approving a bot
@@ -608,9 +672,18 @@ async def approve_draft(
 
     from app.services import lore_service
 
-    target = await db.get(LoreEntry, draft.lore_entry_id)
+    # Locked, and read past what this session holds: what is compared below is
+    # what is written over.
+    target = await db.scalar(
+        select(LoreEntry)
+        .where(LoreEntry.id == draft.lore_entry_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if target is None:
         raise RuntimeError(f"Draft references missing lore entry {draft.lore_entry_id}")
+    if if_version_id is not None and if_version_id != target.version_id:
+        raise PageChangedError
     if is_suggestion(draft):
         return await _accept_suggestion(db, draft, target)
 
@@ -635,19 +708,38 @@ async def approve_draft(
     # back where it was, and a block the GM wrote in the review is checked
     # as the GM's (a WikiTextError is the router's 422).
     roster = await load_roster(db, target.campaign_id)
-    body = wiki_text.merge_edit(
-        target.body,
-        draft.current_body or "",
-        wiki_text.TABLE_VIEWER,
-        roster,
-        writer=wiki_text.GM_VIEWER,
-    )
+    kept = await _kept_since(db, draft)
+    if any(_table_view(version) == draft.current_body for version in kept):
+        # The draft leaves the text alone (a stat block, say): so does accepting it.
+        body = target.body
+    else:
+        body = wiki_text.merge_edit(
+            target.body,
+            draft.current_body or "",
+            wiki_text.TABLE_VIEWER,
+            roster,
+            writer=wiki_text.GM_VIEWER,
+        )
     updates: dict[str, Any] = {
         "title": draft.current_title,
         "pronouns": draft.current_pronouns,
         "body": body,
     }
-    if draft.current_linked_session_id is not None:
+    _drop_unchanged(updates, draft, kept)
+    if if_version_id is None and (
+        page_changed_since(draft, target)
+        if draft.base_version_id is not None
+        else bool(kept)
+    ):
+        replaces = any(
+            (getattr(target, field) or None) != (value or None)
+            for field, value in updates.items()
+        )
+        if replaces:
+            raise PageChangedError
+    # Only a merge brings a session link of its own; any other draft copied the
+    # page's.
+    if proposal is not None and proposal.linked_session_id is not None:
         updates["linked_session_id"] = draft.current_linked_session_id
 
     # Stat-block drafts stage structured rows for the infobox. On approve we
@@ -783,6 +875,7 @@ async def _accept_suggestion(
         "pronouns": draft.current_pronouns,
         "body": body,
     }
+    _drop_unchanged(updates, draft, await _kept_since(db, draft))
     for field, staged in (
         ("sidebar_fields", draft.current_sidebar_fields),
         ("timeline_events", draft.current_timeline_events),

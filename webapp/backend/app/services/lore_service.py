@@ -1086,6 +1086,7 @@ async def get_lore_entry(
     *,
     include_deleted: bool = False,
     fresh: bool = False,
+    for_update: bool = False,
 ) -> LoreEntry | None:
     """Fetch a single lore entry with session appearances eagerly loaded.
 
@@ -1093,6 +1094,9 @@ async def get_lore_entry(
     is the getter almost every endpoint funnels through, so the default is what
     decides whether a deleted entry is reachable at all — the opt-in exists for
     the two callers that legitimately need one: restoring it, and purging it.
+
+    With *for_update* the page is locked and read as it is now, for a caller
+    that writes back what it reads (#1648).
     """
     from sqlalchemy.orm import selectinload
 
@@ -1108,7 +1112,9 @@ async def get_lore_entry(
     )
     if not include_deleted:
         query = query.where(LoreEntry.deleted_at.is_(None))
-    if fresh:
+    if for_update:
+        query = query.with_for_update(of=LoreEntry)
+    if fresh or for_update:
         # Past whatever this session already holds (a save that lost a race).
         query = query.execution_options(populate_existing=True)
     return await db.scalar(query)
@@ -1258,6 +1264,17 @@ async def clear_pending_bot_proposals(
     return result.rowcount or 0
 
 
+class PageChangedError(Exception):
+    """The page was edited while the model was merging a suggestion into it.
+    The message is for the GM."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Someone changed this page while the suggestion was being merged into "
+            "it. Approve the suggestion again."
+        )
+
+
 async def approve_lore_proposal(
     db: AsyncSession,
     entry: LoreEntry,
@@ -1282,6 +1299,7 @@ async def approve_lore_proposal(
             # block goes back where it was (wiki_text.merge_edit), and the
             # proposal's text can't open or close one.
             stored_body = target.body or ""
+            merged_onto = (target.version_id, target.body)
             existing_body = wiki_text.render_for(
                 stored_body, wiki_text.TABLE_VIEWER
             ).strip()
@@ -1317,6 +1335,12 @@ async def approve_lore_proposal(
             else:
                 merged_body = new_body or existing_body
 
+            # The model can take minutes, and the page wasn't held meanwhile.
+            target = await get_lore_entry(
+                db, target.id, target.campaign_id, include_deleted=True, for_update=True
+            )
+            if target is None or merged_onto != (target.version_id, target.body):
+                raise PageChangedError
             merged_body = wiki_text.merge_edit(
                 stored_body,
                 wiki_text.escape_markers(merged_body),

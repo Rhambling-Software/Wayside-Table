@@ -6957,6 +6957,9 @@ duplicate entry.
 
 **Response `200`:** Updated page object (`proposed_by_bot` becomes `false`).
 
+**Errors:**
+- `409`: `"Someone changed this page while the suggestion was being merged into it. Approve the suggestion again."` Nothing was changed.
+
 ---
 
 ### Fill it in: `/api/campaigns/{campaign_id}/wiki/fill/…` (#1328)
@@ -7911,12 +7914,11 @@ Lists the edits players have suggested to existing pages, oldest first. Each is 
 {
   "entry_title": "string",
   "entry_type": "string",
-  "suggested_by": { "user_id": "uuid | null", "name": "string" },
-  "page_changed_since": false
+  "suggested_by": { "user_id": "uuid | null", "name": "string" }
 }
 ```
 
-`page_changed_since` is `true` when the page has changed since the draft started. `suggested_by.name` is `"Deleted user"` when the account is gone.
+`suggested_by.name` is `"Deleted user"` when the account is gone.
 
 ---
 
@@ -8112,9 +8114,12 @@ Starts a draft of a page, written by the campaign's language model. A page has a
   "last_error": "string | null",
   "requested_by": "uuid | null",
   "requested_at": "datetime",
-  "updated_at": "datetime"
+  "updated_at": "datetime",
+  "page_changed_since": false
 }
 ```
+
+`page_changed_since` is `true` when the page has been edited since the draft was written from it.
 
 **Errors:**
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
@@ -8216,6 +8221,29 @@ Releases a draft stuck in `generating`, keeping the GM's work. The draft moves t
 - `404`: `"Quest Board can't find that draft. Check the link and try again."`
 - `409`: `"Only a draft stuck generating can be reset"`
 - `409`: `"This draft may still be generating — give it a few more minutes"`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/approve`
+
+Puts the draft on the page as a new version, then deletes the draft. A name, pronouns or text the draft only copied from the page are left as they are now, so an edit made to them in the meantime is kept.
+
+**Auth:** `require_gm`.
+
+**Query parameters:**
+
+| Parameter | Type | Description |
+|---|---|---|
+| `if_version_id` | uuid | The page's `version_id` as the GM reviewed it. If the page has changed since then, the answer is `409` and nothing changes. Without it, the answer is `409` when the draft would replace an edit made since the draft was written |
+
+**Response `200`:** the page, in the shape of the other page routes.
+
+**Errors:**
+- `404`: `"Quest Board can't find that page. Check the link and try again."`
+- `404`: `"Quest Board can't find that draft. Check the link and try again."`
+- `409`: `"Draft is {status} — cannot approve until status is 'ready'"`
+- `409`: `"Someone changed this page after the draft was written. Read the page as it is now, then accept the draft again."`
+- `422`: the draft's text can't be kept as it's written, or it merges two pages that can't be merged as they are now
 
 ---
 

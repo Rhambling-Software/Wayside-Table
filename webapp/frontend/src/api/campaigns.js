@@ -709,10 +709,15 @@ export const iterateLoreDraft = (campaignId, entryId, draftId, comments) =>
     body: JSON.stringify({ comments }),
   });
 
-export const approveLoreDraft = (campaignId, entryId, draftId) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}/approve`, {
-    method: "POST",
-  });
+/**
+ * Accept a draft. `ifVersionId` is the page's `version_id` as the GM has it on
+ * screen: 409 when the page has moved on from it, and nothing changes.
+ */
+export const approveLoreDraft = (campaignId, entryId, draftId, { ifVersionId } = {}) =>
+  request(
+    `${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}/approve${ifVersionId ? `?if_version_id=${ifVersionId}` : ""}`,
+    { method: "POST" },
+  );
 
 export const discardLoreDraft = (campaignId, entryId, draftId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}`, {

@@ -36,13 +36,9 @@ PAGE_TEXT_RAW = {
     ("services/wiki_audience.py", "gm_text", "entry"): "the :::gm blocks only",
     ("routers/campaigns.py", "_legacy_view", "entry"): "rendered for the reader",
     ("routers/campaigns.py", "list_lore_versions", "v"): "rendered for the reader",
-    ("routers/campaigns.py", "list_lore_versions", "entry"): (
-        "rendered for the reader, to compare against the newest version"
-    ),
     ("services/draft_service.py", "_table_view", "entry"): "the table's view",
     ("routers/campaigns.py", "get_lore_section", "entry"): "rendered for the reader",
-    ("services/wiki_feed.py", "list_recent", "entry"): "rendered for the reader",
-    ("services/wiki_feed.py", "list_recent", "version"): "rendered for the reader",
+    ("services/wiki_feed.py", "reader_view", "page"): "rendered for the reader",
     ("services/shelf_service.py", "_lore_snapshot", "entry"): "the table's view",
     ("services/lore_service.py", "enqueue_lore_entry_summary", "entry"): (
         "the table's view, to decide there is anything to summarise"

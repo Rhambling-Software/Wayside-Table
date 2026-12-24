@@ -65,7 +65,8 @@ from app.services.audience_service import Roster, Viewer
 #: ``[[target]]``, ``[[target|shown]]``, ``[[target#section]]``, ``![[embed]]``.
 LINK = re.compile(r"(?<!\\)(!?)\[\[([^\[\]\n]+?)\]\]")
 #: A footnote's definition: ``[^label]: target``.
-FOOTNOTE = re.compile(r"^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*?)[ \t]*$")
+#: Match it with :func:`footnote`, which leaves out the spaces at the end.
+_FOOTNOTE = re.compile(r"^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*)$")
 #: Inline code, where ``[[`` is text.
 INLINE_CODE = re.compile(r"(`+)[^`\n]*?\1")
 URL = re.compile(r"^https?://[^\s<>\"']+$", re.IGNORECASE)
@@ -142,6 +143,12 @@ def parse_target(raw: str) -> tuple[str, str | None, uuid.UUID | None, int | Non
     return "note", None, None, None
 
 
+def footnote(line: str) -> re.Match[str] | None:
+    """The line as a footnote's definition: group 1 its label, group 2 its
+    target without the spaces around it."""
+    return _FOOTNOTE.match(line.rstrip(" \t"))
+
+
 def _scan(text: str | None):
     """Each footnote and link in *text*, in order, as ``(line index,
     footnote match, link match)`` with one of the two matches None.
@@ -155,7 +162,7 @@ def _scan(text: str | None):
     for i, line in enumerate(lines):
         if fenced[i] or wiki_text.is_marker(line) or "[" not in line:
             continue
-        f = FOOTNOTE.match(line)
+        f = footnote(line)
         if f:
             yield i, f, None
             continue

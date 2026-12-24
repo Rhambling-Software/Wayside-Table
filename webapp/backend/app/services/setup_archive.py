@@ -387,7 +387,7 @@ def delink(text: str | None, copied: set[str], elsewhere: set[str]) -> str | Non
         if fenced[i] or wiki_text.is_marker(line) or "[" not in line:
             out.append(line)
             continue
-        footnote = wiki_links.FOOTNOTE.match(line)
+        footnote = wiki_links.footnote(line)
         if footnote:
             kept = _TYPED_HISTORY.match(footnote.group(2).strip())
             if kept is not None:
