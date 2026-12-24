@@ -256,3 +256,29 @@ describe("stageOf", () => {
     expect(stageOf(session).text).toBe(text);
   });
 });
+
+it("says so when the reader's role could not be read, and tries again (#1722)", async () => {
+  api.fetchCampaigns.mockReset();
+  api.fetchCampaigns.mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  renderIt();
+  expect(await screen.findByText("The suggestions didn’t load")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Hollow Tom")).toBeInTheDocument();
+});
+
+it("says when a player's change carries facts or timeline events (#1717)", async () => {
+  api.fetchLoreSuggestions.mockResolvedValue([
+    PRIYAS,
+    {
+      ...PRIYAS,
+      id: "sg-2",
+      suggested_by: { user_id: "u-marcus", name: "Marcus" },
+      current_sidebar_fields: [{ id: "f1", label: "Size", value: "Town" }],
+      current_timeline_events: [{ id: "t1", title: "The flood" }],
+    },
+  ]);
+  renderIt();
+  const marcus = (await screen.findByText("Marcus suggests")).closest("li");
+  expect(marcus).toHaveTextContent("It includes changes to the facts and timeline.");
+  expect(screen.getByText("Priya suggests").closest("li")).not.toHaveTextContent("It includes");
+});

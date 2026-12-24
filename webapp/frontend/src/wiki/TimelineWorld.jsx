@@ -102,7 +102,7 @@ export function placeAfter(choices, choice) {
   return namedAgeBetween(choice.sort, next ? next.sort : null);
 }
 
-export function WorldCell({ row, rows, onChange, context, entryId, isGm, campaignId }) {
+export function WorldCell({ row, rows, onChange, context, entryId, isGm, campaignId, mark = () => ({}) }) {
   const { definition, lines } = context;
   // `_mode` is the editor's own (never sent): "A date" stays chosen before one is picked.
   const mode = row._mode ?? modeOf(row);
@@ -149,11 +149,13 @@ export function WorldCell({ row, rows, onChange, context, entryId, isGm, campaig
             value={row.named_age.label}
             maxLength={AGE_LABEL_MAX}
             placeholder="The Age of Ash"
+            {...mark("age")}
             onChange={(e) => update({ named_age: { ...row.named_age, label: e.target.value } })}
           />
           <Select
             label={`${name} comes after`}
             value={row._after ?? (row.named_age.sort == null ? "" : "keep")}
+            {...mark("after")}
             onChange={(e) => {
               const v = e.target.value;
               const choice = choices.find((c) => c.key === v);

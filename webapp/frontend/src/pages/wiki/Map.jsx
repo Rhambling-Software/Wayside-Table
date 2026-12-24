@@ -610,6 +610,16 @@ export default function MapPage() {
     return null;
   }, [world, params]);
 
+  // A spot belongs to the map it was asked for on (#1720). Opening another one,
+  // by a chip, a marker or Back, puts down a marker being added or moved and a
+  // link's end; without this the next click there saved that map's position
+  // onto this map's marker. A stop goes wherever the party went, so it stays.
+  const [placingOver, setPlacingOver] = useState(null);
+  if (current && current.id !== placingOver) {
+    setPlacingOver(current.id);
+    if (placing && placing.kind !== "stop" && placing.on !== current.id) setPlacing(null);
+  }
+
   const openMap = (mapId, markerId) => {
     const n = new URLSearchParams();
     n.set("map", mapId);
@@ -745,7 +755,7 @@ export default function MapPage() {
   const actions = (
     <span className="row-wrap">
       {current?.has_image && (
-        <Button size="sm" onClick={() => setPlacing({ kind: "marker" })} disabled={Boolean(placing)}>
+        <Button size="sm" onClick={() => setPlacing({ kind: "marker", on: current?.id })} disabled={Boolean(placing)}>
           <Icon name="add" /> Add a marker
         </Button>
       )}
@@ -1076,7 +1086,7 @@ export default function MapPage() {
             onReveal={(m) => setDialog({ kind: "reveal", marker: m })}
             onRemove={(m) => setDialog({ kind: "remove", marker: m })}
             onEdit={(m) => setDialog({ kind: "edit", marker: m })}
-            onMove={(m) => setPlacing({ kind: "move", marker: m })}
+            onMove={(m) => setPlacing({ kind: "move", on: current.id, marker: m })}
             onLink={(m) => setDialog({ kind: "link", marker: m })}
             onUnlink={(link, far) => setDialog({ kind: "unlink", link, far })}
             onClose={() => setSelected(null)}
@@ -1239,7 +1249,7 @@ export default function MapPage() {
               const from = dialog.marker;
               setDialog(null);
               if (mapId !== current.id) openMap(mapId);
-              setPlacing({ kind: "linkend", from: from.id, fromMapName: current.name, fromLabel: from.label, sameMap: mapId === current.id, note, audience });
+              setPlacing({ kind: "linkend", on: mapId, from: from.id, fromMapName: current.name, fromLabel: from.label, sameMap: mapId === current.id, note, audience });
             }}
             onCancel={() => setDialog(null)}
           />

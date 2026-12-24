@@ -277,3 +277,10 @@ describe("the pager's numbers", () => {
     expect(pageItems(30, 30)).toEqual([1, 2, "gap", 29, 30]);
   });
 });
+
+it("says how many a kind has in one line, not by reading the page of them out (#1723)", async () => {
+  renderPage("/?kind=creature");
+  const row = await screen.findByText("Animated broom");
+  expect(screen.getByText("230 results")).toHaveAttribute("role", "status");
+  expect(row.closest("[aria-live], [role=status]")).toBeNull();
+});

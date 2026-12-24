@@ -562,6 +562,12 @@
   border-top: 1px dashed var(--rule);
 }
 
+/* What a refused save still needs from this row. */
+.ed-rows__row > .ed-rows__blank {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .ed-rows__empty {
   margin: 0 0 var(--sp-2);
 }

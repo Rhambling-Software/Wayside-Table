@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { rollFill, saveFill } from "../../api/fill.js";
+import { isLinkFact } from "../../wiki/fillData.js";
 import {
   applyRolled,
   bundleOf,
@@ -24,8 +25,13 @@ import {
 } from "../../wiki/fillRows.js";
 
 const norm = (s) => String(s ?? "").trim().toLowerCase();
+const emptyLinks = (rows) => rows.filter((r) => !String(r.value ?? "").trim() && isLinkFact(r.label)).map((r) => r.label.trim());
 
-export function useFill({ campaignId, draft, setDraft, draftRef }) {
+/**
+ * `valuesOnly`: a player suggesting a change to a page. A suggestion can't
+ * carry new pages, so nothing here rolls or keeps one (#1717).
+ */
+export function useFill({ campaignId, draft, setDraft, draftRef, valuesOnly = false }) {
   const [busy, setBusy] = useState(null); // a row id, or "rest"
   const [error, setError] = useState(null);
   const [said, setSaid] = useState("");
@@ -33,8 +39,8 @@ export function useFill({ campaignId, draft, setDraft, draftRef }) {
   const setFocus = (name) => ask({ name });
 
   const rows = draft?.sidebarFields ?? [];
-  const bundle = bundleOf(rows);
-  const kept = keptCount(rows);
+  const bundle = valuesOnly ? [] : bundleOf(rows);
+  const kept = valuesOnly ? 0 : keptCount(rows);
 
   // Put the focus where the control that was pressed has gone.
   useEffect(() => {
@@ -87,11 +93,11 @@ export function useFill({ campaignId, draft, setDraft, draftRef }) {
         entryType: current.entryType,
         fact: null,
         filled: filledMap(current.sidebarFields),
-        known: knownLabels(current.sidebarFields),
+        known: [...knownLabels(current.sidebarFields), ...(valuesOnly ? emptyLinks(current.sidebarFields) : [])],
         title: current.title.trim() || null,
       });
       if (draftRef.current?.entryType !== current.entryType) return;
-      const facts = res?.facts ?? [];
+      const facts = (res?.facts ?? []).filter((f) => !valuesOnly || f.kind !== "page");
       mapRows((rs) =>
         facts.reduce((acc, f) => {
           // Only an empty row takes a roll: whatever the writer filled in since is left alone.

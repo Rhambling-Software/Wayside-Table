@@ -437,6 +437,21 @@ describe("a marker's Edit", () => {
 });
 
 describe("Move", () => {
+  it("puts the marker down when another map is opened, so a click there can't move it (#1720)", async () => {
+    world({ gm: true });
+    api.updateMarker.mockResolvedValue({});
+    renderPage();
+    await open("Kettlebridge");
+    await userEvent.click(within(await screen.findByRole("group", { name: "Kettlebridge" })).getByRole("button", { name: "Move" }));
+    expect(drawn.props.placing).toBe(true);
+    await userEvent.click(within(screen.getByRole("group", { name: "Kettlebridge" })).getByRole("button", { name: /Open/ }));
+    await waitFor(() => expect(screen.queryByText("drawn Landing 7")).toBeNull());
+    expect(drawn.props.placing).toBe(false);
+    act(() => drawn.props.onPick({ x: 777, y: 777 }));
+    await act(async () => {});
+    expect(api.updateMarker).not.toHaveBeenCalled();
+  });
+
   it("puts the map in place mode, then sends the spot", async () => {
     world({ gm: true });
     api.updateMarker.mockResolvedValue(TOWN_MARKER);
@@ -826,6 +841,21 @@ describe("the trail", () => {
         jumped: false,
       }),
     );
+  });
+
+  it("keeps waiting for the stop's spot when another map is opened (#1720)", async () => {
+    world({ gm: true });
+    api.addTrailStop.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose the spot" }));
+    await open("Kettlebridge");
+    await userEvent.click(within(await screen.findByRole("group", { name: "Kettlebridge" })).getByRole("button", { name: /Open/ }));
+    await waitFor(() => expect(screen.queryByText("drawn Landing 7")).toBeNull());
+    expect(drawn.props.placing).toBe(true);
+    act(() => drawn.props.onPick({ x: 12, y: 8 }));
+    await waitFor(() => expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", expect.objectContaining({ map_id: "m-town", x: 12, y: 8 })));
   });
 
   it("ends at a marker found by its name", async () => {

@@ -44,7 +44,9 @@ export default function History() {
   const [restoreError, setRestoreError] = useState(null);
 
   const entryLoad = useAsync(() => fetchLoreEntry(campaignId, entryId));
-  const versionsLoad = useAsync(() => fetchLoreVersions(campaignId, entryId));
+  // The list stays while it is read again after a restore, so the button that
+  // was pressed does too (#1723).
+  const versionsLoad = useAsync(() => fetchLoreVersions(campaignId, entryId), { keep: true });
   const { run: loadEntry } = entryLoad;
   const { run: loadVersions } = versionsLoad;
   useEffect(() => {
@@ -57,7 +59,7 @@ export default function History() {
     setRestoreError(null);
     try {
       await restoreLoreVersion(campaignId, entryId, version.id);
-      loadVersions();
+      await loadVersions();
     } catch (e) {
       setRestoreError(e.message);
     } finally {
@@ -65,7 +67,7 @@ export default function History() {
     }
   };
 
-  if (entryLoad.status === "idle" || entryLoad.busy || versionsLoad.status === "idle" || versionsLoad.busy) {
+  if (entryLoad.status === "idle" || entryLoad.busy || (!versionsLoad.result && !versionsLoad.failed)) {
     return (
       <Doc className="qb qb-wiki" label={WIKI}>
         <Busy>Loading the history…</Busy>
@@ -87,19 +89,25 @@ export default function History() {
   const entry = entryLoad.result.entry;
   const type = ENTRY_TYPE_LABELS[entry.entry_type];
 
-  if (versionsLoad.failed) {
+  const notLoaded = versionsLoad.failed && (
+    <Banner kind="warn" title="Quest Board couldn’t load history" actions={<Button onClick={versionsLoad.retry}>Try again</Button>}>
+      {versionsLoad.error?.status === 403
+        ? "You can’t view edit history for this page."
+        : versionsLoad.result
+          ? "The list below may be out of date."
+          : "Nothing about the page has changed."}
+    </Banner>
+  );
+
+  if (!versionsLoad.result) {
     return (
       <Doc className="qb qb-wiki" label={type ? `${WIKI} · ${type}` : WIKI} title={`History · ${entry.title}`}>
-        <Banner kind="warn" title="Quest Board couldn’t load history" actions={<Button onClick={versionsLoad.retry}>Try again</Button>}>
-          {versionsLoad.error?.status === 403
-            ? "You can’t view edit history for this page."
-            : "Nothing about the page has changed."}
-        </Banner>
+        {notLoaded}
       </Doc>
     );
   }
 
-  const versions = versionsLoad.result ?? [];
+  const versions = versionsLoad.result;
 
   return (
     <Doc className="qb qb-wiki" label={type ? `${WIKI} · ${type}` : WIKI} title={`History · ${entry.title}`}>
@@ -111,6 +119,7 @@ export default function History() {
           {restoreError}
         </Banner>
       )}
+      {notLoaded}
       {versions.length === 0 ? (
         <p className="muted" style={{ marginTop: "var(--sp-4)" }}>No edit history yet.</p>
       ) : (

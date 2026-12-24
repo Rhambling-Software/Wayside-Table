@@ -255,6 +255,28 @@ export function htmlToMarkdown(html) {
   return md || null;
 }
 
+/**
+ * Where `[start, end]` of `before` is in `after`: the text may have been
+ * edited while a picture was on its way (#1716). An edit before the place
+ * moves it and one after it doesn't. When the edit touched the selected words
+ * themselves the range comes back empty, so nothing the writer typed is
+ * replaced.
+ */
+export function carryRange(before, after, start, end = start) {
+  if (before === after) return { start, end };
+  const most = Math.min(before.length, after.length);
+  let from = 0;
+  while (from < most && before[from] === after[from]) from += 1;
+  let same = 0;
+  while (same < most - from && before[before.length - 1 - same] === after[after.length - 1 - same]) same += 1;
+  const was = before.length - same; // the edit replaced before[from..was] with after[from..is]
+  const is = after.length - same;
+  if (from >= end) return { start, end };
+  if (was <= start) return { start: start + is - was, end: end + is - was };
+  const at = from < start ? is : start;
+  return { start: at, end: at };
+}
+
 /* ── The device copy (IS-047) ──────────────────────────────────────────────── */
 
 /**
@@ -337,20 +359,28 @@ export function rowAudience(row, roster) {
 const FACT_KEYS = ["label", "value"];
 const EVENT_KEYS = ["title", "details"];
 
-/** A fact or timeline row the server would refuse for a blank required
- * field (`LoreSidebarFieldInput`, `LoreTimelineEventInput`). */
-export function incompleteRows(facts, events) {
+/** The rows the server would refuse for a blank required field
+ * (`LoreSidebarFieldInput`, `LoreTimelineEventInput`), each with the first
+ * box that needs filling: `{noun, row, col, words}`. */
+export function blankCells(facts, events) {
+  const blank = (v) => !String(v ?? "").trim();
   const bad = [];
   for (const f of rowsOnWire(facts, FACT_KEYS)) {
-    if (!String(f.label ?? "").trim() || !String(f.value ?? "").trim()) bad.push("fact");
+    if (blank(f.label)) bad.push({ noun: "fact", row: f.id, col: "label", words: "This fact needs a name." });
+    else if (blank(f.value)) bad.push({ noun: "fact", row: f.id, col: "value", words: "This fact needs a value." });
   }
   for (const e of rowsOnWire(events, EVENT_KEYS)) {
-    if (!String(e.title ?? "").trim()) bad.push("event");
+    const event = { noun: "event", row: e.id };
+    if (blank(e.title)) bad.push({ ...event, col: "title", words: "This event needs a line saying what happened." });
     // A named age needs its name and a place in the order (#126).
-    else if (e.named_age && (!String(e.named_age.label ?? "").trim() || e.named_age.sort == null)) bad.push("event");
+    else if (e.named_age && blank(e.named_age.label)) bad.push({ ...event, col: "age", words: "This age needs a name." });
+    else if (e.named_age && e.named_age.sort == null) bad.push({ ...event, col: "after", words: "Pick what this age comes after." });
   }
   return bad;
 }
+
+/** What kind of row each of those is. */
+export const incompleteRows = (facts, events) => blankCells(facts, events).map((b) => b.noun);
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 

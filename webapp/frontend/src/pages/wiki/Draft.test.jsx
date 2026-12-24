@@ -145,6 +145,40 @@ describe("a player's suggestion (IS-054)", () => {
     expect(screen.queryByRole("button", { name: "Send it back" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "a timeline event alone",
+      { current_timeline_events: [{ id: "t1", title: "Drowned", details: null, visibility: "public" }] },
+      /^The text is as Priya reads it now\. The timeline changes; read it below\.$/,
+    ],
+    [
+      "facts alone",
+      { current_sidebar_fields: [{ id: "f1", label: "Home", value: "Tallow Lane", visibility: "public" }] },
+      /^The text is as Priya reads it now\. The facts change; read them below\.$/,
+    ],
+    ["a name and pronouns", { current_title: "Odile Marshe", current_pronouns: "they/them" }, /The name and pronouns change; read them below\.$/],
+    ["nothing at all", {}, /^The text is as Priya reads it now\. Nothing else changes\.$/],
+  ])("says what changes when the text doesn’t: %s (#1717)", async (_what, staged, words) => {
+    api.fetchLoreSuggestions.mockResolvedValue([{ ...SUGGESTION, current_body: TABLE_TEXT, ...staged }]);
+    api.fetchLoreEntry.mockImplementation(async () => article({ ...ENTRY, text: TABLE_TEXT, pronouns: "she/her" }));
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it("names the facts and the timeline under a change to the text as well (#1717)", async () => {
+    api.fetchLoreSuggestions.mockResolvedValue([
+      {
+        ...SUGGESTION,
+        current_sidebar_fields: [{ id: "f1", label: "Home", value: "Tallow Lane", visibility: "public" }],
+        current_timeline_events: [{ id: "t1", title: "Drowned", details: null, visibility: "public" }],
+      },
+    ]);
+    api.fetchLoreEntry.mockImplementation(async () => article({ ...ENTRY, text: TABLE_TEXT, pronouns: "she/her" }));
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    expect(await screen.findByRole("list", { name: "What changed, line by line" })).toBeInTheDocument();
+    expect(screen.getByText("The facts and timeline change too; read them below.")).toBeInTheDocument();
+  });
+
   it("puts it in the page through the suggestion's own draft", async () => {
     renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
     await userEvent.click(await screen.findByRole("button", { name: "Put it in the page" }));
@@ -385,6 +419,15 @@ describe("a draft, ready", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Odile Marsh, rephrased" })).toBeInTheDocument();
   });
+});
+
+it("says so when the reader's role could not be read, and tries again (#1722)", async () => {
+  api.fetchCampaigns.mockReset();
+  api.fetchCampaigns.mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  renderAt();
+  expect(await screen.findByText("The draft didn’t open")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Odile Marsh, rephrased" })).toBeInTheDocument();
 });
 
 describe("while it is written, and when it goes wrong (IS-002)", () => {

@@ -81,7 +81,7 @@ import {
   draftFrom,
   draftKey,
   findSection,
-  incompleteRows,
+  blankCells,
   rebaseDraft,
   rowsOnWire,
   savePayload,
@@ -90,11 +90,12 @@ import {
 import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
 import { WorldCell, useWorldContext } from "../../wiki/TimelineWorld.jsx";
 import { FactQuote } from "../../wiki/FactSuggestions.jsx";
+import { focusSoon } from "../../utils/focusSoon.js";
 import EditorPane from "./EditorPane.jsx";
 import FillCompany from "./FillCompany.jsx";
 import { Bundle, LinkChoice, RolledMark, RollRest, RowDice, WORDS as FILL } from "./FillParts.jsx";
 import { useFill } from "./useFill.js";
-import { anyRollable, isRollable } from "../../wiki/fillData.js";
+import { anyRollable, isLinkFact, isRollable } from "../../wiki/fillData.js";
 import { applyCompany, settleTyped, withSavedFacts } from "../../wiki/fillRows.js";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
 import PronounField from "../../components/PronounField.jsx";
@@ -155,6 +156,12 @@ function KindSelect({ value, onChange, disabled }) {
 /* ── Someone else saved (IS-049) ─────────────────────────────────────────── */
 
 const listed = (words) => new Intl.ListFormat("en", { type: "conjunction" }).format(words);
+
+/** What a save is refused for; the box it means is marked in its row. */
+const ROWS_NEED = "every fact needs a name and a value, and every event a line saying what happened";
+
+/** The keyboard back in the page's text, after the panel it was in has gone. */
+const toTheText = () => focusSoon(() => document.querySelector(".ed-pane__ta"));
 
 function ConflictPanel({ conflict, mine, both, onMerge, onTheirs, onMine, onBack }) {
   if (!conflict.current) {
@@ -255,7 +262,7 @@ export default function Editor() {
   const yourSection = useLocation().state?.yourSection ?? null;
   const { user } = useAuth();
   const me = user?.id ?? null;
-  const { gm: isGm, known: gmKnown } = useIsGm(campaignId);
+  const { gm: isGm, known: gmKnown, failed: roleFailed, retry: retryRole } = useIsGm(campaignId);
   const roster = useRoster(campaignId, me);
   // The campaign's calendar and its dated lines, for the timeline's "In the world" (#126).
   const world = useWorldContext(campaignId);
@@ -380,6 +387,9 @@ export default function Editor() {
         audience: TABLE,
         fromTemplate: start,
       });
+      // A page begun here and never created (#1716).
+      const kept = readDevice(key);
+      setRestore(kept?.draft ? kept : null);
     } else {
       const e = answer.data.entry;
       const base = { ...draftFrom(e), text: answer.sec ? answer.sec.text : e.text ?? "" };
@@ -429,15 +439,16 @@ export default function Editor() {
       rowsOnWire(draft.timelineEvents, ["title", "details"]).length > 0);
   const dirty = isNew ? newDirty && !suggested && !createdId : Boolean(payload) && !wholePage;
 
-  // Kept on the device as it is typed, and dropped once it is saved.
+  // Kept on the device as it is typed, and dropped once it is saved. A copy
+  // still on offer is left alone until the writer has said what to do with it.
   const draftRef = useRef(draft);
   useEffect(() => {
     draftRef.current = draft;
   });
   useEffect(() => {
-    if (status !== "ready" || !draft) return undefined;
+    if (status !== "ready" || !draft || restore) return undefined;
     if (!dirty) {
-      if (!restore && !wholePage) writeDevice(key, null);
+      if (!wholePage) writeDevice(key, null);
       return undefined;
     }
     const t = setTimeout(() => {
@@ -469,11 +480,13 @@ export default function Editor() {
 
   /* ── Fill it in (#1328): the dice, the bundle and the company ──────────── */
 
-  const fill = useFill({ campaignId, draft, setDraft, draftRef });
+  const valuesOnly = !isNew && entry?.edit_as === "suggest";
+  const fill = useFill({ campaignId, draft, setDraft, draftRef, valuesOnly });
   const [company, setCompany] = useState({ skipped: false, result: null, lastBody: null });
   const factSystem = draft?.factsMeta?.system ?? "generic";
-  const fillRollable = (row) => Boolean(row._sugg) && !row._known?.value && isRollable(factSystem, draft.entryType, row.label);
-  const fillHasDice = Boolean(draft) && anyRollable(factSystem, draft.entryType);
+  const fillRollable = (row) =>
+    Boolean(row._sugg) && !row._known?.value && isRollable(factSystem, draft.entryType, row.label) && !(valuesOnly && isLinkFact(row.label));
+  const fillHasDice = Boolean(draft) && anyRollable(factSystem, draft.entryType, { valuesOnly });
   const putCompany = (res) => {
     setDraft((d) => {
       const untouched = !d.text.trim() || d.text === d.fromTemplate || d.text === company.lastBody;
@@ -496,6 +509,17 @@ export default function Editor() {
     if (el) el.focus();
     setFocusRow(null);
   }, [focusRow]);
+
+  // A save refused for a blank box takes the writer to it, and the boxes stay
+  // marked until they are filled (#1723).
+  const [refused, setRefused] = useState(false);
+  const blanks = refused && draft ? blankCells(draft.sidebarFields, draft.timelineEvents) : undefined;
+  const refuseBlanks = useCallback((d) => {
+    const [first] = blankCells(d.sidebarFields, d.timelineEvents);
+    setRefused(Boolean(first));
+    if (first) setFocusRow(first);
+    return Boolean(first);
+  }, []);
 
   // The server writes the fact; this sets that row to what it wrote and moves
   // the base version on, so the next Save does not clash. Everything else
@@ -655,9 +679,9 @@ export default function Editor() {
       const sec = over.section === undefined ? section : over.section;
       const current = draftRef.current;
       if (!base || !current) return false;
-      if (incompleteRows(current.sidebarFields, current.timelineEvents).length) {
+      if (refuseBlanks(current)) {
         setSaveState("failed");
-        setSaveDetail("every fact needs a name and a value, and every event a line saying what happened");
+        setSaveDetail(ROWS_NEED);
         return false;
       }
       const body = savePayload({ entry: base, draft: current, isGm, section: sec, rewriteLinks, renameKind });
@@ -732,7 +756,7 @@ export default function Editor() {
         return false;
       }
     },
-    [entry, section, isGm, rewriteLinks, renameKind, campaignId, entryId, key],
+    [entry, section, isGm, rewriteLinks, renameKind, campaignId, entryId, key, refuseBlanks],
   );
 
   // A page that also makes pages (#1328): the rolled facts and the new pages
@@ -741,9 +765,9 @@ export default function Editor() {
     const current = draftRef.current;
     const base = over.entry ?? entry;
     if (!base || !current) return;
-    if (incompleteRows(current.sidebarFields, current.timelineEvents).length) {
+    if (refuseBlanks(current)) {
       setSaveState("failed");
-      setSaveDetail("every fact needs a name and a value, and every event a line saying what happened");
+      setSaveDetail(ROWS_NEED);
       return;
     }
     setSaveState("saving");
@@ -826,6 +850,7 @@ export default function Editor() {
   const mergeByHand = () => {
     const text = conflict.current.text;
     if (takeUp()) setTheirs(text);
+    toTheText();
   };
   const useTheirs = async () => {
     const current = conflict.current;
@@ -833,16 +858,19 @@ export default function Editor() {
     setSaveState("idle");
     writeDevice(key, null);
     if (section) {
-      run();
+      await run();
+      toTheText();
       return;
     }
     setEntry(current);
     setDraft(draftFrom(current));
+    toTheText();
   };
   const keepMine = () => {
     // Saved again over the version she has now seen; still merged on the
     // server, never a raw overwrite of what she can't see.
     const from = takeUp();
+    toTheText();
     if (from) saveOrBundle(from);
   };
 
@@ -869,7 +897,7 @@ export default function Editor() {
         if (made.page) setCreateError(FILL.clash(made.page.title));
         return;
       }
-      writeDevice(key, null);
+      if (!restore) writeDevice(key, null);
       if (made?.suggested) {
         setSuggested(true);
         return;
@@ -886,8 +914,8 @@ export default function Editor() {
   const create = async (nameClash = null) => {
     // Already made: this is only waiting for the move to its page.
     if (!draft.title.trim() || createdId) return;
-    if (incompleteRows(draft.sidebarFields, draft.timelineEvents).length) {
-      setCreateError("Every fact needs a name and a value, and every event a line saying what happened.");
+    if (refuseBlanks(draft)) {
+      setCreateError(`E${ROWS_NEED.slice(1)}.`);
       return;
     }
     if (fill.kept > 0) return createWithBundle();
@@ -909,7 +937,8 @@ export default function Editor() {
       if (isGm && draft.audience && draft.audience.kind !== "table") body.audience = toWire(draft.audience);
       if (nameClash) body.name_clash = nameClash;
       const created = await createLoreEntry(campaignId, body);
-      writeDevice(key, null);
+      // The page made may not be the one still on offer.
+      if (!restore) writeDevice(key, null);
       if (created?.suggested) {
         setSuggested(true);
         return;
@@ -941,7 +970,7 @@ export default function Editor() {
     </div>
   );
 
-  if (status === "loading" || !gmKnown) {
+  if (status === "loading" || (status !== "failed" && !gmKnown && !roleFailed)) {
     return (
       <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI}>
         <Busy>{isNew ? "Opening a new page…" : "Opening the editor…"}</Busy>
@@ -949,7 +978,7 @@ export default function Editor() {
     );
   }
 
-  if (status === "failed") {
+  if (status === "failed" || !gmKnown) {
     if (loadError?.status === 403) {
       return (
         <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="This page isn’t shared with you">
@@ -970,7 +999,14 @@ export default function Editor() {
           kind="warn"
           title={isNew ? "The new page didn’t open" : "The editor didn’t open"}
           actions={
-            <Button onClick={load.retry}>Try again</Button>
+            <Button
+              onClick={() => {
+                if (roleFailed) retryRole();
+                if (status === "failed") load.retry();
+              }}
+            >
+              Try again
+            </Button>
           }
         >
           {isNew ? "Something went wrong on our side. Nothing has been created." : "Nothing about the page has changed."}
@@ -1091,7 +1127,7 @@ export default function Editor() {
       {restore && (
         <Banner
           kind="info"
-          title="You have changes to this page on this device"
+          title={isNew ? "You have an unfinished new page on this device" : "You have changes to this page on this device"}
           actions={
             <>
               <Button
@@ -1126,7 +1162,7 @@ export default function Editor() {
                   setRestore(null);
                 }}
               >
-                Put them back
+                {isNew ? "Put it back" : "Put them back"}
               </Button>
               <Button
                 size="sm"
@@ -1136,12 +1172,16 @@ export default function Editor() {
                   setRestore(null);
                 }}
               >
-                Throw them away
+                {isNew ? "Throw it away" : "Throw them away"}
               </Button>
             </>
           }
         >
-          They never reached the server.
+          {!isNew
+            ? "They never reached the server."
+            : restore.draft.title?.trim()
+              ? `“${restore.draft.title.trim()}” was never created.`
+              : "It has no name yet, and it was never created."}
         </Banner>
       )}
 
@@ -1193,7 +1233,7 @@ export default function Editor() {
         </Banner>
       )}
 
-      {notice && <p className="faint ed-notice">{notice}</p>}
+      <div role="status">{notice && <p className="faint ed-notice">{notice}</p>}</div>
 
       {!section && (
         <div className="ed-fields">
@@ -1365,7 +1405,7 @@ export default function Editor() {
               fillHasDice || factSugg.length
                 ? (row) => (
                     <>
-                      {fillHasDice && (
+                      {fillHasDice && !valuesOnly && (
                         <LinkChoice
                           row={row}
                           busy={fill.busy !== null}
@@ -1380,6 +1420,7 @@ export default function Editor() {
                 : undefined
             }
             columns={FACT_COLUMNS}
+            blanks={blanks}
             roster={roster}
             isGm={isGm}
           />
@@ -1403,9 +1444,10 @@ export default function Editor() {
             rows={draft.timelineEvents}
             onChange={(rows) => set({ timelineEvents: rows })}
             columns={EVENT_COLUMNS}
+            blanks={blanks}
             roster={roster}
             isGm={isGm}
-            extra={(row, update) => (
+            extra={(row, update, mark) => (
               <WorldCell
                 row={row}
                 rows={draft.timelineEvents}
@@ -1414,6 +1456,7 @@ export default function Editor() {
                 entryId={entryId}
                 isGm={isGm}
                 campaignId={campaignId}
+                mark={mark}
               />
             )}
           />

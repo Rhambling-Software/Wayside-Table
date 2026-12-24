@@ -45,6 +45,7 @@ import { createQuestPage, fetchQuestPages, updateQuestDetails } from "../../api/
 import { deleteLoreEntry } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { QUESTS, WIKI } from "../../vocabulary.js";
+import { rowPlace } from "../../utils/focusSoon.js";
 import "./Quests.css";
 
 const STATUS = {
@@ -62,6 +63,8 @@ const GROUP_TITLE = {
   failed: "Failed",
   abandoned: "Abandoned",
 };
+
+const NEW_QUEST = "quest-new";
 
 function sessionWord(id, sessions) {
   const s = id && sessions.find((x) => x.id === id);
@@ -141,10 +144,10 @@ export default function Quests() {
   const [adding, setAdding] = useState(false);
   const [sessions, setSessions] = useState([]);
   const [acting, setActing] = useState(null); // the rumour being confirmed or dropped
-  const [dropping, setDropping] = useState(null); // asking "Not canon?" about this one
+  const [dropping, setDropping] = useState(null); // asking "Not canon?": { q, moveOn }
   const [problem, setProblem] = useState(null);
 
-  const load = useAsync(() => fetchQuestPages(campaignId));
+  const load = useAsync(() => fetchQuestPages(campaignId), { keep: true });
   const { run } = load;
   useEffect(() => {
     run();
@@ -168,56 +171,73 @@ export default function Quests() {
 
   // IS-155: a rumour becomes a quest, or goes (a page deleted is in Deleted
   // articles, so "Not canon" can be undone there).
-  const confirm = async (q) => {
+  const confirm = async (q, moveOn) => {
     setActing(q.id);
     setProblem(null);
     try {
       await updateQuestDetails(campaignId, q.id, { status: "active" });
-      run();
+      await run();
+      moveOn();
     } catch {
       setProblem(`${q.title} is still a rumor. Try again.`);
     } finally {
       setActing(null);
     }
   };
-  const drop = async (q) => {
+  const drop = async ({ q, moveOn }) => {
     setDropping(null);
     setActing(q.id);
     setProblem(null);
     try {
       await deleteLoreEntry(campaignId, q.id);
-      run();
+      await run();
     } catch {
       setProblem(`${q.title} wasn’t removed. Try again.`);
     } finally {
       setActing(null);
+      // Either way: the button that asked was off meanwhile, and lost the focus.
+      moveOn();
     }
   };
   const rumourActions = (q) => (
     <span className="row-wrap qrow__acts">
-      <Button size="sm" variant="primary" busy={acting === q.id} disabled={acting != null && acting !== q.id} onClick={() => confirm(q)}>
+      <Button
+        size="sm"
+        variant="primary"
+        data-rowact="confirm"
+        busy={acting === q.id}
+        disabled={acting != null && acting !== q.id}
+        onClick={(e) => confirm(q, rowPlace(e.currentTarget, NEW_QUEST))}
+      >
         Confirm as quest
       </Button>
-      <Button size="sm" variant="ghost" disabled={acting != null} onClick={() => setDropping(q)}>
+      <Button
+        size="sm"
+        variant="ghost"
+        data-rowact="drop"
+        disabled={acting != null}
+        onClick={(e) => setDropping({ q, moveOn: rowPlace(e.currentTarget, NEW_QUEST) })}
+      >
         Not canon
       </Button>
     </span>
   );
 
   const newQuest = gm && (
-    <Button size="sm" onClick={() => setAdding(true)}>
+    <Button size="sm" id={NEW_QUEST} onClick={() => setAdding(true)}>
       + A new quest
     </Button>
   );
 
   return (
     <Doc className="qb qb-wiki" label={WIKI} title={QUESTS} meta={all.length > 0 ? newQuest : undefined}>
-      {load.status === "idle" || load.busy ? (
-        <Busy>Loading the quest log…</Busy>
-      ) : load.failed ? (
+      {load.failed && (
         <Banner kind="warn" title="The quest log didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
           The quests are all still there.
         </Banner>
+      )}
+      {!load.result ? (
+        !load.failed && <Busy>Loading the quest log…</Busy>
       ) : all.length === 0 ? (
         <p className="muted">No quests yet. {newQuest}</p>
       ) : (
@@ -249,7 +269,7 @@ export default function Quests() {
         open={dropping != null}
         onClose={() => setDropping(null)}
         tier="confirm"
-        title={dropping ? `${dropping.title} isn’t canon?` : "Not canon?"}
+        title={dropping ? `${dropping.q.title} isn’t canon?` : "Not canon?"}
         consequence="The rumor goes from the quest log. It’s kept in Deleted articles, where you can put it back."
         confirmLabel="Not canon"
         confirmVariant="danger"

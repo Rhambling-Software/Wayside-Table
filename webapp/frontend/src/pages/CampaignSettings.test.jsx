@@ -14,6 +14,7 @@
  */
 
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import CampaignSettings, { SettingsSection } from "./CampaignSettings.jsx";
 import { campaignContents, barFor } from "../shell/useContents.js";
@@ -151,6 +152,15 @@ describe("Settings · waiting, and a read that failed", () => {
     expect(banner).toHaveTextContent("Nothing changed.");
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
+});
+
+it("offers Try again when the reader's role could not be read (#1722)", async () => {
+  api.fetchCampaigns.mockReset();
+  api.fetchCampaigns.mockRejectedValueOnce(broke()).mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
+  renderIndex();
+  expect(await screen.findByText("Quest Board couldn’t load this campaign")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("General")).toBeInTheDocument();
 });
 
 describe("Settings · the way back out (IS-310)", () => {

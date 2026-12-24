@@ -124,3 +124,42 @@ it("Not canon asks first, then deletes the rumour's page", async () => {
   await userEvent.click(within(ask).getByRole("button", { name: "Not canon" }));
   await waitFor(() => expect(api.deleteLoreEntry).toHaveBeenCalledWith("c-1", "q-r"));
 });
+
+describe("where the keyboard goes once a rumour is dealt with (#1723)", () => {
+  const SECOND = { ...QUESTS[0], id: "q-r2", title: "Lights on the marsh" };
+  const row = async (title) => within((await screen.findByRole("link", { name: title })).closest("li"));
+
+  it("to the next rumour, with the log kept meanwhile", async () => {
+    let answer;
+    api.updateQuestDetails.mockResolvedValue({});
+    api.fetchQuestPages.mockResolvedValueOnce([QUESTS[0], SECOND]).mockReturnValueOnce(new Promise((ok) => (answer = ok)));
+    renderPage();
+    await userEvent.click((await row("The ferrymen's rumour")).getByRole("button", { name: "Confirm as quest" }));
+    await waitFor(() => expect(api.fetchQuestPages).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("link", { name: "Lights on the marsh" })).toBeInTheDocument();
+
+    answer([{ ...QUESTS[0], status: "active" }, SECOND]);
+    const next = await row("Lights on the marsh");
+    await waitFor(() => expect(next.getByRole("button", { name: "Confirm as quest" })).toHaveFocus());
+  });
+
+  it("to A new quest after the last one", async () => {
+    api.deleteLoreEntry.mockResolvedValue(undefined);
+    api.fetchQuestPages.mockResolvedValueOnce(QUESTS).mockResolvedValue(QUESTS.slice(1));
+    renderPage();
+    await userEvent.click((await row("The ferrymen's rumour")).getByRole("button", { name: "Not canon" }));
+    const ask = await screen.findByRole("dialog", { name: "The ferrymen's rumour isn’t canon?" });
+    await userEvent.click(within(ask).getByRole("button", { name: "Not canon" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "The ferrymen's rumour" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "+ A new quest" })).toHaveFocus());
+  });
+
+  it("and a log that can’t be read again is said above the one it has", async () => {
+    api.updateQuestDetails.mockResolvedValue({});
+    api.fetchQuestPages.mockResolvedValueOnce(QUESTS).mockRejectedValue(new Error("no"));
+    renderPage();
+    await userEvent.click((await row("The ferrymen's rumour")).getByRole("button", { name: "Confirm as quest" }));
+    expect(await screen.findByText("The quest log didn’t load")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "The Tidewatch Ledger" })).toBeInTheDocument();
+  });
+});

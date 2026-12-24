@@ -46,6 +46,7 @@ import {
   Stop,
   Textarea,
 } from "../../ui/index.js";
+import { listWords } from "../../ui/AudiencePicker/audience.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import {
   approveLoreEntry,
@@ -205,7 +206,7 @@ function EditFirst({ proposal, onSaved, onCancel, campaignId }) {
 export default function Suggestions() {
   const { id: campaignId } = useParams();
   const navigate = useNavigate();
-  const { gm, known } = useIsGm(campaignId);
+  const { gm, known, failed: roleFailed, retry: retryRole } = useIsGm(campaignId);
   const at = (suffix) => `/campaigns/${campaignId}${suffix}`;
 
   const [loaded, setLoaded] = useState({ key: null });
@@ -285,7 +286,7 @@ export default function Suggestions() {
 
   const head = (count) => ({ label: LABEL, title: count == null ? SUGGESTED_WIKI_UPDATES : `${SUGGESTED_WIKI_UPDATES} · ${count}` });
 
-  if (!known || loaded.key !== `${campaignId}|${attempt}`) {
+  if (!roleFailed && (!known || loaded.key !== `${campaignId}|${attempt}`)) {
     return (
       <Doc className="qb qb-wiki sugg" {...head(null)}>
         <Busy>Loading the suggestions…</Busy>
@@ -293,10 +294,14 @@ export default function Suggestions() {
     );
   }
 
-  if (loaded.status === "failed") {
+  if (roleFailed || loaded.status === "failed") {
     return (
       <Doc className="qb qb-wiki sugg" {...head(null)}>
-        <Banner kind="warn" title="The suggestions didn’t load" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
+        <Banner
+          kind="warn"
+          title="The suggestions didn’t load"
+          actions={<Button onClick={roleFailed ? retryRole : () => setAttempt((n) => n + 1)}>Try again</Button>}
+        >
           They are all still there.
         </Banner>
       </Doc>
@@ -627,6 +632,8 @@ export default function Suggestions() {
   };
 
   const suggestionRow = (s) => {
+    // Staged only when the player changed them (#1717).
+    const staged = [s.current_sidebar_fields != null && "facts", s.current_timeline_events != null && "timeline"].filter(Boolean);
     const who = s.suggested_by?.name ?? "A player";
     const href = at(`/wiki/${s.lore_entry_id}/draft?suggestion=${s.id}`);
     return (
@@ -637,6 +644,7 @@ export default function Suggestions() {
         </div>
         <p className="faint sugg-prop__note">
           A change to {pageLink(s.lore_entry_id, s.entry_title)} for you to read before it changes the page.
+          {staged.length ? ` It includes changes to the ${listWords(staged)}.` : ""}
           {s.page_changed_since ? " The page has changed since." : ""}
         </p>
         <div className="faint sugg-prop__src">

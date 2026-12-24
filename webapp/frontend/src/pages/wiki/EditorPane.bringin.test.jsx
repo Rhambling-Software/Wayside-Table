@@ -5,7 +5,7 @@
  * server would refuse (a suggester, "GMs only", a page not yet made).
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
@@ -168,5 +168,58 @@ describe("Who can add pictures and files, in the editor", () => {
     render(<PagePicture campaignId="c-1" entry={entry} isGm={false} mayAdd={false} onChanged={() => {}} />);
     expect(screen.queryByText("Change it")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove it" })).toBeInTheDocument();
+  });
+});
+
+describe("A picture that arrives after more was typed (#1716)", () => {
+  const file = () => new File(["x"], "wren.png", { type: "image/png" });
+  const pasteAt = (box, start, end = start) => {
+    box.focus();
+    box.setSelectionRange(start, end);
+    fireEvent.paste(box, { clipboardData: { items: [{ kind: "file", type: "image/png", getAsFile: file }], getData: () => "" } });
+  };
+  const slowUpload = () => {
+    let land;
+    api.uploadLoreAttachment.mockImplementation(() => new Promise((resolve) => (land = resolve)));
+    return () => act(async () => land({ id: "f-1" }));
+  };
+  const MD = "![wren](/api/campaigns/c-1/files/f-1)";
+
+  it("keeps what was typed before it and after it", async () => {
+    const land = slowUpload();
+    render(<Harness initial="One. Two." />);
+    pasteAt(source(), 5);
+    await waitFor(() => expect(api.uploadLoreAttachment).toHaveBeenCalled());
+    fireEvent.change(source(), { target: { value: "One. Two. Three." } });
+    await land();
+    expect(source()).toHaveValue(`One. ${MD}Two. Three.`);
+  });
+
+  it("goes where it was pasted when the text before it grew, and the caret stays with the typing", async () => {
+    const land = slowUpload();
+    render(<Harness initial="One. Two." />);
+    pasteAt(source(), 5);
+    fireEvent.change(source(), { target: { value: "Now, One. Two." } });
+    source().setSelectionRange(4, 4);
+    await land();
+    expect(source()).toHaveValue(`Now, One. ${MD}Two.`);
+    expect(source().selectionStart).toBe(4);
+  });
+
+  it("does not replace words typed over the ones that were selected", async () => {
+    const land = slowUpload();
+    render(<Harness initial="One. Two." />);
+    pasteAt(source(), 5, 8);
+    fireEvent.change(source(), { target: { value: "One. Twenty." } });
+    await land();
+    expect(source()).toHaveValue(`One. ${MD}Twenty.`);
+  });
+
+  it("replaces the selected words when nothing changed", async () => {
+    const land = slowUpload();
+    render(<Harness initial="One. Two." />);
+    pasteAt(source(), 5, 8);
+    await land();
+    expect(source()).toHaveValue(`One. ${MD}.`);
   });
 });

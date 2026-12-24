@@ -15,6 +15,9 @@ import { Banner, Busy, Button, Doc, List, useAsync } from "../../ui/index.js";
 import { fetchLoreTrash, undeleteLoreEntry } from "../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WIKI } from "../../vocabulary.js";
+import { rowPlace } from "../../utils/focusSoon.js";
+
+const NOTHING_LEFT = "deleted-none";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -35,18 +38,28 @@ export default function Deleted() {
   const [restoring, setRestoring] = useState(null);
   const [restoreError, setRestoreError] = useState(null);
 
-  const load = useAsync(() => fetchLoreTrash(campaignId));
+  // Pages put back since the list last arrived, so a list that could not be
+  // read again doesn't offer them a second time.
+  const [back, setBack] = useState([]);
+
+  // The list stays while it is read again, so the reader's place does too.
+  const load = useAsync(() => fetchLoreTrash(campaignId), { keep: true });
   const { run } = load;
   useEffect(() => {
     run();
   }, [run]);
 
-  const handleRestore = async (entry) => {
+  const waiting = (load.result ?? []).filter((e) => load.status === "done" || !back.includes(e.id));
+
+  const handleRestore = async (entry, button) => {
+    const moveOn = rowPlace(button, NOTHING_LEFT);
     setRestoring(entry.id);
     setRestoreError(null);
     try {
       await undeleteLoreEntry(campaignId, entry.id);
-      run();
+      setBack((ids) => [...ids, entry.id]);
+      await run();
+      moveOn();
     } catch (e) {
       setRestoreError(e.message);
     } finally {
@@ -61,17 +74,18 @@ export default function Deleted() {
           {restoreError}
         </Banner>
       )}
-      {load.status === "idle" || load.busy ? (
-        <Busy>Loading…</Busy>
-      ) : load.failed ? (
+      {load.failed && (
         <Banner kind="warn" title="Quest Board couldn’t load deleted articles" actions={<Button onClick={load.retry}>Try again</Button>}>
           Nothing has been lost.
         </Banner>
-      ) : (load.result ?? []).length === 0 ? (
-        <p className="muted">Nothing is waiting to be purged.</p>
+      )}
+      {!load.result ? (
+        !load.failed && <Busy>Loading…</Busy>
+      ) : waiting.length === 0 ? (
+        <p className="muted" id={NOTHING_LEFT} tabIndex={-1}>Nothing is waiting to be purged.</p>
       ) : (
         <List>
-          {load.result.map((entry) => (
+          {waiting.map((entry) => (
             <li key={entry.id}>
               <div className="list__main">
                 <div className="list__title">{entry.title}</div>
@@ -86,7 +100,12 @@ export default function Deleted() {
                 </div>
               </div>
               <span className="list__end">
-                <Button size="sm" onClick={() => handleRestore(entry)} busy={restoring === entry.id}>
+                <Button
+                  size="sm"
+                  data-rowact="restore"
+                  onClick={(e) => handleRestore(entry, e.currentTarget)}
+                  busy={restoring === entry.id}
+                >
                   Put it back
                 </Button>
               </span>

@@ -49,7 +49,7 @@ import { cx } from "../ui/cx.js";
 import { Icon } from "../ui/Icon/index.jsx";
 import { slug } from "../ui/OnThisPage/index.jsx";
 import { MapEmbed, MapEmbedCtx, mapEmbedLoader, mapEmbedName } from "./MapEmbed.jsx";
-import { asideLabel, parseInline, parseWikiDoc } from "./wikiText.js";
+import { asideLabel, parseInline, parseWikiDoc, shownText } from "./wikiText.js";
 import "./WikiText.css";
 
 export function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
@@ -175,7 +175,15 @@ function Block({ node, resolveLink, footnoteIndex, idPrefix }) {
       return <Paragraph text={node.text} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />;
     case "heading": {
       const Tag = `h${Math.min(6, node.level + 1)}`; // the page's own <h1> is the title
-      return <Tag id={`${idPrefix}${slug(node.text)}`}>{node.text}</Tag>;
+      const tokens = parseInline(node.text);
+      const title = shownText(tokens).trim();
+      // `data-title`: the heading without a link's "new" or a footnote's
+      // number, for the list of sections beside the page (`OnThisPage`).
+      return (
+        <Tag id={`${idPrefix}${slug(title)}`} data-title={title}>
+          <InlineTokens tokens={tokens} resolveLink={resolveLink} footnoteIndex={footnoteIndex} />
+        </Tag>
+      );
     }
     case "hr":
       return <hr />;

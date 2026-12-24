@@ -16,9 +16,10 @@
  * Deleted articles, so this is an undo, not a 'cannot be undone' confirm."
  */
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { Banner, Button, Field, Menu, MenuGroup, MenuItem, Modal, Textarea } from "../../ui/index.js";
+import { focusIfLost } from "../../utils/focusSoon.js";
 import AddToShelf from "../../components/AddToShelf.jsx";
 import {
   deleteLoreEntry,
@@ -252,11 +253,14 @@ export function ArticleMore({ campaignId, entry, sessions, currentDraft, onDelet
 /** The quiet Banner + Undo a delete leaves behind (D12's tier one: no
  * confirm dialog, because the trash already makes it reversible). */
 export function DeletedBanner({ campaignId, entry, onUndo }) {
+  // The menu that deleted the page has closed: the way back is next.
+  const undoId = useId();
+  useEffect(() => focusIfLost(undoId), [undoId]);
   return (
     <Banner kind="info" title={`${entry.title} is in Deleted articles`}>
       It is gone for good unless you put it back.
       <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
-        <Button onClick={onUndo}>Undo</Button>
+        <Button id={undoId} onClick={onUndo}>Undo</Button>
         <Link className="btn btn--ghost" to={`/campaigns/${campaignId}/wiki/deleted`}>
           Deleted articles
         </Link>

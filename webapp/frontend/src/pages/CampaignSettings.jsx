@@ -67,7 +67,7 @@ const count = (n) => `${n} section${n === 1 ? "" : "s"}`;
  * both, #729).
  */
 export function useSettingsAccess(campaignId) {
-  const { gm, known } = useIsGm(campaignId);
+  const { gm, known, failed: roleFailed, retry: retryRole } = useIsGm(campaignId);
   const load = useAsync(() => fetchCampaign(campaignId));
 
   // On the campaign in the address, not once on mount: the route keeps this
@@ -101,9 +101,15 @@ export function useSettingsAccess(campaignId) {
     owner: Boolean(campaign?.is_owner),
     ownerKnown: Boolean(campaign),
     gmKnown: known,
-    reload: load.retry,
+    reload: () => {
+      if (roleFailed) retryRole();
+      if (load.failed) load.retry();
+    },
     refresh,
     failed: load.failed,
+    // The role could not be read (#1722). Kept apart from `failed`: a section
+    // that only asks who owns the campaign doesn't need it.
+    roleFailed,
   };
 }
 
@@ -184,7 +190,7 @@ export function SettingsSection({ campaignId, section, lead, access, children })
       title={section.label}
       lead={lead}
     >
-      {access.failed ? (
+      {access.failed || (access.roleFailed && !settled) ? (
         <CouldNotLoad onRetry={access.reload} />
       ) : settled && access.campaign ? (
         children
@@ -203,7 +209,8 @@ export default function CampaignSettings() {
   const sections = settingsFor({ gm: access.gm, owner: access.owner });
   const settled = access.gmKnown && access.ownerKnown;
 
-  if (access.failed) {
+  // Without the role the list would be short with nothing saying so.
+  if (access.failed || access.roleFailed) {
     return (
       <Doc className="qb qb-set" label={SETTINGS} title={SETTINGS}>
         <CouldNotLoad onRetry={access.reload} />

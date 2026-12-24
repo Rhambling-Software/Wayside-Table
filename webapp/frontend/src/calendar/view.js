@@ -139,9 +139,6 @@ export function inGroup(defn, cursor, by) {
   };
 }
 
-/** The cursor on the first day of a group. */
-export const groupStart = (y, group) => ({ y, m: group.head, d: 1, precision: "day", about: false });
-
 /** The date at the precision asked for, cut from a cursor. */
 export function atPrecision(cursor, precision, about = false) {
   if (precision === "year") return { y: cursor.y, m: 0, d: 1, precision, about };

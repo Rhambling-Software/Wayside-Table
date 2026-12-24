@@ -195,6 +195,25 @@ describe("Editor — a save is the writer's own copy, edited (the one rule)", ()
   });
 });
 
+describe("Editor — a save refused for a blank box (#1723)", () => {
+  it("goes to the box and marks it until it is filled", async () => {
+    setup({ who: "gm" });
+    await source();
+    fireEvent.change(screen.getByDisplayValue("Forty crowns"), { target: { value: "" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const why = await screen.findByText("This fact needs a value.");
+    const box = why.closest("li").querySelector("[aria-invalid=true]");
+    expect(box).toHaveAccessibleDescription("This fact needs a value.");
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(api.updateLoreEntry).not.toHaveBeenCalled();
+
+    await userEvent.type(box, "Fifty crowns");
+    expect(screen.queryByText("This fact needs a value.")).toBeNull();
+    expect(box).not.toHaveAttribute("aria-invalid", "true");
+  });
+});
+
 describe("Editor — someone else saved (IS-049)", () => {
   const conflict = (current) =>
     Object.assign(new Error("Dana saved this page while you were editing. Nothing was saved over it."), {
@@ -231,6 +250,16 @@ describe("Editor — someone else saved (IS-049)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Use theirs" }));
     expect(await source()).toHaveValue(theirs.text);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it.each(["Keep mine", "Use theirs", "Merge by hand"])("%s puts the keyboard back in the text (#1723)", async (press) => {
+    const theirs = { ...ENTRY, text: `${PRIYA_COPY}\n\nShe was seen at Lowmoor.`, version_id: "v2" };
+    api.updateLoreEntry.mockRejectedValueOnce(conflict(theirs)).mockResolvedValue({ ...theirs, version_id: "v3" });
+    setup({ who: "player" });
+    fireEvent.change(await source(), { target: { value: "Mine." } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: press }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Page source (Markdown)" })).toHaveFocus());
   });
 
   // Dana changed the facts and the pronouns; Priya only the text (#1715).
@@ -371,6 +400,57 @@ describe("Editor — kept on this device (IS-047)", () => {
     const box = await source();
     fireEvent.change(box, { target: { value: `${PRIYA_COPY}\n\nNot saved yet.` } });
     await waitFor(() => expect(localStorage.getItem("qb:wiki-draft:campaign-1:u-priya:entry-1")).toContain("Not saved yet."));
+  });
+
+  describe("a new page (#1716)", () => {
+    const KEY = "qb:wiki-draft:campaign-1:u-dana:new";
+    const NEW = "/campaigns/campaign-1/wiki/new";
+    const kept = { draft: { title: "Lowmoor", text: "Reeds and fog.", entryType: "settlement", sidebarFields: [], timelineEvents: [], aliases: [], audience: { kind: "table" } } };
+    const TITLE = "You have an unfinished new page on this device";
+    const wait = () => act(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+
+    it("offers the unfinished page back, and puts it back", async () => {
+      localStorage.setItem(KEY, JSON.stringify(kept));
+      setup({ path: NEW });
+      expect(await screen.findByText(TITLE)).toBeInTheDocument();
+      expect(screen.getByText("“Lowmoor” was never created.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Put it back" }));
+      expect(await source()).toHaveValue("Reeds and fog.");
+      expect(screen.getByDisplayValue("Lowmoor")).toBeInTheDocument();
+      expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+    });
+
+    it("leaves the kept page alone while it is still on offer", async () => {
+      localStorage.setItem(KEY, JSON.stringify(kept));
+      setup({ path: NEW });
+      fireEvent.change(await source(), { target: { value: "Another page." } });
+      await wait();
+      expect(JSON.parse(localStorage.getItem(KEY))).toEqual(kept);
+      // Thrown away, the page being written takes its place.
+      await userEvent.click(screen.getByRole("button", { name: "Throw it away" }));
+      await waitFor(() => expect(localStorage.getItem(KEY)).toContain("Another page."), { timeout: 3000 });
+    });
+
+    it("keeps it when a different page is created", async () => {
+      localStorage.setItem(KEY, JSON.stringify(kept));
+      api.createLoreEntry.mockResolvedValue({ id: "entry-9", title: "Halvard Crane" });
+      setup({ path: `${NEW}?title=Halvard%20Crane` });
+      await source();
+      await userEvent.click(screen.getByRole("button", { name: "Create the page" }));
+      await waitFor(() => expect(api.createLoreEntry).toHaveBeenCalled());
+      await screen.findByText("The article");
+      expect(JSON.parse(localStorage.getItem(KEY))).toEqual(kept);
+    });
+  });
+
+  it("drops the copy once the page is saved", async () => {
+    const key = "qb:wiki-draft:campaign-1:u-priya:entry-1";
+    api.updateLoreEntry.mockResolvedValue({ ...ENTRY, text: "Saved.", version_id: "v2" });
+    setup({ who: "player" });
+    fireEvent.change(await source(), { target: { value: "Saved." } });
+    await waitFor(() => expect(localStorage.getItem(key)).toContain("Saved."), { timeout: 3000 });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
   });
 });
 
@@ -664,4 +744,21 @@ describe("Editor — who can add pictures and files, and Bring it in (#1181)", (
     await source();
     expect(screen.queryByRole("group", { name: "Pictures on other sites" })).not.toBeInTheDocument();
   });
+});
+
+it("says so when the reader's role could not be read, and tries again (#1722)", async () => {
+  setup({ who: "gm" });
+  cleanup();
+  api.fetchCampaigns.mockReset();
+  api.fetchCampaigns.mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ id: "campaign-1", my_role: "gm" }]);
+  render(
+    <MemoryRouter initialEntries={["/campaigns/campaign-1/wiki/entry-1/edit"]}>
+      <Routes>
+        <Route path="/campaigns/:id/wiki/:entryId/edit" element={<Editor />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("The editor didn’t open")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await source()).toBeInTheDocument();
 });

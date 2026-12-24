@@ -140,7 +140,7 @@ function MentionLine({ line, from, undoing, onUndo, undoLabel, children }) {
 export default function Health() {
   const { id: campaignId } = useParams();
   const navigate = useNavigate();
-  const { gm, known } = useIsGm(campaignId);
+  const { gm, known, failed: roleFailed, retry: retryRole } = useIsGm(campaignId);
   const at = (suffix) => `/campaigns/${campaignId}${suffix}`;
 
   const health = useAsync(() => fetchWikiHealth(campaignId));
@@ -215,7 +215,7 @@ export default function Health() {
     );
   }
 
-  if (!known || health.status === "idle" || health.busy) {
+  if (!roleFailed && (!known || health.status === "idle" || health.busy)) {
     return (
       <Doc className="qb qb-wiki" label={WIKI} title="Wiki health">
         <Busy>Looking for loose ends…</Busy>
@@ -223,10 +223,10 @@ export default function Health() {
     );
   }
 
-  if (health.failed) {
+  if (roleFailed || health.failed) {
     return (
       <Doc className="qb qb-wiki" label={WIKI} title="Wiki health">
-        <Banner kind="warn" title="Wiki health didn’t load" actions={<Button onClick={health.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wiki health didn’t load" actions={<Button onClick={roleFailed ? retryRole : health.retry}>Try again</Button>}>
           Nothing in the wiki has changed.
         </Banner>
       </Doc>

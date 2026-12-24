@@ -45,9 +45,11 @@ const LINE_MARKER = /^[ \t]*:::(.*)$/;
 export const MARKER = /^(?:[ \t]*>)*[ \t]*:::(.*)$/;
 /** `\:::`, however many backslashes: how a literal `:::` is written. */
 const ESCAPED = /^([ \t]*)\\(\\*:::.*)$/;
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
+/** A closing run of `#` is not part of the title, but needs a space before it
+ * (`wiki_text.py`'s `heading`): "Notes on C#" keeps its own. */
+export const HEADING = /^(#{1,6})\s+(.+?)(?:\s+#+)?$/;
 const HR = /^(-{3,}|\*{3,})\s*$/;
-const FENCE_OPEN = /^(`{3,}|~{3,})(.*)$/;
+export const FENCE_OPEN = /^(`{3,}|~{3,})(.*)$/;
 /** A quotation's line. Only spaces and tabs may come before or after its `>`,
  * so this and `wiki_text.py` agree on where a block inside one starts. */
 const QUOTE = /^[ \t]*>[ \t]?(.*)$/;
@@ -464,6 +466,19 @@ export function parseInline(text, { only } = {}) {
     else out.push({ ...tok });
   }
   return out;
+}
+
+/** What a reader sees of inline tokens, as plain text: a link's words without
+ * its brackets, no emphasis marks, no footnote numbers. */
+export function shownText(tokens) {
+  return tokens
+    .map((tok) => {
+      if (tok.children) return shownText(tok.children);
+      if (tok.type === "link") return tok.display || tok.title;
+      if (tok.type === "image" || tok.type === "outsideImage") return tok.alt;
+      return tok.type === "footnoteRef" ? "" : tok.value;
+    })
+    .join("");
 }
 
 /** The label a `:::` block reads (the drawing's `gmBlock`/`forBlock`): the

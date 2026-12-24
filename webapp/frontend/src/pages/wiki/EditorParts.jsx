@@ -7,7 +7,7 @@
  * them".
  */
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { AudienceControl, Button, Field, Icon, InlineError, Section, Select } from "../../ui/index.js";
 import {
   createRelationship,
@@ -27,6 +27,7 @@ import {
   applySuggestionsToBody,
   buildLinkSuggestions,
 } from "../../utils/wikiLinkSuggestions.js";
+import { focusSoon, rowPlace } from "../../utils/focusSoon.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 
 function makeId() {
@@ -43,9 +44,11 @@ const TABLE = { kind: "table" };
  * One table of rows, each with its own "Who sees it". `columns` are
  * `[{key, label, wide}]`; `blank` is a new row's shape. A player may give a
  * row only an audience that includes her (the picker offers no "GMs only"
- * to her, and the server checks it again).
+ * to her, and the server checks it again). `blanks` are the boxes a refused
+ * save needs filled (`blankCells`): each is marked, with its reason in the row.
  */
-export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, after, sub, note, quiet, dice, valueNote, headActs }) {
+export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, after, sub, note, quiet, dice, valueNote, headActs, blanks = [] }) {
+  const uid = useId();
   const set = (id, patch) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   return (
     <Section
@@ -65,6 +68,15 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
         <ul className="ed-rows__list">
           {rows.map((row, i) => {
             const aud = rowAudience(row, roster);
+            const blank = blanks.find((b) => b.row === row.id);
+            const blankId = `${uid}-${row.id ?? i}`;
+            /** What a box carries to be found, and to say what it still needs. */
+            const mark = (col, described) => ({
+              "data-row": row.id,
+              "data-col": col,
+              "aria-invalid": blank?.col === col ? true : undefined,
+              "aria-describedby": [described, blank?.col === col && blankId].filter(Boolean).join(" ") || undefined,
+            });
             const known = row._known?.value && !String(row[columns[1]?.key] ?? "").trim() ? row._known : null;
             return (
               <Fragment key={row.id ?? i}>
@@ -97,9 +109,7 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                         className="field"
                         value={row[c.key] ?? ""}
                         placeholder={withKnown ? known.value : undefined}
-                        aria-describedby={withKnown ? tagId : undefined}
-                        data-row={row.id}
-                        data-col={c.key}
+                        {...mark(c.key, withKnown ? tagId : null)}
                         onChange={(e) => set(row.id, { [c.key]: e.target.value })}
                       />
                     </label>
@@ -120,12 +130,22 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                 <button
                   type="button"
                   className="linkish ed-rows__rm"
-                  onClick={() => onChange(rows.filter((r) => r.id !== row.id))}
+                  data-rowact="remove"
+                  onClick={(e) => {
+                    const moveOn = rowPlace(e.currentTarget, `${uid}-add`);
+                    onChange(rows.filter((r) => r.id !== row.id));
+                    moveOn();
+                  }}
                   aria-label={`Remove this ${noun}${row[columns[0].key] ? `: ${row[columns[0].key]}` : ""}`}
                 >
                   Remove
                 </button>
-                {extra?.(row, (next) => onChange(rows.map((r) => (r.id === row.id ? next : r))))}
+                {extra?.(row, (next) => onChange(rows.map((r) => (r.id === row.id ? next : r))), mark)}
+                {blank && (
+                  <p className="form__err ed-rows__blank" id={blankId}>
+                    <Icon name="warning" /> {blank.words}
+                  </p>
+                )}
               </li>
               {after?.(row)}
               </Fragment>
@@ -138,6 +158,7 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
       {quiet && <p className="ed-rows__quiet">{quiet}</p>}
       <Button
         type="button"
+        id={`${uid}-add`}
         variant="ghost"
         size="sm"
         onClick={() =>
@@ -156,6 +177,15 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
   const [shown, setShown] = useState(null); // { text, list }
   const [dismissed, setDismissed] = useState(() => new Set());
   const [note, setNote] = useState(null); // { text, words }
+  const lookId = useId();
+
+  /** The text with links put in, and what was put in, said with the keyboard back on "Look again". */
+  const link = (next, words) => {
+    onChange(next);
+    setShown(null);
+    setNote({ text: next, words });
+    focusSoon(lookId);
+  };
 
   const look = () => {
     const all = buildLinkSuggestions({ body: text, entries, currentEntryId: entryId });
@@ -176,7 +206,7 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
     <Section
       title="Links you could add"
       head={
-        <Button type="button" size="sm" variant="ghost" onClick={look}>
+        <Button type="button" id={lookId} size="sm" variant="ghost" onClick={look}>
           {shown ? "Look again" : "Look for links"}
         </Button>
       }
@@ -196,10 +226,7 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => {
-                      onChange(applySuggestionToBody(text, s));
-                      setShown(null);
-                    }}
+                    onClick={() => link(applySuggestionToBody(text, s), `Linked “${s.matched_text}”.`)}
                   >
                     Link it
                   </Button>
@@ -207,9 +234,12 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={() => {
+                    data-rowact="dismiss"
+                    onClick={(e) => {
+                      const moveOn = rowPlace(e.currentTarget, lookId);
                       setDismissed((d) => new Set([...d, s.id]));
                       setShown({ text, list: list.filter((x) => x.id !== s.id) });
+                      moveOn();
                     }}
                   >
                     Not this one
@@ -222,16 +252,15 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
             type="button"
             size="sm"
             variant="ghost"
-            onClick={() => {
-              onChange(applySuggestionsToBody(text, list));
-              setShown(null);
-            }}
+            onClick={() =>
+              link(applySuggestionsToBody(text, list), list.length === 1 ? "Linked 1 name." : `Linked ${list.length} names.`)
+            }
           >
             Link all {list.length}
           </Button>
         </>
       )}
-      {noteNow && <p className="faint">{noteNow}</p>}
+      <div role="status">{noteNow && <p className="faint">{noteNow}</p>}</div>
     </Section>
   );
 }
@@ -283,6 +312,7 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
   const [url, setUrl] = useState("");
   const kind = picture?.kind ?? "pic";
   const maps = useCampaignMaps(campaignId, kind === "map");
+  const uid = useId();
 
   const run = async (fn) => {
     setBusy(true);
@@ -290,11 +320,18 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
     try {
       const result = await fn();
       onChanged(result?.image_url ?? null);
+      return true;
     } catch (err) {
       setError(err.message ?? "That didn’t work.");
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const takeAway = async () => {
+    if (!(await run(() => deleteLoreImage(campaignId, entry.id)))) return;
+    // Someone who may not add one is left at the words that say it is gone.
+    focusSoon(() => document.getElementById(`${uid}-file`) ?? document.getElementById(`${uid}-none`));
   };
 
   return (
@@ -334,7 +371,9 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
           {entry.image_url ? (
             <Picture className="ed-picture__img" src={entry.image_url} alt={entry.title} />
           ) : (
-            <p className="muted">No picture yet.</p>
+            <p className="muted" id={`${uid}-none`} tabIndex={-1}>
+              No picture yet.
+            </p>
           )}
           <div className="row-wrap">
             {/* Where only the GMs add pictures and files (#1181), the choosing is
@@ -344,6 +383,7 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
                 <Icon name="add" /> {entry.image_url ? "Change it" : "Choose a picture"}
                 <input
                   type="file"
+                  id={`${uid}-file`}
                   accept="image/*"
                   className="sr-only"
                   disabled={busy}
@@ -356,7 +396,7 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
               </label>
             )}
             {entry.image_url && (
-              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => run(() => deleteLoreImage(campaignId, entry.id))}>
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={takeAway}>
                 Remove it
               </Button>
             )}
@@ -401,6 +441,7 @@ export function OwnerManager({ campaignId, entryId, members, owners, onSaved }) 
   const [error, setError] = useState(null);
   const players = members.filter((m) => m.role !== "gm");
   const taken = new Set(owners.map((o) => o.user_id));
+  const addId = useId();
 
   const save = async (next) => {
     setSaving(true);
@@ -412,8 +453,10 @@ export function OwnerManager({ campaignId, entryId, members, owners, onSaved }) 
         next.map((o) => ({ user_id: o.user_id, owner_role: o.owner_role })),
       );
       onSaved(saved);
+      return true;
     } catch (err) {
       setError(err.message ?? "That didn’t save.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -436,7 +479,17 @@ export function OwnerManager({ campaignId, entryId, members, owners, onSaved }) 
                   { value: "secondary", label: "Also edits" },
                 ]}
               />
-              <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => save(owners.filter((x) => x.user_id !== o.user_id))}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={saving}
+                data-rowact="remove"
+                onClick={async (e) => {
+                  const moveOn = rowPlace(e.currentTarget, addId);
+                  if (await save(owners.filter((x) => x.user_id !== o.user_id))) moveOn();
+                }}
+              >
                 Remove
               </Button>
             </li>
@@ -448,6 +501,7 @@ export function OwnerManager({ campaignId, entryId, members, owners, onSaved }) 
       <div className="ed-owners__add">
         <Select
           label="Add a player"
+          id={addId}
           value={userId}
           disabled={saving}
           onChange={(e) => setUserId(e.target.value)}
@@ -527,6 +581,8 @@ function RelationshipForm({ form, setForm, targets, saving, error, submitLabel, 
 
 export function RelationshipManager({ campaignId, entryId, relationships, entries, onChanged }) {
   const [editing, setEditing] = useState(null); // "new" | relationship id | null
+  const uid = useId();
+  const addId = `${uid}-add`;
   const [form, setForm] = useState(BLANK_REL);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -534,6 +590,12 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
   const outgoing = relationships.filter((r) => r.from_entry_id === entryId);
   const incoming = relationships.filter((r) => r.to_entry_id === entryId);
   const targets = entries.filter((e) => e.id !== entryId).sort((a, b) => a.title.localeCompare(b.title));
+
+  /** The form goes, and the keyboard is back on the button that opened it. */
+  const close = () => {
+    focusSoon(editing === "new" ? addId : `${uid}-edit-${editing}`);
+    setEditing(null);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -547,7 +609,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
     try {
       if (editing === "new") await createRelationship(campaignId, { from_entry_id: entryId, ...payload });
       else await updateRelationship(campaignId, editing, payload);
-      setEditing(null);
+      close();
       onChanged();
     } catch (err) {
       setError(err.message ?? "That didn’t save.");
@@ -556,11 +618,13 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
     }
   };
 
-  const remove = async (rel) => {
+  const remove = async (rel, button) => {
+    const moveOn = rowPlace(button, addId);
     setError(null);
     try {
       await deleteRelationship(campaignId, rel.id);
-      onChanged();
+      await onChanged();
+      moveOn();
     } catch (err) {
       setError(err.message ?? "That didn’t delete.");
     }
@@ -574,7 +638,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
     error,
     onSubmit: submit,
     onCancel: () => {
-      setEditing(null);
+      close();
       setError(null);
     },
   };
@@ -586,6 +650,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
         !editing && (
           <Button
             type="button"
+            id={addId}
             size="sm"
             variant="ghost"
             onClick={() => {
@@ -617,6 +682,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
                 <span className="row-wrap">
                   <Button
                     type="button"
+                    id={`${uid}-edit-${rel.id}`}
                     size="sm"
                     variant="ghost"
                     onClick={() => {
@@ -631,7 +697,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
                   >
                     Edit
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => remove(rel)}>
+                  <Button type="button" size="sm" variant="ghost" data-rowact="delete" onClick={(e) => remove(rel, e.currentTarget)}>
                     Delete
                   </Button>
                 </span>

@@ -215,3 +215,17 @@ it("says so beside the menu when the record was not added, and tries again", asy
   expect(await screen.findByText(/Longsword is on Ossian Vale’s sheet\./)).toBeInTheDocument();
   expect(sheetsApi.addSheetEntry).toHaveBeenCalledTimes(2);
 });
+
+it("says how many it found in one line, not by reading the list out (#1723)", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+  const user = userEvent.setup();
+  renderPage();
+  const box = await screen.findByLabelText(/Search the rules/);
+  await user.type(box, "water");
+  const hit = await screen.findByRole("button", { name: "Slowed" });
+  expect(screen.getByText("2 results")).toHaveAttribute("role", "status");
+  expect(hit.closest("[aria-live], [role=status]")).toBeNull();
+  await user.clear(box);
+  await user.type(box, "harpoon");
+  await waitFor(() => expect(screen.getByText("No results")).toHaveAttribute("role", "status"));
+});

@@ -97,3 +97,9 @@ def test_the_trades_match_the_data():
 def test_the_systems_that_sell_magic_match_the_policy():
     copy = json.loads(_json_after("SYSTEMS_THAT_SELL_MAGIC", "[", "]"))
     assert set(copy) == set(policy.SYSTEMS_THAT_SELL_MAGIC)
+
+
+def test_the_facts_that_roll_a_page_match_the_engine():
+    """A player suggesting a change gets no die on these (#1717)."""
+    copy = json.loads(_json_after("LINK_FACTS", "[", "]"))
+    assert set(copy) == set(engine.LINK_TARGETS)

@@ -125,4 +125,41 @@ describe("wikiLinkSuggestions", () => {
     expect(link("silver court", "Silver Court")).toBe("Then [[Silver Court|silver court]] spoke.");
     expect(link("the Court", "Silver Court")).toBe("Then [[Silver Court|the Court]] spoke.");
   });
+
+  describe("what is not prose is left as written (#1721)", () => {
+    const linked = (body) => applySuggestionsToBody(body, buildLinkSuggestions({ body, entries }));
+
+    it("the line that opens a block, whoever it names", () => {
+      // A link there names nobody, and the page would not save.
+      expect(linked(":::for Zara Vale\nSilver Court owes her.\n:::")).toBe(
+        ":::for Zara Vale\n[[Silver Court]] owes her.\n:::",
+      );
+      expect(linked("> :::for Zara Vale\n> Hello.\n> :::")).toBe("> :::for Zara Vale\n> Hello.\n> :::");
+    });
+
+    it("code, fenced or in a line, and the text after it is read again", () => {
+      const body = "```\nSilver Court\n~~~\nSilver Court\n```\nSilver Court, `Silver Court`.";
+      expect(linked(body)).toBe("```\nSilver Court\n~~~\nSilver Court\n```\n[[Silver Court]], `Silver Court`.");
+      expect(linked("~~~\nSilver Court")).toBe("~~~\nSilver Court");
+      expect(linked("> ```\n> Silver Court\n\nSilver Court")).toBe("> ```\n> Silver Court\n\n[[Silver Court]]");
+    });
+
+    it("a web address, a footnote's mark and a heading", () => {
+      const body = "## Silver Court\nSee https://example.com/Silver-Court/Court and [^Court] at Silver Court.";
+      expect(linked(body)).toBe(
+        "## Silver Court\nSee https://example.com/Silver-Court/Court and [^Court] at [[Silver Court]].",
+      );
+    });
+  });
+
+  it("knows the letters of every language, at a name's edges too (#1721)", () => {
+    const accented = [
+      { id: "a1", title: "Élan", entry_type: "npc", aliases: [] },
+      { id: "a2", title: "Ren", entry_type: "npc", aliases: [] },
+    ];
+    const found = (body) => buildLinkSuggestions({ body, entries: accented }).map((s) => s.matched_text);
+    expect(found("Élan met élan.")).toEqual(["Élan", "élan"]);
+    // "Ren" is not a word of its own inside "Renée" or "Renë".
+    expect(found("Renë and Ren.")).toEqual(["Ren"]);
+  });
 });

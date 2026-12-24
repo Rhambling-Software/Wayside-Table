@@ -6,7 +6,7 @@
 // thinks of it. This module converts between the two, and says what is wrong
 // with a draft before the server has to.
 
-import { CalendarError, toSort } from "./engine.js";
+import { CalendarError, gcd, toSort } from "./engine.js";
 import { firstDayOf, kindOf, newEntryId } from "./view.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -153,6 +153,19 @@ export function withMoonDate(model, moon, date) {
   return { ...moon, y: date.y, entry_id: definition.months[date.m].id, d: date.d };
 }
 
+/** The server's cap (`MAX_LEAP_PERIOD`). The engine builds a table this long, so it is checked first. */
+export const MAX_LEAP_PERIOD = 10000;
+
+/** After how many years a leap day's rules start over; stops counting once past the cap. */
+function repeatsAfter(rules) {
+  let period = 1;
+  for (const { every } of rules) {
+    period = (period * every) / gcd(period, every);
+    if (period > MAX_LEAP_PERIOD) break;
+  }
+  return period;
+}
+
 /**
  * What stops this draft being saved, in words, before the server is asked.
  * Each is { id, text }; the editor shows them beside the part they are about.
@@ -163,11 +176,11 @@ export function problems(model) {
   const all = [...model.months, ...model.extras];
   for (const e of all) {
     const key = (e.name || "").trim().toLowerCase();
-    if (!key) found.push({ id: e.id, text: "Every month and day needs a name." });
-    else if (names.has(key)) found.push({ id: e.id, text: `2 entries are called ${e.name.trim()}.` });
+    if (!key) found.push({ id: e.id, box: "name", text: "Every month and day needs a name." });
+    else if (names.has(key)) found.push({ id: e.id, box: "name", text: `2 entries are called ${e.name.trim()}.` });
     names.set(key, true);
     if (kindOf(e) === "month" && !(Number.isInteger(e.days) && e.days >= 1 && e.days <= 1000)) {
-      found.push({ id: e.id, text: `${e.name || "A month"} needs a whole number of days.` });
+      found.push({ id: e.id, box: "number", text: `${e.name || "A month"} needs a whole number of days.` });
     }
   }
   if (model.months.length === 0 && !model.extras.some((e) => e.kind === "festival")) {
@@ -176,20 +189,26 @@ export function problems(model) {
   for (const x of model.extras) {
     if (x.kind === "leap") {
       if (!x.rules || x.rules.length === 0 || x.rules.some((r) => !Number.isInteger(r.every) || r.every < 1)) {
-        found.push({ id: x.id, text: `${x.name || "A leap day"} needs a whole number of years.` });
+        found.push({ id: x.id, box: "number", text: `${x.name || "A leap day"} needs a whole number of years.` });
+      } else if (repeatsAfter(x.rules) > MAX_LEAP_PERIOD) {
+        found.push({
+          id: x.id,
+          box: "number",
+          text: `The years of ${x.name || "this leap day"} take more than ${MAX_LEAP_PERIOD.toLocaleString("en")} years to repeat. Choose smaller numbers, or numbers that divide each other.`,
+        });
       }
     }
   }
   if (model.week.names && model.week.names.some((n) => !String(n).trim())) {
-    found.push({ id: "week", text: "Every day of the week needs a name, or none." });
+    found.push({ id: "week", box: "name", text: "Every day of the week needs a name, or none." });
   }
   const moonNames = new Set();
   model.moons.forEach((m, i) => {
     const key = (m.name || "").trim().toLowerCase();
-    if (!key) found.push({ id: `moon-${i}`, text: "Every moon needs a name." });
-    else if (moonNames.has(key)) found.push({ id: `moon-${i}`, text: `2 moons are called ${m.name.trim()}.` });
+    if (!key) found.push({ id: `moon-${i}`, box: "name", text: "Every moon needs a name." });
+    else if (moonNames.has(key)) found.push({ id: `moon-${i}`, box: "name", text: `2 moons are called ${m.name.trim()}.` });
     moonNames.add(key);
-    if (!(Number(m.cycle_days) > 0)) found.push({ id: `moon-${i}`, text: `${m.name || "A moon"} needs a cycle longer than 0 days.` });
+    if (!(Number(m.cycle_days) > 0)) found.push({ id: `moon-${i}`, box: "number", text: `${m.name || "A moon"} needs a cycle longer than 0 days.` });
   });
   if (found.length === 0) {
     const defn = fromModel(model);

@@ -55,13 +55,19 @@ export function readHeadings(root, selector = "h2") {
   return [...root.querySelectorAll(selector)].map((h, i) => {
     let id = h.id;
     if (!id) {
-      const base = slug(h.textContent) || `section-${i + 1}`;
+      const base = slug(titleOf(h)) || `section-${i + 1}`;
       id = base;
       for (let n = 2; taken.has(id) || elsewhere(h, id); n += 1) id = `${base}-${n}`;
     }
     taken.add(id);
-    return { id, text: h.textContent.trim() };
+    return { id, text: titleOf(h).trim() };
   });
+}
+
+/** What a heading says: the title it was given, where it also holds marks that
+ * are not part of it, else its text. */
+function titleOf(heading) {
+  return heading.dataset.title || heading.textContent;
 }
 
 /** An id already worn by something other than this heading. */

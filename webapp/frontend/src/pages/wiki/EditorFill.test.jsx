@@ -491,6 +491,32 @@ describe("Fill it in: a player where players suggest", () => {
     expect(await screen.findByRole("heading", { name: "Sent to the GM" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  // The server takes no new pages with a suggested change (#1717).
+  it("offers no roll that makes a page on a change to a page, and sends it as a suggestion", async () => {
+    fill.rollFill.mockResolvedValue({ facts: [HOME(), { label: "Status", kind: "value", value: "Alive" }] });
+    api.updateLoreEntry.mockResolvedValue({ detail: "Sent to the GMs.", suggested: true });
+    setup({ role: "player", entry: { edit_as: "suggest" } });
+    const s = await facts();
+    expect(within(s).getByRole("button", { name: "Roll Status" })).toBeInTheDocument();
+    expect(within(s).queryByRole("button", { name: /^Roll Home/ })).toBeNull();
+    expect(within(s).queryByRole("button", { name: /^Roll Allegiances/ })).toBeNull();
+    await user().click(within(s).getByRole("button", { name: "Roll the rest" }));
+    await waitFor(() => expect(valueOf(s, "Status")).toHaveValue("Alive"));
+    expect(fill.rollFill.mock.calls[0][1].known).toEqual(expect.arrayContaining(["Home", "Allegiances"]));
+    expect(valueOf(s, "Home")).toHaveValue("");
+    expect(said()).toHaveTextContent("Status: Alive. Rolled, not saved yet");
+    expect(said()).not.toHaveTextContent("Ickhurst");
+    await user().click(screen.getByRole("button", { name: "Suggest it" }));
+    await waitFor(() => expect(api.updateLoreEntry).toHaveBeenCalled());
+    expect(fill.saveFill).not.toHaveBeenCalled();
+  });
+
+  it("has no dice where every roll would make a page", async () => {
+    setup({ role: "player", entry: { edit_as: "suggest", entry_type: "player_character", facts: { ...FACTS("Player character", ["Home", "Allegiances"], "generic"), dismissed: [] }, sidebar_fields: [] } });
+    const s = await facts();
+    expect(within(s).queryByRole("button", { name: /^Roll / })).toBeNull();
+  });
 });
 
 describe("Fill it in: errors", () => {

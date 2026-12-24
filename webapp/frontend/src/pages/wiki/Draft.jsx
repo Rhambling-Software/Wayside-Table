@@ -50,6 +50,7 @@ import {
   Stop,
   Textarea,
 } from "../../ui/index.js";
+import { listWords } from "../../ui/AudiencePicker/audience.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import {
   approveLoreDraft,
@@ -381,10 +382,41 @@ function SaveLine({ state, at, onRetry }) {
 
 /* ── What a suggestion changes ───────────────────────────────────────────── */
 
-function SuggestionDiff({ before, after, who }) {
-  const diff = useMemo(() => lineDiff(before, after), [before, after]);
+/** What else is suggested besides the text: `[ "name", "facts", … ]`, against
+ * the page as its player reads it. A list of facts or events is only staged
+ * when they changed it. */
+function besidesText(form, theirs, entryType) {
+  return [
+    theirs && form.title.trim() !== (theirs.title ?? "").trim() && "name",
+    theirs && HAS_PRONOUNS.has(entryType) && (form.pronouns ?? "").trim() !== (theirs.pronouns ?? "").trim() && "pronouns",
+    form.rows !== null && "facts",
+    form.events !== null && "timeline",
+  ].filter(Boolean);
+}
+
+/** The text line by line, then what changes besides it, so nothing is
+ * accepted that this section never mentioned (#1717). */
+function WhatChanged({ before, after, who, besides }) {
+  const diff = useMemo(() => (before == null ? null : lineDiff(before, after)), [before, after]);
+  const one = besides.length === 1 && !["facts", "pronouns"].includes(besides[0]);
+  const others = besides.length ? `The ${listWords(besides)} ${one ? "changes" : "change"}` : null;
+  if (diff && !diff.tooBig && !changed(diff)) {
+    return (
+      <p className="muted">
+        The text is as {who} reads it now. {others ? `${others}; read ${one ? "it" : "them"} below.` : "Nothing else changes."}
+      </p>
+    );
+  }
+  return (
+    <>
+      {diff && <SuggestionDiff diff={diff} />}
+      {others && <p className="muted">{others}{diff && " too"}; read {one ? "it" : "them"} below.</p>}
+    </>
+  );
+}
+
+function SuggestionDiff({ diff }) {
   if (diff.tooBig) return <p className="muted">Too much changed to show line by line; read the 2 texts below.</p>;
-  if (!changed(diff)) return <p className="muted">The text is as {who} reads it now; only the name or pronouns change.</p>;
   const rows = withContext(diff, 1);
   return (
     <ol className="draft-diff" aria-label="What changed, line by line">
@@ -414,7 +446,7 @@ export default function Draft() {
   const [search] = useSearchParams();
   const suggestionId = search.get("suggestion");
   const navigate = useNavigate();
-  const { gm, known } = useIsGm(campaignId);
+  const { gm, known, failed: roleFailed, retry: retryRole } = useIsGm(campaignId);
   const pagePath = `/campaigns/${campaignId}/wiki/${entryId}`;
 
   const loadKey = `${campaignId}|${entryId}|${suggestionId ?? ""}`;
@@ -761,6 +793,14 @@ export default function Draft() {
       <Busy>Opening the draft…</Busy>
     </Doc>
   );
+  const notOpened = (retry) => (
+    <Doc className="qb qb-wiki draft" before={back(WIKI)} label={WIKI}>
+      <Banner kind="warn" title="The draft didn’t open" actions={<Button onClick={retry}>Try again</Button>}>
+        Something went wrong on our side. The draft and the page are both fine.
+      </Banner>
+    </Doc>
+  );
+  if (roleFailed) return notOpened(retryRole);
   if (!known) return opening;
 
   if (!gm) {
@@ -791,13 +831,7 @@ export default function Draft() {
         </Doc>
       );
     }
-    return (
-      <Doc className="qb qb-wiki draft" before={back(WIKI)} label={WIKI}>
-        <Banner kind="warn" title="The draft didn’t open" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
-          Something went wrong on our side. The draft and the page are both fine.
-        </Banner>
-      </Doc>
-    );
+    return notOpened(() => setAttempt((n) => n + 1));
   }
 
   const title = displayTitle(entry);
@@ -1080,7 +1114,7 @@ export default function Draft() {
               The page has changed since {who ?? "they"} suggested this. The lines below are against the page as it is now.
             </p>
           )}
-          {herText != null && <SuggestionDiff before={herText} after={form.body} who={who ?? "they"} />}
+          <WhatChanged before={herText} after={form.body} who={who ?? "the player"} besides={besidesText(form, loaded.her?.entry, entryType)} />
         </Section>
       )}
 

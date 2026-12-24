@@ -28,7 +28,7 @@ import {
   listPacks,
 } from "../../api/contentPacks.js";
 import { searchRules } from "../../api/handouts.js";
-import { Hit, KindOpen, KindsGrid, useRulesBrowse, useRulesSearch } from "../wiki/rulesBrowse.jsx";
+import { FoundLine, Hit, KindOpen, KindsGrid, useRulesBrowse, useRulesSearch } from "../wiki/rulesBrowse.jsx";
 import "../wiki/Rules.css";
 
 const LEAD =
@@ -280,7 +280,8 @@ export default function RulesLibrary() {
                 setOpen(null);
               }}
             />
-            <div className="rules__out" aria-live="polite">
+            <FoundLine n={answered && !answer.failed ? answer.items.length : null} />
+            <div className="rules__out">
               {results}
             </div>
             {!asking && <KindsGrid kinds={browse.kinds} gm={gm} onRetry={browse.retryKinds} onOpen={browse.openKind} />}

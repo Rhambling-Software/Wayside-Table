@@ -203,7 +203,7 @@ export default function NewThread() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const me = user?.id ?? null;
-  const { gm, known } = useIsGm(campaignId);
+  const { gm, known, failed: roleFailed } = useIsGm(campaignId);
   const roster = useRoster(campaignId, me);
   const started = useStartedAbout(campaignId);
 
@@ -221,8 +221,9 @@ export default function NewThread() {
   const kindLabelId = useId();
 
   // The audience starts where the reader's role says, once both are known;
-  // after that it is the reader's.
-  const shown = audience ?? (known && roster ? defaultAudience(roster, gm) : null);
+  // after that it is the reader's. A role that could not be read starts at the
+  // narrowest, which the reader can widen, so the form still works (#1722).
+  const shown = audience ?? ((known || roleFailed) && roster ? defaultAudience(roster, gm) : null);
   // What it is about: the reader's choice once they have made one (null is a
   // choice: "not about this"), otherwise what the Talk tab said.
   const about = aboutChoice === undefined ? started : aboutChoice;

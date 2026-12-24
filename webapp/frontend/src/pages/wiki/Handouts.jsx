@@ -51,7 +51,11 @@ import {
   revokeHandoutReveal,
 } from "../../api/handouts.js";
 import { RevealDialog, TakeBackDialog, isJustYou, kindTag, whenShown } from "../../wiki/handouts.jsx";
+import { focusIfLost, rowPlace } from "../../utils/focusSoon.js";
 import "../../wiki/handouts.css";
+
+/** A handout's own link, wherever on the page its tile now is. */
+const tileLink = (entryId) => document.querySelector(`[data-handout="${entryId}"]`);
 
 /** Every document page this reader can read that carries a file, with its
  *  files and — for a GM — its live reveals. */
@@ -165,7 +169,7 @@ function Tile({ campaignId, handout, gm, me, onShow, onTakeBack }) {
       </span>
       <div className="hout__body">
         <div className="hout__title">
-          <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${entry.id}`}>
+          <Link className="linkish" data-handout={entry.id} to={`/campaigns/${campaignId}/wiki/${entry.id}`}>
             {entry.title}
           </Link>
         </div>
@@ -187,7 +191,12 @@ function Tile({ campaignId, handout, gm, me, onShow, onTakeBack }) {
                   {r.piece_label && <b>{r.piece_label}</b>}
                   <span className="faint">Revealed to</span>
                   <AudiencePill audience={r.audience} me={me} />
-                  <Button size="sm" variant="ghost" onClick={() => onTakeBack(handout, r)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-rowact="takeback"
+                    onClick={(e) => onTakeBack(handout, r, rowPlace(e.currentTarget, () => tileLink(entry.id)))}
+                  >
                     Take it back
                   </Button>
                 </li>
@@ -298,7 +307,7 @@ function NewHandoutDialog({ open, onClose, onMade, campaignId, gm }) {
 
 export default function Handouts() {
   const { id: campaignId } = useParams();
-  const { gm, known } = useIsGm(campaignId);
+  const { gm, known, failed: roleFailed, retry: retryRole } = useIsGm(campaignId);
   const { user } = useAuth();
   const me = user?.id ?? null;
   const roster = useRoster(gm ? campaignId : null, me);
@@ -311,7 +320,7 @@ export default function Handouts() {
   const [takeError, setTakeError] = useState(null);
   const [adding, setAdding] = useState(false);
 
-  const load = useAsync(() => (gm ? loadHandouts(campaignId, true) : loadForPlayer(campaignId, me)));
+  const load = useAsync(() => (gm ? loadHandouts(campaignId, true) : loadForPlayer(campaignId, me)), { keep: true });
   const { run } = load;
   useEffect(() => {
     if (known) run();
@@ -336,7 +345,8 @@ export default function Handouts() {
     try {
       await revokeHandoutReveal(campaignId, taking.reveal.id);
       setTaking(null);
-      run();
+      await run();
+      taking.moveOn();
     } catch (err) {
       setTakeError(err?.message || "Quest Board couldn’t take it back. Try again.");
     } finally {
@@ -349,6 +359,9 @@ export default function Handouts() {
     () => (gm ? groupForGm(handouts, sessions) : Array.isArray(load.result) ? null : load.result),
     [gm, handouts, sessions, load.result],
   );
+  // A GM's answer is a list and a player's is not, so an answer kept from
+  // before the role changed isn't drawn as the other's.
+  const loaded = Boolean(load.result) && Array.isArray(load.result) === gm;
   const empty = gm ? !handouts.length : !grouped?.groups.length && !grouped?.mine.length;
 
   // "Add one" only where a player's page is a page and not a suggestion: a
@@ -369,15 +382,10 @@ export default function Handouts() {
     ) : undefined,
   };
 
+  const notLoaded = roleFailed || load.failed;
   let body;
-  if (load.status === "idle" || load.busy) {
-    body = <Busy>Loading the handouts…</Busy>;
-  } else if (load.failed) {
-    body = (
-      <Banner kind="warn" title="The handouts didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
-        Nothing has been lost.
-      </Banner>
-    );
+  if (!loaded) {
+    body = notLoaded ? null : <Busy>Loading the handouts…</Busy>;
   } else if (empty) {
     body = <p className="muted">{gm ? "No handouts yet." : "Nothing has been shown to you yet."}</p>;
   } else if (gm) {
@@ -409,9 +417,9 @@ export default function Handouts() {
                   gm
                   me={me}
                   onShow={setShowing}
-                  onTakeBack={(handout, reveal) => {
+                  onTakeBack={(handout, reveal, moveOn) => {
                     setTakeError(null);
-                    setTaking({ handout, reveal });
+                    setTaking({ handout, reveal, moveOn });
                   }}
                 />
               ))}
@@ -453,13 +461,25 @@ export default function Handouts() {
 
   return (
     <Doc {...head}>
-      <div className="houts-page">{body}</div>
+      <div className="houts-page">
+        {notLoaded && (
+          <Banner kind="warn" title="The handouts didn’t load" actions={<Button onClick={roleFailed ? retryRole : load.retry}>Try again</Button>}>
+            Nothing has been lost.
+          </Banner>
+        )}
+        {body}
+      </div>
 
       {gm && showing && (
         <RevealDialog
           open
           onClose={() => setShowing(null)}
-          onShown={() => run()}
+          onShown={async () => {
+            const { id } = showing.entry;
+            await run();
+            // Its tile has moved to the session it was shown in.
+            focusIfLost(() => tileLink(id));
+          }}
           campaignId={campaignId}
           entry={showing.entry}
           attachment={showing.attachments[0]}

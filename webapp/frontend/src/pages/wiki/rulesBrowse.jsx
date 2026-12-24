@@ -370,7 +370,7 @@ export function KindOpen({
   else if (folds && folded) body = null;
   else if (!data.items.length)
     body = (
-      <p className="rules__none" role="status">
+      <p className="rules__none">
         {noneSentence(lower, lvlMin, lvlMax, q)}{" "}
         {hasLevel && (
           <Button variant="ghost" size="sm" onClick={() => onFilter({ lvlmin: null, lvlmax: null })}>
@@ -521,8 +521,19 @@ export function KindOpen({
           )}
         </div>
       )}
-      <div aria-live="polite">{body}</div>
+      <FoundLine n={answered && !answer.failed ? data.total : null} />
+      {body}
     </>
+  );
+}
+
+/** What a search or a filter found, said in a line of its own: the list itself
+ *  isn't read out, however long it is (#1723). `n` null: nothing to say yet. */
+export function FoundLine({ n }) {
+  return (
+    <p className="sr-only" role="status">
+      {n == null ? "" : n === 0 ? "No results" : n === 1 ? "1 result" : `${fmt(n)} results`}
+    </p>
   );
 }
 

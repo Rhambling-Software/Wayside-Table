@@ -43,4 +43,23 @@ describe("the editor's model", () => {
     expect(texts).toContain("2 entries are called Month 3.");
     expect(texts).toContain("Every moon needs a name.");
   });
+
+  it("refuses leap years that take too long to repeat, before building their table (#1719)", () => {
+    const model = toModel(HARPTOS);
+    const leap = model.extras.find((e) => e.kind === "leap");
+    // Counted out, this table would have ten thousand million rows: the test would never end.
+    leap.rules = [
+      { every: 99991, offset: 0, skip: false },
+      { every: 99989, offset: 0, skip: true },
+    ];
+    expect(problems(model)).toEqual([
+      { id: leap.id, text: expect.stringMatching(/more than 10,000 years to repeat/), box: "number" },
+    ]);
+    leap.rules = [
+      { every: 4, offset: 0, skip: false },
+      { every: 100, offset: 0, skip: true },
+      { every: 10000, offset: 0, skip: false },
+    ];
+    expect(problems(model)).toEqual([]);
+  });
 });

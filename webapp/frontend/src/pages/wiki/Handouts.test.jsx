@@ -325,11 +325,83 @@ it("a new handout starts as GM prep and gets its file", async () => {
   });
 });
 
+describe("where the keyboard goes (#1723)", () => {
+  const S13 = "Session 13 · The Drowned Halls";
+  const takeBack = async (user) => {
+    const s13 = await screen.findByRole("region", { name: S13 });
+    await user.click(within(s13).getByRole("button", { name: "Take it back" }));
+    const dialog = await screen.findByRole("dialog", { name: "Take back “The ledger’s map”?" });
+    await user.click(within(dialog).getByRole("button", { name: "Take it back" }));
+    await waitFor(() => expect(handoutsApi.revokeHandoutReveal).toHaveBeenCalled());
+  };
+
+  it("to the handout itself once its last reveal is taken back", async () => {
+    gm();
+    const user = userEvent.setup();
+    handoutsApi.revokeHandoutReveal.mockImplementation(async () => {
+      handoutsApi.fetchHandoutReveals.mockResolvedValue([]);
+    });
+    renderPage();
+    await takeBack(user);
+    await waitFor(() => expect(screen.queryByRole("region", { name: S13 })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("link", { name: "The ledger’s map" })).toHaveFocus());
+  });
+
+  it("and to the handout just shown, in the session it moved to", async () => {
+    gm();
+    const user = userEvent.setup();
+    const before = handoutsApi.fetchHandoutReveals.getMockImplementation();
+    handoutsApi.createHandoutReveal.mockImplementation(async () => {
+      handoutsApi.fetchHandoutReveals.mockImplementation((cid, id) =>
+        id === "poster"
+          ? Promise.resolve([{ id: "r-new", lore_entry_id: "poster", piece_label: null, audience: TABLE, session_id: "s14", revealed_at: "2026-09-27T20:00:00Z" }])
+          : before(cid, id),
+      );
+      return { id: "r-new" };
+    });
+    renderPage();
+    const prep = await screen.findByRole("region", { name: "Not revealed yet" });
+    await user.click(within(prep).getByRole("button", { name: "Show it" }));
+    const dialog = await screen.findByRole("dialog", { name: "Show “Wanted: five strangers”" });
+    await user.click(within(dialog).getByRole("button", { name: "Show it" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Not revealed yet" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("link", { name: "Wanted: five strangers" })).toHaveFocus());
+  });
+
+  it("with the page kept while it is read again, and under the line that says it wasn’t", async () => {
+    gm();
+    const user = userEvent.setup();
+    let refuse;
+    handoutsApi.revokeHandoutReveal.mockImplementation(async () => {
+      api.fetchLoreEntries.mockReturnValue(new Promise((_, no) => (refuse = no)));
+    });
+    renderPage();
+    await takeBack(user);
+    await waitFor(() => expect(refuse).toBeTypeOf("function"));
+    expect(screen.getByRole("link", { name: "The Amberwake Accord" })).toBeInTheDocument();
+    refuse(new Error("no"));
+    expect(await screen.findByText("The handouts didn’t load")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "The Amberwake Accord" })).toBeInTheDocument();
+  });
+});
+
 it("says so when the list does not load", async () => {
   gm();
   api.fetchLoreEntries.mockRejectedValue(new Error("boom"));
   renderPage();
   expect(await screen.findByText("The handouts didn’t load")).toBeInTheDocument();
+});
+
+it("says so when the reader's role could not be read, and tries again (#1722)", async () => {
+  gm();
+  api.fetchCampaigns.mockReset();
+  api.fetchCampaigns.mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  renderPage();
+  expect(await screen.findByText("The handouts didn’t load")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByText("The handouts didn’t load")).toBeNull());
+  expect(api.fetchLoreEntries).toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByText("Loading the handouts…")).toBeNull());
 });
 
 describe("a handout's own page", () => {

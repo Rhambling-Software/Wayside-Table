@@ -5,6 +5,8 @@ import {
   acMaps,
   acQuery,
   applyTool,
+  blankCells,
+  carryRange,
   draftFrom,
   draftKey,
   htmlToMarkdown,
@@ -235,5 +237,44 @@ describe("acMaps (#1277)", () => {
     expect(acMaps("fog", maps)).toEqual({ only: false, maps: [{ title: "Map: Fogshore", map: maps[0] }] });
     expect(acMaps("coast", maps).maps).toEqual([]);
     expect(acMaps("", maps).maps).toEqual([]);
+  });
+});
+
+describe("carryRange: where a place is after the text was edited (#1716)", () => {
+  const before = "One two three.";
+  it.each([
+    ["nothing changed", before, 4, 7, [4, 7]],
+    ["an edit before it", "Now, one two three.".replace("Now, one", "Now One"), 4, 7, [8, 11]],
+    ["an edit after it", "One two three. Four.", 4, 7, [4, 7]],
+    ["an edit inside the selected words", "One tw-o three.", 4, 7, [4, 4]],
+    ["the selected words replaced", "One five three.", 4, 7, [4, 4]],
+    ["words typed at the caret itself", "One big two three.", 4, 4, [4, 4]],
+    ["everything cleared", "", 4, 7, [0, 0]],
+  ])("%s", (_, after, start, end, [s, e]) => {
+    expect(carryRange(before, after, start, end)).toEqual({ start: s, end: e });
+  });
+});
+
+describe("blankCells — which box a refused save needs filled (#1723)", () => {
+  it("names the first blank box of each unfinished row, and why", () => {
+    const facts = [
+      { id: "f1", label: "", value: "The Tidewatch Company" },
+      { id: "f2", label: "Owes", value: " " },
+      { id: "f3", label: "Home", value: "Kettlebridge" },
+      { id: "f4", label: "", value: "" },
+    ];
+    const events = [
+      { id: "e1", title: "", details: "Something happened." },
+      { id: "e2", title: "The flood", named_age: { label: "", sort: 1 } },
+      { id: "e3", title: "The thaw", named_age: { label: "The Long Quiet", sort: null } },
+      { id: "e4", title: "The fair", named_age: { label: "The Long Quiet", sort: 0 } },
+    ];
+    expect(blankCells(facts, events)).toEqual([
+      { noun: "fact", row: "f1", col: "label", words: "This fact needs a name." },
+      { noun: "fact", row: "f2", col: "value", words: "This fact needs a value." },
+      { noun: "event", row: "e1", col: "title", words: "This event needs a line saying what happened." },
+      { noun: "event", row: "e2", col: "age", words: "This age needs a name." },
+      { noun: "event", row: "e3", col: "after", words: "Pick what this age comes after." },
+    ]);
   });
 });

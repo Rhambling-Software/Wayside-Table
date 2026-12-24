@@ -38,7 +38,7 @@ import { fetchReferenceEntry, fetchRuleKinds, fetchRulesFilters, fetchRulesPage,
 import { makeRuleOurs, searchRules } from "../../api/handouts.js";
 import { CONTENT_PACKS, RULES_AND_BESTIARY } from "../../vocabulary.js";
 import { AddToSheet } from "./AddToSheet.jsx";
-import { Hit, KindOpen, KindsGrid, useRulesBrowse, useRulesSearch } from "./rulesBrowse.jsx";
+import { FoundLine, Hit, KindOpen, KindsGrid, useRulesBrowse, useRulesSearch } from "./rulesBrowse.jsx";
 import "./Rules.css";
 
 /** The packs this campaign's rules come from: the instance's for its game
@@ -217,7 +217,8 @@ export default function Rules() {
                 setOpen(null);
               }}
             />
-            <div className="rules__out" aria-live="polite">
+            <FoundLine n={answered && !answer.failed ? answer.items.length : null} />
+            <div className="rules__out">
               {setup.loaded ? (
                 results
               ) : (

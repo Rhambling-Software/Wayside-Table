@@ -308,6 +308,32 @@ export const TRADES = [
 /** The game systems that sell magic (`SYSTEMS_THAT_SELL_MAGIC`, `app/fill/policy.py`, D349): where the magic trade is offered. */
 export const SYSTEMS_THAT_SELL_MAGIC = ["pf2e", "dnd5e"];
 
+/** The facts whose roll is a page of its own (the engine's `LINK_TARGETS`). */
+export const LINK_FACTS = [
+  "Home",
+  "Allegiances",
+  "Allegiance",
+  "Ruler",
+  "Leader",
+  "Notable places",
+  "Capital",
+  "Religion",
+  "Allies",
+  "Rivals",
+  "Inhabitants",
+  "Headquarters",
+  "Owner",
+  "Staff",
+  "Place",
+  "Involved",
+  "Made by",
+  "Author",
+  "Known to"
+];
+
+const LINKS = new Set(LINK_FACTS.map((l) => l.toLowerCase()));
+export const isLinkFact = (label) => LINKS.has(String(label ?? "").trim().toLowerCase());
+
 /** Whether the fact `label` on a page of `type` in `system` has a die. */
 export function isRollable(system, type, label) {
   const list = (ROLLABLE[system] ?? ROLLABLE.generic)[type] ?? [];
@@ -316,6 +342,6 @@ export function isRollable(system, type, label) {
 }
 
 /** Whether any fact on a page of `type` in `system` has a die at all. */
-export function anyRollable(system, type) {
-  return ((ROLLABLE[system] ?? ROLLABLE.generic)[type] ?? []).length > 0;
+export function anyRollable(system, type, { valuesOnly = false } = {}) {
+  return ((ROLLABLE[system] ?? ROLLABLE.generic)[type] ?? []).some((label) => !valuesOnly || !isLinkFact(label));
 }

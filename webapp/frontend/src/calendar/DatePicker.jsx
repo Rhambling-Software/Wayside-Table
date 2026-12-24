@@ -28,7 +28,6 @@ import {
   eraWords,
   firstDayOf,
   groupIndexOf,
-  groupStart,
   groupsInYear,
   inGroup,
   inYear,
@@ -50,12 +49,18 @@ const PRECISIONS = [
   { value: "year", label: "Year" },
 ];
 
-/** The picker: a month grid (or, for month and year precision, just the controls). */
+/**
+ * The picker: a month grid (or, for month and year precision, just the controls).
+ *
+ * `onMoved` is told the day on show after another month or year was chosen. A parent that holds a
+ * day until it is confirmed needs it: the year on show is the year the reader expects to be used.
+ */
 export function DatePicker({
   definition,
   value = null,
   onChange,
   onView,
+  onMoved,
   precision = "day",
   initial = null,
   marks = [],
@@ -110,12 +115,13 @@ export function DatePicker({
     cell?.focus();
   }, [cursor]);
 
-  const move = (next, { focus = false, emit = false, keepDraft = false } = {}) => {
+  const move = (next, { focus = false, emit = false, keepDraft = false, turned = false } = {}) => {
     wantFocus.current = focus;
     if (!keepDraft) setYearDraft(null);
     setCursor(next);
     setHover(null);
     if (emit) onChange?.(atPrecision(next, precision, Boolean(value?.about)));
+    else if (turned) onMoved?.(atPrecision(next, "day", Boolean(value?.about)));
   };
 
   // A cell that takes the focus (a click, a screen reader's cursor) becomes the cursor.
@@ -124,7 +130,7 @@ export function DatePicker({
     if (!sameDay(cursor, date)) setCursor(date);
   };
 
-  const view = (next, opts = {}) => move(next, { emit: precision !== "day", ...opts });
+  const view = (next, opts = {}) => move(next, { emit: precision !== "day", turned: true, ...opts });
 
   const era0 = cursor.y > 0;
   const setYear = (y, opts) => view(inYear(defn, cursor, y), opts);
@@ -203,7 +209,7 @@ export function DatePicker({
         return;
     }
     e.preventDefault();
-    if (next) move(next, { focus: true });
+    if (next) move(next, { focus: true, turned: e.key === "PageUp" || e.key === "PageDown" });
   };
 
   const summary = (() => {
@@ -234,7 +240,7 @@ export function DatePicker({
               className="field dp__month"
               aria-label="Month"
               value={gi}
-              onChange={(e) => view(groupStart(cursor.y, groups[Number(e.target.value)]))}
+              onChange={(e) => stepGroup(Number(e.target.value) - gi)}
             >
               {monthOptions.map((o) => (
                 <option key={o.i} value={o.i}>
@@ -356,9 +362,7 @@ export function DatePicker({
         </table>
       )}
       {showGrid && summary && (
-        <p className="dp__moons" role="status">
-          {summary}
-        </p>
+        <p className="dp__moons">{summary}</p>
       )}
     </div>
   );
@@ -449,6 +453,9 @@ export function DateField({
     else commit(date);
   };
   const onView = useCallback((c) => setView(c), []);
+  // Turning to another month or year takes the day already chosen along: "Use this date" uses the
+  // date on show. Without a chosen day there is nothing to take, and the reader still picks one.
+  const turned = (date) => setDraft((was) => (was && was.precision === "day" ? date : was));
 
   const use = () => {
     if (precision === "day") {
@@ -522,6 +529,7 @@ export function DateField({
             precision={precision}
             onChange={precision === "day" ? pick : undefined}
             onView={onView}
+            onMoved={allowPrecision ? turned : undefined}
             label={label}
           />
         )}

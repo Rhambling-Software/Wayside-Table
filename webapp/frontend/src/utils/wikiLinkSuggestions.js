@@ -1,18 +1,55 @@
+import { FENCE_OPEN, HEADING, MARKER } from "../wiki/wikiText.js";
+
 export function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const QUOTE_MARKS = /^(?:[ \t]*>)*/;
+
+/**
+ * `text` with every line that is not prose blanked to spaces, the same length:
+ * `:::` marker lines (a link in one names nobody, and the page would not
+ * save), fenced code, and headings (a link elsewhere finds a section by its
+ * heading's words). Wiki health's "Link it" leaves the same lines alone
+ * (`wiki_health.py`'s `_bare_text`).
+ */
+function onlyProse(text) {
+  let fence = null;
+  return text
+    .split("\n")
+    .map((line) => {
+      const blank = " ".repeat(line.length);
+      const marks = QUOTE_MARKS.exec(line)[0];
+      const depth = marks.split(">").length - 1;
+      const inner = line.slice(marks.length).trim();
+      if (fence && depth < fence.depth) fence = null; // the quotation it was in has ended
+      const ticks = FENCE_OPEN.exec(inner);
+      if (fence) {
+        if (ticks && !ticks[2].trim() && ticks[1][0] === fence.ch && ticks[1].length >= fence.length) fence = null;
+        return blank;
+      }
+      if (ticks) {
+        fence = { ch: ticks[1][0], length: ticks[1].length, depth };
+        return blank;
+      }
+      return MARKER.test(line) || HEADING.test(inner) ? blank : line;
+    })
+    .join("\n");
+}
+
+/** What a link inside would break: a link, a footnote's mark, code, an address. */
+const NOT_WORDS = [
+  /\[\[[^\]]+\]\]/g,
+  /\[[^\]]+\]\([^)]+\)/g,
+  /\[\^[^\]\s]+\]/g,
+  /`(?:[^`\n]|\n(?![ \t]*\n))+`/g,
+  /https?:\/\/\S+/gi,
+];
+
 function findProtectedRanges(text) {
-  const ranges = [];
-  const patterns = [/\[\[[^\]]+\]\]/g, /\[[^\]]+\]\([^)]+\)/g];
-  for (const pattern of patterns) {
-    pattern.lastIndex = 0;
-    let match;
-    while ((match = pattern.exec(text)) !== null) {
-      ranges.push({ start: match.index, end: match.index + match[0].length });
-    }
-  }
-  return ranges;
+  return NOT_WORDS.flatMap((pattern) =>
+    [...text.matchAll(pattern)].map((m) => ({ start: m.index, end: m.index + m[0].length })),
+  );
 }
 
 function overlaps(aStart, aEnd, bStart, bEnd) {
@@ -99,13 +136,15 @@ export function buildLinkSuggestions({ body, entries, currentEntryId = null }) {
 
   if (candidates.length === 0) return [];
 
-  const protectedRanges = findProtectedRanges(body);
+  const prose = onlyProse(body);
+  const protectedRanges = findProtectedRanges(prose);
   const raw = [];
 
   for (const candidate of candidates) {
-    const regex = new RegExp(`\\b${escapeRegex(candidate.token)}\\b`, "gi");
+    // Not `\b`, which knows only the letters a to z: "Élan" would never match.
+    const regex = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${escapeRegex(candidate.token)}(?![\\p{L}\\p{M}\\p{N}_])`, "giu");
     let match;
-    while ((match = regex.exec(body)) !== null) {
+    while ((match = regex.exec(prose)) !== null) {
       const start = match.index;
       const end = start + match[0].length;
       if (isProtected(start, end, protectedRanges)) continue;

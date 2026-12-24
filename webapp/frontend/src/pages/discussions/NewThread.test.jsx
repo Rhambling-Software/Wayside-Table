@@ -161,3 +161,9 @@ it("finds an article to be about", async () => {
   expect(screen.getByRole("button", { name: "Not about this" })).toBeInTheDocument();
   expect(api.searchCampaign).toHaveBeenCalledWith(CAMPAIGN, "tide", expect.objectContaining({ kinds: ["session", "wiki"] }));
 });
+
+it("still posts when the reader's role could not be read, starting at the narrowest (#1722)", async () => {
+  api.fetchCampaigns.mockRejectedValue(new Error("down"));
+  renderForm();
+  expect(await screen.findByRole("button", { name: "Who can see this: Just you and the GM" })).toBeInTheDocument();
+});

@@ -17,16 +17,22 @@
  *
  * `known` is not `!gm`: until the list answers, nobody is a GM *and* nobody is
  * known not to be, and a page that draws the player's words in the gap would
- * flicker them away. A failure leaves `known` false for good, which draws the
- * page with no GM controls rather than a banner — the campaign list is the
- * frame's business, and a second copy of its failure on every page is noise.
+ * flicker them away.
+ *
+ * `failed` is the third state (#1722): the list could not be read, so `known`
+ * will stay false until `retry` is called. A page that only adds GM controls
+ * can ignore it and draw without them. A page that waits for `known` before it
+ * draws anything must not, or it says "Loading…" for good: it shows its own
+ * "didn’t load" banner, and Try again calls `retry`.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchCampaigns } from "../api/campaigns.js";
 
 export function useIsGm(campaignId) {
   const [role, setRole] = useState({ id: null, value: null });
+  const [failedFor, setFailedFor] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!campaignId) return undefined;
@@ -36,12 +42,24 @@ export function useIsGm(campaignId) {
         const mine = (Array.isArray(list) ? list : []).find((c) => c.id === campaignId);
         setRole({ id: campaignId, value: mine?.my_role ?? null });
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (!ctrl.signal.aborted && e?.name !== "AbortError") setFailedFor(campaignId);
+      });
     return () => ctrl.abort();
-  }, [campaignId]);
+  }, [campaignId, attempt]);
+
+  const retry = useCallback(() => {
+    setFailedFor(null);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const answered = role.id === campaignId;
-  return { gm: answered && role.value === "gm", known: answered };
+  return {
+    gm: answered && role.value === "gm",
+    known: answered,
+    failed: !answered && Boolean(campaignId) && failedFor === campaignId,
+    retry,
+  };
 }
 
 /**

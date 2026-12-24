@@ -34,7 +34,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AudienceMenu, Button, Field, Icon, Segmented, useOnClickOutside } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
-import { acInsert, acItems, acMaps, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
+import { acInsert, acItems, acMaps, acQuery, applyTool, carryRange, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
 import { mapEmbedLoader } from "../../wiki/MapEmbed.jsx";
 import { caretPoint } from "../../wiki/caretPoint.js";
 import { bringPictureIn, loreFileUrl, uploadLoreAttachment } from "../../api/campaigns.js";
@@ -322,8 +322,29 @@ export default function EditorPane({
   /* A picture is an upload, pasted or chosen with ▣ (#1138, D297): the text
      only ever points at the page's own copy of it. */
   const pickerRef = useRef(null);
-  const pickerAt = useRef({ start: 0, end: 0 });
-  const uploadPicture = async (file, start, end) => {
+  const pickerAt = useRef({ start: 0, end: 0, text: "" });
+
+  /** Put `md` where `place` was asked for, in the text as it is now: the writer may have typed on (#1716). */
+  const insertAtPlace = (md, place) => {
+    const current = valueRef.current;
+    const { start, end } = carryRange(place.text, current, place.start, place.end);
+    const next = current.slice(0, start) + md + current.slice(end);
+    // Read again at once by the next picture to arrive.
+    valueRef.current = next;
+    onChange(next);
+    const after = start + md.length;
+    if (current === place.text) {
+      select(after);
+      return;
+    }
+    // Typing goes on where it was.
+    const el = ta.current;
+    if (!el || document.activeElement !== el) return;
+    const moved = (c) => (c < start ? c : c >= end ? c + next.length - current.length : after);
+    select(moved(el.selectionStart), moved(el.selectionEnd));
+  };
+
+  const uploadPicture = async (file, place) => {
     if (!entryId) {
       onUploadState?.({ state: "failed", name: file.name, message: "Create the page first, then add the picture." });
       return;
@@ -332,10 +353,8 @@ export default function EditorPane({
     try {
       const att = await uploadLoreAttachment(campaignId, entryId, file);
       const md = `![${file.name.replace(/\.[^.]+$/, "")}](${loreFileUrl(campaignId, att.id)})`;
-      const at = Math.min(start, value.length);
-      onChange(value.slice(0, at) + md + value.slice(end));
+      insertAtPlace(md, place);
       onUploadState?.(null);
-      select(at + md.length);
     } catch (err) {
       onUploadState?.({ state: "failed", name: file.name, message: err?.message ?? "It didn’t upload." });
     }
@@ -359,20 +378,16 @@ export default function EditorPane({
     return err?.message || "Quest Board couldn’t bring that picture in.";
   };
 
-  /** One address; `insertAt` puts a new picture in the text where it was asked for. */
-  const bringOne = async (url, insertAt = null) => {
+  /** One address; `place` puts a new picture in the text where it was asked for. */
+  const bringOne = async (url, place = null) => {
     setBring({ busy: url, error: null });
     try {
       const att = await bringPictureIn(campaignId, entryId, url);
       const stored = att.url ?? loreFileUrl(campaignId, att.id);
-      const current = valueRef.current;
-      if (insertAt != null) {
-        const at = Math.min(insertAt, current.length);
-        const md = `![](${stored})`;
-        onChange(current.slice(0, at) + md + current.slice(at));
-        select(at + md.length);
+      if (place) {
+        insertAtPlace(`![](${stored})`, { ...place, end: place.start });
       } else {
-        const next = bringIntoText(current, url, stored);
+        const next = bringIntoText(valueRef.current, url, stored);
         // Read again at once by the next picture of a "bring them all in".
         valueRef.current = next;
         onChange(next);
@@ -408,7 +423,7 @@ export default function EditorPane({
       setBring({ busy: null, error: { url, message: "Only addresses that start with https:// can be brought in." } });
       return;
     }
-    if (await bringOne(url, pickerAt.current.start)) {
+    if (await bringOne(url, pickerAt.current)) {
       setAddress("");
       closePicture();
     }
@@ -429,7 +444,7 @@ export default function EditorPane({
         onUploadState?.({ state: "failed", name: file.name, message: ONLY_GMS });
         return;
       }
-      uploadPicture(file, start, end);
+      uploadPicture(file, { start, end, text: value });
       return;
     }
     const md = htmlToMarkdown(e.clipboardData?.getData?.("text/html"));
@@ -481,6 +496,7 @@ export default function EditorPane({
                 pickerAt.current = {
                   start: el ? el.selectionStart : value.length,
                   end: el ? el.selectionEnd : value.length,
+                  text: value,
                 };
                 if (canBringIn) {
                   setBring((b) => ({ ...b, error: null }));
@@ -504,7 +520,7 @@ export default function EditorPane({
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = "";
-              if (file) uploadPicture(file, pickerAt.current.start, pickerAt.current.end);
+              if (file) uploadPicture(file, pickerAt.current);
             }}
           />
           {isGm && (
@@ -672,7 +688,7 @@ export default function EditorPane({
               : ""}
           </span>
         </div>
-        <div className="ed-pane__pre" aria-label="Preview">
+        <div className="ed-pane__pre" role="region" aria-label="Preview">
           {value.trim() ? (
             <WikiText text={value} resolveLink={resolveLink} wantedHref={wantedHref} campaignId={campaignId} idPrefix="pv-" />
           ) : (

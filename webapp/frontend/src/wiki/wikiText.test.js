@@ -23,6 +23,11 @@ describe("parseWikiDoc — block structure", () => {
     ]);
   });
 
+  it("drops a closing run of #s, but not one that belongs to the last word", () => {
+    const { blocks } = parseWikiDoc("## Six ##\n\n## Notes on C#");
+    expect(blocks.map((b) => b.text)).toEqual(["Six", "Notes on C#"]);
+  });
+
   it("leaves a run of more than six #s as a paragraph, as CommonMark does", () => {
     const { blocks } = parseWikiDoc("####### Too deep");
     expect(blocks).toEqual([{ type: "paragraph", text: "####### Too deep" }]);

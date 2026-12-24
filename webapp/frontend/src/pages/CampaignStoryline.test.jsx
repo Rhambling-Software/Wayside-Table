@@ -878,6 +878,58 @@ describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
   });
 });
 
+describe("Storyline · where the keyboard goes after a milestone (#1723)", () => {
+  const add = () => screen.getByRole("button", { name: /Add a milestone/ });
+  const rowOf = async (title = "The split key turns up") => within((await screen.findByText(title)).closest("li"));
+
+  it("back to Add a milestone when adding is given up", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Add a milestone/ }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(add()).toHaveFocus());
+  });
+
+  it("and once one has been added", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Add a milestone/ }));
+    await user.type(screen.getByLabelText("Milestone"), "They reach Kettlebridge");
+    await user.click(screen.getByRole("button", { name: "Add it" }));
+    await waitFor(() => expect(add()).toHaveFocus());
+  });
+
+  it.each(["Cancel", "Save"])("back to the row’s own Edit after %s", async (press) => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+    await user.click((await rowOf()).getByRole("button", { name: "Edit" }));
+    if (press === "Save") await user.type(screen.getByLabelText("Milestone"), "!");
+    await user.click(screen.getByRole("button", { name: press }));
+    const row = await rowOf();
+    await waitFor(() => expect(row.getByRole("button", { name: "Edit" })).toHaveFocus());
+  });
+
+  it("to Undo when one is removed, and to the row put back", async () => {
+    const user = userEvent.setup();
+    asGm();
+    api.createMilestone.mockResolvedValue({ id: "m-back" });
+    api.deleteMilestone.mockImplementation(async () => {
+      api.fetchTimeline.mockResolvedValue(TIMELINE.filter((e) => e.id !== "m1"));
+    });
+    renderPage();
+    await user.click((await rowOf()).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toHaveFocus());
+
+    api.fetchTimeline.mockResolvedValue(TIMELINE.map((e) => (e.id === "m1" ? { ...e, id: "m-back" } : e)));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    const row = await rowOf();
+    await waitFor(() => expect(row.getByRole("button", { name: "Edit" })).toHaveFocus());
+  });
+});
+
 /* ── Where it is ──────────────────────────────────────────────────────────── */
 
 describe("Storyline · its address", () => {

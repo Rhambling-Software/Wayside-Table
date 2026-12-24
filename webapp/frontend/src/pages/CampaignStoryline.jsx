@@ -85,6 +85,7 @@ import {
 import { STORYLINE, THE_STORY, THE_TIMELINE } from "../vocabulary.js";
 import { RecapText } from "../wiki/RecapText.jsx";
 import { plainWikiText } from "../wiki/plainWikiText.js";
+import { focusIfLost } from "../utils/focusSoon.js";
 import "./CampaignStoryline.css";
 
 /* ── Words for things ─────────────────────────────────────────────────────── */
@@ -260,7 +261,7 @@ export default function CampaignStoryline() {
     { keep: true },
   );
 
-  const timeline = useAsync(() => fetchTimeline(campaignId, { kinds: "session,milestone,wiki" }));
+  const timeline = useAsync(() => fetchTimeline(campaignId, { kinds: "session,milestone,wiki" }), { keep: true });
 
   const { run: loadStory } = story;
   const { run: loadTimeline } = timeline;
@@ -284,8 +285,8 @@ export default function CampaignStoryline() {
 
   const storyline = story.result;
   const entries = useMemo(
-    () => (timeline.status === "done" && Array.isArray(timeline.result) ? timeline.result : []),
-    [timeline.status, timeline.result],
+    () => (Array.isArray(timeline.result) ? timeline.result : []),
+    [timeline.result],
   );
   const sessions = useMemo(() => entries.filter((e) => e.kind === "session"), [entries]);
   /* "Summarised" is the server's own answer: a session's `line` is the first
@@ -872,16 +873,25 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
 
   const { run: reload } = timeline;
 
+  // Where the keyboard goes when a form or a button that was pressed leaves.
+  const uid = useId();
+  const editId = (id) => `${uid}-edit-${id}`;
+  const toAdd = () => focusIfLost(`${uid}-add`);
+  const toRow = (id) =>
+    focusIfLost(() => document.getElementById(editId(id)) ?? document.getElementById(`${uid}-add`));
+
   const add = useAsync(async () => {
     await createMilestone(campaignId, toBody(fields));
     await reload();
     setAdding(false);
+    toAdd();
   });
 
   const edit = useAsync(async (milestoneId) => {
     await updateMilestone(campaignId, milestoneId, toBody(fields));
     await reload();
     setEditingId(null);
+    toRow(milestoneId);
   });
 
   const remove = useAsync(async (entry) => {
@@ -890,6 +900,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
     await reload();
     setRemoved(entry);
     setGoing(null);
+    focusIfLost(`${uid}-undo`);
   });
 
   const undo = useAsync(async (entry) => {
@@ -897,7 +908,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
        by its own date first, so writing `at` back as the date restores the
        row's place whether it had a date of its own before or took the
        session's. */
-    await createMilestone(campaignId, {
+    const put = await createMilestone(campaignId, {
       title: entry.title,
       description: entry.line || null,
       session_id: entry.session_id || null,
@@ -906,14 +917,17 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
     });
     await reload();
     setRemoved(null);
+    toRow(put?.id);
   });
 
-  const rows = only ? entries.filter((e) => e.kind === only) : entries;
+  // A timeline that couldn't be read again still has the row that just went.
+  const rows = entries.filter((e) => (!only || e.kind === only) && e.id !== removed?.id);
   // The switch is offered once something has a place in the story.
   const hasWorld = entries.some((e) => e.world_sort != null);
   const inWorld = hasWorld && orderChoice === "world";
   const worldRows = inWorld ? worldOrder(rows) : null;
-  const loading = timeline.status === "idle" || timeline.busy;
+  const loaded = Array.isArray(timeline.result);
+  const loading = !loaded && !timeline.failed && timeline.status !== "done";
 
   /* One line of the timeline: its edit form when it is being edited, else the
      row. In "In the world" order a session that follows another says how long
@@ -940,7 +954,10 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
                     busy={edit.busy}
                     submitLabel="Save"
                     onSubmit={() => edit.run(entry.id)}
-                    onCancel={() => setEditingId(null)}
+                    onCancel={() => {
+                      setEditingId(null);
+                      toRow(entry.id);
+                    }}
                   />
                 </div>
               </li>
@@ -953,7 +970,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
                 end={
                   entry.editable ? (
                     <span className="hist__acts">
-                      <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
+                      <Button size="sm" variant="ghost" id={editId(entry.id)} onClick={() => startEdit(entry)}>
                         Edit
                       </Button>
                       <Button
@@ -998,7 +1015,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
       id={TIMELINE_ID}
       head={
         gm ? (
-          <Button size="sm" onClick={startAdd}>
+          <Button size="sm" id={`${uid}-add`} onClick={startAdd}>
             <Icon name="add" />
             Add a milestone
           </Button>
@@ -1030,7 +1047,10 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
             busy={add.busy}
             submitLabel="Add it"
             onSubmit={() => add.run()}
-            onCancel={() => setAdding(false)}
+            onCancel={() => {
+              setAdding(false);
+              toAdd();
+            }}
           />
         </Card>
       )}
@@ -1051,7 +1071,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
         </Banner>
       )}
 
-      {timeline.status === "done" && entries.length === 0 && (
+      {(loaded || timeline.status === "done") && entries.length === 0 && (
         <p className="muted">
           {gm
             ? "Nothing on the timeline yet. Sessions arrive here as they are played; milestones are yours to add."
@@ -1059,7 +1079,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
         </p>
       )}
 
-      {timeline.status === "done" && entries.length > 0 && rows.length === 0 && (
+      {entries.length > 0 && rows.length === 0 && (
         <p className="muted">Nothing on the timeline of that kind yet.</p>
       )}
 
@@ -1096,7 +1116,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
           className="qb-tl__undo"
           title={`Removed “${removed.title}”`}
           actions={
-            <Button size="sm" busy={undo.busy} onClick={() => undo.run(removed)}>
+            <Button size="sm" id={`${uid}-undo`} busy={undo.busy} onClick={() => undo.run(removed)}>
               Undo
             </Button>
           }

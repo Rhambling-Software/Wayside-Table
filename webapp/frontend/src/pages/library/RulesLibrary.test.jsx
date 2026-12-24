@@ -288,3 +288,12 @@ describe("Copy a link to it", () => {
     expect(screen.queryByText("Link copied")).not.toBeInTheDocument();
   });
 });
+
+it("says how many a search found in one line, not by reading them out (#1723)", async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.type(await screen.findByRole("searchbox"), "kelp");
+  const hit = await screen.findByText("Kelp strangler");
+  expect(screen.getByText("1 result")).toHaveAttribute("role", "status");
+  expect(hit.closest("[aria-live], [role=status]")).toBeNull();
+});

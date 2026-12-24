@@ -35,7 +35,7 @@ export class CalendarError extends Error {
 const isInt = (v) => typeof v === "number" && Number.isInteger(v);
 const kindOf = (e) => e.kind || "month";
 
-function gcd(a, b) {
+export function gcd(a, b) {
   while (b) [a, b] = [b, a % b];
   return a;
 }

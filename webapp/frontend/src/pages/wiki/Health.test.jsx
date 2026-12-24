@@ -342,3 +342,12 @@ describe("Pictures still on other sites (#1181)", () => {
     expect(screen.queryByRole("button", BRING_IT)).not.toBeInTheDocument();
   });
 });
+
+it("says so when the reader's role could not be read, and tries again (#1722)", async () => {
+  api.fetchCampaigns.mockReset();
+  api.fetchCampaigns.mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ id: "c1", my_role: "gm" }]);
+  renderIt();
+  expect(await screen.findByText("Wiki health didn’t load")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { name: /Wanted pages/ })).toBeInTheDocument();
+});

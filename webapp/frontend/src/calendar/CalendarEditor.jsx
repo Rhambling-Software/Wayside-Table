@@ -11,10 +11,11 @@
  * the count says how many before it is saved.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { Banner, Button, Check, Field, Form, FormActions, Icon, InlineError, Modal, Saved, Section, Segmented, Select } from "../ui/index.js";
 import { checkCalendar, fetchCalendarFile, loadCalendarFile, removeCalendar, saveCalendar } from "../api/worldCalendar.js";
+import { focusSoon, rowPlace } from "../utils/focusSoon.js";
 import { DateField } from "./DatePicker.jsx";
 import { CalendarPreview } from "./CalendarPreview.jsx";
 import {
@@ -73,11 +74,37 @@ export function Refusal({ campaignId, items, title = "This can’t be saved yet"
   );
 }
 
+/**
+ * What is wrong with one row: `lines` says it, and `on(box)` is what the box
+ * it is about carries, so the reason is read with the box and not only seen
+ * beside it (#1723). `box` is `problems`' own: "name" or "number".
+ */
+function useWrong(issues) {
+  const uid = useId();
+  return (id) => {
+    const bad = issues.filter((p) => p.id === id).map((p, i) => ({ ...p, at: `${uid}-${id}-${i}` }));
+    return {
+      on: (box) => {
+        const mine = bad.filter((p) => p.box === box);
+        return mine.length ? { "aria-invalid": true, "aria-describedby": mine.map((p) => p.at).join(" ") } : {};
+      },
+      lines: bad.map((p) => (
+        <InlineError key={p.text} id={p.at}>
+          {p.text}
+        </InlineError>
+      )),
+    };
+  };
+}
+
 /* ── the parts ────────────────────────────────────────────────────────────── */
 
 function Months({ model, set, issues }) {
+  const uid = useId();
+  const wrongWith = useWrong(issues);
   const upd = (id, patch) => set((m) => ({ ...m, months: m.months.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
-  const move = (i, by) =>
+  const move = (i, by) => {
+    const at = `${uid}-${model.months[i].id}`;
     set((m) => {
       const j = i + by;
       if (j < 0 || j >= m.months.length) return m;
@@ -85,6 +112,13 @@ function Months({ model, set, issues }) {
       [months[i], months[j]] = [months[j], months[i]];
       return { ...m, months };
     });
+    // The row is drawn somewhere else now, and at an end this arrow is off:
+    // the keyboard goes with the month, to the arrow that still works.
+    focusSoon(() => {
+      const [same, other] = [by, -by].map((d) => document.getElementById(`${at}${d}`));
+      return same?.disabled ? other : same;
+    });
+  };
   const remove = (id) =>
     set((m) => {
       const months = m.months.filter((x) => x.id !== id);
@@ -101,7 +135,7 @@ function Months({ model, set, issues }) {
       <ol className="calx__list">
         {model.months.map((x, i) => {
           const label = x.name || `month ${i + 1}`;
-          const bad = issues.filter((p) => p.id === x.id);
+          const wrong = wrongWith(x.id);
           return (
             <li key={x.id} className="calx__row">
               <span className="calx__n" aria-hidden="true">
@@ -112,7 +146,7 @@ function Months({ model, set, issues }) {
                 aria-label={`Name of month ${i + 1}`}
                 value={x.name}
                 maxLength={60}
-                aria-invalid={bad.length ? true : undefined}
+                {...wrong.on("name")}
                 onChange={(e) => upd(x.id, { name: e.target.value })}
               />
               <input
@@ -121,30 +155,42 @@ function Months({ model, set, issues }) {
                 min={1}
                 max={1000}
                 aria-label={`Days in ${label}`}
+                {...wrong.on("number")}
                 value={x.days}
                 onChange={(e) => upd(x.id, { days: Number.parseInt(e.target.value, 10) || 0 })}
               />
               <span className="calx__unit" aria-hidden="true">
                 days
               </span>
-              <Button type="button" size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${label} up`}>
+              <Button type="button" size="sm" variant="ghost" id={`${uid}-${x.id}-1`} disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${label} up`}>
                 ▲
               </Button>
-              <Button type="button" size="sm" variant="ghost" disabled={i === model.months.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${label} down`}>
+              <Button type="button" size="sm" variant="ghost" id={`${uid}-${x.id}1`} disabled={i === model.months.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${label} down`}>
                 ▼
               </Button>
-              <Button type="button" size="sm" variant="ghost" disabled={model.months.length === 1} onClick={() => remove(x.id)} aria-label={`Remove ${label}`}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={model.months.length === 1}
+                data-rowact="month"
+                onClick={(e) => {
+                  const moveOn = rowPlace(e.currentTarget, `${uid}-add`);
+                  remove(x.id);
+                  moveOn();
+                }}
+                aria-label={`Remove ${label}`}
+              >
                 Remove
               </Button>
-              {bad.map((p) => (
-                <InlineError key={p.text}>{p.text}</InlineError>
-              ))}
+              {wrong.lines}
             </li>
           );
         })}
       </ol>
+      {wrongWith("months").lines}
       <div className="row-wrap">
-        <Button type="button" size="sm" variant="ghost" disabled={model.months.length >= 60} onClick={add}>
+        <Button type="button" id={`${uid}-add`} size="sm" variant="ghost" disabled={model.months.length >= 60} onClick={add}>
           <Icon name="add" /> Add a month
         </Button>
       </div>
@@ -152,7 +198,8 @@ function Months({ model, set, issues }) {
   );
 }
 
-function Rules({ entry, update }) {
+function Rules({ entry, update, wrong }) {
+  const addId = useId();
   const rules = entry.rules || [];
   const setRule = (i, patch) => update({ rules: rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   return (
@@ -177,19 +224,31 @@ function Rules({ entry, update }) {
             type="number"
             min={1}
             aria-label={i === 0 ? "Every how many years" : `Exception ${i}: how many years`}
+            {...wrong}
             value={r.every}
             onChange={(e) => setRule(i, { every: Number.parseInt(e.target.value, 10) || 0 })}
           />
           <span>years</span>
           {i > 0 && (
-            <Button type="button" size="sm" variant="ghost" aria-label={`Remove exception ${i}`} onClick={() => update({ rules: rules.filter((_, j) => j !== i) })}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-rowact="exception"
+              aria-label={`Remove exception ${i}`}
+              onClick={(e) => {
+                const moveOn = rowPlace(e.currentTarget, addId);
+                update({ rules: rules.filter((_, j) => j !== i) });
+                moveOn();
+              }}
+            >
               Remove
             </Button>
           )}
         </li>
       ))}
       <li>
-        <Button type="button" size="sm" variant="ghost" onClick={() => update({ rules: [...rules, { every: 100, offset: 0, skip: true }] })}>
+        <Button type="button" id={addId} size="sm" variant="ghost" onClick={() => update({ rules: [...rules, { every: 100, offset: 0, skip: true }] })}>
           <Icon name="add" /> Add an exception
         </Button>
       </li>
@@ -198,6 +257,8 @@ function Rules({ entry, update }) {
 }
 
 function Extras({ model, set, issues }) {
+  const addId = useId();
+  const wrongWith = useWrong(issues);
   const upd = (id, patch) => set((m) => ({ ...m, extras: m.extras.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
   const afterOptions = [{ value: "", label: "the start of the year" }, ...model.months.map((m) => ({ value: m.id, label: m.name || "a month" }))];
   return (
@@ -205,7 +266,7 @@ function Extras({ model, set, issues }) {
       {model.extras.length > 0 && (
         <ul className="calx__list">
           {model.extras.map((x) => {
-            const bad = issues.filter((p) => p.id === x.id);
+            const wrong = wrongWith(x.id);
             const label = x.name || (x.kind === "leap" ? "leap day" : "festival day");
             return (
               <li key={x.id} className="calx__extra">
@@ -215,11 +276,22 @@ function Extras({ model, set, issues }) {
                     aria-label={`Name of ${x.kind === "leap" ? "leap day" : "festival day"} ${x.name || ""}`.trim()}
                     value={x.name}
                     maxLength={60}
-                    aria-invalid={bad.length ? true : undefined}
+                    {...wrong.on("name")}
                     onChange={(e) => upd(x.id, { name: e.target.value })}
                   />
                   <span className="chip">{x.kind === "leap" ? "Leap day" : "Festival day"}</span>
-                  <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${label}`} onClick={() => set((m) => ({ ...m, extras: m.extras.filter((y) => y.id !== x.id) }))}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    data-rowact="extra"
+                    aria-label={`Remove ${label}`}
+                    onClick={(e) => {
+                      const moveOn = rowPlace(e.currentTarget, addId);
+                      set((m) => ({ ...m, extras: m.extras.filter((y) => y.id !== x.id) }));
+                      moveOn();
+                    }}
+                  >
                     Remove
                   </Button>
                 </div>
@@ -234,7 +306,7 @@ function Extras({ model, set, issues }) {
                 </div>
                 {x.kind === "leap" && (
                   <>
-                    <Rules entry={x} update={(patch) => upd(x.id, patch)} />
+                    <Rules entry={x} update={(patch) => upd(x.id, patch)} wrong={wrong.on("number")} />
                     <div className="calx__row">
                       <Select
                         label={`${label} reads as a day of`}
@@ -254,16 +326,14 @@ function Extras({ model, set, issues }) {
                     </div>
                   </>
                 )}
-                {bad.map((p) => (
-                  <InlineError key={p.text}>{p.text}</InlineError>
-                ))}
+                {wrong.lines}
               </li>
             );
           })}
         </ul>
       )}
       <div className="row-wrap">
-        <Button type="button" size="sm" variant="ghost" onClick={() => set((m) => ({ ...m, extras: [...m.extras, newFestival(m, "festival")] }))}>
+        <Button type="button" id={addId} size="sm" variant="ghost" onClick={() => set((m) => ({ ...m, extras: [...m.extras, newFestival(m, "festival")] }))}>
           <Icon name="add" /> Add a festival day
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => set((m) => ({ ...m, extras: [...m.extras, newFestival(m, "leap")] }))}>
@@ -278,12 +348,26 @@ function Week({ model, set, issues }) {
   const week = model.week;
   const named = Array.isArray(week.names);
   const setWeek = (patch) => set((m) => ({ ...m, week: { ...m.week, ...patch } }));
-  const setLength = (n) => {
-    const length = Math.max(1, Math.min(30, n));
-    const names = named ? Array.from({ length }, (_, i) => week.names[i] ?? "") : null;
-    setWeek({ length, names, offset: Math.min(week.offset || 0, length - 1) });
+  // The length as it is being typed; null shows the model's.
+  const [typed, setTyped] = useState(null);
+  // What a shorter week cut off. "10" is typed through "1", so what a keystroke cuts has to come
+  // back when the next one makes the week longer again.
+  const [cut, setCut] = useState({ names: [], offset: 0 });
+  const onLength = (e) => {
+    setTyped(e.target.value);
+    const n = Number.parseInt(e.target.value, 10);
+    if (!Number.isInteger(n) || n < 1) return;
+    const length = Math.min(30, n);
+    const offset = Math.max(week.offset || 0, cut.offset);
+    const names = named ? [...week.names, ...cut.names.slice(week.names.length)] : [];
+    setCut({ names, offset: offset < length ? 0 : offset });
+    setWeek({
+      length,
+      names: named ? Array.from({ length }, (_, i) => names[i] ?? "") : null,
+      offset: Math.min(offset, length - 1),
+    });
   };
-  const bad = issues.filter((p) => p.id === "week");
+  const wrong = useWrong(issues)("week");
   return (
     <Section title="The week" className="calx__sec">
       <div className="calx__row">
@@ -292,8 +376,9 @@ function Week({ model, set, issues }) {
           type="number"
           min={1}
           max={30}
-          value={week.length}
-          onChange={(e) => setLength(Number.parseInt(e.target.value, 10) || 1)}
+          value={typed ?? week.length}
+          onChange={onLength}
+          onBlur={() => setTyped(null)}
         />
         <Check
           label="Give the days names"
@@ -308,6 +393,7 @@ function Week({ model, set, issues }) {
               <input
                 className="field"
                 aria-label={`Name of day ${i + 1} of the week`}
+                {...(String(n).trim() ? {} : wrong.on("name"))}
                 value={n}
                 maxLength={40}
                 onChange={(e) => setWeek({ names: week.names.map((x, j) => (j === i ? e.target.value : x)) })}
@@ -319,33 +405,37 @@ function Week({ model, set, issues }) {
       <Select
         label="Year 1 begins on"
         value={String(week.offset || 0)}
-        onChange={(e) => setWeek({ offset: Number(e.target.value) })}
+        onChange={(e) => {
+          setCut((was) => ({ ...was, offset: 0 }));
+          setWeek({ offset: Number(e.target.value) });
+        }}
         options={Array.from({ length: week.length }, (_, i) => ({
           value: String(i),
           label: named && week.names[i] ? week.names[i] : `Day ${i + 1}`,
         }))}
       />
-      {bad.map((p) => (
-        <InlineError key={p.text}>{p.text}</InlineError>
-      ))}
+      {wrong.lines}
     </Section>
   );
 }
 
 function Moons({ model, set, issues, definition }) {
+  const uid = useId();
+  const wrongWith = useWrong(issues);
   const upd = (i, patch) => set((m) => ({ ...m, moons: m.moons.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
   return (
-    <Section title="Moons" className="calx__sec">
+    <Section title="Moons" className="calx__sec" id={uid} tabIndex={-1}>
       {model.moons.length > 0 && (
         <ul className="calx__list">
           {model.moons.map((moon, i) => {
-            const bad = issues.filter((p) => p.id === `moon-${i}`);
+            const wrong = wrongWith(`moon-${i}`);
             return (
               <li key={i} className="calx__extra">
                 <div className="calx__row">
                   <input
                     className="field calx__name"
                     aria-label={`Name of moon ${i + 1}`}
+                    {...wrong.on("name")}
                     value={moon.name}
                     maxLength={60}
                     onChange={(e) => upd(i, { name: e.target.value })}
@@ -356,13 +446,26 @@ function Moons({ model, set, issues, definition }) {
                     min={0.1}
                     step="any"
                     aria-label={`Days in ${moon.name || `moon ${i + 1}`}’s cycle`}
+                    {...wrong.on("number")}
                     value={moon.cycle_days}
                     onChange={(e) => upd(i, { cycle_days: e.target.value === "" ? "" : Number(e.target.value) })}
                   />
                   <span className="calx__unit" aria-hidden="true">
                     days a cycle
                   </span>
-                  <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${moon.name || `moon ${i + 1}`}`} onClick={() => set((m) => ({ ...m, moons: m.moons.filter((_, j) => j !== i) }))}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    data-rowact="moon"
+                    aria-label={`Remove ${moon.name || `moon ${i + 1}`}`}
+                    onClick={(e) => {
+                      // "Add a moon" is off while something else in the calendar is unfinished.
+                      const moveOn = rowPlace(e.currentTarget, () => document.querySelector(`[id="${uid}-add"]:enabled`) ?? document.getElementById(uid));
+                      set((m) => ({ ...m, moons: m.moons.filter((_, j) => j !== i) }));
+                      moveOn();
+                    }}
+                  >
                     Remove
                   </Button>
                 </div>
@@ -374,9 +477,7 @@ function Moons({ model, set, issues, definition }) {
                     onChange={(date) => date && upd(i, withMoonDate(model, moon, date))}
                   />
                 ) : null}
-                {bad.map((p) => (
-                  <InlineError key={p.text}>{p.text}</InlineError>
-                ))}
+                {wrong.lines}
               </li>
             );
           })}
@@ -385,6 +486,7 @@ function Moons({ model, set, issues, definition }) {
       <div className="row-wrap">
         <Button
           type="button"
+          id={`${uid}-add`}
           size="sm"
           variant="ghost"
           disabled={model.moons.length >= 10 || !definition}

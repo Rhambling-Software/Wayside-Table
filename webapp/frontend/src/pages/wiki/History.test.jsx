@@ -63,3 +63,40 @@ it("says when there is no history yet", async () => {
 
   expect(await screen.findByText("No edit history yet.")).toBeInTheDocument();
 });
+
+describe("the list while it is read again (#1723)", () => {
+  const V1 = { id: "v1", title: "Odile Marsh", body: "An older bio.", created_at: "2026-04-01T12:00:00Z" };
+  const show = () =>
+    render(
+      <MemoryRouter>
+        <History />
+      </MemoryRouter>,
+    );
+
+  it("stays, with the keyboard on the button that was pressed", async () => {
+    let answer;
+    api.restoreLoreVersion.mockResolvedValue({});
+    api.fetchLoreVersions.mockResolvedValueOnce([V1]).mockReturnValueOnce(new Promise((ok) => (answer = ok)));
+    show();
+    await screen.findByText("An older bio.");
+    await userEvent.click(screen.getByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(api.fetchLoreVersions).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("An older bio.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Put back" })).toHaveFocus();
+
+    answer([{ ...V1, id: "v2", body: "The bio before that." }, V1]);
+    expect(await screen.findByText("The bio before that.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Put back" })[1]).toHaveFocus();
+  });
+
+  it("stays under a line saying it may be old when it can’t be read again", async () => {
+    api.restoreLoreVersion.mockResolvedValue({});
+    api.fetchLoreVersions.mockResolvedValueOnce([V1]).mockRejectedValueOnce(new Error("no"));
+    show();
+    await screen.findByText("An older bio.");
+    await userEvent.click(screen.getByRole("button", { name: "Put back" }));
+    expect(await screen.findByText("Quest Board couldn’t load history")).toBeInTheDocument();
+    expect(screen.getByText("The list below may be out of date.")).toBeInTheDocument();
+    expect(screen.getByText("An older bio.")).toBeInTheDocument();
+  });
+});
