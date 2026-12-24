@@ -452,6 +452,40 @@ def _rate_limit_delay(exc: ProviderRateLimited, attempt: int) -> float:
 # ── Acquire / release ─────────────────────────────────────────────────────────
 
 
+async def _keep_while_held(client, skey: str, okey: str, *, now: float) -> None:
+    """Make both lease keys outlive the longest lease in them (#1688).
+
+    One helper for ``acquire`` and ``renew``, because the two keys only mean
+    something together. If the order key goes first, the next caller ranks
+    first on an empty order and takes a slot that is still held. The window is
+    read off the leases rather than off the caller's ``ttl``: LLM leases differ
+    in length, and a short one must not cut a long one's keys short.
+    """
+    latest = await client.zrange(skey, -1, -1, withscores=True)
+    if not latest:
+        return
+    window = int(latest[0][1] - now + _LEASE_SLACK_SECONDS)
+    await client.expire(skey, window)
+    await client.expire(okey, window)
+
+
+async def _drop_orphans(client, skey: str, okey: str) -> None:
+    """Remove places in the order that no lease holds any more (#1688).
+
+    An order entry left behind by a lease that is gone outranks every newcomer
+    for good, and a one-slot provider then never serves again. The order is
+    read *before* the leases: ``acquire`` adds the lease first and its place
+    second, so a caller arriving in between is never taken for an orphan.
+    """
+    ordered = await client.zrange(okey, 0, -1)
+    if not ordered:
+        return
+    held = set(await client.zrange(skey, 0, -1))
+    orphans = [member for member in ordered if member not in held]
+    if orphans:
+        await client.zrem(okey, *orphans)
+
+
 async def acquire(
     kind: str,
     provider: str,
@@ -472,7 +506,6 @@ async def acquire(
         client = _redis()
         skey = slot_key(kind, provider, host)
         okey = _order_key(kind, provider, host)
-        expiry_window = int(ttl) + int(_LEASE_SLACK_SECONDS)
 
         expired = await client.zrangebyscore(skey, "-inf", now)
         if expired:
@@ -486,13 +519,13 @@ async def acquire(
                 provider,
                 host,
             )
+        await _drop_orphans(client, skey, okey)
 
         seq = await client.incr(_seq_key(kind, provider, host))
         await client.expire(_seq_key(kind, provider, host), _SEQ_TTL_SECONDS)
         await client.zadd(skey, {lease_id: now + ttl})
         await client.zadd(okey, {lease_id: seq})
-        await client.expire(skey, expiry_window)
-        await client.expire(okey, expiry_window)
+        await _keep_while_held(client, skey, okey, now=now)
         await _write_meta(client, kind, provider, host, limit)
 
         if limit is not None:
@@ -607,12 +640,18 @@ async def renew(lease: Lease) -> bool:
         return False
     client = _redis()
     skey = slot_key(lease.kind, lease.provider, lease.host)
+    now = time.time()
     changed = await client.zadd(
-        skey, {lease.lease_id: time.time() + lease.ttl}, xx=True, ch=True
+        skey, {lease.lease_id: now + lease.ttl}, xx=True, ch=True
     )
     if not changed:
         return False
-    await client.expire(skey, int(lease.ttl) + int(_LEASE_SLACK_SECONDS))
+    await _keep_while_held(
+        client,
+        skey,
+        _order_key(lease.kind, lease.provider, lease.host),
+        now=now,
+    )
     return True
 
 
@@ -1029,8 +1068,10 @@ async def queue_snapshot() -> list[dict]:
         limit = meta.get("limit")
 
         skey = slot_key(kind, provider, host)
-        await client.zremrangebyscore(skey, "-inf", now)
-        in_use = int(await client.zcard(skey) or 0)
+        # Counted, not pruned: reclaiming a dead lease takes its place in the
+        # order with it, which is ``acquire``'s job. Pruning here left the
+        # place behind, so opening the page could stop the queue (#1688).
+        in_use = len(await client.zrangebyscore(skey, f"({now}", "+inf"))
         waiting = await waiting_count(kind, provider, host)
         typical = await typical_hold_seconds(kind, provider, host)
 

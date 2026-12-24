@@ -129,6 +129,33 @@ async def test_the_two_sides_resolve_independently(db, campaign):
     assert asr.endpoint_url == INSTANCE_ASR_URL
 
 
+async def test_one_campaigns_address_is_never_anothers(db, campaign):
+    """An override belongs to its campaign: another one gets the instance's."""
+    other = Campaign(
+        name="Other Table", game_system="D&D 5e", owner_id=campaign.owner_id
+    )
+    db.add(other)
+    await db.flush()
+    await _set_instance_defaults(db)
+    await _enable_overrides(db)
+    await _write_override(
+        db,
+        campaign.id,
+        llm_endpoint_url=CAMPAIGN_LLM_URL,
+        asr_endpoint_url=CAMPAIGN_ASR_URL,
+    )
+
+    own_llm = await settings_service.get_llm_config(db, campaign_id=campaign.id)
+    own_asr = await settings_service.get_whisper_config(db, campaign_id=campaign.id)
+    assert (own_llm.endpoint_url, own_llm.campaign_address) == (CAMPAIGN_LLM_URL, True)
+    assert (own_asr.endpoint_url, own_asr.campaign_address) == (CAMPAIGN_ASR_URL, True)
+
+    llm = await settings_service.get_llm_config(db, campaign_id=other.id)
+    asr = await settings_service.get_whisper_config(db, campaign_id=other.id)
+    assert (llm.endpoint_url, llm.campaign_address) == (INSTANCE_LLM_URL, False)
+    assert (asr.endpoint_url, asr.campaign_address) == (INSTANCE_ASR_URL, False)
+
+
 async def test_a_blank_endpoint_is_not_an_override(db, campaign):
     """A row full of whitespace must resolve as "nothing set", not as a broken
     endpoint. A GM who clears the field is asking for the instance default."""
@@ -249,6 +276,12 @@ async def test_require_llm_config_blames_the_campaign_when_the_campaign_is_wrong
         "http://10.1.1.7:8080/v1",
         "http://169.254.169.254/latest/meta-data/",
         "http://192.168.0.10/v1",
+        "http://localhost.:11434",
+        "http://127.1:11434",
+        "http://0x7f.0.0.1:11434",
+        "http://169.254.43518/latest/meta-data/",
+        "http://[::ffff:10.1.1.7]:8080/v1",
+        "http://[fd00:ec2::254]/latest/meta-data/",
     ],
 )
 async def test_a_private_range_endpoint_is_refused(db, campaign, gm_client, blocked):

@@ -156,8 +156,9 @@ class Settings(BaseSettings):
     # Shared secret sent as X-Bot-Key in outbound calls from Quest Board to the bot.
     # In a co-hosted deployment both sides read this from the same .env file.
     bot_api_key: str = ""
-    # Self-hosted compatibility flag for admin-configured outbound bot/AI endpoints.
-    # When false, private-network IPs remain blocked to reduce SSRF risk.
+    # Self-hosted compatibility flag for outbound bot/AI endpoints. When false,
+    # private-network IPs remain blocked to reduce SSRF risk. A campaign's own AI
+    # address is also checked by where its name leads (services/guarded_http.py).
     allow_private_service_urls: bool = False
     # Additional trusted single-label hostnames for internal services, comma-separated.
     # Example: "qwen35,whisperbox,botlab"

@@ -862,6 +862,15 @@ allowance for the bundled `whisper` / `ollama` / `llamacpp` compose hostnames,
 plus anything in `TRUSTED_INTERNAL_SERVICE_HOSTS`), and validation of the
 provider name against the adapter registry.
 
+A GM's address is checked a second time when Quest Board connects to it, by the
+address its host name leads to. A name that leads to this machine or to a
+private address is refused, and the run fails with a message that says so. If a
+group's own server really is on your network, set
+`ALLOW_PRIVATE_SERVICE_URLS=true`, which allows private addresses but not this
+machine. A single-label name can go in `TRUSTED_INTERNAL_SERVICE_HOSTS`
+instead. Cloud-metadata addresses are refused either way. Your own addresses in
+Admin aren't checked this second time.
+
 ### The four things to know before you enable it
 
 **Campaign keys are encrypted with the same key as your own.** They use

@@ -25,7 +25,13 @@ from app.models.lore_entry import LoreAttachment, LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.map import Atlas, Map
 from app.models.user import User
-from app.services import files_service, image_service, media_limits, stored_files
+from app.services import (
+    files_service,
+    guarded_http,
+    image_service,
+    media_limits,
+    stored_files,
+)
 from tests.wiki.test_handouts_api import _MINIMAL_PDF
 
 PUBLIC = "93.184.216.34"
@@ -152,8 +158,8 @@ async def test_an_address_that_resolves_to_a_non_public_ip_is_refused(wire, ip):
 
 
 def test_a_plain_public_ipv6_address_is_not_blocked():
-    assert not image_service._is_blocked_ip("2606:4700:4700::1111")
-    assert not image_service._is_blocked_ip(PUBLIC)
+    assert not guarded_http.is_blocked_ip("2606:4700:4700::1111")
+    assert not guarded_http.is_blocked_ip(PUBLIC)
 
 
 async def test_a_public_address_is_fetched(wire):

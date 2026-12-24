@@ -36,10 +36,11 @@ class FakeRedis:
     Sorted sets are dicts of member -> score, ordered by ``(score, member)`` on
     read, which is what makes ``zrank`` mean what Redis means by it.
 
-    TTLs are recorded and never enforced. Expiry is driven instead by moving the
-    clock the slot service reads, because that is the thing that actually
-    decides whether a lease is live — a fake that expired keys on its own would
-    be asserting its own timer.
+    Keys expire, on the clock the slot service reads (``provider_slots.time``),
+    so a test that moves that clock moves both kinds of expiry at once: the
+    lease's own score and the key's TTL. They used to be recorded and never
+    enforced, and a key that ran out before the leases in it went unseen
+    (#1688).
     """
 
     def __init__(self) -> None:
@@ -47,10 +48,26 @@ class FakeRedis:
         self.zsets: dict[str, dict[str, float]] = {}
         self.lists: dict[str, list[str]] = {}
         self.ttls: dict[str, int] = {}
+        self._deadlines: dict[str, float] = {}
+
+    def _expire_due(self) -> None:
+        now = provider_slots.time.time()
+        for key in [k for k, at in self._deadlines.items() if now >= at]:
+            self._forget(key)
+
+    def _forget(self, key: str) -> bool:
+        self.ttls.pop(key, None)
+        self._deadlines.pop(key, None)
+        stores = (self.strings, self.zsets, self.lists)
+        return any([store.pop(key, None) is not None for store in stores])
+
+    def _exists(self, key: str) -> bool:
+        return bool(key in self.strings or self.zsets.get(key) or self.lists.get(key))
 
     # ── sorted sets ───────────────────────────────────────────────────────────
 
     def _z(self, key: str) -> dict[str, float]:
+        self._expire_due()
         return self.zsets.setdefault(key, {})
 
     def _ordered(self, key: str) -> list[str]:
@@ -82,10 +99,27 @@ class FakeRedis:
     async def zcard(self, key):
         return len(self._z(key))
 
+    async def zrange(self, key, start, end, withscores=False):
+        members = self._ordered(key)[start : (None if end == -1 else end + 1)]
+        if withscores:
+            return [(m, self._z(key)[m]) for m in members]
+        return members
+
     async def zrangebyscore(self, key, minimum, maximum):
-        lo = float("-inf") if minimum in ("-inf", b"-inf") else float(minimum)
-        hi = float("inf") if maximum in ("+inf", b"+inf") else float(maximum)
-        return [m for m in self._ordered(key) if lo <= self._z(key)[m] <= hi]
+        """Inclusive bounds, or exclusive when written ``"(<score>"``."""
+
+        def bound(value):
+            text = str(value)
+            return float(text.lstrip("(")), text.startswith("(")
+
+        (lo, above), (hi, below) = bound(minimum), bound(maximum)
+        z = self._z(key)
+        return [
+            m
+            for m in self._ordered(key)
+            if (z[m] > lo if above else z[m] >= lo)
+            and (z[m] < hi if below else z[m] <= hi)
+        ]
 
     async def zremrangebyscore(self, key, minimum, maximum):
         doomed = await self.zrangebyscore(key, minimum, maximum)
@@ -94,29 +128,38 @@ class FakeRedis:
     # ── strings ───────────────────────────────────────────────────────────────
 
     async def incr(self, key):
+        self._expire_due()
         value = int(self.strings.get(key, "0")) + 1
         self.strings[key] = str(value)
         return value
 
     async def set(self, key, value, ex=None, **_):
+        self._forget(key)
         self.strings[key] = value
         if ex:
-            self.ttls[key] = ex
+            await self.expire(key, ex)
         return True
 
     async def get(self, key):
+        self._expire_due()
         return self.strings.get(key)
 
     async def delete(self, *keys):
-        return sum(1 for k in keys if self.strings.pop(k, None) is not None)
+        self._expire_due()
+        return sum(1 for k in keys if self._forget(k))
 
     async def expire(self, key, seconds):
+        self._expire_due()
+        if not self._exists(key):
+            return False
         self.ttls[key] = seconds
+        self._deadlines[key] = provider_slots.time.time() + seconds
         return True
 
     # ── lists ─────────────────────────────────────────────────────────────────
 
     async def lpush(self, key, *values):
+        self._expire_due()
         self.lists.setdefault(key, [])[0:0] = [str(v) for v in reversed(values)]
         return len(self.lists[key])
 
@@ -126,12 +169,14 @@ class FakeRedis:
         return True
 
     async def lrange(self, key, start, end):
+        self._expire_due()
         items = self.lists.get(key, [])
         return items[start : (None if end == -1 else end + 1)]
 
     # ── scan ──────────────────────────────────────────────────────────────────
 
     async def scan_iter(self, match=None, count=None):
+        self._expire_due()
         for key in list(self.strings):
             if match is None or fnmatch.fnmatch(key, match):
                 yield key
@@ -139,7 +184,7 @@ class FakeRedis:
     # ── for the tests ─────────────────────────────────────────────────────────
 
     def in_use(self, kind, provider, host) -> int:
-        return len(self.zsets.get(provider_slots.slot_key(kind, provider, host), {}))
+        return len(self._z(provider_slots.slot_key(kind, provider, host)))
 
 
 def install_fake_redis(monkeypatch) -> FakeRedis:

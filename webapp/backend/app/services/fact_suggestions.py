@@ -604,6 +604,44 @@ async def _candidates(
     )
 
 
+async def _lines(db: AsyncSession, session_id: uuid.UUID) -> list[TranscriptSegment]:
+    """The session's lines as they are in the database now."""
+    rows = await db.scalars(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.session_id == session_id)
+        .order_by(TranscriptSegment.seq)
+        .execution_options(populate_existing=True)
+    )
+    return list(rows)
+
+
+async def _lines_to_store_from(
+    db: AsyncSession, session: Session
+) -> list[TranscriptSegment]:
+    """The session's lines, held still until the next commit (#1690).
+
+    The model takes a while, and the lines it was shown may have been erased,
+    corrected or put in the bin since. An erasure removes the suggestions it
+    can see, so one stored after it from the old lines would bring the words
+    back. Under the erasure lock there is no "after": either the erasure is
+    finished and these are the lines it left, or it waits and then finds the
+    suggestion. Empty when the session or its transcript is gone.
+    """
+    from app.retention import readable_transcript
+    from app.services import member_erasure
+
+    await member_erasure.lock(db, session.campaign_id)
+    held = await db.scalar(
+        select(Session.id).where(Session.id == session.id).with_for_update()
+    )
+    if held is None:
+        return []
+    await db.refresh(session, ["transcript", "transcript_trashed_at"])
+    if readable_transcript(session) is None:
+        return []
+    return await _lines(db, session.id)
+
+
 async def suggest_for_session(
     db: AsyncSession, session_id: uuid.UUID
 ) -> dict[str, int] | None:
@@ -618,17 +656,7 @@ async def suggest_for_session(
     # A transcript in the bin is sent to no model (#680).
     if readable_transcript(session) is None:
         return None
-    segments = list(
-        (
-            await db.execute(
-                select(TranscriptSegment)
-                .where(TranscriptSegment.session_id == session_id)
-                .order_by(TranscriptSegment.seq)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    segments = await _lines(db, session_id)
     if not segments:
         return None
     try:
@@ -645,9 +673,8 @@ async def suggest_for_session(
     for entry in entries:
         etype = wiki_facts.type_value(entry.entry_type)
         aliases = _other_names(entry)
-        excerpts = excerpts_for(
-            segments, mention_pattern([entry.title or "", *aliases])
-        )
+        pattern = mention_pattern([entry.title or "", *aliases])
+        excerpts = excerpts_for(segments, pattern)
         keep: list[dict] = []
         if excerpts:
             counts["pages_asked"] += 1
@@ -682,6 +709,14 @@ async def suggest_for_session(
                 counts["failed_calls"] += 1
                 # The page's earlier suggestions stand: nothing was learned.
                 continue
+            segments = await _lines_to_store_from(db, session)
+            if not segments:
+                # Nothing left to quote. What removed the lines removed the
+                # suggestions made from them.
+                await db.commit()
+                break
+            # Checked against the lines as they are now, not as they were sent.
+            excerpts = excerpts_for(segments, pattern)
             keep = validate_changes(
                 payload.get("changes"),
                 entry_type=etype,

@@ -42,7 +42,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
     from app.models.transcript_segment import TranscriptSegment
     from app.providers.asr import transcribe_to_completion
     from app.providers.errors import ProviderRateLimitError
-    from app.providers.registry import resolve_asr_provider
+    from app.providers.registry import asr_provider_for
     from app.services import (
         campaign_service,
         fact_suggestions,
@@ -143,12 +143,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             audio_seconds = float(audio_duration_seconds(wav) or 0.0)
 
             # ── The server must be able to separate voices ──────────────────
-            provider = resolve_asr_provider(
-                whisper_cfg.endpoint_url,
-                provider=whisper_cfg.provider,
-                api_key=whisper_cfg.api_key,
-                model=whisper_cfg.model,
-            )
+            provider = asr_provider_for(whisper_cfg)
             discover = getattr(provider, "discover_capabilities", None)
             caps = await discover() if discover else provider.capabilities
             if not getattr(caps, "diarization", False):

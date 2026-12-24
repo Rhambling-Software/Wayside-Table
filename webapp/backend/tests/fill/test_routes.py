@@ -879,6 +879,29 @@ async def test_a_player_under_players_suggest_gets_proposals_not_pages(api, worl
     assert "Hask" not in [e["title"] for e in listing.json()]
 
 
+async def test_a_suggested_handout_keeps_who_may_read_it(api, world, db):
+    await _mode(api, world, wiki_edit.SUGGEST_MODE)
+    got = await _save(
+        api,
+        world,
+        {
+            "page": _page_in(
+                "A letter to my brother",
+                entry_type="document",
+                body="I am working for the Duke.",
+                audience={"kind": "mine"},
+                facts_dismissed=["Written by"],
+            )
+        },
+        who="priya",
+        expect=202,
+    )
+    entry = await db.get(LoreEntry, uuid.UUID(got["page_id"]))
+    assert entry.audience_kind == "mine"
+    assert entry.audience_user_id == world.id("priya")
+    assert entry.facts_dismissed == ["Written by"]
+
+
 async def test_a_suggestion_is_not_held_to_the_name_check(api, world, db):
     """As a hand-made suggestion isn't: the GMs settle the name when they accept."""
     await _mode(api, world, wiki_edit.SUGGEST_MODE)

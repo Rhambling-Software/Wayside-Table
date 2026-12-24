@@ -187,9 +187,10 @@ SEGMENT_USES = {
     ),
     ("models/session.py", "<module>"): "the relationship's annotation",
     # Facts the session may have changed (#1280).
-    ("services/fact_suggestions.py", "suggest_for_session"): (
-        "rows are read only after readable_transcript(session) is not None"
+    ("services/fact_suggestions.py", "_lines"): (
+        "both callers read them only after readable_transcript(session) is " "not None"
     ),
+    ("services/fact_suggestions.py", "_lines_to_store_from"): "a type annotation",
     ("services/fact_suggestions.py", "sessions_to_backfill"): (
         "an EXISTS on the rows, filtered on transcript_trashed_at IS NULL"
     ),

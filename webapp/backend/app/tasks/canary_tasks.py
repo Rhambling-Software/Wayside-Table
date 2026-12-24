@@ -97,17 +97,13 @@ async def _check_asr(whisper) -> tuple[bool | None, str, str]:
     from pathlib import Path
 
     from app.providers.asr import transcribe_to_completion
-    from app.providers.registry import resolve_asr_provider
+    from app.providers.registry import asr_provider_for
 
     if whisper is None:
         return None, "", "ASR endpoint is not configured"
 
     try:
-        provider = resolve_asr_provider(
-            whisper.endpoint_url,
-            provider=whisper.provider,
-            api_key=whisper.api_key,
-        )
+        provider = asr_provider_for(whisper)
     except Exception as exc:
         return False, whisper.provider or "", _truncate(exc)
 

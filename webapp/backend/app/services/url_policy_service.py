@@ -1,7 +1,10 @@
 """Validation helpers for admin-configured outbound service URLs."""
 
+import socket
 from ipaddress import ip_address
 from urllib.parse import SplitResult, urlsplit, urlunsplit
+
+from app.services.guarded_http import is_local_or_metadata_ip, is_metadata_ip
 
 # Exact hosts only — a suffix match would accept discord.com.evil.example.
 DISCORD_WEBHOOK_HOSTS = frozenset(
@@ -92,13 +95,28 @@ def same_service_address(one: str | None, other: str | None) -> bool:
     return origin(one) is not None and origin(one) == origin(other)
 
 
+def _is_shortened_ip(hostname: str) -> bool:
+    """Whether the resolver would read *hostname* as an IPv4 address although
+    it is not written as one: ``127.1``, ``0x7f.0.0.1``, ``2130706433``."""
+    try:
+        socket.inet_aton(hostname)
+    except (OSError, UnicodeEncodeError):
+        return False
+    return True
+
+
 def normalize_service_url(
     raw_url: str | None,
     *,
     allowed_internal_hosts: set[str] | None = None,
     allow_private_ip_targets: bool = False,
 ) -> str:
-    """Normalize and validate an outbound service URL."""
+    """Normalize and validate an outbound service URL.
+
+    This judges what is written. Where a name leads is only known when the
+    connection is made, and a campaign's own address is checked again there
+    (``app.services.guarded_http``).
+    """
     if raw_url is None:
         return ""
 
@@ -118,21 +136,34 @@ def normalize_service_url(
     if parsed.username or parsed.password:
         raise ValueError("Service URL must not include embedded credentials")
 
-    hostname = parsed.hostname.lower()
+    # "localhost." is localhost: a trailing dot only says the name is complete.
+    hostname = parsed.hostname.lower().removesuffix(".")
+    if not hostname:
+        raise ValueError("Service URL must include a hostname")
     if hostname in {"localhost"} or hostname.endswith(".localhost"):
         raise ValueError("Localhost service URLs are not allowed")
 
-    if hostname in allowed_internal_hosts:
-        pass
-    else:
-        try:
-            addr = ip_address(hostname)
-        except ValueError:
+    try:
+        addr = ip_address(hostname)
+    except ValueError:
+        addr = None
+
+    if addr is not None and is_metadata_ip(hostname):
+        # No setting allows these: they hand out the host's credentials.
+        raise ValueError("Private or local service URLs are not allowed")
+
+    if hostname not in allowed_internal_hosts:
+        if addr is None:
+            if _is_shortened_ip(hostname):
+                raise ValueError("Service URL must write its IP address in full")
             if "." not in hostname:
                 raise ValueError("Untrusted internal hostname is not allowed")
         else:
+            # An IPv4 address written as an IPv6 one is the IPv4 address.
+            addr = getattr(addr, "ipv4_mapped", None) or addr
             if (
-                addr.is_loopback
+                is_local_or_metadata_ip(hostname)
+                or addr.is_loopback
                 or addr.is_link_local
                 or addr.is_multicast
                 or addr.is_reserved
@@ -143,9 +174,10 @@ def normalize_service_url(
                 raise ValueError("Private or local service URLs are not allowed")
 
     path = parsed.path.rstrip("/")
+    host = f"[{hostname}]" if ":" in hostname else hostname
     normalized = SplitResult(
         scheme=parsed.scheme,
-        netloc=f"{hostname}:{parsed.port}" if parsed.port else hostname,
+        netloc=f"{host}:{parsed.port}" if parsed.port else host,
         path=path,
         query="",
         fragment="",

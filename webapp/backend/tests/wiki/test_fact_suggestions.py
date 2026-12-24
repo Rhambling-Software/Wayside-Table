@@ -15,14 +15,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreSessionAppearance, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
-from app.models.session import SessionStatus
+from app.models.session import Session, SessionStatus
 from app.models.session_beat import SummarisationRun
 from app.models.transcript_segment import TranscriptSegment
 from app.providers.llm import LLMConfig
@@ -30,6 +31,7 @@ from app.services import (
     attention_service,
     fact_suggestions,
     llm_service,
+    member_erasure,
     settings_service,
 )
 
@@ -427,6 +429,129 @@ async def test_a_failed_call_is_counted_and_keeps_the_pages_earlier_ones(
     counts = await fact_suggestions.suggest_for_session(db, session.id)
     assert counts["failed_calls"] == 1
     assert len(await _pending(db, session)) == 1
+
+
+async def _erase(db, session, speaker) -> None:
+    """What an erasure does to a member's lines, from another connection."""
+    await db.execute(
+        update(TranscriptSegment)
+        .where(
+            TranscriptSegment.session_id == session.id,
+            TranscriptSegment.speaker_label == speaker,
+        )
+        .values(text="[removed]", speaker_label="Removed")
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def test_words_erased_while_the_model_writes_are_not_stored(
+    db, world, model, monkeypatch
+):
+    """The erasure ends while this run waits for its lock, after the model has
+    answered from the old lines (#1690)."""
+    session, *_ = await _setup(db, world)
+    model.reply = {"changes": [_change()]}
+    locked = []
+
+    async def _lock(_db, campaign_id):
+        assert len(model.calls) == 1
+        locked.append(campaign_id)
+        await _erase(db, session, "Dana")
+
+    monkeypatch.setattr(member_erasure, "lock", _lock)
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+    assert locked == [session.campaign_id]
+    assert await _pending(db, session) == []
+    assert counts["suggested"] == 0 and counts["dropped_no_quote"] == 1
+
+
+async def test_a_line_deleted_while_the_model_writes_is_not_quoted(
+    db, world, model, monkeypatch
+):
+    session, *_ = await _setup(db, world)
+
+    async def _answer(prompt, target, **kwargs):
+        await db.execute(
+            delete(TranscriptSegment)
+            .where(
+                TranscriptSegment.session_id == session.id,
+                TranscriptSegment.speaker_label == "Dana",
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return json.dumps({"changes": [_change()]})
+
+    monkeypatch.setattr(llm_service, "generate_structured_text", _answer)
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+    assert await _pending(db, session) == []
+    assert counts["dropped_no_quote"] == 1
+
+
+async def test_a_speaker_renamed_while_the_model_writes_is_named_as_now(
+    db, world, model, monkeypatch
+):
+    session, *_ = await _setup(db, world)
+
+    async def _answer(prompt, target, **kwargs):
+        await db.execute(
+            update(TranscriptSegment)
+            .where(TranscriptSegment.speaker_label == "Dana")
+            .values(speaker_label="Joss")
+            .execution_options(synchronize_session=False)
+        )
+        return json.dumps({"changes": [_change()]})
+
+    monkeypatch.setattr(llm_service, "generate_structured_text", _answer)
+    await fact_suggestions.suggest_for_session(db, session.id)
+    (s,) = await _pending(db, session)
+    assert s.speaker == "Joss"
+
+
+async def test_the_next_page_is_asked_about_from_the_lines_as_they_are_now(
+    db, world, model, monkeypatch
+):
+    session, *_ = await _setup(db, world)
+    await _page(db, world, session, title="The Tidewatch", entry_type="organization")
+    prompts = []
+
+    async def _answer(prompt, target, **kwargs):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            await _erase(db, session, "Wren")
+        return json.dumps({"changes": []})
+
+    # Both pages are named in a line Wren says; Dana's line names both too.
+    line = await db.scalar(select(TranscriptSegment).where(TranscriptSegment.seq == 8))
+    line.text = "Captain Harrow left the Tidewatch, some say."
+    await db.flush()
+    monkeypatch.setattr(llm_service, "generate_structured_text", _answer)
+    await fact_suggestions.suggest_for_session(db, session.id)
+    assert len(prompts) == 2
+    assert "swore to the Tidewatch" in prompts[0]
+    assert "swore to the Tidewatch" not in prompts[1]
+
+
+async def test_a_transcript_binned_while_the_model_writes_ends_the_run(
+    db, world, model, monkeypatch
+):
+    session, *_ = await _setup(db, world)
+    await _page(db, world, session, title="The Tidewatch", entry_type="organization")
+    calls = []
+
+    async def _answer(prompt, target, **kwargs):
+        calls.append(prompt)
+        await db.execute(
+            update(Session)
+            .where(Session.id == session.id)
+            .values(transcript_trashed_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        )
+        return json.dumps({"changes": [_change()]})
+
+    monkeypatch.setattr(llm_service, "generate_structured_text", _answer)
+    await fact_suggestions.suggest_for_session(db, session.id)
+    assert len(calls) == 1
+    assert await _pending(db, session) == []
 
 
 async def test_a_rerun_replaces_pending_and_never_a_decided_one(db, world, model):

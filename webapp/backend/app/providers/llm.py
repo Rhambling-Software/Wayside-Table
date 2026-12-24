@@ -121,6 +121,11 @@ class LLMConfig:
     upgrade; ``registry.resolve_llm_provider`` logs whenever it has to guess.
     """
 
+    campaign_address: bool = False
+    """Whether a GM typed the address, for their own campaign. The connection
+    is then checked (``app.services.guarded_http``); an administrator's is not.
+    """
+
 
 class SchemaEnforcement(Enum):
     """How seriously a provider takes a JSON schema.

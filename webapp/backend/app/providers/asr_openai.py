@@ -98,6 +98,7 @@ from app.providers.asr import (
     segments_to_words,
     words_to_segments,
 )
+from app.services.guarded_http import ai_client
 from app.providers.errors import (
     ProviderError,
     ProviderInputTooLargeError,
@@ -319,8 +320,11 @@ class OpenAiCompatibleAsrProvider:
         endpoint_url: str,
         api_key: str = "",
         model: str = "",
+        *,
+        campaign_address: bool = False,
     ) -> None:
         self.endpoint_url = (endpoint_url or "").rstrip("/")
+        self.campaign_address = campaign_address
         self.api_key = api_key
         self.model = (model or "").strip()
         self.capabilities = AsrCapabilities(
@@ -407,7 +411,9 @@ class OpenAiCompatibleAsrProvider:
             len(terms),
         )
 
-        async with httpx.AsyncClient(timeout=_transcribe_timeout()) as client:
+        async with ai_client(
+            timeout=_transcribe_timeout(), campaign_address=self.campaign_address
+        ) as client:
             with audio_path.open("rb") as fh:
                 resp = await client.post(
                     transcription_url(self.endpoint_url),

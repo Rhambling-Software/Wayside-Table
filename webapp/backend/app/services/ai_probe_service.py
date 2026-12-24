@@ -55,15 +55,10 @@ async def probe_asr(config) -> dict:
     session audio is involved.
     """
     from app.providers.asr import transcribe_to_completion
-    from app.providers.registry import resolve_asr_provider
+    from app.providers.registry import asr_provider_for
 
     try:
-        provider = resolve_asr_provider(
-            config.endpoint_url,
-            provider=config.provider,
-            api_key=config.api_key,
-            model=config.model,
-        )
+        provider = asr_provider_for(config)
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 

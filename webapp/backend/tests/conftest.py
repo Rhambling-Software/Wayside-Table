@@ -248,7 +248,7 @@ def stub_asr_health_probe(request, monkeypatch):
         return
     from app.providers import asr as asr_module
 
-    async def _probe_unreachable(endpoint_url, *, api_key="", force=False):
+    async def _probe_unreachable(endpoint_url, *, api_key="", force=False, **_kwargs):
         return asr_module._local_whisper_capabilities(None)
 
     monkeypatch.setattr(

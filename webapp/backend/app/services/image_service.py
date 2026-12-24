@@ -25,7 +25,6 @@ import functools
 import gc
 import hashlib
 import io
-import ipaddress
 import logging
 import os
 import re
@@ -46,6 +45,7 @@ import magic
 from PIL import Image, UnidentifiedImageError
 
 from app.config import settings
+from app.services.guarded_http import GuardedBackend, guarded_transport, is_blocked_ip
 
 log = logging.getLogger(__name__)
 
@@ -100,29 +100,6 @@ _EXTENSION = {
     "image/gif": ".gif",
 }
 
-# Private / reserved IP ranges to block for SSRF protection.
-_BLOCKED_NETWORKS = [
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("169.254.0.0/16"),  # link-local
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),
-    ipaddress.ip_network("fe80::/10"),
-    # Transition prefixes that carry an IPv4 address inside them. No picture
-    # host needs one, and Python calls 64:ff9b::/96 global, so they are
-    # blocked outright (and their embedded IPv4 address is checked as well).
-    ipaddress.ip_network("64:ff9b::/96"),  # NAT64
-    ipaddress.ip_network("64:ff9b:1::/48"),  # local-use NAT64
-    ipaddress.ip_network("2002::/16"),  # 6to4
-    ipaddress.ip_network("2001::/32"),  # Teredo
-    ipaddress.ip_network("fec0::/10"),  # deprecated site-local
-    ipaddress.ip_network("::/96"),  # IPv4-compatible (deprecated)
-    ipaddress.ip_network("224.0.0.0/4"),  # IPv4 multicast
-    ipaddress.ip_network("ff00::/8"),  # IPv6 multicast
-]
-
 _URL_IMPORT_TIMEOUT = 15.0
 _URL_IMPORT_MAX_BYTES = settings.media_max_upload_bytes
 
@@ -132,68 +109,11 @@ class ImageError(ValueError):
 
 
 #: Cloud instance-metadata addresses: never reachable, even for a trusted host.
-_METADATA_IPS = frozenset(
-    ipaddress.ip_address(a)
-    for a in (
-        "169.254.169.254",  # AWS, GCP, Azure, most others
-        "169.254.170.2",  # AWS ECS task credentials
-        "100.100.100.200",  # Alibaba
-        "fd00:ec2::254",  # AWS IPv6
-    )
-)
-
-
-def _is_metadata_ip(ip_str: str) -> bool:
-    try:
-        addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
-    except ValueError:
-        return True
-    candidates = [addr]
-    if addr.version == 6:
-        candidates += [a for a in (addr.ipv4_mapped, addr.sixtofour) if a is not None]
-        if addr in ipaddress.ip_network("64:ff9b::/96"):
-            candidates.append(ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF))
-    return any(a in _METADATA_IPS for a in candidates)
-
-
 def _private_ok(hostname: str, allow_private_host: str | None) -> bool:
     """Whether *hostname* is the one host allowed a private address."""
     return bool(allow_private_host) and (
         (hostname or "").lower() == allow_private_host.lower()
     )
-
-
-def _is_blocked_ip(ip_str: str, private_ok: bool = False) -> bool:
-    """Whether *ip_str* is anything but a public address (#1181).
-
-    The listed ranges, and then anything Python does not call global
-    (``0.0.0.0/8``, carrier-grade NAT ``100.64.0.0/10``, documentation and
-    benchmarking ranges, multicast, reserved), so a range nobody thought to
-    list is refused rather than allowed. An IPv4 address written as an IPv6
-    one (``::ffff:10.0.0.1``) is judged as the IPv4 address it is. A scope id
-    (``fe80::1%eth0``) is dropped first; an address that does not parse is
-    blocked."""
-    if _is_metadata_ip(ip_str):
-        return True
-    if private_ok:
-        # One trusted host (an administrator listed it): its own private,
-        # loopback or link-local address is fine; nothing else changes.
-        return False
-    try:
-        addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
-    except ValueError:
-        return True
-    if addr.version == 6:
-        embedded = [addr.ipv4_mapped, addr.sixtofour]
-        if addr.teredo is not None:
-            embedded.append(addr.teredo[1])
-        if addr in ipaddress.ip_network("64:ff9b::/96"):
-            embedded.append(ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF))
-        if any(v4 is not None and _is_blocked_ip(str(v4)) for v4 in embedded):
-            return True
-    if any(addr in net for net in _BLOCKED_NETWORKS):
-        return True
-    return not addr.is_global
 
 
 def _resolve_and_check(hostname: str, private_ok: bool = False) -> None:
@@ -205,7 +125,7 @@ def _resolve_and_check(hostname: str, private_ok: bool = False) -> None:
         raise ImageError(f"Could not resolve hostname: {exc}") from exc
     for _family, _type, _proto, _canonname, sockaddr in results:
         ip = sockaddr[0]
-        if _is_blocked_ip(ip, private_ok):
+        if is_blocked_ip(ip, private_ok):
             raise ImageError("URL resolves to a private or reserved address")
 
 
@@ -2048,7 +1968,7 @@ async def _check_fetchable_url(url: str, allow_private_host: str | None = None) 
     return hostname
 
 
-class _GuardedBackend:
+class _GuardedBackend(GuardedBackend):
     """An httpcore network backend that connects only to public addresses.
 
     The check before a request resolves the name once; the connection resolves
@@ -2059,50 +1979,17 @@ class _GuardedBackend:
     certificates are checked as always."""
 
     def __init__(self, allow_private_host: str | None = None) -> None:
-        import httpcore
-
-        self._inner = httpcore.AnyIOBackend()
-        self._allow_private_host = allow_private_host
-
-    async def connect_tcp(
-        self, host, port, timeout=None, local_address=None, socket_options=None
-    ):
-        results = await asyncio.to_thread(
-            socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM
+        super().__init__(
+            lambda host, ip: is_blocked_ip(ip, _private_ok(host, allow_private_host)),
+            lambda: ImageError("URL resolves to a private or reserved address"),
         )
-        addresses = [sockaddr[0] for *_rest, sockaddr in results]
-        private_ok = _private_ok(host, self._allow_private_host)
-        if not addresses or any(_is_blocked_ip(ip, private_ok) for ip in addresses):
-            raise ImageError("URL resolves to a private or reserved address")
-        return await self._inner.connect_tcp(
-            addresses[0],
-            port,
-            timeout=timeout,
-            local_address=local_address,
-            socket_options=socket_options,
-        )
-
-    async def connect_unix_socket(self, *args, **kwargs):
-        raise ImageError("Invalid URL.")
-
-    async def sleep(self, seconds: float) -> None:
-        await self._inner.sleep(seconds)
 
 
 def _guarded_transport(
     allow_private_host: str | None = None,
 ) -> httpx.AsyncHTTPTransport:
     """An httpx transport whose connections go through :class:`_GuardedBackend`."""
-    import httpcore
-
-    transport = httpx.AsyncHTTPTransport()
-    transport._pool = httpcore.AsyncConnectionPool(
-        ssl_context=httpx.create_ssl_context(),
-        network_backend=_GuardedBackend(allow_private_host),
-        http1=True,
-        http2=False,
-    )
-    return transport
+    return guarded_transport(_GuardedBackend(allow_private_host))
 
 
 async def fetch_remote_image(

@@ -130,20 +130,14 @@ async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str =
     campaign without running a whole transcription.
     """
     from app.providers.asr import VocabularyStyle, resolve_capabilities
-    from app.providers.registry import resolve_asr_provider
+    from app.providers.registry import asr_provider_for
     from app.services.vocabulary_service import campaign_vocabulary
 
     # Resolved rather than read: the bundled server only accepts vocabulary
     # bias at all from v4.2.0 onward, and which build is behind the URL is
     # discovered from ``/health`` (#352). Reading the un-probed value here
     # would skip the wiki query for a server that would have used it.
-    caps = await resolve_capabilities(
-        resolve_asr_provider(
-            whisper_cfg.endpoint_url,
-            provider=whisper_cfg.provider,
-            api_key=whisper_cfg.api_key,
-        )
-    )
+    caps = await resolve_capabilities(asr_provider_for(whisper_cfg))
 
     vocabulary: tuple[str, ...] = ()
     if caps.vocabulary is not VocabularyStyle.NONE:
@@ -191,14 +185,9 @@ def resolve_asr_vocabulary_style(whisper_cfg) -> str | None:
     if whisper_cfg is None:
         return None
     try:
-        from app.providers.registry import resolve_asr_provider
+        from app.providers.registry import asr_provider_for
 
-        provider = resolve_asr_provider(
-            whisper_cfg.endpoint_url,
-            provider=whisper_cfg.provider,
-            api_key=getattr(whisper_cfg, "api_key", ""),
-            model=getattr(whisper_cfg, "model", "") or "",
-        )
+        provider = asr_provider_for(whisper_cfg)
         return provider.capabilities.vocabulary.value
     except Exception as exc:  # noqa: BLE001 — see the docstring
         logger.warning("Could not record which ASR vocabulary style was used: %s", exc)
@@ -3366,7 +3355,7 @@ def process_audio(
         )
         from app.models.transcript_segment import TranscriptSegment
         from app.providers.errors import ProviderRateLimitError
-        from app.providers.registry import resolve_asr_provider
+        from app.providers.registry import asr_provider_for
         from app.services import transcript_versions
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
@@ -3746,11 +3735,7 @@ def process_audio(
                         # both the pre-#352 behaviour and what the bundled server
                         # reports anyway. Erring low over-queues; erring high would
                         # overload the GPU this cap exists to protect.
-                        asr_caps = resolve_asr_provider(
-                            whisper_cfg.endpoint_url,
-                            provider=whisper_cfg.provider,
-                            api_key=whisper_cfg.api_key,
-                        ).capabilities
+                        asr_caps = asr_provider_for(whisper_cfg).capabilities
                     except Exception as exc:  # noqa: BLE001
                         # A provider name that does not resolve is a real
                         # misconfiguration, and the block below already reports it
@@ -3912,6 +3897,7 @@ def process_audio(
                         language=configured_language,
                         asr_provider=whisper_cfg.provider,
                         asr_model=whisper_cfg.model,
+                        asr_campaign_address=whisper_cfg.campaign_address,
                         vocabulary=vocabulary,
                         losses=losses,
                     )
@@ -8175,6 +8161,8 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
             llm_cfg,
             system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
             json_mode=False,
+            # Half a sentence must not replace the summary there is (#1689).
+            whole=True,
         )
         summary = raw.strip()
         from app.services import wiki_summary
@@ -9592,20 +9580,14 @@ async def _resolve_capability_gaps(whisper_cfg, llm_cfg) -> list[dict] | None:
     back months later as a record of what the configuration could do.
     """
     from app.providers.asr import resolve_capabilities
-    from app.providers.registry import llm_provider_for, resolve_asr_provider
+    from app.providers.registry import llm_provider_for, asr_provider_for
     from app.services.capability_service import (
         derive_capability_gaps,
         gaps_as_dicts,
     )
 
     try:
-        asr = await resolve_capabilities(
-            resolve_asr_provider(
-                whisper_cfg.endpoint_url,
-                provider=whisper_cfg.provider,
-                api_key=whisper_cfg.api_key,
-            )
-        )
+        asr = await resolve_capabilities(asr_provider_for(whisper_cfg))
         llm = llm_provider_for(llm_cfg).capabilities
         return gaps_as_dicts(
             derive_capability_gaps(asr=asr, llm=llm, llm_config=llm_cfg)

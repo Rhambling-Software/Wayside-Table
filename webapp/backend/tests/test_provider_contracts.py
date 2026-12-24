@@ -19,6 +19,7 @@ before a self-hoster discovers it.
 
 import dataclasses
 
+import httpx
 import pytest
 
 from app.providers import (
@@ -258,19 +259,15 @@ class _FakeV2Client(_FakeClient):
 
 @pytest.fixture
 def fake_http(monkeypatch):
-    import app.providers.asr as asr_mod
-
     _FakeClient.captured = {}
-    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _FakeClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
     return _FakeClient
 
 
 @pytest.fixture
 def fake_http_v2(monkeypatch):
-    import app.providers.asr as asr_mod
-
     _FakeClient.captured = {}
-    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _FakeV2Client)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeV2Client)
     return _FakeV2Client
 
 
@@ -369,13 +366,11 @@ async def test_vocabulary_is_truncated_to_the_declared_limit(tmp_path, fake_http
 
 @pytest.mark.asyncio
 async def test_local_provider_raises_on_a_server_error(tmp_path, monkeypatch):
-    import app.providers.asr as asr_mod
-
     class _Failing(_FakeClient):
         async def post(self, url, **kwargs):
             return _FakeResponse({"detail": "boom"}, status_code=503)
 
-    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _Failing)
+    monkeypatch.setattr(httpx, "AsyncClient", _Failing)
     audio = tmp_path / "track.wav"
     audio.write_bytes(b"RIFF....")
 

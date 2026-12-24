@@ -950,6 +950,9 @@ class WhisperConfig:
     rehearsal, a backup and a rollback plan bought for nothing.
     """
 
+    campaign_address: bool = False
+    """As on :class:`LLMConfig`: a GM typed the address, so it is checked."""
+
 
 # ``LLMConfig`` itself lives in ``app.providers.llm`` (#484): it is the single
 # parameter every generation path takes, and the transport layer cannot import
@@ -1208,6 +1211,7 @@ async def get_whisper_config(
             api_key=campaign_ai_service.decode_api_key(row, "asr_api_key"),
             provider=str(row.asr_provider or ""),
             model=str(row.asr_model or ""),
+            campaign_address=True,
         )
 
     value = await get_setting(db, KEY_WHISPER)
@@ -1264,6 +1268,7 @@ async def get_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig | None
                 row.llm_context_tokens, campaign_model
             ),
             provider=str(row.llm_provider or ""),
+            campaign_address=True,
         )
 
     value = await get_setting(db, KEY_LLM)

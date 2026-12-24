@@ -821,7 +821,11 @@ async def test_stopped_early_before_anyone_spoke_is_stopped_not_failed(
 
 def _configs(whisper=True, llm=True):
     whisper_cfg = SimpleNamespace(
-        endpoint_url="http://whisper:9000", api_key="", provider="", model=""
+        endpoint_url="http://whisper:9000",
+        api_key="",
+        provider="",
+        model="",
+        campaign_address=False,
     )
     llm_cfg = SimpleNamespace(
         endpoint_url="http://llm:8080",
@@ -829,6 +833,7 @@ def _configs(whisper=True, llm=True):
         model="m",
         provider="",
         context_tokens=8192,
+        campaign_address=False,
     )
     return (
         patch(

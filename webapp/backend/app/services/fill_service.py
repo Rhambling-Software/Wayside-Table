@@ -518,11 +518,16 @@ async def save(
                     sidebar_fields=d.facts,
                     pronouns=d.extras.get("pronouns"),
                     timeline_events=d.extras.get("timeline_events") or [],
+                    facts_dismissed=d.extras.get("facts_dismissed") or [],
                     proposed_by_bot=True,
                     bot_proposed_at=datetime.now(timezone.utc),
                 )
                 db.add(entry)
                 await db.flush()
+                if d.extras.get("audience") is not None:
+                    await wiki_audience.set_page_audience(
+                        db, entry, d.extras["audience"]
+                    )
                 await wiki_links.index_page(db, entry, fresh=True)
             else:
                 entry = await lore_service.create_lore_entry_draft(

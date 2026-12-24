@@ -1088,6 +1088,114 @@ def test_an_untruncated_response_reports_nothing(json_mode):
     )
 
 
+# ── Prose that replaces a page has to be whole (#1689) ────────────────────────
+
+_CUT_SHORT = "The road north was"
+
+_CUT_SHORT_REPLIES = [
+    pytest.param(
+        "http://ollama:11434",
+        "ollama",
+        {
+            "response": _CUT_SHORT,
+            "done_reason": "length",
+            "prompt_eval_count": 40,
+            "eval_count": 900,
+        },
+        id="ollama",
+    ),
+    pytest.param(
+        _LLAMACPP_URL,
+        "llamacpp",
+        {
+            "choices": [
+                {"message": {"content": _CUT_SHORT}, "finish_reason": "length"}
+            ],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 900},
+        },
+        id="llamacpp",
+    ),
+    pytest.param(
+        "https://api.openai.com/v1/chat/completions",
+        "openai",
+        {
+            "choices": [
+                {"message": {"content": _CUT_SHORT}, "finish_reason": "length"}
+            ],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 900},
+        },
+        id="openai",
+    ),
+    pytest.param(
+        "https://api.anthropic.com/v1/messages",
+        "anthropic",
+        {
+            "content": [{"type": "text", "text": _CUT_SHORT}],
+            "stop_reason": "max_tokens",
+            "usage": {"input_tokens": 40, "output_tokens": 900},
+        },
+        id="anthropic",
+    ),
+]
+
+
+@pytest.mark.parametrize("url, provider, payload", _CUT_SHORT_REPLIES)
+async def test_prose_that_must_be_whole_is_refused_when_cut_short(
+    url, provider, payload
+):
+    target = _target(url, model="m", api_key="k", provider=provider)
+    with meter_scope() as meter:
+        with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+            with pytest.raises(llm_service.ReplyCutShort):
+                await llm_service.generate_structured_text(
+                    "rewrite this page", target, json_mode=False, whole=True
+                )
+    # Refused, and still paid for.
+    assert (meter.calls, meter.completion_tokens) == (1, 900)
+
+
+@pytest.mark.parametrize("url, provider, payload", _CUT_SHORT_REPLIES)
+async def test_other_prose_cut_short_is_still_returned(url, provider, payload):
+    target = _target(url, model="m", api_key="k", provider=provider)
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        text = await llm_service.generate_structured_text(
+            "summarise this", target, json_mode=False
+        )
+    assert text == _CUT_SHORT
+
+
+@pytest.mark.parametrize("url, provider, payload", _CUT_SHORT_REPLIES)
+async def test_a_refused_structured_reply_is_still_counted(url, provider, payload):
+    target = _target(url, model="m", api_key="k", provider=provider)
+    with meter_scope() as meter:
+        with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+            with pytest.raises(RuntimeError, match="partial JSON object"):
+                await llm_service.generate_structured_text(
+                    "propose lore", target, json_mode=True
+                )
+    assert (meter.calls, meter.completion_tokens) == (1, 900)
+
+
+async def test_openai_answering_with_no_text_is_an_empty_reply():
+    payload = {
+        "choices": [
+            {"message": {"content": None, "refusal": "No."}, "finish_reason": "stop"}
+        ],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+    }
+    target = _target(
+        "https://api.openai.com/v1/chat/completions",
+        model="m",
+        api_key="k",
+        provider="openai",
+    )
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        text = await llm_service.generate_structured_text(
+            "summarise this", target, json_mode=False
+        )
+    assert text == ""
+
+
 # ── Prompt-consumption checking across every provider (#351) ──────────────────
 #
 # `_warn_if_prompt_truncated` used to be called from exactly one site — the

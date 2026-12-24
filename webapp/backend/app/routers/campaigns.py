@@ -4478,11 +4478,14 @@ async def create_lore_entry(
             body=wiki_text.normalise(data.body),
             sidebar_fields=sidebar_fields,
             timeline_events=timeline_events,
+            facts_dismissed=wiki_facts.clean_dismissed(data.facts_dismissed),
             proposed_by_bot=True,
             bot_proposed_at=datetime.now(timezone.utc),
         )
         db.add(proposal)
         await db.flush()
+        # Kept through the approval, which only makes the proposal a page.
+        await wiki_audience.set_page_audience(db, proposal, audience)
         await wiki_links.index_page(db, proposal)
         await db.commit()
         return _suggested(entry_id=proposal.id).response

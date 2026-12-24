@@ -1946,7 +1946,7 @@ Replaces the campaign's AI provider settings. Both sides are written each time a
 }
 ```
 
-Every field is optional. The URLs, models and providers are replaced by what is sent. A blank provider means "detect it from the URL". A blank key keeps the stored key while the address is still the same service (scheme, host and port), and `clear_llm_key` or `clear_asr_key` deletes it. A blank key with an address for another service removes the stored key. A `llm_context_tokens` of `0` or `null` means "work it out from the model". Endpoint URLs go through the instance's URL policy.
+Every field is optional. The URLs, models and providers are replaced by what is sent. A blank provider means "detect it from the URL". A blank key keeps the stored key while the address is still the same service (scheme, host and port), and `clear_llm_key` or `clear_asr_key` deletes it. A blank key with an address for another service removes the stored key. A `llm_context_tokens` of `0` or `null` means "work it out from the model". Endpoint URLs go through the instance's URL policy: no private or local address, however it is written, unless `ALLOW_PRIVATE_SERVICE_URLS` or `TRUSTED_INTERNAL_SERVICE_HOSTS` allows it, and never a cloud-metadata address. The policy is applied again to the address the host name leads to, each time Quest Board connects (see `test-asr` below).
 
 **Response `200`:** the settings, in the shape of `GET`, with `overrides_allowed: true`.
 
@@ -1988,7 +1988,7 @@ Tests the campaign's own transcription endpoint with 1 second of silence. It nev
 }
 ```
 
-On failure, `ok` is `false` and `error` holds the reason, for example `"Could not reach the transcription service — check Endpoint URL"`. If the saved URL is no longer accepted, `error` is `"This campaign's transcription endpoint was rejected — check the URL."`
+On failure, `ok` is `false` and `error` holds the reason, for example `"Could not reach the transcription service — check Endpoint URL"`. If the saved URL is no longer accepted, `error` is `"This campaign's transcription endpoint was rejected — check the URL."` If its host name leads to an address the URL policy refuses, `error` is `"This campaign's own AI address leads to a private or local address, which this server doesn't connect to. Check it in the campaign's AI settings."`, and nothing is sent.
 
 **Errors:**
 - `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
@@ -2014,7 +2014,7 @@ Tests the campaign's own summary model endpoint. It never tests the instance's. 
 }
 ```
 
-On failure, `ok` is `false` and `error` holds the reason (at most 300 characters), with `provider`, `provider_pinned` and `gaps` alongside. If the saved URL is no longer accepted, `error` is `"This campaign's LLM endpoint was rejected — check the URL."` and `gaps` is empty.
+On failure, `ok` is `false` and `error` holds the reason (at most 300 characters), with `provider`, `provider_pinned` and `gaps` alongside. If the saved URL is no longer accepted, `error` is `"This campaign's LLM endpoint was rejected — check the URL."` and `gaps` is empty. If its host name leads to an address the URL policy refuses, `error` is `"This campaign's own AI address leads to a private or local address, which this server doesn't connect to. Check it in the campaign's AI settings."`, and nothing is sent.
 
 **Errors:**
 - `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
@@ -12095,8 +12095,10 @@ in the form, saved or not (A10, D147):
 }
 ```
 
-The saving URL policy and SSRF guard apply to `endpoint_url` the same way they
-do on `PUT /api/admin/settings/bot`. The stored key is only reused when
+The URL policy applies to `endpoint_url` the same way it does on
+`PUT /api/admin/settings/bot`: to the address as it is written. Where its host
+name leads isn't checked, since an administrator's address is often a name for
+a machine on the local network. The stored key is only reused when
 `endpoint_url` is unchanged from what is stored; with a different address, a
 blank `api_key` sends **no key at all** rather than falling back to the stored
 one; the probe still runs, keyless, since that is what a self-hosted Ollama

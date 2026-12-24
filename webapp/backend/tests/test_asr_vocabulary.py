@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -413,19 +414,15 @@ class _RecordingV1Client(_RecordingClient):
 
 @pytest.fixture
 def recorded_asr(monkeypatch):
-    import app.providers.asr as asr_mod
-
     _RecordingClient.requests = []
-    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _RecordingClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _RecordingClient)
     return _RecordingClient
 
 
 @pytest.fixture
 def recorded_asr_v1(monkeypatch):
-    import app.providers.asr as asr_mod
-
     _RecordingClient.requests = []
-    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _RecordingV1Client)
+    monkeypatch.setattr(httpx, "AsyncClient", _RecordingV1Client)
     return _RecordingV1Client
 
 

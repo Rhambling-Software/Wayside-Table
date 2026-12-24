@@ -128,17 +128,12 @@ def resolve_asr_identity(whisper_cfg) -> tuple[str | None, str | None, str | Non
     if whisper_cfg is None:
         return None, None, None
 
-    from app.providers.registry import resolve_asr_provider
+    from app.providers.registry import asr_provider_for
 
     host = _host_of(getattr(whisper_cfg, "endpoint_url", ""))
     configured_model = (getattr(whisper_cfg, "model", "") or "").strip() or None
     try:
-        provider = resolve_asr_provider(
-            whisper_cfg.endpoint_url,
-            provider=whisper_cfg.provider,
-            api_key=getattr(whisper_cfg, "api_key", ""),
-            model=getattr(whisper_cfg, "model", "") or "",
-        )
+        provider = asr_provider_for(whisper_cfg)
     except Exception as exc:  # noqa: BLE001 — telemetry must not cost a session
         log.warning("Could not resolve the ASR provider for usage telemetry: %s", exc)
         return (getattr(whisper_cfg, "provider", "") or None), configured_model, host

@@ -20,10 +20,12 @@ item's true name, a hidden objective, map markers, handouts).
 from __future__ import annotations
 
 import json
+from unittest.mock import AsyncMock
 
 from app.routers.bot import ask_lore_context
-from app.services import vocabulary_service, wiki_text
+from app.services import vocabulary_service
 from tests.discussions.world import GMS, PEOPLE
+from tests.wiki.test_stale_summary import _run_task
 
 EVERYONE = set(PEOPLE) - {"kit"}
 PARTY = {"priya", "marcus", "tomas"}  # Ines's Nix isn't active; Ade has none
@@ -523,6 +525,9 @@ async def test_what_the_ai_and_the_transcriber_are_given(api, world, db):
     from app.models.lore_entry import LoreEntry
 
     ledger = await db.get(LoreEntry, pages["ledger"]["id"])
-    summary_input = wiki_text.table_view(ledger.body)
+    model = AsyncMock(return_value="A ledger.")
+    await _run_task(db, ledger, model)
+    model.assert_awaited_once()
+    summary_input = f"{model.await_args.args} {model.await_args.kwargs}"
     assert _m("public") in summary_input
     assert "ZQXgm" not in summary_input and _m("party") not in summary_input

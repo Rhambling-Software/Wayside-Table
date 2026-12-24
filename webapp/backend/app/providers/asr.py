@@ -80,8 +80,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-import httpx
 
+from app.services.guarded_http import AddressRefused, ai_client
 from app.providers.errors import (
     ProviderError,
     ProviderInputTooLargeError,
@@ -992,6 +992,7 @@ async def probe_local_whisper_capabilities(
     *,
     api_key: str = "",
     force: bool = False,
+    campaign_address: bool = False,
 ) -> AsrCapabilities:
     """``GET /health`` and turn the answer into a declaration, cached per endpoint.
 
@@ -1012,11 +1013,18 @@ async def probe_local_whisper_capabilities(
     payload: dict | None = None
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:
-        async with httpx.AsyncClient(timeout=_HEALTH_TIMEOUT) as client:
+        async with ai_client(
+            timeout=_HEALTH_TIMEOUT, campaign_address=campaign_address
+        ) as client:
             resp = await client.get(f"{key}/health", headers=headers)
         if resp.status_code == 200:
             body = resp.json()
             payload = body if isinstance(body, dict) else None
+    except AddressRefused as exc:
+        # Not cached: the cache is per address, and the administrator's own
+        # config may use the same one without the check.
+        log.info("ASR capability probe: %s", exc)
+        return _local_whisper_capabilities(None)
     except Exception as exc:  # noqa: BLE001 — any failure means "assume v1"
         log.info(
             "ASR capability probe: %s/health did not answer (%s: %s); assuming "
@@ -1147,9 +1155,17 @@ class LocalWhisperProvider:
     makes byte-identical requests to the ones it made before.
     """
 
-    def __init__(self, endpoint_url: str, api_key: str = "", model: str = "") -> None:
+    def __init__(
+        self,
+        endpoint_url: str,
+        api_key: str = "",
+        model: str = "",
+        *,
+        campaign_address: bool = False,
+    ) -> None:
         self.endpoint_url = endpoint_url.rstrip("/")
         self.api_key = api_key
+        self.campaign_address = campaign_address
         #: Accepted and unused. The bundled server loads one model at startup
         #: and its ``/transcribe`` form has no field to override it, so there is
         #: nowhere to send this. Kept on the signature so every ASR adapter is
@@ -1175,7 +1191,9 @@ class LocalWhisperProvider:
     async def discover_capabilities(self) -> AsrCapabilities:
         """Probe ``/health`` (cached) and return what this endpoint can do."""
         return await probe_local_whisper_capabilities(
-            self.endpoint_url, api_key=self.api_key
+            self.endpoint_url,
+            api_key=self.api_key,
+            campaign_address=self.campaign_address,
         )
 
     async def submit(
@@ -1247,7 +1265,9 @@ class LocalWhisperProvider:
             if diarize
             else _transcribe_timeout()
         )
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with ai_client(
+            timeout=timeout, campaign_address=self.campaign_address
+        ) as client:
             with audio_path.open("rb") as fh:
                 resp = await client.post(
                     url,

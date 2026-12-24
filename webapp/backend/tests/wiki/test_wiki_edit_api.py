@@ -251,6 +251,37 @@ async def test_a_suggested_page_waits_for_a_gm(api, world):
     assert page["title"] == "The ferryman's dog"
 
 
+async def test_a_suggested_handout_of_her_own_stays_hers(api, world, db):
+    """What she chose for the page is still chosen once a GM accepts it."""
+    await _mode(api, world, "suggest")
+    response = await api(
+        "priya",
+        "POST",
+        _lore(world),
+        json={
+            "entry_type": "document",
+            "title": "A letter to my brother",
+            "body": "I am working for the Duke.",
+            "audience": {"kind": "mine"},
+            "facts_dismissed": ["Written by"],
+        },
+    )
+    assert response.status_code == 202, response.text
+    entry_id = response.json()["entry_id"]
+
+    response = await api("dana", "POST", _lore(world, entry_id, "approve"))
+    assert response.status_code == 200, response.text
+    assert response.json()["audience"]["kind"] == "mine"
+
+    page = await _read(api, world, "priya", entry_id)
+    assert "I am working for the Duke." in page["body"]
+    assert (await api("marcus", "GET", _lore(world, entry_id))).status_code == 403
+    listed = (await api("marcus", "GET", _lore(world))).json()
+    assert "A letter to my brother" not in {e["title"] for e in listed}
+    entry = await db.get(LoreEntry, uuid.UUID(entry_id))
+    assert entry.facts_dismissed == ["Written by"]
+
+
 async def test_a_suggested_edit_is_merged_as_its_writer(api, world, db):
     await _mode(api, world, "suggest")
     odile = await _create(

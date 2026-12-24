@@ -465,7 +465,7 @@ async def describe_asr(db, campaign_id=None, *, override=None) -> dict:
     rather than the stored ones the declaration would otherwise fall back to.
     """
     from app.providers.asr import resolve_capabilities
-    from app.providers.registry import UnknownProvider, resolve_asr_provider
+    from app.providers.registry import UnknownProvider, asr_provider_for
     from app.services import settings_service
 
     config = (
@@ -488,13 +488,7 @@ async def describe_asr(db, campaign_id=None, *, override=None) -> dict:
         # "what can my setup do" — reading a stale or never-probed value would
         # make the panel that explains the gaps the last thing to learn about
         # them. Cached per endpoint, so opening Admin is not a probe per view.
-        caps = await resolve_capabilities(
-            resolve_asr_provider(
-                config.endpoint_url,
-                provider=config.provider,
-                api_key=config.api_key,
-            )
-        )
+        caps = await resolve_capabilities(asr_provider_for(config))
     except UnknownProvider as exc:
         return {"configured": False, "detail": str(exc), "gaps": []}
 

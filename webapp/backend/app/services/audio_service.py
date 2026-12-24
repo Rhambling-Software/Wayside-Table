@@ -53,6 +53,7 @@ from app.providers.registry import (
     resolve_llm_provider,
 )
 from app.services import beat_service, play_evidence, pronoun_context, provider_slots
+from app.services.guarded_http import AddressRefused, ai_client
 from app.services.provider_slots import raise_for_rate_limit
 from app.services.transcription_losses import TranscriptionLosses
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
@@ -407,40 +408,6 @@ NAME_OPTIONS_SCHEMA = {
 # ── Transcription ─────────────────────────────────────────────────────────────
 
 
-async def transcribe(wav_path: Path, endpoint_url: str, api_key: str = "") -> str:
-    """Return the transcript of *wav_path* as a plain string.
-
-    Sends a multipart POST to POST {endpoint_url}/transcribe.
-    Raises RuntimeError on any unrecoverable failure.
-    """
-    url = f"{endpoint_url.rstrip('/')}/transcribe"
-    headers = {}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
-    log.info("Transcribing %s via %s", wav_path.name, endpoint_url)
-
-    async with httpx.AsyncClient(timeout=ai_timeouts().asr_seconds) as client:
-        with wav_path.open("rb") as fh:
-            resp = await client.post(
-                url,
-                headers=headers,
-                files={"audio": (wav_path.name, fh, "audio/wav")},
-            )
-
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
-        )
-
-    data = resp.json()
-    text = " ".join(
-        s["text"].strip() for s in data.get("segments", []) if s.get("text", "").strip()
-    )
-    log.info("Transcription complete: %d chars", len(text))
-    return text
-
-
 @dataclass(frozen=True)
 class Track:
     """One speaker's audio file and the identity that owns it.
@@ -496,6 +463,7 @@ async def transcribe_track(
     return_language: bool = False,
     asr_provider: str | None = None,
     asr_model: str = "",
+    asr_campaign_address: bool = False,
     vocabulary: tuple[str, ...] = (),
 ) -> list[dict] | tuple[list[dict], str | None]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
@@ -548,7 +516,11 @@ async def transcribe_track(
     convention.
     """
     provider = resolve_asr_provider(
-        endpoint_url, provider=asr_provider, api_key=api_key, model=asr_model
+        endpoint_url,
+        provider=asr_provider,
+        api_key=api_key,
+        model=asr_model,
+        campaign_address=asr_campaign_address,
     )
 
     log.info(
@@ -600,6 +572,7 @@ async def transcribe_session(
     language: str | None = None,
     asr_provider: str | None = None,
     asr_model: str = "",
+    asr_campaign_address: bool = False,
     vocabulary: tuple[str, ...] = (),
 ) -> list[dict]:
     """Transcribe every per-speaker track and merge the results.
@@ -664,6 +637,7 @@ async def transcribe_session(
                 language=language,
                 asr_provider=asr_provider,
                 asr_model=asr_model,
+                asr_campaign_address=asr_campaign_address,
                 vocabulary=vocabulary,
             )
         )
@@ -1288,7 +1262,7 @@ _SPAN_RETRY_BACKOFF_SECONDS = 1.0
 # Failures that are the server's and not the clip's (#1609): busy, or not there.
 # Skipping the clip would lose speech that a later try transcribes, so these end
 # the attempt and the task waits and starts again.
-_NOT_THE_CLIPS_FAULT = (ProviderRateLimitError, httpx.TransportError)
+_NOT_THE_CLIPS_FAULT = (ProviderRateLimitError, httpx.TransportError, AddressRefused)
 
 # How many of a track's longest spans to try before giving up on detecting its
 # language. More than one because the longest span may itself be unusable.
@@ -1304,6 +1278,7 @@ async def _detect_track_language(
     *,
     asr_provider: str | None = None,
     asr_model: str = "",
+    asr_campaign_address: bool = False,
     vocabulary: tuple[str, ...] = (),
 ) -> tuple[str | None, dict[int, list[dict]]]:
     """Detect the spoken language once, from the longest span of the track.
@@ -1352,6 +1327,7 @@ async def _detect_track_language(
                 return_language=True,
                 asr_provider=asr_provider,
                 asr_model=asr_model,
+                asr_campaign_address=asr_campaign_address,
                 vocabulary=vocabulary,
             )
         except Exception as exc:  # noqa: BLE001 — detection is best-effort
@@ -1396,6 +1372,7 @@ async def _transcribe_span_resiliently(
     language: str | None = None,
     asr_provider: str | None = None,
     asr_model: str = "",
+    asr_campaign_address: bool = False,
     vocabulary: tuple[str, ...] = (),
 ) -> list[dict] | None:
     """Transcribe one speech span, or return None if it cannot be transcribed.
@@ -1431,6 +1408,7 @@ async def _transcribe_span_resiliently(
                 language=language,
                 asr_provider=asr_provider,
                 asr_model=asr_model,
+                asr_campaign_address=asr_campaign_address,
                 # Every span, not just the first. A track is dozens to hundreds
                 # of separate requests on this path, and the provider holds no
                 # state between them — a vocabulary sent once would bias one
@@ -1503,6 +1481,7 @@ async def transcribe_track_vad(
     on_language_detected=None,
     asr_provider: str | None = None,
     asr_model: str = "",
+    asr_campaign_address: bool = False,
     max_span_seconds: float | None = None,
     vocabulary: tuple[str, ...] = (),
     losses: TranscriptionLosses | None = None,
@@ -1604,6 +1583,7 @@ async def transcribe_track_vad(
                 tmp,
                 asr_provider=asr_provider,
                 asr_model=asr_model,
+                asr_campaign_address=asr_campaign_address,
                 vocabulary=vocabulary,
             )
             if detected:
@@ -1647,6 +1627,7 @@ async def transcribe_track_vad(
                     language=language,
                     asr_provider=asr_provider,
                     asr_model=asr_model,
+                    asr_campaign_address=asr_campaign_address,
                     vocabulary=vocabulary,
                 )
                 if raw_segments is None:
@@ -1675,6 +1656,7 @@ async def transcribe_session_vad(
     language: str | None = None,
     asr_provider: str | None = None,
     asr_model: str = "",
+    asr_campaign_address: bool = False,
     max_span_seconds: float | None = None,
     vocabulary: tuple[str, ...] = (),
     losses: TranscriptionLosses | None = None,
@@ -1724,6 +1706,7 @@ async def transcribe_session_vad(
             on_language_detected=_remember,
             asr_provider=asr_provider,
             asr_model=asr_model,
+            asr_campaign_address=asr_campaign_address,
             max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
             losses=losses,
@@ -1756,6 +1739,7 @@ async def transcribe_with_optional_vad(
     *,
     asr_provider: str | None = None,
     asr_model: str = "",
+    asr_campaign_address: bool = False,
     vocabulary: tuple[str, ...] = (),
     losses: TranscriptionLosses | None = None,
 ) -> tuple[list[dict], float | None, float | None]:
@@ -1800,7 +1784,11 @@ async def transcribe_with_optional_vad(
     was not before — see OPERATIONS.md.
     """
     provider = resolve_asr_provider(
-        endpoint_url, provider=asr_provider, api_key=api_key, model=asr_model
+        endpoint_url,
+        provider=asr_provider,
+        api_key=api_key,
+        model=asr_model,
+        campaign_address=asr_campaign_address,
     )
     capabilities = provider.capabilities
     max_span_seconds = provider_max_span_seconds(capabilities)
@@ -1815,6 +1803,7 @@ async def transcribe_with_optional_vad(
             language=language,
             asr_provider=asr_provider,
             asr_model=asr_model,
+            asr_campaign_address=asr_campaign_address,
             max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
             losses=losses,
@@ -1851,6 +1840,7 @@ async def transcribe_with_optional_vad(
             language=language,
             asr_provider=asr_provider,
             asr_model=asr_model,
+            asr_campaign_address=asr_campaign_address,
             max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
             losses=losses,
@@ -1866,6 +1856,7 @@ async def transcribe_with_optional_vad(
         language=language,
         asr_provider=asr_provider,
         asr_model=asr_model,
+        asr_campaign_address=asr_campaign_address,
         vocabulary=vocabulary,
     )
     return segments, None, None
@@ -5908,6 +5899,7 @@ async def merge_lore_entry_body(
             # 2048 let a thinking model spend all of it before answering, and
             # the empty answer became a silent append.
             max_tokens=None,
+            whole=True,
         )
         merged = merged.strip()
         if merged:
@@ -5962,6 +5954,7 @@ async def rephrase_lore_entry_body(
         # chain-of-thought before producing visible output, which surfaces as
         # finish_reason='length' with empty content.
         max_tokens=None,
+        whole=True,
     )
     rewritten = rewritten.strip()
     if not rewritten:
@@ -6006,6 +5999,7 @@ async def expand_lore_entry_backstory(
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
+        whole=True,
     )
     expanded = expanded.strip()
     if not expanded:
@@ -6056,6 +6050,7 @@ async def promote_lore_entry_body(
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
+        whole=True,
     )
     promoted = promoted.strip()
     if not promoted:
@@ -6576,7 +6571,9 @@ async def _summarise_ollama(
         **body["options"],
         "num_ctx": resolve_window(target.context_tokens),
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
@@ -6625,7 +6622,9 @@ async def _summarise_llamacpp(
         # ceiling and then return clipped prose as the session summary.
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
@@ -6672,7 +6671,9 @@ async def _summarise_anthropic(
         "system": system_prompt,
         "messages": [{"role": "user", "content": prompt}],
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
@@ -6711,7 +6712,9 @@ async def _summarise_openai(
         # Was a flat 1024 with no finish_reason check (#338).
         "max_tokens": max_tokens,
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
@@ -6923,7 +6926,9 @@ async def _qa_ollama(
             "num_predict": int(max_tokens),
         },
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
@@ -6962,7 +6967,9 @@ async def _qa_llamacpp(
         # here and not the same on two deployments.
         "max_tokens": max_tokens,
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
@@ -7003,7 +7010,9 @@ async def _qa_anthropic(
         "system": _QA_SYSTEM_PROMPT,
         "messages": [{"role": "user", "content": prompt}],
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
@@ -7043,7 +7052,9 @@ async def _qa_openai(
         # reason.
         "max_tokens": max_tokens,
     }
-    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
+    async with ai_client(
+        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
@@ -7140,8 +7151,9 @@ async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
         "think": False,
         "options": {"num_predict": _TEST_LLM_MAX_TOKENS},
     }
-    async with httpx.AsyncClient(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    async with ai_client(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
+        campaign_address=target.campaign_address,
     ) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
@@ -7170,8 +7182,9 @@ async def _test_llm_llamacpp(prompt: str, target: LLMConfig) -> str:
         # reasoning_content before emitting a visible character.
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    async with httpx.AsyncClient(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    async with ai_client(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
+        campaign_address=target.campaign_address,
     ) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
@@ -7205,8 +7218,9 @@ async def _test_llm_anthropic(prompt: str, target: LLMConfig) -> str:
         "max_tokens": _TEST_LLM_MAX_TOKENS,
         "messages": [{"role": "user", "content": prompt}],
     }
-    async with httpx.AsyncClient(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    async with ai_client(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
+        campaign_address=target.campaign_address,
     ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
@@ -7227,8 +7241,9 @@ async def _test_llm_openai(prompt: str, target: LLMConfig) -> str:
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": _TEST_LLM_MAX_TOKENS,
     }
-    async with httpx.AsyncClient(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    async with ai_client(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
+        campaign_address=target.campaign_address,
     ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")

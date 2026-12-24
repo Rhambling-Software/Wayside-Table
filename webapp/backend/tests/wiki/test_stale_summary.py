@@ -11,6 +11,7 @@ import pytest
 from app.models.lore_entry import LoreEntry
 from app.providers.llm import LLMConfig
 from app.services import lore_service
+from app.services.llm_service import ReplyCutShort
 from tests.wiki.test_wiki_edit_api import _create, _lore, _read, _save
 
 ENQUEUE = "app.services.lore_service.enqueue_lore_entry_summary"
@@ -188,5 +189,22 @@ async def test_the_summary_is_stored_when_nothing_changed(api, world, db):
         return "Hesta keeps the inn."
 
     await _run_task(db, entry, quick)
+    await db.refresh(entry)
+    assert entry.summary == "Hesta keeps the inn."
+
+
+async def test_a_summary_cut_short_leaves_the_one_there_is(api, world, db):
+    """Half a sentence is refused by the model call, so the old line stays
+    (#1689)."""
+    entry = await _summarised(
+        api, world, db, "Hesta", "She keeps the inn.", "Hesta keeps the inn."
+    )
+
+    async def cut_short(prompt, target, *, whole=False, **kwargs):
+        if whole:
+            raise ReplyCutShort()
+        return "Hesta keeps the"
+
+    await _run_task(db, entry, cut_short)
     await db.refresh(entry)
     assert entry.summary == "Hesta keeps the inn."

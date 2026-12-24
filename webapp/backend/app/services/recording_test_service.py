@@ -621,6 +621,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
                 language=language,
                 asr_provider=whisper_cfg.provider,
                 asr_model=whisper_cfg.model,
+                asr_campaign_address=whisper_cfg.campaign_address,
                 vocabulary=vocabulary,
             )
         except ProviderRateLimitError as exc:

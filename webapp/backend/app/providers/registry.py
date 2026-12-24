@@ -27,6 +27,7 @@ The sniff is a migration path with a visible exit, not a permanent mechanism.
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from app.providers.asr import AsrProvider, LocalWhisperProvider
@@ -39,6 +40,9 @@ from app.providers.llm import (
     OllamaProvider,
     OpenAiProvider,
 )
+
+if TYPE_CHECKING:
+    from app.services.settings_service import WhisperConfig
 
 log = logging.getLogger(__name__)
 
@@ -206,6 +210,7 @@ def resolve_asr_provider(
     provider: str | None = None,
     api_key: str = "",
     model: str = "",
+    campaign_address: bool = False,
 ) -> AsrProvider:
     """Build the ASR provider for a config.
 
@@ -217,6 +222,9 @@ def resolve_asr_provider(
     parameter. Uniform construction is deliberate: the alternative is the
     registry knowing which adapters take which arguments, which is the kind of
     per-provider knowledge this module exists to hold in one table.
+
+    *campaign_address* says a GM typed the address, so the adapter checks where
+    its connections go (``app.services.guarded_http``).
     """
     name = (provider or "").strip().lower()
     if name:
@@ -233,4 +241,19 @@ def resolve_asr_provider(
                 "URL's host. Set it explicitly in Admin → Bot Settings.",
                 name,
             )
-    return ASR_PROVIDERS[name](endpoint_url, api_key, model)
+    return ASR_PROVIDERS[name](
+        endpoint_url, api_key, model, campaign_address=campaign_address
+    )
+
+
+def asr_provider_for(config: WhisperConfig) -> AsrProvider:
+    """Build the ASR provider for *config*, the counterpart of
+    :func:`llm_provider_for`: whoever holds the whole config passes the whole
+    config on, so nothing in it is left behind."""
+    return resolve_asr_provider(
+        config.endpoint_url,
+        provider=config.provider,
+        api_key=getattr(config, "api_key", ""),
+        model=getattr(config, "model", "") or "",
+        campaign_address=getattr(config, "campaign_address", False),
+    )

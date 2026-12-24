@@ -49,6 +49,7 @@ from app.providers.llm import (
 )
 from app.providers.registry import llm_provider_for, resolve_llm_provider
 from app.services import provider_slots
+from app.services.guarded_http import ai_client
 from app.services.provider_slots import raise_for_rate_limit
 from app.services.usage_meter import record_llm_call
 
@@ -88,6 +89,20 @@ class OutputBudgetExhausted(RuntimeError):
         super().__init__(message)
         self.provider = provider
         self.max_tokens = max_tokens
+
+
+class ReplyCutShort(RuntimeError):
+    """Prose that had to be whole stopped at the output cap (#1689).
+
+    The message is shown to the GM as the reason their draft failed, so it is
+    written for them and names no provider.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The AI’s reply stopped before the end, so it wasn’t used. "
+            "Try again, or shorten the page first."
+        )
 
 
 # ── A prompt the endpoint itself rejected as too large (#613, #614) ──────────
@@ -542,6 +557,7 @@ def _reject_if_truncated(
     json_mode: bool,
     provider: str,
     completion_tokens: int | None = None,
+    whole: bool = False,
 ) -> bool:
     """Handle a response the model stopped because it ran out of output budget.
 
@@ -571,6 +587,12 @@ def _reject_if_truncated(
     turns "returned, flagged" back into "silently clipped", which is the bug and
     not the policy.
 
+    Prose that *replaces* existing text (``whole=True``) **raises**
+    :class:`ReplyCutShort` (#1689). A rewritten wiki page that stops halfway is
+    not a short page: approving it deletes the half that is missing, and the
+    text it replaces was fine. Refusing loses nothing, because the page is still
+    there.
+
     Neither the prompt nor the response is logged — only the token count.
     """
     if not truncated:
@@ -581,6 +603,8 @@ def _reject_if_truncated(
         completion_tokens if completion_tokens is not None else "unknown",
         "rejecting, structured output cannot be partial"
         if json_mode
+        else "rejecting, this reply replaces existing text"
+        if whole
         else "returning the prose as-is",
     )
     if json_mode:
@@ -589,6 +613,8 @@ def _reject_if_truncated(
             "A partial JSON object cannot be trusted — retry with a higher "
             "max_tokens, or send less context."
         )
+    if whole:
+        raise ReplyCutShort()
     return True
 
 
@@ -707,6 +733,7 @@ def _check_usage(
     prompt: str,
     json_mode: bool,
     target: LLMConfig | None = None,
+    whole: bool = False,
 ) -> Usage:
     """Run both truncation checks against one provider's response, and count it.
 
@@ -728,16 +755,12 @@ def _check_usage(
     which model id the operator configured. Optional so a transport that does
     not have one still gets both checks.
 
-    Output-side raises for structured output and returns for prose; that
-    asymmetry is settled and load-bearing, see :func:`_reject_if_truncated`.
+    Output-side raises for structured output, and for prose that has to be
+    *whole*, and returns for the rest; that asymmetry is settled and
+    load-bearing, see :func:`_reject_if_truncated`. It runs last: a reply that
+    is refused was still paid for, so it is counted first.
     """
     usage = provider.read_usage(payload)
-    truncated = _reject_if_truncated(
-        truncated=usage.truncated,
-        json_mode=json_mode,
-        provider=provider.capabilities.name,
-        completion_tokens=usage.completion_tokens,
-    )
     prompt_truncated = _warn_if_prompt_truncated(
         prompt=prompt,
         consumed_tokens=usage.prompt_tokens,
@@ -747,7 +770,7 @@ def _check_usage(
     checked = Usage(
         prompt_tokens=usage.prompt_tokens,
         completion_tokens=usage.completion_tokens,
-        truncated=truncated,
+        truncated=bool(usage.truncated),
         cached_tokens=usage.cached_tokens,
     )
     record_llm_call(
@@ -755,6 +778,13 @@ def _check_usage(
         provider=provider.capabilities.name,
         model=(target.model if target is not None else "") or "",
         prompt_truncated=prompt_truncated,
+    )
+    _reject_if_truncated(
+        truncated=checked.truncated,
+        json_mode=json_mode,
+        provider=provider.capabilities.name,
+        completion_tokens=usage.completion_tokens,
+        whole=whole,
     )
     return checked
 
@@ -784,6 +814,7 @@ async def generate_structured_text(
     timeout: float | None = None,
     json_schema: dict | None = None,
     wait_for_slot: bool = True,
+    whole: bool = False,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -824,6 +855,10 @@ async def generate_structured_text(
     HTTP request already skips that wait automatically — see
     ``provider_slots.serving_a_request`` — so ``wait_for_slot=False`` is only
     for a caller outside one that still must not block, such as a probe.
+
+    Pass ``whole=True`` when the reply takes the place of text that already
+    exists, such as a rewritten wiki page. Prose cut off at the output cap then
+    raises :class:`ReplyCutShort` instead of coming back short (#1689).
     """
     # Resolved once, here, rather than in each provider function: every path
     # below budgets against the same number, and a caller that declared nothing
@@ -860,6 +895,7 @@ async def generate_structured_text(
                 timeout=timeout,
                 json_schema=json_schema,
                 provider=llm,
+                whole=whole,
             )
         if name == "openai":
             return await _structured_openai(
@@ -871,6 +907,7 @@ async def generate_structured_text(
                 timeout=timeout,
                 json_schema=json_schema,
                 provider=llm,
+                whole=whole,
             )
         if name == "ollama":
             return await _structured_ollama(
@@ -881,6 +918,7 @@ async def generate_structured_text(
                 timeout=timeout,
                 json_schema=json_schema,
                 provider=llm,
+                whole=whole,
             )
         return await _structured_llamacpp(
             prompt,
@@ -891,6 +929,7 @@ async def generate_structured_text(
             timeout=timeout,
             json_schema=json_schema,
             provider=llm,
+            whole=whole,
         )
 
     # One place, covering every structured path (#356). The alternative — a cap
@@ -984,6 +1023,7 @@ async def _structured_ollama(
     timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
+    whole: bool = False,
 ) -> str:
     if timeout is None:
         timeout = ai_timeouts().llm_seconds
@@ -1040,7 +1080,9 @@ async def _structured_ollama(
         # on a real Ollama alongside the ``format: <schema>`` question.
         body["options"] = {**body.get("options", {}), "temperature": 0}
         provider.apply_schema(body, json_schema)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with ai_client(
+        timeout=timeout, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
     _raise_for_transport_error(
@@ -1057,6 +1099,7 @@ async def _structured_ollama(
         prompt=prompt,
         json_mode=json_mode,
         target=target,
+        whole=whole,
     )
     return data.get("response", "").strip()
 
@@ -1071,6 +1114,7 @@ async def _structured_llamacpp(
     timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
+    whole: bool = False,
 ) -> str:
     if timeout is None:
         timeout = ai_timeouts().llm_seconds
@@ -1135,7 +1179,9 @@ async def _structured_llamacpp(
         provider.apply_schema(body, json_schema)
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with ai_client(
+        timeout=timeout, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
     _raise_for_transport_error(
@@ -1182,10 +1228,10 @@ async def _structured_llamacpp(
             # this one is the only one that raises first.
             #
             # Recorded directly rather than through ``_check_usage`` on
-            # purpose: under ``json_mode`` that helper *raises* on a truncated
-            # response before it reaches the meter, and its checks are about
-            # whether the returned content can be trusted. There is no content
-            # here to trust — only a measurement to keep.
+            # purpose: that helper's checks are about whether the returned
+            # content can be trusted, and under ``json_mode`` it raises its own
+            # error for them. There is no content here to trust — only a
+            # measurement to keep.
             record_llm_call(
                 provider.read_usage(data),
                 provider=provider.capabilities.name,
@@ -1210,6 +1256,7 @@ async def _structured_llamacpp(
         prompt=prompt,
         json_mode=json_mode,
         target=target,
+        whole=whole,
     )
     return content.strip()
 
@@ -1224,6 +1271,7 @@ async def _structured_anthropic(
     timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
+    whole: bool = False,
 ) -> str:
     if timeout is None:
         timeout = ai_timeouts().llm_seconds
@@ -1261,7 +1309,9 @@ async def _structured_anthropic(
         # back to the system prompt plus the tolerant parser, same as any other
         # provider without a schema.
         provider.apply_schema(body, json_schema)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with ai_client(
+        timeout=timeout, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
@@ -1279,6 +1329,7 @@ async def _structured_anthropic(
         prompt=prompt,
         json_mode=json_mode,
         target=target,
+        whole=whole,
     )
     # No longer re-attaches a leading "{" — nothing is prefilled any more, so the
     # model's own response is already the complete object.
@@ -1295,6 +1346,7 @@ async def _structured_openai(
     timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
+    whole: bool = False,
 ) -> str:
     if timeout is None:
         timeout = ai_timeouts().llm_seconds
@@ -1326,7 +1378,9 @@ async def _structured_openai(
         # Belongs with v4.2.0's capability flags, which is where "can this
         # provider take a temperature" is supposed to be answerable.
         provider.apply_schema(body, json_schema)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with ai_client(
+        timeout=timeout, campaign_address=target.campaign_address
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
@@ -1341,8 +1395,11 @@ async def _structured_openai(
         prompt=prompt,
         json_mode=json_mode,
         target=target,
+        whole=whole,
     )
-    return choices[0]["message"]["content"].strip()
+    # Null when the model refuses or answers with something other than text; an
+    # empty reply, which every caller already handles, not a crash.
+    return (choices[0].get("message", {}).get("content") or "").strip()
 
 
 def _scan_json_structure(

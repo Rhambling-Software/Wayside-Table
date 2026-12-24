@@ -146,6 +146,7 @@ async def test_transcribe_session_vad_matches_untrimmed_timeline(monkeypatch):
         asr_provider=None,
         asr_model="",
         vocabulary=(),
+        asr_campaign_address=False,
     ):
         # Language detection cuts its probe as "{track_stem}_lang{index}" (#347);
         # it is the same span, so it resolves to the same canned output.
@@ -233,9 +234,11 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
         asr_provider=None,
         asr_model="",
         vocabulary=(),
+        asr_campaign_address=False,
     ):
         calls["session"] = (tracks, endpoint_url, api_key, language)
         calls["vocabulary"] = vocabulary
+        calls["campaign_address"] = asr_campaign_address
         return sentinel
 
     async def fake_vad(*a, **k):  # pragma: no cover - must never be called
@@ -248,7 +251,12 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     disabled = VADConfig(enabled=False, min_silence_ms=2000, noise_floor_db=-30)
 
     segments, original_s, kept_s = await transcribe_with_optional_vad(
-        tracks, "http://w", "k", disabled, vocabulary=("Greymarch",)
+        tracks,
+        "http://w",
+        "k",
+        disabled,
+        vocabulary=("Greymarch",),
+        asr_campaign_address=True,
     )
     # Segments pass through unchanged; no reduction metrics; VAD never called.
     assert segments is sentinel
@@ -258,6 +266,8 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     assert calls["session"] == (tracks, "http://w", "k", None)
     # And so does the campaign vocabulary (#355) — both branches, same terms.
     assert calls["vocabulary"] == ("Greymarch",)
+    # And whether a GM typed the address (#1691): it is checked if one did.
+    assert calls["campaign_address"] is True
 
     # A missing config (None) behaves identically to disabled.
     segments2, o2, k2 = await transcribe_with_optional_vad(
@@ -282,11 +292,13 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
         max_span_seconds=None,
         vocabulary=(),
         losses=None,
+        asr_campaign_address=False,
     ):
         captured.update(
             min_silence_ms=min_silence_ms,
             noise_floor_db=noise_floor_db,
             vocabulary=vocabulary,
+            campaign_address=asr_campaign_address,
         )
         return ([{"start": 0.0, "end": 1.0, "text": "y", "speaker": "B"}], 100.0, 10.0)
 
@@ -303,12 +315,14 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
         "k",
         enabled,
         vocabulary=("Greymarch",),
+        asr_campaign_address=True,
     )
     assert original_s == 100.0 and kept_s == 10.0
     assert captured == {
         "min_silence_ms": 1500,
         "noise_floor_db": -25,
         "vocabulary": ("Greymarch",),
+        "campaign_address": True,
     }
     assert segments[0]["speaker"] == "B"
 

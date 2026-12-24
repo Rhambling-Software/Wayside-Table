@@ -193,6 +193,63 @@ async def test_renewing_a_lease_does_not_surrender_its_place(redis, clock):
     assert await provider_slots.renew(holder) is False
 
 
+async def test_a_renewed_lease_keeps_its_slot_past_its_first_ttl(redis, clock):
+    """#1688: the order key was never renewed, so it ran out during a long
+    track. The next session then ranked first and took a slot still in use."""
+    ttl = provider_slots.ASR_LEASE_TTL_SECONDS
+    held = await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=ttl)
+    for _ in range(6):
+        clock.advance(provider_slots.ASR_RENEW_SECONDS)
+        assert await provider_slots.renew(held)
+
+    assert (
+        await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=ttl) is None
+    )
+    assert redis.in_use(KIND_ASR, "local", "gpu") == 1
+
+    # Both halves run out together once nobody renews them, and neither stays.
+    clock.advance(ttl * 2)
+    await redis.get("anything")
+    assert not redis.zsets
+
+
+async def test_a_short_lease_does_not_shorten_a_long_one(redis, clock):
+    """#1688: LLM leases last as long as their call's timeout. A short call
+    beside a long one must not make the long one's slot run out early."""
+    long = await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=2, ttl=3600)
+    short = await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=2, ttl=60)
+    await provider_slots.release(short)
+    clock.advance(600)
+
+    assert redis.in_use(KIND_ASR, "local", "gpu") == 1
+    assert (
+        await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=60) is None
+    )
+    await provider_slots.release(long)
+    assert await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=60)
+
+
+async def test_looking_at_the_queue_does_not_stop_it(redis, clock):
+    """#1688: the admin page dropped a dead lease but left its place in the
+    order, which outranked every session after it."""
+    assert await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=300)
+    clock.advance(301)
+
+    (row,) = await provider_slots.queue_snapshot()
+    assert row["in_use"] == 0
+    assert redis.in_use(KIND_ASR, "local", "gpu") == 1, "looking changed the queue"
+
+    assert await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=300)
+
+
+async def test_a_place_no_lease_holds_is_cleared(redis, clock):
+    """A queue already stuck by an earlier version frees itself (#1688)."""
+    assert await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=300)
+    redis.zsets[provider_slots.slot_key(KIND_ASR, "local", "gpu")].clear()
+
+    assert await provider_slots.acquire(KIND_ASR, "local", "gpu", limit=1, ttl=300)
+
+
 async def test_an_undeclared_limit_never_refuses_but_is_still_counted(redis, clock):
     """Anthropic and OpenAI declare nothing; the admin view must still see them."""
     leases = [

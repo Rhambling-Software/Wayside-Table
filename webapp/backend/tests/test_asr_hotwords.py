@@ -307,12 +307,10 @@ class _RecordingClient:
 
 @pytest.fixture
 def recorded(monkeypatch):
-    import app.providers.asr as asr_mod
-
     _RecordingClient.requests = []
     _RecordingClient.probes = []
     _RecordingClient.health = V2_HEALTH
-    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _RecordingClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _RecordingClient)
     return _RecordingClient
 
 
