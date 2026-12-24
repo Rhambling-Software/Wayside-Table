@@ -9,7 +9,14 @@ The invented table is lane 7's *Amberwake Accord* (``tests.discussions.world``).
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
+import pytest
+
+from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
+from app.models.map import Atlas, Map, MapMarker, TrailStop
+from app.models.party import Party, ReputationChange
+from app.models.shelf_reveal import ShelfReveal
 from app.services import party_service
 from tests.import_answer import import_answer
 
@@ -178,6 +185,88 @@ async def test_a_party_is_deleted_only_when_nothing_hangs_on_it(api, world):
     assert (
         await api("dana", "DELETE", _url(world, f"/parties/{empty['id']}"))
     ).status_code == 204
+
+
+def _hangs_on(kind: str, world, party_id, page_id, atlas_id, map_id):
+    """One row of *kind* that a party's deletion would lose, or show to the
+    main party (no party on an audience means that one, D168)."""
+    cid = world.campaign.id
+    shown = {"audience_kind": "party", "audience_party_id": party_id}
+    return {
+        "map": lambda: Map(
+            campaign_id=cid, atlas_id=atlas_id, name="Night map", **shown
+        ),
+        "atlas": lambda: Atlas(campaign_id=cid, name="Night atlas", **shown),
+        "marker": lambda: MapMarker(
+            map_id=map_id, kind="place", label="X", x=0.5, y=0.5, **shown
+        ),
+        "handout": lambda: ShelfReveal(title="A letter", player_text="Come.", **shown),
+        "trail": lambda: TrailStop(party_id=party_id, map_id=map_id, x=0.1, y=0.1),
+        "loot": lambda: LootEntry(campaign_id=cid, party_id=party_id, name="Rope"),
+        "xp": lambda: XpAward(
+            campaign_id=cid, party_id=party_id, amount=50, scope=XpAwardScope.party
+        ),
+        "gold": lambda: GoldLedgerEntry(
+            campaign_id=cid, party_id=party_id, amount=Decimal(5)
+        ),
+        "standing": lambda: ReputationChange(
+            campaign_id=cid, party_id=party_id, org_entry_id=page_id, level_position=1
+        ),
+    }[kind]()
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "map",
+        "atlas",
+        "marker",
+        "handout",
+        "trail",
+        "loot",
+        "xp",
+        "gold",
+        "standing",
+    ],
+)
+async def test_a_party_something_hangs_on_stays(api, world, db, kind):
+    party = (
+        await api("dana", "POST", _url(world, "/parties"), json={"name": "Night Shift"})
+    ).json()
+    page = await _page(api, world, "The Lamplighters", entry_type="organization")
+    atlas = Atlas(campaign_id=world.campaign.id, name="The coast")
+    db.add(atlas)
+    await db.flush()
+    base = Map(campaign_id=world.campaign.id, atlas_id=atlas.id, name="The coast")
+    db.add(base)
+    await db.flush()
+    party_id = uuid.UUID(party["id"])
+    row = _hangs_on(kind, world, party_id, uuid.UUID(page["id"]), atlas.id, base.id)
+    db.add(row)
+    await db.flush()
+
+    response = await api("dana", "DELETE", _url(world, f"/parties/{party_id}"))
+    assert response.status_code == 409, response.text
+    assert await db.get(Party, party_id) is not None
+
+    await db.delete(row)
+    await db.flush()
+    response = await api("dana", "DELETE", _url(world, f"/parties/{party_id}"))
+    assert response.status_code == 204, response.text
+
+
+async def test_a_partys_page_is_a_live_page_of_this_wiki(api, world):
+    page = await _page(api, world, "The Watch House", entry_type="settlement")
+    gone = await api("dana", "DELETE", _url(world, f"/lore/{page['id']}"))
+    assert gone.status_code in (200, 204), gone.text
+    for field in ("lore_entry_id", "home_entry_id"):
+        response = await api(
+            "dana",
+            "POST",
+            _url(world, "/parties"),
+            json={"name": f"By {field}", field: page["id"]},
+        )
+        assert response.status_code == 422, response.text
 
 
 async def test_leaving_is_recorded_and_undone(api, world):

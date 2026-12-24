@@ -253,6 +253,8 @@ async def delete_party(db: AsyncSession, party: Party) -> None:
     party is never deleted."""
     from app.models.lore_entry import LoreRelationship
     from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
+    from app.models.map import Atlas, Map, MapMarker, TrailStop
+    from app.models.shelf_reveal import ShelfReveal
     from app.services import discussion_service
 
     if party.is_main:
@@ -263,8 +265,18 @@ async def delete_party(db: AsyncSession, party: Party) -> None:
             "out instead.",
             409,
         )
+    # Binned things count too: on an audience, no party means the main party
+    # (D168), so one put back would be shown to the wrong people.
     shown = await discussion_service.shown_to_party(db, party.id)
-    for model in (LoreEntry, LoreRelationship, ReputationChange):
+    for model in (
+        LoreEntry,
+        LoreRelationship,
+        ReputationChange,
+        Atlas,
+        Map,
+        MapMarker,
+        ShelfReveal,
+    ):
         if shown:
             break
         column = model.audience_party_id
@@ -281,6 +293,12 @@ async def delete_party(db: AsyncSession, party: Party) -> None:
                 "This party has a ledger or a standing, so it can't be deleted.",
                 409,
             )
+    if await db.scalar(
+        select(TrailStop.id).where(TrailStop.party_id == party.id).limit(1)
+    ):
+        raise PartyError(
+            "This party has a trail on a map, so it can't be deleted.", 409
+        )
     await db.delete(party)
     await db.flush()
 

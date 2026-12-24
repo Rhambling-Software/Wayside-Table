@@ -1,0 +1,1 @@
+- **[webapp] A party can no longer be deleted while a map, an atlas, a map pin or something shown at the table is shown to that party only.** Deleting it used to change who could see them. A party with a trail on a map now says so instead of failing. (#1595)
