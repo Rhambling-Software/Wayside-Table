@@ -1264,9 +1264,9 @@ in the trash, and transcripts already gone, aren't in it. `bin_days` is how
 long either trash keeps what goes into it before the sweep deletes it for good:
 the instance's `audio_trash_retention_days`, one grace for both. Under `trash_after_approval` the
 audio side is every already-approved recording regardless of age (#834); a
-recording nobody has approved yet is never in it, however old, and neither is
-a failed run inside its usual `audio_days` debug grace, only one older than
-that is. Newest first; `date` is when the session was played, or when it was
+recording nobody has approved yet is in it only once it is older than the
+instance's own limit in days (never, when there is none; D414). A failed run
+is in it only once it is past its usual `audio_days` debug grace. Newest first; `date` is when the session was played, or when it was
 made if it never had a time.
 
 ```json
@@ -5140,12 +5140,18 @@ an explicit `null` unfiles the card and leaving the key out leaves it alone.
 {
   "position": { "x": 0, "y": 0, "w": 240, "h": 220 },
   "tonight_notes": "string",
+  "tonight_notes_was": "string",
   "scene_id": "uuid | null",
   "player_text": "string",
   "title": "string",
   "text": "string"
 }
 ```
+
+`tonight_notes_was` is the text `tonight_notes` was written over. When the card's
+notes are neither that nor the new text, somebody else has changed them and
+nothing in the request is saved (`409`). Leave it out to replace the notes
+whatever they say.
 
 `scene_id` must be a live scene of this campaign. **`scene`** (a name) is the
 older way, kept while the current shelf page uses it: it files the card in the
@@ -5165,6 +5171,8 @@ A card taken off the shelf is a `404` until it is restored, here and on `pin`,
 - `422`: A scene of another campaign or a deleted one, both `scene_id` and
   `scene`, or `title`/`text` on a card that isn't a note
   (`"Only a note card's title and text can be edited here."`)
+- `409`: The notes are no longer `tonight_notes_was`. The body is
+  `{"detail": "…", "card": ShelfCard}`, the card as it is now
 
 ---
 
@@ -5347,6 +5355,9 @@ all-or-nothing: if any target fails, no reveal is recorded.
 **Error responses:**
 - `422`: No player-safe text to show, an unknown target, or a target that
   can't be dispatched to (e.g. `discord` with no channel configured)
+- `409`: The shared screen was wanted and none is paired
+- `503`: The post could not be handed to Discord. The reveal is taken back, so
+  nothing stays shown anywhere
 
 ---
 
@@ -11488,7 +11499,7 @@ retention sweep will trash the audio (#872):
 
 | Field | Meaning |
 |---|---|
-| `audio_expires_at` | The instant the sweep's window catches this audio, from `retention.audio_expires_at` (the function `audio_window_catches` itself uses). `null` when the mode keeps audio for good, when it moves to the trash on approval and the session isn't approved, when it is already in the trash, in flight, has no audio, or its campaign is in the trash |
+| `audio_expires_at` | The instant the sweep's window catches this audio, from `retention.audio_expires_at` (the function `audio_window_catches` itself uses). `null` when the mode keeps audio for good, when it moves to the trash on approval, the session isn't approved and the instance sets no limit in days (D414), when it is already in the trash, in flight, has no audio, or its campaign is in the trash |
 | `audio_retention_mode` | The campaign's effective mode (after the instance cap): `trash_after_approval`, `retain_days` or `retain_indefinitely` |
 | `audio_retention_days` | The effective number of days (meaningful for `retain_days`) |
 | `audio_retention_source` | Whose setting that is: `campaign` (its own), `instance` (it uses the instance's) or `cap` (its own was longer than the instance cap and was narrowed) |

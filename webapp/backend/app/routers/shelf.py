@@ -29,6 +29,7 @@ from app.models.session import Session
 from app.models.user import User
 from app.schemas.shelf import (
     ColdOpenOut,
+    ShelfCardConflict,
     ShelfCardCreate,
     ShelfCardOut,
     ShelfCardUpdate,
@@ -73,7 +74,11 @@ async def add_shelf_card(
     return await shelf_service.card_view(db, card)
 
 
-@router.patch("/sessions/{session_id}/shelf/{card_id}", response_model=ShelfCardOut)
+@router.patch(
+    "/sessions/{session_id}/shelf/{card_id}",
+    response_model=ShelfCardOut,
+    responses={status.HTTP_409_CONFLICT: {"model": ShelfCardConflict}},
+)
 async def update_shelf_card(
     card_id: uuid.UUID,
     payload: ShelfCardUpdate,
@@ -83,6 +88,14 @@ async def update_shelf_card(
 ):
     try:
         card = await shelf_service.update_card(db, session, card_id, payload, user.id)
+    except shelf_service.NotesChanged as exc:
+        now = ShelfCardOut.model_validate(await shelf_service.card_view(db, exc.card))
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=ShelfCardConflict(detail=str(exc), card=now).model_dump(
+                mode="json"
+            ),
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -236,6 +249,10 @@ async def reveal_shelf_card(
         reveal = await shelf_service.reveal_card(db, session, card_id, payload, user.id)
     except ScreenError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    except shelf_service.RevealNotSent as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

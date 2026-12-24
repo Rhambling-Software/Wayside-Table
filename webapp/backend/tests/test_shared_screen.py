@@ -438,9 +438,13 @@ async def test_an_unpaired_screen_refuses_before_discord_is_told(
     gm_user: User,
     monkeypatch,
 ):
-    """Targets are checked screen first, so a 409 can't follow a Discord post."""
+    """Every target is asked before any is told, so a 409 can't follow a
+    Discord post."""
     from unittest.mock import AsyncMock
 
+    campaign.guild_id = "123"
+    campaign.notification_channel_id = "456"
+    await db.flush()
     told = AsyncMock()
     monkeypatch.setitem(shelf_service._REVEAL_DISPATCH, "discord", told)
     resp = await _reveal(

@@ -6,12 +6,18 @@ The same table as the discussions tests (:mod:`tests.discussions.world`).
 
 from __future__ import annotations
 
+import json
+import uuid
+
 from sqlalchemy import select
 
 from app.models.audit_log import AuditLog
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
-from app.services import wiki_edit, wiki_settings_service
+from app.models.user import User
+from app.routers.campaigns import _conflict, _page_reader
+from app.services import lore_service, wiki_edit, wiki_settings_service
+from app.services.audience_service import Audience
 from tests.import_answer import import_answer
 
 
@@ -618,3 +624,47 @@ async def test_a_player_page_is_theirs_and_their_edits_stay_theirs(api, world, d
     mine = await _create(api, world, "Ossian's sketchbook", "Charcoal.", who="priya")
     entry = await db.get(LoreEntry, mine["id"])
     assert entry.created_by == world.id("priya")
+
+
+async def test_history_hides_a_gm_fact(api, world):
+    """A kept version's facts keep their own audience (#1650)."""
+    await _mode(api, world, "everyone")
+    secret = {"label": "Secret", "value": "Poisoner", "visibility": "gm"}
+    page = await _create(
+        api, world, "Odile Marsh", "A surveyor.", sidebar_fields=[secret]
+    )
+    saved = await _save(api, world, "dana", page["id"], text="A tall surveyor.")
+    assert saved.status_code == 200, saved.text
+    url = _lore(world, page["id"], "versions")
+    assert "Poisoner" in (await api("dana", "GET", url)).text
+    kept = await api("priya", "GET", url)
+    assert kept.status_code == 200 and len(kept.json()) == 1
+    assert "Poisoner" not in kept.text
+
+
+async def test_a_clash_does_not_show_a_page_since_hidden(api, world, db):
+    """The answer to a save that came too late carries the page as it now is,
+    so not when it has become the GMs' own meanwhile (#1650)."""
+    page = await _create(api, world, "Odile Marsh", "A surveyor.")
+    dana, priya = world.id("dana"), world.id("priya")
+
+    async def clash() -> dict:
+        reader = await _page_reader(db, world.campaign.id, priya)
+        answer = await _conflict(
+            db,
+            uuid.UUID(page["id"]),
+            world.campaign.id,
+            reader,
+            await db.get(User, priya),
+        )
+        assert answer.status_code == 409
+        return json.loads(answer.body)
+
+    assert (await clash())["current"]["title"] == "Odile Marsh"
+    entry = await db.get(LoreEntry, page["id"])
+    await lore_service.update_lore_entry(
+        db, entry, {"body": "She is a spy."}, dana, audience=Audience("gm")
+    )
+    hidden = await clash()
+    assert hidden["current"] is None
+    assert "spy" not in str(hidden)

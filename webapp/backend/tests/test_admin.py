@@ -879,6 +879,26 @@ async def test_recordings_expiry_bin_once_approved_before_and_after(
     assert datetime_eq(row["audio_expires_at"], approved.content_approved_at)
 
 
+async def test_recordings_expiry_is_the_limit_when_nobody_approves(
+    admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    """The instance's limit reaches a recording waiting for approval (D414)."""
+    from datetime import timedelta
+
+    await settings_service.set_audio_retention_policy(
+        db, "trash_after_approval", 7, "retain_days", 60
+    )
+    campaign.audio_retention_mode = "trash_after_approval"
+    waiting = await _recording(db, campaign, gm_user)
+
+    row = await _row(admin_client, waiting)
+
+    assert row["content_approved"] is False
+    assert datetime_eq(
+        row["audio_expires_at"], waiting.audio_processed_at + timedelta(days=60)
+    )
+
+
 def datetime_eq(iso: str, expected) -> bool:
     from datetime import datetime
 

@@ -67,7 +67,7 @@ const AUDIO_DEFAULT_OPTIONS = [
   {
     value: "trash_after_approval",
     title: "Binning it once approved",
-    description: "Stays until the GM approves the session’s summary, however long that takes.",
+    description: "Stays until the GM approves the session’s summary. A limit in days still applies.",
   },
   {
     value: "retain_days",
@@ -119,8 +119,10 @@ export function keptLine(r) {
   const until = fmtDay(r.audio_expires_at);
   if (r.audio_retention_mode === "trash_after_approval") {
     if (r.audio_processing_status !== "ready") return null;
-    return r.content_approved
-      ? "Approved, so it goes to the bin at the next nightly clean-up."
+    if (r.content_approved) return "Approved, so it goes to the bin at the next nightly clean-up.";
+    // A date here is the instance's limit, which approval never coming doesn't move (D414).
+    return until
+      ? `Waiting to be approved. Goes to the bin on ${until} if nobody approves it.`
       : "Waiting to be approved.";
   }
   if (r.audio_retention_mode === "retain_indefinitely") {

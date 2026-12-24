@@ -721,6 +721,7 @@ async def test_with_no_cap_nothing_changes_at_all(db):
     assert effective == {
         "audio_mode": FOREVER,
         "audio_days": 900,
+        "audio_cap_days": None,
         "transcript_mode": T_FOREVER,
         "transcript_months": 900,
     }
@@ -868,9 +869,8 @@ async def test_the_nightly_sweep_obeys_the_cap_not_the_stored_override(engine):
                 transcript="Said aloud.",
                 transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=10),
                 audio_processed_at=datetime.now(timezone.utc) - timedelta(days=10),
-                # Approved (#834): trash_after_approval only catches an
-                # already-approved recording. Unapproved, the cap would have
-                # nothing to reach regardless of how tight it is.
+                # Approved. The unapproved half of the cap has its own test
+                # below (D414).
                 content_approved_at=datetime.now(timezone.utc) - timedelta(days=5),
             )
             db.add(session)
@@ -905,6 +905,72 @@ async def test_the_nightly_sweep_obeys_the_cap_not_the_stored_override(engine):
             # And the GM's stated preference is still on the row.
             stored = await db.get(Campaign, campaign.id)
             assert stored.audio_retention_mode == FOREVER
+        assert session_dir.exists()
+    finally:
+        import shutil
+
+        shutil.rmtree(session_dir, ignore_errors=True)
+        await _clear_policies()
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+@pytest.mark.parametrize(
+    ("max_mode", "age_days", "goes"),
+    [
+        pytest.param(DAYS, 31, True, id="past the limit"),
+        pytest.param(DAYS, 29, False, id="not there yet"),
+        pytest.param(None, 400, False, id="no limit set"),
+    ],
+)
+async def test_the_limit_reaches_a_recording_nobody_approved(
+    engine, max_mode, age_days, goes
+):
+    """Binning on approval, and approval never comes (D414, #1590).
+
+    The mode is shorter than any number of days, so the clamp leaves it alone.
+    That must not let an unapproved recording outlive the instance's limit.
+    """
+    session_dir = _make_audio_dir()
+    user = campaign = None
+    processed = datetime.now(timezone.utc) - timedelta(days=age_days)
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(db, audio_retention_mode=TRASH)
+            session = Session(
+                campaign_id=campaign.id,
+                title="Never Approved",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                audio_file_path=str(session_dir),
+                audio_processing_status=AudioProcessingStatus.ready,
+                transcript="Said aloud.",
+                transcript_updated_at=processed,
+                audio_processed_at=processed,
+            )
+            db.add(session)
+            await db.commit()
+            session_id = session.id
+
+        policy = {"mode": TRASH, "days": 7}
+        if max_mode is not None:
+            policy |= {"max_mode": max_mode, "max_days": 30}
+        await _store_policy(KEY_AUDIO_RETENTION_POLICY, policy)
+        await _enforce_retention_async()
+
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            if goes:
+                assert (
+                    refreshed.audio_processing_status == AudioProcessingStatus.trashed
+                )
+                assert refreshed.audio_trashed_at is not None
+            else:
+                assert refreshed.audio_processing_status == AudioProcessingStatus.ready
+                assert refreshed.audio_trashed_at is None
+            assert refreshed.audio_file_path == str(session_dir)
+        # To the trash, never straight off the disk (#427).
         assert session_dir.exists()
     finally:
         import shutil

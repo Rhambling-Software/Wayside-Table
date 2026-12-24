@@ -356,6 +356,10 @@ def clamp_audio_retention(mode, days, max_mode, max_days):
     ``retain_indefinitely``) leaves the day count where it was: there is no
     number in the cap to replace it with, and dropping it to ``None`` would
     hand the sweep nothing to compute a window from.
+
+    What this cannot say is that a recording *waiting* for approval outlives
+    the cap: the pair is within it, and approval may never come. That is
+    :func:`audio_cap_days`, carried beside the pair.
     """
     if compare_audio_retention(mode, days, max_mode, max_days) > 0:
         return (
@@ -370,6 +374,18 @@ def clamp_audio_retention(mode, days, max_mode, max_days):
     ):
         return canonical, max_days
     return canonical, days
+
+
+def audio_cap_days(max_mode, max_days) -> int | None:
+    """The most days any audio is kept here, or ``None`` when no number says.
+
+    ``trash_after_approval`` bins a recording once a GM approves the session,
+    and a session nobody approves is as old as it likes. The instance's limit
+    reaches it all the same (D414): ``retention.audio_expires_at`` reads this.
+    """
+    if normalise_audio_retention_mode(max_mode) != AUDIO_RETENTION_RETAIN_DAYS:
+        return None
+    return max_days
 
 
 def clamp_transcript_retention(mode, months, max_mode, max_months):
@@ -1910,7 +1926,7 @@ async def get_effective_retention(db: AsyncSession, campaign) -> dict:
     also mean writing a number a GM never chose into their settings form.
 
     Returns a dict with keys ``audio_mode``, ``audio_days``,
-    ``transcript_mode``, ``transcript_months``.
+    ``audio_cap_days``, ``transcript_mode``, ``transcript_months``.
     """
     defaults = await get_retention_defaults(db)
     return effective_retention_from(
@@ -1957,6 +1973,9 @@ def effective_retention_from(
     return {
         "audio_mode": audio_mode,
         "audio_days": audio_days,
+        "audio_cap_days": audio_cap_days(
+            defaults.max_audio_mode, defaults.max_audio_days
+        ),
         "transcript_mode": transcript_mode,
         "transcript_months": transcript_months,
     }

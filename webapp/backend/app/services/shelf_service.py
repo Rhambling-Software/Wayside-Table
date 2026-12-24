@@ -89,10 +89,19 @@ async def _card_on_shelf(
     card_id: uuid.UUID,
     *,
     include_removed: bool = False,
+    lock: bool = False,
 ) -> ShelfCard | None:
     """The card, if it is on this session's shelf (or was, with
-    *include_removed*); else ``None``, which the routes make a 404."""
-    card = await db.get(ShelfCard, card_id)
+    *include_removed*); else ``None``, which the routes make a 404.
+
+    *lock* reads the row as it is now and holds it until the commit, for a
+    change worked out from what the card already says (#1659)."""
+    card = await db.get(
+        ShelfCard,
+        card_id,
+        with_for_update=True if lock else None,
+        populate_existing=lock,
+    )
     if card is None or card.session_id != session_id:
         return None
     if card.removed_at is not None and not include_removed:
@@ -1100,6 +1109,18 @@ async def _scene_to_file_in(
     return False, None
 
 
+class NotesChanged(Exception):
+    """Somebody else has rewritten a card's notes for tonight since the text
+    this save was made from was read (#1659). Nothing was saved."""
+
+    def __init__(self, card: ShelfCard) -> None:
+        super().__init__(
+            "Somebody else changed these notes while you were writing. "
+            "Read theirs, then save yours again."
+        )
+        self.card = card
+
+
 async def update_card(
     db: AsyncSession,
     session: Session,
@@ -1111,11 +1132,19 @@ async def update_card(
     text. None if not on this shelf.
 
     Raises ``ValueError`` for a scene the card can't be filed in, or a title
-    or text for a card that isn't a note.
+    or text for a card that isn't a note, and :class:`NotesChanged` when the
+    notes are no longer the ones ``tonight_notes_was`` says they were.
     """
-    card = await _card_on_shelf(db, session.id, card_id)
+    card = await _card_on_shelf(db, session.id, card_id, lock=True)
     if card is None:
         return None
+    stored = card.tonight_notes or ""
+    if (
+        payload.tonight_notes is not None
+        and payload.tonight_notes_was is not None
+        and stored not in (payload.tonight_notes_was, payload.tonight_notes)
+    ):
+        raise NotesChanged(card)
     rewrites = payload.title is not None or payload.text is not None
     if rewrites and card.card_kind != SHELF_CARD_KIND_NOTE:
         raise ValueError("Only a note card's title and text can be edited here.")
@@ -1729,24 +1758,10 @@ def written_player_text(card: ShelfCard) -> str:
     return text
 
 
-async def _dispatch_players(
-    db: AsyncSession, session: Session, reveal: ShelfReveal
-) -> None:
-    """Show to logged-in campaign members. The row itself is the surface."""
-    return None
-
-
-async def _dispatch_discord(
-    db: AsyncSession, session: Session, reveal: ShelfReveal
-) -> None:
-    """Post the player-safe layer to the campaign's Discord channel via the bot.
-
-    Additive event on the durable bot-event stream, so no BOT_CONTRACT_VERSION
-    bump (that governs the `/api/bot/*` shape, not the event vocabulary).
-    """
+async def _discord_campaign(db: AsyncSession, session: Session):
+    """The session's campaign, if it has a Discord channel to post in.
+    Raises ``ValueError`` when it doesn't."""
     from app.models.campaign import Campaign
-    from app.services.bot_post_facts import session_facts
-    from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
 
     campaign = await db.get(Campaign, session.campaign_id)
     if (
@@ -1758,7 +1773,21 @@ async def _dispatch_discord(
             "This campaign has no Discord channel configured, so it cannot be "
             "revealed to Discord."
         )
+    return campaign
 
+
+async def _dispatch_discord(
+    db: AsyncSession, session: Session, reveal: ShelfReveal
+) -> None:
+    """Post the player-safe layer to the campaign's Discord channel via the bot.
+
+    Additive event on the durable bot-event stream, so no BOT_CONTRACT_VERSION
+    bump (that governs the `/api/bot/*` shape, not the event vocabulary).
+    """
+    from app.services.bot_post_facts import session_facts
+    from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
+
+    campaign = await _discord_campaign(db, session)
     await publish_bot_event_async(
         {
             "event_type": "shelf_reveal",
@@ -1776,9 +1805,7 @@ async def _dispatch_discord(
                 # at the card: the GM-only side of a shelf card never leaves
                 # Quest Board, and a URL is not an enrichment of player_text.
                 **session_url_extra(session.id),
-                # ``reveal.id`` exists before the INSERT (a client-side
-                # default, not a server one), so it travels with the very
-                # first post. The bot echoes it straight back on
+                # The bot echoes it straight back on
                 # ``POST /api/bot/reveals/{id}/message`` (O10, lane 10 PR 4b),
                 # which is how "take back" later knows what to delete.
                 "reveal_id": str(reveal.id),
@@ -1787,12 +1814,8 @@ async def _dispatch_discord(
     )
 
 
-# Surface name → dispatcher. Adding a surface is one entry here plus the name in
-# `REVEAL_TARGETS` (models/shelf_reveal.py) — no schema change.
-async def _dispatch_screen(
-    db: AsyncSession, session: Session, reveal: ShelfReveal
-) -> None:
-    """The shared screen reads its newest reveal itself (#1552); there is
+async def _screen_is_paired(db: AsyncSession, session: Session) -> None:
+    """The shared screen reads its newest reveal itself (#1552), so there is
     nothing to send. It only refuses when no screen is paired."""
     from app.services import table_screen_service
 
@@ -1800,11 +1823,25 @@ async def _dispatch_screen(
         raise table_screen_service.ScreenError(409, table_screen_service.NO_SCREEN)
 
 
-_REVEAL_DISPATCH = {
-    REVEAL_TARGET_PLAYERS: _dispatch_players,
-    REVEAL_TARGET_DISCORD: _dispatch_discord,
-    REVEAL_TARGET_SCREEN: _dispatch_screen,
+# Surface name → what can refuse a reveal there, and what sends it. The row is
+# itself the surface for the players and the screen, so only Discord sends.
+# Adding a surface is an entry here plus the name in `REVEAL_TARGETS`
+# (models/shelf_reveal.py) — no schema change.
+_REVEAL_CHECK = {
+    REVEAL_TARGET_SCREEN: _screen_is_paired,
+    REVEAL_TARGET_DISCORD: _discord_campaign,
 }
+_REVEAL_DISPATCH = {REVEAL_TARGET_DISCORD: _dispatch_discord}
+
+
+class RevealNotSent(Exception):
+    """Discord could not be told about a reveal, so it was taken back."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Quest Board couldn't send this to Discord, so nothing was shown. "
+            "Try again."
+        )
 
 
 async def reveal_card(
@@ -1818,7 +1855,8 @@ async def reveal_card(
 
     ``None`` if the card is not on this session's shelf (the router turns that
     into a 404). Raises ``ValueError`` (422) when there is no player-safe text to
-    show, or when a target can't be dispatched to.
+    show, or when a target can't be dispatched to, and :class:`RevealNotSent`
+    when Discord was wanted and could not be told.
 
     An explicit ``player_text`` is saved back onto the card, so the GM's redaction
     is authored once and reused by later reveals. A wiki card's own summary isn't
@@ -1841,6 +1879,12 @@ async def reveal_card(
             "should see before revealing it."
         )
 
+    # Every surface is asked first, so one that refuses (no Discord channel, no
+    # paired screen) leaves nothing behind claiming the table was shown it.
+    for target in payload.targets:
+        if target in _REVEAL_CHECK:
+            await _REVEAL_CHECK[target](db, session)
+
     # Whatever was shown becomes the card's player-safe layer, so the next
     # showing starts from it. Not a wiki page's own words: a copy of those
     # would outlive an edit that hides them.
@@ -1856,18 +1900,22 @@ async def reveal_card(
         revealed_by=user_id,
     )
 
-    # Dispatch is all-or-nothing, and happens before the row exists: a surface
-    # that refuses (no Discord channel wired up) must not leave behind a reveal
-    # claiming the table was shown something it never saw. Dispatchers read the
-    # in-memory object, so none of them needs it persisted first.
-    # The screen first: it only checks (is one paired?), so a refusal there
-    # comes before Discord has been told anything (#1552 security review).
-    for target in sorted(payload.targets, key=lambda t: t != REVEAL_TARGET_SCREEN):
-        await _REVEAL_DISPATCH[target](db, session, reveal)
-
+    # Saved before anything outside the database hears of it: a post with no
+    # reveal behind it could never be taken back (#1660).
     db.add(reveal)
     await db.commit()
     await db.refresh(reveal)
+    try:
+        for target in payload.targets:
+            if target in _REVEAL_DISPATCH:
+                await _REVEAL_DISPATCH[target](db, session, reveal)
+    except Exception as exc:
+        # Taken back rather than deleted: if the event did get through, the bot
+        # reports its post against this reveal and is told to delete it.
+        logger.warning("A reveal could not be sent to Discord", exc_info=True)
+        reveal.revoked_at = datetime.now(timezone.utc)
+        await db.commit()
+        raise RevealNotSent() from exc
     if REVEAL_TARGET_PLAYERS in payload.targets:
         await _reveal_in_foundry(db, session, reveal, user_id)
     return reveal
@@ -2211,7 +2259,7 @@ async def apply_card_resources(
     any other card, or an op that doesn't fit (422, nothing changed)."""
     import copy
 
-    card = await _card_on_shelf(db, session.id, card_id)
+    card = await _card_on_shelf(db, session.id, card_id, lock=True)
     if card is None:
         return None
     if card.card_kind != SHELF_CARD_KIND_RULE:

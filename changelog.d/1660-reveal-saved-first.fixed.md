@@ -1,0 +1,1 @@
+- **[webapp] Anything shown on Discord can be taken back.** What you show the table is saved before it is sent to Discord. If it can't be sent, Quest Board says so and nothing counts as shown. (#1660)

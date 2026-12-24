@@ -5944,8 +5944,8 @@ async def _sweep_retention_windows(
     # only for audio the approval endpoint did not already trash: an
     # already-approved recording (approved under another mode, or approved
     # since the sweep last ran) goes at once, with no window (#834); a
-    # successfully transcribed recording nobody has approved yet is never
-    # caught, however old — that is the point of the mode. A failed run
+    # successfully transcribed recording nobody has approved yet stays until
+    # the instance's limit in days, if it sets one (D414). A failed run
     # keeps the N-day window as a debug grace, so it can still be
     # reprocessed. retain_indefinitely never bins. Trashed audio is pass
     # 1's (#427); see `retention.audio_window_catches` for why.
@@ -5979,10 +5979,11 @@ async def _sweep_retention_windows(
         done["audio_trashed"] += 1
         logger.info(
             "Retention: window elapsed, audio moved to trash for "
-            "session=%s (mode=%s, window=%dd)",
+            "session=%s (mode=%s, window=%dd, limit=%s)",
             session.id,
             policy["audio_mode"],
             policy["audio_days"],
+            policy.get("audio_cap_days"),
         )
 
     # ── 3. Transcript: the bin's grace (#680) ─────────────────────────────

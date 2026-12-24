@@ -123,7 +123,14 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   /* ── What the page knows ─────────────────────────────────────────────── */
 
-  const [shelfCards, setCards] = useState([]);
+  const [shelfCards, setShelfCards] = useState([]);
+  // Counts what this page itself does to the cards. A refresh asked for before
+  // such a change would bring back the shelf from before it (#1659).
+  const changes = useRef(0);
+  const setCards = useCallback((next) => {
+    changes.current += 1;
+    setShelfCards(next);
+  }, []);
   const [shelf, setShelf] = useState("loading"); // loading | done | failed
   const [campaign, setCampaign] = useState(null);
   const [scenes, setScenes] = useState([]);
@@ -209,7 +216,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         setShelf("done");
       })
       .catch(() => setShelf("failed"));
-  }, [sessionId]);
+  }, [sessionId, setCards]);
 
   useEffect(() => {
     loadShelf();
@@ -313,21 +320,22 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       onCardResources: (cardId, resources) =>
         setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, resources } : c))),
     }),
-    [campaignId, sessionId],
+    [campaignId, sessionId, setCards],
   );
 
   const refresh = useCallback(() => {
     setRefreshes((n) => n + 1);
+    const changesThen = changes.current;
     fetchShelf(sessionId)
       .then((data) => {
         if (!Array.isArray(data)) return;
-        setCards((prev) => {
+        // Something here changed while it was on its way: the next refresh has both.
+        if (changes.current !== changesThen) return;
+        setShelfCards((prev) => {
           const byId = new Map(prev.map((c) => [c.id, c]));
-          return data.map((sc) => {
-            const had = byId.get(sc.id);
-            // What the server says is shown, from wherever it was shown.
-            return had ? { ...had, revealed: sc.revealed } : sc;
-          });
+          // Each card as the server has it (#1659), where this board has it: a
+          // card must not move under the hand that is arranging it.
+          return data.map((sc) => ({ ...sc, position: byId.get(sc.id)?.position ?? sc.position }));
         });
         setShelf("done");
       })
@@ -475,14 +483,51 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     [sessionId],
   );
 
-  async function saveNotes(card, notes) {
-    if (notes === (card.tonight_notes || "")) return;
+  // Each card's own notes, in the order this page saved them, and the save
+  // still on its way. Typing can start again before a save lands, from text the
+  // page then replaces itself, and that is not somebody else's change.
+  const notesSaved = useRef(new Map());
+  const notesSaving = useRef(new Map());
+
+  /**
+   * Save a card's notes. `card` is the card as it was when the typing began.
+   * Resolves to the notes another GM has saved since, when theirs are kept.
+   */
+  function saveNotes(card, notes) {
+    const before = notesSaving.current.get(card.id) ?? Promise.resolve();
+    const saving = before.then(() => sendNotes(card, notes));
+    notesSaving.current.set(card.id, saving);
+    return saving;
+  }
+
+  async function sendNotes(card, notes) {
+    const from = card.tonight_notes || "";
+    let saved = notesSaved.current.get(card.id) ?? [];
+    if (!saved.includes(from)) saved = [from];
     try {
-      const updated = await updateShelfCard(sessionId, card.id, { tonight_notes: notes });
+      const updated = await updateShelfCard(sessionId, card.id, {
+        tonight_notes: notes,
+        tonight_notes_was: saved.at(-1),
+      });
+      notesSaved.current.set(card.id, [...saved, notes]);
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...updated, position: c.position } : c)));
-    } catch {
-      failed(`Quest Board couldn’t save your notes on ${displayTitle(card)}`, () => saveNotes(card, notes));
+    } catch (e) {
+      const theirs = e?.status === 409 ? e.body?.card : null;
+      if (!theirs) {
+        failed(`Quest Board couldn’t save your notes on ${displayTitle(card)}`, () => saveNotes(card, notes));
+        return undefined;
+      }
+      setCards((prev) => prev.map((c) => (c.id === card.id ? { ...theirs, position: c.position } : c)));
+      setNotice({
+        kind: "warn",
+        title: `Somebody else changed the notes on ${displayTitle(card)} while you were writing`,
+        text: notes ? `The card shows theirs. You wrote: “${notes}”` : "The card shows theirs. You had cleared them.",
+        retry: () => saveNotes(theirs, notes),
+        retryLabel: "Save mine instead",
+      });
+      return theirs.tonight_notes || "";
     }
+    return undefined;
   }
 
   const togglePin = async (card) => {
@@ -628,7 +673,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       }),
     );
     setReveals((prev) => [reveal, ...prev.filter((r) => r.id !== reveal.id)]);
-  }, []);
+  }, [setCards]);
 
   /** Takes one showing down; whether it went. The one call both faces use. */
   const revoke = async (reveal) => {
@@ -1140,7 +1185,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
                             again();
                           }}
                         >
-                          Try again
+                          {notice.retryLabel ?? "Try again"}
                         </Button>
                       )}
                       <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={() => setNotice(null)}>

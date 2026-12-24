@@ -1007,6 +1007,23 @@ async def test_the_one_line_page_summary_is_told(api, world, db, same_task_sessi
     )
 
 
+async def test_the_one_line_page_summary_never_reads_the_gms_part(
+    api, world, db, same_task_session
+):
+    """Everyone who can open the page sees that line (#1650)."""
+    created = await _create(
+        api, world, "Odile Marsh", "A surveyor.\n\n:::gm\nShe is a spy.\n:::"
+    )
+    prompts, model = _capture("A surveyor.")
+    with patch(
+        "app.services.settings_service.get_llm_config",
+        new=AsyncMock(return_value=FAKE_LLM),
+    ), patch.object(audio_service, "generate_structured_text", new=model):
+        await reminder_tasks._generate_lore_entry_summary_async(created["id"])
+    assert "A surveyor." in prompts[-1]
+    assert "spy" not in prompts[-1]
+
+
 async def test_the_gms_prep_tools_read_each_pages_own(db, world):
     await _wiki_people(db, world)
     context = await generation_service.lore_context(db, world.campaign.id)

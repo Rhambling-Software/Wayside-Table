@@ -323,6 +323,13 @@ describe("AdminRecording", () => {
       expect(screen.queryByText(/Kept \d+ days/)).toBeNull();
     });
 
+    it("says when an unapproved one goes anyway, under the instance's limit (D414)", async () => {
+      await show(ready({ audio_retention_mode: "trash_after_approval" }));
+      expect(
+        screen.getByText(`Waiting to be approved. Goes to the bin on ${day} if nobody approves it.`),
+      ).toBeVisible();
+    });
+
     it("says an approved recording goes at the next clean-up under bin-once-approved", async () => {
       await show(ready({ audio_retention_mode: "trash_after_approval", content_approved: true }));
       expect(screen.getByText(/Approved, so it goes to the bin at the next nightly clean-up/)).toBeVisible();

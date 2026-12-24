@@ -88,10 +88,15 @@ class ShelfCardUpdate(BaseModel):
 
     ``title`` and ``text`` rewrite a note card (D119); blank clears either.
     Any other kind of card refuses them (422).
+
+    ``tonight_notes_was`` is the text the notes were written over: when the
+    card says something else by now, the save is refused with a 409 that
+    carries the card (#1659). Without it the notes are simply replaced.
     """
 
     position: dict | None = None
     tonight_notes: str | None = None
+    tonight_notes_was: str | None = None
     scene_id: uuid.UUID | None = None
     scene: str | None = None
     player_text: str | None = None
@@ -263,3 +268,10 @@ class ShelfCardOut(BaseModel):
     links: list[VisibleLink] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+
+class ShelfCardConflict(BaseModel):
+    """The 409 for notes somebody else has changed: the card as it is now."""
+
+    detail: str
+    card: ShelfCardOut

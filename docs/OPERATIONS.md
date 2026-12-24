@@ -573,8 +573,8 @@ Existing quote-board captions are left alone for the same reason.
 
 If you do want an old session upgraded, reprocess it from the session page after
 the new server is live. That re-transcribes the kept audio, so it is only
-possible while the per-session audio directory still exists: audio is retained
-until a GM approves the session, not deleted on success.
+possible while the per-session audio directory still exists: audio is kept for as
+long as the retention setting says, not deleted on success.
 
 **Rolling back is safe.** Point the endpoint at an older server and the panel
 goes back to reporting the two gaps on the next probe; sessions recorded in
@@ -1795,7 +1795,7 @@ page.
 
 | | Recording (audio) | Transcript |
 |---|---|---|
-| Goes to the trash when | its campaign's audio window runs out, or a GM approves it under "Bin it once approved" | its campaign's transcript window runs out (#680) |
+| Goes to the trash when | its campaign's audio window runs out, or a GM approves it under "Bin it once approved". Under that setting a recording nobody approves goes when it reaches the longest a campaign may keep its own, if you set one in days | its campaign's transcript window runs out (#680) |
 | While it is in the trash | the files stay on the `audio_temp` volume | the words stay in the database, but nobody can read or search them, they are in no export and Quest Board sends them to no model |
 | Who can take it back | an administrator (Admin → Recording & retention) | a GM of the campaign (the session's Review tab) |
 | Warned about | 3 days before it is deleted, to the campaign's GMs. Nothing is deleted without that notice, so a shorter grace or a late restore delays the deletion rather than skipping the warning | the same, in the same notification when both are due together |

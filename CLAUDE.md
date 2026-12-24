@@ -138,7 +138,8 @@ so a session can be re-processed. How long it stays is the retention policy
 the audio is **first processed** (`sessions.audio_processed_at`, #791) and runs
 **whether or not a GM approves the session** (#119: unapproved sessions used to
 keep everyone's audio forever). `trash_after_approval` is the mode that waits
-for approval. Every mode reaches deletion through the audio trash and its grace
+for approval, though not past the instance's own limit in days: a recording nobody
+approves goes to the trash when it is that old (D414). Every mode reaches deletion through the audio trash and its grace
 (#427), never in one step.
 
 **Room recording (#1541, D392–D396)** is the second source, for a table in one

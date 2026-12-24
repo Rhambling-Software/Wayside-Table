@@ -3,7 +3,8 @@
 Covers:
   * trash_after_approval: nothing bins on the process_audio success path any
     more (#427, #834); the sweep bins an approved recording at once, leaves an
-    unapproved one alone however old, and gives a failed run its usual debug
+    unapproved one alone however old (unless the instance sets a limit in
+    days: ``test_retention_cap.py``), and gives a failed run its usual debug
     window
   * the enforce_retention Beat task: retain_days audio expiry (incl. the
     never-approved case), retain_months transcript expiry + FTS clearing +

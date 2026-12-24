@@ -77,6 +77,25 @@ async def test_recent_changes_hides_a_gm_only_page_and_its_deletion(api, world, 
     assert "GMs only" not in player_titles
 
 
+async def test_recent_changes_hides_a_page_that_is_the_gms_own(api, world, db):
+    """A page still there, not only a deleted one (#1650)."""
+    await lore_service.create_lore_entry(
+        db,
+        world.campaign.id,
+        world.id("dana"),
+        LoreType.concept,
+        "Count Ferrow",
+        "Secret text.",
+        linked_session_id=None,
+        audience=Audience("gm"),
+    )
+    url = f"/api/campaigns/{world.campaign.id}/wiki/recent"
+    assert "Count Ferrow" in (await api("dana", "GET", url)).text
+    seen = await api("priya", "GET", url)
+    assert seen.status_code == 200
+    assert "Count Ferrow" not in seen.text
+
+
 async def test_recent_changes_drops_an_edit_that_did_not_change_the_readers_view(
     api, world, db
 ):

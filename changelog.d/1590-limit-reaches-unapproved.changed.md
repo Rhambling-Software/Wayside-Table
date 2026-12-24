@@ -1,0 +1,1 @@
+- **[webapp] The instance's limit on recordings applies to unapproved ones too.** Under "Bin it once approved", a recording nobody approved was kept for as long as that took. If an administrator has set a limit in days, the recording now goes to the trash when it is that old. The usual warning still comes before it is deleted. (#1590)

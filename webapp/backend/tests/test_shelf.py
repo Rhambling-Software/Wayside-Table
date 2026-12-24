@@ -173,6 +173,56 @@ async def test_update_card(
     assert body["scene"] == "Ambush"
 
 
+async def test_notes_somebody_else_changed_are_not_written_over(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """Two GMs writing on one card: the second is told, and sent the first
+    one's notes (#1659)."""
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Old Maribel",
+        body="A retired sailor.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+    created = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+    )
+    url = f"/api/sessions/{confirmed_session.id}/shelf/{created.json()['id']}"
+
+    async def save(notes: str, **was):
+        return await gm_client.patch(url, json={"tonight_notes": notes, **was})
+
+    first = await save("Agreed to guide them.", tonight_notes_was="")
+    assert first.status_code == 200, first.text
+
+    late = await save("Asked for gold.", tonight_notes_was="")
+    assert late.status_code == 409
+    assert late.json()["card"]["tonight_notes"] == "Agreed to guide them."
+    assert late.json()["detail"].startswith("Somebody else changed these notes")
+
+    # The same save arriving twice is not a clash.
+    again = await save("Agreed to guide them.", tonight_notes_was="")
+    assert again.status_code == 200
+
+    both = await save(
+        "Agreed to guide them. Asked for gold.",
+        tonight_notes_was="Agreed to guide them.",
+    )
+    assert both.status_code == 200
+    # An older page doesn't say what it started from, and still saves.
+    plain = await save("Left at dawn.")
+    assert plain.status_code == 200
+    assert plain.json()["tonight_notes"] == "Left at dawn."
+
+
 # ── Scene packs (#244) ───────────────────────────────────────────────────────────
 
 

@@ -554,6 +554,19 @@ describe("Recording · the cap, in each of its states (IS-312)", () => {
     );
   });
 
+  it("says when a recording nobody approves goes, under binning on approval (D414)", async () => {
+    api.fetchCampaign.mockResolvedValue(
+      campaign({ audio_retention_mode: "trash_after_approval", audio_retention_days: null }),
+    );
+    renderPage();
+    await settled();
+
+    const hint = screen.getByText("Recordings").closest(".ret").querySelector(".form__hint");
+    expect(hint).toHaveTextContent("A recording nobody approves goes to the trash after 180 days.");
+    await userEvent.setup().click(audioModes().getByRole("radio", { name: "Keep for" }));
+    expect(hint).not.toHaveTextContent("nobody approves");
+  });
+
   it("says where the ceiling is, and who can raise it, at the cap", async () => {
     api.fetchCampaign.mockResolvedValue(campaign({ audio_retention_days: 180 }));
     renderPage();

@@ -264,7 +264,7 @@ def transcribed_successfully(session: Session) -> bool:
     Nothing bins audio at that point any more (#834): under
     ``trash_after_approval`` this is "the audio waiting on the GM's approval",
     which :func:`audio_window_catches` only catches once
-    ``Session.content_approved_at`` is set.
+    ``Session.content_approved_at`` is set or the instance's limit is reached.
 
     Both halves are needed. Until #1589 an administrator's restore from the bin
     left ``ready`` on everything, a *failed* run's audio included, and rows like
@@ -293,10 +293,11 @@ def audio_expires_at(session: Session, policy: dict) -> datetime | None:
 
     ``None`` when no window will ever catch it: no audio on disk, a run in
     flight, audio already in the bin (the grace pass owns that), a policy that
-    keeps audio for good, a recording the policy bins on approval that is not
-    approved yet, or one with no anchor to count from. Under
+    keeps audio for good, or one with no anchor to count from. Under
     ``trash_after_approval`` an approved, successfully transcribed recording is
-    due at its approval (the sweep catches it at once).
+    due at its approval (the sweep catches it at once). One nobody has approved
+    is due when it reaches the instance's limit in days, and never when the
+    instance sets none (D414).
     """
     from app.services.settings_service import (
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
@@ -315,11 +316,15 @@ def audio_expires_at(session: Session, policy: dict) -> datetime | None:
     if mode == AUDIO_RETENTION_TRASH_AFTER_APPROVAL and transcribed_successfully(
         session
     ):
-        return session.content_approved_at
+        if session.content_approved_at is not None:
+            return session.content_approved_at
+        days = policy.get("audio_cap_days")
+    else:
+        days = policy["audio_days"]
     anchor = audio_retention_anchor(session)
-    if anchor is None:
+    if anchor is None or days is None:
         return None
-    return anchor + timedelta(days=policy["audio_days"])
+    return anchor + timedelta(days=days)
 
 
 def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
@@ -336,10 +341,8 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     endpoint already bins each new one the moment it is approved — so this
     reaches only the backlog approved under another mode, or approved before
     the sweep next ran. A successfully transcribed recording nobody has
-    approved yet is **never** caught here, however old it is: "until then the
-    audio stays" is the point of the mode. The instance cap does not limit it
-    either: the cap ranks this mode as shorter than any number of days, so it
-    leaves the campaign's choice alone (#1590).
+    approved yet stays until then, unless the instance sets a limit in days:
+    that is the longest any audio is kept, approved or not (D414, #1590).
 
     A run that only ever *failed* (never ``transcribed_successfully``) is not
     "waiting on approval" — nothing will ever approve it — so it falls through
@@ -354,9 +357,11 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     expires_at = audio_expires_at(session, policy)
     if expires_at is None:
         return False
-    if policy[
-        "audio_mode"
-    ] == AUDIO_RETENTION_TRASH_AFTER_APPROVAL and transcribed_successfully(session):
+    if (
+        policy["audio_mode"] == AUDIO_RETENTION_TRASH_AFTER_APPROVAL
+        and transcribed_successfully(session)
+        and session.content_approved_at is not None
+    ):
         return True  # due at its approval; no window to wait out
     return expires_at < now
 

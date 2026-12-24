@@ -434,6 +434,7 @@ async def _walk(api, world, who: str, pages: dict) -> tuple[str, dict]:
         f"/api/campaigns/{cid}/lore/by-name/The Harbour Ledger",
         f"/api/campaigns/{cid}/lore/{pages['ledger']['id']}/sections/0",
         f"/api/campaigns/{cid}/wiki/settings",
+        f"/api/campaigns/{cid}/wiki/recent",
         f"/api/campaigns/{cid}/wiki/templates",
         # Lane 8 PR 3.
         *pages.get("urls", []),

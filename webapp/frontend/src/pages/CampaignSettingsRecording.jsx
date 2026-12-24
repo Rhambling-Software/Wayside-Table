@@ -325,6 +325,8 @@ function AudioRetention({ form, set, caps, fallback }) {
 
   const theirs = fallback ? describeAudio(fallback.audio_mode, fallback.audio_days) : null;
   const room = capAmount(caps.audio_mode, caps.audio_days);
+  // Binning on approval waits for a GM, but not past the instance's limit (D414).
+  const waits = (form.audioMode || fallback?.audio_mode) === "trash_after_approval";
 
   /** The cap, said once, in whichever of its two shapes it has. */
   const ceiling = !hasCap ? null : room ? (
@@ -411,6 +413,11 @@ function AudioRetention({ form, set, caps, fallback }) {
       </div>
       <p className="form__hint">
         {hint}{" "}
+        {waits && room ? (
+          <>
+            A recording nobody approves goes to the trash after <b>{room}</b>.{" "}
+          </>
+        ) : null}
         {form.audioMode === "retain_indefinitely" ? null : (
           <>Quest Board moves audio to the trash for a week first, and tells you 3 days before it deletes it permanently.</>
         )}

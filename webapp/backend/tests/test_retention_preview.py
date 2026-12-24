@@ -516,11 +516,11 @@ async def test_the_cap_narrows_a_pair_it_allows_exactly_as_the_sweep_does(
 
     Allowed — the mode is shorter than any window — but the sweep reads the
     grace as 30 days (``clamp_audio_retention``'s second branch). So does the
-    preview. Since #834 the number only governs a failed run — an approved
-    recording goes at once whatever it says, and an unapproved one never goes
-    on a day count at all — so the 50-day-old failed run is the one the clamp
-    decides: 50 is past the narrowed 30-day grace but not the un-narrowed
-    90-day one, so the clamp is the only reason it is caught here.
+    preview. The campaign's number only governs a failed run — an approved
+    recording goes at once whatever it says — so the 50-day-old failed run is
+    the one the clamp decides: 50 is past the narrowed 30-day grace but not the
+    un-narrowed 90-day one. The recordings nobody approved go on the
+    instance's own 30 days (D414).
     """
     await settings_service.set_audio_retention_policy(
         db, "trash_after_approval", 7, "retain_days", 30
@@ -535,11 +535,15 @@ async def test_the_cap_narrows_a_pair_it_allows_exactly_as_the_sweep_does(
     )
 
     assert resp.status_code == 200
-    assert _ids(resp.json()["audio"], rows) == {
-        "recent",
-        "failed",
-        "failed_reprocess",
-    }
+    assert (
+        _ids(resp.json()["audio"], rows)
+        == {
+            "recent",
+            "failed",
+            "old",
+        }
+        | OLD_CLOCK
+    )
 
 
 async def test_with_no_cap_nothing_is_refused(

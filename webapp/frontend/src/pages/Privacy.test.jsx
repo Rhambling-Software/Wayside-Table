@@ -190,6 +190,21 @@ describe("for how long, read from the server", () => {
     );
   });
 
+  it("audio: binned on approval, or at the server's limit if nobody approves it (D414)", async () => {
+    api.fetchPublicPolicies.mockResolvedValue(
+      withRetention({
+        audio_mode: "trash_after_approval",
+        max_audio_mode: "retain_days",
+        max_audio_days: 90,
+      }),
+    );
+    renderPage();
+
+    expect(await howLong()).toHaveTextContent(
+      "Recordings — binned once the session’s summary is approved, or 90 days after the session is transcribed if nobody approves it.",
+    );
+  });
+
   it("audio: kept for a number of days, and it says the number", async () => {
     api.fetchPublicPolicies.mockResolvedValue(
       withRetention({ audio_mode: "retain_days", audio_days: 30 }),

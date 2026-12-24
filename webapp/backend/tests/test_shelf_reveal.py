@@ -391,6 +391,59 @@ async def test_discord_target_without_a_channel_is_422_and_reveals_nothing(
     assert listed.json() == []
 
 
+async def test_a_reveal_is_saved_before_discord_hears_of_it(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """A post with no reveal behind it could never be taken back (#1660)."""
+    campaign.guild_id = "123"
+    campaign.notification_channel_id = "456"
+    await db.flush()
+    card_id = await _lore_card(gm_client, confirmed_session, campaign, db, gm_user)
+    saved = []
+
+    async def publish(payload):
+        found = await db.scalar(
+            select(ShelfReveal.id).where(ShelfReveal.session_id == confirmed_session.id)
+        )
+        saved.append(found)
+
+    with patch(_PUBLISH, new=publish):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",
+            json={"targets": ["discord"]},
+        )
+    assert resp.status_code == 201
+    assert [str(i) for i in saved] == [resp.json()["id"]]
+
+
+async def test_a_reveal_discord_never_heard_of_is_taken_back(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    campaign.guild_id = "123"
+    campaign.notification_channel_id = "456"
+    await db.flush()
+    card_id = await _lore_card(gm_client, confirmed_session, campaign, db, gm_user)
+
+    with patch(_PUBLISH, new=AsyncMock(side_effect=ConnectionError("no redis"))):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",
+            json={"targets": ["discord", "players"]},
+        )
+    assert resp.status_code == 503
+    assert "nothing was shown" in resp.json()["detail"]
+
+    listed = await gm_client.get(f"/api/sessions/{confirmed_session.id}/revealed")
+    assert listed.json() == []
+
+
 async def test_unknown_target_is_rejected(
     gm_client: AsyncClient,
     confirmed_session: Session,

@@ -1963,3 +1963,124 @@ describe("the turns button and the lines button", () => {
     }
   });
 });
+
+describe("a change made elsewhere while the table is open (#1659)", () => {
+  const page = (hp, notes) =>
+    card("c-odile", {
+      card_kind: "lore",
+      tonight_notes: notes,
+      snapshot: {
+        kind: "lore",
+        entry_type: "npc",
+        title: "Odile Marsh",
+        summary: "x",
+        stats: {
+          kind: "sheet",
+          entity_kind: "creature",
+          sheet_id: "sh-1",
+          definition_id: "d",
+          computed_at: `t${hp}`,
+          block: [{ type: "heading", fields: ["name"], text: "Odile Marsh", level: "Creature 4" }],
+          values: { "hp.max": 58 },
+          visibility: { name: "party" },
+          hot: { hp: { path: "hp", label: "HP", current: hp, max: 58, temp: 0 }, conditions: [] },
+        },
+      },
+    });
+  const refocus = async () => {
+    const before = shelfApi.fetchShelf.mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(shelfApi.fetchShelf.mock.calls.length).toBeGreaterThan(before));
+  };
+  const openNotes = async () => {
+    await userEvent.click(within(await loaded()).getByRole("button", { name: /Show more/ }));
+    return notesBox();
+  };
+  const notesBox = () => within(cardNamed("Odile Marsh")).getByRole("textbox", { name: /Tonight’s notes/ });
+
+  it("hit points changed on the sheet reach the card", async () => {
+    renderBoard({ cards: [page(44, "")] });
+    expect((await loaded()).textContent).toContain("44");
+    shelfApi.fetchShelf.mockResolvedValue([page(9, "")]);
+    await refocus();
+    await waitFor(() => expect(cardNamed("Odile Marsh").textContent).not.toContain("44"));
+  });
+
+  it("a co-GM’s notes are shown, and typing goes on from them", async () => {
+    renderBoard({ cards: [page(44, "Mine")] });
+    const box = await openNotes();
+    shelfApi.fetchShelf.mockResolvedValue([page(44, "Mine\nTheirs")]);
+    await refocus();
+    await waitFor(() => expect(box).toHaveValue("Mine\nTheirs"));
+
+    shelfApi.updateShelfCard.mockResolvedValue(page(44, "Mine\nTheirs too"));
+    await userEvent.type(box, " too");
+    await userEvent.tab();
+    await waitFor(() =>
+      expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "c-odile", {
+        tonight_notes: "Mine\nTheirs too",
+        tonight_notes_was: "Mine\nTheirs",
+      }),
+    );
+  });
+
+  it("notes a co-GM saved while this GM wrote are kept, and so is what was written", async () => {
+    renderBoard({ cards: [page(44, "Ours")] });
+    const box = await openNotes();
+    shelfApi.updateShelfCard.mockRejectedValueOnce(
+      new ApiError("Somebody else changed these notes.", 409, { card: page(44, "Theirs") }),
+    );
+    await userEvent.type(box, " and mine");
+    await userEvent.tab();
+    expect(await screen.findByText(/Somebody else changed the notes on Odile Marsh/)).toBeInTheDocument();
+    expect(screen.getByText(/You wrote: “Ours and mine”/)).toBeInTheDocument();
+    await waitFor(() => expect(notesBox()).toHaveValue("Theirs"));
+
+    shelfApi.updateShelfCard.mockResolvedValue(page(44, "Ours and mine"));
+    await userEvent.click(screen.getByRole("button", { name: "Save mine instead" }));
+    await waitFor(() => expect(notesBox()).toHaveValue("Ours and mine"));
+    expect(shelfApi.updateShelfCard).toHaveBeenLastCalledWith("s-14", "c-odile", {
+      tonight_notes: "Ours and mine",
+      tonight_notes_was: "Theirs",
+    });
+  });
+
+  it("this GM’s own earlier save is not somebody else’s change", async () => {
+    renderBoard({ cards: [page(44, "")] });
+    const box = await openNotes();
+    let land;
+    shelfApi.updateShelfCard.mockImplementationOnce(() => new Promise((r) => (land = r)));
+    await userEvent.type(box, "a");
+    await userEvent.tab();
+    await waitFor(() => expect(shelfApi.updateShelfCard).toHaveBeenCalledTimes(1));
+    // Typing goes on before the first save has landed.
+    shelfApi.updateShelfCard.mockResolvedValue(page(44, "ab"));
+    await userEvent.type(box, "b");
+    await userEvent.tab();
+    await act(async () => land(page(44, "a")));
+    await waitFor(() =>
+      expect(shelfApi.updateShelfCard).toHaveBeenLastCalledWith("s-14", "c-odile", {
+        tonight_notes: "ab",
+        tonight_notes_was: "a",
+      }),
+    );
+    await waitFor(() => expect(notesBox()).toHaveValue("ab"));
+  });
+
+  it("a refresh asked for before a change here does not undo it", async () => {
+    renderBoard({ cards: [page(44, "Ours")] });
+    const box = await openNotes();
+    let answer;
+    shelfApi.fetchShelf.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await refocus();
+    shelfApi.updateShelfCard.mockResolvedValue(page(44, "Ours!"));
+    await userEvent.type(box, "!");
+    await userEvent.tab();
+    await waitFor(() => expect(shelfApi.updateShelfCard).toHaveBeenCalled());
+    await act(async () => {});
+    await act(async () => answer([page(44, "Ours")]));
+    expect(notesBox()).toHaveValue("Ours!");
+  });
+});
