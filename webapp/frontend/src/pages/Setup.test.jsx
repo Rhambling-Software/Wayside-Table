@@ -203,6 +203,8 @@ describe("every step can be left, either way (D70)", () => {
         );
         await user.click(await screen.findByRole("checkbox"));
       }
+      // Before its settings have arrived, a step refuses to be left as done.
+      await waitFor(() => expect(screen.queryByText(/^(Reading|Checking) /)).toBeNull());
 
       await user.click(await screen.findByRole("button", { name: step.next }));
       await waitFor(() => expect(api.recordSetupStep).toHaveBeenCalledWith(step.id, "done"));
@@ -250,6 +252,24 @@ describe("every step can be left, either way (D70)", () => {
     ).toBeInTheDocument();
     expect(api.recordSetupStep).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { level: 1, name: "Backups" })).toBeInTheDocument();
+  });
+
+  // #1680: a step whose settings never arrived was recorded as done.
+  it.each([
+    ["backups", "fetchBackupConfig"],
+    ["retention", "fetchRetentionPolicy"],
+    ["ai", "fetchBotSettings"],
+    ["discord", "fetchBotSettings"],
+  ])("doesn’t record “%s” as done when its settings never loaded", async (id, read) => {
+    api[read].mockRejectedValue(new Error("down"));
+    const user = userEvent.setup();
+    const step = SETUP_STEPS.find((s) => s.id === id);
+    renderSetup(`/setup?step=${id}`);
+    await screen.findByRole("heading", { level: 1, name: step.title });
+
+    await user.click(await screen.findByRole("button", { name: step.next }));
+    expect(await screen.findByText(/hasn’t loaded this step’s settings/)).toBeInTheDocument();
+    expect(api.recordSetupStep).not.toHaveBeenCalled();
   });
 
   // #1678: a cleared box went as 1, so the next run removed every older copy.

@@ -27,6 +27,7 @@ import {
 } from "../../api/workbench.js";
 import { fetchCampaigns } from "../../api/campaigns.js";
 import { adoptPlanDraft, insertPrepItem } from "../../api/prep.js";
+import { plainError, whyNot } from "../../utils/plainError.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { useMinute } from "../../utils/when.js";
 import { YOUR_CAMPAIGNS } from "../../vocabulary.js";
@@ -115,7 +116,7 @@ export default function History() {
       setNotice({
         kind: "warn",
         title: e?.status === 409 ? "It is in a sheet" : "That didn’t work",
-        body: e?.status === 409 && e.message ? e.message : "Quest Board didn’t answer. Nothing changed.",
+        body: plainError(e, `${whyNot(e, "do that")} Nothing changed.`),
       });
     } finally {
       setBusy(null);

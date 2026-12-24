@@ -49,7 +49,8 @@ import {
   testWhisper,
 } from "../../api/users.js";
 import { fetchAdminCampaigns } from "../../api/admin.js";
-import { plainError } from "../../utils/plainError.js";
+import { landSave } from "../../utils/landSave.js";
+import { whyNot } from "../../utils/plainError.js";
 import { readNumbers } from "../../utils/readNumber.js";
 import { sameService } from "../../utils/sameService.js";
 import { AdminDoc } from "./AdminDoc.jsx";
@@ -196,7 +197,7 @@ function TestRow({ run, silent = false }) {
         {test.failed && (
           <span className="verdict bad" role="alert">
             <Icon name="warning" />
-            {test.error?.message}
+            {whyNot(test.error, "run the test")}
           </span>
         )}
       </div>
@@ -501,7 +502,7 @@ function ModelsForm({ initial }) {
   const save = useAsync(async (body) => {
     const updated = await saveBotSettings(body);
     setSettings(updated);
-    setForm(formFor(updated));
+    setForm((now) => landSave(now, form, formFor(updated)));
   });
   // Its own request: only the key goes, and unsaved edits stay in the form.
   const removeKey = useAsync(async (body) => {
@@ -542,12 +543,12 @@ function ModelsForm({ initial }) {
       {save.status === "done" && <Banner kind="quiet" title="Saved">The next recording uses these.</Banner>}
       {save.failed && (
         <Banner kind="warn" title="Not saved">
-          {plainError(save.error, "The server didn’t answer, so nothing changed. Try again.")}
+          {whyNot(save.error, "save this")}
         </Banner>
       )}
       {removeKey.failed && (
         <Banner kind="warn" title="Key not removed">
-          {plainError(removeKey.error, "The server didn’t answer, so the key is still set. Try again.")}
+          {whyNot(removeKey.error, "remove the key")} The key is still set.
         </Banner>
       )}
       <FormActions>

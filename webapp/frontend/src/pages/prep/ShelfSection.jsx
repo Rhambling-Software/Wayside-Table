@@ -20,6 +20,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Banner, Busy, Button, Icon, Menu, MenuGroup, MenuItem, Section } from "../../ui/index.js";
+import { whyNot } from "../../utils/plainError.js";
 import { displayTitle, kindOf } from "../table/cardKinds.js";
 import { cards as cardsWord, numbered } from "./prepText.js";
 
@@ -39,7 +40,7 @@ export function NameForm({ label, initial = "", action, onSave, onCancel }) {
     try {
       await onSave(clean);
     } catch (err) {
-      setError(err?.message || "Quest Board couldn’t save that. Try again.");
+      setError(whyNot(err, "save that"));
       setBusy(false);
     }
   };

@@ -23,6 +23,8 @@
 import { useState } from "react";
 import { Banner, Busy, Button, Field, Form, FormActions, Section, useAsync } from "../../ui/index.js";
 import { fetchImportLimit, saveImportLimit } from "../../api/admin.js";
+import { landWhole } from "../../utils/landSave.js";
+import { whyNot } from "../../utils/plainError.js";
 import {
   ImportedBanner,
   ImportFailedBanner,
@@ -49,7 +51,7 @@ function LimitForm({ initial }) {
   const save = useAsync(async () => {
     const stored = await saveImportLimit(wanted);
     setLimit(stored);
-    setTyped(String(stored.mb));
+    setTyped((now) => landWhole(now, typed, String(stored.mb)));
     return stored;
   });
 
@@ -74,7 +76,7 @@ function LimitForm({ initial }) {
       )}
       {save.failed && (
         <Banner kind="warn" title="Not saved">
-          The server didn’t answer, so nothing changed. Try again.
+          {whyNot(save.error, "save this")}
         </Banner>
       )}
       <FormActions>

@@ -36,6 +36,7 @@ import { settingsSection } from "../shell/settingsSections.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { archiveCampaign, deleteCampaign, exportCampaign, restoreCampaign } from "../api/campaigns.js";
 import { formatZoned } from "../utils/datetime.js";
+import { whyNot } from "../utils/plainError.js";
 import { StartFromThisDialog } from "../components/StartFromThisDialog.jsx";
 
 const SECTION = settingsSection("archive");
@@ -264,7 +265,7 @@ function EndIt({ campaign }) {
           <InlineError>
             {del.error?.status === 400
               ? "Quest Board didn’t delete the campaign: the name didn’t match. Nothing changed."
-              : "Quest Board couldn’t delete the campaign: the server didn’t answer. Nothing changed. Try again."}
+              : `${whyNot(del.error, "delete the campaign")} Nothing changed.`}
           </InlineError>
         )}
       </Modal>

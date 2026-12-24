@@ -138,7 +138,7 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
 
     expect(
-      await within(dialog).findByText("Quest Board couldn’t delete the campaign: the server didn’t answer. Nothing changed. Try again."),
+      await within(dialog).findByText("Quest Board couldn’t delete the campaign. Nothing changed."),
     ).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent("IntegrityError");
     // Still on the page, and both ways out still work.

@@ -4,7 +4,7 @@
  * the largest file an import takes (IS-486, #991 part 2).
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { ApiError } from "../../api/client.js";
@@ -261,4 +261,25 @@ describe("AdminImport — the largest import (IS-486)", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Largest import")).toHaveValue(1024);
   });
+});
+
+it("keeps a limit typed while the save was on its way (#1682)", async () => {
+  let finish;
+  api.saveImportLimit.mockImplementation(
+    (mb) =>
+      new Promise((resolve) => {
+        finish = () => resolve({ ...LIMIT, mb });
+      }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  const field = await screen.findByLabelText("Largest import");
+  fireEvent.change(field, { target: { value: "2048" } });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(finish).toBeTruthy());
+  fireEvent.change(field, { target: { value: "3000" } });
+  await act(async () => finish());
+
+  expect(field).toHaveValue(3000);
 });

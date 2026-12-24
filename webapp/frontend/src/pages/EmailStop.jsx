@@ -15,11 +15,13 @@
  * email went to — there is no such field in the response, so this page names
  * neither.
  *
- * **Every failure reads as "this link has run out."** A bad token, an old
+ * **Every refusal reads as "this link has run out."** A bad token, an old
  * one, or one signed under a rotated secret are indistinguishable at the
  * server (`app/services/email_tokens.py`'s module docstring: "old", in the
  * reader's terms) and arrive here as the same 404 with the same sentence, so
- * there is exactly one dead-link state to draw, not three.
+ * there is exactly one dead-link state to draw, not three. A lookup that got
+ * no such answer (a restart, a lost connection) is not a dead link: it says
+ * so and offers to look again (#1680).
  */
 
 import { useState } from "react";
@@ -53,6 +55,24 @@ export default function EmailStop() {
     return (
       <PublicPage head={TITLE}>
         <Busy>Looking up this link…</Busy>
+      </PublicPage>
+    );
+  }
+
+  if (load.failed && load.error?.status !== 404 && load.error?.status !== 410) {
+    return (
+      <PublicPage head={TITLE}>
+        <Banner
+          kind="warn"
+          title="Quest Board couldn’t look up this link"
+          actions={
+            <Button size="sm" onClick={load.retry}>
+              Try again
+            </Button>
+          }
+        >
+          Your emails haven’t changed.
+        </Banner>
       </PublicPage>
     );
   }

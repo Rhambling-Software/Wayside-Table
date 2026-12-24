@@ -18,6 +18,7 @@
 
 import { Banner, Busy, Button, Chip, Icon, Section, useAsync } from "../../ui/index.js";
 import { fetchAiPreflight, fetchAiUsage, runAiPreflight } from "../../api/users.js";
+import { whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 /** Seconds as something a human plans an evening around. */
@@ -95,7 +96,7 @@ function Preflight() {
       </p>
       {run.failed && (
         <Banner kind="warn" title="The measurement didn’t finish">
-          The server didn’t answer. Nothing else changed.
+          {whyNot(run.error, "finish measuring")} Nothing else changed.
         </Banner>
       )}
       {load.failed && (

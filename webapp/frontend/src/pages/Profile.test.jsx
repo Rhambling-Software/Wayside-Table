@@ -7,7 +7,7 @@
  * only mean two copies of every name on the screen.
  */
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
   deleteMe: vi.fn(),
   signOutAndLeave: vi.fn(),
   fetchPlatformLinks: vi.fn(),
-  addPlatformLink: vi.fn(),
   removePlatformLink: vi.fn(),
   fetchCampaigns: vi.fn(),
   exportCampaign: vi.fn(),
@@ -72,7 +71,6 @@ vi.mock("../api/auth.js", () => ({
 }));
 vi.mock("../api/users.js", () => ({
   fetchPlatformLinks: api.fetchPlatformLinks,
-  addPlatformLink: api.addPlatformLink,
   removePlatformLink: api.removePlatformLink,
 }));
 vi.mock("../api/campaigns.js", () => ({
@@ -370,6 +368,67 @@ describe("When you can play", () => {
 
 /* ── Connected accounts ───────────────────────────────────────────────────── */
 
+describe("When you can play, when something fails (#1680, #1681, #1682)", () => {
+  const FRIDAY = { weekday: 4, start_time: "19:00:00", end_time: "23:00:00" };
+  const when = () => within(document.getElementById("p-when"));
+
+  it("offers nothing to save while the stored times could not be read", async () => {
+    api.fetchMyAvailability.mockRejectedValueOnce(new Error("Failed to fetch"));
+    api.fetchMyAvailability.mockResolvedValue({ windows: [FRIDAY] });
+    const user = userEvent.setup();
+    await open();
+
+    expect(when().getByText(/couldn’t load your weekly times/)).toBeInTheDocument();
+    expect(when().queryByText("No weekly times set.")).toBeNull();
+    expect(when().queryByRole("button", { name: "Save times" })).toBeNull();
+    // The other list is its own request, and is still there.
+    expect(when().getByText("No time away recorded.")).toBeInTheDocument();
+
+    await user.click(when().getByRole("button", { name: "Try again" }));
+    expect(await when().findByLabelText("From, time 1")).toHaveValue("19:00");
+  });
+
+  it("keeps a time added while the save was on its way, and does not call it saved", async () => {
+    let land;
+    api.fetchMyAvailability.mockResolvedValue({ windows: [FRIDAY] });
+    api.replaceMyAvailability.mockReturnValue(new Promise((r) => (land = r)));
+    const user = userEvent.setup();
+    await open();
+
+    await user.click(when().getByRole("button", { name: "Save times" }));
+    await user.click(when().getByRole("button", { name: "Add a time" }));
+    await act(async () => land({ windows: [FRIDAY] }));
+
+    expect(when().getByLabelText("From, time 2")).toBeInTheDocument();
+    expect(when().queryByText(/^Saved/)).toBeNull();
+  });
+
+  it("says what is wrong with a time past midnight beside it, without sending it", async () => {
+    api.replaceMyAvailability.mockClear();
+    api.fetchMyAvailability.mockResolvedValue({
+      windows: [{ weekday: 5, start_time: "20:00:00", end_time: "01:00:00" }],
+    });
+    const user = userEvent.setup();
+    await open();
+    await user.click(when().getByRole("button", { name: "Save times" }));
+
+    expect(when().getByLabelText("Until, time 1")).toHaveAccessibleDescription(/end this one at 23:59/);
+    expect(api.replaceMyAvailability).not.toHaveBeenCalled();
+  });
+
+  it("says why dates could not be added, and keeps them", async () => {
+    api.createMyAbsence.mockRejectedValueOnce(new Error("Failed to fetch"));
+    const user = userEvent.setup();
+    await open();
+    fireEvent.change(when().getByLabelText("From"), { target: { value: "2027-01-02" } });
+    fireEvent.change(when().getByLabelText("Until"), { target: { value: "2027-01-05" } });
+    await user.click(when().getByRole("button", { name: "Add dates" }));
+
+    expect(await when().findByText(/didn’t add your dates\. They’re still here\./)).toBeInTheDocument();
+    expect(when().getByLabelText("From")).toHaveValue("2027-01-02");
+  });
+});
+
 describe("Connected accounts", () => {
   it("says Discord is not linked, and how to link it", async () => {
     // SH-157: an ID cannot be typed in by hand, so the words have to name the
@@ -416,40 +475,32 @@ describe("Connected accounts", () => {
     ).toBeInTheDocument();
   });
 
-  it("refuses something that is not a Matrix ID, and says what one looks like", async () => {
-    // SH-160.
+  it("offers no Matrix form, and still unlinks one linked before (RV8, #440)", async () => {
+    api.fetchPlatformLinks.mockResolvedValue([
+      { platform: "matrix", platform_user_id: "@dana:amberwake.chat", verified_at: null },
+    ]);
+    api.removePlatformLink.mockResolvedValue(null);
     const user = userEvent.setup();
     await open();
 
     const section = document.getElementById("p-accounts");
-    await user.type(within(section).getByLabelText("Your user ID there"), "dana:amberwake");
-    await user.click(within(section).getByRole("button", { name: "Link account" }));
+    expect(within(section).queryByRole("button", { name: "Link account" })).toBeNull();
+    expect(within(section).getByText("Other accounts")).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: /unlink/i }));
 
-    expect(await within(section).findByText("That isn’t a Matrix ID.")).toBeInTheDocument();
-    expect(api.addPlatformLink).not.toHaveBeenCalled();
+    expect(api.removePlatformLink).toHaveBeenCalledWith("matrix");
+    await waitFor(() => expect(within(section).queryByText("Other accounts")).toBeNull());
   });
 
-  it("links a real Matrix ID through the service the picker names", async () => {
-    // SH-159: the platform is a choice the code has always supported.
-    api.addPlatformLink.mockResolvedValue({
-      platform: "matrix",
-      platform_user_id: "@dana:amberwake.chat",
-      verified_at: null,
-    });
+  it("says when the accounts could not be loaded, and tries again (#1680)", async () => {
+    api.fetchPlatformLinks.mockRejectedValueOnce(new Error("Failed to fetch"));
     const user = userEvent.setup();
     await open();
 
     const section = document.getElementById("p-accounts");
-    expect(within(section).getByLabelText("Which service")).toBeInTheDocument();
-    await user.type(
-      within(section).getByLabelText("Your user ID there"),
-      "@dana:amberwake.chat",
-    );
-    await user.click(within(section).getByRole("button", { name: "Link account" }));
-
-    await waitFor(() =>
-      expect(api.addPlatformLink).toHaveBeenCalledWith("matrix", "@dana:amberwake.chat"),
-    );
+    expect(within(section).getByText(/couldn’t load your accounts/)).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(section).queryByText(/couldn’t load/)).toBeNull());
   });
 });
 
@@ -463,6 +514,32 @@ describe("Calendar", () => {
     expect(
       await within(section).findByRole("button", { name: "Make a calendar link" }),
     ).toBeInTheDocument();
+  });
+
+  it("does not offer to make a link when it could not tell whether there is one (#1680)", async () => {
+    api.fetchMyCalendarFeed.mockRejectedValueOnce(new Error("Failed to fetch"));
+    api.fetchMyCalendarFeed.mockResolvedValue({ token: "t", feed_url: "https://qb.test/feed/t.ics" });
+    const user = userEvent.setup();
+    await open();
+
+    const section = within(document.getElementById("p-cal"));
+    expect(section.getByText(/couldn’t load your calendar link/)).toBeInTheDocument();
+    expect(section.queryByRole("button", { name: "Make a calendar link" })).toBeNull();
+    await user.click(section.getByRole("button", { name: "Try again" }));
+    expect(await section.findByRole("button", { name: "Make a new link" })).toBeInTheDocument();
+  });
+
+  it("says inside the question when the link could not be turned off (#1681)", async () => {
+    api.fetchMyCalendarFeed.mockResolvedValue({ token: "t", feed_url: "https://qb.test/feed/t.ics" });
+    api.revokeMyCalendarFeed.mockRejectedValueOnce(new Error("Failed to fetch"));
+    const user = userEvent.setup();
+    await open();
+
+    const section = within(document.getElementById("p-cal"));
+    await user.click(section.getByRole("button", { name: /turn (it )?off/i }));
+    const ask = await screen.findByRole("dialog");
+    await user.click(within(ask).getByRole("button", { name: "Turn it off" }));
+    expect(await within(ask).findByText(/The link still works\./)).toBeInTheDocument();
   });
 
   it("asks before replacing the link, saying what it costs", async () => {

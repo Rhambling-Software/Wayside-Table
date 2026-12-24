@@ -8,7 +8,7 @@
  */
 
 import { Link, Navigate, useSearchParams } from "react-router";
-import { Banner, Busy, Button, Icon, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Icon, InlineError, useAsync } from "../../ui/index.js";
 import { adminSection, adminSectionForTab } from "../../shell/adminSections.js";
 import { adminStepHref, setupStep } from "../../firstRun.js";
 import {
@@ -18,6 +18,7 @@ import {
   fetchServerOwner,
 } from "../../api/admin.js";
 import { fetchMyPlan } from "../../api/plan.js";
+import { whyNot } from "../../utils/plainError.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -99,7 +100,10 @@ function statusFor(id, o) {
     case "email":
       return o.email_configured ? `Sending from ${o.email_from_address}` : "Not set up";
     case "health":
-      return o.any_secret_unreadable ? <span className="bad">A secret can’t be read</span> : "Nothing stuck";
+      if (o.any_secret_unreadable) return <span className="bad">A secret can’t be read</span>;
+      // The overview knows only these two things (#1680): a stuck task is for
+      // the page itself to report.
+      return o.ai_queue_backed_up ? "Work is waiting for the AI" : "Every secret can be read";
     case "audit":
       return `${o.audit_total.toLocaleString()} entries`;
     default:
@@ -143,7 +147,9 @@ function OwnerOffer({ offer, ownerName, onResolved }) {
         Only another administrator can be offered it. Accepting makes you its owner; declining changes nothing.
       </Banner>
       {(accept.failed || decline.failed) && (
-        <p className="form__hint">The server didn’t answer. Nothing has changed. Try again.</p>
+        <InlineError>
+          {accept.failed ? whyNot(accept.error, "accept the offer") : whyNot(decline.error, "decline the offer")}
+        </InlineError>
       )}
     </div>
   );

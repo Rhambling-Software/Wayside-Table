@@ -58,6 +58,7 @@ import {
 } from "../../api/prep.js";
 import { usePoll, useSeconds } from "../../shell/usePoll.js";
 import { fetchWorkbenchResult } from "../../api/workbench.js";
+import { plainError, whyNot } from "../../utils/plainError.js";
 import { SECTION_ALIASES } from "../../shell/useContents.js";
 import { useMinute } from "../../utils/when.js";
 import { BEATS, RULES_AND_BESTIARY, SESSIONS, THE_PLAN, WIKI, YOUR_CAMPAIGNS } from "../../vocabulary.js";
@@ -467,10 +468,7 @@ export default function PrepSheet() {
 }
 
 /** What a request that failed says, in the sheet's words. */
-function failed(e) {
-  if (e?.status >= 400 && e?.status < 500 && e?.message) return e.message;
-  return "Quest Board didn’t answer. Nothing on the sheet changed.";
-}
+const failed = (e) => plainError(e, `${whyNot(e, "do that")} Nothing on the sheet changed.`);
 
 function Sheet({ sessionId }) {
   const sheet = useSheet(sessionId);

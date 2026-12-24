@@ -492,7 +492,7 @@ describe("Discord · saving (CA-061)", () => {
     await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     // A 500's own words never reach the page (SH-7, CA-003); the plain sentence does.
-    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings: the server didn’t answer\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings\./)).toBeInTheDocument();
     expect(screen.queryByText(/Server error/)).toBeNull();
     expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
   });
@@ -628,5 +628,44 @@ describe("Discord · the three pickers (D226)", () => {
 
     await screen.findByText("The bot isn’t in any of your Discord servers");
     expect(api.fetchDiscordGuilds).toHaveBeenCalledWith(CAMPAIGN);
+  });
+});
+
+describe("when the bot can’t list the channels (#1681)", () => {
+  it("still lets the IDs be typed", async () => {
+    api.fetchDiscordGuilds.mockResolvedValue({
+      linked: true,
+      guilds: [{ id: GUILD, name: "Amberwake & Friends", member_count: 6 }],
+    });
+    api.fetchDiscordChannels.mockRejectedValue(broke());
+    api.fetchCampaign.mockResolvedValue(campaign({ discord_guild_id: GUILD, discord_channel_id: CHANNEL }));
+    renderPage();
+
+    expect(await screen.findByText(/Type the IDs below, or try again/)).toBeVisible();
+    expect(screen.getByLabelText("Channel")).toBeEnabled();
+  });
+});
+
+describe("typing while a save is on its way (#1682)", () => {
+  it("keeps what was typed after Save was pressed", async () => {
+    let finish;
+    api.updateCampaign.mockImplementation(
+      (_id, body) =>
+        new Promise((resolve) => {
+          finish = () => resolve(campaign(body));
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const box = await screen.findByLabelText("Channel");
+    await user.clear(box);
+    await user.type(box, "123456789012345678");
+    await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
+    await waitFor(() => expect(finish).toBeTruthy());
+    await user.type(box, "9");
+    await act(async () => finish());
+
+    expect(screen.getByLabelText("Channel")).toHaveValue("1234567890123456789");
   });
 });

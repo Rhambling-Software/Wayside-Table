@@ -5,6 +5,7 @@
  */
 
 import { ApiError, request } from "./client.js";
+import { refusalText } from "./refusal.js";
 
 const base = (sessionId) => `/api/sessions/${sessionId}/room-recording`;
 
@@ -67,7 +68,7 @@ export function putRoomPart(sessionId, seq, blob, { offset, seconds, signal } = 
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      throw new ApiError(body.detail ?? `Request failed: ${response.status}`, response.status, body);
+      throw new ApiError(refusalText(body?.detail) ?? `Request failed: ${response.status}`, response.status, body);
     }
     return response.json();
   };

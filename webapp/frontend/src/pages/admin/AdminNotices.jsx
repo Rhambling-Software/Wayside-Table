@@ -37,7 +37,7 @@ import {
 } from "../../api/contentNotices.js";
 import { listPacks } from "../../api/contentPacks.js";
 import { fetchAdminUsers } from "../../api/auth.js";
-import { plainError } from "../../utils/plainError.js";
+import { plainError, whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const STATUS = {
@@ -96,7 +96,7 @@ function ContactForm({ contact }) {
         onChange={(v) => setForm((f) => ({ ...f, published: v }))}
       />
       {save.status === "done" && <Banner kind="quiet" title="Saved">The public page reads this from now.</Banner>}
-      {save.failed && <Banner kind="warn" title="Not saved">The server didn’t answer. Try again.</Banner>}
+      {save.failed && <Banner kind="warn" title="Not saved">{whyNot(save.error, "save the contact")}</Banner>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>{save.busy ? "Saving…" : "Save"}</Button>
       </FormActions>

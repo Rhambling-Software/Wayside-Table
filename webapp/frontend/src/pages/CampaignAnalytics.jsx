@@ -53,6 +53,7 @@ import {
   generateAnalyticsShareToken,
   revokeAnalyticsShareToken,
 } from "../api/campaigns.js";
+import { whyNot } from "../utils/plainError.js";
 import "./CampaignAnalytics.css";
 
 const ANALYTICS = "Analytics";
@@ -172,6 +173,12 @@ function Share({ campaignId, token, setToken }) {
     return () => clearTimeout(t);
   }, [copied]);
 
+  // Each question is asked fresh: what went wrong last time is not said again.
+  const ask = (what, action) => {
+    action.reset();
+    setAsking(what);
+  };
+
   const url = token ? `${window.location.origin}/analytics/share/${token}` : null;
 
   return (
@@ -205,20 +212,15 @@ function Share({ campaignId, token, setToken }) {
                 Copy
               </Button>
             )}
-            <Button variant="ghost" onClick={() => setAsking("rotate")}>
+            <Button variant="ghost" onClick={() => ask("rotate", make)}>
               Make a new link…
             </Button>
-            <Button variant="ghost" onClick={() => setAsking("revoke")}>
+            <Button variant="ghost" onClick={() => ask("revoke", turnOff)}>
               Turn it off…
             </Button>
           </div>
           {copy.failed && (
             <InlineError>Select the link above and copy it yourself.</InlineError>
-          )}
-          {turnOff.failed && (
-            <InlineError onRetry={turnOff.retry}>
-              Quest Board couldn’t turn the link off. It still works.
-            </InlineError>
           )}
         </>
       )}
@@ -232,7 +234,11 @@ function Share({ campaignId, token, setToken }) {
         confirmLabel="Make a new link"
         busy={make.busy}
         onConfirm={() => make.run()}
-      />
+      >
+        {make.failed && (
+          <InlineError>{whyNot(make.error, "make a new link")} The current link still works.</InlineError>
+        )}
+      </Modal>
       <Modal
         open={asking === "revoke"}
         onClose={() => setAsking(null)}
@@ -242,7 +248,11 @@ function Share({ campaignId, token, setToken }) {
         confirmLabel="Turn it off"
         busy={turnOff.busy}
         onConfirm={() => turnOff.run()}
-      />
+      >
+        {turnOff.failed && (
+          <InlineError>{whyNot(turnOff.error, "turn the link off")} It still works.</InlineError>
+        )}
+      </Modal>
     </Section>
   );
 }

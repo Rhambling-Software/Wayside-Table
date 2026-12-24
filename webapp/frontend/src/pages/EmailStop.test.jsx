@@ -27,6 +27,8 @@ function renderAt(url) {
   );
 }
 
+const refused = (message, status) => Object.assign(new Error(message), { status });
+
 beforeEach(() => {
   meta.fetchMeta.mockResolvedValue({ version: "4.5.0" });
 });
@@ -37,7 +39,7 @@ afterEach(() => {
 
 describe("EmailStop", () => {
   it("says what a bad or expired token means, and nothing more", async () => {
-    emailApi.describeStop.mockRejectedValue(new Error("gone"));
+    emailApi.describeStop.mockRejectedValue(refused("gone", 404));
     renderAt("/email/stop?t=bad");
 
     expect(await screen.findByText("This link has run out")).toBeInTheDocument();
@@ -45,6 +47,24 @@ describe("EmailStop", () => {
       screen.getByText("Change what you get in Quest Board → Notifications."),
     ).toBeInTheDocument();
     expect(emailApi.stopEmail).not.toHaveBeenCalled();
+  });
+
+  // #1680: every failure used to read as a link that had run out.
+  it.each([
+    ["the server failed", refused("Internal Server Error", 500)],
+    ["there were too many tries", refused("Too many requests", 429)],
+    ["nothing answered", new TypeError("Failed to fetch")],
+  ])("says it couldn’t look the link up when %s, and tries again", async (_, err) => {
+    emailApi.describeStop.mockRejectedValueOnce(err);
+    emailApi.describeStop.mockResolvedValue({ what: "session recap emails" });
+    const user = userEvent.setup();
+    renderAt("/email/stop?t=good");
+
+    expect(await screen.findByText("Quest Board couldn’t look up this link")).toBeInTheDocument();
+    expect(screen.queryByText("This link has run out")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Stop these emails" })).toBeInTheDocument();
   });
 
   it("names only the kind the token carries, and stops it on a click", async () => {

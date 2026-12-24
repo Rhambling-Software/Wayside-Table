@@ -4,7 +4,7 @@
  * on its own, and each sending only its own part.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import CampaignSettingsWiki from "./CampaignSettingsWiki.jsx";
@@ -131,5 +131,61 @@ describe("Settings → Wiki", () => {
     renderPage({ role: "player" });
     expect(await screen.findByText(/Only the GM can open this section/)).toBeInTheDocument();
     expect(api.fetchWikiSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe("an answer that lands late (#1681, #1682)", () => {
+  it("doesn’t put one kind’s template in another kind’s box", async () => {
+    let finish;
+    api.resetWikiTemplate.mockImplementation(
+      (_campaign, kind) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ entry_type: kind, text: "RESET TEXT", is_default: true });
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("textbox", { name: "A new NPC starts with" });
+    await user.click(screen.getByRole("button", { name: "Settlement" }));
+    await user.click(screen.getByRole("button", { name: "Reset to Quest Board’s template" }));
+    await waitFor(() => expect(finish).toBeTruthy());
+    await user.click(screen.getByRole("button", { name: "NPC" }));
+    await act(async () => finish());
+
+    expect(screen.getByRole("textbox", { name: "A new NPC starts with" }).value).toMatch(/Appearance/);
+  });
+
+  it("keeps a level renamed during a save, under the id it was just given", async () => {
+    let finish;
+    api.updateWikiSettings.mockImplementation(
+      (_campaign, body) =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              ...SETTINGS,
+              reputation_levels: body.reputation_levels.map((level, i) => ({
+                id: `stored-${i + 1}`,
+                position: i,
+                name: level.name,
+              })),
+            });
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const box = await screen.findByRole("textbox", { name: "Level 1" });
+    const section = box.closest("section");
+    fireEvent.change(box, { target: { value: "Sworn enemy" } });
+    await user.click(within(section).getByRole("button", { name: "Save levels" }));
+    await waitFor(() => expect(finish).toBeTruthy());
+    fireEvent.change(screen.getByRole("textbox", { name: "Level 1" }), { target: { value: "Sworn foe" } });
+    await act(async () => finish());
+
+    expect(screen.getByRole("textbox", { name: "Level 1" })).toHaveValue("Sworn foe");
+    await user.click(within(section).getByRole("button", { name: "Save levels" }));
+    const second = api.updateWikiSettings.mock.calls.at(-1)[1].reputation_levels;
+    expect(second[0]).toMatchObject({ id: "stored-1", name: "Sworn foe" });
   });
 });

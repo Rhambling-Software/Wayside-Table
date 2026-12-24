@@ -3,7 +3,7 @@
  * `{sent, error}` rather than queuing.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AdminEmail from "./AdminEmail.jsx";
@@ -148,4 +148,25 @@ describe("AdminEmail", () => {
     expect(password).toHaveAttribute("placeholder", "");
     expect(screen.queryByText(/The saved password is for the old server/)).not.toBeInTheDocument();
   });
+});
+
+it("keeps a password typed while the save was on its way (#1682)", async () => {
+  let finish;
+  api.saveNotificationSettings.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(SETTINGS);
+      }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  const password = await screen.findByLabelText("Password");
+  await user.type(password, "first");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(finish).toBeTruthy());
+  await user.type(password, "-second");
+  await act(async () => finish());
+
+  expect(screen.getByLabelText("Password")).toHaveValue("first-second");
 });

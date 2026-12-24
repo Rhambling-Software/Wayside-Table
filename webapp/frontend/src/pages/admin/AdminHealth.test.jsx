@@ -3,7 +3,7 @@
  * (API-010, #859) and which secrets this server can read (API-011, #428/#430).
  */
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import AdminHealth from "./AdminHealth.jsx";
 
@@ -138,4 +138,21 @@ describe("AdminHealth", () => {
     await screen.findByText("The bot’s key for Quest Board");
     expect(screen.queryByText(/Campaigns’ own keys/)).not.toBeInTheDocument();
   });
+});
+
+it("keeps the last reading while the next one is on its way (#1681)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const row = { kind: "llm", provider: "ollama", host: "ai:1", in_use: 0, limit: 1, waiting: 0, verdict: "free" };
+    api.fetchAiQueue.mockResolvedValueOnce([row]).mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByRole("region", { name: "Provider health by model" })).toBeVisible();
+
+    const reads = api.fetchAiQueue.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(api.fetchAiQueue.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.getByRole("region", { name: "Provider health by model" })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });

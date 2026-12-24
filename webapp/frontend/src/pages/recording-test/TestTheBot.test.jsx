@@ -205,6 +205,21 @@ describe("the result", () => {
     await waitFor(() => expect(api.deleteRecordingTest).toHaveBeenCalledWith("camp-1", "t-3"));
   });
 
+  it("says when closing an unkept result couldn’t delete it, and keeps it open (#1681)", async () => {
+    api.deleteRecordingTest.mockRejectedValue(new ApiError("down", 502));
+    await reachResult(DONE);
+    await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+    expect(await screen.findByText("Quest Board couldn’t delete the test.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The test worked" })).toBeInTheDocument();
+  });
+
+  it("closes a result that is already gone (#1681)", async () => {
+    api.deleteRecordingTest.mockRejectedValue(new ApiError("gone", 404));
+    await reachResult(DONE);
+    await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "The test worked" })).not.toBeInTheDocument());
+  });
+
   it("names who can fix a stopped-at-transcription failure", async () => {
     const failed = {
       ...DONE,
@@ -295,5 +310,26 @@ describe("the kept list", () => {
     expect(await screen.findByText("Delete this test run?")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete it" }));
     await waitFor(() => expect(api.deleteRecordingTest).toHaveBeenCalledWith("camp-1", "t-9"));
+  });
+
+  it("says a refused delete inside the question it answers (#1681)", async () => {
+    api.fetchRecordingTests.mockResolvedValue([
+      {
+        id: "t-9",
+        keep: true,
+        status: "done",
+        failed_stage: null,
+        stages: {},
+        started_by_name: "Dana",
+        created_at: "2026-09-27T19:00:00Z",
+      },
+    ]);
+    api.deleteRecordingTest.mockRejectedValue(new ApiError("down", 502));
+    renderIt();
+    const row = await screen.findByText(/Dana · worked/);
+    await userEvent.click(within(row.closest("li")).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+    expect(await within(dialog).findByText("Quest Board couldn’t delete the test.")).toBeVisible();
   });
 });

@@ -167,6 +167,50 @@ describe("AdminCampaigns", () => {
     await waitFor(() => expect(api.fetchAdminCampaigns).toHaveBeenCalledTimes(2));
   });
 
+  const openHandOn = async (user) => {
+    renderPage();
+    await screen.findByText("The Amberwake Accord");
+    await user.click(within(row("The Amberwake Accord")).getByRole("button", { name: "Hand it on…" }));
+    return screen.findByRole("dialog", { name: "Hand The Amberwake Accord on" });
+  };
+
+  it("says when its members wouldn’t load, and won’t hand it to nobody (#1680)", async () => {
+    api.fetchAdminCampaignMembers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const user = userEvent.setup();
+    const dialog = await openHandOn(user);
+
+    await within(dialog).findAllByText("Quest Board couldn’t load its members.");
+    await user.click(within(dialog).getByRole("button", { name: "Hand it on" }));
+    expect(api.reassignAdminCampaignOwner).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByLabelText("New owner")).toHaveValue("u2");
+  });
+
+  it("won’t hand on a campaign with nobody else in it, and says why (#1680)", async () => {
+    api.fetchAdminCampaignMembers.mockResolvedValue([
+      { user_id: "u1", display_name: "Dana", role: "gm", joined_at: "2026-03-01T00:00:00Z" },
+    ]);
+    const user = userEvent.setup();
+    const dialog = await openHandOn(user);
+
+    await within(dialog).findByText("There’s nobody else in this campaign to hand it to.");
+    await user.click(within(dialog).getByRole("button", { name: "Hand it on" }));
+    expect(api.reassignAdminCampaignOwner).not.toHaveBeenCalled();
+  });
+
+  it("gives the server’s own reason when it refuses (#1680)", async () => {
+    api.reassignAdminCampaignOwner.mockRejectedValue(
+      Object.assign(new Error("Ade already owns five campaigns."), { status: 409 }),
+    );
+    const user = userEvent.setup();
+    const dialog = await openHandOn(user);
+    await within(dialog).findByLabelText("New owner");
+    await user.click(within(dialog).getByRole("button", { name: "Hand it on" }));
+
+    expect(await within(dialog).findByText("Ade already owns five campaigns.")).toBeInTheDocument();
+  });
+
   it("says plainly when there are no campaigns", async () => {
     api.fetchAdminCampaigns.mockResolvedValue([]);
     renderPage();

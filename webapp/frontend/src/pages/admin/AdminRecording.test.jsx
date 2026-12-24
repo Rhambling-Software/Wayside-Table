@@ -396,3 +396,17 @@ describe("AdminRecording", () => {
     );
   });
 });
+
+describe("when the recordings can’t be read again (#1681)", () => {
+  it("keeps the ones on screen and says so", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const again = await screen.findByRole("button", { name: "Try again" });
+    api.fetchAdminRecordings.mockRejectedValue(new Error("down"));
+    await user.click(again);
+
+    expect(await screen.findByText("Quest Board couldn’t load the recordings")).toBeVisible();
+    expect(screen.getByText(/Session 8/)).toBeVisible();
+  });
+});

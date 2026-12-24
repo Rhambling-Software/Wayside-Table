@@ -19,8 +19,11 @@
  *    same URL at the same time share one request.
  *
  * Error contract is unchanged: non-OK responses throw with the backend's
- * `detail` string, so callers can surface `err.message` directly.
+ * `detail` string, so callers can surface `err.message` directly. A validation
+ * list becomes one sentence, or the fallback (`refusal.js`, #1681).
  */
+
+import { refusalText } from "./refusal.js";
 
 /** Default lifetime for a cached GET. Short on purpose — this is a de-duper for
  *  bursts of identical reads (e.g. one card per campaign on the dashboard), not
@@ -204,7 +207,7 @@ async function parseResponse(response, responseType) {
 async function toError(response, fallbackMessage) {
   const body = await response.json().catch(() => ({}));
   const message =
-    body.detail ?? fallbackMessage ?? `Request failed: ${response.status}`;
+    refusalText(body?.detail) ?? fallbackMessage ?? `Request failed: ${response.status}`;
   return new ApiError(message, response.status, body);
 }
 

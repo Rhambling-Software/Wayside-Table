@@ -1343,11 +1343,11 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
 
   it("says it was not saved, and that nothing was changed", async () => {
     const user = userEvent.setup();
-    api.saveCampaignAiSettings.mockRejectedValue(broke("That endpoint was rejected."));
+    api.saveCampaignAiSettings.mockRejectedValue(Object.assign(new Error("That endpoint was rejected."), { status: 422 }));
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Save the models" }));
-    expect(await screen.findByText(/Quest Board couldn’t save the models: That endpoint was rejected\./)).toBeInTheDocument();
+    expect(await screen.findByText(/That endpoint was rejected\./)).toBeInTheDocument();
   });
 
   it("clears both sides, keys included, and reads back what is left", async () => {
@@ -1385,5 +1385,47 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     expect(said).toHaveTextContent(/Anything set here is kept/);
     expect(said).toHaveTextContent(/the address, the model and the key are untouched/);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("saving the recording settings (#1681, #1682)", () => {
+  it("says a refused save inside the question it answers", async () => {
+    api.updateCampaign.mockRejectedValue(broke());
+    const user = userEvent.setup();
+    renderPage();
+
+    const days = await screen.findByLabelText("Days to keep recordings");
+    await user.clear(days);
+    await user.type(days, "30");
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" });
+    await user.click(within(dialog).getByRole("button", { name: "Keep for 30 days" }));
+
+    expect(
+      await within(dialog).findByText("Quest Board couldn’t save the recording settings. Nothing changed."),
+    ).toBeVisible();
+  });
+
+  it("keeps a number typed while the save was on its way", async () => {
+    let finish;
+    api.updateCampaign.mockImplementation(
+      (_id, body) =>
+        new Promise((resolve) => {
+          finish = () => resolve(campaign(body));
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const days = await screen.findByLabelText("Days to keep recordings");
+    fireEvent.change(days, { target: { value: "400" } });
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
+    const dialog = screen.queryByRole("dialog");
+    if (dialog) await user.click(within(dialog).getByRole("button", { name: /^Keep for/ }));
+    await waitFor(() => expect(finish).toBeTruthy());
+    fireEvent.change(days, { target: { value: "500" } });
+    await act(async () => finish());
+
+    expect(days).toHaveValue(500);
   });
 });

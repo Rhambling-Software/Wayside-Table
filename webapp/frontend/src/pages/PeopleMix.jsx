@@ -13,6 +13,8 @@ import { useEffect, useState } from "react";
 import { Button, ChipButton, Field, Form, FormActions, InlineError, Section } from "../ui/index.js";
 import { updateCampaign } from "../api/campaigns.js";
 import { FIVE_FORMS, NEOPRONOUNS, joinForms } from "../pronouns.js";
+import { landWhole } from "../utils/landSave.js";
+import { whyNot } from "../utils/plainError.js";
 
 const DEFAULT = { weights: { she: 40, he: 40, they: 20, more: 0 }, neopronouns: [], custom: [] };
 
@@ -71,10 +73,10 @@ export default function PeopleMix({ campaignId, initial, onDirty }) {
       const out = await updateCampaign(campaignId, { pronoun_mix: value });
       const next = fromCampaign(out?.pronoun_mix ?? value);
       setSaved(next);
-      setMix(next);
+      setMix((now) => landWhole(now, mix, next));
       setDone(true);
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(whyNot(err, "save that"));
     } finally {
       setBusy(false);
     }

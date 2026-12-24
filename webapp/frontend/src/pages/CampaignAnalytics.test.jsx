@@ -323,3 +323,39 @@ describe("Analytics · waiting, and a read that failed", () => {
     expect(await screen.findByText("Nobody has been in a session yet.")).toBeInTheDocument();
   });
 });
+
+describe("a refused answer to a share-link question (#1681)", () => {
+  beforeEach(() => {
+    asGm();
+    api.fetchCampaign.mockResolvedValue({ id: CAMPAIGN, analytics_share_token: TOKEN });
+  });
+
+  it("is said inside the question about a new link", async () => {
+    api.generateAnalyticsShareToken.mockRejectedValue(broke());
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Make a new link…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Make a new link" }));
+    expect(
+      await within(dialog).findByText("Quest Board couldn’t make a new link. The current link still works."),
+    ).toBeVisible();
+  });
+
+  it("is said inside the question about turning it off, and not again next time", async () => {
+    api.revokeAnalyticsShareToken.mockRejectedValue(broke());
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Turn it off…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
+    const said = "Quest Board couldn’t turn the link off. It still works.";
+    expect(await within(dialog).findByText(said)).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Turn it off…" }));
+    expect(screen.queryByText(said)).not.toBeInTheDocument();
+  });
+});

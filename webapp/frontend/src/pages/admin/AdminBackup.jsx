@@ -21,7 +21,7 @@ import { useState } from "react";
 import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { fetchBackupConfig, fetchBackupLogs, saveBackupConfig, triggerBackup } from "../../api/sessions.js";
-import { plainError } from "../../utils/plainError.js";
+import { whyNot } from "../../utils/plainError.js";
 import { readNumber } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -48,13 +48,15 @@ function fmtWhen(iso) {
   });
 }
 
-function LastRuns({ logs, load }) {
+function LastRuns({ load }) {
+  const logs = load.result;
   return (
     <Section title={<><Icon name="recap" /> The last runs</>}>
-      {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
-      ) : load.status !== "done" ? (
-        <Busy>Loading…</Busy>
+      {load.failed && (
+        <Banner kind="warn" title="Quest Board couldn’t load the last runs" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+      )}
+      {!logs ? (
+        !load.failed && <Busy>Loading…</Busy>
       ) : logs.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>No backups have run yet.</p>
       ) : (
@@ -123,12 +125,14 @@ function BackupForm({ config: initial }) {
       include_media: form.include_media,
     });
     setConfig(updated);
-    setForm((f) => ({ ...f, remote: updated.remote ?? "" }));
+    // As the server shows it, unless it was changed meanwhile (#1682).
+    setForm((f) => (f.remote === form.remote ? { ...f, remote: updated.remote ?? "" } : f));
   });
-  const logs = useAsync(fetchBackupLogs, { immediate: true });
+  // Asked again while a backup runs, so the last answer stays drawn (#1682).
+  const logs = useAsync(fetchBackupLogs, { immediate: true, keep: true });
   const run = useAsync(triggerBackup);
 
-  const running = logs.status === "done" && logs.result[0]?.status === "pending";
+  const running = logs.result?.[0]?.status === "pending";
   usePoll(logs.retry, 3000, { on: running });
 
   const submit = () => {
@@ -209,11 +213,11 @@ function BackupForm({ config: initial }) {
           )}
           {save.failed && (
             <Banner kind="warn" title="Not saved">
-              {plainError(save.error, "The server didn’t answer, so nothing changed. Try again.")}
+              {whyNot(save.error, "save this")}
             </Banner>
           )}
           {run.failed && (
-            <Banner kind="warn" title="The backup didn’t start">The server didn’t answer. Try again.</Banner>
+            <Banner kind="warn" title="The backup didn’t start">{whyNot(run.error, "start it")}</Banner>
           )}
           <FormActions>
             <Button type="submit" variant="primary" busy={save.busy}>
@@ -237,7 +241,7 @@ function BackupForm({ config: initial }) {
           )}
         </Section>
       </Form>
-      <LastRuns logs={logs.status === "done" ? logs.result : []} load={logs} />
+      <LastRuns load={logs} />
     </>
   );
 }

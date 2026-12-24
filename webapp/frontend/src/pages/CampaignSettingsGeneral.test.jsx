@@ -411,7 +411,7 @@ describe("General · saving (CA-075)", () => {
 
     expect(
       await screen.findByText(
-        "Quest Board couldn’t save the settings: the server didn’t answer. Your changes are still here. Try again.",
+        "Quest Board couldn’t save the settings. Your changes are still here.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("The Amberwake Accord!");
@@ -555,5 +555,29 @@ describe("General · optional rules (#1513)", () => {
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("group", { name: "Optional rules" })).not.toBeInTheDocument();
     expect(api.updateCampaign.mock.calls[0][1]).not.toHaveProperty("sheet_options");
+  });
+});
+
+describe("typing while a save is on its way (#1682)", () => {
+  it("keeps what was typed after Save was pressed", async () => {
+    let finish;
+    api.updateCampaign.mockImplementation(
+      (_id, body) =>
+        new Promise((resolve) => {
+          finish = () => resolve(campaign(body));
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const box = await screen.findByLabelText("What it’s about");
+    await user.type(box, " One.");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(finish).toBeTruthy());
+    await user.type(box, " Two.");
+    finish();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled());
+    expect(box.value).toMatch(/One\. Two\.$/);
   });
 });

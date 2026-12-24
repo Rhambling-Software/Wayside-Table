@@ -3,7 +3,7 @@
  * values (A10, D147), the two modes and one Save, and "who uses their own".
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AdminAi from "./AdminAi.jsx";
@@ -230,7 +230,7 @@ describe("AdminAi", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(screen.getByText("Not saved")).toBeVisible());
-    expect(screen.getByText(/The server didn’t answer/)).toBeVisible();
+    expect(screen.getByText(/Quest Board didn’t answer/)).toBeVisible();
     expect(screen.queryByText(/Server error/)).not.toBeInTheDocument();
   });
 });
@@ -355,4 +355,25 @@ describe("what a save sends and shows (#1679, #1622, #1623)", () => {
     await user.type(address, "https://other.example/v1");
     expect(screen.getByText(/The saved key is for the old address/)).toBeVisible();
   });
+});
+
+it("keeps a model typed while the save was on its way (#1682)", async () => {
+  let finish;
+  usersApi.saveBotSettings.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(SETTINGS);
+      }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  const [box] = await screen.findAllByLabelText("Model");
+  fireEvent.change(box, { target: { value: "first-model" } });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(finish).toBeTruthy());
+  fireEvent.change(screen.getAllByLabelText("Model")[0], { target: { value: "second-model" } });
+  await act(async () => finish());
+
+  expect(screen.getAllByLabelText("Model")[0]).toHaveValue("second-model");
 });

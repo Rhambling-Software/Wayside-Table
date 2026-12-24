@@ -22,7 +22,7 @@ class WeeklyAvailabilityWindow(BaseModel):
     @model_validator(mode="after")
     def _validate_range(self) -> "WeeklyAvailabilityWindow":
         if self.end_time <= self.start_time:
-            raise ValueError("end_time must be after start_time")
+            raise ValueError("The end time must be after the start time.")
         return self
 
 
@@ -49,7 +49,7 @@ class AbsenceCreate(BaseModel):
     @model_validator(mode="after")
     def _validate_range(self) -> "AbsenceCreate":
         if self.end_date < self.start_date:
-            raise ValueError("end_date must be on or after start_date")
+            raise ValueError("The last day can't be before the first day.")
         return self
 
 

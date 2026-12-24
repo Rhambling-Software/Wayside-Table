@@ -101,7 +101,8 @@ import {
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import TestTheBot from "./recording-test/TestTheBot.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
-import { plainError } from "../utils/plainError.js";
+import { landSave } from "../utils/landSave.js";
+import { plainError, whyNot } from "../utils/plainError.js";
 import { MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS } from "../utils/retentionLimits.js";
 import { readNumber } from "../utils/readNumber.js";
 import {
@@ -501,7 +502,7 @@ export function binStay(days) {
   return Number.isFinite(n) && n > 0 && n !== 7 ? plural(n, "day") : "a week";
 }
 
-function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
+function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
   const exporting = useAsync(() => exportCampaign(campaign.id, campaign.name));
   if (!ask) return null;
   const { audio, transcripts } = ask;
@@ -629,6 +630,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
           Quest Board couldn’t start the export. Nothing changed.
         </InlineError>
       )}
+      {error && <InlineError>{whyNot(error, "save the recording settings")} Nothing changed.</InlineError>}
     </Modal>
   );
 }
@@ -753,11 +755,11 @@ function AiPanel({ campaignId, loaded, wasOff }) {
   const savedLlm = !settings.llm_using_instance_default;
   const savedAsr = !settings.asr_using_instance_default;
 
-  const land = (updated) => {
+  const land = (updated, sent) => {
     setSettings(updated);
     const next = aiForm(updated);
     setStart(next);
-    setForm(next);
+    setForm((now) => landSave(now, sent, next));
     setKeys({ llm: updated.llm_api_key_set, asr: updated.asr_api_key_set });
     // Both probes describe a configuration that is no longer the current one.
     setProbe({ llm: null, asr: null });
@@ -769,12 +771,12 @@ function AiPanel({ campaignId, loaded, wasOff }) {
       llm_context_tokens: form.llm_context_tokens ? Number(form.llm_context_tokens) : null,
       ...extra,
     });
-    land(updated);
+    land(updated, form);
   });
 
   const clearBoth = useAsync(async () => {
     await clearCampaignAiSettings(campaignId);
-    land(await fetchCampaignAiSettings(campaignId));
+    land(await fetchCampaignAiSettings(campaignId), form);
   });
 
   const test = useAsync(async (side) => {
@@ -786,7 +788,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
     } catch (e) {
       setProbe((p) => ({
         ...p,
-        [side]: { ok: false, error: plainError(e, "Quest Board couldn’t run the test: the server didn’t answer.") },
+        [side]: { ok: false, error: whyNot(e, "run the test") },
       }));
     } finally {
       setTesting(null);
@@ -1020,7 +1022,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
       {/* CA-091. */}
       {failed && (
         <InlineError>
-          Quest Board couldn’t save the models: {(save.error || clearBoth.error)?.message || "the server didn’t answer."}{" "}
+          {save.failed ? whyNot(save.error, "save the models") : whyNot(clearBoth.error, "clear the models")}{" "}
           Nothing changed.
         </InlineError>
       )}
@@ -1451,7 +1453,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     const updated = await updateCampaign(campaignId, body());
     const next = seed(updated);
     setStart(next);
-    setForm(next);
+    setForm((now) => landSave(now, form, next));
     setAsk(null);
     await onSaved();
   });
@@ -1534,6 +1536,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
       return;
     }
 
+    save.reset();
     setAsk({
       audio: audioCaught.length ? { mode: nowAudioMode, days: nowAudioDays, sessions: audioCaught } : null,
       transcripts: trCaught.length
@@ -1578,9 +1581,9 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
           </Section>
         </SectionBoundary>
 
-        {save.failed && (
+        {save.failed && !ask && (
           <InlineError>
-            Quest Board couldn’t save the recording settings: {plainError(save.error, "the server didn’t answer.")} Your changes are still here. Try again.
+            {whyNot(save.error, "save the recording settings")} Your changes are still here.
           </InlineError>
         )}
         {submit.failed && !save.failed && (
@@ -1608,6 +1611,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
         ask={ask}
         campaign={campaign}
         busy={save.busy}
+        error={save.error}
         onCancel={() => setAsk(null)}
         onConfirm={() => save.run()}
       />

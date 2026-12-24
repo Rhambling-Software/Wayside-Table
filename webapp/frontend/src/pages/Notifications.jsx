@@ -27,7 +27,7 @@
  * ("Muted since Friday: only the bell") rather than a banner elsewhere.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Banner,
   Busy,
@@ -51,6 +51,8 @@ import {
 } from "../api/notifications.js";
 import { fetchCampaigns } from "../api/campaigns.js";
 import { NOTIFICATIONS } from "../vocabulary.js";
+import { landSave } from "../utils/landSave.js";
+import { whyNot } from "../utils/plainError.js";
 import "./You.css";
 
 /** The grid's rows, in the drawing's order, with the kit's words. */
@@ -108,6 +110,14 @@ function sinceLabel(at) {
   return when.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
+/** The server's answer in the draft's shape. */
+const seedOf = (settings) => ({
+  grid: settings.grid ?? {},
+  calendar: settings.calendar_invites ?? null,
+  digest: settings.digest ?? null,
+  digestWeekday: settings.digest_weekday ?? 0,
+});
+
 /**
  * The settings, the campaigns they apply to, and one draft of the grid.
  *
@@ -117,6 +127,9 @@ function sinceLabel(at) {
  * step with every reload and every save — and is the cascading render React's
  * own lint rule is about.
  *
+ * `campaigns` is its own `useAsync`, so a list that failed to load is never
+ * taken for "you are in no campaign" (#1680).
+ *
  * Two calls rather than one, because the campaign list is the frame's fact and
  * this is the only page that needs both.
  */
@@ -124,42 +137,25 @@ export function useNotificationSettings() {
   // `immediate` runs on the next tick, after the first paint: the page shows
   // before its data is asked for, and nothing sets state inside an effect.
   const load = useAsync(fetchNotificationSettings, { immediate: true });
-  const [campaigns, setCampaigns] = useState([]);
+  const campaigns = useAsync(async () => {
+    const list = await fetchCampaigns();
+    return Array.isArray(list) ? list : [];
+  }, { immediate: true });
   const [saved, setSaved] = useState(null);
   const [edits, setEdits] = useState(null);
 
-  useEffect(() => {
-    const ctrl = new AbortController();
-    // The campaign list is a nicety here: without it there are simply no
-    // per-campaign rows, which is the same as being in no campaigns.
-    fetchCampaigns({ signal: ctrl.signal })
-      .then((list) => setCampaigns(Array.isArray(list) ? list : []))
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, []);
-
   const settings = saved ?? load.result ?? null;
-  const seed = useMemo(
-    () =>
-      settings
-        ? {
-            grid: settings.grid ?? {},
-            calendar: settings.calendar_invites ?? null,
-            digest: settings.digest ?? null,
-            digestWeekday: settings.digest_weekday ?? 0,
-          }
-        : null,
-    [settings],
-  );
+  const seed = useMemo(() => (settings ? seedOf(settings) : null), [settings]);
 
   const edit = useCallback(
     (fn) => setEdits((prev) => fn(prev ?? seed)),
     [seed],
   );
 
-  const keep = useCallback((next) => {
+  /** The save of `sent` landed; a box changed since stays as it is, unsaved (#1682). */
+  const keep = useCallback((next, sent) => {
     setSaved(next);
-    setEdits(null);
+    setEdits((now) => landSave(now ?? sent, sent, seedOf(next)));
   }, []);
 
   return {
@@ -204,7 +200,7 @@ export function NotificationsSection({ state }) {
   // list is the list, as with the grid above.
   const [changed, setChanged] = useState(null);
   const [muteError, setMuteError] = useState(null);
-  const [busyMute, setBusyMute] = useState(null);
+  const [busyMute, setBusyMute] = useState([]);
 
   const mutes = changed ?? settings?.mutes ?? [];
   const mail = mailWorks(settings);
@@ -278,32 +274,29 @@ export function NotificationsSection({ state }) {
       body.digest_weekday = draft.digestWeekday ?? 0;
     }
     save.run(body).then((next) => {
-      if (next) keep(next);
+      if (next) keep(next, draft);
     });
   };
 
+  // Two can be on their way at once, so each works from the list as it is when
+  // its own answer comes, and each has its own busy sign (#1682).
   const toggleMute = async (campaign, muted) => {
-    setBusyMute(campaign.id);
+    const others = (list) => (list ?? settings?.mutes ?? []).filter((m) => m.campaign_id !== campaign.id);
+    setBusyMute((ids) => [...ids, campaign.id]);
     setMuteError(null);
     try {
       if (muted) {
         await unmuteCampaign(campaign.id);
-        setChanged(mutes.filter((m) => m.campaign_id !== campaign.id));
+        setChanged(others);
       } else {
         await muteCampaign(campaign.id);
-        setChanged([
-          ...mutes,
-          {
-            campaign_id: campaign.id,
-            campaign_name: campaign.name,
-            muted_at: new Date().toISOString(),
-          },
-        ]);
+        const mute = { campaign_id: campaign.id, campaign_name: campaign.name, muted_at: new Date().toISOString() };
+        setChanged((list) => [...others(list), mute]);
       }
     } catch (error) {
-      setMuteError(error.message);
+      setMuteError(whyNot(error, `${muted ? "unmute" : "mute"} ${campaign.name}`));
     } finally {
-      setBusyMute(null);
+      setBusyMute((ids) => ids.filter((id) => id !== campaign.id));
     }
   };
 
@@ -325,7 +318,7 @@ export function NotificationsSection({ state }) {
   }
 
   const muted = (id) => mutes.find((m) => m.campaign_id === id) ?? null;
-  const live = campaigns.filter((c) => !c.is_archived);
+  const live = (campaigns.result ?? []).filter((c) => !c.is_archived);
 
   return (
     <>
@@ -351,7 +344,11 @@ export function NotificationsSection({ state }) {
       />
 
       <h2>Per campaign</h2>
-      {live.length === 0 ? (
+      {campaigns.failed ? (
+        <InlineError onRetry={campaigns.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+      ) : !campaigns.result ? (
+        <Busy>Loading your campaigns…</Busy>
+      ) : live.length === 0 ? (
         <p className="muted">You are not in a campaign yet.</p>
       ) : (
         <List style={{ maxWidth: "46rem" }}>
@@ -372,7 +369,7 @@ export function NotificationsSection({ state }) {
                 end={
                   <Button
                     size="sm"
-                    busy={busyMute === campaign.id}
+                    busy={busyMute.includes(campaign.id)}
                     aria-label={`${off ? "Unmute" : "Mute"} ${campaign.name}`}
                     onClick={() => toggleMute(campaign, Boolean(off))}
                   >
@@ -391,11 +388,10 @@ export function NotificationsSection({ state }) {
           Save
         </Button>
         {save.busy && <SaveState state="saving" />}
-        {save.status === "done" && <SaveState state="saved" />}
+        {save.status === "done" && !dirty && <SaveState state="saved" />}
         {save.failed && (
           <InlineError onRetry={onSave}>
-            Not saved: {save.error?.message || "the server did not answer"}. Your
-            changes are still here.
+            {whyNot(save.error, "save")} Your changes are still here.
           </InlineError>
         )}
       </FormActions>

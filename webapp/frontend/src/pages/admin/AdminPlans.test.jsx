@@ -83,3 +83,16 @@ it.each([["A campaign slot"], ["AI credits: how many"], ["AI credits: for how mu
     expect(adminApi.savePlanPricing).not.toHaveBeenCalled();
   },
 );
+
+// #1680: the page waited for ever on a plan that had failed.
+it("says so when the page won’t load, and tries again", async () => {
+  planApi.fetchMyPlan.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  planApi.fetchMyPlan.mockResolvedValue({ hosted: true });
+  adminApi.fetchPlanPricing.mockResolvedValue(PRICING);
+  const user = userEvent.setup();
+  renderPage();
+
+  expect(await screen.findByText("Quest Board couldn’t load this page")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByLabelText("A campaign slot")).toBeInTheDocument();
+});

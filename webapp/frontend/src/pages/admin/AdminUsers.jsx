@@ -31,6 +31,7 @@ import {
   offerServerOwnership,
   saveMemberSearchScope,
 } from "../../api/admin.js";
+import { whyNot } from "../../utils/plainError.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -98,7 +99,7 @@ function MakeAdminModal({ target, open, onClose, onDone }) {
         {target.effective_display_name} will see everything in Admin and change any of it: every account, every
         campaign’s owner, the AI keys, the backups. They won’t see inside anyone’s campaign that they aren’t in.
       </p>
-      {make.failed && <InlineError>It didn’t change. The server didn’t answer. Try again.</InlineError>}
+      {make.failed && <InlineError>{whyNot(make.error, "make them an administrator")}</InlineError>}
     </Modal>
   );
 }
@@ -163,7 +164,7 @@ function DeleteUserModal({ target, open, onClose, onDone }) {
             everywhere and can’t sign in again. Anything they wrote stays, credited to “Deleted user”.
           </p>
           {del.failed && !(del.error?.status === 409 && del.error?.body?.campaigns) && (
-            <InlineError>The server didn’t answer, so nothing was deleted.</InlineError>
+            <InlineError>{whyNot(del.error, "delete the account")}</InlineError>
           )}
         </>
       )}
@@ -192,6 +193,7 @@ function HandServerModal({ open, onClose, admins, onDone }) {
       confirmLabel={offer.busy ? "Offering…" : "Offer it"}
       confirmVariant="primary"
       busy={offer.busy}
+      confirmWhy={admins.length === 0 ? "There’s no other administrator to offer it to yet." : undefined}
       onConfirm={() => offer.run()}
     >
       <p style={{ margin: 0 }}>
@@ -212,7 +214,7 @@ function HandServerModal({ open, onClose, admins, onDone }) {
         Nobody can remove the owner as an administrator or delete the account, so this
         server always has someone who answers for it.
       </p>
-      {offer.failed && <InlineError>Quest Board couldn’t offer it. Try again.</InlineError>}
+      {offer.failed && <InlineError>{whyNot(offer.error, "make the offer")}</InlineError>}
     </Modal>
   );
 }
@@ -222,6 +224,13 @@ function HandServerModal({ open, onClose, admins, onDone }) {
 function SearchScope() {
   const load = useAsync(fetchMemberSearchScope, { immediate: true });
   const save = useAsync((scope) => saveMemberSearchScope(scope));
+  if (load.failed) {
+    return (
+      <Section title={<><Icon name="search" /> Who a GM can find by name</>}>
+        <InlineError onRetry={load.retry}>Quest Board couldn’t load this setting.</InlineError>
+      </Section>
+    );
+  }
   if (load.status !== "done") return null;
   const scope = save.status === "done" ? save.result.scope : load.result.scope;
   return (
@@ -250,7 +259,7 @@ function SearchScope() {
       <p className="form__hint">
         The line under a GM’s search box says which is in force, because it changes what “no account found” means.
       </p>
-      {save.failed && <InlineError>Quest Board couldn’t save it. Try again.</InlineError>}
+      {save.failed && <InlineError>{whyNot(save.error, "save it")}</InlineError>}
     </Section>
   );
 }
@@ -280,28 +289,39 @@ export default function AdminUsers() {
       setUndo({ user: target });
       list.retry();
     } catch (e) {
-      setActionError(`${target.effective_display_name} is still an administrator. ${e.message}`);
+      setActionError(
+        `${target.effective_display_name} is still an administrator. ${whyNot(e, "make the change")}`,
+      );
     }
   };
 
   const undoRemove = async () => {
     if (!undo) return;
+    setActionError(null);
     try {
       await setAdminStatus(undo.user.id, true);
       setUndo(null);
       list.retry();
-    } catch {
-      // Left as it is; the row still shows the true state either way.
+    } catch (e) {
+      setActionError(
+        `${undo.user.effective_display_name} is still not an administrator. ${whyNot(e, "make the change")}`,
+      );
     }
   };
 
   const cancelOffer = async () => {
     if (ownerInfo.status !== "done" || !ownerInfo.result.open_offer) return;
-    await cancelServerOwnershipOffer(ownerInfo.result.open_offer.id);
-    reload();
+    setActionError(null);
+    try {
+      await cancelServerOwnershipOffer(ownerInfo.result.open_offer.id);
+      reload();
+    } catch (e) {
+      setActionError(`The offer still stands. ${whyNot(e, "withdraw it")}`);
+    }
   };
 
-  const busy = list.status !== "done" || ownerInfo.status !== "done";
+  // Only the offer comes from `ownerInfo`; the table doesn't wait on a failed one.
+  const busy = list.status !== "done" || (ownerInfo.status !== "done" && !ownerInfo.failed);
   const users = list.status === "done" ? list.result : [];
   const openOffer = ownerInfo.status === "done" ? ownerInfo.result.open_offer : null;
   const admins = users.filter((u) => u.is_admin && u.id !== me?.id);
@@ -323,6 +343,11 @@ export default function AdminUsers() {
             </Button>
           }
         />
+      )}
+      {me?.is_server_owner && ownerInfo.failed && (
+        <InlineError onRetry={ownerInfo.retry}>
+          Quest Board couldn’t check whether you’ve offered this server to someone.
+        </InlineError>
       )}
       {me?.is_server_owner && openOffer && (
         <Banner

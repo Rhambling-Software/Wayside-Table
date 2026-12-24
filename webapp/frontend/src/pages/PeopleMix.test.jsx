@@ -68,7 +68,7 @@ describe("Made-up people", () => {
   });
 
   it("says what the server refused", async () => {
-    api.updateCampaign.mockRejectedValue(new Error("At least one weight must be more than 0."));
+    api.updateCampaign.mockRejectedValue(Object.assign(new Error("At least one weight must be more than 0."), { status: 422 }));
     renderMix();
     for (const label of ["she/her", "he/him", "they/them, she/they and he/they"]) {
       await userEvent.clear(screen.getByLabelText(label));
@@ -76,4 +76,27 @@ describe("Made-up people", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("At least one weight must be more than 0.")).toBeInTheDocument();
   });
+});
+
+it("keeps a change made while the save was on its way (#1682)", async () => {
+  let finish;
+  api.updateCampaign.mockImplementation(
+    (_id, body) =>
+      new Promise((resolve) => {
+        finish = () => resolve(body);
+      }),
+  );
+  const user = userEvent.setup();
+  renderMix();
+
+  const box = await screen.findByLabelText("The sets you switch on below");
+  await user.clear(box);
+  await user.type(box, "4");
+  await user.click(screen.getByRole("button", { name: /^Save/ }));
+  await waitFor(() => expect(finish).toBeTruthy());
+  await user.type(box, "2");
+  finish();
+
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Save/ })).toBeEnabled());
+  expect(box.value).toBe("42");
 });

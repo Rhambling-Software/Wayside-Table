@@ -194,7 +194,21 @@ function Ownership({ campaignId, campaign }) {
               </>
             }
           >
-            <Busy>Loading…</Busy>
+            {live.failed ? (
+              <Banner
+                kind="warn"
+                title="Quest Board couldn’t load the ownership offer"
+                actions={
+                  <Button size="sm" onClick={live.retry}>
+                    Try again
+                  </Button>
+                }
+              >
+                If you’ve offered the campaign to someone, that offer still stands.
+              </Banner>
+            ) : (
+              <Busy>Loading…</Busy>
+            )}
           </Section>
         ) : offer ? (
           /* The form goes while an offer is live: there is nothing useful to

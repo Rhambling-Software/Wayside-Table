@@ -180,7 +180,7 @@ describe("JoinCampaign", () => {
   });
 
   it("stops on a dead link without guessing why, and says why it says no more (SH-082, D65)", async () => {
-    invitesApi.fetchInvite.mockRejectedValue(new Error("This invite link is not valid."));
+    invitesApi.fetchInvite.mockRejectedValue(refused("This invite link is not valid.", 404));
 
     renderPage();
 
@@ -317,9 +317,29 @@ describe("JoinCampaign", () => {
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
   });
 
+  // #1680: any failure at all used to say the invitation was dead.
+  it.each([
+    ["the server failed", refused("Internal Server Error", 500)],
+    ["there were too many tries", refused("Too many requests", 429)],
+    ["nothing answered", new TypeError("Failed to fetch")],
+  ])("doesn’t call the invitation dead when %s, and checks it again", async (_, err) => {
+    invitesApi.fetchInvite.mockRejectedValueOnce(err);
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText("Quest Board couldn’t check this invitation")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "This invitation no longer works." }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "Sign in to join" })).toBeInTheDocument();
+  });
+
   it("still says the request is waiting when the link is now spent (SH-088)", async () => {
     signedIn();
-    invitesApi.fetchInvite.mockRejectedValue(new Error("This invite link is not valid."));
+    invitesApi.fetchInvite.mockRejectedValue(refused("This invite link is not valid.", 404));
 
     renderPage("/join/ABC123?requested=1");
 

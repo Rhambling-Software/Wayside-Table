@@ -52,6 +52,8 @@ import {
   updateWikiSettings,
 } from "../api/campaigns.js";
 import { ENTRY_TYPES, ENTRY_TYPE_LABELS } from "../entryTypes.js";
+import { landWhole } from "../utils/landSave.js";
+import { whyNot } from "../utils/plainError.js";
 import PeopleMix from "./PeopleMix.jsx";
 import "./CampaignSettingsWiki.css";
 
@@ -112,10 +114,10 @@ function WhoMayEdit({ campaignId, initial, onDirty }) {
     try {
       const out = await updateWikiSettings(campaignId, { edit_mode: mode });
       setSaved(out.edit_mode);
-      setMode(out.edit_mode);
+      setMode((now) => landWhole(now, mode, out.edit_mode));
       setDone(true);
     } catch (err) {
-      setError(err.message ?? "Quest Board couldn’t save that.");
+      setError(whyNot(err, "save that"));
     } finally {
       setBusy(false);
     }
@@ -158,10 +160,10 @@ function WhoCanAdd({ campaignId, initial, onDirty }) {
     try {
       const out = await updateWikiSettings(campaignId, { media_add_mode: mode });
       setSaved(out.media_add_mode);
-      setMode(out.media_add_mode);
+      setMode((now) => landWhole(now, mode, out.media_add_mode));
       setDone(true);
     } catch (err) {
-      setError(err.message ?? "Quest Board couldn’t save that.");
+      setError(whyNot(err, "save that"));
     } finally {
       setBusy(false);
     }
@@ -196,8 +198,14 @@ function WhoCanAdd({ campaignId, initial, onDirty }) {
 
 function Templates({ campaignId, initial, onDirty }) {
   const [saved, setSaved] = useState(() => Object.fromEntries(initial.map((t) => [t.entry_type, t])));
-  const [kind, setKind] = useState("npc");
-  const [text, setText] = useState(() => initial.find((t) => t.entry_type === "npc")?.text ?? "");
+  // The kind and its text move together, so an answer about one kind can never
+  // be written into another's box (#1682).
+  const [box, setBox] = useState(() => ({
+    kind: "npc",
+    text: initial.find((t) => t.entry_type === "npc")?.text ?? "",
+  }));
+  const { kind, text } = box;
+  const setText = (next) => setBox((b) => ({ ...b, text: next }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [done, setDone] = useState(false);
@@ -207,8 +215,7 @@ function Templates({ campaignId, initial, onDirty }) {
 
   const pick = (k) => {
     if (dirty) return;
-    setKind(k);
-    setText(saved[k]?.text ?? "");
+    setBox({ kind: k, text: saved[k]?.text ?? "" });
     setDone(false);
     setError(null);
   };
@@ -220,10 +227,10 @@ function Templates({ campaignId, initial, onDirty }) {
     try {
       const out = await fn();
       setSaved((s) => ({ ...s, [out.entry_type]: out }));
-      setText(out.text);
+      setBox((now) => landWhole(now, box, { kind: out.entry_type, text: out.text }));
       setDone(true);
     } catch (err) {
-      setError(err.message ?? "Quest Board couldn’t save that.");
+      setError(whyNot(err, "save that"));
     } finally {
       setBusy(false);
     }
@@ -294,6 +301,18 @@ function Templates({ campaignId, initial, onDirty }) {
 const withKeys = (levels) => levels.map((l) => ({ ...l, key: l.id ?? localKey() }));
 const names = (levels) => JSON.stringify((levels ?? []).map((l) => l.name));
 
+/**
+ * What the list shows when a save lands. Untouched since it was sent, it is
+ * the server's. Changed since, it stays as typed, and each row takes the id it
+ * was just stored under, so the next save renames those levels rather than
+ * adding them again (#1682).
+ */
+function landLevels(now, sent, stored, reset) {
+  if (names(now) === names(sent)) return withKeys(stored);
+  const ids = new Map(reset ? [] : sent.map((row, i) => [row.key, stored[i]?.id ?? null]));
+  return now.map((row) => ({ ...row, id: ids.get(row.key) ?? null }));
+}
+
 function Reputation({ campaignId, initial, onDirty }) {
   const [saved, setSaved] = useState(initial);
   const [levels, setLevels] = useState(() => withKeys(initial.reputation_levels));
@@ -303,9 +322,9 @@ function Reputation({ campaignId, initial, onDirty }) {
   const dirty = names(levels) !== names(saved.reputation_levels);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
-  const take = (out) => {
+  const take = (out, reset) => {
     setSaved(out);
-    setLevels(withKeys(out.reputation_levels));
+    setLevels((now) => landLevels(now, levels, out.reputation_levels, reset));
     setDone(true);
   };
 
@@ -314,9 +333,9 @@ function Reputation({ campaignId, initial, onDirty }) {
     setError(null);
     setDone(false);
     try {
-      take(await updateWikiSettings(campaignId, body));
+      take(await updateWikiSettings(campaignId, body), body.reputation_levels === null);
     } catch (err) {
-      setError(err.message ?? "Quest Board couldn’t save that.");
+      setError(whyNot(err, "save that"));
     } finally {
       setBusy(false);
     }

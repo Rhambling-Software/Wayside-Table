@@ -120,7 +120,7 @@ import { describeExpiry, describeUses, inviteUrl } from "../components/InvitePan
 import { fetchFoundryActors, linkFoundryActor, linkFoundryUser, refreshFoundryActors } from "../api/foundry.js";
 import PronounField from "../components/PronounField.jsx";
 import "./Members.css";
-import { plainError } from "../utils/plainError.js";
+import { plainError, whyNot } from "../utils/plainError.js";
 
 /* ── Saying it in words ───────────────────────────────────────────────────── */
 
@@ -742,6 +742,7 @@ export default function Members() {
   const [editing, setEditing] = useState(null); // { userId, characterId }
   const [fields, setFields] = useState(emptyCharacter);
   const [opened, setOpened] = useState(emptyCharacter);
+  const [landed, setLanded] = useState(null); // a character save that has just come back
   const [transfer, setTransfer] = useState(false);
   const [recipient, setRecipient] = useState("");
   const [asking, setAsking] = useState(null); // a modal: what is being asked
@@ -809,7 +810,7 @@ export default function Members() {
 
   /* ── What each control does ─────────────────────────────────────────────── */
 
-  const fail = (said, e) => setFailure({ said, detail: e?.message ?? null });
+  const fail = (said, e) => setFailure({ said, detail: plainError(e, "Nothing has changed. Try again.") });
 
   const act = async (userId, what, fn, said) => {
     setFailure(null);
@@ -852,27 +853,34 @@ export default function Members() {
       `Quest Board couldn’t remove ${member.display_name}`,
     );
 
-  const answer = (request, approve) =>
-    act(
+  const answer = async (request, approve) => {
+    const answered = await act(
       request.id,
-      "request",
+      approve ? "approve" : "decline",
       async () => {
-        if (approve) {
-          await approveJoinRequest(campaignId, request.id);
-          // Re-read rather than inventing the row: it carries a role and a
-          // character list the request has not got.
-          patch({ members: await fetchMembers(campaignId) });
-        } else {
-          await declineJoinRequest(campaignId, request.id);
-        }
+        await (approve ? approveJoinRequest : declineJoinRequest)(campaignId, request.id);
+        // Answered from here on, whatever the read below does (#1681).
         setData((prev) =>
           prev ? { ...prev, requests: prev.requests.filter((r) => r.id !== request.id) } : prev,
         );
+        return true;
       },
       approve
         ? `Quest Board couldn’t approve ${request.display_name}`
         : `Quest Board couldn’t decline ${request.display_name}`,
     );
+    if (!answered || !approve) return;
+    try {
+      // Re-read rather than inventing the row: it carries a role and a
+      // character list the request has not got.
+      patch({ members: await fetchMembers(campaignId) });
+    } catch {
+      setFailure({
+        said: `${request.display_name} is in, but isn’t in the list below yet`,
+        detail: "Quest Board couldn’t load the members again. Refresh the page to see them.",
+      });
+    }
+  };
 
   const add = (userId, displayName) =>
     act(
@@ -902,6 +910,10 @@ export default function Members() {
       `Quest Board couldn’t attach ${stub.display_name} to ${displayName}`,
     );
 
+  /* One form at a time: opening another over unsaved changes asks first. */
+  const askEdit = (member, character) =>
+    dirty ? setAsking({ kind: "swap", member, character }) : startEdit(member, character);
+
   const startEdit = (member, character) => {
     const next = character ? fieldsFrom(character) : emptyCharacter;
     setFields(next);
@@ -912,6 +924,7 @@ export default function Members() {
 
   const save = useAsync(async () => {
     const { userId, characterId } = editing;
+    let savedId = characterId;
     const forSomebodyElse = isGm && userId !== user?.id;
     const payload = {
       name: fields.name.trim(),
@@ -936,6 +949,7 @@ export default function Members() {
       );
     } else {
       const saved = await createCharacter(campaignId, userId, payload);
+      savedId = saved.id;
       patchMembers((list) =>
         list.map((m) => {
           if (m.user_id !== userId) return m;
@@ -949,8 +963,23 @@ export default function Members() {
         }),
       );
     }
-    setEditing(null);
+    setLanded({ form: editing, sent: fields, characterId: savedId });
   });
+
+  /* A save closes its form, unless something was typed while it was on its way:
+     then the form stays open on what is now an existing character, holding what
+     was typed (#1682). */
+  if (landed) {
+    setLanded(null);
+    if (editing === landed.form) {
+      if (JSON.stringify(fields) === JSON.stringify(landed.sent)) {
+        setEditing(null);
+      } else {
+        setEditing({ ...editing, characterId: landed.characterId });
+        setOpened(landed.sent);
+      }
+    }
+  }
 
   const drop = useAsync(async (member, character) => {
     await deleteCharacter(campaignId, member.user_id, character.id);
@@ -1424,7 +1453,7 @@ export default function Members() {
                 canEdit={canEdit && editing?.characterId !== c.id}
                 playing={busyOn(c.id, "play")}
                 onPlay={() => play(member, c)}
-                onEdit={() => startEdit(member, c)}
+                onEdit={() => askEdit(member, c)}
                 startHref={
                   canEdit && c.is_active !== false && !c.sheetHref && waitingFor(c).length === 0
                     ? `/campaigns/${campaignId}/characters/new?character=${c.id}${you ? "" : `&for=${member.user_id}`}`
@@ -1464,7 +1493,7 @@ export default function Members() {
           {loose.map((w) => carryOn(w))}
           {canEdit && !editingHere && (
             <div className="row-wrap">
-              <Button variant="ghost" size="sm" className="qb-mem__flush" onClick={() => startEdit(member, null)}>
+              <Button variant="ghost" size="sm" className="qb-mem__flush" onClick={() => askEdit(member, null)}>
                 + Add a character
               </Button>
               <Link
@@ -1562,7 +1591,7 @@ export default function Members() {
       id: "failure",
       kind: "warn",
       title: failure.said,
-      desc: failure.detail ?? "Nothing has changed; try again.",
+      desc: failure.detail,
       actions: (
         <Button size="sm" variant="ghost" onClick={() => setFailure(null)}>
           Dismiss
@@ -1705,13 +1734,19 @@ export default function Members() {
                           <Button
                             size="sm"
                             variant="primary"
-                            busy={busyOn(r.id, "request")}
+                            busy={busyOn(r.id, "approve")}
+                            disabled={busyOn(r.id, "decline")}
                             onClick={() => answer(r, true)}
                           >
-                            {busyOn(r.id, "request") ? "Approving…" : "Approve"}
+                            {busyOn(r.id, "approve") ? "Approving…" : "Approve"}
                           </Button>
-                          <Button size="sm" disabled={busyOn(r.id, "request")} onClick={() => answer(r, false)}>
-                            Decline
+                          <Button
+                            size="sm"
+                            busy={busyOn(r.id, "decline")}
+                            disabled={busyOn(r.id, "approve")}
+                            onClick={() => answer(r, false)}
+                          >
+                            {busyOn(r.id, "decline") ? "Declining…" : "Decline"}
                           </Button>
                         </span>
                       }
@@ -1845,12 +1880,13 @@ export default function Members() {
                 <p className="muted qb-mem__wide">
                   You can leave this campaign at any time. You’d need a new invite to come back. What you’ve written stays, and so do recordings of you. To have those erased, ask a GM before you leave.
                 </p>
-                {leave.failed && (
-                  <InlineError onRetry={leave.retry}>
-                    {plainError(leave.error, "You’re still in this campaign.")}
-                  </InlineError>
-                )}
-                <Button size="sm" onClick={() => setAsking({ kind: "leave" })}>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    leave.reset();
+                    setAsking({ kind: "leave" });
+                  }}
+                >
                   Leave the campaign
                 </Button>
               </Section>
@@ -1954,6 +1990,30 @@ export default function Members() {
         confirmVariant="danger"
         busy={leave.busy}
         onConfirm={() => leave.run()}
+      >
+        {leave.failed && (
+          <InlineError>{whyNot(leave.error, "take you out of this campaign")} You’re still in it.</InlineError>
+        )}
+      </Modal>
+      )}
+
+      {asked === "swap" && (
+      <Modal
+        open
+        onClose={() => setAsking(null)}
+        tier="confirm"
+        title="Discard your changes?"
+        consequence={
+          editing?.characterId
+            ? "You’ve changed another character and haven’t saved it. Opening this one discards those changes."
+            : "You’ve started another character and haven’t saved it. Opening this one discards what you’ve typed."
+        }
+        confirmLabel="Discard the changes"
+        confirmVariant="danger"
+        onConfirm={() => {
+          setAsking(null);
+          startEdit(asking.member, asking.character);
+        }}
       />
       )}
 

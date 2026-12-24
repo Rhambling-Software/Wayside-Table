@@ -52,6 +52,18 @@ describe("Modal", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it("says why the action can’t be pressed, ahead of the typed name (#1680)", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <Modal open tier="confirm" title="Hand it on" confirmLabel="Hand it on" confirmWhy="There’s nobody to hand it to." onConfirm={onConfirm} onClose={() => {}} />,
+    );
+    const btn = screen.getByRole("button", { name: "Hand it on" });
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(btn).toHaveAccessibleDescription("There’s nobody to hand it to.");
+    await userEvent.click(btn);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   it("closes on Escape through onClose", async () => {
     const onClose = vi.fn();
     render(<Modal open title="Ask" onClose={onClose} />);

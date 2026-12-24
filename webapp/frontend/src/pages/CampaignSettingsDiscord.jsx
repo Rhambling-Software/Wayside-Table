@@ -66,7 +66,8 @@ import {
 } from "../ui/index.js";
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
-import { plainError } from "../utils/plainError.js";
+import { landSave } from "../utils/landSave.js";
+import { whyNot } from "../utils/plainError.js";
 import {
   fetchDiscordChannels,
   fetchDiscordGuilds,
@@ -304,7 +305,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
     const updated = await updateCampaign(campaignId, body);
     const next = seed(updated);
     setStart(next);
-    setForm(next);
+    setForm((now) => landSave(now, form, next));
     setHookSet(Boolean(updated.discord_webhook_url));
     // Both verdicts describe a configuration that is no longer the current
     // one, so neither survives the save.
@@ -404,6 +405,11 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           </div>
         )}
 
+        {showPicker && guildKnown && channels.failed && (
+          <InlineError onRetry={channels.retry}>
+            Quest Board couldn’t get that server’s channels from the bot. Type the IDs below, or try again.
+          </InlineError>
+        )}
         {showPicker && guildKnown && channels.busy ? (
           <div className="form__row">
             <span className="form__lab" id="qb-set__channel-loading">
@@ -411,10 +417,6 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             </span>
             <Busy aria-labelledby="qb-set__channel-loading">Asking the bot which channels it can see…</Busy>
           </div>
-        ) : showPicker && guildKnown && channels.failed ? (
-          <InlineError onRetry={channels.retry}>
-            Quest Board couldn’t get that server’s channels from the bot. Type the ID below, or try again.
-          </InlineError>
         ) : channelsReady ? (
           <PickerSelect
             label="Channel"
@@ -572,12 +574,12 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
 
         {test.failed && (
           <InlineError onRetry={test.retry}>
-            Quest Board couldn’t run that test: the server didn’t answer.
+            {whyNot(test.error, "run that test")}
           </InlineError>
         )}
         {save.failed && (
           <InlineError>
-            Quest Board couldn’t save the Discord settings: {plainError(save.error, "the server didn’t answer.")} Your changes are still here. Try again.
+            {whyNot(save.error, "save the Discord settings")} Your changes are still here.
           </InlineError>
         )}
         {save.status === "done" && !dirty && (

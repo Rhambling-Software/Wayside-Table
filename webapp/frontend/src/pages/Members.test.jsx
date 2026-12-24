@@ -1344,7 +1344,7 @@ describe("Members · what a player gets", () => {
 describe("Members · when it does not work (CA-003)", () => {
   it("says what did not happen, in the server's own words, and dismisses", async () => {
     const user = userEvent.setup();
-    api.removeMember.mockRejectedValue(broke("That member is the campaign's owner."));
+    api.removeMember.mockRejectedValue(Object.assign(new Error("That member is the campaign's owner."), { status: 403 }));
     renderPage();
 
     const ade = await rowFor("Ade Bankole");
@@ -1832,5 +1832,86 @@ describe("Members · Foundry characters (#8)", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Unlink, annie" }));
       expect(await screen.findByText(/boom|Quest Board couldn’t link the Foundry user/)).toBeInTheDocument();
     });
+  });
+});
+
+describe("failures and races on this page (#1681, #1682)", () => {
+  const openForm = async (user) => {
+    const [first] = await screen.findAllByRole("button", { name: /^Edit character/ });
+    await user.click(first);
+    return screen.findByLabelText(/Character’s name/);
+  };
+
+  it("asks before another character’s form discards this one’s changes", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const box = await openForm(user);
+    await user.type(box, " the Bold");
+    await user.click(screen.getAllByRole("button", { name: "+ Add a character" })[0]);
+
+    const dialog = await screen.findByRole("dialog", { name: "Discard your changes?" });
+    expect(screen.getByLabelText(/Character’s name/).value).toMatch(/the Bold$/);
+    await user.click(within(dialog).getByRole("button", { name: "Discard the changes" }));
+    expect(screen.getByLabelText(/Character’s name/)).toHaveValue("");
+  });
+
+  it("keeps the form open on what was typed while its save was on its way", async () => {
+    let finish;
+    api.updateCharacter.mockImplementation(
+      (_campaign, _user, id, body) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...WREN, ...body, id });
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const box = await openForm(user);
+    await user.type(box, " One");
+    await user.click(screen.getByRole("button", { name: "Save character" }));
+    await waitFor(() => expect(finish).toBeTruthy());
+    fireEvent.change(box, { target: { value: "Typed later" } });
+    await act(async () => finish());
+
+    expect(screen.getByLabelText(/Character’s name/)).toHaveValue("Typed later");
+  });
+
+  it("says declining on the button that was pressed", async () => {
+    invites.listJoinRequests.mockResolvedValue(REQUESTS);
+    invites.declineJoinRequest.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderPage();
+
+    const row = (await screen.findByText("Jonah Reed")).closest("li");
+    await user.click(within(row).getByRole("button", { name: "Decline" }));
+    expect(await within(row).findByText("Declining…")).toBeVisible();
+    expect(within(row).queryByText("Approving…")).not.toBeInTheDocument();
+  });
+
+  it("doesn’t call an approval refused when only the list failed to load again", async () => {
+    invites.listJoinRequests.mockResolvedValue(REQUESTS);
+    const user = userEvent.setup();
+    renderPage();
+
+    const row = (await screen.findByText("Jonah Reed")).closest("li");
+    api.fetchMembers.mockRejectedValue(broke());
+    await user.click(within(row).getByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByText("Jonah Reed is in, but isn’t in the list below yet")).toBeVisible();
+    expect(screen.queryByText(/couldn’t approve/)).not.toBeInTheDocument();
+  });
+
+  it("says inside the question that leaving was refused", async () => {
+    auth.user.value = PRIYA;
+    api.fetchCampaign.mockResolvedValue({ ...CAMPAIGN_ROW, is_owner: false });
+    api.leaveCampaign.mockRejectedValue(broke());
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Leave the campaign" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Leave the campaign" }));
+    expect(await within(dialog).findByText(/You’re still in it\.$/)).toBeVisible();
   });
 });

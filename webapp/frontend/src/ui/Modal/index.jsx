@@ -4,6 +4,8 @@
  *   tier "ask"      a plain dialog: a title, a body, the actions you pass
  *   tier "confirm"  a consequence stated, then Cancel and the one action
  *   tier "typed"    the same, and the action waits until the name is typed
+ *
+ *   confirmWhy       why the action can't be pressed yet, when it can't
  *   (tier one, undo, is not a modal: it is a quiet Banner with Undo)
  *
  * Built on <dialog>, so the browser handles the backdrop, focus containment,
@@ -50,6 +52,7 @@ export function Modal({
   typedName,
   confirmLabel = "Confirm",
   confirmVariant = "primary",
+  confirmWhy,
   onConfirm,
   busy = false,
   actions,
@@ -129,7 +132,7 @@ export function Modal({
           variant={confirmVariant}
           onClick={onConfirm}
           busy={busy}
-          why={!ready ? `Type “${typedName}” to continue.` : undefined}
+          why={confirmWhy ?? (!ready ? `Type “${typedName}” to continue.` : undefined)}
         >
           {confirmLabel}
         </Button>

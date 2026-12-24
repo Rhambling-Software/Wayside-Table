@@ -437,8 +437,9 @@ export const sendTestEmail = (typed) =>
 
 // ── Admin recordings ────────────────────────────────────────────────────────────
 
+// Polled while anything is processing, so never from the 15-second cache.
 export const fetchAdminRecordings = () =>
-  request("/api/admin/recordings");
+  request("/api/admin/recordings", { cache: false });
 
 export const adminRestoreAudio = (sessionId) =>
   request(`/api/admin/sessions/${sessionId}/audio/restore`, { method: "POST" });
@@ -499,11 +500,10 @@ export const saveBackupConfig = (data) =>
     body: JSON.stringify(data),
   });
 
-// `options` so a caller polling for a run that has just been queued can pass
-// `{ cache: false }` — the shared client caches a GET for 15 s, which is most
-// of the window a backup takes to appear.
-export const fetchBackupLogs = (options = {}) =>
-  request("/api/admin/backup/logs", options);
+// Polled for a run that has just been queued, and the shared client caches a
+// GET for 15 s, which is most of the window a backup takes to appear.
+export const fetchBackupLogs = () =>
+  request("/api/admin/backup/logs", { cache: false });
 
 export const triggerBackup = () =>
   request("/api/admin/backup/run", { method: "POST" });

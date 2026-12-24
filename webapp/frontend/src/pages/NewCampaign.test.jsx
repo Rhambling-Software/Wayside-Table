@@ -216,7 +216,7 @@ describe("New campaign · from nothing", () => {
 
     expect(await screen.findByText("Quest Board couldn’t create the campaign")).toBeInTheDocument();
     expect(
-      screen.getByText("Something went wrong on our side. Nothing was saved — try again."),
+      screen.getByText("Quest Board didn’t answer, so it didn’t create it. Nothing was saved."),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("Tidewater Nights");
   });

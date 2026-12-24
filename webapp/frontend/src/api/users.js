@@ -12,12 +12,6 @@ import { request } from "./client.js";
 export const fetchPlatformLinks = (options = {}) =>
   request("/api/me/platform-links", options);
 
-export const addPlatformLink = (platform, platformUserId) =>
-  request("/api/me/platform-links", {
-    method: "POST",
-    body: JSON.stringify({ platform, platform_user_id: platformUserId }),
-  });
-
 export const removePlatformLink = (platform) =>
   request(`/api/me/platform-links/${platform}`, { method: "DELETE" });
 

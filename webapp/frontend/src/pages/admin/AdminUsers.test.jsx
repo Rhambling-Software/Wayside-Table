@@ -32,19 +32,16 @@ vi.mock("../../api/auth.js", () => api);
 const admin = vi.hoisted(() => ({
   fetchServerOwner: vi.fn(),
   fetchMemberSearchScope: vi.fn(),
-}));
-vi.mock("../../api/admin.js", () => ({
-  ...admin,
   offerServerOwnership: vi.fn(),
   cancelServerOwnershipOffer: vi.fn(),
   saveMemberSearchScope: vi.fn(),
 }));
+vi.mock("../../api/admin.js", () => admin);
 
 vi.mock("../../api/sessions.js", () => ({ fetchAdminUserDetail: vi.fn() }));
 
-vi.mock("../../hooks/useAuth.jsx", () => ({
-  useAuth: () => ({ user: { id: "admin-1", is_admin: true, is_server_owner: false } }),
-}));
+const me = vi.hoisted(() => ({ id: "admin-1", is_admin: true, is_server_owner: false }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: me }) }));
 
 function buildUser(overrides = {}) {
   return {
@@ -65,8 +62,6 @@ function buildUser(overrides = {}) {
 // <select> (an admin, once promoted, is a candidate to hand the server to),
 // and a bare `findByText("Alice")` would then match both.
 async function renderPage() {
-  admin.fetchServerOwner.mockResolvedValue({ owner_name: "Dana", open_offer: null });
-  admin.fetchMemberSearchScope.mockResolvedValue({ scope: "anyone" });
   render(
     <MemoryRouter>
       <AdminUsers />
@@ -76,6 +71,9 @@ async function renderPage() {
 }
 
 beforeEach(() => {
+  me.is_server_owner = false;
+  admin.fetchServerOwner.mockResolvedValue({ owner_name: "Dana", open_offer: null });
+  admin.fetchMemberSearchScope.mockResolvedValue({ scope: "anyone" });
   api.fetchAdminUsers.mockResolvedValue([buildUser()]);
 });
 
@@ -168,5 +166,75 @@ describe("administrator status", () => {
 
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(api.setAdminStatus).toHaveBeenLastCalledWith("user-2", true));
+  });
+});
+
+/* #1680: each of these failed without a word, or waited for ever. */
+describe("when something fails", () => {
+  const down = () => new TypeError("Failed to fetch");
+
+  it("still lists everyone when it can’t tell whether the server is on offer", async () => {
+    me.is_server_owner = true;
+    admin.fetchServerOwner.mockRejectedValueOnce(down());
+    const user = userEvent.setup();
+    await renderPage();
+
+    const said = "Quest Board couldn’t check whether you’ve offered this server to someone.";
+    expect(screen.getByText(said)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(said)).toBeNull());
+  });
+
+  it("says when Undo didn’t work, and still offers it", async () => {
+    api.fetchAdminUsers.mockResolvedValue([buildUser({ is_admin: true })]);
+    api.setAdminStatus.mockResolvedValueOnce(null);
+    api.setAdminStatus.mockRejectedValueOnce(down());
+    const user = userEvent.setup();
+    const row = await renderPage();
+
+    await user.click(within(row).getByRole("button", { name: "Remove administrator" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(await screen.findByText(/^Alice is still not an administrator\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("says the offer still stands when it wasn’t withdrawn", async () => {
+    me.is_server_owner = true;
+    api.fetchAdminUsers.mockResolvedValue([buildUser({ is_admin: true })]);
+    admin.fetchServerOwner.mockResolvedValue({
+      owner_name: "Dana",
+      open_offer: { id: "offer-1", to_user_id: "user-2" },
+    });
+    admin.cancelServerOwnershipOffer.mockRejectedValue(down());
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Withdraw the offer" }));
+    expect(await screen.findByText(/^The offer still stands\./)).toBeInTheDocument();
+  });
+
+  it("says when the search setting won’t load, and tries again", async () => {
+    admin.fetchMemberSearchScope.mockRejectedValueOnce(down());
+    const user = userEvent.setup();
+    await renderPage();
+
+    expect(await screen.findByText("Quest Board couldn’t load this setting.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("Quest Board couldn’t load this setting.")).toBeNull());
+    expect(admin.fetchMemberSearchScope).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the server’s own reason when it refuses", async () => {
+    api.setAdminStatus.mockRejectedValue(
+      Object.assign(new Error("That account has been deleted."), { status: 409 }),
+    );
+    const user = userEvent.setup();
+    const row = await renderPage();
+    await user.click(within(row).getByRole("button", { name: "Make administrator" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make Alice an administrator?" });
+    await user.click(within(dialog).getByRole("button", { name: "Make administrator" }));
+
+    expect(await within(dialog).findByText("That account has been deleted.")).toBeInTheDocument();
   });
 });

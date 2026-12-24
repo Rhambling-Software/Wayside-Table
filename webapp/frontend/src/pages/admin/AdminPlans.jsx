@@ -22,6 +22,7 @@ import { useState } from "react";
 import { Banner, Busy, Button, Field, Form, FormActions, FormTwo, Section, useAsync } from "../../ui/index.js";
 import { fetchMyPlan } from "../../api/plan.js";
 import { fetchPlanPricing, savePlanPricing } from "../../api/admin.js";
+import { whyNot } from "../../utils/plainError.js";
 import { readNumbers } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -111,7 +112,7 @@ function PricingForm({ pricing }) {
       )}
       {save.failed && (
         <Banner kind="warn" title="Not saved">
-          The server didn’t answer. Nothing has changed. Try again.
+          {whyNot(save.error, "save the prices")} Nothing has changed.
         </Banner>
       )}
       <FormActions>
@@ -133,7 +134,9 @@ export default function AdminPlans() {
       section="Plans & entitlements"
       lead="The slot and the credits: what every owner on this server pays for them."
     >
-      {plan.status !== "done" ? (
+      {plan.failed ? (
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={plan.retry}>Try again</Button>} />
+      ) : plan.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : !hosted ? (
         <p className="muted" style={{ margin: 0 }}>

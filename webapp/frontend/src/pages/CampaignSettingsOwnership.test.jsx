@@ -117,6 +117,22 @@ describe("Ownership · as it stands (CA-040)", () => {
   });
 });
 
+describe("Ownership · when the offer won’t load (#1680)", () => {
+  it("says so rather than loading for ever, and tries again", async () => {
+    api.fetchOwnershipOffer.mockRejectedValueOnce(broke());
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText("Quest Board couldn’t load the ownership offer")).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Quest Board couldn’t load the ownership offer")).toBeNull(),
+    );
+    expect(api.fetchOwnershipOffer).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("Ownership · stepping down (D57, IS-383)", () => {
   it("says where the owner steps down, while somebody else is GM too", async () => {
     api.fetchMembers.mockResolvedValue([DANA, { ...MARCUS, role: "gm" }, PRIYA]);

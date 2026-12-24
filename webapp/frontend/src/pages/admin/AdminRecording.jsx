@@ -59,6 +59,7 @@ import {
   updateRetentionPolicy,
 } from "../../api/sessions.js";
 import { readNumbers } from "../../utils/readNumber.js";
+import { whyNot } from "../../utils/plainError.js";
 import { MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS } from "../../utils/retentionLimits.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -345,7 +346,7 @@ function RetentionForm({ policy, trashDays }) {
       )}
       {(save.failed || preview.failed) && (
         <Banner kind="warn" title="Not saved">
-          The server didn’t answer, so nothing changed. Try again.
+          {preview.failed ? `${whyNot(preview.error, "check these")} Nothing changed.` : whyNot(save.error, "save all of these")}
         </Banner>
       )}
       <FormActions>
@@ -436,16 +437,17 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
 }
 
 function RecordingsTable() {
-  const load = useAsync(fetchAdminRecordings, { immediate: true });
+  // Asked again while anything is processing, so the last answer stays drawn (#1682).
+  const load = useAsync(fetchAdminRecordings, { immediate: true, keep: true });
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
   // A restore doesn't change the campaign's window, so it may last one night.
   const [goesBack, setGoesBack] = useState(null);
-  const rows = load.status === "done" ? load.result : [];
+  const rows = load.result ?? [];
   const anyProcessing = rows.some((r) => r.audio_processing_status === "processing");
   usePoll(load.retry, 5000, { on: anyProcessing });
 
-  const act = async (fn, sessionId) => {
+  const act = async (fn, sessionId, what) => {
     setBusyId(sessionId);
     setError(null);
     setGoesBack(null);
@@ -454,7 +456,7 @@ function RecordingsTable() {
       if (done?.returns_to_bin) setGoesBack(done.detail);
       await load.retry();
     } catch (e) {
-      setError(e.message);
+      setError(whyNot(e, what));
     } finally {
       setBusyId(null);
     }
@@ -464,10 +466,11 @@ function RecordingsTable() {
     <Section title={<><Icon name="record" /> On disk now</>}>
       {error && <Banner kind="warn" title="It didn’t go">{error}</Banner>}
       {goesBack && <Banner kind="warn" title="Put back for tonight only">{goesBack}</Banner>}
-      {load.failed ? (
+      {load.failed && (
         <Banner kind="warn" title="Quest Board couldn’t load the recordings" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
-      ) : load.status !== "done" ? (
-        <Busy>Loading the recordings…</Busy>
+      )}
+      {!load.result ? (
+        !load.failed && <Busy>Loading the recordings…</Busy>
       ) : rows.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>No recordings on disk.</p>
       ) : (
@@ -488,8 +491,8 @@ function RecordingsTable() {
                   key={r.session_id}
                   r={r}
                   busyId={busyId}
-                  onRetry={(id) => act(adminRetryAudio, id)}
-                  onRestore={(id) => act(adminRestoreAudio, id)}
+                  onRetry={(id) => act(adminRetryAudio, id, "start it again")}
+                  onRestore={(id) => act(adminRestoreAudio, id, "put it back")}
                 />
               ))}
             </tbody>

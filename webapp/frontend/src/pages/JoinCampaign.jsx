@@ -19,7 +19,8 @@
  *   world's voice — *This invitation has run its course* — and then says the
  *   one plain line that covers all five reasons: unknown, revoked, expired,
  *   used up, or a campaign that is gone. There is no retry, because there is
- *   nothing to retry. The line under it says *why* it says no more, which is
+ *   nothing to retry. Only the server's own 404 or 410 says that; a lookup
+ *   that never got an answer says so and can be tried again (#1680). The line under it says *why* it says no more, which is
  *   the point of the state: without it the page looks evasive, and with it a
  *   reader knows the silence is protecting somebody rather than hiding a bug.
  * - **Where the campaign records, the invitation says so before anyone joins**
@@ -137,6 +138,9 @@ export default function JoinCampaign() {
   const [loadedFor, setLoadedFor] = useState(null);
   const looking = loadedFor !== code;
   const [dead, setDead] = useState(false);
+  // The lookup itself failed, which says nothing about the invitation (#1680).
+  const [unchecked, setUnchecked] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [alreadyMember, setAlreadyMember] = useState(false);
   const [requested, setRequested] = useState(null);
 
@@ -149,15 +153,24 @@ export default function JoinCampaign() {
       .then((data) => {
         setInvite(data);
         setDead(false);
+        setUnchecked(false);
         setLoadedFor(code);
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
-        setDead(true);
+        const gone = e.status === 404 || e.status === 410;
+        setDead(gone);
+        setUnchecked(!gone);
+        setInvite(null);
         setLoadedFor(code);
       });
     return () => controller.abort();
-  }, [code]);
+  }, [code, attempt]);
+
+  const checkAgain = () => {
+    setLoadedFor(null);
+    setAttempt((n) => n + 1);
+  };
 
   // Membership is not part of the public preview — it would make the invite
   // code a way to ask "is this person in that campaign?". So it is answered
@@ -220,6 +233,25 @@ export default function JoinCampaign() {
           }
         >
           Its GM approves who joins. You’ll hear when they do.
+        </Banner>
+      </PublicPage>
+    );
+  }
+
+  if (unchecked) {
+    return (
+      <PublicPage>
+        <span className="label">{AN_INVITATION}</span>
+        <Banner
+          kind="warn"
+          title="Quest Board couldn’t check this invitation"
+          actions={
+            <Button size="sm" onClick={checkAgain}>
+              Try again
+            </Button>
+          }
+        >
+          The invitation itself may still work.
         </Banner>
       </PublicPage>
     );

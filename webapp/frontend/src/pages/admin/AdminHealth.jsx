@@ -69,16 +69,18 @@ function verdictLine(row) {
 }
 
 function Queue() {
-  const load = useAsync(fetchAiQueue, { immediate: true });
+  // Asked every 10 seconds, so the last answer stays drawn between (#1682).
+  const load = useAsync(fetchAiQueue, { immediate: true, keep: true });
   usePoll(load.retry, 10000, { on: true });
-  const rows = load.status === "done" ? load.result : [];
+  const rows = load.result ?? [];
 
   return (
     <Section first title={<><Icon name="live" /> Right now</>}>
-      {load.failed ? (
+      {load.failed && (
         <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
-      ) : load.status !== "done" ? (
-        <Busy>Loading…</Busy>
+      )}
+      {!load.result ? (
+        !load.failed && <Busy>Loading…</Busy>
       ) : rows.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>Nothing has run against any provider yet.</p>
       ) : (

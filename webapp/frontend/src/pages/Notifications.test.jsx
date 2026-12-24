@@ -383,6 +383,49 @@ describe("Notifications, as a page", () => {
     expect(await screen.findByRole("button", { name: "Mute Hollow & Ash" })).toBeInTheDocument();
   });
 
+  it("does not say you are in no campaign when the list failed to load (#1680)", async () => {
+    api.fetchCampaigns.mockRejectedValueOnce(new Error("Failed to fetch"));
+    const user = userEvent.setup();
+    await open();
+
+    expect(screen.getByText(/couldn’t load your campaigns/)).toBeInTheDocument();
+    expect(screen.queryByText(/not in a campaign yet/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Mute Hollow & Ash" })).toBeInTheDocument();
+  });
+
+  it("keeps both of two campaigns muted in quick succession (#1682)", async () => {
+    const land = {};
+    api.muteCampaign.mockImplementation((id) => new Promise((r) => (land[id] = () => r(null))));
+    const user = userEvent.setup();
+    await open();
+    await user.click(screen.getByRole("button", { name: "Mute Hollow & Ash" }));
+    await user.click(screen.getByRole("button", { name: `Mute ${RUNS.name}` }));
+    await act(async () => land.c2());
+    await act(async () => land[RUNS.id]());
+
+    expect(screen.getByRole("button", { name: "Unmute Hollow & Ash" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Unmute ${RUNS.name}` })).toBeInTheDocument();
+  });
+
+  it("keeps a switch changed while the save was on its way, still unsaved (#1682)", async () => {
+    let land;
+    api.saveNotificationSettings.mockReturnValue(new Promise((r) => (land = r)));
+    const user = userEvent.setup();
+    await open();
+    const digest = () => screen.getByRole("combobox", { name: "Weekly digest Email" });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Calendar invites Email" }),
+      "each",
+    );
+    await user.click(screen.getByRole("button", { name: /^Save/ }));
+    await user.selectOptions(digest(), "each");
+    await act(async () => land(settings({ calendar: { email: true } })));
+
+    expect(digest()).toHaveValue("each");
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
   it("says it could not be loaded, with a way to try again", async () => {
     api.fetchNotificationSettings.mockRejectedValue(new Error("nope"));
     await open();

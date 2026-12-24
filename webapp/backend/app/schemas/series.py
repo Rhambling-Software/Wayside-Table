@@ -37,11 +37,10 @@ class SeriesCreate(BaseModel):
     def validate_end_condition(self) -> "SeriesCreate":
         if self.until_date is not None and self.count is not None:
             raise ValueError(
-                "Specify at most one end condition: until_date or count "
-                "(or neither for an open-ended series)"
+                "End the series on a date or after a number of sessions, not both."
             )
         if self.until_date is not None and self.until_date < self.start_date:
-            raise ValueError("until_date must be on or after start_date")
+            raise ValueError("The last date can't be before the first date.")
         return self
 
 
@@ -61,7 +60,9 @@ class SeriesUpdate(BaseModel):
     @model_validator(mode="after")
     def validate_end_condition(self) -> "SeriesUpdate":
         if self.until_date is not None and self.count is not None:
-            raise ValueError("Specify at most one end condition: until_date or count")
+            raise ValueError(
+                "End the series on a date or after a number of sessions, not both."
+            )
         return self
 
 

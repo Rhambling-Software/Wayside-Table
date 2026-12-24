@@ -3,7 +3,7 @@
  * remote, and the last runs table.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AdminBackup from "./AdminBackup.jsx";
@@ -146,5 +146,40 @@ describe("AdminBackup", () => {
     await waitFor(() =>
       expect(api.saveBackupConfig).toHaveBeenCalledWith(expect.objectContaining({ retention_count: 9 })),
     );
+  });
+});
+
+describe("failures and races (#1681, #1682)", () => {
+  it("keeps the last runs on screen when they can’t be read again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("region", { name: "Backups that have run" });
+    api.fetchBackupLogs.mockRejectedValue(new Error("down"));
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
+
+    expect(await screen.findByText("Quest Board couldn’t load the last runs")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Backups that have run" })).toBeVisible();
+  });
+
+  it("keeps a place typed while the save was on its way", async () => {
+    let finish;
+    api.saveBackupConfig.mockImplementation(
+      (body) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...CONFIG, ...body });
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const place = await screen.findByLabelText("And somewhere else");
+    fireEvent.change(place, { target: { value: "nas:one" } });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(finish).toBeTruthy());
+    fireEvent.change(place, { target: { value: "nas:two" } });
+    await act(async () => finish());
+
+    expect(screen.getByLabelText("And somewhere else")).toHaveValue("nas:two");
   });
 });

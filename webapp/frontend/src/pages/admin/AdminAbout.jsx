@@ -30,6 +30,7 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { fetchServerOwner, fetchSiteAbout, saveSiteAbout } from "../../api/admin.js";
+import { whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 /** The editable local form, seeded once from what loaded (`useState(() =>
@@ -145,7 +146,7 @@ function AboutForm({ about, ownerName }) {
       {save.status === "done" && <Banner kind="quiet" title="Saved">The public pages say this from now.</Banner>}
       {save.failed && (
         <Banner kind="warn" title="Not saved">
-          The server didn’t answer, so the public pages are as they were. Try again.
+          {whyNot(save.error, "save this")} The public pages are as they were.
         </Banner>
       )}
       <FormActions>

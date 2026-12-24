@@ -22,12 +22,11 @@
  * is true of a self-saving editor (D40, which is what that component is for)
  * and is not true here: this page has Save buttons and no local store. So the
  * two states it *is* right for are its, and the failure is an `InlineError`
- * carrying the drawing's own sentence — "Not saved: the server did not answer.
- * Your changes are still here." Same role (`alert`), same icon, an honest
+ * saying why, and that "Your changes are still here." Same role (`alert`), same icon, an honest
  * claim.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   Banner,
@@ -54,8 +53,8 @@ import {
 import { useAuth } from "../hooks/useAuth.jsx";
 import { holdsAudio, useRecorderStatus } from "./session/recorderContext.js";
 import { deleteMe, signOutAndLeave, updateMe } from "../api/auth.js";
-import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
-import { exportCampaign, fetchCampaigns } from "../api/campaigns.js";
+import { fetchPlatformLinks, removePlatformLink } from "../api/users.js";
+import { exportCampaign } from "../api/campaigns.js";
 import {
   fetchMyCalendarFeed,
   generateMyCalendarFeed,
@@ -69,6 +68,8 @@ import {
   replaceMyAvailability,
 } from "../api/availability.js";
 import { browserZone } from "../utils/datetime.js";
+import { landSave, landWhole } from "../utils/landSave.js";
+import { whyNot } from "../utils/plainError.js";
 import { DELETED, rememberSignInReason } from "../signInReason.js";
 import { PROFILE, YOU } from "../vocabulary.js";
 import {
@@ -134,9 +135,6 @@ const PRONOUN_CHIPS = ["she/her", "he/him", "they/them"];
 
 const PLATFORM_LABELS = { discord: "Discord", matrix: "Matrix" };
 
-/** `@name:server`, which is the only shape a Matrix ID comes in. */
-const MATRIX_ID = /^@[^\s:]+:[^\s:]+$/;
-
 /** The sections, in order — the Contents hangs its sub-list off this list. */
 export const PROFILE_SECTIONS = [
   { id: "p-you", label: "You" },
@@ -154,18 +152,19 @@ export const PROFILE_SECTIONS = [
  *
  * `note` is what the drawing says after "Not saved:", which differs by
  * section: "Your changes are still here." under the details, "Your times are
- * still here." under the weekly times.
+ * still here." under the weekly times. `unsaved` is true when something was
+ * changed after the save was sent, so "Saved" would not be true of the page.
  */
-function Saved({ save, note, onRetry }) {
+function Saved({ save, unsaved = false, note, onRetry }) {
   if (save.busy) return <SaveState state="saving" />;
   if (save.failed) {
     return (
       <InlineError onRetry={onRetry}>
-        Quest Board didn’t answer, so it didn’t save. {note}
+        {whyNot(save.error, "save")} {note}
       </InlineError>
     );
   }
-  if (save.status === "done") return <SaveState state="saved" />;
+  if (save.status === "done" && !unsaved) return <SaveState state="saved" />;
   return null;
 }
 
@@ -266,44 +265,158 @@ function YouSection({ user, refreshUser }) {
 
 /* ── When you can play ────────────────────────────────────────────────────── */
 
-function WhenSection({ zone }) {
-  const [windows, setWindows] = useState([]);
-  const [absences, setAbsences] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [away, setAway] = useState({ start_date: "", end_date: "", note: "" });
+/** What is wrong with a weekly time, or null (#1681): the server refuses the whole list for one of these. */
+function timeProblem({ start_time: from, end_time: until }) {
+  if (!from || !until) return "Enter both times.";
+  if (until.slice(0, 5) > from.slice(0, 5)) return null;
+  return "The end is not after the start. To play past midnight, end this one at 23:59 and add a time from 00:00 the next day.";
+}
+
+/**
+ * The weekly times, saved as one list that replaces the stored one. So nothing
+ * is drawn, and nothing can be saved, until the stored list has been read
+ * (#1680): a failed read used to look like an empty list, and saving wiped it.
+ *
+ * The list is derived: `edits` is null until something changes.
+ */
+function WeeklyTimes() {
+  const load = useAsync(async () => (await fetchMyAvailability())?.windows ?? [], { immediate: true });
+  const [saved, setSaved] = useState(null);
+  const [edits, setEdits] = useState(null);
+  const [checked, setChecked] = useState(false);
+
+  const stored = saved ?? load.result;
+  const windows = edits ?? stored;
+
+  const saveTimes = useAsync(async (sent) => {
+    const res = await replaceMyAvailability(sent);
+    setSaved(res?.windows ?? []);
+    // A time added while this was on its way stays, and stays unsaved.
+    setEdits((now) => landWhole(now ?? sent, sent, null));
+  });
+
+  if (load.failed) {
+    return <InlineError onRetry={load.retry}>Quest Board couldn’t load your weekly times.</InlineError>;
+  }
+  if (!windows) return <Busy>Loading your times…</Busy>;
+
+  const change = (fn) => setEdits((now) => fn(now ?? stored));
+  const update = (idx, field, value) =>
+    change((list) => list.map((w, i) => (i === idx ? { ...w, [field]: field === "weekday" ? Number(value) : value } : w)));
+
+  const onSave = () => {
+    setChecked(true);
+    if (!windows.some(timeProblem)) saveTimes.run(windows);
+  };
+
+  return (
+    <>
+      {windows.length === 0 ? (
+        <p className="muted">No weekly times set.</p>
+      ) : (
+        <List style={{ maxWidth: "36rem" }}>
+          {windows.map((w, idx) => {
+            const problem = checked ? timeProblem(w) : null;
+            const wrong = problem ? { "aria-invalid": true, "aria-describedby": `p-when-${idx}` } : {};
+            return (
+              <li key={idx} style={problem ? { flexWrap: "wrap" } : undefined}>
+                {/* Each control names its row as well as itself: five fields all
+                    called "From" is five controls a screen-reader user cannot
+                    tell apart. */}
+                <select
+                  className="field"
+                  aria-label={`Day, time ${idx + 1}`}
+                  style={{ maxWidth: "9rem" }}
+                  value={w.weekday}
+                  onChange={(e) => update(idx, "weekday", e.target.value)}
+                >
+                  {WEEKDAYS.map((label, wd) => (
+                    <option key={wd} value={wd}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="field"
+                  type="time"
+                  aria-label={`From, time ${idx + 1}`}
+                  style={{ maxWidth: "7.5rem" }}
+                  value={w.start_time?.slice(0, 5) ?? ""}
+                  onChange={(e) => update(idx, "start_time", e.target.value)}
+                  {...wrong}
+                />
+                <span>to</span>
+                <input
+                  className="field"
+                  type="time"
+                  aria-label={`Until, time ${idx + 1}`}
+                  style={{ maxWidth: "7.5rem" }}
+                  value={w.end_time?.slice(0, 5) ?? ""}
+                  onChange={(e) => update(idx, "end_time", e.target.value)}
+                  {...wrong}
+                />
+                <span className="grow" />
+                {/* The visible word is the start of the accessible name, or the
+                    two disagree and WCAG 2.5.3 is broken. */}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Remove time ${idx + 1}`}
+                  onClick={() => change((list) => list.filter((_, i) => i !== idx))}
+                >
+                  Remove
+                </Button>
+                {problem && (
+                  <InlineError id={`p-when-${idx}`} style={{ flexBasis: "100%" }}>
+                    {problem}
+                  </InlineError>
+                )}
+              </li>
+            );
+          })}
+        </List>
+      )}
+      <FormActions>
+        <Button
+          size="sm"
+          onClick={() => change((list) => [...list, { weekday: 0, start_time: "18:00", end_time: "22:00" }])}
+        >
+          <Icon name="add" /> Add a time
+        </Button>
+        <Button size="sm" variant="primary" busy={saveTimes.busy} onClick={onSave}>
+          Save times
+        </Button>
+        <Saved save={saveTimes} unsaved={edits != null} note="Your times are still here." onRetry={onSave} />
+      </FormActions>
+    </>
+  );
+}
+
+const NO_DATES = { start_date: "", end_date: "", note: "" };
+
+function Away() {
+  const load = useAsync(async () => {
+    const list = await fetchMyAbsences();
+    return Array.isArray(list) ? list : [];
+  }, { immediate: true });
+  // Null until something is added or deleted; until then the server's list is the list.
+  const [changed, setChanged] = useState(null);
+  const [away, setAway] = useState(NO_DATES);
   const [awayError, setAwayError] = useState(null);
 
-  useEffect(() => {
-    const ctrl = new AbortController();
-    Promise.all([
-      fetchMyAvailability({ signal: ctrl.signal }).then((r) => r?.windows ?? []),
-      fetchMyAbsences({ signal: ctrl.signal }),
-    ])
-      .then(([w, a]) => {
-        setWindows(w);
-        setAbsences(Array.isArray(a) ? a : []);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-    return () => ctrl.abort();
-  }, []);
+  const change = (fn) => setChanged((now) => fn(now ?? load.result));
 
-  const saveTimes = useAsync(async (next) => {
-    const res = await replaceMyAvailability(next);
-    setWindows(res?.windows ?? []);
-  });
-  const addAway = useAsync(async (body) => {
-    const created = await createMyAbsence(body);
-    setAbsences((prev) => [...prev, created]);
-    setAway({ start_date: "", end_date: "", note: "" });
+  const addAway = useAsync(async (sent) => {
+    const created = await createMyAbsence({ ...sent, note: sent.note || null });
+    change((list) => [...list, created]);
+    setAway((now) => landSave(now, sent, NO_DATES));
   });
 
-  const update = (idx, field, value) =>
-    setWindows((prev) => {
-      const next = [...prev];
-      next[idx] = { ...next[idx], [field]: field === "weekday" ? Number(value) : value };
-      return next;
-    });
+  if (load.failed) {
+    return <InlineError onRetry={load.retry}>Quest Board couldn’t load your time away.</InlineError>;
+  }
+  const absences = changed ?? load.result;
+  if (!absences) return <Busy>Loading your time away…</Busy>;
 
   const onAdd = () => {
     setAwayError(null);
@@ -317,112 +430,21 @@ function WhenSection({ zone }) {
       setAwayError("The Until date is before the From date. Choose a later Until date.");
       return;
     }
-    addAway.run({
-      start_date: away.start_date,
-      end_date: away.end_date,
-      note: away.note || null,
-    });
+    addAway.run(away);
   };
 
   const removeAway = async (id) => {
     setAwayError(null);
     try {
       await deleteMyAbsence(id);
-      setAbsences((prev) => prev.filter((a) => a.id !== id));
+      change((list) => list.filter((a) => a.id !== id));
     } catch (error) {
-      setAwayError(error.message);
+      setAwayError(whyNot(error, "delete those dates"));
     }
   };
 
-  if (loading) return <Busy>Loading your times…</Busy>;
-
   return (
     <>
-      <p className="form__hint">
-        In your time zone ({zone}). Used when a GM picks times for a vote.
-      </p>
-      {windows.length === 0 ? (
-        <p className="muted">No weekly times set.</p>
-      ) : (
-        <List style={{ maxWidth: "36rem" }}>
-          {windows.map((w, idx) => (
-            <li key={idx}>
-              {/* Each control names its row as well as itself: five fields all
-                  called "From" is five controls a screen-reader user cannot
-                  tell apart. */}
-              <select
-                className="field"
-                aria-label={`Day, time ${idx + 1}`}
-                style={{ maxWidth: "9rem" }}
-                value={w.weekday}
-                onChange={(e) => update(idx, "weekday", e.target.value)}
-              >
-                {WEEKDAYS.map((label, wd) => (
-                  <option key={wd} value={wd}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="field"
-                type="time"
-                aria-label={`From, time ${idx + 1}`}
-                style={{ maxWidth: "7.5rem" }}
-                value={w.start_time?.slice(0, 5) ?? ""}
-                onChange={(e) => update(idx, "start_time", e.target.value)}
-              />
-              <span>to</span>
-              <input
-                className="field"
-                type="time"
-                aria-label={`Until, time ${idx + 1}`}
-                style={{ maxWidth: "7.5rem" }}
-                value={w.end_time?.slice(0, 5) ?? ""}
-                onChange={(e) => update(idx, "end_time", e.target.value)}
-              />
-              <span className="grow" />
-              {/* The visible word is the start of the accessible name, or the
-                  two disagree and WCAG 2.5.3 is broken. */}
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Remove time ${idx + 1}`}
-                onClick={() => setWindows((prev) => prev.filter((_, i) => i !== idx))}
-              >
-                Remove
-              </Button>
-            </li>
-          ))}
-        </List>
-      )}
-      <FormActions>
-        <Button
-          size="sm"
-          onClick={() =>
-            setWindows((prev) => [
-              ...prev,
-              { weekday: 0, start_time: "18:00", end_time: "22:00" },
-            ])
-          }
-        >
-          <Icon name="add" /> Add a time
-        </Button>
-        <Button
-          size="sm"
-          variant="primary"
-          busy={saveTimes.busy}
-          onClick={() => saveTimes.run(windows)}
-        >
-          Save times
-        </Button>
-        <Saved
-          save={saveTimes}
-          note="Your times are still here."
-          onRetry={() => saveTimes.run(windows)}
-        />
-      </FormActions>
-
-      <h3>Away</h3>
       {absences.length === 0 ? (
         <p className="muted">No time away recorded.</p>
       ) : (
@@ -475,10 +497,23 @@ function WhenSection({ zone }) {
         {awayError && <InlineError>{awayError}</InlineError>}
         {addAway.failed && !awayError && (
           <InlineError onRetry={onAdd}>
-            Quest Board didn’t answer, so it didn’t add your dates. They’re still here.
+            {whyNot(addAway.error, "add your dates")} They’re still here.
           </InlineError>
         )}
       </FormActions>
+    </>
+  );
+}
+
+function WhenSection({ zone }) {
+  return (
+    <>
+      <p className="form__hint">
+        In your time zone ({zone}). Used when a GM picks times for a vote.
+      </p>
+      <WeeklyTimes />
+      <h3>Away</h3>
+      <Away />
     </>
   );
 }
@@ -491,48 +526,29 @@ const DISCORD_WORDS = {
 };
 
 function AccountsSection() {
-  const [links, setLinks] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [service, setService] = useState("matrix");
-  const [handle, setHandle] = useState("");
-  const [linkError, setLinkError] = useState(null);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchPlatformLinks({ signal: ctrl.signal })
-      .then((list) => setLinks(Array.isArray(list) ? list : []))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-    return () => ctrl.abort();
-  }, []);
-
-  const link = useAsync(async (platform, id) => {
-    const added = await addPlatformLink(platform, id);
-    setLinks((prev) => [...prev.filter((l) => l.platform !== added.platform), added]);
-    setHandle("");
-  });
+  const load = useAsync(async () => {
+    const list = await fetchPlatformLinks();
+    return Array.isArray(list) ? list : [];
+  }, { immediate: true });
+  const [unlinked, setUnlinked] = useState([]);
+  const [error, setError] = useState(null);
 
   const unlink = async (platform) => {
+    setError(null);
     try {
       await removePlatformLink(platform);
-      setLinks((prev) => prev.filter((l) => l.platform !== platform));
-    } catch (error) {
-      setLinkError(error.message);
+      setUnlinked((prev) => [...prev, platform]);
+    } catch (err) {
+      setError(whyNot(err, `unlink ${PLATFORM_LABELS[platform] ?? platform}`));
     }
   };
 
-  const onLink = () => {
-    const id = handle.trim();
-    setLinkError(null);
-    if (service === "matrix" && !MATRIX_ID.test(id)) {
-      setLinkError("matrix");
-      return;
-    }
-    link.run(service, id);
-  };
+  if (load.failed) {
+    return <InlineError onRetry={load.retry}>Quest Board couldn’t load your accounts.</InlineError>;
+  }
+  if (!load.result) return <Busy>Loading…</Busy>;
 
-  if (loading) return <Busy>Loading…</Busy>;
-
+  const links = load.result.filter((l) => !unlinked.includes(l.platform));
   const discord = links.find((l) => l.platform === "discord") ?? null;
   const others = links.filter((l) => l.platform !== "discord");
   const state = discord ? (discord.verified_at ? "verified" : "unverified") : "none";
@@ -577,10 +593,11 @@ function AccountsSection() {
         />
       </List>
 
-      <h3>Other accounts</h3>
-      {others.length === 0 ? (
-        <p className="muted">No other accounts linked.</p>
-      ) : (
+      {/* Only Discord can be linked here. A Matrix ID could be too, and nothing
+          used it (the owner, 2026-12-23); one linked before can be unlinked. */}
+      {others.length > 0 && (
+        <>
+        <h3>Other accounts</h3>
         <List style={{ maxWidth: "40rem" }}>
           {others.map((l) => (
             <ListRow
@@ -605,46 +622,9 @@ function AccountsSection() {
             />
           ))}
         </List>
+        </>
       )}
-
-      {/* A picker with one option today, because which platform is a choice
-          the code has always supported and the old page hard-coded away
-          (SH-159). */}
-      <div className="row-wrap" style={{ maxWidth: "40rem" }}>
-        <select
-          className="field"
-          aria-label="Which service"
-          style={{ maxWidth: "9rem" }}
-          value={service}
-          onChange={(e) => setService(e.target.value)}
-        >
-          <option value="matrix">Matrix</option>
-        </select>
-        <input
-          className="field"
-          aria-label="Your user ID there"
-          placeholder="Your user ID there"
-          style={{ flex: 1, minWidth: "10rem" }}
-          value={handle}
-          onChange={(e) => setHandle(e.target.value)}
-        />
-        <Button size="sm" busy={link.busy} onClick={onLink}>
-          Link account
-        </Button>
-      </div>
-      {linkError === "matrix" ? (
-        <InlineError>
-          <b>That isn’t a Matrix ID.</b> It looks like <code>@name:server</code>.
-        </InlineError>
-      ) : linkError ? (
-        <InlineError>{linkError}</InlineError>
-      ) : link.failed ? (
-        <InlineError onRetry={onLink}>
-          {link.error?.message || "Quest Board couldn’t link the account."}
-        </InlineError>
-      ) : (
-        <p className="form__hint">The bot will ask you to confirm it there.</p>
-      )}
+      {error && <InlineError>{error}</InlineError>}
     </>
   );
 }
@@ -652,26 +632,19 @@ function AccountsSection() {
 /* ── Calendar ─────────────────────────────────────────────────────────────── */
 
 function CalendarSection({ mail }) {
-  const [url, setUrl] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const load = useAsync(async () => (await fetchMyCalendarFeed())?.feed_url ?? null, { immediate: true });
+  // Undefined until a link is made or turned off here; until then it is the server's.
+  const [changed, setChanged] = useState(undefined);
   const [copied, setCopied] = useState(false);
   const [remakeFailed, setRemakeFailed] = useState(false);
   const [ask, setAsk] = useState(null); // "regen" | "revoke"
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchMyCalendarFeed({ signal: ctrl.signal })
-      .then((res) => setUrl(res?.feed_url ?? null))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-    return () => ctrl.abort();
-  }, []);
+  const url = changed === undefined ? load.result : changed;
 
   const make = useAsync(async ({ replacing }) => {
     setRemakeFailed(false);
     try {
       const res = await generateMyCalendarFeed();
-      setUrl(res?.feed_url ?? null);
+      setChanged(res?.feed_url ?? null);
       setAsk(null);
     } catch (error) {
       // A rotation that failed changed nothing, which is exactly what the
@@ -687,7 +660,7 @@ function CalendarSection({ mail }) {
 
   const revoke = useAsync(async () => {
     await revokeMyCalendarFeed();
-    setUrl(null);
+    setChanged(null);
     setAsk(null);
   });
 
@@ -704,7 +677,11 @@ function CalendarSection({ mail }) {
       <p className="form__hint">
         Every confirmed session, in every campaign, in your calendar app.
       </p>
-      {loading ? (
+      {load.failed ? (
+        // Not the button that makes one: a new link stops the old one, and
+        // there may be an old one (#1680).
+        <InlineError onRetry={load.retry}>Quest Board couldn’t load your calendar link.</InlineError>
+      ) : url === undefined ? (
         <Busy>Loading…</Busy>
       ) : url ? (
         <div className="row-wrap" style={{ maxWidth: "40rem" }}>
@@ -728,7 +705,14 @@ function CalendarSection({ mail }) {
           <Button size="sm" variant="ghost" onClick={() => setAsk("regen")}>
             Make a new link
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setAsk("revoke")}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              revoke.reset();
+              setAsk("revoke");
+            }}
+          >
             Turn it off
           </Button>
         </div>
@@ -774,7 +758,13 @@ function CalendarSection({ mail }) {
         confirmLabel="Turn it off"
         busy={revoke.busy}
         onConfirm={() => revoke.run()}
-      />
+      >
+        {revoke.failed && (
+          <InlineError>
+            {whyNot(revoke.error, "turn the link off")} The link still works.
+          </InlineError>
+        )}
+      </Modal>
     </>
   );
 }
@@ -789,7 +779,8 @@ export function countPhrase(n) {
   return `all ${n} of your campaigns`;
 }
 
-function DataSection({ displayName, campaigns }) {
+function DataSection({ displayName, load }) {
+  const campaigns = load.result ?? [];
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -837,7 +828,11 @@ function DataSection({ displayName, campaigns }) {
   return (
     <>
       <h3>Download your data first</h3>
-      {gm.length === 0 ? (
+      {load.failed ? (
+        <InlineError onRetry={load.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+      ) : !load.result ? (
+        <Busy>Loading your campaigns…</Busy>
+      ) : gm.length === 0 ? (
         <p className="muted">You don’t run a campaign, so there’s nothing to export.</p>
       ) : (
         <List style={{ maxWidth: "40rem" }}>
@@ -945,16 +940,7 @@ function ProfileSection({ id, title, first = false, children }) {
 export default function Profile() {
   const { user, refreshUser } = useAuth();
   const [params] = useSearchParams();
-  const [campaigns, setCampaigns] = useState([]);
   const notifications = useNotificationSettings();
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchCampaigns({ signal: ctrl.signal })
-      .then((list) => setCampaigns(Array.isArray(list) ? list : []))
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, []);
 
   const linked = params.get("linked");
   const zone = user?.timezone || browserZone();
@@ -994,7 +980,7 @@ export default function Profile() {
       </ProfileSection>
 
       <ProfileSection id="p-data" title="Your data and leaving">
-        <DataSection displayName={displayName} campaigns={campaigns} />
+        <DataSection displayName={displayName} load={notifications.campaigns} />
       </ProfileSection>
     </Doc>
   );

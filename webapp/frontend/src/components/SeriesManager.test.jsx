@@ -220,6 +220,16 @@ describe("the series card · changing the rule", () => {
     expect(screen.queryByText(/The Drowned Halls/)).not.toBeInTheDocument();
   });
 
+  it("doesn’t say nothing would change when it couldn’t list the sessions (#1680)", async () => {
+    const user = userEvent.setup();
+    setup();
+    seriesApi.fetchSeriesSessions.mockRejectedValue(new Error("network down"));
+    await open(user);
+
+    expect(screen.queryByText(/Nothing it has already made changes/)).toBeNull();
+    expect(screen.getByText(/couldn’t list which those are/)).toBeInTheDocument();
+  });
+
   it("copes with a rule that has nothing left to change", async () => {
     const user = userEvent.setup();
     setup({ made: [PLAYED] });
@@ -301,7 +311,7 @@ describe("the series card · changing the rule", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(
-      await screen.findByText(/Quest Board didn’t save the change: network down\. The series is as it was\./),
+      await screen.findByText(/Quest Board didn’t save the change: the server didn’t answer\. The series is as it was\./),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Time")).toBeInTheDocument();
   });
@@ -392,6 +402,23 @@ describe("the series card · stopping it", () => {
     expect(seriesApi.deactivateSeries).not.toHaveBeenCalled();
   });
 
+  // #1680: a failed list read as "it has made nothing", so the choice was gone.
+  it("still offers to cancel them when it couldn’t list them", async () => {
+    const user = userEvent.setup();
+    setup();
+    seriesApi.fetchSeriesSessions.mockRejectedValue(new Error("network down"));
+    seriesApi.deactivateSeries.mockResolvedValue(null);
+
+    const dialog = await stopIt(user);
+    await user.click(
+      within(dialog).getByLabelText(
+        "Also cancel the upcoming sessions it made. Quest Board couldn’t list them.",
+      ),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Stop the series" }));
+    expect(seriesApi.deactivateSeries).toHaveBeenCalledWith("series-1", true);
+  });
+
   it("says it is still running when it did not stop", async () => {
     const user = userEvent.setup();
     setup();
@@ -401,7 +428,7 @@ describe("the series card · stopping it", () => {
     await user.click(within(dialog).getByRole("button", { name: "Stop the series" }));
 
     expect(
-      await screen.findByText(/Quest Board didn’t stop the series: network down\. The series is still running\./),
+      await screen.findByText(/Quest Board didn’t stop the series: the server didn’t answer\. The series is still running\./),
     ).toBeInTheDocument();
   });
 });
@@ -458,7 +485,7 @@ describe("taking a session out of its series", () => {
     await user.click(within(dialog).getByRole("button", { name: "Take it out" }));
 
     expect(
-      await screen.findByText(/Quest Board didn’t take it out of the series: network down\. It’s still in the series\./),
+      await screen.findByText(/Quest Board didn’t take it out of the series: the server didn’t answer\. It’s still in the series\./),
     ).toBeInTheDocument();
   });
 });

@@ -14,7 +14,7 @@
 import { useState } from "react";
 import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
 import { fetchNotificationSettings, saveNotificationSettings, sendTestEmail } from "../../api/sessions.js";
-import { plainError } from "../../utils/plainError.js";
+import { whyNot } from "../../utils/plainError.js";
 import { readNumber } from "../../utils/readNumber.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -44,7 +44,8 @@ function EmailForm({ settings }) {
   const save = useAsync(async (port) => {
     const updated = await saveNotificationSettings({ smtp: { ...form, port } });
     setSaved(updated.smtp);
-    setForm((f) => ({ ...f, password: "" }));
+    // Emptied once it is stored, unless another was typed meanwhile (#1682).
+    setForm((f) => (f.password === form.password ? { ...f, password: "" } : f));
   });
   const test = useAsync((port) =>
     sendTestEmail({
@@ -108,7 +109,7 @@ function EmailForm({ settings }) {
         {save.status === "done" && !portError && <Banner kind="quiet" title="Saved" />}
         {save.failed && (
           <Banner kind="warn" title="Not saved">
-            {plainError(save.error, "The server didn’t answer, so nothing changed. Try again.")}
+            {whyNot(save.error, "save this")}
           </Banner>
         )}
         {test.status === "done" && (
@@ -119,7 +120,7 @@ function EmailForm({ settings }) {
           )
         )}
         {test.status === "done" && test.result.detail && <p className="form__hint">{test.result.detail}</p>}
-        {test.failed && <Banner kind="warn" title="Not sent">The server didn’t answer. Try again.</Banner>}
+        {test.failed && <Banner kind="warn" title="Not sent">{whyNot(test.error, "send the test")}</Banner>}
 
         <FormActions>
           <Button type="submit" variant="primary" busy={save.busy}>

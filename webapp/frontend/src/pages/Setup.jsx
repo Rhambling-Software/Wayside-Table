@@ -236,6 +236,11 @@ function Said({ ok, children }) {
   );
 }
 
+/** Next on a step whose settings never arrived: there is nothing to save, and
+ *  recording the step as done would say there had been (#1680). */
+const NOT_LOADED =
+  "Quest Board hasn’t loaded this step’s settings, so there is nothing to save. Wait for them to appear, or skip this step.";
+
 /** A call that failed, with the only thing worth offering: another go. */
 function Failed({ title, run }) {
   return (
@@ -291,7 +296,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 async function waitForRun(known, deadline) {
   for (;;) {
-    const logs = await fetchBackupLogs({ cache: false });
+    const logs = await fetchBackupLogs();
     const row = (logs ?? []).find((l) => !known.has(l.id));
     if (row && row.status !== "pending") return row;
     if (Date.now() > deadline) return null;
@@ -329,7 +334,7 @@ function BackupsStep({ foot, registerSave }) {
   const [keepError, setKeepError] = useState(null);
 
   const save = useCallback(async () => {
-    if (!form) return;
+    if (!form) throw new Error(NOT_LOADED);
     const keep = readNumber(form.retention_count, { min: 1 });
     setKeepError(keep.error ?? null);
     if (keep.error) throw new Error(`Keep the last: ${keep.error}`);
@@ -348,7 +353,7 @@ function BackupsStep({ foot, registerSave }) {
   // person stands, four from here, and the one that matters is the last.
   const check = useAsync(async () => {
     await save();
-    const before = await fetchBackupLogs({ cache: false });
+    const before = await fetchBackupLogs();
     const known = new Set((before ?? []).map((l) => l.id));
     await triggerBackup();
     const row = await waitForRun(known, Date.now() + POLL_UNTIL_MS);
@@ -567,7 +572,7 @@ function RetentionStep({ foot, registerSave }) {
   const [errors, setErrors] = useState({});
 
   const save = useCallback(async () => {
-    if (!form) return;
+    if (!form) throw new Error(NOT_LOADED);
     // A box its choice has put away isn't read: what is stored is sent.
     const boxes = {};
     if (form.audio_mode === "retain_days") boxes.audio_days = [form.audio_days, { min: 1 }];
@@ -699,7 +704,7 @@ function AiStep({ foot, registerSave }) {
   const [windowError, setWindowError] = useState(null);
 
   const save = useCallback(async () => {
-    if (!form) return;
+    if (!form) throw new Error(NOT_LOADED);
     const body = {
       whisper_endpoint_url: form.whisper_endpoint_url,
       llm_endpoint_url: form.llm_endpoint_url,
@@ -823,7 +828,7 @@ function DiscordStep({ foot, registerSave }) {
   );
 
   const save = useCallback(async () => {
-    if (!form) return;
+    if (!form) throw new Error(NOT_LOADED);
     await saveBotSettings({ bot_url: form.bot_url });
   }, [form]);
 

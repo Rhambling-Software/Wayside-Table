@@ -26,8 +26,9 @@
  */
 
 import { useEffect, useState } from "react";
-import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Modal, Section, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, InlineError, Modal, Section, useAsync } from "../../ui/index.js";
 import { fetchBotSettings, getBotIdentity, pingBot, regenerateBotApiKey, saveBotSettings } from "../../api/users.js";
+import { whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 import FoundryWorlds from "./FoundryWorlds.jsx";
 
@@ -170,7 +171,7 @@ function BotKey({ apiKeyConfigured, onRegenerated }) {
           <b className="modal__danger">The bot stops working the moment you do</b>, until its <code>BOT_API_KEY</code>{" "}
           is changed to the new one and it is restarted. A session being recorded now would lose its audio.
         </p>
-        {regen.failed && <p className="form__hint">It didn’t change. The server didn’t answer. Try again.</p>}
+        {regen.failed && <InlineError>{whyNot(regen.error, "make a new key")}</InlineError>}
       </Modal>
     </div>
   );
@@ -226,7 +227,7 @@ function DiscordForm({ settings }) {
       </Section>
 
       {save.status === "done" && <Banner kind="quiet" title="Saved" />}
-      {save.failed && <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>}
+      {save.failed && <Banner kind="warn" title="Not saved">{whyNot(save.error, "save this")}</Banner>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>
           {save.busy ? "Saving…" : "Save"}

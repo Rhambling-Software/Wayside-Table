@@ -191,7 +191,7 @@ class CampaignCreate(BaseModel):
     @classmethod
     def validate_discord_snowflake(cls, v: str | None) -> str | None:
         if v is not None and not v.isdigit():
-            raise ValueError("must be a Discord snowflake ID (numeric string)")
+            raise ValueError("A Discord ID is numbers only.")
         return v
 
     @model_validator(mode="after")
@@ -358,7 +358,7 @@ class CampaignUpdate(BaseModel):
     @classmethod
     def validate_discord_snowflake(cls, v: str | None) -> str | None:
         if v is not None and not v.isdigit():
-            raise ValueError("must be a Discord snowflake ID (numeric string)")
+            raise ValueError("A Discord ID is numbers only.")
         return v
 
 

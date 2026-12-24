@@ -18,6 +18,7 @@
 import { useState } from "react";
 import { Banner, Button, Icon, Section } from "../../../ui/index.js";
 import { createArc, deleteArc, reorderArcs, restoreArc, updateArc } from "../../../api/planning.js";
+import { whyNot } from "../../../utils/plainError.js";
 import { ArcSuggester } from "../tools/ArcsQuests.jsx";
 
 export const ARC_STATUS = [
@@ -97,7 +98,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
   const [editing, setEditing] = useState(null); // arc id | "new"
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
-  const [failed, setFailed] = useState(null); // { again }
+  const [failed, setFailed] = useState(null); // { again, error }
   const [said, setSaid] = useState("");
   const [suggesting, setSuggesting] = useState(false);
 
@@ -109,8 +110,8 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
     try {
       await fn();
       return true;
-    } catch {
-      setFailed({ again: () => attempt(fn) });
+    } catch (error) {
+      setFailed({ again: () => attempt(fn), error });
       return false;
     } finally {
       setBusy(false);
@@ -188,7 +189,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
             </Button>
           }
         >
-          Quest Board didn’t answer. What you changed is still here.
+          {whyNot(failed.error, "save it")} What you changed is still here.
         </Banner>
       )}
       {notice && (

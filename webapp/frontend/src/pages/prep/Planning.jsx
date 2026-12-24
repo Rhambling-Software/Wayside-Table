@@ -23,6 +23,7 @@ import { createScene, updateScene } from "../../api/scenes.js";
 import { fetchPlanning, pinAgainFromPlanning, unpinFromPlanning } from "../../api/planning.js";
 import { keepForLater, moveToSheet, removePrepItem, restorePrepItem } from "../../api/prep.js";
 import { fetchWorkbenchResult } from "../../api/workbench.js";
+import { plainError, whyNot } from "../../utils/plainError.js";
 import { kindOf, textOf, titleOf } from "../table/cardKinds.js";
 import { useRouted } from "../session/useRouted.js";
 import { SECTION_ALIASES } from "../../shell/useContents.js";
@@ -109,8 +110,7 @@ function Notice({ notice, where, onDismiss }) {
   );
 }
 
-const failedWords = (e) =>
-  e?.status >= 400 && e?.status < 500 && e?.message ? e.message : "Quest Board didn’t answer. Nothing changed.";
+const failedWords = (e) => plainError(e, `${whyNot(e, "do that")} Nothing changed.`);
 
 export default function Planning() {
   const { id: campaignId } = useParams();

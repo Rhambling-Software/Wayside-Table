@@ -59,6 +59,7 @@ import {
   startRecordingTest,
   stopRecordingTest,
 } from "../../api/recordingTests.js";
+import { whyNot } from "../../utils/plainError.js";
 import { usePoll } from "../session/usePoll.js";
 import {
   ADMIN_START_LINK,
@@ -210,23 +211,31 @@ function TestOutcome({ test, isAdmin }) {
   );
 }
 
+/** A run that is already gone, deleted from another tab, is deleted. */
+async function removeTest(campaignId, testId) {
+  try {
+    await deleteRecordingTest(campaignId, testId);
+  } catch (e) {
+    if (e?.status !== 404) throw e;
+  }
+}
+
 /** One running or finished test — the drawing's `testRun`, as one box the
  *  stages fill in and then keep as the result. */
 function TestRun({ campaignId, test, onClosed, isAdmin }) {
   const stop = useAsync(() => stopRecordingTest(campaignId, test.id));
-  const del = useAsync(() => deleteRecordingTest(campaignId, test.id));
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const del = useAsync(async () => {
+    await removeTest(campaignId, test.id);
+    setConfirmDelete(false);
+    onClosed();
+  });
   const over = FINISHED_STATUSES.has(test.status);
   // The bot's verdict on whether the audio decoded (#1492): live while it
   // records, kept on `heard` once handed over. Only an explicit true counts.
   const garbled = over
     ? test.status === "done" && test.heard?.audio_damaged === true
     : test.live?.audio_damaged === true;
-
-  const close = useCallback(async () => {
-    if (!test.keep) await deleteRecordingTest(campaignId, test.id);
-    onClosed();
-  }, [campaignId, test.id, test.keep, onClosed]);
 
   return (
     <Panel className="tbx">
@@ -283,7 +292,14 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
                 <Icon name="good" /> Kept in Test runs below.
               </span>
               <span className="grow" />
-              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  del.reset();
+                  setConfirmDelete(true);
+                }}
+              >
                 Delete it
               </Button>
               <Button onClick={() => onClosed()}>Close</Button>
@@ -292,7 +308,9 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
             <>
               <span className="form__hint">Deleted when you close this.</span>
               <span className="grow" />
-              <Button onClick={close}>Close</Button>
+              <Button busy={del.busy} onClick={() => del.run()}>
+                {del.busy ? "Deleting…" : "Close"}
+              </Button>
             </>
           )}
         </div>
@@ -300,21 +318,24 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
 
       <Modal
         open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
+        onClose={() => {
+          del.reset();
+          setConfirmDelete(false);
+        }}
         title="Delete this test run?"
         tier="confirm"
         confirmLabel="Delete it"
         confirmVariant="danger"
         busy={del.busy}
-        onConfirm={async () => {
-          await del.run();
-          setConfirmDelete(false);
-          onClosed();
-        }}
+        onConfirm={() => del.run()}
       >
         <p style={{ margin: 0 }}>Its transcript and summary go for good. The audio went when it was transcribed.</p>
+        {del.failed && confirmDelete && <InlineError>{whyNot(del.error, "delete the test")}</InlineError>}
       </Modal>
-      {del.failed && <InlineError onRetry={del.retry}>Not deleted — the server didn’t answer.</InlineError>}
+      {/* Closing a run that isn't kept deletes it, and that has no dialog. */}
+      {del.failed && !confirmDelete && (
+        <InlineError onRetry={del.retry}>{whyNot(del.error, "delete the test")}</InlineError>
+      )}
     </Panel>
   );
 }
@@ -385,7 +406,11 @@ function Launch({ campaignId, noDiscord, onStarted, isAdmin }) {
  *  the result again. Delete is final, so it asks (D12, IS-447). */
 function TestRuns({ tests, onOpen, campaignId, onChanged }) {
   const [toDelete, setToDelete] = useState(null);
-  const del = useAsync(async (id) => deleteRecordingTest(campaignId, id));
+  const del = useAsync(async (id) => {
+    await removeTest(campaignId, id);
+    setToDelete(null);
+    onChanged();
+  });
 
   if (tests.length === 0) {
     return (
@@ -417,7 +442,14 @@ function TestRuns({ tests, onOpen, campaignId, onChanged }) {
                 <Button variant="ghost" size="sm" onClick={() => onOpen(t.id)}>
                   Open
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setToDelete(t)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    del.reset();
+                    setToDelete(t);
+                  }}
+                >
                   Delete
                 </Button>
               </>
@@ -433,15 +465,11 @@ function TestRuns({ tests, onOpen, campaignId, onChanged }) {
         confirmLabel="Delete it"
         confirmVariant="danger"
         busy={del.busy}
-        onConfirm={async () => {
-          await del.run(toDelete.id);
-          setToDelete(null);
-          onChanged();
-        }}
+        onConfirm={() => del.run(toDelete.id)}
       >
         <p style={{ margin: 0 }}>Its transcript and summary go for good. The audio went when it was transcribed.</p>
+        {del.failed && <InlineError>{whyNot(del.error, "delete the test")}</InlineError>}
       </Modal>
-      {del.failed && <InlineError onRetry={() => del.retry()}>Not deleted — the server didn’t answer.</InlineError>}
     </div>
   );
 }

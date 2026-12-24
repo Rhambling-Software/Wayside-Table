@@ -48,6 +48,8 @@ import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
 import { fetchConvertStatsQueue, startLoreDraft, updateCampaign } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
+import { landSave } from "../utils/landSave.js";
+import { whyNot } from "../utils/plainError.js";
 import { ENTRY_TYPE_LABELS } from "../entryTypes.js";
 import { LEVELS_BY_MILESTONE, LEVELS_BY_XP } from "../vocabulary.js";
 
@@ -605,10 +607,11 @@ function GeneralForm({ campaignId, campaign }) {
       line_of_the_night_mode: form.lineOfTheNight,
     });
     // What the server made of it is what the form now holds, so the next
-    // "unsaved" is measured against what was actually stored.
+    // "unsaved" is measured against what was actually stored. A field changed
+    // while this was on its way keeps what was typed (#1682).
     const next = seed(updated);
     setStart(next);
-    setForm(next);
+    setForm((now) => landSave(now, form, next));
     setSystem(updated.game_system_ref ?? null);
   });
 
@@ -742,7 +745,7 @@ function GeneralForm({ campaignId, campaign }) {
 
           {save.failed && (
             <InlineError>
-              Quest Board couldn’t save the settings: the server didn’t answer. Your changes are still here. Try again.
+              {whyNot(save.error, "save the settings")} Your changes are still here.
             </InlineError>
           )}
           {save.status === "done" && !dirty && (

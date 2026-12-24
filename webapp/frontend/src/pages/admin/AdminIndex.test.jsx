@@ -11,10 +11,16 @@
  */
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AdminIndex from "./AdminIndex.jsx";
 
-const adminApi = vi.hoisted(() => ({ fetchAdminOverview: vi.fn(), fetchServerOwner: vi.fn() }));
+const adminApi = vi.hoisted(() => ({
+  fetchAdminOverview: vi.fn(),
+  fetchServerOwner: vi.fn(),
+  acceptServerOwnershipOffer: vi.fn(),
+  declineServerOwnershipOffer: vi.fn(),
+}));
 vi.mock("../../api/admin.js", () => adminApi);
 
 const planApi = vi.hoisted(() => ({ fetchMyPlan: vi.fn() }));
@@ -104,4 +110,31 @@ it("adds Plans & entitlements once the instance is hosted", async () => {
   renderPage();
 
   expect(await screen.findByText("Plans & entitlements")).toBeInTheDocument();
+});
+
+// #1680: this row said "Nothing stuck" whatever was stuck.
+it.each([
+  [{}, "Every secret can be read"],
+  [{ ai_queue_backed_up: true }, "Work is waiting for the AI"],
+  [{ ai_queue_backed_up: true, any_secret_unreadable: true }, "A secret can’t be read"],
+])("says of the server’s health only what it has checked: %j", async (over, words) => {
+  adminApi.fetchAdminOverview.mockResolvedValue(overview(over));
+  renderPage();
+  expect(await screen.findByText(words)).toBeInTheDocument();
+});
+
+it("gives the reason an offer wasn’t accepted (#1680)", async () => {
+  adminApi.fetchAdminOverview.mockResolvedValue(overview());
+  adminApi.fetchServerOwner.mockResolvedValue({
+    owner_name: "Dana",
+    open_offer: { id: "offer-1", to_user_id: "admin-1" },
+  });
+  adminApi.acceptServerOwnershipOffer.mockRejectedValue(
+    Object.assign(new Error("This offer has run out."), { status: 409 }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(await screen.findByRole("button", { name: "Accept" }));
+  expect(await screen.findByText("This offer has run out.")).toBeInTheDocument();
 });

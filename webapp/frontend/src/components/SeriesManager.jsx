@@ -46,6 +46,7 @@ import {
   fetchSeriesSessions,
   updateSeries,
 } from "../api/series.js";
+import { plainClause } from "../utils/plainError.js";
 import { useMinute } from "../utils/when.js";
 import {
   DURATIONS,
@@ -69,6 +70,7 @@ import "./SeriesManager.css";
 export function useCampaignSeries(campaignId) {
   const [list, setList] = useState([]);
   const [bySession, setBySession] = useState(() => new Map());
+  const [unlisted, setUnlisted] = useState(() => new Set());
 
   const read = useAsync(async (id) => {
     const all = await fetchCampaignSeries(id);
@@ -78,16 +80,18 @@ export function useCampaignSeries(campaignId) {
         fetchSeriesSessions(rule.id)
           .then((items) => [rule, Array.isArray(items) ? items : []])
           /* A rule whose occurrences would not load still draws: the row hint
-             is a nicety, the card is not. */
-          .catch(() => [rule, []]),
+             is a nicety, the card is not. It is remembered, because "it has
+             made nothing" and "nobody knows" are different answers (#1680). */
+          .catch(() => [rule, null]),
       ),
     );
     const map = new Map();
     for (const [rule, items] of made) {
-      for (const item of items) map.set(item.id, { series: rule, occurrence: item });
+      for (const item of items ?? []) map.set(item.id, { series: rule, occurrence: item });
     }
     setList(rules);
     setBySession(map);
+    setUnlisted(new Set(made.filter(([, items]) => items === null).map(([rule]) => rule.id)));
     return rules;
   });
 
@@ -107,12 +111,17 @@ export function useCampaignSeries(campaignId) {
     list,
     bySession,
     occurrencesOf,
+    unlisted,
     reload,
     status: read.status,
     busy: read.status === "idle" || read.busy,
     failed: read.failed,
   };
 }
+
+/** Why a change to a series didn't happen, inside a longer sentence. */
+const reasonFor = (err) =>
+  typeof err?.status === "number" ? "something went wrong on the server" : "the server didn’t answer";
 
 const endModeOf = (series) => (series.until_date ? "until" : series.count ? "count" : "open");
 
@@ -126,7 +135,7 @@ const endModeOf = (series) => (series.until_date ? "until" : series.count ? "cou
  * deliberately leaves alone the ones a GM moved by hand. Nothing else on the
  * page can say which those are, so each choice names them.
  */
-function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }) {
+function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel, onStop }) {
   const now = useMinute();
   const [time, setTime] = useState(String(series.time_of_day ?? "").slice(0, 5));
   const [duration, setDuration] = useState(series.default_duration_minutes);
@@ -150,8 +159,9 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
   const moves = could.filter((o) => !o.rescheduled);
   const kept = could.filter((o) => o.rescheduled);
 
-  const keepAll =
-    could.length === 0
+  const keepAll = unlisted
+    ? "The sessions it has already made stay as they are. Quest Board couldn’t list them."
+    : could.length === 0
       ? "Nothing it has already made changes."
       : `${names(could)} stay${could.length === 1 ? "s" : ""} as ${could.length === 1 ? "it is" : "they are"}.`;
   /* Both halves agree in number with what they are about: one occurrence moved
@@ -161,8 +171,9 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
   const leftAlone = kept.length
     ? ` ${names(kept)} ${kept.length === 1 ? "stays as you left it" : "stay as you left them"}.`
     : "";
-  const moveSome =
-    moves.length === 0
+  const moveSome = unlisted
+    ? "The ones you changed by hand stay as you left them. Quest Board couldn’t list which those are."
+    : moves.length === 0
       ? "Nothing upcoming is left to move."
       : `${names(moves)} move${moves.length === 1 ? "s" : ""} too.${leftAlone}`;
 
@@ -241,7 +252,7 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
       {save.failed && (
         <p className="form__err" role="alert">
           <Icon name="warning" /> Quest Board didn’t save the change:{" "}
-          {save.error?.message ?? "the server didn’t answer"}. The series is as it was.
+          {plainClause(save.error, reasonFor(save.error))}. The series is as it was.
         </p>
       )}
 
@@ -270,7 +281,7 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
  * stops it making more; the evenings it already made are on people's calendars
  * and stay there unless the GM says otherwise, which is the checkbox.
  */
-function StopSeries({ series, occurrences, onClose, onDone }) {
+function StopSeries({ series, occurrences, unlisted, onClose, onDone }) {
   const now = useMinute();
   const [alsoCancel, setAlsoCancel] = useState(false);
   const could = reachable(occurrences, now);
@@ -297,9 +308,13 @@ function StopSeries({ series, occurrences, onClose, onDone }) {
       }
     >
       <p>The series won’t make any more sessions. The ones it already made stay, unless you say otherwise.</p>
-      {could.length > 0 && (
+      {(unlisted || could.length > 0) && (
         <Check
-          label={`Also cancel the upcoming sessions it made (${names(could)})`}
+          label={
+            unlisted
+              ? "Also cancel the upcoming sessions it made. Quest Board couldn’t list them."
+              : `Also cancel the upcoming sessions it made (${names(could)})`
+          }
           checked={alsoCancel}
           disabled={stop.busy}
           onChange={setAlsoCancel}
@@ -308,7 +323,7 @@ function StopSeries({ series, occurrences, onClose, onDone }) {
       {stop.failed && (
         <p className="form__err" role="alert">
           <Icon name="warning" /> Quest Board didn’t stop the series:{" "}
-          {stop.error?.message ?? "the server didn’t answer"}. The series is still running.
+          {plainClause(stop.error, reasonFor(stop.error))}. The series is still running.
         </p>
       )}
     </Modal>
@@ -349,7 +364,7 @@ export function TakeOut({ session, name, onClose, onDone }) {
       {take.failed && (
         <p className="form__err" role="alert">
           <Icon name="warning" /> Quest Board didn’t take it out of the series:{" "}
-          {take.error?.message ?? "the server didn’t answer"}. It’s still in the series.
+          {plainClause(take.error, reasonFor(take.error))}. It’s still in the series.
         </p>
       )}
     </Modal>
@@ -359,7 +374,7 @@ export function TakeOut({ session, name, onClose, onDone }) {
 /* ── The card on the Sessions list ────────────────────────────────────────── */
 
 /** One rule: what it does in a line, and the way into changing it. */
-function SeriesCard({ series, occurrences, timezone, open, onToggle, onChanged }) {
+function SeriesCard({ series, occurrences, unlisted, timezone, open, onToggle, onChanged }) {
   const [stopping, setStopping] = useState(false);
   return (
     <Card className="qb-series">
@@ -377,6 +392,7 @@ function SeriesCard({ series, occurrences, timezone, open, onToggle, onChanged }
         <SeriesEdit
           series={series}
           occurrences={occurrences}
+          unlisted={unlisted}
           timezone={timezone}
           onSaved={async () => {
             await onChanged();
@@ -390,6 +406,7 @@ function SeriesCard({ series, occurrences, timezone, open, onToggle, onChanged }
         <StopSeries
           series={series}
           occurrences={occurrences}
+          unlisted={unlisted}
           onClose={() => setStopping(false)}
           onDone={async () => {
             setStopping(false);
@@ -436,6 +453,7 @@ export default function SeriesManager({ state, timezone, openId }) {
           key={series.id}
           series={series}
           occurrences={state.occurrencesOf(series.id)}
+          unlisted={Boolean(state.unlisted?.has(series.id))}
           timezone={timezone}
           open={open === series.id}
           onToggle={() => toggle(series.id)}

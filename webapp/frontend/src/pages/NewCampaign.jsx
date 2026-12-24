@@ -37,6 +37,7 @@ import { createCampaign, fetchCampaigns } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import { HOME, NEW_CAMPAIGN } from "../vocabulary.js";
 import { browserZone, formatSessionTime, zonedNaiveToUtcIso } from "../utils/datetime.js";
+import { whyNot } from "../utils/plainError.js";
 import {
   ImportedBanner,
   ImportFailedBanner,
@@ -425,7 +426,7 @@ export default function NewCampaign() {
         {fromFile && runImport.failed && <ImportFailedBanner error={runImport.error} />}
         {!fromFile && create.failed && (
           <Banner kind="warn" title="Quest Board couldn’t create the campaign">
-            Something went wrong on our side. Nothing was saved — try again.
+            {whyNot(create.error, "create it")} Nothing was saved.
           </Banner>
         )}
 

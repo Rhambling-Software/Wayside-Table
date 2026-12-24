@@ -17,6 +17,7 @@
 import { useState } from "react";
 import { Banner, Busy, Button, Chip, InlineError, Modal, Section, Select, useAsync } from "../../ui/index.js";
 import { fetchAdminCampaignMembers, fetchAdminCampaigns, reassignAdminCampaignOwner } from "../../api/admin.js";
+import { whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 function fmt(iso) {
@@ -73,26 +74,38 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
       confirmLabel={reassign.busy ? "Handing it on…" : "Hand it on"}
       confirmVariant="primary"
       busy={reassign.busy}
+      confirmWhy={
+        members.failed
+          ? "Quest Board couldn’t load its members."
+          : members.status !== "done"
+            ? "Loading its members…"
+            : pickable.length === 0
+              ? "There’s nobody else in this campaign to hand it to."
+              : undefined
+      }
       onConfirm={() => reassign.run(to || pickable[0]?.user_id)}
     >
       <p style={{ margin: 0 }}>
         {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it can’t be
         offered: whoever you choose owns it straight away. {campaign.owner.display_name} stays a member.
       </p>
-      {members.status !== "done" ? (
+      {members.failed ? (
+        <InlineError onRetry={members.retry}>Quest Board couldn’t load its members.</InlineError>
+      ) : members.status !== "done" ? (
         <Busy>Loading its members…</Busy>
-      ) : pickable.length === 0 ? (
-        <p className="form__hint">There is nobody else in this campaign to hand it to.</p>
       ) : (
-        <Select
-          label="New owner"
-          value={to || pickable[0]?.user_id}
-          onChange={(e) => setTo(e.target.value)}
-          options={pickable.map((m) => ({ value: m.user_id, label: m.display_name }))}
-        />
+        // With nobody to choose, the reason stands beside the button.
+        pickable.length > 0 && (
+          <Select
+            label="New owner"
+            value={to || pickable[0].user_id}
+            onChange={(e) => setTo(e.target.value)}
+            options={pickable.map((m) => ({ value: m.user_id, label: m.display_name }))}
+          />
+        )
       )}
       <p className="form__hint">Only its members can be chosen. Both are told, and it goes in the audit log.</p>
-      {reassign.failed && <InlineError>Quest Board couldn’t hand it on. Try again.</InlineError>}
+      {reassign.failed && <InlineError>{whyNot(reassign.error, "hand it on")}</InlineError>}
     </Modal>
   );
 }
