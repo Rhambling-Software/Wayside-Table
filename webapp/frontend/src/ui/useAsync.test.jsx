@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { useAsync } from "./useAsync.js";
 
@@ -18,6 +19,23 @@ describe("useAsync", () => {
     });
     expect(result.current.status).toBe("done");
     expect(result.current.result).toBe(42);
+  });
+
+  it("runs the function of the render on the page, however soon after it (#1686)", async () => {
+    const ran = [];
+    const { rerender } = renderHook(
+      ({ rows }) => {
+        const { run } = useAsync(async () => void ran.push(rows));
+        useLayoutEffect(() => {
+          run();
+        }, [rows, run]);
+      },
+      { initialProps: { rows: "none yet" } },
+    );
+    await act(tick);
+    rerender({ rows: "two" });
+    await act(tick);
+    expect(ran).toEqual(["none yet", "two"]);
   });
 
   it("fails with the error, and retry runs again with the same arguments", async () => {

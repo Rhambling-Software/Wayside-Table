@@ -23,7 +23,7 @@
  * state can't draw it over the newer one either (#941, after #932).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export function useAsync(fn, { immediate = false, args = [], keep = false } = {}) {
   const [state, setState] = useState({ status: "idle", error: null, result: undefined, since: null });
@@ -33,8 +33,10 @@ export function useAsync(fn, { immediate = false, args = [], keep = false } = {}
   const fnRef = useRef(fn);
 
   // The latest fn, read at run time rather than captured at mount, so a
-  // caller can pass an inline function without the hook going stale.
-  useEffect(() => {
+  // caller can pass an inline function without the hook going stale. A layout
+  // effect, so it is in place before the page is painted: a press straight
+  // after a render would otherwise run the function of the render before.
+  useLayoutEffect(() => {
     fnRef.current = fn;
   });
 
