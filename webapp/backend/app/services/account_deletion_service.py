@@ -357,6 +357,9 @@ async def delete_user_account(
     counts["lore_personal_notes"] = await _delete_where(
         db, LorePersonalNote, LorePersonalNote.user_id == uid
     )
+    from app.services import foundry_sheets
+
+    await foundry_sheets.erase_member_character_links(db, uid)
     counts["campaign_memberships"] = await _delete_where(
         db, CampaignMember, CampaignMember.user_id == uid
     )
@@ -549,7 +552,7 @@ async def delete_user_account(
     await audit_service.log_event(
         db,
         event="user.deleted",
-        description=f"Account deleted for user {user.effective_display_name} ({uid})",
+        description=f"Account deleted for user {uid}",
         actor_id=actor_id,
         target_type="user",
         target_id=str(uid),

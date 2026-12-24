@@ -170,6 +170,25 @@ async def delete_trashed(db: AsyncSession, session: Session) -> Deletion:
     return outcome
 
 
+def settle_erased_room(session: Session) -> None:
+    """After erasing somebody took a room recording's audio, which is one track
+    of everybody: the session has no audio to process again (#1584).
+
+    Left alone while any file would not go, or a run is reading it.
+    """
+    from app.services.room_recording import room_audio_files
+
+    if (
+        session.audio_processing_status == AudioProcessingStatus.processing
+        or room_audio_files(session.id)
+    ):
+        return
+    session.audio_processing_status = AudioProcessingStatus.approved
+    session.audio_deleted_at = datetime.now(timezone.utc)
+    session.audio_file_path = None
+    clear_trash_stamps(session)
+
+
 async def forget_room_rows(db: AsyncSession, session_id: uuid.UUID) -> None:
     """Delete what the database holds about a room recording: its voices, whose
     clips quote what was said, and its parts, which name the uploaded files."""

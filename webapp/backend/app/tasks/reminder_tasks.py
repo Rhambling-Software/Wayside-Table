@@ -6188,6 +6188,7 @@ async def _ambiguous_labels(
 
     from app.models.campaign import CampaignMember
     from app.models.user import User
+    from app.services.erasure_labels import normal, spoken_names
 
     if not labels:
         return set()
@@ -6211,9 +6212,10 @@ async def _ambiguous_labels(
 
     taken: set[str] = set()
     for other_member, other_user in others:
-        for name in (*other_member.character_names, other_user.display_name):
-            if name and name.strip():
-                taken.add(name.strip().casefold())
+        taken |= {
+            normal(name)
+            for name in spoken_names(other_user, other_member.character_names)
+        }
 
     return {
         label
@@ -6309,6 +6311,7 @@ def _plan_session_scrub(session, rows, evidence) -> _SessionScrubPlan:
     (``erasure_labels.LabelEvidence``) says which labels may be matched (#1581).
     """
     from app.services.audio_service import render_transcript_from_rows
+    from app.services.erasure_labels import normal
 
     mine = [
         row
@@ -6327,11 +6330,12 @@ def _plan_session_scrub(session, rows, evidence) -> _SessionScrubPlan:
         for line, redacted in zip(_rendered(row), _rendered(row, _ERASURE_MARKER))
         if line not in others_lines
     }
-    own_names = evidence.names - evidence.ambiguous
+    own_names = {normal(name) for name in evidence.names - evidence.ambiguous}
     plan = _SessionScrubPlan(
         session=session,
         rows=rows,
-        redact=[row for row in mine if row.text != _ERASURE_MARKER],
+        # The timings of each word spell the words out too (#1583).
+        redact=[row for row in mine if row.text != _ERASURE_MARKER or row.words],
         labels=evidence.usable(session.id),
         undecided=evidence.undecided(session.id),
         lines=lines,
@@ -6343,7 +6347,7 @@ def _plan_session_scrub(session, rows, evidence) -> _SessionScrubPlan:
         # matching the label anyway could destroy a different member's lines.
         owner_mismatch=bool(rows)
         and not mine
-        and bool({row.speaker_label for row in rows} & own_names),
+        and bool({normal(row.speaker_label) for row in rows} & own_names),
     )
 
     # Whether the blob is still a faithful view of the rows, or the GM has
@@ -6366,6 +6370,7 @@ def _apply_session_scrub(plan: _SessionScrubPlan) -> None:
 
     for row in plan.redact:
         row.text = _ERASURE_MARKER
+        row.words = None
     if plan.rerender:
         plan.session.transcript = render_transcript_from_rows(plan.rows)
     elif plan.text_changed:
@@ -6419,6 +6424,7 @@ async def _erased_speakers(db, session) -> tuple[set[str], set[str], set[str]]:
     from app.models.campaign import CampaignMember
     from app.models.platform_link import PlatformLink, PlatformType
     from app.models.user import User
+    from app.services.erasure_labels import spoken_names
 
     owners: set[str] = set()
     hashes: set[str] = set()
@@ -6459,18 +6465,16 @@ async def _erased_speakers(db, session) -> tuple[set[str], set[str], set[str]]:
         owners.update(str(x) for x in linked)
         if linked:
             continue
-        names: set[str] = set()
-        user = await db.get(User, member_uuid)
-        if user is not None and user.display_name:
-            names.add(user.display_name)
         member = await db.scalar(
             _select(CampaignMember).where(
                 CampaignMember.campaign_id == session.campaign_id,
                 CampaignMember.user_id == member_uuid,
             )
         )
-        if member is not None:
-            names.update(member.character_names)
+        names = spoken_names(
+            await db.get(User, member_uuid),
+            member.character_names if member is not None else (),
+        )
         names -= await _ambiguous_labels(db, session.campaign_id, member_uuid, names)
         hashes |= {erasure_name_hash(n) for n in names}
     return owners, hashes, unlinked_hashes
@@ -6503,6 +6507,8 @@ async def _without_erased_quotes(db, session, highlights, segments, identities):
     Under whatever name each spoke in it: the label of a line or a track that
     is theirs, or a name the note recognises.
     """
+    from app.services.erasure_labels import normal
+
     owners, hashes, unlinked = await _erased_speakers(db, session)
     # A room recording's voices are owned by the member, not a Discord account.
     for note in getattr(session, "erasure_notes", None) or []:
@@ -6523,17 +6529,21 @@ async def _without_erased_quotes(db, session, highlights, segments, identities):
                 identity.character_name,
                 *(identity.characters or ()),
             }
+    names = {normal(name) for name in names if name}
     return [
         h
         for h in highlights
         if h["kind"] != "quote"
         or not h.get("speaker")
-        or (h["speaker"] not in names and erasure_name_hash(h["speaker"]) not in hashes)
+        or (
+            normal(h["speaker"]) not in names
+            and erasure_name_hash(h["speaker"]) not in hashes
+        )
     ]
 
 
 def _has_undecided_lines(text: str | None, scrub: _SessionScrubPlan) -> bool:
-    """Whether *text*, once scrubbed, may still hold the member's words.
+    """Whether *text* holds words that may be the member's and won't be erased.
 
     True when a line stands under a name they share with somebody and no
     transcript row says whose it is. Those are left for a person to look at.
@@ -6542,7 +6552,7 @@ def _has_undecided_lines(text: str | None, scrub: _SessionScrubPlan) -> bool:
         return False
     for line in text.split("\n"):
         m = _TRANSCRIPT_LINE_RE.match(line)
-        if not m or line in scrub.others_lines:
+        if not m or line in scrub.others_lines or line in scrub.lines:
             continue
         for label in scrub.undecided:
             if (
@@ -6563,34 +6573,40 @@ def _scrub_transcript_for_labels(
     ``[HH:MM:SS] <label>:`` prefix is preserved so the timeline stays readable.
     Lines for other speakers, and lines already redacted, are left byte-for-byte
     unchanged. *lines* maps whole lines known to be theirs to the redacted form,
-    for a label that is not theirs alone (#1581). Returns
-    ``(new_transcript, changed)``.
+    for a label that is not theirs alone (#1581).
+
+    A line with no timestamp under one of theirs is the rest of what they said,
+    where a GM broke it into paragraphs by hand, so it goes too (#1583).
+    Returns ``(new_transcript, changed)``.
     """
     lines = lines or {}
     if not transcript or not (labels or lines):
         return transcript, False
 
-    changed = False
+    redacted = set(lines.values())
+    theirs = False
     out_lines: list[str] = []
     for line in transcript.split("\n"):
-        new_line = lines.get(line, line)
-        if new_line != line:
-            changed = True
-            out_lines.append(new_line)
-            continue
         m = _TRANSCRIPT_LINE_RE.match(line)
-        if m:
+        if m is None:
+            if not (theirs and line.strip()):
+                out_lines.append(line)
+            continue
+        new_line = lines.get(line, line)
+        theirs = line in lines or line in redacted
+        if not theirs:
             ts, rest = m.group(1), m.group(2)
             for label in labels:
                 if rest.startswith(f"{label}: "):
-                    candidate = f"{ts} {label}: {_ERASURE_MARKER}"
-                    if candidate != line:
-                        new_line = candidate
-                        changed = True
+                    new_line = f"{ts} {label}: {_ERASURE_MARKER}"
+                    theirs = True
                     break
         out_lines.append(new_line)
 
-    return "\n".join(out_lines), changed
+    new_transcript = "\n".join(out_lines)
+    changed = new_transcript != transcript
+
+    return new_transcript, changed
 
 
 @celery_app.task(
@@ -6713,7 +6729,8 @@ async def run_member_erasure(
     say which files really went.
 
     Returns a counts dict:
-    ``{sessions_scrubbed, wavs_deleted, wavs_not_deleted, cache_rows,
+    ``{sessions_scrubbed, wavs_deleted, wavs_not_deleted,
+    nicknames_not_removed, cache_rows,
     quotes_deleted, quotes_withheld, sessions_to_review,
     sessions_from_another_account, recordings_not_ready,
     transcript_versions_scrubbed, changed, left_behind}`` (and the Foundry chat
@@ -6723,10 +6740,9 @@ async def run_member_erasure(
     import logging
     from datetime import datetime as _dt, timezone as _tz
 
-    from sqlalchemy import delete as _delete, select as _select
+    from sqlalchemy import delete as _delete
 
     from app.models.lore_extract_cache import LoreExtractCache
-    from app.models.platform_link import PlatformLink, PlatformType
     from app.models.session_highlight import SessionHighlight
     from app.services import audit_service
 
@@ -6794,7 +6810,6 @@ async def run_member_erasure(
         redacted_voices[scrub.session.id] = {
             r.voice_number for r in scrub.redact if r.voice_number is not None
         }
-    room_audio_sessions: set = set()
     room_owners = {str(member_user_id), f"room:{member_user_id}"}
     if plan.discord_user_id:
         room_owners.add(str(plan.discord_user_id))
@@ -6802,13 +6817,6 @@ async def run_member_erasure(
         session = scrub.session
         if session.recording_source != "room":
             continue
-        # A room recording is one mixed track: their voice can't be cut out of
-        # it, so the whole recording's audio goes, as their own track would
-        # for Discord. The transcript stays, with their lines scrubbed.
-        if redacted_voices.get(session.id) or any(
-            v.user_id == member_user_id for v in await _room.list_voices(db, session.id)
-        ):
-            room_audio_sessions.add(session.id)
         if await _room.scrub_voices(
             db,
             session.id,
@@ -6838,9 +6846,12 @@ async def run_member_erasure(
     # nothing says whose they are (#1581).
     review_ids: set = set()
     for scrub in plan.scrubs:
-        versions_scrubbed += await _transcript_versions.scrub(
+        in_versions = await _transcript_versions.scrub(
             db, scrub.session.id, scrub.labels, scrub.lines
         )
+        if in_versions:
+            versions_scrubbed += in_versions
+            affected_ids.add(scrub.session.id)
         texts = [scrub.session.transcript] + [
             v.text
             for v in await _transcript_versions.list_for_session(db, scrub.session.id)
@@ -6873,10 +6884,8 @@ async def run_member_erasure(
     # ── 3. Audio: the member's own track in any session dir, and the whole of
     # a room recording they're in (#1541). Found now, deleted after the commit.
     files = {session_id: [wav] for session_id, wav in plan.wavs.items()}
-    for session_id in room_audio_sessions:
-        found = _room.room_audio_files(session_id)
-        if found:
-            files.setdefault(session_id, []).extend(found)
+    for session_id, found in plan.room_files.items():
+        files.setdefault(session_id, []).extend(found)
 
     # ── 4. Pipeline cache purge for scrubbed sessions ─────────────────────────
     cache_rows = 0
@@ -6916,6 +6925,7 @@ async def run_member_erasure(
     changed_anything = (
         bool(affected_ids)
         or bool(files)
+        or bool(plan.speaker_files)
         or quotes_deleted > 0
         or cache_rows > 0
         or chat_cleared > 0
@@ -6942,23 +6952,19 @@ async def run_member_erasure(
         session_id = scrub.session.id
         if session_id in affected_ids:
             _note(scrub, removed=True)
-        elif session_id in files or session_id in plan.pending_session_ids:
+        elif (
+            session_id in files
+            or session_id in plan.speaker_files
+            or session_id in plan.pending_session_ids
+        ):
             _note(scrub, removed=False)
 
-    other_accounts = set(
-        await db.scalars(
-            _select(PlatformLink.platform_user_id).where(
-                PlatformLink.platform == PlatformType.discord,
-                PlatformLink.verified_at.is_not(None),
-                PlatformLink.user_id != member_user_id,
-            )
-        )
-    )
     counts = {
         "sessions_scrubbed": len(scrubbed_ids),
         "wavs_deleted": 0,
         # Until they are gone, they are not (#1582).
         "wavs_not_deleted": sum(len(found) for found in files.values()),
+        "nicknames_not_removed": len(plan.speaker_files),
         "cache_rows": cache_rows,
         "quotes_deleted": quotes_deleted,
         "foundry_chat_cleared": chat_cleared,
@@ -6975,7 +6981,7 @@ async def run_member_erasure(
             plan.pending_session_ids,
             member_user_id=member_user_id,
             account=plan.discord_user_id,
-            others=other_accounts,
+            others=await member_erasure.accounts_of_others(db, member_user_id),
         ),
     }
 
@@ -6984,6 +6990,7 @@ async def run_member_erasure(
             counts[key]
             for key in (
                 "wavs_not_deleted",
+                "nicknames_not_removed",
                 "quotes_withheld",
                 "sessions_to_review",
                 "foundry_chat_withheld",
@@ -7020,9 +7027,15 @@ async def run_member_erasure(
     # ── 8. The files, once the words are gone for certain ─────────────────────
     # Deleted before the commit, a failure would leave the words and a record
     # of nothing. A file that will not go is said, not passed over (#1582).
-    if files:
+    if files or plan.speaker_files:
+        from app.services import audio_files as _audio_files
+
         cleared: set = set()
         counts["wavs_not_deleted"] = 0
+        counts["nicknames_not_removed"] = sum(
+            not member_erasure.forget_recorded_name(folder, str(plan.discord_user_id))
+            for folder in plan.speaker_files.values()
+        )
         for session_id, found in files.items():
             went, stayed = member_erasure.delete_files(found)
             counts["wavs_deleted"] += went
@@ -7032,8 +7045,10 @@ async def run_member_erasure(
         await member_erasure.lock(db, campaign_id)
         for scrub in plan.scrubs:
             if scrub.session.id in cleared:
-                await db.refresh(scrub.session, ["erasure_notes"])
+                await db.refresh(scrub.session)
                 _note(scrub, removed=True)
+                if scrub.session.id in plan.room_files:
+                    _audio_files.settle_erased_room(scrub.session)
         entry.context = {**counts, "ambiguous_labels": sorted(ambiguous)}
         await db.commit()
 
@@ -7069,6 +7084,11 @@ class MemberErasurePlan:
     # Sessions with a recording still to be transcribed, which must leave them
     # out when it is (#1582).
     pending_session_ids: set = field(default_factory=set)
+    # session id → every audio file of a room recording they are in. It is one
+    # mixed track, so all of it goes, everybody's voices included (#1541).
+    room_files: dict = field(default_factory=dict)
+    # session id → the folder whose speakers.json has their server nickname.
+    speaker_files: dict = field(default_factory=dict)
 
     @property
     def transcript_session_ids(self) -> set:
@@ -7076,7 +7096,12 @@ class MemberErasurePlan:
 
     @property
     def affected_session_ids(self) -> set:
-        return self.transcript_session_ids | set(self.wavs)
+        return (
+            self.transcript_session_ids
+            | set(self.wavs)
+            | set(self.room_files)
+            | set(self.speaker_files)
+        )
 
 
 async def member_speaker_identity(
@@ -7096,6 +7121,7 @@ async def member_speaker_identity(
     from app.models.campaign import CampaignMember
     from app.models.platform_link import PlatformLink, PlatformType
     from app.models.user import User
+    from app.services import erasure_labels
 
     member = await db.scalar(
         _select(CampaignMember).where(
@@ -7103,10 +7129,10 @@ async def member_speaker_identity(
             CampaignMember.user_id == member_user_id,
         )
     )
-    names = set(member.character_names) if member is not None else set()
-    user = await db.get(User, member_user_id)
-    if user is not None and user.display_name:
-        names.add(user.display_name)
+    names = erasure_labels.spoken_names(
+        await db.get(User, member_user_id),
+        member.character_names if member is not None else (),
+    )
     discord_user_id = await db.scalar(
         _select(PlatformLink.platform_user_id).where(
             PlatformLink.user_id == member_user_id,
@@ -7148,6 +7174,30 @@ async def plan_member_erasure(
         .all()
     )
 
+    # A bot recording labels a track with the nickname it had in the Discord
+    # server that night, which nothing else remembers (#1583).
+    # A recording the bot has not handed over yet has no path, but its folder is
+    # known (#1582).
+    waiting = member_erasure.recordings_not_handed_over(sessions)
+    audio_dirs: dict = {}
+    speaker_files: dict = {}
+    if discord_user_id:
+        for session in sessions:
+            try:
+                audio_dir = validate_audio_path(
+                    session.audio_file_path or str(waiting.get(session.id, ""))
+                )
+            except ValueError:
+                continue
+            if not audio_dir.is_dir():
+                continue
+            audio_dirs[session.id] = audio_dir
+            nickname = member_erasure.recorded_name(audio_dir, str(discord_user_id))
+            if nickname is not None:
+                speaker_files[session.id] = audio_dir
+            if nickname:
+                labels.add(nickname)
+
     # ── 2. Transcript scrub (by track owner, falling back to labels) ──────────
     # Every row of every session first: whether a label is theirs alone depends
     # on who else was heard under it, in that session and in the campaign
@@ -7160,10 +7210,12 @@ async def plan_member_erasure(
         session_id: [(row.track_owner_id, row.speaker_label) for row in rows]
         for session_id, rows in rows_of.items()
     }
+    voices_of: dict = {}
     for session in sessions:
         if session.recording_source == "room":
+            voices_of[session.id] = await _room.list_voices(db, session.id)
             # What a "noise" voice put aside is no row, but says who spoke.
-            for voice in await _room.list_voices(db, session.id):
+            for voice in voices_of[session.id]:
                 lines[session.id] += [
                     (item.get("track_owner_id"), item.get("speaker_label"))
                     for item in voice.removed_lines or ()
@@ -7184,23 +7236,27 @@ async def plan_member_erasure(
     # ── 3. Audio: the member's per-speaker WAV in any session dir ─────────────
     # Only with a verified Discord link: the WAV is named after the account, so
     # without one there is no file that is theirs to find.
-    # A recording the bot has not handed over yet has no path, but its folder is
-    # known (#1582). Its capture tracks are left: the bot may be writing them.
+    # Capture tracks are left: the bot may be writing them.
     wavs: dict = {}
-    waiting = member_erasure.recordings_not_handed_over(sessions)
-    if discord_user_id:
-        for session in sessions:
-            try:
-                audio_dir = validate_audio_path(
-                    session.audio_file_path or str(waiting.get(session.id, ""))
-                )
-            except ValueError:
-                continue
-            if not audio_dir.is_dir():
-                continue
-            wav = audio_dir / f"{discord_user_id}.wav"
-            if wav.is_file():
-                wavs[session.id] = wav
+    for session_id, audio_dir in audio_dirs.items():
+        wav = audio_dir / f"{discord_user_id}.wav"
+        if wav.is_file():
+            wavs[session_id] = wav
+
+    # A room recording is one mixed track: their voice can't be cut out of it,
+    # so the whole recording's audio goes, as their own track would for
+    # Discord. The transcript stays, with their lines scrubbed.
+    room_files: dict = {}
+    for scrub in scrubs:
+        session_id = scrub.session.id
+        if session_id not in voices_of:
+            continue
+        if any(row.voice_number is not None for row in scrub.redact) or any(
+            voice.user_id == member_user_id for voice in voices_of[session_id]
+        ):
+            found = _room.room_audio_files(session_id)
+            if found:
+                room_files[session_id] = found
 
     # ── 5. The quote highlights that go ───────────────────────────────────────
     # By name and session: under a name that is theirs alone there, and never
@@ -7215,16 +7271,19 @@ async def plan_member_erasure(
         ).where(
             SessionHighlight.campaign_id == campaign_id,
             SessionHighlight.kind == HighlightKind.quote,
-            SessionHighlight.speaker.in_(evidence.candidates),
         )
     )
+    # Compared as a person reads them: a quote can be typed in by hand (#1583).
+    normal = erasure_labels.normal
+    shared = {normal(label) for label in evidence.ambiguous}
     for quote_id, session_id, speaker in quotes:
         scrub = plans.get(session_id)
-        if scrub is None:
+        if scrub is None or not normal(speaker):
             continue
-        if speaker in scrub.labels and speaker not in evidence.ambiguous:
+        theirs = {normal(label) for label in scrub.labels}
+        if normal(speaker) in theirs - shared:
             quote_ids.append(quote_id)
-        elif speaker in scrub.labels | scrub.undecided:
+        elif normal(speaker) in theirs | {normal(x) for x in scrub.undecided}:
             quotes_withheld += 1
 
     return MemberErasurePlan(
@@ -7235,6 +7294,8 @@ async def plan_member_erasure(
         quote_ids=quote_ids,
         quotes_withheld=quotes_withheld,
         discord_user_id=discord_user_id,
+        room_files=room_files,
+        speaker_files=speaker_files,
         pending_session_ids=set(waiting)
         | {s.id for s in sessions if member_erasure.awaiting_transcript(s)},
     )
@@ -7266,32 +7327,17 @@ async def member_foundry_actor_ids(db, campaign_id, member_user_id) -> list[str]
     )
 
 
-async def _erase_foundry_chat(
+async def _member_foundry_chat(
     db, campaign_id, member_user_id, known_actor_ids=None, known_user_ids=None
-) -> dict:
-    """Clear the text of the member's typed Foundry chat (#1382).
+) -> list:
+    """The conditions that pick out the member's typed Foundry chat that has
+    not been cleared yet: what the erase clears, and what the count counts.
 
     Matched by the actor ids of the characters linked to them in this campaign,
     read now and also as they were when the erase was asked for
-    (*known_actor_ids*), so a member removed in between is still found. The
-    summary carries the text too, so it is reduced to who and the marker.
-
-    Returns ``{session_id: events cleared}``; an event already cleared is not
-    counted again, so a repeat erase changes nothing.
+    (*known_actor_ids*), so a member removed in between is still found.
     """
-    import json as _json
-
-    from sqlalchemy import (
-        and_,
-        case,
-        cast,
-        func,
-        literal,
-        or_,
-        true,
-        update as _update,
-    )
-    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy import and_, func, literal, or_, true
 
     from app.models.foundry import FoundryEvent
 
@@ -7329,30 +7375,49 @@ async def _erase_foundry_chat(
             FoundryEvent.author_user_id.not_in(sorted(others)) if others else true(),
         )
         match = or_(match, and_(by_actor, unstamped, not_another))
+    text = func.coalesce(FoundryEvent.data["text"].astext, literal(""))
+    return [
+        FoundryEvent.campaign_id == campaign_id,
+        FoundryEvent.kind == "chat",
+        match,
+        # What they are called in Foundry goes with what they typed (#1583).
+        or_(text != _ERASURE_MARKER, FoundryEvent.user_name.is_not(None)),
+    ]
+
+
+async def _erase_foundry_chat(
+    db, campaign_id, member_user_id, known_actor_ids=None, known_user_ids=None
+) -> dict:
+    """Clear the text of the member's typed Foundry chat, and their Foundry
+    name on it (#1382, #1583).
+
+    The summary carries both too, so it is reduced to the character and the
+    marker. Returns ``{session_id: events cleared}``; an event already cleared
+    is not counted again, so a repeat erase changes nothing.
+    """
+    import json as _json
+
+    from sqlalchemy import case, cast, func, literal, update as _update
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.models.foundry import FoundryEvent
+
+    mine = await _member_foundry_chat(
+        db, campaign_id, member_user_id, known_actor_ids, known_user_ids
+    )
     cleared = cast(literal(_json.dumps({"text": _ERASURE_MARKER})), JSONB)
     res = await db.execute(
         _update(FoundryEvent)
-        .where(
-            FoundryEvent.campaign_id == campaign_id,
-            FoundryEvent.kind == "chat",
-            match,
-            func.coalesce(FoundryEvent.data["text"].astext, literal(""))
-            != _ERASURE_MARKER,
-        )
+        .where(*mine)
         .values(
-            summary=func.coalesce(
-                FoundryEvent.actor_name, FoundryEvent.user_name, literal("Someone")
-            )
+            user_name=None,
+            summary=func.coalesce(FoundryEvent.actor_name, literal("Someone"))
             + literal(f": {_ERASURE_MARKER}"),
             data=FoundryEvent.data.op("||")(cleared),
             # The public form carries the same words (D366).
             public_summary=case(
                 (FoundryEvent.public_summary.is_(None), None),
-                else_=func.coalesce(
-                    FoundryEvent.public_actor_name,
-                    FoundryEvent.user_name,
-                    literal("Someone"),
-                )
+                else_=func.coalesce(FoundryEvent.public_actor_name, literal("Someone"))
                 + literal(f": {_ERASURE_MARKER}"),
             ),
             public_data=case(
@@ -7412,20 +7477,61 @@ async def _count_withheld_foundry_chat(
 
 
 async def count_member_erasure(db, campaign_id, member_user_id) -> dict:
-    """What the erase confirmation says it would remove (#778, CA-203).
+    """What the erase confirmation says it would do (#778, #1584, CA-203).
 
     Counted from :func:`plan_member_erasure` — the erase's own selection — so
-    the number is the erase's, not an estimate beside it. ``sessions`` is every
-    session it would change at all; ``recordings`` and ``transcripts`` split
-    that by what it takes (one session can be in both); ``quotes`` is the
-    quote highlights it deletes.
+    the numbers are the erase's, not an estimate beside it. ``sessions`` is
+    every session it would change at all, and the other counts split that by
+    what goes (one session can be in several). The last four are what it would
+    leave: things under a name of theirs that may be somebody else's, for a
+    person to look at, and recordings that aren't finished yet.
     """
+    from sqlalchemy import func, select as _select
+
+    from app.models.foundry import FoundryEvent
+    from app.services import transcript_versions as _versions
+
     plan = await plan_member_erasure(db, campaign_id, member_user_id)
+    transcripts = set(plan.transcript_session_ids)
+    review = {s.session.id for s in plan.scrubs if s.owner_mismatch}
+    for scrub in plan.scrubs:
+        session_id = scrub.session.id
+        texts = [v.text for v in await _versions.list_for_session(db, session_id)]
+        if any(
+            _scrub_transcript_for_labels(text, scrub.labels, scrub.lines)[1]
+            for text in texts
+        ):
+            transcripts.add(session_id)
+        if any(
+            _has_undecided_lines(text, scrub)
+            for text in (scrub.session.transcript, *texts)
+        ):
+            review.add(session_id)
+    chat_rows = await db.execute(
+        _select(FoundryEvent.session_id, func.count())
+        .where(*await _member_foundry_chat(db, campaign_id, member_user_id))
+        .group_by(FoundryEvent.session_id)
+    )
+    chat = {session_id: found for session_id, found in chat_rows}
     return {
-        "sessions": len(plan.affected_session_ids),
+        "sessions": len(plan.affected_session_ids | transcripts | set(chat)),
         "recordings": len(plan.wavs),
-        "transcripts": len(plan.transcript_session_ids),
+        "room_recordings": len(plan.room_files),
+        "transcripts": len(transcripts),
         "quotes": len(plan.quote_ids),
+        "foundry_chat": sum(chat.values()),
+        "quotes_withheld": plan.quotes_withheld,
+        "sessions_to_review": len(review),
+        "foundry_chat_withheld": await _count_withheld_foundry_chat(
+            db, campaign_id, member_user_id
+        ),
+        "recordings_not_ready": member_erasure.capture_tracks_left(
+            plan.sessions,
+            plan.pending_session_ids,
+            member_user_id=member_user_id,
+            account=plan.discord_user_id,
+            others=await member_erasure.accounts_of_others(db, member_user_id),
+        ),
     }
 
 

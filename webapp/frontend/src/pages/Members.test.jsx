@@ -1110,6 +1110,34 @@ describe("Members · how far an erase reaches, in words (#778)", () => {
     );
   });
 
+  const none = { sessions: 0, recordings: 0, transcripts: 0, quotes: 0 };
+
+  it("says a room recording goes with everyone in it, before it is agreed to (#1584)", () => {
+    expect(eraseReach("Ade", { ...none, sessions: 1, transcripts: 1, room_recordings: 1 })).toBe(
+      "It can’t be undone: it takes Ade’s lines from 1 transcript. All the audio of 1 recording of the whole room goes too, with everyone’s voices in it.",
+    );
+  });
+
+  it("counts what they typed in Foundry", () => {
+    expect(eraseReach("Ade", { ...none, sessions: 1, foundry_chat: 2 })).toBe(
+      "It can’t be undone: it takes 2 messages Ade typed in Foundry.",
+    );
+    expect(eraseReach("Ade", { ...none, sessions: 1, quotes: 1, foundry_chat: 1 })).toBe(
+      "It can’t be undone: it takes 1 quote attributed to Ade and 1 message they typed in Foundry.",
+    );
+  });
+
+  it("never says there is nothing when something was left for a person to check", () => {
+    const check =
+      "Lines, quotes and messages that may be somebody else’s stay. Check those by hand afterwards.";
+    for (const left of ["quotes_withheld", "sessions_to_review", "foundry_chat_withheld"]) {
+      expect(eraseReach("Ade", { ...none, [left]: 1 })).toBe(check);
+    }
+    expect(eraseReach("Ade", { ...none, recordings_not_ready: 1 })).toBe(
+      "1 recording with Ade’s voice isn’t ready to erase yet. Erase again once it’s transcribed.",
+    );
+  });
+
   it("says what it always said while there is no count", () => {
     expect(eraseReach("Ade", null)).toBe(
       "It can’t be undone, and it runs across every session this campaign has recorded.",

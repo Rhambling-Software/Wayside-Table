@@ -413,6 +413,9 @@ async def delete_character(db: AsyncSession, character: CampaignCharacter) -> No
     campaign_id, user_id = character.campaign_id, character.user_id
     was_active = character.is_active
 
+    from app.services import foundry_sheets
+
+    await foundry_sheets.erase_character_links(db, [character.id])
     await db.delete(character)
     await db.flush()
 

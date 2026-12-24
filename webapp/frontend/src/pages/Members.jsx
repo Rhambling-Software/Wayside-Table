@@ -228,18 +228,47 @@ export function eraseReach(name, counted) {
   if (!counted) {
     return "It can’t be undone, and it runs across every session this campaign has recorded.";
   }
-  const { recordings = 0, transcripts = 0, quotes = 0 } = counted;
+  const {
+    recordings = 0,
+    room_recordings: rooms = 0,
+    transcripts = 0,
+    quotes = 0,
+    foundry_chat: messages = 0,
+    recordings_not_ready: waiting = 0,
+  } = counted;
   const parts = [];
   if (recordings > 0) parts.push(`${name}’s audio from ${count(recordings, "session")}`);
   if (transcripts > 0) {
     parts.push(`${parts.length ? "their" : `${name}’s`} lines from ${count(transcripts, "transcript")}`);
   }
-  if (quotes > 0) parts.push(`${count(quotes, "quote")} attributed to them`);
+  if (quotes > 0) parts.push(`${count(quotes, "quote")} attributed to ${parts.length ? "them" : name}`);
+  if (messages > 0) {
+    parts.push(`${count(messages, "message")} ${parts.length ? "they" : name} typed in Foundry`);
+  }
+
+  const also = [];
+  if (rooms > 0) {
+    also.push(
+      `All the audio of ${count(rooms, "recording")} of the whole room goes too, with everyone’s voices in it.`,
+    );
+  }
+  // What the erase leaves, because it can't tell whose it is.
+  if (counted.quotes_withheld || counted.sessions_to_review || counted.foundry_chat_withheld) {
+    also.push(
+      "Lines, quotes and messages that may be somebody else’s stay. Check those by hand afterwards.",
+    );
+  }
+  if (waiting > 0) {
+    also.push(
+      `${count(waiting, "recording")} with ${name}’s voice ${waiting === 1 ? "isn’t" : "aren’t"} ready to erase yet. Erase again once ${waiting === 1 ? "it’s" : "they’re"} transcribed.`,
+    );
+  }
+  if (parts.length === 0 && also.length > 0) return also.join(" ");
   if (parts.length === 0) {
     return `Nothing this campaign still holds has ${name} in it: no recording of their voice, no line in a transcript and no quote.`;
   }
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-  return `It can’t be undone: it takes ${list}.`;
+  return [`It can’t be undone: it takes ${list}.`, ...also].join(" ");
 }
 
 /** The scope line under an empty search box (D56, `IS-382`). */

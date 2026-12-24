@@ -8,13 +8,14 @@ one order, and the functions here are what each side does while holding it.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.session import AudioProcessingStatus, Session
@@ -210,6 +211,60 @@ def add_note(
     else:
         notes.append(note)
     session.erasure_notes = notes
+
+
+def _speakers_in(directory: Path) -> dict:
+    """A recording's ``speakers.json``: Discord account to name. Empty when it
+    is missing or can't be read."""
+    try:
+        found = json.loads((directory / "speakers.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def recorded_name(directory: Path, account: str) -> str | None:
+    """What *account* was called in the Discord server when this was recorded:
+    ``None`` when the recording doesn't list them, empty when it has no name."""
+    speakers = _speakers_in(directory)
+    if account not in speakers:
+        return None
+    name = speakers[account]
+    return name.strip() if isinstance(name, str) else ""
+
+
+def forget_recorded_name(directory: Path, account: str) -> bool:
+    """Take *account* out of a recording's ``speakers.json``. Returns whether
+    it is gone; never raises, so the caller can say what stayed (#1583)."""
+    path = directory / "speakers.json"
+    try:
+        speakers = json.loads(path.read_text())
+        if speakers.pop(account, None) is not None:
+            path.write_text(json.dumps(speakers))
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError, AttributeError) as exc:
+        logger.warning(
+            "An erased member's name could not be taken out of a recording: %s",
+            type(exc).__name__,
+        )
+        return False
+    return True
+
+
+async def accounts_of_others(db: AsyncSession, member_user_id) -> set[str]:
+    """The Discord accounts linked to anybody but this member."""
+    from app.models.platform_link import PlatformLink, PlatformType
+
+    return set(
+        await db.scalars(
+            select(PlatformLink.platform_user_id).where(
+                PlatformLink.platform == PlatformType.discord,
+                PlatformLink.verified_at.is_not(None),
+                PlatformLink.user_id != member_user_id,
+            )
+        )
+    )
 
 
 def delete_files(files) -> tuple[int, int]:

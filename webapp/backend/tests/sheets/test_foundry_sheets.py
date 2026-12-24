@@ -937,6 +937,49 @@ async def test_erasure_removes_links_and_waiting_commands(db, world, redis):
     assert cmd.status == "cancelled"
 
 
+@pytest.mark.parametrize(
+    "how", ["leave", "remove", "delete_character", "delete_account"]
+)
+async def test_the_links_go_however_a_player_or_character_goes(db, world, redis, how):
+    """Nothing in the database ties a link to its character, so each way out
+    has to take it along (#1583)."""
+    from app.services import (
+        account_deletion_service,
+        campaign_character_service,
+        campaign_service,
+    )
+
+    page, sheet, row, character = await chosen(db, world, level=5)
+    await sheet_rest.session_started(db, world.campaign.id, uuid.uuid4())
+    campaign_id, player = world.campaign.id, character.user_id
+    character_id = character.id
+    if how == "leave":
+        await campaign_service.leave_campaign(db, campaign_id, player)
+    elif how == "remove":
+        await campaign_service.remove_member(
+            db, campaign_id, player, world.users["dana"].id
+        )
+    elif how == "delete_character":
+        await campaign_character_service.delete_character(db, character)
+    else:
+        await account_deletion_service.delete_user_account(
+            db, world.users["priya"], actor_id=player
+        )
+    left = await db.scalar(
+        select(FoundryLink.id).where(
+            FoundryLink.source_type == "character_sheet",
+            FoundryLink.source_id == character_id,
+        )
+    )
+    assert left is None
+    cmd = await db.scalar(
+        select(FoundryCommand)
+        .where(FoundryCommand.kind == "set_play")
+        .execution_options(populate_existing=True)
+    )
+    assert cmd is None or cmd.status == "cancelled"
+
+
 async def test_a_character_with_no_sheet_can_still_be_linked_and_read_in(
     api, world, db, redis
 ):

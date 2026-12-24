@@ -314,8 +314,9 @@ export default function Privacy() {
 
       <h2>Having it removed</h2>
       <p>
-        Delete your account from your profile and everything of yours goes with it. To have a
-        recording removed, ask your GM, or write to whoever runs this server.
+        You can delete your account from your profile. What you said in recorded sessions stays
+        in those campaigns, so first ask each GM to erase your recordings, or write to whoever
+        runs this server.
       </p>
 
       <h2>Who runs this server</h2>

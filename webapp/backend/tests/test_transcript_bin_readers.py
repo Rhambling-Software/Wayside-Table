@@ -115,6 +115,9 @@ TRANSCRIPT_READS = {
     ("services/import_service.py", "import_campaign"): (
         "a session just built from the file, which never carries a binned one"
     ),
+    ("tasks/reminder_tasks.py", "count_member_erasure"): (
+        "counts what the erase would do, which reaches a binned transcript too"
+    ),
     ("tasks/reminder_tasks.py", "run_member_erasure"): (
         "the erase, which reaches a binned transcript and its versions too"
     ),

@@ -479,8 +479,16 @@ class MemberRecordingsCount(BaseModel):
 
     sessions: int
     recordings: int
+    # Room recordings they are in: one track of everybody, so all of it goes.
+    room_recordings: int
     transcripts: int
     quotes: int
+    foundry_chat: int
+    # What it would leave for a person to look at (#1584).
+    quotes_withheld: int
+    sessions_to_review: int
+    foundry_chat_withheld: int
+    recordings_not_ready: int
 
 
 class RetentionPreviewSession(BaseModel):

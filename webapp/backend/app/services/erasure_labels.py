@@ -28,6 +28,25 @@ def normal(label: str | None) -> str:
     return (label or "").strip().casefold()
 
 
+def spoken_names(user, characters) -> set[str]:
+    """Every name a person's words may stand under, from what they are called.
+
+    Their account's name, the one they chose for themselves here, each
+    character, and the "Alex (Thoradin)" a transcript uses for a player with
+    several characters.
+    """
+    called = {
+        name.strip()
+        for name in (
+            getattr(user, "display_name", None),
+            getattr(user, "display_name_override", None),
+        )
+        if name and name.strip()
+    }
+    played = {name.strip() for name in characters if name and name.strip()}
+    return called | played | {f"{who} ({what})" for who in called for what in played}
+
+
 @dataclass
 class LabelEvidence:
     """Who spoke under which label, in each session of one campaign."""
@@ -137,13 +156,13 @@ async def _former_members_names(
         .join(Session, Session.id == SessionAttendance.session_id)
         .where(Session.campaign_id == campaign_id)
     )
-    names = await db.scalars(
-        select(User.display_name).where(
+    people = await db.execute(
+        select(User.display_name, User.display_name_override).where(
             User.id != member_user_id,
             User.id.in_(attended) | User.id.in_(heard),
         )
     )
-    return {normal(name) for name in names if normal(name)}
+    return {normal(name) for names in people for name in names if normal(name)}
 
 
 async def gather(

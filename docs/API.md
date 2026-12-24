@@ -2876,7 +2876,9 @@ failure is retried four times first.
   saves anything. For a recording in progress that means their whole track.
 - **The words go first.** Files are deleted only once the redacted text is
   saved. One that won't delete is counted in the audit log
-  (`wavs_not_deleted`), and running the erasure again finishes it.
+  (`wavs_not_deleted`), and running the erasure again finishes it. So is a
+  Discord nickname that couldn't be taken out of a recording's list of speakers
+  (`nicknames_not_removed`).
 
 **Error responses:** `403`: not the GM or an admin · `404`: not a member
 
@@ -2890,13 +2892,22 @@ same plan, so this is its number rather than an estimate. Counts only. Same
 authorization as the erase: this campaign's GM, or an instance admin.
 
 ```json
-{ "sessions": 11, "recordings": 11, "transcripts": 9, "quotes": 2 }
+{
+  "sessions": 12, "recordings": 11, "room_recordings": 1, "transcripts": 9,
+  "quotes": 2, "foundry_chat": 0, "quotes_withheld": 0, "sessions_to_review": 0,
+  "foundry_chat_withheld": 0, "recordings_not_ready": 0
+}
 ```
 
 `sessions` is every session the erase would change at all; `recordings` (the
-member's per-speaker WAV is on disk) and `transcripts` (their lines would be
-redacted) split it, and one session can be in both. `quotes` is the quote
-highlights it would delete. A member with no verified Discord link has no WAV
+member's per-speaker WAV is on disk), `room_recordings` (they are in a recording
+of the whole room, whose audio goes with everybody's voices in it) and
+`transcripts` (their lines would be redacted, in the transcript or in an earlier
+version of it) split it, and one session can be in several. `quotes` is the quote
+highlights it would delete, `foundry_chat` the Foundry messages it would clear.
+The rest is what it would leave: `quotes_withheld`, `sessions_to_review` and
+`foundry_chat_withheld` stand under a name of theirs but may be somebody else's,
+and `recordings_not_ready` still hold their audio but aren't transcribed yet. A member with no verified Discord link has no WAV
 that is theirs, so `recordings` is `0`; the erase skips audio for them too.
 
 **Error responses:** `403`: not the GM or an admin · `404`: not a member

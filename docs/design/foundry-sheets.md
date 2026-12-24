@@ -706,12 +706,13 @@ linked is reset locally, as today.
   actor by its link flag even with no player owner (`members.js` keeps an
   actor that has `flags["quest-board"].link`, so a just-created character
   reads "in the world" and not "gone"). Open question 1.
-- **Erasure (D94).** Erasing a member deletes their `campaign_characters`
-  rows; this adds one step to the same routine: the link rows with
-  `source_type = 'character_sheet'` for their sheets are deleted with them
-  (the observed and baseline projections hold names of feats and items of
-  that character), and queued `character_sheet` commands for those sheets are
-  cancelled. **The actor in Foundry is the table's, not Quest Board's, and is
+- **Erasure (D94).** Whatever deletes a `campaign_characters` row (the
+  player leaves or is removed, the character or the account is deleted) also
+  deletes the link rows with `source_type = 'character_sheet'` for it (the
+  observed and baseline projections hold names of feats and items of that
+  character) and cancels its queued `character_sheet` commands. Erasing a
+  member's recordings keeps their character and its sheet, so it keeps the
+  link too. **The actor in Foundry is the table's, not Quest Board's, and is
   left in place**; the erasure confirmation says so for a linked character
   (the existing rule: Quest Board does not reach into Foundry to delete).
   `foundry_actors` rows already go with the world.

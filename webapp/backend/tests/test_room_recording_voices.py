@@ -16,12 +16,13 @@ from app.models.session import (
     Session,
     SessionStatus,
 )
+from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.session_summary_version import SessionSummaryVersion  # noqa: F401
 from app.models.session_transcript_version import SessionTranscriptVersion
 from app.models.transcript_segment import TranscriptSegment
 from app.services import room_recording as rr
 from app.services import transcript_versions
-from app.tasks.reminder_tasks import run_member_erasure
+from app.tasks.reminder_tasks import count_member_erasure, run_member_erasure
 
 DISCORD_ID = "555000111"
 
@@ -463,6 +464,77 @@ async def test_erasing_a_member_named_in_a_room_recording_deletes_its_audio(
     assert list(folder.iterdir()) == []
     await db.refresh(named_session)
     assert named_session.transcript
+
+
+@pytest.mark.parametrize("linked", [True, False])
+async def test_the_rooms_audio_is_counted_and_the_session_says_it_has_gone(
+    linked,
+    gm_client,
+    named_session,
+    player_user,
+    db,
+    queued,
+    campaign_with_player,
+    audio_root,
+):
+    """The whole table's recording goes for one voice in it, so the count says
+    so first, and the session stops offering a recording it no longer has
+    (#1584). A player without Discord is found by the voice alone, and so are
+    their quotes and their words in earlier versions (#1583)."""
+    if linked:
+        await _linked(db, player_user)
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary",
+        json={
+            "voices": [
+                {"number": 2, "assignment": "member", "user_id": str(player_user.id)}
+            ]
+        },
+    )
+    folder = rr.room_dir(named_session.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "room.wav").write_bytes(b"x")
+    named_session.audio_processing_status = AudioProcessingStatus.ready
+    named_session.audio_file_path = str(folder)
+    await db.flush()
+    label = (await lines(db, named_session))[1][0]
+    await transcript_versions.record(
+        db,
+        named_session,
+        source="gm_edit",
+        text=f"[00:00:05] {label}: secret plan words",
+    )
+    quote = SessionHighlight(
+        session_id=named_session.id,
+        campaign_id=campaign_with_player.id,
+        kind=HighlightKind.quote,
+        speaker=label,
+        text="secret plan words",
+    )
+    db.add(quote)
+    await db.flush()
+    args = (db, campaign_with_player.id, player_user.id)
+
+    count = await count_member_erasure(*args)
+    result = await run_member_erasure(*args)
+
+    assert count["room_recordings"] == 1 and count["quotes"] == 1
+    assert result["wavs_deleted"] == 1
+    await db.refresh(named_session)
+    assert named_session.audio_processing_status == AudioProcessingStatus.approved
+    assert named_session.audio_deleted_at and named_session.audio_file_path is None
+    assert "secret" not in named_session.transcript
+    for version in await transcript_versions.list_for_session(db, named_session.id):
+        assert "secret" not in version.text
+    assert (
+        await db.scalar(
+            select(SessionHighlight.id).where(
+                SessionHighlight.session_id == named_session.id
+            )
+        )
+        is None
+    )
+    assert (await count_member_erasure(*args))["room_recordings"] == 0
 
 
 async def test_erasing_a_member_not_in_a_room_recording_keeps_its_audio(

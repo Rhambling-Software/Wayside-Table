@@ -2006,6 +2006,22 @@ async def erase_character_links(
     )
 
 
+async def erase_member_character_links(
+    db: AsyncSession, user_id: uuid.UUID, campaign_id: uuid.UUID | None = None
+) -> None:
+    """The same for every character a person has, in one campaign or in all of
+    them. Called before their membership goes: the characters go with it, and
+    nothing in the database ties a link to its character (#1583)."""
+    from sqlalchemy import select
+
+    from app.models.campaign_character import CampaignCharacter
+
+    query = select(CampaignCharacter.id).where(CampaignCharacter.user_id == user_id)
+    if campaign_id is not None:
+        query = query.where(CampaignCharacter.campaign_id == campaign_id)
+    await erase_character_links(db, list(await db.scalars(query)))
+
+
 async def reset_link(db: AsyncSession, character_id: uuid.UUID) -> None:
     """Members relinked or unlinked the character: the sheet link and its
     choice go with the old actor (the new one is asked about afresh)."""

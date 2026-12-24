@@ -811,6 +811,30 @@ async def test_erasing_a_member_clears_the_text_of_their_chat_events(
     assert events["m4"].summary == "Thoradin rolled 17"
 
 
+async def test_the_count_says_how_many_foundry_messages_go(db: AsyncSession):
+    """And the player's Foundry name goes with the messages (#1583, #1584)."""
+    from app.tasks.reminder_tasks import count_member_erasure, run_member_erasure
+
+    data = await seeded_erasure(db)
+    messages = {
+        e.source_id: e
+        for e in await db.scalars(
+            select(FoundryEvent).where(FoundryEvent.campaign_id == data["campaign"].id)
+        )
+    }
+    for event in messages.values():
+        event.user_name = "Their Foundry name"
+    await db.flush()
+    args = (db, data["campaign"].id, data["member"].id)
+    assert (await count_member_erasure(*args))["foundry_chat"] == 2
+    await run_member_erasure(*args)
+    for event in messages.values():
+        await db.refresh(event)
+    assert not messages["m1"].user_name and not messages["m2"].user_name
+    assert messages["m3"].user_name == "Their Foundry name"
+    assert (await count_member_erasure(*args))["foundry_chat"] == 0
+
+
 # ── Erasure gaps found in review (#1382) ─────────────────────────────────────
 
 

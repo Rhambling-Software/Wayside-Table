@@ -192,6 +192,20 @@ async def _seed(db, campaign: Campaign, gm: User, audio_dirs) -> dict:
     }
 
 
+NOTHING = {
+    "sessions": 0,
+    "recordings": 0,
+    "room_recordings": 0,
+    "transcripts": 0,
+    "quotes": 0,
+    "foundry_chat": 0,
+    "quotes_withheld": 0,
+    "sessions_to_review": 0,
+    "foundry_chat_withheld": 0,
+    "recordings_not_ready": 0,
+}
+
+
 def _url(campaign, user) -> str:
     return f"/api/campaigns/{campaign.id}/members/{user.id}/recordings"
 
@@ -204,7 +218,7 @@ async def test_it_counts_what_the_erase_would_take(
     resp = await gm_client.get(_url(campaign, data["ade"]))
 
     assert resp.status_code == 200
-    assert resp.json() == {
+    assert resp.json() == NOTHING | {
         "sessions": 4,
         "recordings": 2,
         "transcripts": 3,
@@ -248,7 +262,7 @@ async def test_the_erase_does_exactly_what_the_count_said(
     assert noted == {"both", "words_only", "before_rows", "voice_only"}
 
     again = (await gm_client.get(_url(campaign, data["ade"]))).json()
-    assert again == {"sessions": 0, "recordings": 0, "transcripts": 0, "quotes": 0}
+    assert again == NOTHING
 
 
 async def test_a_member_with_no_discord_link_has_no_recording_to_count(
