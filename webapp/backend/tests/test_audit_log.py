@@ -5,6 +5,7 @@ the admin endpoint, coverage sites, and pruning (#120).
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -390,6 +391,66 @@ async def test_admin_audit_log_filters_pagination_total_count(
     assert resp2.status_code == 200
     assert resp2.headers["X-Total-Count"] == "3"
     assert len(resp2.json()) == 1
+
+
+@pytest.mark.parametrize("query", ["limit=-1", "limit=0", "offset=-1"])
+async def test_audit_paging_below_the_start_is_refused(
+    admin_client: AsyncClient, query: str
+):
+    resp = await admin_client.get(f"/api/admin/audit-log?{query}")
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("category", "event"),
+    [
+        ("retention_and_backup", "admin.backup.run_queued"),
+        ("retention_and_backup", "audio.orphans_reconciled"),
+        ("retention_and_backup", "member.recordings_erased"),
+        ("settings", "admin.bot_key.regenerated"),
+        ("settings", "admin.foundry_world.local_trust"),
+    ],
+)
+async def test_an_event_is_under_its_heading(
+    admin_client: AsyncClient, db: AsyncSession, category: str, event: str
+):
+    await audit_service.log_event(db, event=event, description="x")
+    resp = await admin_client.get(f"/api/admin/audit-log?category={category}")
+    assert event in {row["event"] for row in resp.json()}
+
+
+def test_every_admin_event_is_under_some_heading():
+    """An event no heading covers shows only under "Anything" (#1632)."""
+    import re
+    from pathlib import Path
+
+    from app.services.audit_service import CATEGORY_EVENT_PREFIXES
+
+    prefixes = tuple(p for group in CATEGORY_EVENT_PREFIXES.values() for p in group)
+    source = Path(__file__).resolve().parents[1] / "app"
+    names = {
+        name
+        for path in source.rglob("*.py")
+        for name in re.findall(r'event=f?"(admin\.[a-z_.]+)', path.read_text("utf-8"))
+    }
+    assert "admin.bot_key.regenerated" in names
+    assert not {n for n in names if not n.startswith(prefixes)}
+
+
+async def test_percent_and_underscore_are_letters_in_the_audit_filters(
+    admin_client: AsyncClient, admin_user: User, campaign: Campaign, db: AsyncSession
+):
+    await audit_service.log_event(
+        db,
+        event="admin.role.granted",
+        description="x",
+        actor_id=admin_user.id,
+        campaign_id=campaign.id,
+    )
+    for query in ("event=admin%25", "event=admin_role", "actor=%25", "campaign=%25"):
+        resp = await admin_client.get(f"/api/admin/audit-log?{query}")
+        assert resp.status_code == 200
+        assert resp.json() == [], query
 
 
 # ── Coverage: newly-wired sites ─────────────────────────────────────────────

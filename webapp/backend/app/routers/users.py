@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1075,8 +1075,8 @@ async def admin_get_audit_log(
     response: Response,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
-    limit: int = 200,
-    offset: int = 0,
+    limit: int = Query(200, ge=1),
+    offset: int = Query(0, ge=0),
     event: str | None = None,
     actor_id: uuid.UUID | None = None,
     campaign_id: uuid.UUID | None = None,

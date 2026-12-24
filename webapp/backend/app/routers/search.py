@@ -213,12 +213,14 @@ def _rule_kind_text(kind: str | None, level: float | None) -> str | None:
 async def _sessions(
     db: AsyncSession, campaign_id: uuid.UUID, q: str
 ) -> list[SearchItem]:
-    like = f"%{q}%"
     rows = await db.execute(
         select(Session)
         .where(
             Session.campaign_id == campaign_id,
-            or_(Session.title.ilike(like), Session.summary.ilike(like)),
+            or_(
+                Session.title.icontains(q, autoescape=True),
+                Session.summary.icontains(q, autoescape=True),
+            ),
         )
         .order_by(Session.confirmed_time.desc().nullslast(), Session.created_at.desc())
     )
@@ -254,14 +256,13 @@ async def _spoken(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
     Never from a transcript in the bin (#680): its lines are still stored,
     so that a restore is whole, and must not be found meanwhile.
     """
-    like = f"%{q}%"
     rows = await db.execute(
         select(TranscriptSegment, Session)
         .join(Session, Session.id == TranscriptSegment.session_id)
         .where(
             Session.campaign_id == campaign_id,
             Session.transcript_trashed_at.is_(None),
-            TranscriptSegment.text.ilike(like),
+            TranscriptSegment.text.icontains(q, autoescape=True),
         )
         .order_by(Session.confirmed_time.desc().nullslast(), TranscriptSegment.seq)
     )

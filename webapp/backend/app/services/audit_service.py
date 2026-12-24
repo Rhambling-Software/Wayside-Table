@@ -23,12 +23,21 @@ CATEGORY_EVENT_PREFIXES: dict[str, tuple[str, ...]] = {
         "campaign.member.",
     ),
     "content": ("content_pack.", "content_notice."),
-    "retention_and_backup": ("retention.", "backup.", "admin.audio."),
+    "retention_and_backup": (
+        "retention.",
+        "backup.",
+        "admin.audio.",
+        "admin.backup.",
+        "audio.",
+        "member.recordings_",
+    ),
     "settings": (
         "admin.settings.",
         "admin.about.",
         "admin.member_search_scope.",
         "admin.setup.",
+        "admin.bot_key.",
+        "admin.foundry_world.",
     ),
 }
 
@@ -89,33 +98,37 @@ def _apply_filters(
     until: datetime | None,
 ):
     if event_filter:
-        stmt = stmt.where(AuditLog.event.like(f"{event_filter}%"))
+        stmt = stmt.where(AuditLog.event.startswith(event_filter, autoescape=True))
     if actor_id:
         stmt = stmt.where(AuditLog.actor_id == actor_id)
     if campaign_id:
         stmt = stmt.where(AuditLog.campaign_id == campaign_id)
     if actor_name:
-        needle = f"%{actor_name.lower()}%"
         stmt = stmt.where(
             AuditLog.actor_id.in_(
                 select(User.id).where(
                     func.lower(
                         func.coalesce(User.display_name_override, User.display_name)
-                    ).like(needle)
+                    ).contains(actor_name.lower(), autoescape=True)
                 )
             )
         )
     if campaign_name:
-        needle = f"%{campaign_name.lower()}%"
         stmt = stmt.where(
             AuditLog.campaign_id.in_(
-                select(Campaign.id).where(func.lower(Campaign.name).like(needle))
+                select(Campaign.id).where(
+                    func.lower(Campaign.name).contains(
+                        campaign_name.lower(), autoescape=True
+                    )
+                )
             )
         )
     if category:
         prefixes = CATEGORY_EVENT_PREFIXES.get(category, ())
         if prefixes:
-            stmt = stmt.where(or_(*[AuditLog.event.like(f"{p}%") for p in prefixes]))
+            stmt = stmt.where(
+                or_(*[AuditLog.event.startswith(p, autoescape=True) for p in prefixes])
+            )
         else:
             # An unknown category name matches nothing, rather than everything.
             stmt = stmt.where(false())

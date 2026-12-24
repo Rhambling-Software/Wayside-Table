@@ -165,8 +165,11 @@ Handles the redirect from the OIDC provider after successful authentication.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `code` | string | Authorization code from the provider |
+| `code` | string | Authorization code from the provider. Missing when the provider refused |
 | `state` | string | CSRF state token |
+| `error` | string | The provider's reason for sending the person back without signing them in, such as `access_denied` |
+
+The provider has to answer the token exchange with an ID token: it names the person. Its signature, issuer, audience, expiry and nonce (sent by `/auth/login`) are checked. When none of the provider's kept keys matches the signature, the keys are fetched again once. A profile answer whose `sub` differs from the ID token's is refused.
 
 **Response:** `302 Redirect` with the `qb_session` cookie set, to:
 - `/campaigns/<id>` for a new user admitted by a campaign invite, which the callback redeems in the same transaction that creates the account;
@@ -175,7 +178,7 @@ Handles the redirect from the OIDC provider after successful authentication.
 
 **Registration gate (#643).** When `INVITE_CODE` is set, a first-time user is created only if the `invite_code` passed to login matches it, or the `/join/<code>` they followed is a campaign invite that can be redeemed right now. A refused sign-up creates no `users` row. Existing users are never gated.
 
-**Errors.** Handled failures are a `302 Redirect` to `{APP_URL}/auth-error?message=…`, not a 4xx status; the browser is mid-redirect from the identity provider and has nowhere to show a JSON body. That includes an invalid or expired `state`, a browser other than the one that started the sign-in (its `qb_sign_in` cookie is missing or different), a failed token exchange, an invalid ID token or failed profile fetch, and the registration gate: "Signing up to this Quest Board needs an invite…" when nothing admits a new user, and "That invite link is no longer valid…" when the invite they followed is revoked, expired, used up, or its campaign is archived or deleted.
+**Errors.** Handled failures are a `302 Redirect` to `{APP_URL}/auth-error?message=…`, not a 4xx status; the browser is mid-redirect from the identity provider and has nowhere to show a JSON body. That includes an invalid or expired `state`, a browser other than the one that started the sign-in (its `qb_sign_in` cookie is missing or different), a sign-in canceled or refused at the provider ("You weren’t signed in…"), a provider that can't be reached, a failed token exchange, a missing or invalid ID token, a failed profile fetch, and the registration gate: "Signing up to this Quest Board needs an invite…" when nothing admits a new user, and "That invite link is no longer valid…" when the invite they followed is revoked, expired, used up, or its campaign is archived or deleted.
 
 ---
 
@@ -11859,8 +11862,8 @@ comes back in the `X-Total-Count` response header.
 | `campaign` | string | Case-insensitive contains-match on the campaign's current name |
 | `category` | string | One of `accounts`, `content`, `retention_and_backup`, `settings`; omit for "Anything" |
 | `since` / `until` | datetime | Inclusive bounds on `created_at` |
-| `limit` | integer | Default 200, max 1000 |
-| `offset` | integer | Rows to skip |
+| `limit` | integer | Default 200, max 1000. Under 1 is a `422` |
+| `offset` | integer | Rows to skip. Under 0 is a `422` |
 
 **Response `200`:**
 ```json
@@ -12301,9 +12304,10 @@ Immediately queues a backup run, bypassing the schedule check.
 
 ### `POST /api/admin/backup/verify`
 
-Reads back the newest successful backup (or one by id) with `pg_restore
---list`, and the audio archive beside it if there is one. Read-only: this
-doesn't restore.
+Reads back the newest successful backup (or one by id) with `pg_restore`, and
+the audio archive beside it if there is one. The dump is listed, then unpacked
+to nowhere from start to end, so one that was cut short is found; that can take
+up to four minutes on a large database. Read-only: this doesn't restore.
 
 **Request body (optional):** `{ "log_id": "uuid | null" }`: `null`/omitted
 means the newest successful backup.
@@ -12550,7 +12554,7 @@ Sets how many days trashed audio stays in the trash.
 
 **Auth:** `require_admin`.
 
-**Request body:** `{"days": 7}` (integer, at most 36500). A value under 1 is saved as 1.
+**Request body:** `{"days": 7}` (integer, at most 36500). A value under 7 is saved as 7, the shortest the nightly clean-up waits.
 
 **Response `200`:** `{"days": 7}`, the value saved. The change is written to the audit log.
 

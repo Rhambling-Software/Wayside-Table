@@ -100,6 +100,16 @@ async def test_one_letter_is_not_a_search(gm_client: AsyncClient, searchable: Ca
     assert response.json()["detail"] == "Type at least 1 more letter."
 
 
+async def test_percent_and_underscore_are_letters_in_a_search(
+    gm_client: AsyncClient, searchable: Campaign
+):
+    for q in ("%25%25", "__"):
+        resp = await gm_client.get(f"{_url(searchable)}?q={q}&transcripts=1")
+        assert resp.status_code == 200
+        assert "Amberwake" not in resp.text
+        assert "amberwake" not in resp.text
+
+
 async def test_whitespace_does_not_count_as_letters(
     gm_client: AsyncClient, searchable: Campaign
 ):
