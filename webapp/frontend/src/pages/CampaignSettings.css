@@ -275,14 +275,6 @@
   align-items: center;
   margin-left: auto;
 }
-/* "Copied", where the Copy button was, on the same line as the kit's `.save`. */
-.qb-set .qb-set__copied {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--step--1);
-  color: var(--ink-soft);
-}
 
 /* A toggle whose consequence lives on another page gets a way to it (CA-032).
    Pulled up under the switch's own helper line, where the drawing has it. */

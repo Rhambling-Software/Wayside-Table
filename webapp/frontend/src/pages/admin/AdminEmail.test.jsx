@@ -170,3 +170,35 @@ it("keeps a password typed while the save was on its way (#1682)", async () => {
 
   expect(screen.getByLabelText("Password")).toHaveValue("first-second");
 });
+
+// #1685: every box holds something different, so one sent as another shows.
+it("sends each box as itself, in the save and in the test", async () => {
+  api.saveNotificationSettings.mockResolvedValue(SETTINGS);
+  api.sendTestEmail.mockResolvedValue({ sent: true });
+  const user = userEvent.setup();
+  renderPage();
+  const fill = async (label, text) => {
+    const box = await screen.findByLabelText(label);
+    await user.clear(box);
+    await user.type(box, text);
+  };
+  await fill("Server", "mail.hollow.example");
+  await fill("Port", "2525");
+  await fill("User name", "sender-name");
+  await fill("Password", "a-new-password");
+  await fill("Sent from", "table@hollow.example");
+  await user.click(screen.getByRole("switch", { name: "Use STARTTLS" }));
+  const typed = {
+    host: "mail.hollow.example",
+    port: 2525,
+    username: "sender-name",
+    password: "a-new-password",
+    from_address: "table@hollow.example",
+    use_tls: false,
+  };
+
+  await user.click(screen.getByRole("button", { name: "Send me a test" }));
+  await waitFor(() => expect(api.sendTestEmail).toHaveBeenCalledWith(typed));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(api.saveNotificationSettings).toHaveBeenCalledWith({ smtp: typed }));
+});

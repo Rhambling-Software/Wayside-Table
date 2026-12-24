@@ -65,7 +65,7 @@ describe("AdminAudit", () => {
     renderPage();
     await screen.findByText("Setting changed");
 
-    await user.click(screen.getByRole("button", { expanded: false }));
+    await user.click(screen.getByRole("button", { name: /^Details for Setting changed, /, expanded: false }));
     expect(screen.getByText("Scope")).toBeVisible();
     expect(screen.getByText("everyone")).toBeVisible();
 

@@ -70,8 +70,10 @@ describe("the launch", () => {
     });
     renderIt();
     await userEvent.click(await screen.findByRole("button", { name: /Test the bot/ }));
-    expect(await screen.findByRole("heading", { name: "Testing the bot" })).toBeInTheDocument();
+    const title = await screen.findByRole("heading", { name: "Testing the bot" });
     expect(screen.getByText(/Started by Dana/)).toBeInTheDocument();
+    // The button that started it is gone, so its title has the focus (#1686).
+    await waitFor(() => expect(title).toHaveFocus());
   });
 
   it("shows the server's own refusal after a press (409)", async () => {
@@ -203,6 +205,7 @@ describe("the result", () => {
     await reachResult(DONE);
     await userEvent.click(await screen.findByRole("button", { name: "Close" }));
     await waitFor(() => expect(api.deleteRecordingTest).toHaveBeenCalledWith("camp-1", "t-3"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Test the bot" })).toHaveFocus());
   });
 
   it("says when closing an unkept result couldn’t delete it, and keeps it open (#1681)", async () => {
@@ -289,7 +292,8 @@ describe("the kept list", () => {
     renderIt();
     const row = await screen.findByText(/Dana · worked/);
     await userEvent.click(within(row.closest("li")).getByRole("button", { name: "Open" }));
-    expect(await screen.findByRole("heading", { name: "The test worked" })).toBeInTheDocument();
+    const title = await screen.findByRole("heading", { name: "The test worked" });
+    await waitFor(() => expect(title).toHaveFocus());
   });
 
   it("asks before deleting a kept run, and names what goes (D12)", async () => {
@@ -310,6 +314,7 @@ describe("the kept list", () => {
     expect(await screen.findByText("Delete this test run?")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete it" }));
     await waitFor(() => expect(api.deleteRecordingTest).toHaveBeenCalledWith("camp-1", "t-9"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Test runs" })).toHaveFocus());
   });
 
   it("says a refused delete inside the question it answers (#1681)", async () => {

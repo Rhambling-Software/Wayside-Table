@@ -36,7 +36,7 @@
  * is refused.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Banner,
   Button,
@@ -59,6 +59,7 @@ import {
   startRecordingTest,
   stopRecordingTest,
 } from "../../api/recordingTests.js";
+import { focusSoon } from "../../utils/focusSoon.js";
 import { whyNot } from "../../utils/plainError.js";
 import { usePoll } from "../session/usePoll.js";
 import {
@@ -81,6 +82,11 @@ import {
   stageState,
 } from "./testTheBot.js";
 import "./TestTheBot.css";
+
+/* Where the focus goes when what was pressed leaves the page (#1686): the
+   title of the launch or of the run, whichever is drawn, and of the list. */
+const HEADING = "test-the-bot";
+const RUNS = "test-the-bot-runs";
 
 /** D223: an administrator reads the short sentence with a link into Admin;
  *  everyone else reads the server's own sentence, which already names the
@@ -240,7 +246,7 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
   return (
     <Panel className="tbx">
       <div className="spread tbx__head">
-        <h3>
+        <h3 id={HEADING} tabIndex={-1}>
           <Icon name="record" />{" "}
           {over
             ? test.status !== "done"
@@ -373,7 +379,7 @@ function Launch({ campaignId, noDiscord, onStarted, isAdmin }) {
 
   return (
     <Panel className="tbx">
-      <h3>
+      <h3 id={HEADING} tabIndex={-1}>
         <Icon name="record" /> Test the bot
       </h3>
       <p className="tbx__lead">
@@ -410,12 +416,13 @@ function TestRuns({ tests, onOpen, campaignId, onChanged }) {
     await removeTest(campaignId, id);
     setToDelete(null);
     onChanged();
+    focusSoon(RUNS);
   });
 
   if (tests.length === 0) {
     return (
       <div className="tbx__runs">
-        <h3>Test runs</h3>
+        <h3 id={RUNS} tabIndex={-1}>Test runs</h3>
         <p className="muted" style={{ margin: 0 }}>
           None kept.
         </p>
@@ -425,7 +432,7 @@ function TestRuns({ tests, onOpen, campaignId, onChanged }) {
 
   return (
     <div className="tbx__runs">
-      <h3>Test runs</h3>
+      <h3 id={RUNS} tabIndex={-1}>Test runs</h3>
       <List>
         {tests.map((t) => (
           <ListRow
@@ -513,7 +520,7 @@ function useActiveTest(campaignId, testId) {
 export default function TestTheBot({ campaignId, campaign }) {
   const { user } = useAuth();
   const isAdmin = Boolean(user?.is_admin);
-  const list = useAsync(() => fetchRecordingTests(campaignId), { immediate: true });
+  const list = useAsync(() => fetchRecordingTests(campaignId), { immediate: true, keep: true });
   // `undefined` defers to whatever is already running (below); `null` is an
   // explicit "show the launch", which a Close must win even for the split
   // second before the list catches up with it having finished.
@@ -525,18 +532,34 @@ export default function TestTheBot({ campaignId, campaign }) {
   // rather than copied into state by an effect, so there is nothing here to
   // keep in sync by hand.
   const alreadyRunning =
-    list.status === "done" ? (list.result || []).find((t) => !FINISHED_STATUSES.has(t.status)) : null;
+    (list.result || []).find((t) => !FINISHED_STATUSES.has(t.status)) ?? null;
   const viewId = override !== undefined ? override : (alreadyRunning?.id ?? null);
 
   const active = useActiveTest(campaignId, viewId);
 
   const refreshList = list.run;
+  // Starting or opening a run takes the pressed button away, and the run itself
+  // comes a request later: focus its title once it is drawn. A run that was
+  // already going when the page opened takes no focus.
+  const land = useRef(null);
+  const openRun = useCallback((id) => {
+    land.current = id;
+    setOverride(id);
+  }, []);
+  const shownId = active?.id ?? null;
+  useEffect(() => {
+    if (shownId === null || land.current !== shownId) return;
+    land.current = null;
+    focusSoon(HEADING);
+  }, [shownId]);
+
   const closeActive = useCallback(() => {
     setOverride(null);
     refreshList();
+    focusSoon(HEADING);
   }, [refreshList]);
 
-  const kept = (list.status === "done" ? list.result || [] : []).filter(
+  const kept = (list.result || []).filter(
     (t) => t.keep && t.id !== viewId,
   );
 
@@ -550,7 +573,7 @@ export default function TestTheBot({ campaignId, campaign }) {
           noDiscord={noDiscord}
           isAdmin={isAdmin}
           onStarted={(test) => {
-            setOverride(test.id);
+            openRun(test.id);
             refreshList();
           }}
         />
@@ -558,7 +581,7 @@ export default function TestTheBot({ campaignId, campaign }) {
       {list.failed && (
         <InlineError onRetry={list.retry}>The test runs kept here could not be read just now.</InlineError>
       )}
-      <TestRuns tests={kept} campaignId={campaignId} onOpen={setOverride} onChanged={refreshList} />
+      <TestRuns tests={kept} campaignId={campaignId} onOpen={openRun} onChanged={refreshList} />
     </>
   );
 }

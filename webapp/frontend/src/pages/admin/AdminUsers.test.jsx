@@ -170,6 +170,31 @@ describe("administrator status", () => {
 });
 
 /* #1680: each of these failed without a word, or waited for ever. */
+it("offers the server to the administrator chosen, not the first in the list (#1683)", async () => {
+  me.is_server_owner = true;
+  api.fetchAdminUsers.mockResolvedValue([
+    buildUser({
+      id: "admin-1",
+      display_name: "Dana",
+      effective_display_name: "Dana",
+      email: "dana@example.com",
+      is_admin: true,
+      is_server_owner: true,
+    }),
+    buildUser({ is_admin: true }),
+    buildUser({ id: "user-3", display_name: "Marcus", effective_display_name: "Marcus", email: "marcus@example.com", is_admin: true }),
+  ]);
+  admin.offerServerOwnership.mockResolvedValue({});
+  const user = userEvent.setup();
+  await renderPage();
+
+  await user.click(screen.getByRole("button", { name: "Hand the server on…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Hand this server on" });
+  await user.selectOptions(within(dialog).getByLabelText("New owner"), "user-3");
+  await user.click(within(dialog).getByRole("button", { name: "Offer it" }));
+  await waitFor(() => expect(admin.offerServerOwnership).toHaveBeenCalledWith("user-3"));
+});
+
 describe("when something fails", () => {
   const down = () => new TypeError("Failed to fetch");
 
@@ -236,5 +261,59 @@ describe("when something fails", () => {
     await user.click(within(dialog).getByRole("button", { name: "Make administrator" }));
 
     expect(await within(dialog).findByText("That account has been deleted.")).toBeInTheDocument();
+  });
+});
+
+describe("by keyboard and by ear (#1686)", () => {
+  it("names the arrow and the columns that had no name", async () => {
+    const row = await renderPage();
+    expect(within(row).getByRole("button", { name: "Details for Alice" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("columnheader", { name: "Role" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+  });
+
+  it("goes back to their row once Undo has taken itself away", async () => {
+    api.fetchAdminUsers.mockResolvedValue([buildUser({ is_admin: true })]);
+    api.setAdminStatus.mockResolvedValue(null);
+    const user = userEvent.setup();
+    const row = await renderPage();
+    await user.click(within(row).getByRole("button", { name: "Remove administrator" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Details for Alice" })).toHaveFocus());
+  });
+
+  it("takes the offer’s banner away with the offer, and moves to the table", async () => {
+    me.is_server_owner = true;
+    api.fetchAdminUsers.mockResolvedValue([buildUser({ is_admin: true })]);
+    admin.fetchServerOwner.mockResolvedValue({
+      owner_name: "Dana",
+      open_offer: { id: "offer-1", to_user_id: "user-2" },
+    });
+    admin.cancelServerOwnershipOffer.mockResolvedValue(null);
+    const user = userEvent.setup();
+    await renderPage();
+    admin.fetchServerOwner.mockReturnValue(new Promise(() => {}));
+
+    await user.click(await screen.findByRole("button", { name: "Withdraw the offer" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw the offer" })).toBeNull());
+    const table = screen.getByRole("region", { name: "Everyone on this server" });
+    await waitFor(() => expect(table).toHaveFocus());
+  });
+
+  it("keeps the table while the list is read again, and when that fails", async () => {
+    api.setAdminStatus.mockResolvedValue(null);
+    api.fetchAdminUsers.mockResolvedValueOnce([buildUser({ is_admin: true })]);
+    let fail;
+    api.fetchAdminUsers.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    const user = userEvent.setup();
+    const row = await renderPage();
+    await user.click(within(row).getByRole("button", { name: "Remove administrator" }));
+    await waitFor(() => expect(api.fetchAdminUsers).toHaveBeenCalledTimes(2));
+    expect(row).toBeInTheDocument();
+
+    fail(new TypeError("Failed to fetch"));
+    expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
+    expect(row).toBeInTheDocument();
   });
 });

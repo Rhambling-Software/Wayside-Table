@@ -111,6 +111,7 @@ describe("AdminAi", () => {
     await waitFor(() => expect(usersApi.testWhisper).toHaveBeenCalled());
     const verdict = await within(whisperSection).findByText(/Answered in 1400 ms/);
     expect(verdict).toBeVisible();
+    expect(verdict.closest("[role=status]")).not.toBeNull();
     expect(verdict.textContent).not.toContain("…");
   });
 
@@ -376,4 +377,71 @@ it("keeps a model typed while the save was on its way (#1682)", async () => {
   await act(async () => finish());
 
   expect(screen.getAllByLabelText("Model")[0]).toHaveValue("second-model");
+});
+
+// #1685: the 2 halves of this form look the same, so every box holds something
+// different: a key sent to the other half's server would show here.
+it("sends each side's address, model and key as its own, in the tests and in the save", async () => {
+  usersApi.testWhisper.mockResolvedValue({ ok: true, elapsed_ms: 1, gaps: [] });
+  usersApi.testLlm.mockResolvedValue({ ok: true, elapsed_ms: 1, gaps: [] });
+  const user = userEvent.setup();
+  renderPage();
+  const speech = within((await screen.findByText(/Turning speech into text/)).closest("section"));
+  const writing = within(screen.getByText(/Summaries, recaps and drafts/).closest("section"));
+  const fill = (side, label, text) => fireEvent.change(side.getByLabelText(label), { target: { value: text } });
+
+  fill(speech, "Where it runs", "https://speech.example/v1");
+  fill(speech, "Kind of server", "openai");
+  fill(speech, "Model", "speech-model");
+  fill(speech, "Key", "speech-key");
+  await user.click(speech.getByRole("switch", { name: "Trim silence before transcribing" }));
+  fill(speech, "Silence longer than", "1500");
+  fill(speech, "Anything quieter than", "-50");
+  fill(writing, "Where it runs", "https://writing.example/v1");
+  fill(writing, "Kind of server", "anthropic");
+  fill(writing, "Model", "writing-model");
+  fill(writing, "Key", "writing-key");
+  fill(writing, "How much it can read at once", "64000");
+  await user.click(screen.getByRole("radio", { name: /Straight to prose/ }));
+  await user.click(screen.getByRole("radio", { name: /1 pass/ }));
+  await user.click(screen.getByRole("switch", { name: "Let campaigns bring their own" }));
+
+  await user.click(speech.getByRole("button", { name: "Test it" }));
+  await waitFor(() =>
+    expect(usersApi.testWhisper).toHaveBeenCalledWith({
+      endpoint_url: "https://speech.example/v1",
+      provider: "openai",
+      model: "speech-model",
+      api_key: "speech-key",
+    }),
+  );
+  await user.click(writing.getByRole("button", { name: "Test it" }));
+  await waitFor(() =>
+    expect(usersApi.testLlm).toHaveBeenCalledWith({
+      endpoint_url: "https://writing.example/v1",
+      provider: "anthropic",
+      model: "writing-model",
+      api_key: "writing-key",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(usersApi.saveBotSettings).toHaveBeenCalledWith({
+      whisper_endpoint_url: "https://speech.example/v1",
+      asr_provider: "openai",
+      asr_model: "speech-model",
+      whisper_api_key: "speech-key",
+      vad_trim_enabled: true,
+      vad_min_silence_ms: 1500,
+      vad_noise_floor_db: -50,
+      llm_endpoint_url: "https://writing.example/v1",
+      llm_provider: "anthropic",
+      llm_model: "writing-model",
+      llm_api_key: "writing-key",
+      llm_context_tokens: 64000,
+      allow_campaign_ai_overrides: false,
+      summarisation_mode: "prose",
+      lore_pipeline_mode: "single_pass",
+    }),
+  );
 });

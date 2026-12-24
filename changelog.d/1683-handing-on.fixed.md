@@ -1,0 +1,1 @@
+- **[webapp] Handing on a second campaign no longer keeps the person picked for the first.** The dialog in Admin → Campaigns showed one person and sent another. (#1683)

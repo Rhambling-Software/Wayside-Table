@@ -80,7 +80,8 @@ describe("EmailStop", () => {
     await user.click(screen.getByRole("button", { name: "Stop these emails" }));
     expect(emailApi.stopEmail).toHaveBeenCalledWith("good");
     expect(await screen.findByText("Stopped")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    // The pressed button is gone, so the one on the answer has the focus (#1686).
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toHaveFocus());
   });
 
   it("puts it back on Undo", async () => {
@@ -95,6 +96,7 @@ describe("EmailStop", () => {
 
     expect(emailApi.undoStopEmail).toHaveBeenCalledWith("good");
     expect(await screen.findByText("Back on")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stop them" })).toHaveFocus());
   });
 
   it("never acts from the GET alone", async () => {

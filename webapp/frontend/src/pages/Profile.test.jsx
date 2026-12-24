@@ -312,6 +312,20 @@ describe("When you can play", () => {
     expect(within(section).getByText("No time away recorded.")).toBeInTheDocument();
   });
 
+  it("moves to the next Remove when a time goes, then to “Add a time” (#1686)", async () => {
+    const user = userEvent.setup();
+    await open();
+    const section = within(document.getElementById("p-when"));
+    const add = section.getByRole("button", { name: "Add a time" });
+    await user.click(add);
+    await user.click(add);
+
+    await user.click(section.getByRole("button", { name: "Remove time 2" }));
+    await waitFor(() => expect(section.getByRole("button", { name: "Remove time 1" })).toHaveFocus());
+    await user.click(section.getByRole("button", { name: "Remove time 1" }));
+    await waitFor(() => expect(add).toHaveFocus());
+  });
+
   it("saves the times on their own, and says so where it happened", async () => {
     // SH-139. The three saves are independent (D22): this one must not touch
     // the section above it.
@@ -692,7 +706,7 @@ describe("Your data and leaving", () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByText("Settings › Ownership")).toBeInTheDocument();
     expect(
-      within(dialog).getByRole("link", { name: "Go to The Amberwake Accord" }),
+      within(dialog).getByRole("link", { name: "Open ownership settings for The Amberwake Accord" }),
     ).toHaveAttribute("href", "/campaigns/c1");
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });

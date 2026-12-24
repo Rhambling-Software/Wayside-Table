@@ -28,7 +28,7 @@
  * P5).
  */
 
-import { Fragment, useCallback, useEffect, useId, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Button,
   ChipButton,
@@ -51,6 +51,11 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   /* "The ask landed and the set is being rewritten" — not the same state as
      "the ask is in flight", which is `ask.busy`. */
   const [rewriting, setRewriting] = useState(false);
+  /* "Try again", "Refresh" and "Regenerate" each leave the page when they are
+     pressed, so the focus goes to the box around them, which stays (#1686).
+     `kept` holds the box there while the answer is on its way. */
+  const box = useRef(null);
+  const [kept, setKept] = useState(false);
 
   const read = useAsync(async (id) => {
     const data = await fetchSessionTitleSuggestions(id);
@@ -61,6 +66,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
 
   const ask = useAsync(async (id) => {
     await regenerateSessionTitleSuggestions(id);
+    if (box.current?.contains(document.activeElement)) box.current.focus();
     setRewriting(true);
   });
 
@@ -70,6 +76,8 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   }, [campaignId, runRead]);
 
   const refresh = useCallback(() => {
+    box.current?.focus();
+    setKept(true);
     setRewriting(false);
     setShown(null);
     runRead(campaignId);
@@ -78,35 +86,25 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   /* A read that failed is not a campaign with no ideas: the first says so and
      offers the retry, the second draws nothing at all for someone who cannot
      ask for any. */
-  if (read.failed) {
-    return (
-      <p className="form__hint qb-ideas__said">
-        <Icon name="warning" /> Quest Board couldn’t fetch title ideas.{" "}
-        <button type="button" className="linkish" onClick={read.retry}>
-          Try again
-        </button>
-      </p>
-    );
-  }
+  const quiet = !read.failed && !rewriting;
+  if (quiet && !kept && ideas.length === 0 && (!isGm || read.status !== "done")) return null;
 
-  if (rewriting) {
-    return (
-      <p className="form__hint qb-ideas__said">
-        Generating title ideas. Check back in a moment.{" "}
-        <button type="button" className="linkish" onClick={refresh}>
-          Refresh
-        </button>
-      </p>
-    );
-  }
-
-  if (ideas.length === 0 && !isGm) return null;
-  if (ideas.length === 0 && read.status !== "done") return null;
-
+  const said = read.failed
+    ? "Quest Board couldn’t fetch title ideas."
+    : rewriting
+      ? "Generating title ideas. Check back in a moment."
+      : kept && read.busy
+        ? "Loading title ideas…"
+        : ask.failed
+          ? `The model didn’t answer.${ideas.length > 0 ? " These are the earlier ideas." : ""}`
+          : kept && read.status === "done" && ideas.length === 0
+            ? "No title ideas yet."
+            : "";
   const tip = shown == null ? null : ideas[shown];
 
   return (
-    <div className="qb-ideas">
+    <div className="qb-ideas" role="group" aria-label="Title ideas" tabIndex={-1} ref={box}>
+      {quiet && (ideas.length > 0 || (isGm && read.status === "done")) && (
       <div className="row-wrap qb-ideas__row">
         {ideas.map((idea, i) => (
           <Fragment key={`${idea.title}-${i}`}>
@@ -136,20 +134,25 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
           </Button>
         )}
       </div>
+      )}
 
-      {tip?.description && (
+      {quiet && tip?.description && (
         <div className="tipbub" aria-hidden="true">
           <b>{tip.title}</b>: {tip.description}
         </div>
       )}
 
-      {ask.failed ? (
-        <p className="form__err qb-ideas__said">
-          <Icon name="warning" /> The model didn’t answer. These are the earlier ideas.
-        </p>
-      ) : (
-        ideas.length > 0 && <p className="form__hint qb-ideas__said">{IDEAS_HINT}</p>
-      )}
+      {/* One region for everything it can say, there before it says it. */}
+      <p className={said ? `${quiet && ask.failed && !read.busy ? "form__err" : "form__hint"} qb-ideas__said` : "sr-only"}>
+        {(read.failed || (quiet && ask.failed && !read.busy)) && <Icon name="warning" />}{" "}
+        <span role="status">{said}</span>{" "}
+        {(read.failed || rewriting) && (
+          <button type="button" className="linkish" onClick={refresh}>
+            {rewriting && !read.failed ? "Refresh" : "Try again"}
+          </button>
+        )}
+      </p>
+      {quiet && !said && ideas.length > 0 && <p className="form__hint qb-ideas__said">{IDEAS_HINT}</p>}
     </div>
   );
 }

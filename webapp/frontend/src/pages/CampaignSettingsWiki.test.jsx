@@ -127,6 +127,36 @@ describe("Settings → Wiki", () => {
     ]);
   });
 
+  it("keeps the keyboard on the level that moved, or next to the one that went (#1686)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("textbox", { name: "Level 1" });
+    const button = (name) => screen.getByRole("button", { name });
+    const [top, second, third] = LEVELS;
+
+    await user.click(button(`Move ${third} up`));
+    await waitFor(() => expect(button(`Move ${third} up`)).toHaveFocus());
+    // At the top the arrow just pressed is off, so the other one takes it.
+    await user.click(button(`Move ${third} up`));
+    await waitFor(() => expect(button(`Move ${third} down`)).toHaveFocus());
+
+    await user.click(button(`Remove ${third}`));
+    await waitFor(() => expect(button(`Remove ${top}`)).toHaveFocus());
+    expect(button(`Remove ${second}`)).toBeInTheDocument();
+  });
+
+  it("says why another kind can’t be picked yet, and won’t switch (#1686)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByRole("textbox", { name: "A new NPC starts with" });
+    fireEvent.change(box, { target: { value: "## Mine" } });
+    const other = screen.getByRole("button", { name: "Settlement" });
+    expect(other).toHaveAccessibleDescription("Save or cancel this one before you pick another kind.");
+    await user.click(other);
+    expect(box).toHaveValue("## Mine");
+    expect(screen.getByRole("textbox", { name: "A new NPC starts with" })).toBeInTheDocument();
+  });
+
   it("stops a player at the door", async () => {
     renderPage({ role: "player" });
     expect(await screen.findByText(/Only the GM can open this section/)).toBeInTheDocument();

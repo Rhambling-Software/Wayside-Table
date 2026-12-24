@@ -111,12 +111,3 @@
   font-family: var(--mono);
   font-size: var(--step--1);
 }
-/* "Copied", where the Copy button was: the same line as the kit's `.save`,
-   which this page does not otherwise import. */
-.qb-an__copied {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--step--1);
-  color: var(--ink-soft);
-}

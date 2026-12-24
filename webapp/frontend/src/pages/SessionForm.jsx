@@ -79,6 +79,7 @@ import {
   DURATIONS,
   WEEKDAYS,
   durationLabel,
+  endProblem,
   lowerFirst,
   ruleLine,
   ruleZoneLabel,
@@ -408,9 +409,7 @@ export default function SessionForm({ editing = false }) {
     if (editing) return null;
     if (recurring) {
       if (!startDate || slots[0].length < 16) return "Choose a day and a time for the first one.";
-      if (endMode === "until" && !untilDate) return "Choose the day it ends on.";
-      if (endMode === "count" && !(Number(count) > 0)) return "Say how many sessions it runs for.";
-      return null;
+      return endProblem(endMode, untilDate, count);
     }
     const given = slots.filter(Boolean).length;
     if (mode === "vote" && given < MIN_VOTE_TIMES) return TOO_FEW_TIMES;

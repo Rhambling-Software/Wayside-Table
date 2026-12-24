@@ -146,6 +146,19 @@ export function seriesSummary(series, timezone) {
   return parts.join(" · ");
 }
 
+/**
+ * What is missing from "Ends", or null: the same rule where a series is made
+ * and where it is changed. The server reads an empty date or number as "never
+ * ends", so a box left empty has to be caught before it is sent (#1684).
+ */
+export function endProblem(mode, untilDate, count) {
+  if (mode === "until" && !untilDate) return "Choose the day it ends on.";
+  if (mode === "count" && !(Number.isInteger(Number(count)) && Number(count) > 0)) {
+    return "Say how many sessions it runs for.";
+  }
+  return null;
+}
+
 /** What one of its sessions is called. There is no session numbering (#760). */
 export function occurrenceName(item) {
   if (item?.title) return item.title;

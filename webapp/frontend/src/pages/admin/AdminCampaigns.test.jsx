@@ -45,6 +45,14 @@ const CAMPAIGN = (over = {}) => ({
   ...over,
 });
 
+const MEMBERS = (...ids) =>
+  ids.map((id) => ({
+    user_id: id,
+    display_name: `Member ${id}`,
+    role: "player",
+    joined_at: "2026-03-01T00:00:00Z",
+  }));
+
 function renderPage() {
   render(
     <MemoryRouter>
@@ -167,12 +175,56 @@ describe("AdminCampaigns", () => {
     await waitFor(() => expect(api.fetchAdminCampaigns).toHaveBeenCalledTimes(2));
   });
 
+  it("keeps the table while it is read again, and when that fails (#1686)", async () => {
+    let fail;
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("The Amberwake Accord");
+    expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+    api.fetchAdminCampaigns.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    const kept = row("The Amberwake Accord");
+    await user.click(within(kept).getByRole("button", { name: "Hand it on…" }));
+    await user.click(await screen.findByRole("button", { name: "Hand it on" }));
+    await waitFor(() => expect(api.fetchAdminCampaigns).toHaveBeenCalledTimes(2));
+    expect(kept).toBeInTheDocument();
+    fail(new TypeError("Failed to fetch"));
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(kept).toBeInTheDocument();
+  });
+
   const openHandOn = async (user) => {
     renderPage();
     await screen.findByText("The Amberwake Accord");
     await user.click(within(row("The Amberwake Accord")).getByRole("button", { name: "Hand it on…" }));
     return screen.findByRole("dialog", { name: "Hand The Amberwake Accord on" });
   };
+
+  it("hands it to the person chosen, not the first in the list (#1683)", async () => {
+    api.fetchAdminCampaignMembers.mockResolvedValue(MEMBERS("u1", "u2", "u3"));
+    const user = userEvent.setup();
+    const dialog = await openHandOn(user);
+
+    await user.selectOptions(await within(dialog).findByLabelText("New owner"), "u3");
+    await user.click(within(dialog).getByRole("button", { name: "Hand it on" }));
+    await waitFor(() => expect(api.reassignAdminCampaignOwner).toHaveBeenCalledWith("c1", "u3"));
+  });
+
+  it("starts a second campaign with nobody picked for the first (#1683)", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([CAMPAIGN(), CAMPAIGN({ id: "c2", name: "Brinewatch" })]);
+    api.fetchAdminCampaignMembers.mockImplementation(async (id) =>
+      id === "c1" ? MEMBERS("u1", "u2", "u3") : MEMBERS("u1", "u8"),
+    );
+    const user = userEvent.setup();
+    const first = await openHandOn(user);
+    await user.selectOptions(await within(first).findByLabelText("New owner"), "u3");
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+
+    await user.click(within(row("Brinewatch")).getByRole("button", { name: "Hand it on…" }));
+    const second = await screen.findByRole("dialog", { name: "Hand Brinewatch on" });
+    expect(await within(second).findByLabelText("New owner")).toHaveValue("u8");
+    await user.click(within(second).getByRole("button", { name: "Hand it on" }));
+    await waitFor(() => expect(api.reassignAdminCampaignOwner).toHaveBeenCalledWith("c2", "u8"));
+  });
 
   it("says when its members wouldn’t load, and won’t hand it to nobody (#1680)", async () => {
     api.fetchAdminCampaignMembers.mockRejectedValueOnce(new TypeError("Failed to fetch"));

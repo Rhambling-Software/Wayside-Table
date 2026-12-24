@@ -226,14 +226,6 @@
 .qb-mem__invmeta {
   font-size: var(--step--1);
 }
-/* "Copied", where the Copy button was. */
-.qb-mem__copied {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--step--1);
-  color: var(--ink-soft);
-}
 
 /* ── Small placements ───────────────────────────────────────────────────── */
 

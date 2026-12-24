@@ -92,3 +92,17 @@ test("the ledger's items on a sheet, marked as edited on the ledger; nothing whe
   await waitFor(() => expect(api.fetchPageLedgerItems).toHaveBeenCalledWith("c1", "e2"));
   expect(container).toBeEmptyDOMElement();
 });
+
+test("a decision moves the focus to the next one, then to the section, and says how many are left (#1686)", async () => {
+  api.fetchFoundrySuggestions.mockResolvedValue([gained, removed]);
+  render(<SuggestedUpdates campaignId="c1" />);
+  await click(await screen.findByRole("button", { name: SAYS.add }));
+  const next = screen.getByText(/Ring of Feather Falling/).closest("li").querySelector("button");
+  await waitFor(() => expect(next).toHaveFocus());
+  expect(screen.getByRole("status")).toHaveTextContent(SAYS.left(1));
+
+  await click(next);
+  const section = screen.getByRole("heading", { name: SAYS.title }).closest("section");
+  await waitFor(() => expect(section).toHaveFocus());
+  expect(screen.getByRole("status")).toHaveTextContent(SAYS.left(0));
+});

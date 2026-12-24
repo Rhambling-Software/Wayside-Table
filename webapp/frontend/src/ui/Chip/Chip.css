@@ -35,6 +35,11 @@
 .chip--btn {
   cursor: pointer;
 }
+/* Off for now, and still reachable by keyboard so its reason can be read. */
+.chip--btn[aria-disabled="true"] {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
 /* The chosen one. `aria-checked` as well as `aria-pressed` because a row of
    these can be a radio group (AudiencePicker), where a radio is checked, not
    pressed; the kit only ever had the pressed form. */

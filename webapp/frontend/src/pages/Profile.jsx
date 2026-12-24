@@ -34,6 +34,7 @@ import {
   Button,
   Chip,
   ChipButton,
+  CopyButton,
   Doc,
   Field,
   FormActions,
@@ -68,6 +69,7 @@ import {
   replaceMyAvailability,
 } from "../api/availability.js";
 import { browserZone } from "../utils/datetime.js";
+import { focusSoon } from "../utils/focusSoon.js";
 import { landSave, landWhole } from "../utils/landSave.js";
 import { whyNot } from "../utils/plainError.js";
 import { DELETED, rememberSignInReason } from "../signInReason.js";
@@ -304,6 +306,14 @@ function WeeklyTimes() {
   const update = (idx, field, value) =>
     change((list) => list.map((w, i) => (i === idx ? { ...w, [field]: field === "weekday" ? Number(value) : value } : w)));
 
+  // The row goes with its button: the next row's Remove takes the focus, or
+  // "Add a time" once there are none (#1686).
+  const removeTime = (idx) => {
+    change((list) => list.filter((_, i) => i !== idx));
+    const next = Math.min(idx, windows.length - 2);
+    focusSoon(next < 0 ? "p-when-add" : `p-when-${next}-remove`);
+  };
+
   const onSave = () => {
     setChecked(true);
     if (!windows.some(timeProblem)) saveTimes.run(windows);
@@ -362,7 +372,8 @@ function WeeklyTimes() {
                   size="sm"
                   variant="ghost"
                   aria-label={`Remove time ${idx + 1}`}
-                  onClick={() => change((list) => list.filter((_, i) => i !== idx))}
+                  id={`p-when-${idx}-remove`}
+                  onClick={() => removeTime(idx)}
                 >
                   Remove
                 </Button>
@@ -379,6 +390,7 @@ function WeeklyTimes() {
       <FormActions>
         <Button
           size="sm"
+          id="p-when-add"
           onClick={() => change((list) => [...list, { weekday: 0, start_time: "18:00", end_time: "22:00" }])}
         >
           <Icon name="add" /> Add a time
@@ -635,7 +647,6 @@ function CalendarSection({ mail }) {
   const load = useAsync(async () => (await fetchMyCalendarFeed())?.feed_url ?? null, { immediate: true });
   // Undefined until a link is made or turned off here; until then it is the server's.
   const [changed, setChanged] = useState(undefined);
-  const [copied, setCopied] = useState(false);
   const [remakeFailed, setRemakeFailed] = useState(false);
   const [ask, setAsk] = useState(null); // "regen" | "revoke"
   const url = changed === undefined ? load.result : changed;
@@ -664,14 +675,6 @@ function CalendarSection({ mail }) {
     setAsk(null);
   });
 
-  const copy = () => {
-    if (!url) return;
-    navigator.clipboard?.writeText(url).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
   return (
     <>
       <p className="form__hint">
@@ -692,16 +695,9 @@ function CalendarSection({ mail }) {
             aria-label="Your calendar link"
             style={{ flex: 1, minWidth: "14rem" }}
           />
-          {copied ? (
-            <p className="save" role="status">
-              <Icon name="good" />
-              Copied
-            </p>
-          ) : (
-            <Button size="sm" onClick={copy}>
-              Copy link
-            </Button>
-          )}
+          <CopyButton text={url} size="sm" refused="Select the link and copy it yourself.">
+            Copy link
+          </CopyButton>
           <Button size="sm" variant="ghost" onClick={() => setAsk("regen")}>
             Make a new link
           </Button>
@@ -887,7 +883,7 @@ function DataSection({ displayName, load }) {
                   <Link
                     className="btn btn--sm"
                     to={`/campaigns/${c.id}`}
-                    aria-label={`Go to ${c.name}`}
+                    aria-label={`Open ownership settings for ${c.name}`}
                   >
                     Open ownership settings
                   </Link>

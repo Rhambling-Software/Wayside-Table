@@ -78,7 +78,7 @@ export function AddToShelf({
     <>
       <Menu
         open={open}
-        onOpen={() => setOpen(true)}
+        onOpen={() => !busy && setOpen(true)}
         onClose={() => setOpen(false)}
         label="Add to the shelf, in"
         head={<b>Add to the shelf, in</b>}
@@ -91,7 +91,7 @@ export function AddToShelf({
               className="linkish linkish--block plan__act"
               aria-label={`${label}: ${what}`}
               aria-busy={busy || undefined}
-              disabled={busy}
+              aria-disabled={busy || undefined}
               {...props}
             >
               {label}

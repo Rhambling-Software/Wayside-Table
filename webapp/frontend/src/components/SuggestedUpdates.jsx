@@ -13,8 +13,9 @@
  * Proposed wording (Wording Review): one place, so a change is a one-line swap.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, InlineError, List, ListRow, Section, useAsync } from "../ui/index.js";
+import { focusSoon } from "../utils/focusSoon.js";
 import { plainError } from "../utils/plainError.js";
 import {
   acceptFoundrySuggestion,
@@ -37,6 +38,7 @@ export const SAYS = {
   pool: "Give to the party",
   move: "Move on the ledger",
   leave: "Leave it",
+  left: (n) => (n > 0 ? `Done. ${n} left to decide.` : "Done. Nothing left to decide."),
   problem: (text) => `Foundry didn’t take the last ledger change: ${text}`,
   failed: "Quest Board couldn’t do that. Try again in a moment.",
   ledgerTitle: "From the party ledger",
@@ -52,6 +54,8 @@ function actionsFor(kind) {
 export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
   const [rows, setRows] = useState([]);
   const [problem, setProblem] = useState(null);
+  const [said, setSaid] = useState("");
+  const box = useRef(null);
 
   useEffect(() => {
     let gone = false;
@@ -64,6 +68,7 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
       .then((out) => {
         if (gone) return;
         setRows(out?.suggestions ?? []);
+        setSaid("");
         setProblem(out?.problem ?? null);
       })
       .catch(() => !gone && setRows([]));
@@ -75,13 +80,22 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
   const decide = useAsync(async (id, action) => {
     if (action === "dismiss") await dismissFoundrySuggestion(campaignId, id);
     else await acceptFoundrySuggestion(campaignId, id, action === "add" || action === "move" ? null : action);
-    setRows((list) => list.filter((r) => r.id !== id));
+    // The row goes with the button that was pressed, so the next row's first
+    // button takes the focus, or the section after the last one (#1686).
+    const at = rows.findIndex((r) => r.id === id);
+    const left = rows.filter((r) => r.id !== id);
+    setRows(left);
+    setSaid(SAYS.left(left.length));
+    focusSoon(() => {
+      const items = box.current?.querySelectorAll(".sugg__list > li") ?? [];
+      return items[Math.min(at, items.length - 1)]?.querySelector("button") ?? box.current;
+    });
     onChanged?.();
   });
 
-  if (rows.length === 0 && !problem) return null;
+  if (rows.length === 0 && !problem && !said) return null;
   return (
-    <Section title={SAYS.title} className="sugg">
+    <Section title={SAYS.title} className="sugg" ref={box} tabIndex={-1}>
       {problem && <p className="muted sugg__problem">{SAYS.problem(problem)}</p>}
       {rows.length > 0 && (
         <List className="sugg__list">
@@ -96,8 +110,8 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
                       key={action}
                       size="sm"
                       variant={variant}
-                      disabled={decide.busy}
-                      onClick={() => decide.run(s.id, action)}
+                      aria-disabled={decide.busy || undefined}
+                      onClick={() => !decide.busy && decide.run(s.id, action)}
                     >
                       {label}
                     </Button>
@@ -108,6 +122,9 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
           ))}
         </List>
       )}
+      <p role="status" className={said && rows.length === 0 ? "muted" : "sr-only"}>
+        {said}
+      </p>
       {decide.failed && <InlineError>{plainError(decide.error, SAYS.failed)}</InlineError>}
     </Section>
   );

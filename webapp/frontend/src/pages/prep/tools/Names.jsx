@@ -10,13 +10,13 @@
  */
 
 import { useEffect, useState } from "react";
-import { Banner, Busy, Button } from "../../../ui/index.js";
+import { Banner, Busy, Button, CopyButton } from "../../../ui/index.js";
 import { saveCanonicalName } from "../../../api/planning.js";
 import { describeName, fetchNameStyles, makeNameSet } from "../../../api/names.js";
 import { createLoreEntry } from "../../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../../entryTypes.js";
 import { SelectField } from "./bits.jsx";
-import { CopyButton, Done, KeepIt } from "./ResultActions.jsx";
+import { Done, KeepIt } from "./ResultActions.jsx";
 import { failure, usePrepTools } from "./PrepTools.jsx";
 
 const KINDS = Object.entries(ENTRY_TYPE_LABELS).map(([value, label]) => ({ value, label }));
@@ -246,7 +246,7 @@ export function NamesDrawer({ reopen }) {
               </ul>
               <div className="drawer__acts res__acts">
                 <KeepIt runId={set.runId} what={`${ENTRY_TYPE_LABELS[kind] ?? "Names"} names`} />
-                <CopyButton text={text} />
+                <CopyButton text={text} size="sm" variant="ghost" refused="Could not copy" />
               </div>
             </>
           )}

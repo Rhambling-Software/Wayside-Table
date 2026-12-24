@@ -31,6 +31,12 @@
   align-items: center;
 }
 
+/* A bare triangle draws narrower than a target may be (WCAG 2.5.8). */
+.wikiset__move {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+}
+
 .wikiset__n {
   color: var(--ink-faint);
   font-variant-numeric: tabular-nums;

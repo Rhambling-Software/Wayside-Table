@@ -169,7 +169,13 @@
   align-items: center;
   gap: var(--sp-2);
 }
+/* The arrow is small; what can be pressed is not (WCAG 2.5.8). */
 .qb-adm .atbl__exp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
   background: none;
   border: 0;
   padding: 0;

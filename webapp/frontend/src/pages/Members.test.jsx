@@ -864,6 +864,7 @@ describe("Members · the name search, in its four states (CA-033, D56)", () => {
     renderPage();
     await user.type(await openAdd(user), "jo");
     expect(await screen.findByText("Looking…")).toBeInTheDocument();
+    expect(screen.getByText("Looking…").closest("[role=status]")).not.toBeNull();
   });
 
   it("says what each person found is to you (#764)", async () => {
@@ -896,6 +897,8 @@ describe("Members · the name search, in its four states (CA-033, D56)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Plays in “The Bramble Court”, with you")).toBeInTheDocument();
     expect(screen.getByText("Not in any of your campaigns")).toBeInTheDocument();
+    // How many came back is read out too (#1686).
+    expect(screen.getByText("3 people found.").closest("[role=status]")).not.toBeNull();
   });
 
   it("adds the person on the spot, with no invite and no approval", async () => {

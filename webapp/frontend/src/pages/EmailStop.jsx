@@ -24,12 +24,13 @@
  * so and offers to look again (#1680).
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Banner, Busy, Button, InlineError, Stop, useAsync } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { describeStop, stopEmail, undoStopEmail } from "../api/email.js";
+import { focusSoon } from "../utils/focusSoon.js";
 import { pageTitle } from "../vocabulary.js";
 
 const TITLE = "Emails from Quest Board";
@@ -44,6 +45,14 @@ export default function EmailStop() {
   // server's own answer is the truth either way — there is no optimistic
   // guess in between.
   const [outcome, setOutcome] = useState(null);
+
+  // The button on the answer, which replaces the one that was pressed.
+  const back = useRef(null);
+  const land = (to) => (result) => {
+    if (!result) return;
+    setOutcome(to);
+    focusSoon(() => back.current);
+  };
 
   const load = useAsync(() => describeStop(t), { immediate: true });
   const stop = useAsync(() => stopEmail(t));
@@ -87,8 +96,8 @@ export default function EmailStop() {
 
   const what = load.result?.what || "these emails";
 
-  const onStop = () => stop.run().then((result) => result && setOutcome("stopped"));
-  const onUndo = () => undo.run().then((result) => result && setOutcome("on"));
+  const onStop = () => stop.run().then(land("stopped"));
+  const onUndo = () => undo.run().then(land("on"));
 
   if (outcome === "stopped") {
     return (
@@ -97,7 +106,7 @@ export default function EmailStop() {
           kind="quiet"
           title="Stopped"
           actions={
-            <Button size="sm" busy={undo.busy} onClick={onUndo}>
+            <Button ref={back} size="sm" busy={undo.busy} onClick={onUndo}>
               Undo
             </Button>
           }
@@ -122,7 +131,7 @@ export default function EmailStop() {
           kind="quiet"
           title="Back on"
           actions={
-            <Button size="sm" busy={stop.busy} onClick={onStop}>
+            <Button ref={back} size="sm" busy={stop.busy} onClick={onStop}>
               Stop them
             </Button>
           }

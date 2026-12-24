@@ -7,7 +7,7 @@
  * was a blank space where a control had been on someone else's screen.
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AddToShelf from "./AddToShelf.jsx";
@@ -46,6 +46,27 @@ describe("AddToShelf", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add to shelf" }));
 
     expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s1", CARD);
+  });
+
+  it("reads the outcome out, and keeps the button where it was (#1686)", async () => {
+    let land;
+    shelfApi.addShelfCard.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    renderPicker(UPCOMING);
+    const region = screen.getByRole("status");
+    const button = screen.getByRole("button", { name: "Add to shelf" });
+
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(shelfApi.addShelfCard).toHaveBeenCalledTimes(1);
+    expect(button).toHaveFocus();
+    land();
+    await waitFor(() => expect(region).not.toBeEmptyDOMElement());
+
+    shelfApi.addShelfCard.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await userEvent.click(button);
+    const alert = await screen.findByRole("alert");
+    expect(alert).not.toHaveTextContent("Failed to fetch");
+    expect(region).toBeEmptyDOMElement();
   });
 
   // #382 — the control simply vanished, which reads as "this cannot be

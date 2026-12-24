@@ -25,7 +25,7 @@
  * `built: true` in `settingsSections.js` is flipped in the same change.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useParams } from "react-router";
 import {
   Banner,
@@ -37,6 +37,7 @@ import {
   FormActions,
   Icon,
   InlineError,
+  Saved,
   Section,
   SectionBoundary,
   useAsync,
@@ -52,6 +53,7 @@ import {
   updateWikiSettings,
 } from "../api/campaigns.js";
 import { ENTRY_TYPES, ENTRY_TYPE_LABELS } from "../entryTypes.js";
+import { focusSoon } from "../utils/focusSoon.js";
 import { landWhole } from "../utils/landSave.js";
 import { whyNot } from "../utils/plainError.js";
 import PeopleMix from "./PeopleMix.jsx";
@@ -135,7 +137,7 @@ function WhoMayEdit({ campaignId, initial, onDirty }) {
           <Button type="button" disabled={!dirty} onClick={() => setMode(saved)}>
             Cancel
           </Button>
-          {done && !dirty && <span className="faint">Saved.</span>}
+          <Saved show={done && !dirty} />
         </FormActions>
       </Form>
     </Section>
@@ -187,7 +189,7 @@ function WhoCanAdd({ campaignId, initial, onDirty }) {
           <Button type="button" disabled={!dirty} onClick={() => setMode(saved)}>
             Cancel
           </Button>
-          {done && !dirty && <span className="faint">Saved.</span>}
+          <Saved show={done && !dirty} />
         </FormActions>
       </Form>
     </Section>
@@ -209,6 +211,7 @@ function Templates({ campaignId, initial, onDirty }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [done, setDone] = useState(false);
+  const wait = useId();
   const current = saved[kind];
   const dirty = text !== (current?.text ?? "");
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -244,14 +247,19 @@ function Templates({ campaignId, initial, onDirty }) {
           <ChipButton
             key={t}
             pressed={t === kind}
-            disabled={dirty && t !== kind}
-            title={dirty && t !== kind ? "Save or cancel this one first." : undefined}
+            aria-disabled={(dirty && t !== kind) || undefined}
+            aria-describedby={dirty && t !== kind ? wait : undefined}
             onClick={() => pick(t)}
           >
             {ENTRY_TYPE_LABELS[t] ?? t}
           </ChipButton>
         ))}
       </div>
+      {dirty && (
+        <p className="form__hint" id={wait}>
+          Save or cancel this one before you pick another kind.
+        </p>
+      )}
       <Form
         onSubmit={() => run(() => setWikiTemplate(campaignId, kind, text))}
         className="wikiset__tplform"
@@ -289,7 +297,7 @@ function Templates({ campaignId, initial, onDirty }) {
               Reset to Quest Board’s template
             </Button>
           )}
-          {done && !dirty && <span className="faint">Saved.</span>}
+          <Saved show={done && !dirty} />
         </FormActions>
       </Form>
     </Section>
@@ -341,7 +349,10 @@ function Reputation({ campaignId, initial, onDirty }) {
     }
   };
 
-  const move = (i, by) =>
+  const list = useRef(null);
+  const button = (i, which) => list.current?.children[i]?.querySelector(`[data-act="${which}"]`);
+
+  const move = (i, by) => {
     setLevels((rows) => {
       const j = i + by;
       if (j < 0 || j >= rows.length) return rows;
@@ -349,6 +360,21 @@ function Reputation({ campaignId, initial, onDirty }) {
       [next[i], next[j]] = [next[j], next[i]];
       return next;
     });
+    // The level keeps the keyboard. At either end the arrow just pressed is
+    // off, so the other one takes it (#1686).
+    const to = i + by;
+    const pressed = by < 0 ? "up" : "down";
+    const off = by < 0 ? to === 0 : to === levels.length - 1;
+    focusSoon(() => button(to, off ? (by < 0 ? "down" : "up") : pressed));
+  };
+
+  const remove = (i) => {
+    setLevels((rows) => rows.filter((_, j) => j !== i));
+    // The level that took its place, else the one before. The last level left
+    // can't be removed, so its name takes the keyboard.
+    const to = Math.min(i, levels.length - 2);
+    focusSoon(() => (levels.length > 2 ? button(to, "remove") : list.current?.querySelector("input")));
+  };
 
   return (
     <Section title="Reputation" className="wikiset__rep">
@@ -360,7 +386,7 @@ function Reputation({ campaignId, initial, onDirty }) {
           run({ reputation_levels: levels.map((l) => ({ id: l.id ?? null, name: l.name })) })
         }
       >
-        <ol className="wikiset__levels">
+        <ol className="wikiset__levels" ref={list}>
           {levels.map((level, i) => {
             const label = level.name || `level ${i + 1}`;
             return (
@@ -377,13 +403,24 @@ function Reputation({ campaignId, initial, onDirty }) {
                     setLevels((rows) => rows.map((r) => (r.key === level.key ? { ...r, name: e.target.value } : r)))
                   }
                 />
-                <Button type="button" size="sm" variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${label} up`}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="wikiset__move"
+                  data-act="up"
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                  aria-label={`Move ${label} up`}
+                >
                   ▲
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
+                  className="wikiset__move"
+                  data-act="down"
                   disabled={i === levels.length - 1}
                   onClick={() => move(i, 1)}
                   aria-label={`Move ${label} down`}
@@ -395,7 +432,8 @@ function Reputation({ campaignId, initial, onDirty }) {
                   size="sm"
                   variant="ghost"
                   disabled={levels.length === 1}
-                  onClick={() => setLevels((rows) => rows.filter((r) => r.key !== level.key))}
+                  data-act="remove"
+                  onClick={() => remove(i)}
                   aria-label={`Remove ${label}`}
                 >
                   Remove
@@ -433,7 +471,7 @@ function Reputation({ campaignId, initial, onDirty }) {
           <Button type="button" disabled={!dirty} onClick={() => setLevels(withKeys(saved.reputation_levels))}>
             Cancel
           </Button>
-          {done && !dirty && <span className="faint">Saved.</span>}
+          <Saved show={done && !dirty} />
         </FormActions>
       </Form>
     </Section>

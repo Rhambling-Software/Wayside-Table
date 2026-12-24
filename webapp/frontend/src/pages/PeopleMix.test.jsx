@@ -3,7 +3,7 @@
  * stubbed.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PeopleMix from "./PeopleMix.jsx";
 
@@ -58,6 +58,34 @@ describe("Made-up people", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalledWith("c1", { pronoun_mix: sent }));
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("keeps the keyboard in place as sets of your own come and go (#1686)", async () => {
+    const user = userEvent.setup();
+    renderMix({
+      ...DEFAULT,
+      custom: [
+        ["ey", "em", "eir", "eirs", "emself"],
+        ["ve", "ver", "vis", "vis", "verself"],
+      ],
+    });
+    const sets = screen.getByRole("list", { name: "Sets of your own" });
+    await user.click(within(sets).getAllByRole("button")[1]);
+    await waitFor(() => expect(within(sets).getByRole("button")).toHaveFocus());
+    await user.click(within(sets).getByRole("button"));
+    await waitFor(() => expect(screen.getByLabelText("They")).toHaveFocus());
+
+    for (const [label, form] of [
+      ["They", "xy"],
+      ["Them", "xym"],
+      ["Their", "xyr"],
+      ["Theirs", "xyrs"],
+      ["Themselves", "xyself"],
+    ]) {
+      await user.type(screen.getByLabelText(label), form);
+    }
+    await user.click(screen.getByRole("button", { name: "Add this set" }));
+    await waitFor(() => expect(screen.getByLabelText("They")).toHaveFocus());
   });
 
   it("goes back to the default by sending null", async () => {

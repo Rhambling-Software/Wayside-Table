@@ -73,6 +73,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { CONTEXT_WINDOW_LIMITS, ContextWindowField } from "./admin/ContextWindowField.jsx";
+import { focusSoon } from "../utils/focusSoon.js";
 import { readNumber, readNumbers } from "../utils/readNumber.js";
 import { pageTitle } from "../vocabulary.js";
 import {
@@ -1052,12 +1053,15 @@ export default function Setup() {
 
   const [outcome, setOutcome] = useState(null);
 
+  const title = useRef(null);
   const leave = useAsync(async (step, how) => {
     if (how === "done" && saveRef.current) await saveRef.current();
     const next = await recordSetupStep(step, how);
     setRecorded(next);
     const here = SETUP_STEPS.findIndex((s) => s.id === step);
     navigate(setupStepHref(SETUP_STEPS[here + 1]?.id ?? READY.id));
+    // The step's own buttons went with it; the next one starts at its title.
+    focusSoon(() => title.current);
     return next;
   });
 
@@ -1145,7 +1149,9 @@ export default function Setup() {
      something looking at the built page showed and reading it did not. */
   return (
     <PublicPage head={TITLE} className="setup">
-      <h1>{heading}</h1>
+      <h1 ref={title} tabIndex={-1}>
+        {heading}
+      </h1>
       <Strip current={current ?? SETUP_STEPS[0].id} state={state} />
 
       {load.busy && !state && <Busy>Reading how far this server has got…</Busy>}

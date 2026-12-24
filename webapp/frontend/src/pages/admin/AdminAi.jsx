@@ -170,8 +170,8 @@ function TestRow({ run, silent = false }) {
         <Button type="button" size="sm" busy={test.busy} onClick={() => test.run()}>
           {test.busy ? "Testing…" : "Test it"}
         </Button>
-        {test.status === "done" && (
-          test.result.ok ? (
+        <span role="status">
+          {test.status === "done" && test.result.ok && (
             <span className="verdict faint">
               <Icon name="good" />
               Answered in {test.result.elapsed_ms} ms
@@ -187,12 +187,13 @@ function TestRow({ run, silent = false }) {
                 </>
               )}
             </span>
-          ) : (
-            <span className="verdict bad" role="alert">
-              <Icon name="warning" />
-              {test.result.error}
-            </span>
-          )
+          )}
+        </span>
+        {test.status === "done" && !test.result.ok && (
+          <span className="verdict bad" role="alert">
+            <Icon name="warning" />
+            {test.result.error}
+          </span>
         )}
         {test.failed && (
           <span className="verdict bad" role="alert">

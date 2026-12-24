@@ -14,6 +14,7 @@ import { Link } from "react-router";
 import { addShelfCard } from "../api/shelf.js";
 import { soonestFirst } from "../utils/sessionOrder.js";
 import { sessionPickerLabel } from "../utils/datetime.js";
+import { whyNot } from "../utils/plainError.js";
 
 const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
@@ -74,14 +75,14 @@ export default function AddToShelf({
   }
 
   const add = async () => {
-    if (!sessionId) return;
+    if (busy || !sessionId) return;
     setBusy(true);
     setStatus(null);
     try {
       await addShelfCard(sessionId, card);
       setStatus({ kind: "ok", msg: "Added to the session’s shelf." });
     } catch (e) {
-      setStatus({ kind: "err", msg: e.message });
+      setStatus({ kind: "err", msg: whyNot(e, "add it to the shelf") });
     } finally {
       setBusy(false);
     }
@@ -104,15 +105,16 @@ export default function AddToShelf({
       <button
         type="button"
         onClick={add}
-        disabled={busy || !sessionId}
-        className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+        aria-disabled={busy || undefined}
+        className="text-xs font-medium text-indigo-400 hover:text-indigo-300 aria-disabled:opacity-50 transition"
       >
         {busy ? "Adding…" : label}
       </button>
-      {status && (
-        <span
-          className={`text-xs ${status.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
-        >
+      <span role="status" className="text-xs text-emerald-400">
+        {status?.kind === "ok" ? status.msg : ""}
+      </span>
+      {status?.kind === "err" && (
+        <span role="alert" className="text-xs text-red-400">
           {status.msg}
         </span>
       )}

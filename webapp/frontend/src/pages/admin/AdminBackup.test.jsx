@@ -183,3 +183,33 @@ describe("failures and races (#1681, #1682)", () => {
     expect(screen.getByLabelText("And somewhere else")).toHaveValue("nas:two");
   });
 });
+
+// #1685: a backup destination that never reached the server would stop the
+// off-site copies without a word.
+it("sends every setting as it was filled in", async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const fill = async (label, text) => {
+    const box = await screen.findByLabelText(label);
+    await user.clear(box);
+    await user.type(box, text);
+  };
+  await user.click(await screen.findByRole("switch", { name: "Back up every night" }));
+  await fill("On this machine, in", "/backups/nightly");
+  await fill("Keep the last", "9");
+  await fill("And somewhere else", "b2:qb-offsite");
+  await user.click(screen.getByRole("switch", { name: "Include the recordings" }));
+  await user.click(screen.getByRole("switch", { name: "Include uploaded media" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() =>
+    expect(api.saveBackupConfig).toHaveBeenCalledWith({
+      enabled: true,
+      destination_path: "/backups/nightly",
+      retention_count: 9,
+      remote: "b2:qb-offsite",
+      include_audio: true,
+      include_media: false,
+    }),
+  );
+});

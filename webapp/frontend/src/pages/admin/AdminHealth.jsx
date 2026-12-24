@@ -92,7 +92,9 @@ function Queue() {
                   <th>Model</th>
                   <th>In use</th>
                   <th>Waiting</th>
-                  <th />
+                  <th>
+                    <span className="sr-only">State</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>

@@ -1,0 +1,18 @@
+.copyb {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.copyb__said {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+/* Still in the page when it is empty, so the words are heard when they come;
+   it only stops taking up a gap. */
+.copyb__said:empty {
+  margin-left: calc(-1 * var(--sp-2));
+}

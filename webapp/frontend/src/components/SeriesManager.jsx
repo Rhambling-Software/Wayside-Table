@@ -22,7 +22,7 @@
  * D17's clock.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Busy,
   Button,
@@ -46,11 +46,13 @@ import {
   fetchSeriesSessions,
   updateSeries,
 } from "../api/series.js";
+import { focusSoon } from "../utils/focusSoon.js";
 import { plainClause } from "../utils/plainError.js";
 import { useMinute } from "../utils/when.js";
 import {
   DURATIONS,
   durationLabel,
+  endProblem,
   names,
   occurrenceName,
   reachable,
@@ -143,13 +145,17 @@ function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel
   const [untilDate, setUntilDate] = useState(series.until_date ?? "");
   const [count, setCount] = useState(String(series.count ?? 12));
   const [scope, setScope] = useState("future_unmaterialized");
+  const [tried, setTried] = useState(false);
+  const endBox = useRef(null);
+  const noEnd = endProblem(endMode, untilDate, count);
+  const endError = tried ? noEnd : null;
 
   const save = useAsync(async () => {
     await updateSeries(series.id, {
       time_of_day: time,
       default_duration_minutes: Number(duration),
-      until_date: endMode === "until" ? untilDate || null : null,
-      count: endMode === "count" ? Number(count) || null : null,
+      until_date: endMode === "until" ? untilDate : null,
+      count: endMode === "count" ? Number(count) : null,
       scope,
     });
     await onSaved();
@@ -182,7 +188,14 @@ function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel
     : [...DURATIONS, Number(duration)].sort((a, b) => a - b);
 
   return (
-    <Form className="qb-series__form" onSubmit={() => save.run()}>
+    <Form
+      className="qb-series__form"
+      onSubmit={() => {
+        setTried(true);
+        if (noEnd) endBox.current?.focus();
+        else save.run();
+      }}
+    >
       <FormTwo>
         <Field
           label="Time"
@@ -221,6 +234,8 @@ function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel
           type="date"
           value={untilDate}
           onChange={(e) => setUntilDate(e.target.value)}
+          error={endError}
+          ref={endBox}
         />
       )}
       {endMode === "count" && (
@@ -231,6 +246,8 @@ function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel
           min="1"
           value={count}
           onChange={(e) => setCount(e.target.value)}
+          error={endError}
+          ref={endBox}
         />
       )}
 
@@ -373,6 +390,8 @@ export function TakeOut({ session, name, onClose, onDone }) {
 
 /* ── The card on the Sessions list ────────────────────────────────────────── */
 
+const manageId = (seriesId) => `series-${seriesId}-manage`;
+
 /** One rule: what it does in a line, and the way into changing it. */
 function SeriesCard({ series, occurrences, unlisted, timezone, open, onToggle, onChanged }) {
   const [stopping, setStopping] = useState(false);
@@ -383,7 +402,7 @@ function SeriesCard({ series, occurrences, unlisted, timezone, open, onToggle, o
           <Icon name="sessions" /> A series{" "}
           {!series.active && <Chip icon="no">Stopped</Chip>}
         </b>
-        <Button variant="ghost" size="sm" onClick={onToggle}>
+        <Button id={manageId(series.id)} variant="ghost" size="sm" aria-expanded={open} onClick={onToggle}>
           {open ? "Close" : "Manage the series"}
         </Button>
       </div>
@@ -411,6 +430,7 @@ function SeriesCard({ series, occurrences, unlisted, timezone, open, onToggle, o
           onDone={async () => {
             setStopping(false);
             await onChanged();
+            focusSoon(manageId(series.id));
           }}
         />
       )}
@@ -444,7 +464,12 @@ export default function SeriesManager({ state, timezone, openId }) {
      is the page, and the card is a thing on top of it. */
   if (state.failed || state.list.length === 0) return null;
 
-  const toggle = (id) => setOpen((was) => (was === id ? null : id));
+  /* Saving or cancelling takes the form away, and a save draws every card
+     again, so the focus goes back to the button that opened it (#1686). */
+  const toggle = (id) => {
+    setOpen((was) => (was === id ? null : id));
+    focusSoon(manageId(id));
+  };
 
   return (
     <>

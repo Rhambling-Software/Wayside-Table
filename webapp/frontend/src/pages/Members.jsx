@@ -63,6 +63,7 @@ import {
   Busy,
   Button,
   Chip,
+  CopyButton,
   Doc,
   Field,
   Form,
@@ -113,13 +114,12 @@ import {
   listCampaignInvites,
   listJoinRequests,
 } from "../api/invites.js";
-// The three helpers, not the panel: `InvitePanel` is the old page's Tailwind
-// component and CAMP-10 (lane 2b) replaces it, but these are plain functions
-// with tests of their own and one wording between the two pages is the point.
-import { describeExpiry, describeUses, inviteUrl } from "../components/InvitePanel.jsx";
+// Shared with the invites settings page, so a link reads the same on both.
+import { describeExpiry, describeUses, inviteUrl } from "../utils/inviteText.js";
 import { fetchFoundryActors, linkFoundryActor, linkFoundryUser, refreshFoundryActors } from "../api/foundry.js";
 import PronounField from "../components/PronounField.jsx";
 import "./Members.css";
+import { focusSoon } from "../utils/focusSoon.js";
 import { plainError, whyNot } from "../utils/plainError.js";
 
 /* ── Saying it in words ───────────────────────────────────────────────────── */
@@ -294,7 +294,6 @@ const initialOf = (name) => (name ?? "?").trim().charAt(0).toUpperCase() || "?";
  */
 function InviteLink({ campaignId, approval, compact = false }) {
   const [invites, setInvites] = useState(null);
-  const [copied, setCopied] = useState(false);
 
   const load = useAsync(async () => {
     const rows = await listCampaignInvites(campaignId);
@@ -308,21 +307,11 @@ function InviteLink({ campaignId, approval, compact = false }) {
     });
     setInvites((prev) => [invite, ...(prev ?? [])]);
   });
-  const copy = useAsync(async (url) => {
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-  });
 
   const { run } = load;
   useEffect(() => {
     run();
   }, [run, campaignId]);
-
-  useEffect(() => {
-    if (!copied) return undefined;
-    const t = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(t);
-  }, [copied]);
 
   if (invites === null) {
     return load.failed ? (
@@ -340,16 +329,9 @@ function InviteLink({ campaignId, approval, compact = false }) {
       <span className="invp__url" data-testid="invite-link">
         {url}
       </span>
-      {copied ? (
-        <span className="qb-mem__copied" role="status">
-          <Icon name="good" />
-          Copied
-        </span>
-      ) : (
-        <Button variant="primary" size="sm" busy={copy.busy} onClick={() => copy.run(url)}>
-          Copy link
-        </Button>
-      )}
+      <CopyButton text={url} variant="primary" size="sm" refused="Select the link above and copy it yourself.">
+        Copy link
+      </CopyButton>
     </div>
   ) : (
     <Button size="sm" busy={make.busy} onClick={() => make.run()}>
@@ -361,7 +343,6 @@ function InviteLink({ campaignId, approval, compact = false }) {
     return (
       <>
         {link}
-        {copy.failed && <InlineError>Select the link above and copy it yourself.</InlineError>}
         {make.failed && <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>}
       </>
     );
@@ -387,7 +368,6 @@ function InviteLink({ campaignId, approval, compact = false }) {
           ? "Anyone with it can ask to join. You approve each person before they see anything."
           : "Anyone with it joins straight away."}
       </p>
-      {copy.failed && <InlineError>Select the link above and copy it yourself.</InlineError>}
       {make.failed && <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>}
       {url && (
         <div className="row-wrap">
@@ -447,6 +427,17 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
   const failed = answered && Boolean(answer.failed);
   const results = answered && !failed ? answer.found : [];
   const nothing = answered && !failed && results.length === 0;
+  // One region for the whole search, there before it has anything to say: a
+  // live region that arrives with its words is often not read out (#1686).
+  // The count is only spoken, because the list under it already shows it.
+  const looking = key !== null && !answered;
+  const says = looking
+    ? "Looking…"
+    : nothing
+      ? empty(typed)
+      : results.length > 0
+        ? `${results.length} ${results.length === 1 ? "person" : "people"} found.`
+        : "";
 
   return (
     <div className="invp">
@@ -458,7 +449,12 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
         autoComplete="off"
         onChange={(e) => setQ(e.target.value)}
       />
-      {key !== null && !answered && <p className="faint qb-mem__flat">Looking…</p>}
+      <p
+        role="status"
+        className={looking ? "faint qb-mem__flat" : nothing ? "muted qb-mem__flat" : "sr-only"}
+      >
+        {says}
+      </p>
       {failed && (
         <InlineError onRetry={() => setAttempt((n) => n + 1)}>
           The search didn’t answer.
@@ -485,12 +481,7 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
           ))}
         </List>
       )}
-      {nothing && (
-        <>
-          <p className="muted qb-mem__flat">{empty(typed)}</p>
-          {invite}
-        </>
-      )}
+      {nothing && invite}
     </div>
   );
 }
@@ -1110,9 +1101,6 @@ export default function Members() {
   useEffect(() => {
     if (isGm) loadActors();
   }, [isGm, campaignId, loadActors]);
-
-  // After the list has redrawn, put focus where the action was, not on <body>.
-  const focusSoon = (id) => setTimeout(() => document.getElementById(id)?.focus(), 0);
 
   const refetchTimer = useRef(null);
   const mounted = useRef(true);

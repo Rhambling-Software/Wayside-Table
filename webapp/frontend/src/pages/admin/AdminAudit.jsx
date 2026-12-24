@@ -128,8 +128,14 @@ function AuditRow({ entry, open, onToggle }) {
       <tr className={open ? "is-open" : ""}>
         <td className="atbl__date">
           {hasContext && (
-            <button type="button" className="atbl__exp" aria-expanded={open} onClick={onToggle}>
-              {open ? "▾" : "▸"}
+            <button
+              type="button"
+              className="atbl__exp"
+              aria-label={`Details for ${whatHappened(entry.event)}, ${fmtWhen(entry.created_at)}`}
+              aria-expanded={open}
+              onClick={onToggle}
+            >
+              <span aria-hidden="true">{open ? "▾" : "▸"}</span>
             </button>
           )}{" "}
           {fmtWhen(entry.created_at)}

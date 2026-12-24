@@ -11,13 +11,13 @@
  */
 
 import { useState } from "react";
-import { Button } from "../../../ui/index.js";
+import { Button, CopyButton } from "../../../ui/index.js";
 import { createLoreEntry } from "../../../api/campaigns.js";
 import { createLoot } from "../../../api/loot.js";
 import { createQuestPage } from "../../../api/planning.js";
 import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, SelectField, TextField, ToolChips } from "./bits.jsx";
-import { CopyButton, Done, KeepIt, ResultActions } from "./ResultActions.jsx";
+import { Done, KeepIt, ResultActions } from "./ResultActions.jsx";
 import { keepWords, usePrepTools } from "./PrepTools.jsx";
 import { useToolRun } from "./useToolRun.js";
 
@@ -354,7 +354,7 @@ function Rumour({ rumour }) {
             {state.thread === "failed" ? "Not added. Try again" : "As a plot thread"}
           </button>
         )}
-        <CopyButton text={rumour.text} linkish />
+        <CopyButton text={rumour.text} linkish refused="Could not copy" />
       </span>
     </li>
   );

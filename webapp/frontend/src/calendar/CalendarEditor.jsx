@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Banner, Button, Check, Field, Form, FormActions, Icon, InlineError, Modal, Section, Segmented, Select } from "../ui/index.js";
+import { Banner, Button, Check, Field, Form, FormActions, Icon, InlineError, Modal, Saved, Section, Segmented, Select } from "../ui/index.js";
 import { checkCalendar, fetchCalendarFile, loadCalendarFile, removeCalendar, saveCalendar } from "../api/worldCalendar.js";
 import { DateField } from "./DatePicker.jsx";
 import { CalendarPreview } from "./CalendarPreview.jsx";
@@ -606,7 +606,7 @@ export function CalendarEditor({ campaignId, calendar = null, start = null, onSa
               </Button>
             </>
           )}
-          {saved && !dirty && <span className="faint">Saved.</span>}
+          <Saved show={saved && !dirty} />
         </FormActions>
       </Form>
 

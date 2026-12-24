@@ -302,6 +302,25 @@ describe("the series card · changing the rule", () => {
     );
   });
 
+  it.each([
+    ["On a date", "The last day it may fall on", "Choose the day it ends on."],
+    ["After a number of sessions", "How many sessions", "Say how many sessions it runs for."],
+  ])("won’t save “%s” with the box left empty (#1684)", async (mode, box, problem) => {
+    const user = userEvent.setup();
+    setup();
+    await open(user);
+
+    await user.click(screen.getByRole("radio", { name: new RegExp(mode) }));
+    await user.clear(screen.getByLabelText(box));
+    expect(screen.queryByText(problem)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    // The server reads an empty end as "never ends", so nothing is sent.
+    expect(screen.getByLabelText(box)).toHaveAccessibleDescription(problem);
+    expect(screen.getByLabelText(box)).toHaveFocus();
+    expect(seriesApi.updateSeries).not.toHaveBeenCalled();
+  });
+
   it("says the series is as it was when the change did not save", async () => {
     const user = userEvent.setup();
     setup();
@@ -327,6 +346,17 @@ describe("the series card · changing the rule", () => {
     expect(screen.queryByLabelText("Time")).not.toBeInTheDocument();
     expect(seriesApi.updateSeries).not.toHaveBeenCalled();
     expect(seriesApi.fetchCampaignSeries).not.toHaveBeenCalled();
+    // Back to the button that opened it (#1686).
+    await waitFor(() => expect(screen.getByRole("button", { name: "Manage the series" })).toHaveFocus());
+  });
+
+  it("goes back to the button that opened it after a save, too (#1686)", async () => {
+    const user = userEvent.setup();
+    setup();
+    seriesApi.updateSeries.mockResolvedValue({});
+    await open(user);
+    await user.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Manage the series" })).toHaveFocus());
   });
 });
 

@@ -17,6 +17,7 @@ import {
   dateLabel,
   durationLabel,
   endLine,
+  endProblem,
   lowerFirst,
   names,
   occurrenceName,
@@ -189,5 +190,20 @@ describe("seriesText · the sessions it made", () => {
     expect(names([made[0], made[1], made[2]])).toBe(
       "The Coast Road, Ninety Miles of Fog and A Bell, Slowly Rung",
     );
+  });
+});
+
+describe("what is missing from the end (#1684)", () => {
+  it.each([
+    ["open", "", "", null],
+    ["until", "2026-12-24", "", null],
+    ["until", "", "12", "Choose the day it ends on."],
+    ["count", "", "12", null],
+    ["count", "2026-12-24", "", "Say how many sessions it runs for."],
+    ["count", "", "0", "Say how many sessions it runs for."],
+    ["count", "", "-3", "Say how many sessions it runs for."],
+    ["count", "", "2.5", "Say how many sessions it runs for."],
+  ])("%s, date “%s”, number “%s”", (mode, date, count, problem) => {
+    expect(endProblem(mode, date, count)).toBe(problem);
   });
 });

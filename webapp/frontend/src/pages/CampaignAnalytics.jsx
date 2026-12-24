@@ -36,8 +36,8 @@ import {
   Busy,
   Button,
   Chip,
+  CopyButton,
   Doc,
-  Icon,
   InlineError,
   Modal,
   Section,
@@ -57,8 +57,6 @@ import { whyNot } from "../utils/plainError.js";
 import "./CampaignAnalytics.css";
 
 const ANALYTICS = "Analytics";
-/** How long "Copied" stays before the button says Copy again. */
-const COPIED_FOR = 2000;
 
 /* ── A rate ───────────────────────────────────────────────────────────────── */
 
@@ -150,7 +148,6 @@ function WhoComes({ members, label }) {
 
 function Share({ campaignId, token, setToken }) {
   const [asking, setAsking] = useState(null);
-  const [copied, setCopied] = useState(false);
 
   const make = useAsync(async () => {
     const result = await generateAnalyticsShareToken(campaignId);
@@ -162,16 +159,6 @@ function Share({ campaignId, token, setToken }) {
     setToken(null);
     setAsking(null);
   });
-  const copy = useAsync(async (url) => {
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-  });
-
-  useEffect(() => {
-    if (!copied) return undefined;
-    const t = setTimeout(() => setCopied(false), COPIED_FOR);
-    return () => clearTimeout(t);
-  }, [copied]);
 
   // Each question is asked fresh: what went wrong last time is not said again.
   const ask = (what, action) => {
@@ -202,16 +189,7 @@ function Share({ campaignId, token, setToken }) {
           </p>
           <div className="row-wrap qb-an__link">
             <input className="field" readOnly value={url} aria-label="The share link" />
-            {copied ? (
-              <span className="qb-an__copied" role="status">
-                <Icon name="good" />
-                Copied
-              </span>
-            ) : (
-              <Button busy={copy.busy} onClick={() => copy.run(url)}>
-                Copy
-              </Button>
-            )}
+            <CopyButton text={url} refused="Select the link above and copy it yourself." />
             <Button variant="ghost" onClick={() => ask("rotate", make)}>
               Make a new link…
             </Button>
@@ -219,9 +197,6 @@ function Share({ campaignId, token, setToken }) {
               Turn it off…
             </Button>
           </div>
-          {copy.failed && (
-            <InlineError>Select the link above and copy it yourself.</InlineError>
-          )}
         </>
       )}
 

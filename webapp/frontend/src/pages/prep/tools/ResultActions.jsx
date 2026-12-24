@@ -15,7 +15,7 @@
  */
 
 import { useState } from "react";
-import { Button, Icon, Select } from "../../../ui/index.js";
+import { Button, CopyButton, Icon, Select } from "../../../ui/index.js";
 import { createLoreEntry, startAppendDraft } from "../../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../../entryTypes.js";
 import { AddToShelf } from "../AddToShelf.jsx";
@@ -110,35 +110,6 @@ export function SaveToWiki({ text, title: initialTitle = "", kind: initialKind =
         </Button>
       </span>
     </form>
-  );
-}
-
-/** Copy, and "Copied" (PR-142). */
-export function CopyButton({ text, linkish = false }) {
-  const [said, setSaid] = useState(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setSaid("Copied");
-    } catch {
-      setSaid("Could not copy");
-    }
-  };
-  if (said) {
-    return (
-      <span className="ins__state" role="status">
-        {said === "Copied" && <Icon name="good" />} {said}
-      </span>
-    );
-  }
-  return linkish ? (
-    <button type="button" className="linkish linkish--block" onClick={copy}>
-      Copy
-    </button>
-  ) : (
-    <Button size="sm" variant="ghost" onClick={copy}>
-      Copy
-    </Button>
   );
 }
 
@@ -249,7 +220,7 @@ export function ResultActions({ runId, what, text, title, kind, append = null, w
       {append && <AppendTo target={append} text={text} />}
       {children}
       {wiki && <SaveToWiki text={text} title={title} kind={kind} fields={wikiFields} />}
-      {copy && <CopyButton text={text} />}
+      {copy && <CopyButton text={text} size="sm" variant="ghost" refused="Could not copy" />}
     </div>
   );
 }

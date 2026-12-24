@@ -188,3 +188,34 @@ describe("TitleIdeas · the LLM is not answering", () => {
     expect(await screen.findByText(/Quest Board couldn’t fetch title ideas\./)).toBeInTheDocument();
   });
 });
+
+describe("TitleIdeas · by keyboard and by ear (#1686)", () => {
+  const box = () => screen.getByRole("group", { name: "Title ideas" });
+
+  it("keeps the focus when Try again takes itself away, and reads out what came", async () => {
+    const user = userEvent.setup();
+    campaignsApi.fetchSessionTitleSuggestions.mockRejectedValueOnce(new Error("no"));
+    campaignsApi.fetchSessionTitleSuggestions.mockResolvedValue({ suggestions: [] });
+    render(<TitleIdeas campaignId="campaign-1" isGm={false} onSelect={vi.fn()} />);
+
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("No title ideas yet."));
+    expect(box()).toHaveFocus();
+  });
+
+  it("says the ask landed in a region that was there before it", async () => {
+    const user = userEvent.setup();
+    campaignsApi.regenerateSessionTitleSuggestions.mockResolvedValue(undefined);
+    setup();
+    await screen.findByRole("button", { name: "The Coast Road" });
+    const region = screen.getByRole("status");
+    expect(region).toHaveTextContent("");
+
+    await user.click(screen.getByRole("button", { name: /Regenerate/ }));
+
+    await waitFor(() => expect(region).toHaveTextContent("Generating title ideas. Check back in a moment."));
+    expect(region).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+  });
+});

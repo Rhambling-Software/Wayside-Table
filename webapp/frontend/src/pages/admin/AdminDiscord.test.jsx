@@ -54,6 +54,9 @@ describe("AdminDiscord", () => {
     expect(await screen.findByText(/Connected/)).toBeVisible();
     expect(await screen.findByText(/QuestBoard#0420/)).toBeVisible();
     expect(screen.getByText(/in 2 servers/)).toBeVisible();
+    // Each answer is read out, not only drawn (#1686).
+    expect(screen.getByText(/Connected/).closest("[role=status]")).not.toBeNull();
+    expect(screen.getByText(/QuestBoard#0420/).closest("[role=status]")).not.toBeNull();
   });
 
   it("says the key does not match when the bot answers 401", async () => {

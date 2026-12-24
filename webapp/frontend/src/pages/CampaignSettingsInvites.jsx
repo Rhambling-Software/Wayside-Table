@@ -21,13 +21,14 @@
  * it asks nothing and says what it did.
  */
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router";
 import {
   Banner,
   Busy,
   Button,
   Chip,
+  CopyButton,
   Field,
   Form,
   FormActions,
@@ -50,16 +51,12 @@ import {
   revokeCampaignInvite,
   setJoinApproval,
 } from "../api/invites.js";
-// The pure half of the old panel, which is the half that survives: the
-// absolute URL a link is pasted as, and the two sentences a row reads.
-// `InvitePanel` itself is the member page's (D23) and stays where it is.
-import { describeExpiry, describeUses, inviteUrl } from "../components/InvitePanel.jsx";
+// The absolute URL a link is pasted as, and the two sentences a row reads.
+import { describeExpiry, describeUses, inviteUrl } from "../utils/inviteText.js";
 
 const SECTION = settingsSection("invites");
 const LEAD = "Anyone with a working link can join. You decide whether they wait for you first.";
 
-/** How long "Copied" stays before the button says Copy again. */
-const COPIED_FOR = 2000;
 
 /** The expiries the server will take (D92). "" means never. */
 const EXPIRIES = [
@@ -95,24 +92,6 @@ function deadReason(invite) {
 function InviteRow({ invite, onRevoke, onRemove, removing }) {
   const url = inviteUrl(invite.code);
   const live = invite.is_live;
-  const [copied, setCopied] = useState(false);
-
-  const copy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      // A refused clipboard is not an error worth saying anything about: the
-      // link is on screen and selectable, which is the fallback anyway.
-      setCopied(false);
-    }
-  }, [url]);
-
-  useEffect(() => {
-    if (!copied) return undefined;
-    const t = setTimeout(() => setCopied(false), COPIED_FOR);
-    return () => clearTimeout(t);
-  }, [copied]);
 
   return (
     <li className={live ? "ilink" : "ilink ilink--dead"}>
@@ -138,15 +117,10 @@ function InviteRow({ invite, onRevoke, onRemove, removing }) {
       <div className="ilink__acts">
         {live ? (
           <>
-            {copied ? (
-              <span className="qb-set__copied" role="status">
-                <Icon name="good" /> Copied
-              </span>
-            ) : (
-              <Button size="sm" aria-label={invite.label ? `Copy link, ${invite.label}` : "Copy link"} onClick={copy}>
-                Copy link
-              </Button>
-            )}
+            {/* A refusal says nothing: the link is on screen to select. */}
+            <CopyButton text={url} size="sm" aria-label={invite.label ? `Copy link, ${invite.label}` : "Copy link"}>
+              Copy link
+            </CopyButton>
             <Button
               variant="ghost"
               size="sm"

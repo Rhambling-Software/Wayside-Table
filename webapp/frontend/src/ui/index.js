@@ -19,6 +19,7 @@ export { Icon, ICON_NAMES } from "./Icon/index.jsx";
 
 // Controls
 export { Button } from "./Button/index.jsx";
+export { CopyButton } from "./CopyButton/index.jsx";
 export { Field, Select, Textarea } from "./Field/index.jsx";
 export { Form, FormActions, FormTwo } from "./Form/index.jsx";
 export { Choices, Check } from "./Choices/index.jsx";
@@ -44,6 +45,7 @@ export { DateTime } from "./DateTime/index.jsx";
 export { Banner } from "./Banner/index.jsx";
 export { InlineError } from "./InlineError/index.jsx";
 export { SaveState } from "./SaveState/index.jsx";
+export { Saved } from "./Saved/index.jsx";
 export { Busy, useElapsed } from "./Busy/index.jsx";
 export { Stop } from "./Stop/index.jsx";
 

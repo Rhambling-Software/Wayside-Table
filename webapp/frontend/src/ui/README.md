@@ -34,7 +34,9 @@ The component library the redesign is built on: lane 0 of the v4.5.0 build (#364
 - **The Book owns the `<main>`.** `Book` renders its children inside `<main class="book__main">`,
   so a page never adds a second one.
 - **Accessibility is a rule, not a pass** (#367, WCAG 2.2 AA): roles and names on everything;
-  a disabled control says why (`Button why`); busy work is announced (`Busy`, `SaveState`);
+  a disabled control says why (`Button why`); busy and finished work is announced (`Busy`, `SaveState`, `Saved`);
+  a control that leaves the page when pressed hands its focus on (`focusSoon`), or does not
+  leave (`CopyButton`);
   status is never colour alone; focus is visible; touch targets are `--touch` (44 px) at
   minimum; no toasts.
 - **The rules as code**: D12's tiers live in `Modal` (`tier="confirm" | "typed"`; tier one is a

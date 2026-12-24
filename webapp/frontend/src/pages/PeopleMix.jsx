@@ -9,10 +9,11 @@
  * as nothing at all.
  */
 
-import { useEffect, useState } from "react";
-import { Button, ChipButton, Field, Form, FormActions, InlineError, Section } from "../ui/index.js";
+import { useEffect, useRef, useState } from "react";
+import { Button, ChipButton, Field, Form, FormActions, InlineError, Saved, Section } from "../ui/index.js";
 import { updateCampaign } from "../api/campaigns.js";
 import { FIVE_FORMS, NEOPRONOUNS, joinForms } from "../pronouns.js";
+import { focusSoon } from "../utils/focusSoon.js";
 import { landWhole } from "../utils/landSave.js";
 import { whyNot } from "../utils/plainError.js";
 
@@ -43,6 +44,7 @@ export default function PeopleMix({ campaignId, initial, onDirty }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [done, setDone] = useState(false);
+  const own = useRef(null);
   const dirty = !same(mix, saved);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -62,8 +64,17 @@ export default function PeopleMix({ campaignId, initial, onDirty }) {
   const addCustom = () => {
     setMix((m) => ({ ...m, custom: [...m.custom, forms.map((f) => f.trim().toLowerCase())] }));
     setForms(["", "", "", "", ""]);
+    // The button is off again until the next set is typed (#1686).
+    focusSoon(() => own.current?.querySelector("input"));
   };
-  const removeCustom = (i) => setMix((m) => ({ ...m, custom: m.custom.filter((_, j) => j !== i) }));
+  const removeCustom = (i) => {
+    setMix((m) => ({ ...m, custom: m.custom.filter((_, j) => j !== i) }));
+    // On to the set that took its place, else the one before, else the form.
+    focusSoon(() => {
+      const left = own.current?.querySelectorAll("li button") ?? [];
+      return left[i] ?? left[i - 1] ?? own.current?.querySelector("input");
+    });
+  };
 
   const send = async (value) => {
     setBusy(true);
@@ -111,7 +122,7 @@ export default function PeopleMix({ campaignId, initial, onDirty }) {
             ))}
           </span>
         </fieldset>
-        <fieldset className="stack-2">
+        <fieldset className="stack-2" ref={own}>
           <legend className="form__lab">Sets of your own</legend>
           {mix.custom.length > 0 && (
             <ul className="row-wrap" aria-label="Sets of your own">
@@ -154,7 +165,7 @@ export default function PeopleMix({ campaignId, initial, onDirty }) {
           <Button type="button" disabled={busy || same(saved, DEFAULT)} onClick={() => send(null)}>
             Back to the default
           </Button>
-          {done && !dirty && <span className="faint">Saved.</span>}
+          <Saved show={done && !dirty} />
         </FormActions>
       </Form>
     </Section>

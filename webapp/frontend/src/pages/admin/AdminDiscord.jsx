@@ -32,7 +32,8 @@ import { whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 import FoundryWorlds from "./FoundryWorlds.jsx";
 
-/** "Connected", "Unreachable", or nothing yet. */
+/** "Connected", "Unreachable", or nothing yet. The form draws both lines inside
+ *  a region that is there before they are, so either answer is read out. */
 function ConnectionLine({ ping }) {
   if (ping.status !== "done") return null;
   return ping.result.reachable ? (
@@ -41,7 +42,7 @@ function ConnectionLine({ ping }) {
       Connected{ping.result.latency_ms != null && ` · answered in ${ping.result.latency_ms} ms`}
     </span>
   ) : (
-    <span className="verdict bad" role="alert">
+    <span className="verdict bad">
       <Icon name="warning" />
       Not answering{ping.result.error ? ` — ${ping.result.error}` : ""}
     </span>
@@ -54,7 +55,7 @@ function IdentityLine({ identity }) {
   const r = identity.result;
   if (!r.reachable) {
     return (
-      <span className="verdict bad" role="alert">
+      <span className="verdict bad">
         <Icon name="warning" />
         {r.detail || "The bot didn’t answer."}
       </span>
@@ -62,7 +63,7 @@ function IdentityLine({ identity }) {
   }
   if (r.key_ok === false) {
     return (
-      <span className="verdict bad" role="alert">
+      <span className="verdict bad">
         <Icon name="warning" />
         {r.detail}
       </span>
@@ -70,7 +71,7 @@ function IdentityLine({ identity }) {
   }
   if (r.key_ok === null) {
     return (
-      <span className="verdict bad" role="alert">
+      <span className="verdict bad">
         <Icon name="warning" />
         {r.detail}
       </span>
@@ -94,7 +95,7 @@ function IdentityLine({ identity }) {
   }
   if (r.reason === "token refused") {
     return (
-      <span className="verdict bad" role="alert">
+      <span className="verdict bad">
         <Icon name="warning" />
         Discord refused the token. It may have been reset in the developer portal. Put the new one in the bot’s
         own <code>DISCORD_BOT_TOKEN</code> and restart it.
@@ -103,14 +104,14 @@ function IdentityLine({ identity }) {
   }
   if (r.reason === "no token") {
     return (
-      <span className="verdict bad" role="alert">
+      <span className="verdict bad">
         <Icon name="warning" />
         No Discord token set. Set the bot’s own <code>DISCORD_BOT_TOKEN</code> and restart it.
       </span>
     );
   }
   return (
-    <span className="verdict bad" role="alert">
+    <span className="verdict bad">
       <Icon name="warning" />
       Not signed in to Discord. Check the bot’s own <code>DISCORD_BOT_TOKEN</code>.
     </span>
@@ -213,9 +214,13 @@ function DiscordForm({ settings }) {
           <Button type="button" size="sm" busy={ping.busy || identity.busy} onClick={checkIt} disabled={!botUrl}>
             Check it
           </Button>
-          <ConnectionLine ping={ping} />
+          <span role="status">
+            <ConnectionLine ping={ping} />
+          </span>
         </div>
-        <IdentityLine identity={identity} />
+        <div role="status">
+          <IdentityLine identity={identity} />
+        </div>
         <p className="form__hint">
           Asks the bot who it is signed in to Discord as, and how many servers it is in. It posts nothing; a
           campaign tests its own channel from its own Settings. Nothing on this page sends a message anywhere.

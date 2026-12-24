@@ -7,7 +7,7 @@
  * an offer another administrator accepts.
  */
 
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   Banner,
@@ -31,6 +31,7 @@ import {
   offerServerOwnership,
   saveMemberSearchScope,
 } from "../../api/admin.js";
+import { focusSoon } from "../../utils/focusSoon.js";
 import { whyNot } from "../../utils/plainError.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
@@ -266,16 +267,26 @@ function SearchScope() {
 
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
+const detailsId = (userId) => `user-${userId}-details`;
+
 export default function AdminUsers() {
   const { user: me } = useAuth();
-  const list = useAsync(fetchAdminUsers, { immediate: true });
-  const ownerInfo = useAsync(fetchServerOwner, { immediate: true });
+  // `keep`: a change reads the list again, and the table must not go away
+  // under the button that was just pressed (#1686).
+  const list = useAsync(fetchAdminUsers, { immediate: true, keep: true });
+  const ownerInfo = useAsync(fetchServerOwner, { immediate: true, keep: true });
+  const [working, setWorking] = useState(false); // Undo or Withdraw, on its way
   const [expanded, setExpanded] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [undo, setUndo] = useState(null); // { user } just demoted
   const [makeTarget, setMakeTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [handingOn, setHandingOn] = useState(false);
+
+  const [withdrawn, setWithdrawn] = useState(null); // the offer just taken back, until the server says so
+  const table = useRef(null);
+  const offered = ownerInfo.result?.open_offer ?? null;
+  const openOffer = offered && offered.id !== withdrawn ? offered : null;
 
   const reload = () => {
     list.retry();
@@ -296,34 +307,41 @@ export default function AdminUsers() {
   };
 
   const undoRemove = async () => {
-    if (!undo) return;
+    if (!undo || working) return;
     setActionError(null);
+    setWorking(true);
     try {
       await setAdminStatus(undo.user.id, true);
       setUndo(null);
       list.retry();
+      // The banner goes and takes its button with it: back to their row.
+      focusSoon(() => document.getElementById(detailsId(undo.user.id)) ?? table.current);
     } catch (e) {
       setActionError(
         `${undo.user.effective_display_name} is still not an administrator. ${whyNot(e, "make the change")}`,
       );
+    } finally {
+      setWorking(false);
     }
   };
 
   const cancelOffer = async () => {
-    if (ownerInfo.status !== "done" || !ownerInfo.result.open_offer) return;
+    if (!openOffer || working) return;
     setActionError(null);
+    setWorking(true);
     try {
-      await cancelServerOwnershipOffer(ownerInfo.result.open_offer.id);
+      await cancelServerOwnershipOffer(openOffer.id);
+      setWithdrawn(openOffer.id);
       reload();
+      focusSoon(() => table.current);
     } catch (e) {
       setActionError(`The offer still stands. ${whyNot(e, "withdraw it")}`);
+    } finally {
+      setWorking(false);
     }
   };
 
-  // Only the offer comes from `ownerInfo`; the table doesn't wait on a failed one.
-  const busy = list.status !== "done" || (ownerInfo.status !== "done" && !ownerInfo.failed);
-  const users = list.status === "done" ? list.result : [];
-  const openOffer = ownerInfo.status === "done" ? ownerInfo.result.open_offer : null;
+  const users = list.result ?? [];
   const admins = users.filter((u) => u.is_admin && u.id !== me?.id);
 
   return (
@@ -338,7 +356,7 @@ export default function AdminUsers() {
           kind="quiet"
           title={`${undo.user.effective_display_name} is no longer an administrator`}
           actions={
-            <Button size="sm" onClick={undoRemove}>
+            <Button size="sm" busy={working} onClick={undoRemove}>
               Undo
             </Button>
           }
@@ -354,7 +372,7 @@ export default function AdminUsers() {
           kind="quiet"
           title={`Offered to ${admins.find((a) => a.id === openOffer.to_user_id)?.effective_display_name ?? "an administrator"}`}
           actions={
-            <Button size="sm" onClick={cancelOffer}>
+            <Button size="sm" busy={working} onClick={cancelOffer}>
               Withdraw the offer
             </Button>
           }
@@ -363,17 +381,18 @@ export default function AdminUsers() {
         </Banner>
       )}
 
-      {list.failed ? (
+      {list.failed && (
         <Banner kind="warn" title="Quest Board couldn’t load the accounts" actions={<Button size="sm" onClick={reload}>Try again</Button>}>
-          Nothing has changed.
+          {list.result ? "What’s shown here may be out of date." : "Nothing has changed."}
         </Banner>
-      ) : busy ? (
-        <Busy>Loading everyone…</Busy>
+      )}
+      {!list.result ? (
+        !list.failed && <Busy>Loading everyone…</Busy>
       ) : (
         <Section first>
           {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-          <div className="tscroll" role="region" aria-label="Everyone on this server" tabIndex={0}>
+          <div className="tscroll" role="region" aria-label="Everyone on this server" tabIndex={0} ref={table}>
             <table className="atbl atbl--wide">
               <thead>
                 <tr>
@@ -381,8 +400,12 @@ export default function AdminUsers() {
                   <th>Email</th>
                   <th className="atbl__date">Last here</th>
                   <th className="atbl__date">Joined</th>
-                  <th />
-                  <th />
+                  <th>
+                    <span className="sr-only">Role</span>
+                  </th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -397,13 +420,15 @@ export default function AdminUsers() {
                             <button
                               type="button"
                               className="atbl__exp"
+                              id={detailsId(u.id)}
+                              aria-label={`Details for ${u.effective_display_name}`}
                               aria-expanded={open}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setExpanded(open ? null : u.id);
                               }}
                             >
-                              {open ? "▾" : "▸"}
+                              <span aria-hidden="true">{open ? "▾" : "▸"}</span>
                             </button>{" "}
                             <b>{u.display_name_override ? u.effective_display_name : u.display_name}</b>
                             {u.is_server_owner && <Chip kind="on">Owner</Chip>}
@@ -479,6 +504,8 @@ export default function AdminUsers() {
         onDone={() => {
           setDeleteTarget(null);
           list.retry();
+          // Their row is about to go, and the Delete button with it.
+          focusSoon(() => table.current);
         }}
       />
       <HandServerModal

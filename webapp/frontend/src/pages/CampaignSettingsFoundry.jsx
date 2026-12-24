@@ -24,6 +24,7 @@ import { useParams } from "react-router";
 import {
   Busy,
   Button,
+  CopyButton,
   Icon,
   InlineError,
   Modal,
@@ -89,15 +90,6 @@ export function spellCode(code) {
 const dayOf = (iso) =>
   new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // A refused clipboard is not worth a message: the text is on screen and
-    // selectable, which is the fallback anyway.
-  }
-}
-
 /* ── Step 1: the module ───────────────────────────────────────────────────── */
 
 function Install({ url }) {
@@ -121,9 +113,9 @@ function Install({ url }) {
           aria-label="Manifest URL"
           onFocus={(e) => e.target.select()}
         />
-        <Button aria-label="Copy the manifest link" onClick={() => copyText(url)}>
+        <CopyButton text={url} aria-label="Copy the manifest link">
           Copy link
-        </Button>
+        </CopyButton>
       </div>
       <p className="faint fdy__note">
         Then turn it on in your world’s Manage Modules. It needs Foundry 14.
@@ -164,9 +156,9 @@ function Code({ campaignId, again, first = false }) {
             their own code.
           </p>
           <div className="row-wrap" style={{ marginTop: "var(--sp-2)" }}>
-            <Button aria-label="Copy the code" onClick={() => copyText(code)}>
+            <CopyButton text={code} aria-label="Copy the code">
               Copy code
-            </Button>
+            </CopyButton>
             <Button variant="ghost" busy={make.busy} onClick={() => make.run()}>
               Make a new code
             </Button>

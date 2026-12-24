@@ -484,7 +484,9 @@ function RecordingsTable() {
               <tr>
                 <th className="atbl__prose">Recording</th>
                 <th>Where it stands</th>
-                <th />
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>

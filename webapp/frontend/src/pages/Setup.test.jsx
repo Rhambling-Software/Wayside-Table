@@ -252,6 +252,8 @@ describe("every step can be left, either way (D70)", () => {
       expect.objectContaining({ destination_path: "nightly", retention_count: 14 }),
     );
     expect(api.recordSetupStep).toHaveBeenCalledWith("backups", "done");
+    // The next step starts at its own title (#1686).
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 
   it("does not move on when the save failed, and says so", async () => {

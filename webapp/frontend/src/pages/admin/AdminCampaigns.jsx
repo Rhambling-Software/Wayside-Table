@@ -119,7 +119,7 @@ function fmtDay(iso) {
 }
 
 export default function AdminCampaigns() {
-  const load = useAsync(fetchEveryCampaign, { immediate: true });
+  const load = useAsync(fetchEveryCampaign, { immediate: true, keep: true });
   const [handingOn, setHandingOn] = useState(null);
 
   return (
@@ -127,10 +127,11 @@ export default function AdminCampaigns() {
       section="Campaigns"
       lead="Every campaign on this server, whether you’re in it or not. What’s in each is its members’ business: this is who and how, never what."
     >
-      {load.failed ? (
+      {load.failed && (
         <Banner kind="warn" title="Quest Board couldn’t load the campaigns" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
-      ) : load.status !== "done" ? (
-        <Busy>Loading every campaign…</Busy>
+      )}
+      {!load.result ? (
+        !load.failed && <Busy>Loading every campaign…</Busy>
       ) : load.result.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>No campaigns on this server yet.</p>
       ) : (
@@ -148,7 +149,9 @@ export default function AdminCampaigns() {
                   <th>Discord</th>
                   <th>Keeps its own</th>
                   <th className="atbl__date">Started</th>
-                  <th />
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -203,6 +206,9 @@ export default function AdminCampaigns() {
       )}
 
       <HandOnModal
+        // A fresh instance per campaign (and once more on close): the person
+        // picked for one must never be sent for another (#1683).
+        key={`hand-${handingOn?.id ?? "closed"}`}
         campaign={handingOn}
         open={Boolean(handingOn)}
         onClose={() => setHandingOn(null)}
