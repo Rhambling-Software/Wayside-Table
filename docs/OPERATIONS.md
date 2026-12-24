@@ -1839,7 +1839,7 @@ let out and what was deleted.
 > recoverable system.**
 >
 > Sensitive settings (the Whisper and LLM endpoints and keys, the SMTP
-> password, the bot API key) are encrypted at rest with a key derived from
+> password, the bot API key, the backup settings) are encrypted at rest with a key derived from
 > `SECRET_KEY`. That value lives in `.env`, which is **not** in the database
 > and therefore **not** in any database dump. (There is no stored Discord bot
 > token any more, D139: the bot signs in with its own environment's
@@ -1852,7 +1852,7 @@ let out and what was deleted.
 >
 > So: **back up `.env` alongside the database, and store it somewhere the
 > database dump is not.** If you have lost the key, expect to re-enter every
-> setting in Admin → AI models and Admin → Discord and to rotate the bot API key on both sides.
+> setting in Admin → AI models, Admin → Discord and Admin → Backup and to rotate the bot API key on both sides.
 >
 > After any restore, check the startup log for:
 >
@@ -2009,8 +2009,11 @@ can use a named remote instead. It works, and the credentials are **write-only**
 (#795): `GET /api/admin/backup/config` and the audit log only ever return the
 parameter block redacted, and saving the form again without touching the field
 keeps what is stored rather than overwriting it with the redacted placeholder.
-Even so, a named remote keeps the credentials out of the application database
-entirely, which a write-only field can't do.
+You can change the folder after `<redacted>:` and the stored credentials are
+kept; to change anything before it, type the whole destination again. The
+backup settings are encrypted at rest with `SECRET_KEY`. Even so, a named remote
+keeps the credentials out of the application database entirely, which a
+write-only field can't do.
 
 #### Including the audio volume
 

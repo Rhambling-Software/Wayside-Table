@@ -462,6 +462,7 @@ const SECRET_NAMES = {
   whisper_config: "the transcriber’s key",
   llm_config: "the summariser’s key",
   smtp_config: "the mail password",
+  backup_config: "the backup settings",
 };
 
 const secretName = (key) => SECRET_NAMES[key] ?? key;

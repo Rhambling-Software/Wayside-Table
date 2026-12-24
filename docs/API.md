@@ -12164,8 +12164,11 @@ that omits them leaves whatever is stored unchanged rather than clearing it.
 - Sent back exactly as `GET` returned it (the redacted form); keep the stored
   value, credentials included. This is what a normal form save does when the
   admin never touched the field.
+- The redacted form with only the folder after `<redacted>:` changed; keep the
+  stored credentials and use the new folder (#1604). The redacted form with
+  anything else changed is a `400`.
 - `""`: clear it.
-- Anything else: validated (`redact_remote`'s shape rules) and stored as
+- Anything else: validated (`validate_remote`'s shape rules) and stored as
   typed.
 
 **Request body:**

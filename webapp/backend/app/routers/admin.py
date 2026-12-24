@@ -978,10 +978,10 @@ async def set_backup_config_endpoint(
 
     ``remote`` follows the write-only pattern of #795: a client sends back
     exactly what the GET returned (the redacted form) when the field was left
-    untouched, and that is recognised here and does **not** overwrite the
-    stored credentials with their own redacted shadow. Anything else typed in
-    that field is validated and stored as-is, including an empty string,
-    which clears it.
+    untouched, or that form with another folder, and the stored credentials
+    are kept in both cases (``restore_remote``, #1604). The redacted form with
+    anything else changed is a 400. Anything else typed in that field is
+    validated and stored as-is, including an empty string, which clears it.
     """
     from app.services import audit_service
     from app.services.settings_service import (
@@ -990,7 +990,11 @@ async def set_backup_config_endpoint(
         set_setting,
     )
 
-    from app.services.backup_offsite_service import redact_remote, validate_remote
+    from app.services.backup_offsite_service import (
+        redact_remote,
+        restore_remote,
+        validate_remote,
+    )
 
     try:
         normalized_destination = normalize_backup_destination(data.destination_path)
@@ -1009,7 +1013,7 @@ async def set_backup_config_endpoint(
             # than store the redacted placeholder over it.
             remote = existing.remote
         else:
-            remote = validate_remote(data.remote)
+            remote = validate_remote(restore_remote(data.remote, existing.remote))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     include_audio = (

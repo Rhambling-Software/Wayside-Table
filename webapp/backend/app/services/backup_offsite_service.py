@@ -42,6 +42,10 @@ class OffsiteBackupError(RuntimeError):
     """Raised when a backup could not be placed off-host."""
 
 
+# What stands in for a parameter block wherever a remote is shown.
+REDACTED = "<redacted>"
+
+
 def redact_remote(remote: str) -> str:
     """Hide anything secret in a remote spec before it reaches a log or the DB.
 
@@ -78,10 +82,37 @@ def redact_remote(remote: str) -> str:
     if match:
         rest = remote[match.end() :]
         path = rest.rpartition(":")[2] if ":" in rest else ""
-        return f"{match.group(1)}{match.group(2)},<redacted>:{path}"
+        return f"{match.group(1)}{match.group(2)},{REDACTED}:{path}"
     if remote.startswith(":"):
-        return ":<redacted>"
+        return f":{REDACTED}"
     return remote
+
+
+def restore_remote(typed: str, stored: str) -> str:
+    """The remote an administrator means by *typed*, given what is *stored*.
+
+    The form shows :func:`redact_remote`'s version of the stored value, so what
+    comes back may still have the placeholder in it (#1604). If only the folder
+    after it changed, the stored parameters are put back in its place. If
+    anything before the folder changed, the stored parameters may not belong
+    to the new destination, so it is refused rather than guessed at.
+    """
+    trimmed = typed.strip()
+    if REDACTED not in trimmed:
+        return typed
+    shown = redact_remote(stored)
+    if trimmed == shown:
+        return stored
+    marker = f",{REDACTED}:"
+    if marker in shown:
+        kept = shown[: shown.index(marker) + len(marker)]
+        folder = trimmed[len(kept) :]
+        if trimmed.startswith(kept) and REDACTED not in folder:
+            return f"{stored.rpartition(':')[0]}:{folder}"
+    raise ValueError(
+        "The saved keys can only be kept when nothing but the folder changes. "
+        "Type the whole destination again, including its keys."
+    )
 
 
 def validate_remote(remote: str | None) -> str:
@@ -113,6 +144,13 @@ def validate_remote(remote: str | None) -> str:
     # different privileges, and --config or --dump would bridge them.
     if trimmed.startswith("-"):
         raise ValueError("Remote must not begin with '-'")
+
+    # The placeholder is never a real destination (see restore_remote).
+    if REDACTED in trimmed:
+        raise ValueError(
+            f"Remote still has {REDACTED} in it. "
+            "Type the whole destination again, including its keys."
+        )
 
     # Either ":backend,params:path" (inline) or "name:path" (configured remote).
     #

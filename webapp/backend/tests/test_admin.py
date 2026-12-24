@@ -1126,6 +1126,51 @@ async def test_admin_save_without_touching_the_redacted_remote_keeps_it(
     assert stored.retention_count == 5
 
 
+async def _save_remote(client: AsyncClient, remote: str):
+    return await client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": ".",
+            "retention_count": 3,
+            "remote": remote,
+        },
+    )
+
+
+async def test_admin_changing_only_the_folder_keeps_the_credentials(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """#1604: the redacted form with another folder keeps the stored keys."""
+    from app.services.settings_service import get_backup_config
+
+    await _save_remote(admin_client, ":s3,secret_access_key=LEAKYVALUE:bucket/path")
+
+    resp = await _save_remote(admin_client, ":s3,<redacted>:bucket/new")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["remote"] == ":s3,<redacted>:bucket/new"
+    assert resp.json()["credentials_set"] is True
+    stored = await get_backup_config(db)
+    assert stored.remote == ":s3,secret_access_key=LEAKYVALUE:bucket/new"
+
+
+async def test_admin_changing_the_storage_kind_asks_for_the_keys_again(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """#1604: the stored keys never go to another destination, and the
+    placeholder is never saved."""
+    from app.services.settings_service import get_backup_config
+
+    original = ":s3,secret_access_key=LEAKYVALUE:bucket/path"
+    await _save_remote(admin_client, original)
+
+    resp = await _save_remote(admin_client, ":sftp,<redacted>:bucket/path")
+    assert resp.status_code == 400
+    assert "Type the whole destination again" in resp.json()["detail"]
+    assert "LEAKYVALUE" not in resp.text
+    assert (await get_backup_config(db)).remote == original
+
+
 async def test_admin_clearing_the_remote_field_removes_it(admin_client: AsyncClient):
     await admin_client.put(
         "/api/admin/backup/config",

@@ -20,6 +20,7 @@ from app.models.backup_log import BackupLog, BackupStatus
 from app.services.backup_offsite_service import (
     OffsiteBackupError,
     redact_remote,
+    restore_remote,
     ship_to_remote,
     snapshot_directory,
     validate_remote,
@@ -781,6 +782,52 @@ async def test_the_backup_log_reply_never_carries_an_unredacted_remote(admin_cli
     assert resp.status_code == 200
     assert "LEAKYNAMED" not in resp.text
     assert "s3-backups,<redacted>:bucket" in resp.text
+
+
+# ── The redacted form coming back from the form (#1604) ───────────────────────
+
+
+@pytest.mark.parametrize(
+    "stored, typed, meant",
+    [
+        (":s3,key=K:a/b", ":s3,<redacted>:a/b", ":s3,key=K:a/b"),
+        (":s3,key=K:a/b", " :s3,<redacted>:c ", ":s3,key=K:c"),
+        ("nas,pass=K:a", "nas,<redacted>:b", "nas,pass=K:b"),
+        # A quoted value with colons in it stays whole.
+        (
+            ':s3,endpoint="https://x:9000",key=K:a',
+            ":s3,<redacted>:b",
+            ':s3,endpoint="https://x:9000",key=K:b',
+        ),
+        # Nothing redacted: what was typed is what is meant.
+        (":s3,key=K:a", "nas:a", "nas:a"),
+        (":s3,key=K:a", "", ""),
+    ],
+)
+def test_restore_remote(stored, typed, meant):
+    assert restore_remote(typed, stored) == meant
+
+
+@pytest.mark.parametrize(
+    "stored, typed",
+    [
+        (":s3,key=K:a", ":b2,<redacted>:a"),
+        (":s3,key=K:a", "s3,<redacted>:a"),
+        (":s3,key=K:a", ":s3,<redacted>,endpoint=x:a"),
+        (":s3,key=K:a", ":s3,<redacted>:<redacted>"),
+        ("nas:a", "nas,<redacted>:a"),
+        ("", ":s3,<redacted>:a"),
+    ],
+)
+def test_restore_remote_refuses_when_more_than_the_folder_changed(stored, typed):
+    with pytest.raises(ValueError, match="whole destination") as refused:
+        restore_remote(typed, stored)
+    assert "key=K" not in str(refused.value)
+
+
+def test_validate_remote_refuses_the_placeholder():
+    with pytest.raises(ValueError, match="whole destination"):
+        validate_remote(":s3,<redacted>:a")
 
 
 # ── Config compatibility ──────────────────────────────────────────────────────

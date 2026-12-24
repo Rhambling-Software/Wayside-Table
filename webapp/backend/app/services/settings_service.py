@@ -459,6 +459,7 @@ _ENCRYPTED_KEYS = {
     KEY_WHISPER,  # contains api_key
     KEY_LLM,  # contains api_key
     KEY_BOT_API_KEY,  # the bot authentication key
+    KEY_BACKUP_CONFIG,  # the off-host destination can carry storage keys (#1604)
 }
 
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
@@ -717,6 +718,20 @@ class EncryptedSettingsAudit:
         return bool(self.undecryptable) or self.campaign_keys_undecryptable > 0
 
 
+def _holds_a_secret(key: str, value: dict) -> bool:
+    """Whether a plaintext row had a credential in it, so "rotate it" is true.
+
+    Backup settings are the exception: most have no off-host destination, or
+    one whose keys live in rclone's own configuration.
+    """
+    if key != KEY_BACKUP_CONFIG:
+        return True
+    from app.services.backup_offsite_service import redact_remote
+
+    remote = value.get("remote") or ""
+    return redact_remote(remote) != remote
+
+
 async def upgrade_plaintext_settings(db: AsyncSession) -> list[str]:
     """Rewrite every plaintext _ENCRYPTED_KEYS row through ``encrypt_setting``
     and commit (#428). Idempotent: an already-encrypted row is left alone.
@@ -733,8 +748,12 @@ async def upgrade_plaintext_settings(db: AsyncSession) -> list[str]:
     for row in result.scalars().all():
         if row.value is None or is_encrypted(row.value):
             continue
+        held_secret = _holds_a_secret(row.key, row.value)
         row.value = encrypt_setting(row.value)
         upgraded.append(row.key)
+        if not held_secret:
+            log.info("Setting %r is now encrypted. It held no credential.", row.key)
+            continue
         log.warning(
             "Setting %r was stored in PLAINTEXT and has been re-encrypted. "
             "It was readable in the database and in every backup taken "

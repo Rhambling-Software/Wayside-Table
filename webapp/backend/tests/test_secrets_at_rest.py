@@ -314,3 +314,27 @@ async def test_read_audit_is_a_pure_read_and_upgrade_is_idempotent(db):
     assert await upgrade_plaintext_settings(db) == [key]
     assert is_encrypted(await _stored_value(db, key))
     assert await upgrade_plaintext_settings(db) == []
+
+
+@pytest.mark.parametrize(
+    "remote, rotate",
+    [(":s3,secret_access_key=K:bucket", True), ("nas:bucket", False), ("", False)],
+)
+async def test_backup_settings_are_encrypted_and_rotation_is_only_asked_when_true(
+    db, caplog, remote, rotate
+):
+    """#1604: an old plaintext row is upgraded, and only one with keys in its
+    destination asks for them to be replaced."""
+    key = settings_service.KEY_BACKUP_CONFIG
+    value = {"enabled": True, "destination_path": ".", "remote": remote}
+    db.add(AppSetting(key=key, value=value))
+    await db.flush()
+
+    with caplog.at_level("INFO"):
+        assert await settings_service.upgrade_plaintext_settings(db) == [key]
+
+    assert is_encrypted(await _stored_value(db, key))
+    assert (await settings_service.get_backup_config(db)).remote == remote
+    asked = [r for r in caplog.records if "rotate this credential" in r.message]
+    assert bool(asked) is rotate
+    assert "secret_access_key" not in caplog.text
