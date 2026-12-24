@@ -382,6 +382,32 @@ async def test_two_cards_on_one_shelf_become_one(db, world):
     assert (reveal.lore_entry_id, reveal.shelf_card_id) == (target_id, kept_id)
 
 
+@pytest.mark.parametrize("off_with_pin", [True, False])
+async def test_a_card_the_gm_took_off_stays_off_after_a_merge(db, world, off_with_pin):
+    """Pinning again brings back a card only when the pin took off both (#1597)."""
+    target, source = await _pages(db, world)
+
+    def card(page, off_with_pin):
+        return ShelfCard(
+            session_id=world.upcoming.id,
+            card_kind="lore",
+            lore_entry_id=page.id,
+            removed_at=NOW,
+            off_with_pin=off_with_pin,
+        )
+
+    kept, gone = card(target, True), card(source, off_with_pin)
+    db.add_all([kept, gone])
+    await db.flush()
+    kept_id = kept.id
+
+    await _merge_then_purge(db, world, target, source)
+
+    left = await db.get(ShelfCard, kept_id)
+    assert left.removed_at is not None
+    assert left.off_with_pin is off_with_pin
+
+
 async def _objectives(db, page_id):
     return (
         (

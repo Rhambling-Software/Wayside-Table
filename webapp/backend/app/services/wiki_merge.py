@@ -73,7 +73,7 @@ from app.models.shelf_pin import ShelfPin
 from app.models.shelf_reveal import ShelfReveal
 from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
-from app.services import wiki_audience, wiki_feed, wiki_links
+from app.services import shelf_service, wiki_audience, wiki_feed, wiki_links
 from app.services.audience_service import (
     AUDIENCE_GM,
     AUDIENCE_PARTY,
@@ -361,7 +361,11 @@ async def _move_shelf_cards(
             # Hit points and the like, when only the other page had a sheet.
             kept.resources = card.resources
         if card.removed_at is None:
-            kept.removed_at = None
+            if kept.removed_at is not None:
+                shelf_service.put_back(kept)
+        elif not card.off_with_pin:
+            # The GM took the other one off, so a pin doesn't bring this back.
+            kept.off_with_pin = False
         await _repoint(db, ShelfReveal.shelf_card_id, card.id, kept.id)
         await db.delete(card)
     await db.flush()

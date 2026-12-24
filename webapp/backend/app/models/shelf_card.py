@@ -26,6 +26,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -148,6 +149,12 @@ class ShelfCard(Base):
     # Taken off the shelf (D12). Null while it is on it.
     removed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # Taken off because its pin ended, not by the GM (#1597). Only true while
+    # ``removed_at`` is set. Pinning again puts the card back; a card the GM
+    # took off stays off.
+    off_with_pin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

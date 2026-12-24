@@ -70,6 +70,19 @@ async def list_cards(
     return list(result.scalars().all())
 
 
+def put_back(card: ShelfCard) -> None:
+    """Put a card that was taken off its shelf back on it.
+
+    A card its pin's end took off comes back as the GM's own: the pin is over
+    here, so it doesn't carry the card any more. (:func:`reconcile_pins` sets
+    the pin again for a card that comes back because the pin does.)
+    """
+    card.removed_at = None
+    if card.off_with_pin:
+        card.off_with_pin = False
+        card.pin_id = None
+
+
 async def _card_on_shelf(
     db: AsyncSession,
     session_id: uuid.UUID,
@@ -502,6 +515,10 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
     card here and as a manual card of its source: the pin must never put back
     what the GM removed. That was the bug where a removed carried card came
     back on the next poll.
+
+    A card that went off because its pin ended (#1597) is the other case: when
+    a pin of the same thing rides here again, that card comes back, with its
+    notes, place and scene.
     """
     if session.status == SessionStatus.cancelled:
         return
@@ -528,7 +545,9 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
     arriving = _pins_arriving(pins, smap, key_here, cards)
     for pin, card in arriving:
         if card is not None:
-            # Dedupe: a manual card for the same source becomes the pin's.
+            # Dedupe: a manual card for the same source becomes the pin's, and
+            # a card an earlier unpin took off comes back.
+            put_back(card)
             card.pin_id = pin.id
             continue
 
@@ -564,10 +583,14 @@ def _pins_arriving(
 
     *cards* is the shelf's cards, removed ones included. Each ``(pin, card)``
     is a pin that rides this shelf and has no card here yet: *card* is the
-    GM's own card of the same source, which the pin adopts, or ``None`` for a
-    new card. A removed card counts, so the pin never puts back what the GM
-    took off. Pure, so Planning can count a shelf nobody has opened (lane 6).
+    GM's own card of the same source, which the pin adopts, or the card that
+    went off when the pin ended (``off_with_pin``), which comes back, or
+    ``None`` for a new card. A card the GM removed counts, so the pin never
+    puts back what the GM took off. Pure, so Planning can count a shelf nobody
+    has opened (lane 6).
     """
+    went_off = [c for c in cards if c.off_with_pin]
+    cards = [c for c in cards if not c.off_with_pin]
     have_pin = {c.pin_id for c in cards if c.pin_id}
     by_lore = {c.lore_entry_id: c for c in cards if c.lore_entry_id}
     # A rule can have copies (D318): the pin meets the lowest-numbered card
@@ -603,7 +626,16 @@ def _pins_arriving(
                 arriving.append((pin, held))
             continue
 
-        arriving.append((pin, None))
+        back = source_card(
+            went_off,
+            pin_id=pin.id,
+            lore_entry_id=pin.lore_entry_id,
+            reference_entry_id=pin.reference_entry_id,
+            generation_result_id=pin.generation_result_id,
+        )
+        if back is not None:
+            went_off.remove(back)
+        arriving.append((pin, back))
         have_pin.add(pin.id)
         for source, index in (
             (pin.lore_entry_id, by_lore),
@@ -652,7 +684,9 @@ async def shelf_counts(
             counts[session_id] = live
             continue
         arriving = _pins_arriving(pins, smap, smap[session_id], cards)
-        counts[session_id] = live + sum(1 for _, card in arriving if card is None)
+        counts[session_id] = live + sum(
+            1 for _, card in arriving if card is None or card.removed_at is not None
+        )
     return counts
 
 
@@ -810,8 +844,8 @@ async def shelve_pin(
             created_by=user_id,
         )
         db.add(card)
+    put_back(card)
     card.pin_id = pin.id
-    card.removed_at = None
     if scene_id is not None:
         card.scene_id = filed_in
     await db.flush()
@@ -961,7 +995,7 @@ async def add_card(
             copy_number = max(c.copy_number or 1 for c in held) + 1
     if existing is not None:
         if existing.removed_at is not None:
-            existing.removed_at = None
+            put_back(existing)
             if payload.scene_id is not None:
                 existing.scene_id = scene_id
             await db.commit()
@@ -1095,6 +1129,10 @@ async def update_card(
     if payload.position is not None:
         card.position = payload.position
     if payload.tonight_notes is not None:
+        if payload.tonight_notes != card.tonight_notes:
+            # Copied to the page before, by an unpin or an earlier completion:
+            # these aren't, so the next completion copies them (#1597).
+            card.notes_harvested_at = None
         card.tonight_notes = payload.tonight_notes
     if files:
         card.scene_id = scene_id
@@ -1142,7 +1180,7 @@ async def restore_card(
     if card is None:
         return None
     if card.removed_at is not None:
-        card.removed_at = None
+        put_back(card)
         await db.commit()
         await db.refresh(card)
     return card
@@ -1151,10 +1189,20 @@ async def restore_card(
 # ── Pin / unpin ──────────────────────────────────────────────────────────────
 
 
+def ended_here(pin: ShelfPin, session: Session) -> bool:
+    """Whether *pin* stopped at *session*, so pinning its card there again is
+    the undo of that unpin and not a new pin."""
+    return pin.end_session_id == session.id
+
+
 async def pin_card(
     db: AsyncSession, session: Session, card_id: uuid.UUID, user_id: uuid.UUID
 ) -> ShelfCard | None:
-    """Pin a card from *session* forward. None if the card is not on this shelf."""
+    """Pin a card from *session* forward. None if the card is not on this shelf.
+
+    A card whose pin ended at this session opens the same pin again (Unpin's
+    undo), so the cards the unpin took off the later shelves come back.
+    """
     card = await _card_on_shelf(db, session.id, card_id)
     if card is None:
         return None
@@ -1162,6 +1210,15 @@ async def pin_card(
         existing = await db.get(ShelfPin, card.pin_id)
         if existing is not None and existing.end_session_id is None:
             return card  # already actively carried forward
+        if existing is not None and ended_here(existing, session):
+            existing.end_session_id = None
+            existing.snapshot = card.snapshot
+            existing.scene_id = card.scene_id
+            if existing.shelf_start_session_id is None:
+                existing.shelf_start_session_id = session.id
+            await db.commit()
+            await db.refresh(card)
+            return card
 
     pin = ShelfPin(
         campaign_id=session.campaign_id,
@@ -1190,8 +1247,8 @@ async def unpin_card(
 ) -> ShelfCard | None:
     """End a card's carry-forward at *session*.
 
-    Sessions after this one lose the card; any wiki notes on those dropped cards
-    are swept into the entry's GM notes. None if not on this shelf.
+    What that does to the later shelves is :func:`end_pin`'s. None if not on
+    this shelf.
     """
     card = await _card_on_shelf(db, session.id, card_id)
     if card is None:
@@ -1216,8 +1273,10 @@ async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
     sheet's (lane 6) share this.
 
     Sessions after this one lose the pin's cards; any wiki notes on those
-    dropped cards are swept into the entry's GM notes. Mutates in place — the
-    caller commits.
+    dropped cards are swept into the entry's GM notes. The cards themselves are
+    kept, off their shelves (``off_with_pin``), so pinning again puts them back
+    with their notes, places and scenes (#1597). A card the GM had already
+    taken off is left as it is. Mutates in place — the caller commits.
     """
     pin.end_session_id = session.id
 
@@ -1232,8 +1291,11 @@ async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
         .all()
     )
 
+    now = datetime.now(timezone.utc)
     notes_by_entry: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
     for fc in pin_cards:
+        if fc.removed_at is not None:
+            continue  # off already: the GM's doing, or an earlier unpin's
         fkey = smap.get(fc.session_id)
         if fkey is None or key_here is None or fkey <= key_here:
             continue  # keep cards at/before the boundary
@@ -1241,11 +1303,14 @@ async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
             fc.card_kind == SHELF_CARD_KIND_LORE
             and fc.lore_entry_id
             and (fc.tonight_notes or "").strip()
+            and fc.notes_harvested_at is None
         ):
             notes_by_entry.setdefault(fc.lore_entry_id, []).append(
                 (fc.session_id, fc.tonight_notes)
             )
-        await db.delete(fc)
+            fc.notes_harvested_at = now
+        fc.removed_at = now
+        fc.off_with_pin = True
 
     for entry_id, items in notes_by_entry.items():
         entry = await db.get(LoreEntry, entry_id)
@@ -1337,6 +1402,7 @@ async def copy_cards_from(
     their pin (a copy is a fresh card — pin it again to carry it forward).
     Cards taken off the source shelf are not copied, and a source the GM took
     off the *target* shelf stays off it: a bulk copy doesn't undo a removal.
+    A card that is off the target only because its pin ended comes back.
     Commits and returns the target's enriched shelf.
 
     Raises ``ValueError`` if the source is missing, in another campaign, or the
@@ -1354,7 +1420,18 @@ async def copy_cards_from(
     have_rule = {c.reference_entry_id for c in existing if c.reference_entry_id}
     have_gen = {c.generation_result_id for c in existing if c.generation_result_id}
 
+    went_off = [c for c in existing if c.off_with_pin]
     for sc in source_cards:
+        back = source_card(
+            went_off,
+            lore_entry_id=sc.lore_entry_id,
+            reference_entry_id=sc.reference_entry_id,
+            generation_result_id=sc.generation_result_id,
+        )
+        if back is not None:
+            went_off.remove(back)
+            put_back(back)
+            continue
         if sc.lore_entry_id and sc.lore_entry_id in have_lore:
             continue
         if sc.reference_entry_id and sc.reference_entry_id in have_rule:

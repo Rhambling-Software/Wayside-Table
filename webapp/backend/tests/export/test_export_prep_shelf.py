@@ -446,6 +446,7 @@ async def test_the_export_carries_prep_arcs_and_the_shelf_marked_as_the_gms(
     off = [c for c in shelf["cards"] if c["removed_at"]]
     assert [c["card_kind"] for c in off] == ["lore"]
     assert off[0]["pin_key"] is not None
+    assert off[0]["off_with_pin"] is False
     rule = next(c for c in shelf["cards"] if c["card_kind"] == "rule")
     assert rule["resources"]["hp"]["current"] == 9
     assert len(shelf["pins"]) == 2
@@ -899,6 +900,8 @@ async def test_an_edited_file_cannot_widen_a_reveal(api, world, db):
                 "card_kind": "note",
                 "snapshot": {"kind": "note", "title": "One"},
                 "scene_key": "1",
+                # Still on the shelf, so no pin took it off (#1597).
+                "off_with_pin": True,
             },
             # Two cards of one page on one shelf: the index allows one.
             {"key": "1", "session_key": "0", "card_kind": "lore", "lore_key": "0"},
@@ -910,6 +913,7 @@ async def test_an_edited_file_cannot_widen_a_reveal(api, world, db):
                 "card_kind": "note",
                 "snapshot": {"kind": "note", "title": "Gone"},
                 "removed_at": "yes",
+                "off_with_pin": True,
             },
         ],
         "reveals": [
@@ -968,6 +972,15 @@ async def test_an_edited_file_cannot_widen_a_reveal(api, world, db):
     cards = await _shelf(api, first.id)
     assert sorted(c["card_kind"] for c in cards) == ["lore", "note"]
     assert next(c for c in cards if c["card_kind"] == "note")["scene"] == "The quay"
+    notes = await db.scalars(
+        select(ShelfCard).where(
+            ShelfCard.session_id == first.id, ShelfCard.card_kind == "note"
+        )
+    )
+    assert {c.snapshot["title"]: c.off_with_pin for c in notes} == {
+        "One": False,
+        "Gone": True,
+    }
 
     reveals = await _reveals(db, new_id)
     assert set(reveals) == {"The sealed writ", "withdrawn"}

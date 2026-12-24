@@ -590,6 +590,11 @@ async def pin_item(db: AsyncSession, item: PrepItem, user_id: uuid.UUID) -> None
             item.pin_id = carried_by.id
             await db.commit()
             return
+        if carried_by is not None and shelf_service.ended_here(carried_by, session):
+            carried_by.end_session_id = None
+            item.pin_id = carried_by.id
+            await db.commit()
+            return
 
     pin = ShelfPin(
         campaign_id=item.campaign_id,
@@ -640,7 +645,7 @@ async def shelve_item(
         card = shelf_service.source_card(cards, **_source(item))
         if card is not None:
             filed = await shelf_service._scene_to_add_into(db, session, scene_id)
-            card.removed_at = None
+            shelf_service.put_back(card)
             if scene_id is not None:
                 card.scene_id = filed
             await db.commit()
@@ -941,7 +946,7 @@ async def plan_part_to_shelf(
                 card = None
         if card is not None:
             filed = await shelf_service._scene_to_add_into(db, session, scene_id)
-            card.removed_at = None
+            shelf_service.put_back(card)
             if scene_id is not None:
                 card.scene_id = filed
         else:
@@ -970,7 +975,7 @@ async def plan_part_to_shelf(
                 )
             card = await shelf_service.add_card(db, session, create, user_id)
             if card.removed_at is not None:
-                card.removed_at = None
+                shelf_service.put_back(card)
     except ValueError as exc:
         raise Refused(str(exc)) from None
 

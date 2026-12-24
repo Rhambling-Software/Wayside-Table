@@ -449,6 +449,7 @@ async def export_sections(
                     "pin_key": pin_key.get(c.pin_id or adopted.get(c.id)),
                     "notes_harvested_at": _iso(c.notes_harvested_at),
                     "removed_at": _iso(c.removed_at),
+                    "off_with_pin": c.off_with_pin,
                     "created_at": _iso(c.created_at),
                 }
                 for c in cards
@@ -861,6 +862,8 @@ async def import_sections(
             # Anything in ``removed_at`` that isn't a time still means "off
             # the shelf": the card must not come back on it.
             removed_at=removed or (now if raw.get("removed_at") else None),
+            off_with_pin=bool(raw.get("removed_at"))
+            and raw.get("off_with_pin") is True,
             created_by=importing_user_id,
             created_at=made(raw, position),
         )

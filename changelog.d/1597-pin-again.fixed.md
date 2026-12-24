@@ -1,0 +1,1 @@
+- **[webapp] Pinning something again puts it back on the later shelves as it was.** Unpinning used to delete the cards on later sessions with their notes, scenes and hit points, and Undo only made empty ones. A card you took off a shelf yourself still stays off. (#1597)
