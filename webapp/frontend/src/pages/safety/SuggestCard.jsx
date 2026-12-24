@@ -34,6 +34,7 @@ export function SuggestCard({ campaignId, gmNames = [] }) {
   const boxRef = useRef(null);
   const headId = useId();
   const promiseId = useId();
+  const errId = useId();
   // Focus follows the card between its two faces, so neither leaves it on a
   // button that has just gone. Not on the first draw: arriving on the page is
   // not a reason to move anybody.
@@ -103,11 +104,12 @@ export function SuggestCard({ campaignId, gmNames = [] }) {
         maxLength={2000}
         placeholder="What should be left out, or kept off-screen?"
         aria-labelledby={headId}
-        aria-describedby={promiseId}
+        aria-describedby={error ? `${promiseId} ${errId}` : promiseId}
+        aria-invalid={error ? true : undefined}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      {error && <InlineError>{error}</InlineError>}
+      {error && <InlineError id={errId}>{error}</InlineError>}
       <div>
         <Button variant="primary" busy={busy} onClick={send}>
           {busy ? "Sending…" : "Send it"}

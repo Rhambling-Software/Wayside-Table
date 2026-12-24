@@ -8,7 +8,7 @@
  * them to the shelf. Quests has a quick add.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "../../../ui/index.js";
 import { createArc, createQuestPage, fetchArcs, fetchQuestPages } from "../../../api/planning.js";
 import { NextBeat } from "./NextBeat.jsx";
@@ -139,6 +139,7 @@ export function QuestsDrawer({ open }) {
   const { campaignId, routed } = usePrepTools();
   const [title, setTitle] = useState("");
   const [state, setState] = useState({ busy: false, error: null });
+  const errId = useId();
   const add = async (e) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -178,6 +179,7 @@ export function QuestsDrawer({ open }) {
           placeholder="A new quest"
           value={title}
           aria-invalid={state.error ? true : undefined}
+          aria-describedby={state.error ? errId : undefined}
           onChange={(e) => setTitle(e.target.value)}
         />
         <Button type="submit" size="sm" busy={state.busy}>
@@ -185,7 +187,7 @@ export function QuestsDrawer({ open }) {
         </Button>
       </form>
       {state.error && (
-        <p className="tfield__err" role="alert">
+        <p className="tfield__err" role="alert" id={errId}>
           {state.error}
         </p>
       )}

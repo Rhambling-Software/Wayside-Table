@@ -144,6 +144,9 @@ describe("a player's page", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Send it" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Write what you want to suggest first.");
+    const box = screen.getByRole("textbox", { name: /Suggest something, anonymously/ });
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(box).toHaveAccessibleDescription(/Write what you want to suggest first\.$/);
     expect(safetyApi.sendToTheGms).not.toHaveBeenCalled();
   });
 

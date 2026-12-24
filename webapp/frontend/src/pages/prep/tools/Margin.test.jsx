@@ -744,6 +744,13 @@ describe("the arcs and quests drawers (IS-345)", () => {
     expect(within(drawer).getByRole("link", { name: "The quest log" })).toHaveAttribute("href", "/campaigns/c-1/wiki/quests");
   });
 
+  it("ties a quest's missing name to its box (#1754)", async () => {
+    renderAt();
+    const drawer = await openDrawer("Quests");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Add" }));
+    expect(within(drawer).getByRole("textbox", { name: "A new quest" })).toHaveAccessibleDescription("Name the quest.");
+  });
+
   it("suggests new arcs, queued, and accepts one as planned", async () => {
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "run-a", tool_id: "arc_suggester", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue(

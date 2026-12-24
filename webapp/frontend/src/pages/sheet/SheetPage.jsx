@@ -59,6 +59,7 @@ import { groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { agoText, firstName } from "../discussions/talk.js";
 import { useRoster } from "../discussions/useTalk.js";
+import { focusIfLost } from "../../utils/focusSoon.js";
 import {
   CARRY_ON_WITH,
   DONE_EDITING,
@@ -82,6 +83,7 @@ import {
 } from "../../vocabulary.js";
 import { SheetPageBody, pageHasGroups } from "./SheetBody.jsx";
 import { ConflictPanel } from "./ConflictPanel.jsx";
+import { HotStatus } from "./HotStatus.jsx";
 import { MakeSheetButton, SHEET_KINDS, mayMakeSheet } from "./MakeSheet.jsx";
 import { Versions } from "./Versions.jsx";
 import { UpdateToVersion } from "./UpdateToVersion.jsx";
@@ -863,6 +865,7 @@ export default function SheetPage() {
         <SuggestedUpdates campaignId={campaignId} entryId={entryId} />
       )}
       {isCharacter && <LedgerItems campaignId={campaignId} entryId={entryId} />}
+      {model && <HotStatus key={sheet.id} model={model} />}
       <div className="cs">
         {!editing && <ConvertNotice sheet={sheet} offer={convertOffer} onConvert={() => setConverting(true)} />}
         {imported && (
@@ -936,7 +939,10 @@ export default function SheetPage() {
             sheetId={sheet.id}
             version={editor.sheet.version}
             onPutBack={onPutBack}
-            onClose={() => setShowVersions(false)}
+            onClose={() => {
+              setShowVersions(false);
+              focusIfLost("cs-save");
+            }}
           />
         )}
 

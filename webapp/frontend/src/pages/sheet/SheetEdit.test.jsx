@@ -85,6 +85,8 @@ async function edit(url) {
   return view;
 }
 
+/** The line that says where the save is; the sheet's other status is the hot half's (#1754). */
+const saveLine = () => document.getElementById("cs-save");
 const level = () => screen.getByRole("spinbutton", { name: "Level" });
 const type = (input, value) => fireEvent.change(input, { target: { value: String(value) } });
 
@@ -131,7 +133,7 @@ describe("who is offered Edit", () => {
     open();
     expect(await screen.findByRole("button", { name: "Edit the sheet" })).toBeInTheDocument();
     // Nothing is said as saved before anything is: the line is there and empty.
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(saveLine()).toBeEmptyDOMElement();
   });
 
   it("offers nothing to a reader who may not, and says whose it is (IS-426)", async () => {
@@ -174,7 +176,7 @@ describe("autosave (D40)", () => {
     expect(sheets.patchSheet).not.toHaveBeenCalled();
     await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(1), WAIT);
     expect(sheets.patchSheet).toHaveBeenCalledWith("campaign-1", SHEET_ID, { expected_version: 3, data: { level: 7 } });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Saved at \d\d:\d\d/), WAIT);
+    await waitFor(() => expect(saveLine()).toHaveTextContent(/^Saved at \d\d:\d\d/), WAIT);
   });
 
   it("says Saving… while it is on the way", async () => {
@@ -183,9 +185,9 @@ describe("autosave (D40)", () => {
     sheets.patchSheet.mockReturnValue(new Promise((resolve) => (release = resolve)));
     await edit();
     type(level(), 7);
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saving…"), WAIT);
+    await waitFor(() => expect(saveLine()).toHaveTextContent("Saving…"), WAIT);
     release(saved(ossian().sheet));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Saved/));
+    await waitFor(() => expect(saveLine()).toHaveTextContent(/^Saved/));
   });
 
   it("works a derived value out as it is typed, then takes the server's (armor class rises with the level)", async () => {
@@ -217,7 +219,7 @@ describe("autosave (D40)", () => {
     await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(2));
     expect(sheets.patchSheet.mock.calls[1][2]).toEqual({ expected_version: 3, data: { level: 7 } });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Saved/));
+    await waitFor(() => expect(saveLine()).toHaveTextContent(/^Saved/));
     expect(window.localStorage.getItem(`qb:sheet-draft:${SHEET_ID}`)).toBeNull();
   });
 
@@ -550,6 +552,33 @@ describe("versions (D69, D74)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("keeps the list on screen while it reads again (#1754)", async () => {
+    serve({ with: ossian() });
+    sheets.fetchSheetVersions.mockResolvedValueOnce(VERSIONS).mockReturnValue(new Promise(() => {}));
+    sheets.restoreSheetVersion.mockResolvedValue(saved(ossian().sheet, { version: 5 }));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Versions" }));
+    const panel = await screen.findByRole("region", { name: /^Versions/ });
+    await userEvent.click((await within(panel).findAllByRole("button", { name: /^Put back/ }))[0]);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(sheets.fetchSheetVersions).toHaveBeenCalledTimes(2));
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("moves to the list when it opens, and to the save line when it closes (#1754)", async () => {
+    serve({ with: ossian() });
+    sheets.fetchSheetVersions.mockResolvedValue(VERSIONS);
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Versions" }));
+    const panel = await screen.findByRole("region", { name: /^Versions/ });
+    await waitFor(() => expect(panel).toContainElement(document.activeElement));
+    expect(document.activeElement).toHaveTextContent(/^Versions/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(saveLine()).toHaveFocus());
+  });
+
   it("says what the server said when a version cannot be put back", async () => {
     serve({ with: ossian() });
     sheets.fetchSheetVersions.mockResolvedValue(VERSIONS);
@@ -611,6 +640,19 @@ describe("the generic sheet's rows", () => {
       () => expect(sheets.patchSheet.mock.calls.at(-1)?.[2].data.inventory.map((r) => r.name ?? null)).toEqual(["Lantern", null]),
       WAIT,
     );
+  });
+
+  it("goes on to the next row's Remove when a row is removed, and to the list's name after the last (#1754)", async () => {
+    serve({ with: generic() });
+    await edit();
+    const inventory = screen.getByRole("group", { name: "Inventory" });
+    const remove = (i) => within(inventory).getByRole("button", { name: `Remove this row: Inventory, row ${i}` });
+    await userEvent.click(remove(1));
+    await waitFor(() => expect(remove(1)).toHaveFocus());
+    await userEvent.click(remove(1));
+    await waitFor(() => expect(document.activeElement).toHaveTextContent(/^Inventory/));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(within(inventory).queryByRole("button", { name: /^Remove this row/ })).toBeNull();
   });
 
   it("puts a refused cell's message at that cell, from the row's own path", async () => {

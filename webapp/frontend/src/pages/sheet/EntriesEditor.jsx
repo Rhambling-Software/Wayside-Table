@@ -10,8 +10,10 @@
  * resets (a spell's `expended`) is the table's, not an input here.
  */
 
+import { useId } from "react";
 import { Button, Icon, cx } from "../../ui/index.js";
 import { ADD_FROM_THE_LOADED_CONTENT } from "../../vocabulary.js";
+import { rowPlace } from "../../utils/focusSoon.js";
 import { LockButton, LockedChip, ValueControl } from "./EditFields.jsx";
 import { GoneChip, goneText } from "./Fields.jsx";
 import { hotColumns } from "./hot.js";
@@ -27,6 +29,7 @@ export function rowInputs(definition, field, kind) {
 }
 
 export function EntriesEditor({ model, path, ed }) {
+  const id = useId();
   const spec = model.spec(path);
   const rows = model.entriesOf(path);
   const locked = ed.isLocked(path);
@@ -35,7 +38,9 @@ export function EntriesEditor({ model, path, ed }) {
     <div role="group" aria-label={label} className={cx("csf", "csf--rows", locked && "csf--locked")}>
       {/* The same head as the other lists: the name, the GM's mark, the lock beside it. */}
       <div className="csf__l">
-        <span>{label}</span>
+        <span id={`${id}-l`} tabIndex={-1}>
+          {label}
+        </span>
         {locked && <LockedChip />}
         <LockButton ed={ed} lockKey={path} label={label} />
       </div>
@@ -81,7 +86,12 @@ export function EntriesEditor({ model, path, ed }) {
                     type="button"
                     className="linkish cs__rm"
                     aria-label={`Remove ${name} from ${label.toLowerCase()}`}
-                    onClick={() => ed.removeEntry(r.id)}
+                    data-rowact={`remove-${path}`}
+                    onClick={(e) => {
+                      const next = rowPlace(e.currentTarget, `${id}-l`);
+                      ed.removeEntry(r.id);
+                      next();
+                    }}
                   >
                     <Icon name="close" />
                     <span aria-hidden="true">Remove</span>

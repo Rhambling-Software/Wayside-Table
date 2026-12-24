@@ -66,6 +66,16 @@ describe("shield", () => {
     ]);
   });
 
+  it("sends nothing while a write is out, and stays where the keyboard can find it (#1754)", async () => {
+    const hot = { ...hotStub(), busy: true };
+    draw(groups, { hot });
+    const dia = within(box("Armor Class")).getByRole("button", { name: /equipped/ });
+    expect(dia).toHaveAttribute("aria-disabled", "true");
+    expect(dia).toBeEnabled();
+    await userEvent.click(dia);
+    expect(hot.apply).not.toHaveBeenCalled();
+  });
+
   it("draws the toggle as a picture, not a button, for a reader who may not change it", () => {
     draw(groups);
     expect(within(box("Armor Class")).queryByRole("button", { name: /equipped/ })).toBeNull();
@@ -87,6 +97,18 @@ describe("pool", () => {
     await userEvent.clear(input);
     await userEvent.type(input, "17{Enter}");
     expect(hot.apply).toHaveBeenCalledWith([{ path: "hp", op: "set", value: 17 }]);
+  });
+
+  it("keeps Current and the temporary box in reach, and unchanged, while a write is out (#1754)", async () => {
+    const hot = { ...hotStub(), busy: true };
+    draw(groups, { hot });
+    const current = within(box("Hit Points")).getByRole("button", { name: /Hit Points, change/ });
+    expect(current).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(current);
+    expect(within(box("Hit Points")).queryByRole("spinbutton", { name: "Hit Points" })).toBeNull();
+    const temp = within(box("Hit Points")).getByRole("spinbutton");
+    expect(temp).toBeEnabled();
+    expect(temp).toHaveAttribute("readonly");
   });
 
   it("offers nothing to change for a character linked to Foundry", () => {
@@ -158,5 +180,14 @@ describe("a prepared caster's slots are its prepared spells (#1514)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Rank 3: Heal, expended" }));
     expect(hot.apply).toHaveBeenCalledWith([{ path: "spells", row: String(heal.id), column: "expended", op: "set", value: true }]);
     expect(JSON.stringify(hot.apply.mock.calls)).not.toContain("slots.3.left");
+  });
+
+  it("sends nothing for a diamond while a write is out (#1754)", async () => {
+    const hot = { ...hotStub(), busy: true };
+    drawWren({ hot });
+    const heal = screen.getByRole("button", { name: "Rank 3: Heal, expended" });
+    expect(heal).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(heal);
+    expect(hot.apply).not.toHaveBeenCalled();
   });
 });

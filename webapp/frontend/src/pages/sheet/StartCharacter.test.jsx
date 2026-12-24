@@ -373,6 +373,8 @@ describe("5e ability scores: the standard array", () => {
     await userEvent.click(slot("Dexterity", "empty"));
     await userEvent.click(chip(14));
     expect(slot("Dexterity", 14)).toBeInTheDocument();
+    // The number's own button is gone, so the keyboard is at the ability (#1754).
+    await waitFor(() => expect(slot("Dexterity", 14)).toHaveFocus());
   });
 
   it("swaps two abilities by tapping both, and gives a number back by tapping the same one twice", async () => {
@@ -607,6 +609,10 @@ describe("PF2e ancestry step: what was chosen, and only what fits (D291)", () =>
     expect(within(list).getByRole("button", { name: "Remove Rock Runner" })).toBeInTheDocument();
     expect(screen.getByText(/1 on the sheet/)).toBeInTheDocument();
     expect(addButton()).toBeNull();
+    // Its Remove goes with it: the list's heading or the box above takes the focus (#1754).
+    await userEvent.click(within(list).getByRole("button", { name: "Remove Rock Runner" }));
+    await waitFor(() => expect(screen.queryByText("Rock Runner")).toBeNull());
+    await waitFor(() => expect(document.body).not.toHaveFocus());
   });
 
   it("offers Add while nothing is chosen, and sends the step's category and level to the picker", async () => {

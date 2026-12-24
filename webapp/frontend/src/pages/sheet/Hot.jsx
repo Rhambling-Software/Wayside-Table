@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Chip, Field, Icon, InlineError, Modal, Picker, cx } from "../../ui/index.js";
 import { fetchSheetPicker } from "../../api/sheets.js";
+import { focusIfLost } from "../../utils/focusSoon.js";
 import { ADD_A_CONDITION, CAST, EXPENDED } from "../../vocabulary.js";
 import { GoneChip } from "./Fields.jsx";
 import { LockedChip } from "./EditFields.jsx";
@@ -36,16 +37,23 @@ export function SpellList({ model, rows, hot, pool, expendable = false, note }) 
         const name = rowName(r);
         const expended = expendable && r.fields?.expended === true;
         const marks = expendable && r.fields?.prepared === true;
-        const cast = () => {
+        // Cast and Expended take each other's place in the row: whoever pressed
+        // one is put on the other, not at the top of the page (#1754).
+        const send = async (e, ops) => {
+          const row = e.currentTarget.closest("li");
+          if (await hot.apply(ops)) focusIfLost(() => row?.querySelector("button"));
+        };
+        const cast = (e) => {
           const ops = [];
           if (marks) ops.push({ path: r.field, row: r.id, column: "expended", op: "set", value: true });
           if (pool) ops.push({ path: pool.path, op: "add", value: -1 });
-          if (ops.length) hot.apply(ops);
+          if (ops.length) send(e, ops);
         };
-        const ready = () => {
+        const ready = (e) => {
+          if (hot.busy || rowLocked) return;
           const ops = [{ path: r.field, row: r.id, column: "expended", op: "set", value: false }];
           if (pool && poolLeft < pool.max) ops.push({ path: pool.path, op: "add", value: 1 });
-          hot.apply(ops);
+          send(e, ops);
         };
         const empty = pool && !(poolLeft > 0);
         const rowLocked = Boolean(hot.isLocked?.(r.field));
@@ -69,7 +77,7 @@ export function SpellList({ model, rows, hot, pool, expendable = false, note }) 
                   className="linkish cs__expended"
                   aria-pressed="true"
                   aria-label={`${name}: ${EXPENDED}. Mark it ready`}
-                  disabled={hot.busy || rowLocked}
+                  aria-disabled={hot.busy || rowLocked || undefined}
                   onClick={ready}
                 >
                   {EXPENDED}
@@ -145,13 +153,21 @@ export function conditionsOf(model) {
  * condition. The penalties are the server's: every derivation shows them.
  */
 export function Conditions({ model, hot }) {
+  const addButton = useRef(null);
   const [adding, setAdding] = useState(false);
   const list = conditionsOf(model);
   if (!list.length && !hot) return null;
   // The GM's lock on the conditions: shown, and nothing to press.
   const locked = Boolean(hot?.isLocked?.("conditions"));
   const can = hot && !locked;
-  const step = (c, by) => hot.apply([{ path: `conditions.${c.slug}`, op: "add", value: by }]);
+  // A press while a write is on its way does nothing. The buttons stay
+  // focusable meanwhile: a disabled one drops the keyboard (#1754).
+  const send = async (op) => {
+    if (hot.busy) return;
+    // A condition that went took its buttons with it.
+    if (await hot.apply([op])) focusIfLost(() => addButton.current);
+  };
+  const step = (c, by) => send({ path: `conditions.${c.slug}`, op: "add", value: by });
   return (
     <div className="cs__conds">
       <h3 className="sr-only">Conditions</h3>
@@ -169,7 +185,7 @@ export function Conditions({ model, hot }) {
                   type="button"
                   className="linkish cs__condbtn"
                   aria-label={c.value <= 1 ? `Remove ${c.name}` : `${c.name}: lower to ${plain(c.value - 1)}`}
-                  disabled={hot.busy}
+                  aria-disabled={hot.busy || undefined}
                   onClick={() => step(c, -1)}
                 >
                   −
@@ -178,7 +194,7 @@ export function Conditions({ model, hot }) {
                   type="button"
                   className="linkish cs__condbtn"
                   aria-label={`${c.name}: raise to ${plain(c.value + 1)}`}
-                  disabled={hot.busy}
+                  aria-disabled={hot.busy || undefined}
                   onClick={() => step(c, 1)}
                 >
                   +
@@ -190,8 +206,8 @@ export function Conditions({ model, hot }) {
                 type="button"
                 className="linkish cs__condbtn"
                 aria-label={`Remove ${c.name}`}
-                disabled={hot.busy}
-                onClick={() => hot.apply([{ path: `conditions.${c.slug}`, op: "set", value: null }])}
+                aria-disabled={hot.busy || undefined}
+                onClick={() => send({ path: `conditions.${c.slug}`, op: "set", value: null })}
               >
                 <Icon name="close" />
               </button>
@@ -199,7 +215,7 @@ export function Conditions({ model, hot }) {
           </span>
         ))}
         {can && (
-          <button type="button" className="linkish cs__addcond" aria-label={ADD_A_CONDITION} onClick={() => setAdding(true)}>
+          <button ref={addButton} type="button" className="linkish cs__addcond" aria-label={ADD_A_CONDITION} onClick={() => setAdding(true)}>
             <Icon name="add" />
             <span aria-hidden="true">Condition</span>
           </button>

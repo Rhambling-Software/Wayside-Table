@@ -15,7 +15,7 @@
  * - **Suggest arcs** is the arc suggester, with each suggestion to Accept.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Banner, Button, Icon, Section } from "../../../ui/index.js";
 import { createArc, deleteArc, reorderArcs, restoreArc, updateArc } from "../../../api/planning.js";
 import { whyNot } from "../../../utils/plainError.js";
@@ -33,6 +33,7 @@ function ArcForm({ arc, busy, onSave, onCancel, onDelete }) {
   const [status, setStatus] = useState(arc?.status ?? "planned");
   const [notes, setNotes] = useState(arc?.notes ?? "");
   const [error, setError] = useState(null);
+  const errId = useId();
   const save = (e) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -51,11 +52,12 @@ function ArcForm({ arc, busy, onSave, onCancel, onDelete }) {
           value={title}
           maxLength={200}
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errId : undefined}
           onChange={(e) => setTitle(e.target.value)}
         />
       </label>
       {error && (
-        <p className="tfield__err" role="alert">
+        <p className="tfield__err" role="alert" id={errId}>
           {error}
         </p>
       )}

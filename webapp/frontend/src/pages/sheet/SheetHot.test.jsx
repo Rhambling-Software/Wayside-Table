@@ -13,6 +13,8 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import SheetPage from "./SheetPage.jsx";
 import { editorReducer, initialEditor } from "./editState.js";
 import { POLL_MS, knownConditions, useHotHalf } from "./hot.js";
+import { hotChanges, hotFigures } from "./HotStatus.jsx";
+import { makeModel } from "./model.js";
 import { countProblem, takeLabel } from "./RestDialog.jsx";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -107,6 +109,9 @@ beforeEach(() => {
 
 /* ── Hit points and tracks (IS-414, "Ossian's HP from his phone") ─────────── */
 
+/** The line that says what the hot half became, for a reader who cannot see it (#1754). */
+const said = () => document.querySelector('p.sr-only[role="status"]');
+
 /** Press Current, type a number and press Enter: the paper sheet's way (no ± buttons, owner 2026-12-10). */
 async function setCurrent(hp, n) {
   await userEvent.click(within(hp).getByRole("button", { name: /Hit Points, change/ }));
@@ -171,6 +176,105 @@ describe("hit points at the table", () => {
     await setCurrent(hp, 50);
     expect(await screen.findByText("You can't edit this sheet.")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("51");
+  });
+});
+
+describe("the keyboard and a screen reader at the table (#1754)", () => {
+  /** A write that lands when the test says so. */
+  const slow = () => {
+    let land;
+    sheets.postSheetResources.mockImplementation(() => new Promise((resolve) => (land = resolve)));
+    return (answer) => act(async () => land(answer));
+  };
+  const conditions = () => screen.getByRole("heading", { name: "Conditions" }).closest(".csg");
+
+  it("says the new hit points once, and nothing as the sheet opens", async () => {
+    const sheet = serve(ossian());
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 46, temp: 0 } }));
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    expect(said()).toBeEmptyDOMElement();
+    await setCurrent(hp, 46);
+    await waitFor(() => expect(said()).toHaveTextContent(/^Hit Points 46 of \d+\.$/));
+  });
+
+  it("goes back to Current when its box is left with Enter or Escape", async () => {
+    const sheet = serve(ossian());
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 46, temp: 0 } }));
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    const figure = () => within(hp).getByRole("button", { name: /Hit Points, change/ });
+    await setCurrent(hp, 46);
+    await waitFor(() => expect(figure()).toHaveFocus());
+    await userEvent.click(figure());
+    fireEvent.keyDown(within(hp).getByRole("spinbutton", { name: "Hit Points" }), { key: "Escape" });
+    await waitFor(() => expect(figure()).toHaveFocus());
+  });
+
+  it("keeps a condition's button and its focus while the write is out, and sends one", async () => {
+    const sheet = serve(frightened());
+    const land = slow();
+    open();
+    const raise = () => within(conditions()).getByRole("button", { name: /^Frightened: raise to/ });
+    await screen.findByRole("heading", { name: "Conditions" });
+    await userEvent.click(raise());
+    expect(raise()).toHaveAttribute("aria-disabled", "true");
+    expect(raise()).toBeEnabled();
+    expect(raise()).toHaveFocus();
+    await userEvent.click(raise());
+    expect(sheets.postSheetResources).toHaveBeenCalledTimes(1);
+    await land(hotAnswer(sheet, { conditions: { ...sheet.resources.conditions, frightened: { value: 2 } } }));
+    await waitFor(() => expect(said()).toHaveTextContent("Frightened 2."));
+    expect(raise()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("goes to Add a condition when one is taken off, and says it went", async () => {
+    const sheet = serve(frightened());
+    const left = { ...sheet.resources.conditions };
+    delete left["off-guard"];
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { conditions: left }));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Off-guard" }));
+    await waitFor(() => expect(within(conditions()).getByRole("button", { name: "Add a condition" })).toHaveFocus());
+    expect(said()).toHaveTextContent("Off-guard removed.");
+  });
+
+  it("stays on the spell when Cast turns into its expended mark", async () => {
+    const sheet = serve(wren(), { title: "Wren Halloway" });
+    const heal = sheet.entries.find((e) => e.name === "Heal" && e.fields?.rank === 3);
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, {}, { rows: { spells: { [heal.id]: { expended: true } } } }));
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    const rank3 = (await screen.findByRole("heading", { name: /^Rank 3/ })).closest(".csg");
+    await userEvent.click(within(rank3).getByRole("button", { name: "Cast Heal" }));
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/^Heal: expended/));
+    expect(rank3).toContainElement(document.activeElement);
+  });
+
+  it("sends one write when a spell's expended mark is pressed twice", async () => {
+    const sheet = serve(wren(), { title: "Wren Halloway" });
+    const land = slow();
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    const mark = await screen.findByRole("button", { name: "Lightning Bolt: expended. Mark it ready" });
+    await userEvent.click(mark);
+    expect(mark).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(mark);
+    expect(sheets.postSheetResources).toHaveBeenCalledTimes(1);
+    await land(hotAnswer(sheet));
+  });
+
+  it("names four changes and counts the rest, and leaves a lone fifth named", () => {
+    const figures = (n, v) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`r${i}`, { raw: `${v}`, text: `R${i} ${v}` }]));
+    expect(hotChanges(figures(3, 1), figures(3, 1))).toBe("");
+    expect(hotChanges(figures(5, 1), figures(5, 2))).toBe("R0 2. R1 2. R2 2. R3 2. R4 2.");
+    expect(hotChanges(figures(6, 1), figures(6, 2))).toBe("R0 2. R1 2. R2 2. R3 2. 2 more changes.");
+  });
+
+  it("says nothing when only a maximum moves, which editing the sheet does", () => {
+    const { sheet, definition } = ossian();
+    const model = makeModel(sheet, definition);
+    const raised = { ...model, value: (path) => (path === "hp.max" ? 999 : model.value(path)) };
+    expect(hotFigures(raised).hp.text).toMatch(/of 999/);
+    expect(hotChanges(hotFigures(model), hotFigures(raised))).toBe("");
   });
 });
 
@@ -260,7 +364,7 @@ describe("conditions", () => {
       { path: "conditions.sickened", op: "set", value: { value: 2, until: "you retch" } },
     ]);
     expect(await screen.findByText("Sickened 2")).toBeInTheDocument();
-    expect(screen.getByText(/until you retch/)).toBeInTheDocument();
+    expect(within(screen.getByRole("heading", { name: "Conditions" }).closest(".csg")).getByText(/until you retch/)).toBeInTheDocument();
   });
 
   it("keeps Cancel and Add in view, and a picked row fills Condition and goes on to Value", async () => {
@@ -647,6 +751,17 @@ describe("a row's own fields, edited", () => {
     }, WAIT);
     expect(sent()[0].expected_version).toBe(sheet.version);
     sent().slice(1).forEach((b, i) => expect(b.expected_version).toBe(sheet.version + i + 1));
+  });
+
+  it("goes on to the next row's Remove when a row is removed (#1754)", async () => {
+    serve(ossian());
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the sheet" }));
+    const all = () => screen.getAllByRole("button", { name: /^Remove .* from inventory$/ });
+    const names = all().map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    await userEvent.click(all()[0]);
+    await waitFor(() => expect(all()).toHaveLength(names.length - 1));
+    await waitFor(() => expect(all()[0]).toHaveFocus());
   });
 
   it("sends a removal made after the quantity's save has already gone out (#1221)", async () => {

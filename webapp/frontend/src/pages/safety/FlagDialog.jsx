@@ -30,6 +30,7 @@ export function FlagDialog({ open, onClose, campaignId, session = null, gmNames 
   const [sent, setSent] = useState(false);
   const closeRef = useRef(null);
   const aboutId = useId();
+  const errId = useId();
 
   useEffect(() => {
     if (sent) closeRef.current?.focus();
@@ -96,11 +97,12 @@ export function FlagDialog({ open, onClose, campaignId, session = null, gmNames 
             rows={3}
             maxLength={2000}
             aria-label="What you want to flag"
-            aria-describedby={aboutId}
+            aria-describedby={error ? `${aboutId} ${errId}` : aboutId}
+            aria-invalid={error ? true : undefined}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          {error && <InlineError>{error}</InlineError>}
+          {error && <InlineError id={errId}>{error}</InlineError>}
         </>
       )}
     </Modal>

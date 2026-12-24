@@ -25,6 +25,7 @@ import { markOfBool, markOfRank, profPathOf, termsText } from "./Compact.jsx";
 import { LockedChip } from "./EditFields.jsx";
 import { fieldOf, figure, preparedCaster, preparedSlot, spellRank, words } from "./Fields.jsx";
 import { rowName } from "./model.js";
+import { focusIfLost } from "../../utils/focusSoon.js";
 
 export const PAPER_STYLES = new Set([
   "banner",
@@ -142,6 +143,15 @@ function Oval({ model, items }) {
   );
 }
 
+/**
+ * One change from a button on the paper. While another is on its way it does
+ * nothing, and the button says so with `aria-disabled`: a disabled one would
+ * drop the keyboard to the top of the page on every press (#1754).
+ */
+const press = (hot, op) => {
+  if (!hot.busy) hot.apply([op]);
+};
+
 /** The inventory rows that are shields, for the Shield toggle under Armor Class. */
 function shieldRows(model) {
   return model.entriesOf("inventory").filter((r) => {
@@ -157,9 +167,8 @@ function Shield({ model, items, title, hot }) {
   const shield = shields[0] ?? null;
   const on = shield ? Boolean(shield.fields?.equipped) : false;
   const bonusItem = rest.find((it) => it.path.endsWith(".shield"));
-  const canToggle = Boolean(hot && shield && !hot.busy && shield.id != null);
-  const toggle = () =>
-    hot.apply([{ path: "inventory", row: String(shield.id), column: "equipped", op: "set", value: !on }]);
+  const canToggle = Boolean(hot && shield && shield.id != null);
+  const toggle = () => press(hot, { path: "inventory", row: String(shield.id), column: "equipped", op: "set", value: !on });
   return (
     <div className="pp-shield">
       <div className="pp-shield__frame">
@@ -175,6 +184,7 @@ function Shield({ model, items, title, hot }) {
               className={cx("pp-dia", on && "pp-dia--on")}
               aria-pressed={on}
               aria-label={`${shield ? rowName(shield) : "Shield"} equipped`}
+              aria-disabled={hot.busy || undefined}
               onClick={toggle}
             />
           ) : (
@@ -194,6 +204,7 @@ function CurrentInput({ path, value, max, hot, label, locked = false }) {
   const [draft, setDraft] = useState(null);
   const id = useId();
   const input = useRef(null);
+  const figureButton = useRef(null);
   // The number becomes its input when pressed: the caret goes there at once.
   useEffect(() => {
     if (editing) input.current?.focus();
@@ -202,13 +213,13 @@ function CurrentInput({ path, value, max, hot, label, locked = false }) {
   if (!editing) {
     return (
       <button
+        ref={figureButton}
         type="button"
         className="pp-huge pp-huge--btn"
-        disabled={hot.busy}
-        aria-disabled={locked || undefined}
+        aria-disabled={locked || hot.busy || undefined}
         onClick={() => {
           // The GM's lock: the figure is drawn as it is, and nothing is sent.
-          if (locked) return;
+          if (locked || hot.busy) return;
           setDraft(null);
           setEditing(true);
         }}
@@ -243,8 +254,11 @@ function CurrentInput({ path, value, max, hot, label, locked = false }) {
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== "Escape") return;
           if (e.key === "Enter") commit();
-          if (e.key === "Escape") setEditing(false);
+          else setEditing(false);
+          // The box goes with the key; the figure it came from is back (#1754).
+          focusIfLost(() => figureButton.current);
         }}
       />
     </span>
@@ -267,8 +281,7 @@ function TempInput({ path, temp, hot, label, locked = false }) {
         min={0}
         defaultValue={temp ?? 0}
         key={temp ?? 0}
-        disabled={hot.busy}
-        readOnly={locked}
+        readOnly={locked || hot.busy}
         onBlur={(e) => {
           if (locked) return;
           const n = Number.parseInt(e.target.value, 10);
@@ -553,8 +566,8 @@ function Slots({ model, items, hot }) {
                       className={cx("pp-dia", on && "pp-dia--on")}
                       aria-pressed={on}
                       aria-label={`${r.label} slot ${i + 1}`}
-                      disabled={hot.busy}
-                      onClick={() => hot.apply([{ path: r.path, op: "set", value: r.max - next }])}
+                      aria-disabled={hot.busy || undefined}
+                      onClick={() => press(hot, { path: r.path, op: "set", value: r.max - next })}
                     />
                   );
                 })}
@@ -614,8 +627,8 @@ function PreparedSlots({ model, items, hot }) {
                       aria-pressed={on}
                       aria-label={`${name}, expended`}
                       title={rowName(r)}
-                      disabled={hot.busy}
-                      onClick={() => hot.apply([{ path: "spells", row: String(r.id), column: "expended", op: "set", value: !on }])}
+                      aria-disabled={hot.busy || undefined}
+                      onClick={() => press(hot, { path: "spells", row: String(r.id), column: "expended", op: "set", value: !on })}
                     />
                   );
                 })}
@@ -762,8 +775,8 @@ function Levels({ model, items, hot }) {
                       className={cx("pp-dia", on && "pp-dia--on")}
                       aria-pressed={on}
                       aria-label={`Level ${lvl} slot ${i + 1}`}
-                      disabled={hot.busy}
-                      onClick={() => hot.apply([{ path: slot.path, op: "set", value: slot.max - next }])}
+                      aria-disabled={hot.busy || undefined}
+                      onClick={() => press(hot, { path: slot.path, op: "set", value: slot.max - next })}
                     />
                   );
                 })}

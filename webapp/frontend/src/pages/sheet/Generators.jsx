@@ -18,9 +18,10 @@
  * method chosen and the boosts are the step's own choices (`creation`).
  */
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button, Dice, InlineError, Segmented, useAsync } from "../../ui/index.js";
 import { rollForSheet } from "../../api/sheets.js";
+import { focusSoon } from "../../utils/focusSoon.js";
 import {
   ABILITY_WORDS,
   arrayTap,
@@ -184,7 +185,14 @@ export function StandardArray({ definition, generator, paths, method, model, onS
     setPicked(next);
     for (const [k, v] of Object.entries(set)) onScore(paths[keys.indexOf(k)], v);
   };
-  const tap = (target) => apply(arrayTap(picked, target, { pool, scores }));
+  const slots = useRef(null);
+  const tap = (target) => {
+    const next = arrayTap(picked, target, { pool, scores });
+    apply(next);
+    // A number that was placed leaves the pool: on to the ability it went to (#1754).
+    const to = target.chip === undefined ? undefined : Object.keys(next.set)[0];
+    if (to !== undefined) focusSoon(() => slots.current?.querySelector(`[data-ability="${to}"]`));
+  };
 
   const said =
     picked?.chip !== undefined
@@ -216,7 +224,7 @@ export function StandardArray({ definition, generator, paths, method, model, onS
         ))}
         <span className="rem">{pool.length ? "left to place" : "all placed"}</span>
       </div>
-      <div className="sc__slots" role="group" aria-label="Abilities">
+      <div className="sc__slots" role="group" aria-label="Abilities" ref={slots}>
         {keys.map((k) => {
           const v = scores[k];
           const on = picked?.slot === k;
@@ -227,6 +235,7 @@ export function StandardArray({ definition, generator, paths, method, model, onS
               className={`sc__slot${v != null ? " is-set" : ""}${on ? " is-on" : ""}`}
               aria-pressed={on}
               aria-label={`${ABILITY_WORDS[k] ?? k}, ${v != null ? v : "empty"}`}
+              data-ability={k}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();

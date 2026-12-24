@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import Thread from "./Thread.jsx";
 import { ApiError } from "../../api/client.js";
+import { searchCampaign } from "../../api/search.js";
 import { CAMPAIGN, DANA, GMS, MEMBERS, MINE, PRIYA, author, post, thread } from "./testData.js";
 
 const api = vi.hoisted(() => ({
@@ -71,6 +72,7 @@ beforeEach(() => {
   api.user = { id: PRIYA.user_id };
   api.fetchMembers.mockResolvedValue(MEMBERS);
   api.fetchThread.mockResolvedValue(thread());
+  searchCampaign.mockResolvedValue({ items: [] });
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -390,6 +392,27 @@ describe("another player", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.editPost).toHaveBeenCalledWith("p1", "Ossian has it.");
   });
+
+  it("says at once that a reply needs some words (#1754)", async () => {
+    const user = userEvent.setup();
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Reply" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Write something first.");
+    expect(screen.getByRole("textbox", { name: "Reply" })).toHaveAccessibleDescription("Write something first.");
+  });
+
+  it("moves into the box to edit, and back out of it (#1754)", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(
+      thread({ posts: [post({ id: "p0", is_opening: true, author: author(DANA) }), post({ id: "p1", can_edit: true })] }),
+    );
+    renderThread();
+    const mine = (await screen.findAllByRole("article"))[1];
+    await user.click(within(mine).getByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Edit the post" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(within(mine).getByRole("button", { name: "Edit" })).toHaveFocus());
+  });
 });
 
 describe("the GM", () => {
@@ -532,6 +555,31 @@ describe("the GM", () => {
       title: "Did anyone actually keep the brass split-key?",
       entry_type: "historical_event",
     });
+  });
+
+  it("says how many articles match, and when none do (#1754)", async () => {
+    const user = userEvent.setup();
+    searchCampaign.mockImplementation((_id, q) =>
+      Promise.resolve({ items: q === "ledger" ? [{ id: "l1", kind: "wiki", title: "The Tidewatch Ledger" }] : [] }),
+    );
+    api.fetchThread.mockResolvedValue(
+      thread({
+        you_are_gm: true,
+        state: "answered",
+        posts: [post({ id: "p0", is_opening: true }), post({ id: "p1", author: author(DANA), is_answer: true })],
+      }),
+    );
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Make it canon" }));
+    const ask = await screen.findByRole("dialog", { name: "Make this answer canon" });
+    await user.click(within(ask).getByRole("radio", { name: /A section of an existing one/ }));
+    const box = within(ask).getByRole("searchbox");
+    await user.type(box, "ledger");
+    expect(await within(ask).findByText("1 article")).toBeInTheDocument();
+    await user.type(box, "s");
+    // Nothing is said about the new word until its own answer is in.
+    expect(within(ask).queryByText("1 article")).toBeNull();
+    expect(await within(ask).findByText("No articles match.")).toBeInTheDocument();
   });
 
   it("offers no canon on a narrower thread (T7(a))", async () => {

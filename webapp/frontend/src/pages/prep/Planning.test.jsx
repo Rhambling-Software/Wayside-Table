@@ -280,6 +280,13 @@ describe("Story arcs (IS-351)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(planningApi.createArc).toHaveBeenCalledWith("c-1", { title: "The paper money", status: "planned", notes: null });
   });
+
+  it("ties a missing title to its box (#1754)", async () => {
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: /Add an arc/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveAccessibleDescription("Give the arc a title.");
+  });
 });
 
 describe("For later (IS-352, P11(a))", () => {

@@ -5,9 +5,10 @@
  * version on top, so putting one back can itself be put back.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner, Busy, Button, InlineError, Modal, useAsync } from "../../ui/index.js";
 import { fetchSheetVersions } from "../../api/sheets.js";
+import { focusSoon } from "../../utils/focusSoon.js";
 import { PUT_BACK, VERSIONS } from "../../vocabulary.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -41,21 +42,31 @@ const KIND_WORD = {
 export const summaryOf = (v) => v.summary || KIND_WORD[v.kind] || "saved";
 
 export function Versions({ campaignId, sheetId, version, onPutBack, onClose }) {
-  const load = useAsync(() => fetchSheetVersions(campaignId, sheetId));
+  // Kept while it reads again: "Put it back" is still there to return to when
+  // its dialog closes (#1754).
+  const load = useAsync(() => fetchSheetVersions(campaignId, sheetId), { keep: true });
   const { run } = load;
   // Read when it opens, and again whenever the sheet is saved or put back.
   useEffect(() => {
     run();
   }, [run, version]);
 
+  // It opens far from the menu that asked for it, so the keyboard goes along.
+  const heading = useRef(null);
+  useEffect(() => {
+    focusSoon(() => heading.current);
+  }, []);
+
   const [asking, setAsking] = useState(null);
   const restore = useAsync(async (v) => onPutBack(v.id));
-  const list = load.status === "done" && Array.isArray(load.result) ? load.result : [];
+  const list = Array.isArray(load.result) ? load.result : [];
 
   return (
     <section className="csg cs__versions" aria-labelledby="cs-versions-t">
-      <h2 className="csg__t" id="cs-versions-t">
-        {VERSIONS}
+      <h2 className="csg__t">
+        <span id="cs-versions-t" ref={heading} tabIndex={-1}>
+          {VERSIONS}
+        </span>
         <Button variant="ghost" size="sm" onClick={onClose}>
           Close
         </Button>

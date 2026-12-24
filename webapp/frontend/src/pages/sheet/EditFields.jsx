@@ -16,6 +16,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AudienceControl, Button, Chip, Icon, RankPips, cx, sameAudience } from "../../ui/index.js";
 import { fetchSheetPicker } from "../../api/sheets.js";
 import { ADD_A_ROW, LOCKED_BY_THE_GM, REMOVE_A_ROW } from "../../vocabulary.js";
+import { rowPlace } from "../../utils/focusSoon.js";
 import { capitalise, plain } from "./model.js";
 import { problemsFor } from "./editState.js";
 
@@ -471,7 +472,9 @@ export function RowsEditor({ model, path, ed }) {
       aria-describedby={problems.length ? `${id}-e` : undefined}
     >
       <div className="csf__l">
-        <span id={`${id}-l`}>{spec.label}</span>
+        <span id={`${id}-l`} tabIndex={-1}>
+          {spec.label}
+        </span>
         {locked && <LockedChip />}
         <LockButton ed={ed} lockKey={path} label={spec.label} />
       </div>
@@ -510,7 +513,12 @@ export function RowsEditor({ model, path, ed }) {
                   type="button"
                   className="linkish cs__rm"
                   aria-label={`${REMOVE_A_ROW}: ${spec.label}, row ${i + 1}`}
-                  onClick={() => set(rows.filter((_, j) => j !== i))}
+                  data-rowact={`remove-${path}`}
+                  onClick={(e) => {
+                    const next = rowPlace(e.currentTarget, `${id}-l`);
+                    set(rows.filter((_, j) => j !== i));
+                    next();
+                  }}
                 >
                   <Icon name="close" />
                   <span aria-hidden="true">Remove</span>

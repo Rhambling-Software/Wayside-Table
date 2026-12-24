@@ -56,6 +56,7 @@ import {
   THROW_IT_AWAY,
   WRITE_THE_PAGE,
 } from "../../vocabulary.js";
+import { rowPlace } from "../../utils/focusSoon.js";
 import { AddFromContent, cardLines } from "./AddFromContent.jsx";
 import { RowsEditor, SourceField, isEditable } from "./EditFields.jsx";
 import { BoostGrid, FixedMethod, MethodChoice, PointBuy, RollMethod, StandardArray } from "./Generators.jsx";
@@ -217,6 +218,13 @@ function ContentField({ model, path, ed, onChoose }) {
   );
 }
 
+/** Take a row off, and leave the keyboard on the next one, else on *fallback* (#1754). */
+function removeRow(e, ed, row, fallback) {
+  const next = rowPlace(e.currentTarget, fallback);
+  ed.removeEntry(row.id);
+  next();
+}
+
 /**
  * Rows on the sheet from a kind of content (a 5e class, species, feats): the
  * names, Remove, a name typed by hand (D250: a choice from content also takes
@@ -247,7 +255,7 @@ function EntriesField({ model, path, ed, onAddNamed }) {
           {rows.map((r) => (
             <li key={r.id}>
               <span>{rowName(r)}</span>
-              <Button size="sm" variant="ghost" aria-label={`Remove ${rowName(r)}`} onClick={() => ed.removeEntry(r.id)}>
+              <Button size="sm" variant="ghost" aria-label={`Remove ${rowName(r)}`} data-rowact="remove" onClick={(e) => removeRow(e, ed, r, inputId)}>
                 Remove
               </Button>
             </li>
@@ -375,6 +383,7 @@ function heritageFilter(path, model, creation) {
 }
 
 function StepBody({ campaignId, step, definition, model, creation, editor, ed, onChoose, onAddNamed, onAddFrom }) {
+  const listId = useId();
   const gen = generatorOfStep(step, definition, model);
   const genPaths = new Set(gen?.paths ?? []);
   const paths = (step.fields ?? []).flatMap((pattern) => model.expand(pattern)).filter((p) => !genPaths.has(p));
@@ -406,7 +415,7 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
         return (
           <div key={i} className="csf sc__choose">
             <div className="csf__head">
-              <span className="csf__l">
+              <span className="csf__l" id={`${listId}-${i}`} tabIndex={-1}>
                 {text}
                 {typeof count === "number" ? <span className="rem"> · {count} on the sheet</span> : null}
               </span>
@@ -416,7 +425,7 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
                 {rows.map((r) => (
                   <li key={r.id}>
                     <span>{rowName(r)}</span>
-                    <Button size="sm" variant="ghost" aria-label={`Remove ${rowName(r)}`} onClick={() => ed.removeEntry(r.id)}>
+                    <Button size="sm" variant="ghost" aria-label={`Remove ${rowName(r)}`} data-rowact="remove" onClick={(e) => removeRow(e, ed, r, `${listId}-${i}`)}>
                       Remove
                     </Button>
                   </li>

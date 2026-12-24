@@ -4,7 +4,7 @@
  * holds the state; these draw it.
  */
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   AudienceControl,
   AudiencePill,
@@ -24,6 +24,7 @@ import {
 } from "../../ui/index.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { searchCampaign } from "../../api/search.js";
+import { focusIfLost, focusSoon } from "../../utils/focusSoon.js";
 import { whenText } from "../../utils/when.js";
 import { agoText, authorMeta, authorName, firstName, longDay } from "./talk.js";
 
@@ -81,6 +82,9 @@ function PostEditor({ post, onSave, onCancel }) {
   const [text, setText] = useState(post.body ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const boxId = useId();
+  // The button that opened this has gone, or its menu has closed (#1754).
+  useEffect(() => focusSoon(boxId), [boxId]);
   const save = async () => {
     if (!text.trim()) {
       setError("A post can’t be empty. Delete it instead, or put something back.");
@@ -96,7 +100,7 @@ function PostEditor({ post, onSave, onCancel }) {
   };
   return (
     <div className="post__edit">
-      <Textarea label="Edit the post" rows={4} value={text} onChange={(e) => setText(e.target.value)} error={error} />
+      <Textarea id={boxId} label="Edit the post" rows={4} value={text} onChange={(e) => setText(e.target.value)} error={error} />
       <div className="row-wrap">
         <Button size="sm" variant="primary" busy={busy} onClick={save}>
           Save
@@ -116,6 +120,12 @@ function PostEditor({ post, onSave, onCancel }) {
  */
 export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, onHide, onDelete, routed, isNew = false }) {
   const [editing, setEditing] = useState(false);
+  const article = useRef(null);
+  // Back to what opened the editor, or to the post when that is not drawn (#1754).
+  const stopEditing = () => {
+    setEditing(false);
+    focusIfLost(() => article.current?.querySelector("[data-edit], [aria-haspopup]") ?? article.current);
+  };
   const gmView = can.moderate;
   const author = post.author;
   const name = authorName(author);
@@ -150,7 +160,7 @@ export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, 
     : null;
 
   return (
-    <article className={cls} id={`post-${post.id}`} aria-label={`${name}, ${agoText(post.created_at, now)}`}>
+    <article ref={article} tabIndex={-1} className={cls} id={`post-${post.id}`} aria-label={`${name}, ${agoText(post.created_at, now)}`}>
       <header className="post__head">
         <PersonDisc initial={name[0]} gm={Boolean(author?.is_gm)} off={!author} />
         <span className="post__who">
@@ -189,10 +199,10 @@ export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, 
       {editing ? (
         <PostEditor
           post={post}
-          onCancel={() => setEditing(false)}
+          onCancel={stopEditing}
           onSave={async (text) => {
             const failed = await onEdit(post, text);
-            if (!failed) setEditing(false);
+            if (!failed) stopEditing();
             return failed;
           }}
         />
@@ -241,7 +251,7 @@ export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, 
             </button>
           )}
           {mine && post.can_edit && !gmView && !can.locked && (
-            <button type="button" className="linkish" onClick={() => setEditing(true)}>
+            <button type="button" className="linkish" data-edit onClick={() => setEditing(true)}>
               Edit
             </button>
           )}
@@ -336,7 +346,7 @@ export function ReplyBox({ thread, me, gm, roster, locked = false, onCheck, onPo
         }}
       />
       {error && (
-        <p className="form__err" id={errId}>
+        <p className="form__err" id={errId} role="alert">
           <Icon name="warning" />
           {error}
         </p>
@@ -474,7 +484,7 @@ export function DeletePostDialog({ post, busy, onHide, onDelete, onCancel }) {
 /** A wiki article to append to, found with the campaign's search. */
 function ArticleSearch({ campaignId, value, onChange }) {
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState([]);
+  const [found, setFound] = useState({ term: "", hits: [] });
   useEffect(() => {
     const term = q.trim();
     if (term.length < 2) return undefined;
@@ -482,7 +492,10 @@ function ArticleSearch({ campaignId, value, onChange }) {
     const t = setTimeout(() => {
       searchCampaign(campaignId, term, { kinds: ["wiki"], signal: ctrl.signal })
         .then((d) =>
-          setHits((d?.items ?? []).filter((i) => i.kind === "wiki").slice(0, 6).map((i) => ({ id: i.id, title: i.title }))),
+          setFound({
+            term,
+            hits: (d?.items ?? []).filter((i) => i.kind === "wiki").slice(0, 6).map((i) => ({ id: i.id, title: i.title })),
+          }),
         )
         .catch(() => {});
     }, 250);
@@ -507,10 +520,16 @@ function ArticleSearch({ campaignId, value, onChange }) {
       </div>
     );
   }
-  const shown = q.trim().length >= 2 ? hits : [];
+  const term = q.trim();
+  const shown = term.length >= 2 ? found.hits : [];
+  // Said once the answer is for what is typed, not for the word before it.
+  const answered = term.length >= 2 && found.term === term;
   return (
     <div>
       <Field label="The article" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+      <p className={answered && !shown.length ? "faint" : "sr-only"} role="status">
+        {!answered ? "" : shown.length ? `${shown.length} ${shown.length === 1 ? "article" : "articles"}` : "No articles match."}
+      </p>
       {shown.length > 0 && (
         <ul className="talk-about__hits" aria-label="Articles">
           {shown.map((h) => (
