@@ -522,13 +522,25 @@ async def _read_import_request(request: Request) -> _ImportRequest:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="The request body must be a JSON object.",
             )
+
+        def _text(name: str) -> str | None:
+            value = body.get(name)
+            if value is None:
+                return None
+            if not isinstance(value, str):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"The {name} must be text.",
+                )
+            return value.strip() or None
+
         return _ImportRequest(
-            url=(body.get("url") or "").strip() or None,
-            format=body.get("format"),
-            system_key=body.get("system_key"),
+            url=_text("url"),
+            format=_text("format"),
+            system_key=_text("system_key"),
             affirmed=_as_bool(body.get("affirmed")),
-            affirmation_version=body.get("affirmation_version"),
-            default_visibility=body.get("default_visibility"),
+            affirmation_version=_text("affirmation_version"),
+            default_visibility=_text("default_visibility"),
         )
 
     form = await request.form()
@@ -605,24 +617,29 @@ async def _run_import(
         filename = payload.filename
 
     try:
-        pack, warnings, mode = await import_service.import_pack(
-            db,
-            data=data,
-            filename=filename,
-            url=payload.url,
-            scope=scope,
-            campaign_id=campaign_id,
-            system_key=payload.system_key,
-            format_hint=payload.format,
-            default_visibility=default_visibility,
-            user=user,
-            affirmed=payload.affirmed,
-            affirmation_version=payload.affirmation_version,
-        )
+        with import_service.first_import_alone():
+            pack, warnings, mode = await import_service.import_pack(
+                db,
+                data=data,
+                filename=filename,
+                url=payload.url,
+                scope=scope,
+                campaign_id=campaign_id,
+                system_key=payload.system_key,
+                format_hint=payload.format,
+                default_visibility=default_visibility,
+                user=user,
+                affirmed=payload.affirmed,
+                affirmation_version=payload.affirmation_version,
+            )
     except affirmation_module.AffirmationRequired as exc:
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content=exc.payload
         )
+    except import_service.PackClash as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except import_service.PackImportError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -1152,25 +1169,31 @@ async def make_reference_entry_ours(
             detail="Quest Board can't find that reference entry. Check the link and try again.",
         )
 
-    from app.models.lore_entry import LoreEntry, LoreType
-    from app.services.audience_service import AUDIENCE_GM
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Give the page a name."
+        )
+
+    from app.reference import make_ours
+    from app.services import lore_service
+    from app.services.audience_service import AUDIENCE_GM, Audience
 
     # D166: a page made from a Prep-adjacent tool starts at GMs only, the
     # same default quick-added quests use — a GM decides when the players
     # meet "their own" version of a rules-pack creature or item.
-    lore_entry = LoreEntry(
+    lore_entry = await lore_service.create_lore_entry_draft(
+        db,
         campaign_id=body.campaign_id,
-        entry_type=LoreType.creature
-        if entry.get("kind") == "creature"
-        else LoreType.artifact,
-        title=body.title,
-        body="",
-        summary=entry.get("summary") or None,
-        audience_kind=AUDIENCE_GM,
-        source_reference_entry_id=entry_id,
-        created_by=current_user.id,
+        creator_id=current_user.id,
+        entry_type=make_ours.page_type(entry["kind"]),
+        title=title,
+        body=make_ours.page_body(entry),
+        linked_session_id=None,
+        audience=Audience(AUDIENCE_GM),
     )
-    db.add(lore_entry)
+    lore_entry.summary = entry["summary"] or None
+    lore_entry.source_reference_entry_id = entry_id
     await db.commit()
     return MakeOursResponse(lore_entry_id=lore_entry.id)
 

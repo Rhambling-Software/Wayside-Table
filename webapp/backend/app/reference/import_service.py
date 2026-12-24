@@ -46,6 +46,7 @@ import logging
 import socket
 import tempfile
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator
@@ -53,6 +54,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import delete, insert, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
@@ -64,6 +66,7 @@ from app.models.user import User
 from app.reference import adapters as adapter_registry
 from app.reference import affirmation as affirmation_module
 from app.reference import browse_defs
+from app.reference import clean
 from app.reference import fields as reference_fields
 from app.reference import pack_sheets
 from app.reference import pack_state
@@ -127,6 +130,10 @@ class PackImportError(Exception):
     """The import cannot proceed; the message is shown to the importer."""
 
 
+class PackClash(PackImportError):
+    """Another import of the same pack got there first."""
+
+
 class PackGone(PackImportError):
     """The pack was removed while the import was reading its file."""
 
@@ -167,7 +174,9 @@ def _is_private_host(hostname: str) -> bool:
     """
     try:
         resolved = socket.getaddrinfo(hostname, None)
-    except socket.gaierror:
+    except (socket.gaierror, ValueError):
+        # ValueError: a name that can't be looked up at all, such as one with a
+        # part over 63 characters or a NUL in it.
         raise PackFetchError(f"Could not resolve {hostname}.")
     return any(is_blocked_ip(answer[4][0]) for answer in resolved)
 
@@ -180,7 +189,13 @@ def _refused_address() -> PackFetchError:
 
 def _check_fetch_target(url: str) -> str:
     """Validate one URL in a redirect chain; return its hostname."""
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port  # raises for one that isn't a port number
+    except ValueError as exc:
+        raise PackFetchError(
+            "That isn't a web address. Check it and try again."
+        ) from exc
     if parsed.scheme not in ("http", "https"):
         raise PackFetchError("A content pack URL must use http or https.")
     if parsed.username or parsed.password:
@@ -273,6 +288,10 @@ async def fetch_pack(
                             )
                         chunks.append(chunk)
                     return b"".join(chunks), _filename_from_url(current)
+            except httpx.InvalidURL as exc:
+                raise PackFetchError(
+                    "That isn't a web address. Check it and try again."
+                ) from exc
             except httpx.HTTPError as exc:
                 # #781: httpx's own message (a connection/timeout library
                 # detail) must not reach the importer — say what happened to
@@ -298,8 +317,11 @@ def staging_root() -> Path:
 
 def stage(data: bytes, filename: str) -> Path:
     """Write *data* to the shared staging directory; return its path."""
-    suffix = Path(filename or "").suffix[:16]
-    path = staging_root() / f"{uuid.uuid4()}{suffix}"
+    # Under its own name in a directory of its own: a file that doesn't say what
+    # pack it holds is named after the file, here as in a small upload.
+    folder = staging_root() / str(uuid.uuid4())
+    folder.mkdir()
+    path = folder / clean.filename(filename)
     path.write_bytes(data)
     return path
 
@@ -309,9 +331,25 @@ def unstage(path: str | Path | None) -> None:
     if not path:
         return
     try:
-        Path(path).unlink(missing_ok=True)
+        path = Path(path)
+        path.unlink(missing_ok=True)
+        if path.parent.parent == staging_root() and path.parent.is_dir():
+            path.parent.rmdir()
     except OSError:  # pragma: no cover - a staging volume that will not delete
         logger.warning("Could not remove staged content pack %s", path)
+
+
+def delete_staged_before(when: float) -> int:
+    """Delete staged files last written before *when* (a POSIX time)."""
+    deleted = 0
+    for found in staging_root().rglob("*"):
+        try:
+            if found.is_file() and found.stat().st_mtime < when:
+                unstage(found)
+                deleted += 1
+        except FileNotFoundError:  # its import has just finished
+            continue
+    return deleted
 
 
 def source_record(*, filename: str | None, url: str | None, data: bytes) -> dict:
@@ -357,7 +395,14 @@ def read_pack(
     head = path.read_bytes()[:512]
     adapter = resolve_adapter(filename=filename, head=head, format_hint=format_hint)
     try:
-        meta, records = adapter.read(path, system_hint=system_hint)
+        with clean.readable(filename):
+            meta, records = adapter.read(path, system_hint=system_hint)
+            # The adapter goes on adding to its list of warnings while the
+            # records are read, so that list has to stay the same object.
+            noted = (meta.extra or {}).get("warnings")
+            meta = clean.cleaned(meta)
+            if noted is not None:
+                meta.extra["warnings"] = noted
     except AdapterError as exc:
         # AdapterError's own message is written for the importer (see its
         # docstring) and is passed through as-is — "Record 1 has no name." is
@@ -425,15 +470,17 @@ async def normalise(
     # The walk below is pure CPU (the adapter parses lazily as it is iterated,
     # and every record is sanitised) and touches no session, so it runs in a
     # thread: on the event loop it starved the healthcheck (#1239).
-    return await asyncio.to_thread(
-        _normalise_records,
-        meta,
-        records,
-        system=system,
-        default_visibility=default_visibility,
-        creature=creature,
-        schema_version=schema_version,
-    )
+    # The records are read as they are walked, so a damaged one is met here.
+    with clean.readable(meta.name):
+        return await asyncio.to_thread(
+            _normalise_records,
+            meta,
+            records,
+            system=system,
+            default_visibility=default_visibility,
+            creature=creature,
+            schema_version=schema_version,
+        )
 
 
 def _normalise_records(
@@ -459,6 +506,7 @@ def _normalise_records(
             )
             break
 
+        record = clean.cleaned(record)
         kind = (record.kind or "other").strip().lower()
         if kind not in KINDS:
             _warn(
@@ -568,7 +616,7 @@ def _collect_adapter_warnings(outcome: NormalisedPack, meta: PackMeta) -> None:
         return
     seen = set(outcome.warnings)
     for message in reported:
-        text = str(message).strip()
+        text = clean.cleaned(str(message)).strip()
         if not text or text in seen:
             continue
         seen.add(text)
@@ -965,13 +1013,14 @@ async def import_pack(
             f"That file is {len(data)} bytes; the limit is {MAX_UPLOAD_BYTES}."
         )
 
+    filename = clean.filename(filename)
     source = await asyncio.to_thread(
         source_record, filename=filename, url=url, data=data
     )
 
     if len(data) <= SYNC_IMPORT_BYTES:
         with tempfile.TemporaryDirectory(prefix="qb-pack-") as tmp:
-            path = Path(tmp) / (Path(filename or "pack").name or "pack")
+            path = Path(tmp) / filename
             path.write_bytes(data)
             system, system_warnings = await _prepare_system(
                 db,
@@ -1090,6 +1139,25 @@ UNEXPECTED = (
     "Something went wrong while reading this file. Try again, and if it "
     "happens again, ask whoever runs this server to check its log."
 )
+
+
+#: The indexes that let a scope hold a pack key once.
+_ONE_PER_KEY = ("uq_content_packs_instance_key", "uq_content_packs_campaign_key")
+
+
+@contextmanager
+def first_import_alone() -> Iterator[None]:
+    """Two first imports of one pack both find no pack and both add it. The
+    second is refused by the database, and is told so."""
+    try:
+        yield
+    except IntegrityError as exc:
+        if not any(name in str(exc.orig) for name in _ONE_PER_KEY):
+            raise
+        raise PackClash(
+            "This pack is already being added by someone else. Wait a minute, "
+            "then load the page again."
+        ) from exc
 
 
 def failure_message(exc: Exception) -> str:

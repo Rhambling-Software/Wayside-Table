@@ -443,6 +443,30 @@ async def test_a_player_is_shown_the_name_of_an_uploaded_file(
     assert "marsh.json" in text and "sha256" not in text
 
 
+async def _record_ref(client, db, campaign_id):
+    pack = await make_pack(db, key="fetched", scope="campaign", campaign_id=campaign_id)
+    entry = await make_entry(db, pack, slug="marsh-crab", name="Marsh Crab")
+    entry.source_ref = {"id": "marsh-crab", "path": "key-1234", "page": 12}
+    await db.flush()
+    resp = await client.get(f"/api/reference/{entry.id}")
+    assert resp.status_code == 200, resp.text
+    return resp.json()["source_ref"]
+
+
+async def test_a_player_is_not_shown_which_file_a_record_came_from(
+    player_client, campaign_with_player, game_systems, db
+):
+    ref = await _record_ref(player_client, db, campaign_with_player.id)
+    assert ref == {"id": "marsh-crab", "page": 12}
+
+
+async def test_the_gm_is_shown_which_file_a_record_came_from(
+    gm_client, campaign_with_player, game_systems, db
+):
+    ref = await _record_ref(gm_client, db, campaign_with_player.id)
+    assert ref["path"] == "key-1234"
+
+
 async def test_whoever_runs_the_pack_is_shown_it(
     gm_client, campaign_with_player, gm_user, game_systems, db
 ):

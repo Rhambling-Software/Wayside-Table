@@ -35,6 +35,7 @@ from app.reference.adapters.base import (
     NormalizedRecord,
     PackMeta,
     check_archive,
+    read_member,
 )
 from app.reference.slugs import slugify
 
@@ -1560,7 +1561,7 @@ class Open5eAdapter:
                             f"{info.filename} is larger than 64 MiB; split the "
                             "export into smaller files."
                         )
-                    sources.append((info.filename, archive.read(info)))
+                    sources.append((info.filename, read_member(archive, info)))
                 return sources
         return [(path.name, path.read_bytes())]
 

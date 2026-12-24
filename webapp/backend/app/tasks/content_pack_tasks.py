@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from celery.signals import worker_ready
@@ -66,6 +67,63 @@ def _on_worker_ready(**_kwargs) -> None:
         refill_facets.delay()
     except Exception:  # a broker hiccup must never stop a worker starting
         logger.warning("Could not queue the browse-facets refill", exc_info=True)
+
+
+#: An import nobody is working on any more (#1744). Not an hour: a worker busy
+#: with a long recording leaves an import waiting for several.
+STUCK_AFTER = timedelta(hours=6)
+
+STUCK = "Reading this file stopped before it was finished. Upload it again."
+
+
+@celery_app.task(name="app.tasks.content_pack_tasks.sweep_stuck_imports")
+def sweep_stuck_imports() -> dict:
+    """End the imports whose worker died, and delete the files they left."""
+    return asyncio.run(_sweep_stuck_imports_async())
+
+
+async def _sweep_stuck_imports_async() -> dict:
+    from sqlalchemy import or_, select
+
+    from app.models.content_pack import ContentPack, utcnow
+    from app.reference import import_service, pack_state
+
+    before = utcnow() - STUCK_AFTER
+    ended = 0
+    async with task_session() as db:
+        waiting = await db.scalars(
+            select(ContentPack.id).where(
+                or_(
+                    ContentPack.status == "importing",
+                    ContentPack.pending_update["state"].astext == "reading",
+                )
+            )
+        )
+        for pack_id in waiting.all():
+            pack = await pack_state.locked(db, pack_id)
+            if pack is not None and _started(pack) < before:
+                await import_service.record_failure(db, pack, STUCK)
+                ended += 1
+            await db.commit()
+    files = await asyncio.to_thread(
+        import_service.delete_staged_before, before.timestamp()
+    )
+    if ended or files:
+        logger.warning(
+            "Content packs: ended %s stuck import(s), deleted %s file(s)", ended, files
+        )
+    return {"ended": ended, "files": files}
+
+
+def _started(pack) -> datetime:
+    """When the import *pack* is waiting for began. The end of time when it
+    isn't waiting (it finished after it was listed)."""
+    if pack.status == "importing":
+        return pack.updated_at
+    reading = pack.pending_update or {}
+    if reading.get("state") != "reading":
+        return datetime.max.replace(tzinfo=timezone.utc)
+    return datetime.fromisoformat(reading["at"])
 
 
 @celery_app.task(name="app.tasks.content_pack_tasks.import_content_pack")

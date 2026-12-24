@@ -588,7 +588,9 @@ async def get_entry(
     pack already does.
 
     ``extra`` is what the source said that Quest Board does not show, kept for
-    export, so only someone who may see the pack's GM-only records gets it.
+    export, so only someone who may see the pack's GM-only records gets it. The
+    same goes for ``source_ref``'s ``path``: for a fetched pack that is the end
+    of the address it came from.
     """
     row = (
         await db.execute(
@@ -619,6 +621,10 @@ async def get_entry(
     if entry.visibility == "gm" and not is_gm:
         return None
 
+    source_ref = dict(entry.source_ref or {})
+    if not is_gm:
+        source_ref.pop("path", None)
+
     return {
         "id": entry.id,
         "kind": entry.kind,
@@ -631,7 +637,7 @@ async def get_entry(
         "stats": entry.stats,
         "extra": (entry.extra or {}) if is_gm else {},
         "visibility": entry.visibility,
-        "source_ref": entry.source_ref or {},
+        "source_ref": source_ref,
         "licence": entry.licence or pack.licence or {},
         "source": {
             "pack_id": pack.id,

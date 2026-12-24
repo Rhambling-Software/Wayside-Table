@@ -41,6 +41,7 @@ from app.reference.adapters.base import (
     NormalizedRecord,
     PackMeta,
     check_archive,
+    read_member,
 )
 from app.reference.slugs import slugify
 
@@ -210,8 +211,7 @@ def _read_member(archive: zipfile.ZipFile, name: str) -> str:
             f"{name} claims to unpack to {info.file_size} bytes, which is more "
             "than this importer will read."
         )
-    with archive.open(info) as handle:
-        return handle.read().decode("utf-8", "replace")
+    return read_member(archive, info).decode("utf-8", "replace")
 
 
 def _sheet_member(name: object) -> str | None:
@@ -356,7 +356,9 @@ def _read_qbpack(path: Path) -> tuple[PackMeta, Iterator[NormalizedRecord]]:
     archive.close()
 
     def _records() -> Iterator[NormalizedRecord]:
-        for index, line in enumerate(body.splitlines()):
+        # Only a newline ends a record: `splitlines` also breaks at the line and
+        # paragraph separators a record's own text may hold.
+        for index, line in enumerate(body.split("\n")):
             stripped = line.strip()
             if not stripped:
                 continue

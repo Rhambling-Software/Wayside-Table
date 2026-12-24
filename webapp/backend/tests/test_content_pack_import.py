@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
@@ -863,8 +864,12 @@ async def test_a_large_pack_is_queued_with_its_real_key_and_a_status(
 
     assert len(enqueued) == 1
     assert enqueued[0]["pack_id"] == body["pack"]["id"]
-    staged = tmp_path / enqueued[0]["staged_path"].rsplit("/", 1)[-1]
+    staged = Path(enqueued[0]["staged_path"])
     assert staged.exists()
+    # Its own name, in a directory of its own: some formats have only the
+    # file's name to call the pack by.
+    assert staged.name == "emberhollow.qbpack"
+    assert staged.parent.parent == tmp_path
 
     # Nothing is written yet: an importing pack holds no records.
     assert (await db.execute(select(ReferenceEntry))).scalars().first() is None

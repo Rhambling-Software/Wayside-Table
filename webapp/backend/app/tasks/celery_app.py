@@ -182,6 +182,12 @@ celery_app.conf.update(
             "task": "app.tasks.screen_tasks.sweep_screens",
             "schedule": 3600.0,
         },
+        "sweep-stuck-pack-imports": {
+            # Content pack imports whose worker died part-way: the pack says to
+            # upload the file again, and the staged file is deleted (#1744).
+            "task": "app.tasks.content_pack_tasks.sweep_stuck_imports",
+            "schedule": 3600.0,
+        },
         "expire-foundry-commands": {
             # Things queued for a Foundry world that stayed closed past their
             # lifetime fail with a reason (#9, D335). Daily; a connected holder

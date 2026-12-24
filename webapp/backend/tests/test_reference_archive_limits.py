@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 import zipfile
 from pathlib import Path
 
@@ -73,3 +74,34 @@ def test_an_archive_that_cannot_be_measured_is_refused(tmp_path, shape, method):
     with pytest.raises(AdapterError, match="standard compression"):
         _meta, records = adapter.read(path, system_hint=None)
         list(records)
+
+
+@pytest.mark.parametrize("shape", [_foundry, _open5e, _native])
+def test_a_member_is_never_unpacked_past_the_size_it_declares(
+    tmp_path, monkeypatch, shape
+):
+    """A false size passes the measuring, so the reading has to keep to it."""
+    adapter, path = shape(tmp_path)
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in names:
+            archive.writestr(name, b" " * (4 << 20))
+    data = bytearray(path.read_bytes())
+    at = -1
+    while (at := data.find(b"PK\x01\x02", at + 1)) != -1:
+        data[at + 24 : at + 28] = struct.pack("<I", 100)
+    path.write_bytes(bytes(data))
+
+    asked = []
+    plain = zipfile.ZipExtFile.read
+
+    def read(self, n=-1):
+        asked.append(n)
+        return plain(self, n)
+
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", read)
+    with pytest.raises((AdapterError, zipfile.BadZipFile)):
+        _meta, records = adapter.read(path, system_hint=None)
+        list(records)
+    assert asked and all(n is not None and n >= 0 for n in asked)

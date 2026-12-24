@@ -238,6 +238,22 @@ def _edn_to_python(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
+def _sources(data: dict) -> list[tuple[str | None, dict]]:
+    """The file's content-type maps, each with the name of its source.
+
+    One pack's export is a map of content types. An export of everything is a
+    map of such maps, by the name each source was given. Its keys are the
+    names people typed, so reading them as content types filed every spell and
+    monster as one shapeless entry (#1744).
+    """
+    if data and all(
+        isinstance(value, dict) and any(str(key).startswith("orcpub.") for key in value)
+        for value in data.values()
+    ):
+        return list(data.items())
+    return [(None, data)]
+
+
 def _local_name(key: str) -> str:
     """``"orcpub.dnd.e5/magic-items"`` → ``"magic-items"``."""
     return key.rsplit("/", 1)[-1].lstrip(":").strip().lower()
@@ -465,11 +481,12 @@ class OrcbrewAdapter:
 
     def _pack_meta(self, path: Path, data: dict, warnings: list[str]) -> PackMeta:
         packs: Counter[str] = Counter()
-        for value in data.values():
-            for entity in self._entities(value):
-                label = _plain(entity.get("option-pack"))
-                if label:
-                    packs[label] += 1
+        for source, types in _sources(data):
+            for value in types.values():
+                for entity in self._entities(value):
+                    label = _plain(entity.get("option-pack")) or source
+                    if label:
+                        packs[label] += 1
         name = packs.most_common(1)[0][0] if packs else path.stem
         if len(packs) > 1:
             warnings.append(
@@ -511,7 +528,19 @@ class OrcbrewAdapter:
     # -- records -------------------------------------------------------------
 
     def _records(self, data: dict, warnings: list[str]) -> Iterator[NormalizedRecord]:
+        for source, types in _sources(data):
+            for record in self._records_of(types, warnings):
+                if source is not None:
+                    record.source_ref["source"] = source
+                yield record
+
+    def _records_of(
+        self, data: dict, warnings: list[str]
+    ) -> Iterator[NormalizedRecord]:
         for raw_key, value in data.items():
+            if raw_key == "disabled?":
+                # A switch in the app the file came from, not content.
+                continue
             type_name = _local_name(str(raw_key))
             kind = _KIND_BY_TYPE.get(type_name, "other")
             known = type_name in _KIND_BY_TYPE

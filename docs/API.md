@@ -12964,7 +12964,8 @@ no levels.
 
 One full record: `body_md`, `stats`, the per-record `licence` (falling back to
 the pack's) and its `source`. `extra`, what the source file said that Quest Board
-does not show, is empty for anyone who may not read the pack's GM-only records.
+does not show, is empty for anyone who may not read the pack's GM-only records,
+and they get no `path` in `source_ref`.
 
 **Query parameters:**
 

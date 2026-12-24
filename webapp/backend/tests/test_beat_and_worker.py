@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 #: without an error anywhere, so taking one out is done here as well.
 SCHEDULE = {
     "sweep-shared-screens": "screen_tasks.sweep_screens",
+    "sweep-stuck-pack-imports": "content_pack_tasks.sweep_stuck_imports",
     "expire-foundry-commands": "foundry_tasks.expire_foundry_commands",
     "poll-weekly-digests": "digest_tasks.poll_weekly_digests",
     "poll-session-reminders": "reminder_tasks.poll_session_reminders",

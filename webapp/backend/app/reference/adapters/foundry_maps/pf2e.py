@@ -559,7 +559,15 @@ _CONDITION_TARGETS = {
     "str-based": "attr.str",
     "dex-based": "attr.dex",
     "con-based": "attr.con",
+    "int-based": "attr.int",
+    "wis-based": "attr.wis",
+    "cha-based": "attr.cha",
 }
+
+#: Named together, as Stupefied does, these are one penalty to everything
+#: mental. The definition has a target for that, and its spell attack and spell
+#: DC, which can't tell which attribute they use, answer only to it.
+_MENTAL = ("int-based", "wis-based", "cha-based")
 
 #: How long a description kept in ``fields`` may be. The Actions list prints
 #: it; the full text is the record's body either way.
@@ -1037,8 +1045,15 @@ def _condition_modifiers(doc: dict) -> list[dict]:
             continue
         else:
             value = str(value)
-        for selector in selectors:
-            target = _CONDITION_TARGETS.get(str(selector).lower())
+        named = [str(selector).lower() for selector in selectors]
+        targets = [_CONDITION_TARGETS.get(selector) for selector in named]
+        if all(selector in named for selector in _MENTAL):
+            targets = ["attr.mental"] + [
+                target
+                for selector, target in zip(named, targets)
+                if selector not in _MENTAL
+            ]
+        for target in targets:
             if target is None:
                 continue
             out.append(

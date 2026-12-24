@@ -99,10 +99,9 @@ _BOUNDED = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 def check_archive(archive: zipfile.ZipFile, name: str) -> None:
     """Refuse *archive* before anything in it is unpacked.
 
-    The sizes are the ones the archive declares. For a stored or deflated member
-    ``zipfile`` never unpacks past the declared size, so a false one gives a
-    short read and not a big one. It has no such limit for bzip2 and LZMA, so
-    those are refused.
+    The sizes are the ones the archive declares, which holds only for a member
+    read through :func:`read_member`. Even that can't bound bzip2 and LZMA, which
+    ``zipfile`` unpacks without a limit, so those are refused.
     """
     members = archive.infolist()
     if any(info.compress_type not in _BOUNDED for info in members):
@@ -120,6 +119,16 @@ def check_archive(archive: zipfile.ZipFile, name: str) -> None:
             f"'{name}' unpacks to more than {MAX_ARCHIVE_BYTES // (1024 * 1024)} "
             "MiB. Split it into smaller archives."
         )
+
+
+def read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """One member, never unpacked past the size it declares.
+
+    ``read()`` with no size unpacks the whole member before it is cut to the
+    declared size, so a false size would get round :func:`check_archive`.
+    """
+    with archive.open(info) as handle:
+        return handle.read(info.file_size + 1)
 
 
 class Adapter(Protocol):
