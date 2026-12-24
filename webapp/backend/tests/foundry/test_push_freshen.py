@@ -285,6 +285,27 @@ async def test_taking_back_one_cancelled_before_it_went_out(
     assert await take_back(env, db, pf2e_campaign, reveal) == (False, [])
 
 
+async def test_taking_back_one_answered_at_that_moment(
+    env, db, pf2e_campaign, gm_user, monkeypatch
+):
+    """The answer is saved while the take-back waits for the command."""
+    reveal, cmd = await shown(env, db, pf2e_campaign, gm_user)
+    cmd.status, cmd.sent_at, cmd.attempts = "sent", NOW, 1
+    await db.flush()
+    real, answered = db.execute, []
+
+    async def execute(statement, *args, **kwargs):
+        locking = getattr(statement, "_for_update_arg", None) is not None
+        if locking and not answered:
+            answered.append(True)
+            await deliver(db, cmd)
+        return await real(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db, "execute", execute)
+    out, hides = await take_back(env, db, pf2e_campaign, reveal)
+    assert answered and out is True and len(hides) == 1
+
+
 async def shown_again(env, db, campaign, gm_user):
     if not await commands(db, campaign):
         return await shown(env, db, campaign, gm_user)

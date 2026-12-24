@@ -681,6 +681,21 @@ async def test_sending_again_rewrites_the_send_still_waiting(api, world, db, red
     assert "old" not in first.payload and first.payload["document"]
 
 
+async def test_a_build_that_is_too_large_is_not_written_over_the_one_waiting(
+    api, world, db, redis, monkeypatch
+):
+    page, sheet, row, character = await setup(db, world)
+    await api("priya", "POST", url(world, character, "send"), json={})
+    first = await db.scalar(select(FoundryCommand))
+    first.payload = {"old": True}
+    await db.flush()
+    monkeypatch.setattr(foundry_sheets, "PAYLOAD_MAX", 100)
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 422, r.text
+    await db.refresh(first)
+    assert first.payload == {"old": True}
+
+
 async def test_a_create_that_may_have_landed_goes_again_as_it_was(
     api, world, db, redis
 ):

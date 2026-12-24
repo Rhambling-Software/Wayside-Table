@@ -437,6 +437,12 @@ async def _single_refs(
     return out
 
 
+def _check_size(payload: dict[str, Any]) -> None:
+    """Every way a build is queued, a waiting one written over included."""
+    if len(str(payload).encode("utf-8")) > PAYLOAD_MAX:
+        raise SheetFoundryError(422, MSG_TOO_BIG)
+
+
 async def _payload(
     db: AsyncSession,
     ctx: S.Ctx,
@@ -574,6 +580,7 @@ async def _queue_build(
     payload = await _payload(
         db, ctx, link_uuid, create=create, manual=manual, C=MODULES[ready.system_key]
     )
+    _check_size(payload)
     digest = push_hash(payload)
     if existing is not None:
         # Still waiting for the world: the newer build replaces it.
@@ -596,9 +603,6 @@ async def _queue_build(
     else:
         kind = "update_character"
         _aim(payload, character)
-    size = len(str(payload).encode("utf-8"))
-    if size > PAYLOAD_MAX:
-        raise SheetFoundryError(422, MSG_TOO_BIG)
     command = FoundryCommand(
         campaign_id=campaign_id,
         kind=kind,
@@ -1792,6 +1796,7 @@ async def choose(
     # no Quest Board flag, only when told to and only a character.
     await _ready(db, campaign_id)
     payload = await _payload(db, ctx, link.id, create=False, manual=False, C=C)
+    _check_size(payload)
     payload["document_id"] = character.foundry_document_id
     payload["adopt"] = True
     existing = await foundry_push._active_command(

@@ -293,9 +293,6 @@ async def take_back_reveal(
     world = await _world(db, campaign_id)
     if world is None:
         return False
-    link = await foundry_push._link_for(
-        db, world.id, SOURCE_REVEAL, reveal.id, 0, foundry_push.DOC_JOURNAL
-    )
     shows = (
         (
             await db.execute(
@@ -325,6 +322,11 @@ async def take_back_reveal(
         )
         .scalars()
         .all()
+    )
+    # Read once the commands are held: an answer that arrived meanwhile has made
+    # the link, and its command is no longer among them.
+    link = await foundry_push._link_for(
+        db, world.id, SOURCE_REVEAL, reveal.id, 0, foundry_push.DOC_JOURNAL
     )
     # One that went out may have made its journal, whatever became of the answer.
     went_out = [c for c in shows if c.status == "sent" or c.attempts > 0]

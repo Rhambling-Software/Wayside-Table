@@ -449,7 +449,7 @@ async def test_use_quest_boards_sheet_queues_an_adopting_update(api, world, db, 
     assert state["state"] in ("linked", "differs")
 
 
-async def test_choosing_over_a_send_already_waiting(api, world, db, redis):
+async def test_choosing_over_a_send_already_waiting(api, world, db, redis, monkeypatch):
     """The one waiting carries the choice; one with Foundry can't, and the GM
     hears so rather than "sent" (#1769)."""
     page, sheet, row = await setup(db, world)
@@ -477,6 +477,10 @@ async def test_choosing_over_a_send_already_waiting(api, world, db, redis):
 
     waiting.status = "queued"
     await db.flush()
+    with monkeypatch.context() as small:
+        small.setattr(foundry_sheets, "PAYLOAD_MAX", 100)
+        r = await api("priya", "POST", url(world, character, "choose"), json=choose)
+        assert r.status_code == 422, r.text
     r = await api("priya", "POST", url(world, character, "choose"), json=choose)
     assert r.status_code == 200, r.text
     await db.refresh(waiting)
