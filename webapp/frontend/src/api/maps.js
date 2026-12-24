@@ -36,11 +36,17 @@ export const uploadMapImage = (campaignId, mapId, file) => {
   return requestUpload(`${base(campaignId)}/maps/${mapId}/image`, form);
 };
 
+// A map's `image_version` changes when its picture does. In the address, it keeps a browser from
+// showing the old picture out of its cache; a map without one keeps the plain address.
+const versioned = (url, version) => (version ? `${url}?v=${encodeURIComponent(version)}` : url);
+
 /** The private route for a map's whole image (a map whose tiles aren't cut yet). */
-export const mapImageUrl = (campaignId, mapId) => `${base(campaignId)}/maps/${mapId}/image`;
+export const mapImageUrl = (campaignId, map) =>
+  versioned(`${base(campaignId)}/maps/${map.id}/image`, map.image_version);
 
 /** The map's 1024px picture for small uses (a 404 until its tiles are cut). */
-export const mapThumbUrl = (campaignId, mapId) => `${base(campaignId)}/maps/${mapId}/thumb`;
+export const mapThumbUrl = (campaignId, map) =>
+  versioned(`${base(campaignId)}/maps/${map.id}/thumb`, map.image_version);
 
 /** `{name?, scale_label?, audience?, parent_marker_id?}` (GM): any subset; null clears the level name. */
 export const updateMap = (campaignId, mapId, data) => request(`${base(campaignId)}/maps/${mapId}`, json("PATCH", data));
@@ -64,7 +70,8 @@ export const fetchMapsBin = (campaignId, options = {}) =>
   request(`${base(campaignId)}/maps-bin`, { cache: false, ...options });
 
 /** Leaflet's tile template for a map, through the private tiles route. */
-export const mapTileTemplate = (campaignId, mapId) => `${base(campaignId)}/maps/${mapId}/tiles/{z}/{x}/{y}`;
+export const mapTileTemplate = (campaignId, map) =>
+  versioned(`${base(campaignId)}/maps/${map.id}/tiles/{z}/{x}/{y}`, map.image_version);
 
 // ── Markers and links ───────────────────────────────────────────────────
 

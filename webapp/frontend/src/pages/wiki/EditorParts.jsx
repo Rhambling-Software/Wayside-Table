@@ -262,7 +262,7 @@ function MapThumb({ campaignId, map }) {
   if (!map.has_image || gone) return <span className="ed-maps__blank" aria-hidden="true" />;
   return (
     <img
-      src={full ? mapImageUrl(campaignId, map.id) : mapThumbUrl(campaignId, map.id)}
+      src={full ? mapImageUrl(campaignId, map) : mapThumbUrl(campaignId, map)}
       alt=""
       loading="lazy"
       onError={() => (full ? setGone(true) : setFull(true))}

@@ -215,4 +215,17 @@ describe("a large map's tiles (#1282)", () => {
     expect(tiles.length).toBeGreaterThan(0);
     expect(tiles.every((s) => s.includes("/tiles/0/"))).toBe(true);
   });
+
+  it("asks for a replaced picture at a new address (#1701)", () => {
+    const draw = (map) => <MapCanvas campaignId="c-1" map={{ ...BIG, tiles_min_zoom: -4, ...map }} markers={[]} onSelect={() => {}} />;
+    const { container, rerender } = render(draw({ image_version: "aaaa" }));
+    expect(srcs(container).length).toBeGreaterThan(1);
+    expect(srcs(container).every((s) => s.endsWith("?v=aaaa"))).toBe(true);
+    rerender(draw({ image_version: "bbbb" }));
+    expect(srcs(container).length).toBeGreaterThan(1);
+    expect(srcs(container).every((s) => s.endsWith("?v=bbbb"))).toBe(true);
+    // The whole image, while its tiles aren't cut.
+    rerender(draw({ image_version: "bbbb", tiles_status: "none" }));
+    expect(srcs(container)).toContain("/api/campaigns/c-1/maps/m-big/image?v=bbbb");
+  });
 });

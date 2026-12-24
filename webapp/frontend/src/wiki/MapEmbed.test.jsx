@@ -34,6 +34,15 @@ describe("![[Map: X]]", () => {
     expect(container.querySelector("img")).toHaveAttribute("src", "/api/campaigns/c-1/maps/m-1/image");
   });
 
+  it("asks for a replaced picture at a new address (#1701)", async () => {
+    api.fetchMaps.mockResolvedValue([{ ...COAST, image_version: "aaaa" }]);
+    const { container } = render(<WikiText campaignId="c-1" text="![[Map: The Coast]]" />);
+    await screen.findByRole("link", { name: "Map: The Coast" });
+    expect(container.querySelector("img")).toHaveAttribute("src", "/api/campaigns/c-1/maps/m-1/thumb?v=aaaa");
+    fireEvent.error(container.querySelector("img"));
+    expect(container.querySelector("img")).toHaveAttribute("src", "/api/campaigns/c-1/maps/m-1/image?v=aaaa");
+  });
+
   it("looks the maps up once for any number of embeds", async () => {
     render(<WikiText campaignId="c-1" text={"![[Map: The Coast]]\n\n![[Map: Below]]"} />);
     expect(await screen.findByRole("link", { name: "Map: Below" })).toHaveAttribute("href", "/campaigns/c-1/wiki/map?map=m-2");

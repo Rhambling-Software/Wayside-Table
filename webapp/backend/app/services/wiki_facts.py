@@ -49,7 +49,7 @@ from app.models.map import Atlas, Map, MapMarker
 from app.models.reference_entry import ReferenceEntry
 from app.models.session import Session, SessionStatus
 from app.models.user import User
-from app.services import map_audience, sheet_service, wiki_audience
+from app.services import files_service, map_audience, sheet_service, wiki_audience
 from app.services.audience_service import Roster, Viewer
 
 FACTS_FILE = Path(__file__).with_name("suggested_facts.json")
@@ -474,7 +474,12 @@ async def map_out(
     map_, atlas = row
     if not map_audience.may_view_map(viewer, map_, atlas):
         return None
-    return {"id": map_.id, "atlas_id": map_.atlas_id, "name": map_.name}
+    return {
+        "id": map_.id,
+        "atlas_id": map_.atlas_id,
+        "name": map_.name,
+        "image_version": files_service.map_image_version(map_.image_path),
+    }
 
 
 async def check_map(

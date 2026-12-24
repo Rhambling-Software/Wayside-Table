@@ -34,9 +34,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_campaign_member, require_gm
 from app.database import get_db
+from app.models.audience import AUDIENCE_TABLE
 from app.models.map import Atlas, Map, MapMarker
 from app.models.user import User
-from app.services import files_service, map_audience, map_service, trash_service
+from app.services import (
+    files_service,
+    map_audience,
+    map_links,
+    map_service,
+    trash_service,
+)
 from app.services.audience_service import (
     AudienceError,
     AudienceIn,
@@ -190,21 +197,21 @@ async def _viewable_map(
     return m, atlas
 
 
-def _atlas_out(atlas: Atlas, roster) -> dict:
+def _atlas_out(atlas: Atlas, roster, links: map_links.Links) -> dict:
     return {
         "id": atlas.id,
         "campaign_id": atlas.campaign_id,
         "name": atlas.name,
-        "root_map_id": atlas.root_map_id,
+        "root_map_id": links.map(atlas.root_map_id),
         "audience": to_wire(map_audience.atlas_audience(atlas), roster),
     }
 
 
-def _map_out(m: Map, roster) -> dict:
+def _map_out(m: Map, roster, links: map_links.Links) -> dict:
     return {
         "id": m.id,
         "atlas_id": m.atlas_id,
-        "parent_marker_id": m.parent_marker_id,
+        "parent_marker_id": links.marker(m.parent_marker_id),
         "name": m.name,
         "scale_label": m.scale_label,
         "width": m.width,
@@ -212,6 +219,10 @@ def _map_out(m: Map, roster) -> dict:
         "tiles_status": m.tiles_status,
         "tiles_failure_reason": m.tiles_failure_reason,
         "has_image": m.image_path is not None,
+        # Changes when the picture does (#1701): the page adds it to the
+        # picture's, the tiles' and the thumbnail's addresses, so that a
+        # browser never shows the old picture from its cache.
+        "image_version": files_service.map_image_version(m.image_path),
         # The lowest zoom level whose tiles are complete (#1282): 0 until the
         # worker (or the backfill) has cut the levels below.
         "tiles_min_zoom": files_service.map_lowest_zoom(m.campaign_id, m.id)
@@ -221,7 +232,7 @@ def _map_out(m: Map, roster) -> dict:
     }
 
 
-def _marker_out(marker: MapMarker, roster) -> dict:
+def _marker_out(marker: MapMarker, roster, links: map_links.Links) -> dict:
     return {
         "id": marker.id,
         "map_id": marker.map_id,
@@ -230,9 +241,9 @@ def _marker_out(marker: MapMarker, roster) -> dict:
         "kind": marker.kind,
         "label": marker.label,
         "line": marker.line,
-        "lore_entry_id": marker.lore_entry_id,
-        "child_map_id": marker.child_map_id,
-        "org_entry_id": marker.org_entry_id,
+        "lore_entry_id": links.page(marker.lore_entry_id),
+        "child_map_id": links.map(marker.child_map_id),
+        "org_entry_id": links.page(marker.org_entry_id),
         "revealed_at": marker.revealed_at,
         "created_by": marker.created_by,
         "audience": to_wire(map_audience.marker_audience(marker), roster),
@@ -258,9 +269,9 @@ async def list_atlases(
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
     atlases = await map_service.list_atlases(db, campaign_id)
-    return [
-        _atlas_out(a, roster) for a in atlases if map_audience.may_view_atlas(viewer, a)
-    ]
+    seen = [a for a in atlases if map_audience.may_view_atlas(viewer, a)]
+    links = await map_links.for_reader(db, campaign_id, viewer, atlases=seen)
+    return [_atlas_out(a, roster, links) for a in seen]
 
 
 @router.post("/{campaign_id}/atlases", status_code=status.HTTP_201_CREATED)
@@ -276,7 +287,7 @@ async def create_atlas(
         db, campaign_id, body.name, audience, created_by=current_user.id
     )
     await db.commit()
-    return _atlas_out(atlas, roster)
+    return _atlas_out(atlas, roster, map_links.GM)
 
 
 @router.patch("/{campaign_id}/atlases/{atlas_id}")
@@ -311,7 +322,7 @@ async def update_atlas(
     except MapError as exc:
         _raise(exc)
     await db.commit()
-    return _atlas_out(atlas, roster)
+    return _atlas_out(atlas, roster, map_links.GM)
 
 
 @router.delete(
@@ -432,7 +443,7 @@ async def restore_atlas(
     )
     await db.commit()
     roster = await load_roster(db, campaign_id)
-    return _atlas_out(atlas, roster)
+    return _atlas_out(atlas, roster, map_links.GM)
 
 
 @router.post("/{campaign_id}/maps/{map_id}/restore")
@@ -473,7 +484,7 @@ async def restore_map(
     )
     await db.commit()
     roster = await load_roster(db, campaign_id)
-    return _map_out(m, roster)
+    return _map_out(m, roster, map_links.GM)
 
 
 # ── Maps ─────────────────────────────────────────────────────────────────────
@@ -490,9 +501,9 @@ async def list_maps(
     viewer = roster.viewer(current_user.id)
     atlas = await _atlas_or_404(db, campaign_id, atlas_id)
     maps = await map_service.list_maps(db, atlas_id)
-    return [
-        _map_out(m, roster) for m in maps if map_audience.may_view_map(viewer, m, atlas)
-    ]
+    seen = [m for m in maps if map_audience.may_view_map(viewer, m, atlas)]
+    links = await map_links.for_reader(db, campaign_id, viewer, maps=seen)
+    return [_map_out(m, roster, links) for m in seen]
 
 
 @router.post(
@@ -522,7 +533,7 @@ async def create_map(
     except MapError as exc:
         _raise(exc)
     await db.commit()
-    return _map_out(m, roster)
+    return _map_out(m, roster, map_links.GM)
 
 
 @router.get("/{campaign_id}/maps/{map_id}")
@@ -535,7 +546,8 @@ async def get_map(
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
     m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
-    return _map_out(m, roster)
+    links = await map_links.for_reader(db, campaign_id, viewer, maps=[m])
+    return _map_out(m, roster, links)
 
 
 @router.patch("/{campaign_id}/maps/{map_id}")
@@ -572,7 +584,7 @@ async def update_map(
     except MapError as exc:
         _raise(exc)
     await db.commit()
-    return _map_out(m, roster)
+    return _map_out(m, roster, map_links.GM)
 
 
 @router.delete("/{campaign_id}/maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -620,7 +632,23 @@ async def upload_map_image(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
     roster = await load_roster(db, campaign_id)
-    return _map_out(m, roster)
+    return _map_out(m, roster, map_links.GM)
+
+
+def _private_file(relative: str, m: Map, atlas: Atlas) -> Response:
+    """Hand *relative* to nginx (W7). A browser may keep it for an hour only
+    when the whole table may see it, which takes the map's audience and its
+    atlas's: a map for the table in an atlas for the GMs is the GMs'."""
+    whole_table = m.audience_kind == atlas.audience_kind == AUDIENCE_TABLE
+    return Response(
+        status_code=status.HTTP_200_OK,
+        headers={
+            "X-Accel-Redirect": files_service.internal_redirect_path(relative),
+            "Cache-Control": "private, max-age=3600"
+            if whole_table
+            else "private, no-store",
+        },
+    )
 
 
 @router.get("/{campaign_id}/maps/{map_id}/image")
@@ -634,22 +662,14 @@ async def download_map_image(
     ``X-Accel-Redirect`` mechanism a handout's attachment uses."""
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
-    m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
+    m, atlas = await _viewable_map(db, campaign_id, map_id, viewer)
     if not m.image_path:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that. Check the link and try again.",
         )
 
-    resp = Response(status_code=status.HTTP_200_OK)
-    resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
-        m.image_path
-    )
-    narrower_than_table = m.audience_kind != "table"
-    resp.headers["Cache-Control"] = (
-        "private, no-store" if narrower_than_table else "private, max-age=3600"
-    )
-    return resp
+    return _private_file(m.image_path, m, atlas)
 
 
 @router.get("/{campaign_id}/maps/{map_id}/tiles/{z}/{x}/{y}")
@@ -667,7 +687,7 @@ async def download_map_tile(
     under nginx's public ``/media/`` alias."""
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
-    m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
+    m, atlas = await _viewable_map(db, campaign_id, map_id, viewer)
     if m.tiles_status != "ready" or not (-16 <= z <= 0) or x < 0 or y < 0:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -675,13 +695,7 @@ async def download_map_tile(
         )
 
     relative = files_service.map_tile_relative(campaign_id, map_id, z, x, y)
-    resp = Response(status_code=status.HTTP_200_OK)
-    resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(relative)
-    narrower_than_table = m.audience_kind != "table"
-    resp.headers["Cache-Control"] = (
-        "private, no-store" if narrower_than_table else "private, max-age=3600"
-    )
-    return resp
+    return _private_file(relative, m, atlas)
 
 
 @router.get("/{campaign_id}/maps/{map_id}/thumb")
@@ -696,7 +710,7 @@ async def download_map_thumb(
     a tile; a 404 until the worker has written it."""
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
-    m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
+    m, atlas = await _viewable_map(db, campaign_id, map_id, viewer)
     if (
         m.tiles_status != "ready"
         or not files_service.map_thumb_path(campaign_id, map_id).is_file()
@@ -706,15 +720,8 @@ async def download_map_thumb(
             detail="Quest Board can't find that. Check the link and try again.",
         )
 
-    resp = Response(status_code=status.HTTP_200_OK)
-    resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
-        files_service.map_thumb_relative(campaign_id, map_id)
-    )
-    narrower_than_table = m.audience_kind != "table"
-    resp.headers["Cache-Control"] = (
-        "private, no-store" if narrower_than_table else "private, max-age=3600"
-    )
-    return resp
+    relative = files_service.map_thumb_relative(campaign_id, map_id)
+    return _private_file(relative, m, atlas)
 
 
 # ── Markers ──────────────────────────────────────────────────────────────────
@@ -731,11 +738,9 @@ async def list_markers(
     viewer = roster.viewer(current_user.id)
     m, atlas = await _viewable_map(db, campaign_id, map_id, viewer)
     markers = await map_service.list_markers(db, map_id)
-    return [
-        _marker_out(mk, roster)
-        for mk in markers
-        if map_audience.may_view_marker(viewer, mk, m, atlas)
-    ]
+    seen = [mk for mk in markers if map_audience.may_view_marker(viewer, mk, m, atlas)]
+    links = await map_links.for_reader(db, campaign_id, viewer, markers=seen)
+    return [_marker_out(mk, roster, links) for mk in seen]
 
 
 @router.post(
@@ -790,7 +795,8 @@ async def create_marker(
     except MapError as exc:
         _raise(exc)
     await db.commit()
-    return _marker_out(marker, roster)
+    links = await map_links.for_reader(db, campaign_id, viewer, markers=[marker])
+    return _marker_out(marker, roster, links)
 
 
 async def _check_marker_links(db: AsyncSession, campaign_id: uuid.UUID, body) -> None:
@@ -915,7 +921,8 @@ async def update_marker(
     except MapError as exc:
         _raise(exc)
     await db.commit()
-    return _marker_out(marker, roster)
+    links = await map_links.for_reader(db, campaign_id, viewer, markers=[marker])
+    return _marker_out(marker, roster, links)
 
 
 @router.delete(
@@ -983,7 +990,7 @@ async def reveal_marker(
     except MapError as exc:
         _raise(exc)
     await db.commit()
-    return _marker_out(marker, roster)
+    return _marker_out(marker, roster, map_links.GM)
 
 
 @router.post("/{campaign_id}/markers/{marker_id}/reveal/undo")
@@ -1002,7 +1009,7 @@ async def undo_reveal_marker(
     except MapError as exc:
         _raise(exc)
     await db.commit()
-    return _marker_out(marker, roster)
+    return _marker_out(marker, roster, map_links.GM)
 
 
 # ── On the map (IS-102, IS-087) ─────────────────────────────────────────────
@@ -1056,7 +1063,7 @@ async def list_page_markers(
         )
         .order_by(MapMarker.created_at)
     )
-    out = []
+    seen = []
     for marker in rows.scalars().all():
         m = await map_service.get_map(db, marker.map_id)
         if m is None or m.campaign_id != campaign_id:
@@ -1064,8 +1071,14 @@ async def list_page_markers(
         atlas = await map_service.get_atlas(db, m.atlas_id)
         if atlas is None or not map_audience.may_view_marker(viewer, marker, m, atlas):
             continue
-        out.append({**_marker_out(marker, roster), "map_name": m.name})
-    return out
+        seen.append((marker, m.name))
+    links = await map_links.for_reader(
+        db, campaign_id, viewer, markers=[marker for marker, _name in seen]
+    )
+    return [
+        {**_marker_out(marker, roster, links), "map_name": name}
+        for marker, name in seen
+    ]
 
 
 # ── Links ────────────────────────────────────────────────────────────────────

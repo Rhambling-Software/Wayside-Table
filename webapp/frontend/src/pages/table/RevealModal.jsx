@@ -22,14 +22,12 @@
 import { useState } from "react";
 import { Button, Check, Icon, Modal, Target } from "../../ui/index.js";
 import { revealShelfCard } from "../../api/shelf.js";
+import { canDiscord } from "../../utils/discordChannel.js";
 import { displayTitle } from "./cardKinds.js";
 
 export const PLAYERS = "players";
 export const DISCORD = "discord";
 export const SCREEN = "screen";
-
-/** Whether the campaign can post to Discord: a server and a channel (D36). */
-export const canDiscord = (campaign) => Boolean(campaign?.guild_id && campaign?.notification_channel_id);
 
 export function RevealModal({ card, sessionId, campaign, screenPaired = false, onRevealed, onFailed, onClose }) {
   const discord = canDiscord(campaign);

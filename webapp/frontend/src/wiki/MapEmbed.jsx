@@ -39,12 +39,12 @@ export function mapEmbedName(title) {
 }
 
 /** The small picture: the map's thumbnail, else (a 404 until its tiles are cut) the whole image. */
-function EmbedPicture({ campaignId, mapId }) {
+function EmbedPicture({ campaignId, map }) {
   const [full, setFull] = useState(false);
   return (
     <img
       className="wtx-mapembed__img"
-      src={full ? mapImageUrl(campaignId, mapId) : mapThumbUrl(campaignId, mapId)}
+      src={full ? mapImageUrl(campaignId, map) : mapThumbUrl(campaignId, map)}
       alt=""
       loading="lazy"
       onError={() => setFull(true)}
@@ -84,7 +84,7 @@ export function MapEmbed({ name, shown }) {
   }
   return (
     <a className="wtx-mapembed" href={mapHref(ctx.campaignId, map.id)}>
-      {map.has_image && <EmbedPicture campaignId={ctx.campaignId} mapId={map.id} />}
+      {map.has_image && <EmbedPicture campaignId={ctx.campaignId} map={map} />}
       <span className="wtx-mapembed__cap">{label}</span>
     </a>
   );

@@ -382,6 +382,7 @@ async def test_image_map_is_hidden_from_a_reader_who_may_not_view_it(api, world,
         "id": str(secret.id),
         "atlas_id": str(atlas.id),
         "name": "The drowned coast",
+        "image_version": None,
     }
     assert (await _read(api, "marcus", town))["image_map"] is None
 

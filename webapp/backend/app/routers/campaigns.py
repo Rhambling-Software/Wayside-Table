@@ -7580,6 +7580,21 @@ async def create_handout_reveal(
     except AudienceError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail)
 
+    campaign = await db.get(Campaign, campaign_id)
+    try:
+        await handout_service.check_can_show(
+            db,
+            campaign,
+            entry,
+            audience,
+            discord=body.discord,
+            attachment_id=body.attachment_id,
+        )
+    except handout_service.HandoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+
     reveal = await handout_service.create_reveal(
         db,
         entry,
@@ -7587,17 +7602,6 @@ async def create_handout_reveal(
         revealed_by=current_user.id,
         session_id=body.session_id,
         piece_label=body.piece_label,
-    )
-
-    campaign = await db.get(Campaign, campaign_id)
-    await notification_service.notify_campaign(
-        db,
-        kind=NotificationKind.handout_shown,
-        campaign_id=campaign_id,
-        subject_type="lore_entry",
-        subject_id=entry.id,
-        actor_id=current_user.id,
-        recipients=roster.members_of(audience) - roster.gm_ids,
     )
 
     # Committed before the bot hears of it: the bot reports the message id it
@@ -7616,10 +7620,22 @@ async def create_handout_reveal(
                 roster,
                 attachment_id=body.attachment_id,
             )
-        except handout_service.HandoutError as exc:
+        except handout_service.NotSent as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
             )
+
+    # Last, so nobody is told of a handout that was taken back again.
+    await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.handout_shown,
+        campaign_id=campaign_id,
+        subject_type="lore_entry",
+        subject_id=entry.id,
+        actor_id=current_user.id,
+        recipients=roster.members_of(audience) - roster.gm_ids,
+    )
+    await db.commit()
 
     return _reveal_response(reveal, roster)
 

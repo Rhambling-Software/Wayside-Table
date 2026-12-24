@@ -17,8 +17,9 @@ anything a player wrote elsewhere.
 
 from __future__ import annotations
 
+import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +34,8 @@ from app.models.shelf_reveal import (
 )
 from app.services import files_service, image_service, wiki_audience
 from app.services.audience_service import Audience, PeopleTable, Viewer, audience_of
+
+logger = logging.getLogger(__name__)
 
 #: For a future list-query reader (a "who has this been shown to" board that
 #: wants one query rather than N): ``sql_can_see(..., people=_REVEAL_PEOPLE)``.
@@ -249,6 +252,44 @@ async def revoke_reveal(
     return reveal
 
 
+class NotSent(Exception):
+    """Discord could not be told about a handout, so it was taken back."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Quest Board couldn't send this to Discord, so nothing was shown. "
+            "Try again."
+        )
+
+
+async def check_can_show(
+    db: AsyncSession,
+    campaign,
+    entry: LoreEntry,
+    audience: Audience,
+    *,
+    discord: bool,
+    attachment_id: uuid.UUID | None,
+) -> None:
+    """Everything that can refuse a handout, asked before any of it is saved: a
+    refusal then always means nobody was shown anything (#1700).
+
+    Raises :class:`HandoutError` when the file named isn't one of *entry*'s own
+    (#1699), and when Discord was asked for and the campaign has no channel to
+    post in. A chosen audience is sent direct messages, so it needs no channel.
+    """
+    if attachment_id is not None:
+        attachment = await db.get(LoreAttachment, attachment_id)
+        if attachment is None or attachment.lore_entry_id != entry.id:
+            raise HandoutError("That file isn't one of this page's.")
+    if discord and audience.kind in ("table", "party"):
+        if not campaign.guild_id or not campaign.notification_channel_id:
+            raise HandoutError(
+                "This campaign has no Discord channel configured, so it "
+                "cannot be posted there."
+            )
+
+
 async def dispatch_discord(
     db: AsyncSession,
     campaign,
@@ -270,10 +311,33 @@ async def dispatch_discord(
     person's own settings the way every other kind is. This is not: the GM
     asked for it once, for everyone the reveal names.
 
-    Raises :class:`HandoutError` when the campaign has no Discord channel
-    configured and the audience is the table or a party (there is nowhere to
-    post it); a chosen audience with nobody linked is silently a no-op —
-    W8's bell already reaches them.
+    :func:`check_can_show` has already found a channel for a table or a party.
+    A chosen audience with nobody linked is silently a no-op: W8's bell
+    reaches them.
+
+    When the bot can't be told, the reveal is taken back and :class:`NotSent`
+    raised. Taken back rather than deleted: if the event did get through, the
+    bot reports its post against this reveal and is told to delete it.
+    """
+    try:
+        await _tell_the_bot(db, campaign, entry, reveal, roster, attachment_id)
+    except Exception as exc:
+        logger.warning("A handout could not be sent to Discord", exc_info=True)
+        reveal.revoked_at = datetime.now(timezone.utc)
+        await db.commit()
+        raise NotSent() from exc
+
+
+async def _tell_the_bot(
+    db: AsyncSession,
+    campaign,
+    entry: LoreEntry,
+    reveal: ShelfReveal,
+    roster,
+    attachment_id: uuid.UUID | None,
+) -> None:
+    """One event: a post in the channel, or a message to each person chosen
+    who has linked Discord.
     """
     from app.services.bot_pubsub import app_url_for, publish_bot_event_async
 
@@ -294,11 +358,6 @@ async def dispatch_discord(
         extra["url"] = url
 
     if reveal.audience_kind in ("table", "party"):
-        if not campaign.guild_id or not campaign.notification_channel_id:
-            raise HandoutError(
-                "This campaign has no Discord channel configured, so it "
-                "cannot be posted there."
-            )
         await publish_bot_event_async(
             {
                 "event_type": "handout_shown",

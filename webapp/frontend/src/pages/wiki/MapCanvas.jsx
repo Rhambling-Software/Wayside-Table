@@ -167,9 +167,9 @@ export default function MapCanvas({
       // Its own pane, under the tiles: an image overlay's own pane (400) is
       // above the tile pane (200), and there it hid the sharp tiles for good.
       lm.createPane("qmapThumb").style.zIndex = "150";
-      const thumb = L.imageOverlay(mapThumbUrl(campaignId, map.id), bounds, { interactive: false, pane: "qmapThumb" }).addTo(lm);
+      const thumb = L.imageOverlay(mapThumbUrl(campaignId, map), bounds, { interactive: false, pane: "qmapThumb" }).addTo(lm);
       thumb.on("error", () => thumb.remove());
-      L.tileLayer(mapTileTemplate(campaignId, map.id), {
+      L.tileLayer(mapTileTemplate(campaignId, map), {
         tileSize: 256,
         // The layer's own minZoom defaults to 0, and a whole map fits at a
         // negative zoom: without this it hides itself and asks for nothing.
@@ -184,7 +184,7 @@ export default function MapCanvas({
         keepBuffer: 1,
       }).addTo(lm);
     } else {
-      L.imageOverlay(mapImageUrl(campaignId, map.id), bounds).addTo(lm);
+      L.imageOverlay(mapImageUrl(campaignId, map), bounds).addTo(lm);
     }
     lm.fitBounds(bounds);
     lm.setMinZoom(lm.getZoom() - 1);
@@ -209,7 +209,7 @@ export default function MapCanvas({
     };
     // onReady is read once per map, like the map itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaignId, map?.id, map?.tiles_status, map?.tiles_min_zoom, drawable, w, h]);
+  }, [campaignId, map?.id, map?.tiles_status, map?.tiles_min_zoom, map?.image_version, drawable, w, h]);
 
   // What is drawn on it: redrawn whenever the markers, the selection, the
   // party or the trail change.

@@ -275,6 +275,15 @@ def save_map_image(
     return relative, width, height, len(clean)
 
 
+def map_image_version(image_path: str | None) -> str | None:
+    """The part of a map picture's name that is its own (see
+    :func:`save_map_image`), for the page to put in the picture's address.
+    ``None`` for no picture, and for one saved before pictures had names of
+    their own."""
+    parts = Path(image_path).name.split(".") if image_path else []
+    return parts[1] if len(parts) == 3 else None
+
+
 # ── A map's picture is checked in the worker (#991, #1074) ──────────────────
 #
 # Checking a map's picture means decoding it, and that does not fit in the

@@ -7,7 +7,8 @@
  *                   "Download the PDF" beside it (D61), or plain text
  *   RevealDialog    "Show the ledger's map": To (the picker, characters
  *                   first), "Post it in the campaign's Discord channel",
- *                   checked by default (D61), when, and which piece (IS-098)
+ *                   checked by default (D61) and there only when the campaign
+ *                   has a channel (D36), when, and which piece (IS-098)
  *   TakeBackDialog  "Take back the ledger's map?" (IS-096)
  *
  * **Every file is read through `loreFileUrl`**, the authorised files route (W7).
@@ -23,10 +24,13 @@ import {
   InlineError,
   Modal,
   Select,
+  Target,
   audienceText,
   listWords,
+  useAsync,
 } from "../ui/index.js";
-import { loreFileUrl } from "../api/campaigns.js";
+import { fetchCampaign, loreFileUrl } from "../api/campaigns.js";
+import { canDiscord } from "../utils/discordChannel.js";
 import { sessionLabel } from "../vocabulary.js";
 import "./handouts.css";
 
@@ -149,8 +153,8 @@ const startAudience = (roster) => ({ kind: "table", people: [], by: "characters"
 
 /**
  * "Show the ledger's map" (IS-096, D61). `onShown(reveal | null)` fires after
- * any answer that may have made a reveal — including "shown, but not posted
- * to Discord", where the server keeps the reveal and refuses only the post.
+ * any answer: null when it failed, since an answer that never arrived may
+ * still have made a reveal. One the server refused showed nobody anything.
  */
 export function RevealDialog({ open, onClose, onShown, campaignId, entry, attachment, roster, sessions, create }) {
   const choices = shownInChoices(sessions);
@@ -161,6 +165,11 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
   const [piece, setPiece] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const campaign = useAsync(() => fetchCampaign(campaignId));
+  const { run: readCampaign } = campaign;
+  useEffect(() => {
+    if (open) readCampaign();
+  }, [open, readCampaign, campaignId]);
 
   // A fresh form each time it opens (adjusted during render, not in an effect).
   const [wasOpen, setWasOpen] = useState(open);
@@ -177,6 +186,9 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
 
   const chosenNobody = audience.kind === "chosen" && !(audience.people ?? []).length;
   const toPeople = audience.kind === "chosen";
+  // Chosen people are messaged one by one, which needs no channel. Offered
+  // too while the campaign isn't known: the server refuses what it can't post.
+  const canPost = toPeople || !campaign.result || canDiscord(campaign.result);
 
   const show = async () => {
     setBusy(true);
@@ -193,7 +205,7 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
                 ),
               }
             : { kind: audience.kind },
-        discord,
+        discord: discord && canPost,
         session_id: sessionId || null,
         piece_label: piece.trim() || null,
         attachment_id: attachment?.id ?? null,
@@ -202,8 +214,6 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
       onShown?.(reveal);
       onClose();
     } catch (err) {
-      // The server keeps the reveal when only the Discord post failed (no
-      // channel configured), so the list is refreshed either way.
       setError(err?.message || "Quest Board couldn’t show it. Try again.");
       onShown?.(null);
     } finally {
@@ -238,11 +248,13 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
           label="Show it to"
         />
       </div>
-      <Check
-        checked={discord}
-        onChange={setDiscord}
-        label={toPeople ? "Send it to them on Discord" : "Post it in the campaign’s Discord channel"}
-      />
+      <Target can={canPost}>
+        <Check
+          checked={discord}
+          onChange={setDiscord}
+          label={toPeople ? "Send it to them on Discord" : "Post it in the campaign’s Discord channel"}
+        />
+      </Target>
       <Select
         label="When"
         value={sessionId}

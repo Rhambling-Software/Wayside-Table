@@ -2757,12 +2757,14 @@ is asked for once more with the reason, then refused.
   "committed": false,
   "report": {
     "converted": [{ "path", "label", "value", "display", "spec": {"type", "choices?", "min?", "max?"},
-                    "confidence": "high|medium|low|null", "note": "string|null", "from": ["label"] }],
+                    "confidence": "high|medium|low|null", "note": "string|null", "from": ["label"],
+                    "from_keys": ["old field"] }],
     "kept": [{ "path", "label", "value" }],
     "not_converted": [{ "source": "label", "value", "reason" }],
     "entries": [{ "field", "label", "kind", "name", "fields": {},
                   "status": "matched|text", "match": { "name", "pack_name" } | null,
-                  "confidence", "note", "from" }],
+                  "confidence", "note", "from", "from_keys" }],
+    "hidden": ["label"],
     "warnings": [],
     "counts": { "converted", "not_converted", "entries", "matched", "text" },
     "locks": { "lost": ["label"], "blocked": false, "detail": "string|null" }
@@ -2780,6 +2782,10 @@ matched by name to the new system's loaded rules (`status: matched`) or kept as
 text. `locks.blocked` is true when a **non-GM** would shed a lock the new sheet
 can't keep (see apply); the draft is still shown.
 
+`from_keys` are the old fields and lists a value or entry was made from, empty
+when that isn't known. `hidden` names the new fields that would get a narrower
+audience because of them (#1704).
+
 **Error responses:** `403` not the GM or the character's player; `404` no sheet;
 `422` no AI (`"Converting a sheet needs the campaign's AI, and none is set up. …"`),
 the sheet is already for the campaign's system, the campaign has no system or
@@ -2791,12 +2797,18 @@ answer couldn't be read (`"The AI could not convert this sheet. Nothing has chan
 Converts the page's sheet to the draft the person accepted. **The model isn't
 asked again**: every value and entry is checked afresh.
 
-**Request body:** `{ "data": {path: value}, "entries": [{field, kind, name, fields}], "expected_version": 7, "replace": true }`
+**Request body:** `{ "data": {path: value}, "sources": {path: [old field]}, "entries": [{field, kind, name, fields, from_keys}], "expected_version": 7, "replace": true }`
+
+`sources` and each entry's `from_keys` are the draft's `from_keys`, sent back.
+Both are optional.
 
 The page's sheet row is moved to the new definition in place (a page has one
 sheet): its values and entries replaced, its hot half (resources, rolls) and
 overrides cleared, audiences and locks kept where the new definition has the
-path or group. The sheet as it was is written as a `conversion` version stamped
+path or group. A value also takes the narrowest of its new field's audience and
+those of the old fields it was made from (GMs only when none is narrowest); one
+whose sources aren't known counts as made from everything the old sheet had an
+audience for (#1704). The sheet as it was is written as a `conversion` version stamped
 with the old system, then the new one as another; versions carry `system_id`,
 and `GET …/versions` marks the old system's `{ "system": {id, short_name},
 "restorable": false }`. Restoring one is `409`. `source_ref.converted_from`
@@ -7180,6 +7192,7 @@ A progressive JPEG's ceiling is low because the decoder holds the whole picture 
 
 Poll `GET /api/campaigns/{campaign_id}/maps/{map_id}` until `tiles_status` is no longer `cutting`:
 
+- `image_version` is a short string that changes when the picture does, and `null` while there is none. `parent_marker_id` is `null` for a reader who can't see that marker.
 - `has_image` turns `true`, with `width` and `height`, as soon as the picture has passed; `tiles_status` turns `ready` when its tiles are cut. `GET …/maps/{map_id}/image` is `404` until the picture has passed.
 - If the picture doesn't pass, `tiles_status` is `failed` and `tiles_failure_reason` says why, in a sentence for the GM: the pixel sentence above, `That picture couldn't be read as an image.`, `This image is damaged or incomplete, so it could not be read.`, `The server couldn't finish checking that picture.` (the check ended its worker; it isn't tried again) or `The server couldn't start checking that picture.` (the task couldn't be queued; this one is in the upload's own `200`). Each is followed by what the map has now: `The map has no picture. Add its picture again.` or `The map keeps the picture it had.`
 - **A map that already had a picture keeps it, and keeps serving it and its size, until the new one has passed.** Only then are the old picture and the tiles cut from it removed. If the new one fails, nothing of the old one is touched.
@@ -8462,7 +8475,9 @@ Shows a handout to an audience. Members of that audience, except the GMs, get a 
 }
 ```
 
-`piece_label` is at most 200 characters. With `discord: true`, a table audience is posted in the campaign's channel and a narrower audience gets a direct message. `session_id` must be a session of this campaign. `attachment_id` picks the file to send to Discord.
+`piece_label` is at most 200 characters. With `discord: true`, a table audience is posted in the campaign's channel and a narrower audience gets a direct message. `session_id` must be a session of this campaign. `attachment_id` picks the file to send to Discord, and must be one of this page's own files.
+
+A refusal means nobody was shown anything: the checks run before the reveal is saved, and a reveal that couldn't be sent to Discord is taken back. The audience is notified last.
 
 **Response `201`:**
 ```json
@@ -8480,7 +8495,9 @@ Shows a handout to an audience. Members of that audience, except the GMs, get a 
 - `404`: `"Quest Board can't find that. Check the link and try again."`
 - `422`: `"That session isn't one of this campaign's."`
 - `422`: `"This campaign has no Discord channel configured, so it cannot be posted there."`
+- `422`: `"That file isn't one of this page's."`
 - `422` or `403`: an audience the caller can't choose.
+- `503`: `"Quest Board couldn't send this to Discord, so nothing was shown. Try again."`
 
 ---
 
@@ -10365,6 +10382,8 @@ Lists the atlases the reader may see. Requires campaign membership (`require_cam
 ]
 ```
 
+`root_map_id` is `null` when there's none, or when the reader can't open that map.
+
 ---
 
 ### `PATCH /api/campaigns/{campaign_id}/atlases/{atlas_id}`
@@ -10511,6 +10530,8 @@ Lists the markers on a map that the reader may see. Requires campaign membership
 ]
 ```
 
+`lore_entry_id`, `child_map_id` and `org_entry_id` are each `null` for a reader who can't open what they point at. A GM always gets them.
+
 ---
 
 ### `POST /api/campaigns/{campaign_id}/maps/{map_id}/markers`
@@ -10580,7 +10601,7 @@ Narrows a revealed marker back to GM only. Requires GM role.
 
 Returns a map's thumbnail, a JPEG of at most 1024 px. Requires campaign membership, and the reader must be inside the audience of the map and its atlas.
 
-**Response `200`:** an empty body with an `X-Accel-Redirect` header. nginx then serves the file. `Cache-Control` is `private, no-store` when the map's audience is narrower than the table, and `private, max-age=3600` otherwise.
+**Response `200`:** an empty body with an `X-Accel-Redirect` header. nginx then serves the file. `Cache-Control` is `private, no-store` when the audience of the map or of its atlas is narrower than the table, and `private, max-age=3600` otherwise. Add `?v=<image_version>` to the address (here, on `/image` and on the tiles), so that a map whose picture was replaced isn't shown from the browser's cache.
 
 - `404`: the map isn't visible to the reader, or its tiles aren't `ready`, or the worker hasn't written the thumbnail yet.
 

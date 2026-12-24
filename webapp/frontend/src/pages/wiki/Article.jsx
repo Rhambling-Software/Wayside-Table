@@ -330,7 +330,7 @@ function MapFigure({ campaignId, map, caption }) {
       {!gone && (
         <Link className="ib__map" to={href} tabIndex={-1} aria-hidden="true">
           <img
-            src={full ? mapImageUrl(campaignId, map.id) : mapThumbUrl(campaignId, map.id)}
+            src={full ? mapImageUrl(campaignId, map) : mapThumbUrl(campaignId, map)}
             alt=""
             loading="lazy"
             onError={() => (full ? setGone(true) : setFull(true))}

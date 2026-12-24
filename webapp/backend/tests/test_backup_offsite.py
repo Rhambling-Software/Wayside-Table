@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
+from app.models.app_setting import AppSetting
 from app.models.backup_log import BackupLog, BackupStatus
 from app.services.backup_offsite_service import (
     OffsiteBackupError,
@@ -52,12 +53,13 @@ async def _schema(engine):
     ``destination_path`` (or ``include_media``) behind for every unrelated
     test in every other file that reads the default, however far later it
     runs. The task tests also commit BackupLog rows that must be cleaned up
-    after each test. Reset/delete unconditionally, whether or not this test
-    wrote them.
+    after each test. The settings row is deleted, not emptied: a test that adds
+    its own would otherwise find one there. Both are done unconditionally,
+    whether or not this test wrote them.
     """
     yield
     async with AsyncSessionLocal() as db:
-        await set_setting(db, KEY_BACKUP_CONFIG, {})
+        await db.execute(delete(AppSetting).where(AppSetting.key == KEY_BACKUP_CONFIG))
         await db.execute(delete(BackupLog))
         await db.commit()
 

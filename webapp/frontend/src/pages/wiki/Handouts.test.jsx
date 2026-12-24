@@ -9,6 +9,7 @@ import Handouts from "./Handouts.jsx";
 import Article from "./Article.jsx";
 
 const api = vi.hoisted(() => ({
+  fetchCampaign: vi.fn(),
   fetchCampaigns: vi.fn(),
   fetchLoreEntries: vi.fn(),
   createLoreEntry: vi.fn(),
@@ -69,6 +70,7 @@ const ATT = {
 beforeEach(() => {
   vi.clearAllMocks();
   api.me = "u-dana";
+  api.fetchCampaign.mockResolvedValue({ id: "c1", guild_id: "g1", notification_channel_id: "ch1" });
   api.fetchMembers.mockResolvedValue([
     { user_id: "u-dana", role: "gm", display_name: "Dana Whitlock", characters: [] },
     { user_id: "u-tomas", role: "player", display_name: "Tomás", characters: [{ id: "ch-b", name: "Bastian Crowe", is_active: true }] },
@@ -143,6 +145,28 @@ it("shows one: To the picker, posted to Discord by default, in the session being
     piece_label: null,
     attachment_id: "f-post",
   });
+});
+
+it("offers a post only where the campaign has a channel, and a message to chosen people without one", async () => {
+  gm();
+  api.fetchCampaign.mockResolvedValue({ id: "c1", guild_id: "g1", notification_channel_id: null });
+  handoutsApi.createHandoutReveal.mockResolvedValue({ id: "r-new" });
+  const user = userEvent.setup();
+  renderPage();
+
+  const prep = await screen.findByRole("region", { name: "Not revealed yet" });
+  await user.click(within(prep).getByRole("button", { name: "Show it" }));
+  const dialog = await screen.findByRole("dialog", { name: "Show “Wanted: five strangers”" });
+  await waitFor(() => expect(within(dialog).queryByRole("checkbox", { name: /Discord/ })).not.toBeInTheDocument());
+
+  await user.click(within(dialog).getByRole("button", { name: "Show it" }));
+  await waitFor(() =>
+    expect(handoutsApi.createHandoutReveal).toHaveBeenCalledWith(
+      "c1",
+      "poster",
+      expect.objectContaining({ audience: { kind: "table" }, discord: false }),
+    ),
+  );
 });
 
 it("a switched-off Discord post and a reveal between sessions go as the GM chose", async () => {

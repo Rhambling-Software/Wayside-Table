@@ -286,6 +286,7 @@ export const convertHeading = (name, to) => `Convert ${name} into ${to}`;
 export const CONVERT_THE_SHEET = "Convert the sheet";
 export const convertConsequence = (from, to) =>
   `Converting replaces this page’s ${from} sheet with a ${to} one. The ${from} sheet stays in its history, but you can’t put it back onto the new one.`;
+export const stayHidden = (labels) => `Players who couldn’t see what these came from won’t see them either: ${labels.join(", ")}.`;
 export const CONVERTED = "Converted";
 export const LEFT_AS_LOCKED = "Kept as the GM locked it";
 export const NOT_CONVERTED = "Not converted";

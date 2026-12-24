@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from sqlalchemy import select
 
 from app.models.lore_entry import LoreAttachment, LoreEntry, LoreType
@@ -573,3 +574,116 @@ async def test_a_handout_cannot_be_shown_in_another_campaigns_session(api, world
         },
     )
     assert response.status_code == 422, response.text
+
+
+# ── A refusal means nobody was shown it (#1699, #1700) ─────────────────────
+
+
+async def _nothing_was_shown(db, entry) -> None:
+    live = await db.execute(
+        select(ShelfReveal).where(
+            ShelfReveal.lore_entry_id == entry.id, ShelfReveal.revoked_at.is_(None)
+        )
+    )
+    assert live.scalars().all() == []
+    told = await db.execute(
+        select(Notification).where(Notification.kind == NotificationKind.handout_shown)
+    )
+    assert told.scalars().all() == []
+
+
+@pytest.mark.parametrize("kind", ["table", "party"])
+async def test_without_a_channel_a_post_is_refused_and_nothing_is_shown(
+    api, world, db, kind
+):
+    entry = await _handout(db, world, audience_kind="gm")
+    world.campaign.guild_id = "guild-1"
+    world.campaign.notification_channel_id = None
+    await db.commit()
+
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+        json={"audience": {"kind": kind}, "discord": True},
+    )
+    assert response.status_code == 422, response.text
+    assert "no Discord channel" in response.json()["detail"]
+    await _nothing_was_shown(db, entry)
+
+
+@pytest.mark.parametrize("discord", [True, False])
+@pytest.mark.parametrize("whose", ["another page's", "another campaign's", "nobody's"])
+async def test_only_the_pages_own_file_can_be_shown(api, world, db, whose, discord):
+    entry = await _handout(db, world, audience_kind="gm")
+    other = await _handout(db, world, audience_kind="gm")
+    if whose == "another campaign's":
+        other.campaign_id = world.other_campaign.id
+    attachment = await _attachment(db, other)
+    file_id = uuid.uuid4() if whose == "nobody's" else attachment.id
+    world.campaign.guild_id = "guild-1"
+    world.campaign.notification_channel_id = "chan-1"
+    await db.commit()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as mock_publish:
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+            json={
+                "audience": {"kind": "table"},
+                "discord": discord,
+                "attachment_id": str(file_id),
+            },
+        )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "That file isn't one of this page's."
+    mock_publish.assert_not_awaited()
+    await _nothing_was_shown(db, entry)
+
+
+async def test_the_pages_own_file_is_posted(api, world, db):
+    entry = await _handout(db, world, audience_kind="gm")
+    attachment = await _attachment(db, entry)
+    world.campaign.guild_id = "guild-1"
+    world.campaign.notification_channel_id = "chan-1"
+    await db.commit()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as mock_publish:
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+            json={
+                "audience": {"kind": "table"},
+                "discord": True,
+                "attachment_id": str(attachment.id),
+            },
+        )
+    assert response.status_code == 201, response.text
+    assert mock_publish.await_args.args[0]["extra"]["file_id"] == str(attachment.id)
+
+
+async def test_a_handout_the_bot_was_never_told_of_is_taken_back(api, world, db):
+    entry = await _handout(db, world, audience_kind="gm")
+    world.campaign.guild_id = "guild-1"
+    world.campaign.notification_channel_id = "chan-1"
+    await db.commit()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async",
+        new=AsyncMock(side_effect=ConnectionError("redis is away")),
+    ):
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+            json={"audience": {"kind": "table"}, "discord": True},
+        )
+    assert response.status_code == 503, response.text
+    assert "nothing was shown" in response.json()["detail"]
+    await _nothing_was_shown(db, entry)
