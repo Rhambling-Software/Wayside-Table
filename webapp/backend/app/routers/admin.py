@@ -14,7 +14,9 @@ through the endpoints here, but the wizard's *progress* is not a backup
 concern.
 """
 
+import asyncio
 import uuid
+import zlib
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -444,14 +446,19 @@ async def set_audio_retention(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Update the audio trash retention period (minimum 1 day)."""
+    """Update the audio trash retention period.
+
+    Never under the floor the sweep keeps to (seven days, #427): the number
+    stored and answered is the one that will be used.
+    """
     from app.services import audit_service
     from app.services.settings_service import (
+        _MIN_AUDIO_TRASH_RETENTION_DAYS,
         KEY_AUDIO_TRASH_RETENTION_DAYS,
         set_setting,
     )
 
-    days = max(1, data.days)
+    days = max(_MIN_AUDIO_TRASH_RETENTION_DAYS, data.days)
     await set_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": days})
     await audit_service.log_event(
         db,
@@ -1165,6 +1172,9 @@ class BackupVerifyResponse(BaseModel):
 
 
 _PG_RESTORE_TIMEOUT_SECONDS = 30
+# Unpacking the whole archive takes longer than listing it. Under nginx's 300 s
+# for an API call, so the answer is this route's and not a gateway's.
+_PG_RESTORE_READ_TIMEOUT_SECONDS = 240
 
 
 def _read_back_side_archive(
@@ -1221,7 +1231,13 @@ def _read_back_side_archive(
     try:
         with tarfile.open(candidate) as tf:
             files = sum(1 for _ in tf.getmembers())
-    except (tarfile.TarError, OSError):
+            # To the very end, where gzip keeps its checksum: damage inside a
+            # file's bytes is noticed nowhere else.
+            while tf.fileobj.read(1 << 20):
+                pass
+    except (tarfile.TarError, OSError, EOFError, zlib.error):
+        # A gzip cut short raises EOFError, a damaged one zlib.error: neither
+        # is a TarError.
         return (
             None,
             size_bytes,
@@ -1278,7 +1294,10 @@ async def verify_backup(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BackupVerifyResponse:
-    """Read back the newest successful backup (or one by id) with `pg_restore --list`.
+    """Read back the newest successful backup (or one by id) with `pg_restore`.
+
+    Lists what is in it, then unpacks all of it to nowhere, so that a dump cut
+    short after its list is found too.
 
     Reads only — see the section note above for why this does not restore.
     ``verified: false`` always carries a one-sentence reason in ``detail``:
@@ -1329,13 +1348,15 @@ async def verify_backup(
     # can have a fine dump and a missing archive, or vice versa (#795).
     from app.services.backup_offsite_service import derive_audio_archive_path
 
-    audio = _read_back_side_archive(
+    audio = await asyncio.to_thread(
+        _read_back_side_archive,
         recorded=row.audio_archive_path,
         destination=row.destination,
         derive=derive_audio_archive_path,
         label="audio",
     )
-    media = _read_back_side_archive(
+    media = await asyncio.to_thread(
+        _read_back_side_archive,
         recorded=row.media_archive_path,
         destination=row.destination,
         # No naming scheme predates this column (unlike audio) — nothing to
@@ -1391,11 +1412,23 @@ async def verify_backup(
         )
 
     try:
-        result = subprocess.run(
+        listed = await asyncio.to_thread(
+            subprocess.run,
             ["pg_restore", "--list", str(archive_path)],
             capture_output=True,
             timeout=_PG_RESTORE_TIMEOUT_SECONDS,
         )
+        result = listed
+        if listed.returncode == 0:
+            # The list is at the front of the file, so it reads well from a
+            # dump whose data was cut off. Writing the restore out to nowhere
+            # unpacks every table.
+            result = await asyncio.to_thread(
+                subprocess.run,
+                ["pg_restore", "--file=/dev/null", str(archive_path)],
+                capture_output=True,
+                timeout=_PG_RESTORE_READ_TIMEOUT_SECONDS,
+            )
     except subprocess.TimeoutExpired:
         return BackupVerifyResponse(
             verified=False,
@@ -1436,7 +1469,7 @@ async def verify_backup(
 
     entries = sum(
         1
-        for line in result.stdout.decode(errors="replace").splitlines()
+        for line in listed.stdout.decode(errors="replace").splitlines()
         if line.strip() and not line.lstrip().startswith(";")
     )
 
@@ -1444,7 +1477,7 @@ async def verify_backup(
     await audit_service.log_event(
         db,
         event="admin.backup.verified",
-        description="Backup archive read back with pg_restore --list",
+        description="Backup archive read back with pg_restore",
         actor_id=current_user.id,
         context={"entries": entries, "size_bytes": size_bytes},
     )

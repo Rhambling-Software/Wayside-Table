@@ -107,6 +107,30 @@ async def test_admin_set_notification_settings(admin_client: AsyncClient):
     assert data["smtp"]["configured"] is True
 
 
+async def test_saving_smtp_with_no_password_keeps_the_stored_one(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services import settings_service
+
+    smtp = {
+        "host": "smtp.example.com",
+        "port": 587,
+        "username": "user@example.com",
+        "from_address": "noreply@example.com",
+        "use_tls": True,
+    }
+    for change in ({"password": "secret"}, {"password": "", "port": 2525}):
+        resp = await admin_client.put(
+            "/api/admin/settings/notifications", json={"smtp": {**smtp, **change}}
+        )
+        assert resp.status_code == 200
+        assert "secret" not in resp.text
+
+    kept = await settings_service.get_smtp_config(db)
+    assert kept.port == 2525
+    assert kept.password == "secret"
+
+
 async def test_admin_notification_settings_non_admin_forbidden(gm_client: AsyncClient):
     resp = await gm_client.get("/api/admin/settings/notifications")
     assert resp.status_code == 403
@@ -1026,6 +1050,23 @@ async def test_admin_set_audio_retention(admin_client: AsyncClient):
     assert resp.json()["days"] == 14
 
 
+async def test_the_bins_shortest_wait_is_what_is_stored_and_answered(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The clean-up never waits less than seven days, so no smaller number is
+    kept or shown as if it did."""
+    from app.services import settings_service
+
+    resp = await admin_client.put(
+        "/api/admin/settings/audio-retention", json={"days": 1}
+    )
+    assert resp.json()["days"] == 7
+    stored = await settings_service.get_setting(
+        db, settings_service.KEY_AUDIO_TRASH_RETENTION_DAYS
+    )
+    assert stored == {"days": 7}
+
+
 async def test_admin_set_audio_retention_non_admin_forbidden(gm_client: AsyncClient):
     resp = await gm_client.put(
         "/api/admin/settings/audio-retention",
@@ -1459,7 +1500,7 @@ async def test_admin_backup_verify_reads_a_shipped_backup_from_its_local_path(
     data = resp.json()
     assert data["verified"] is True
     assert data["path"] == str(real_path)
-    assert run.call_args.args[0] == ["pg_restore", "--list", str(real_path)]
+    assert run.call_args_list[0].args[0] == ["pg_restore", "--list", str(real_path)]
 
 
 async def test_admin_backup_logs_carry_both_the_local_path_and_the_remote(
@@ -1627,9 +1668,11 @@ async def test_admin_backup_verify_success(admin_client: AsyncClient, db: AsyncS
     assert data["detail"] is None
 
     # No shell, and pg_restore --list against the exact archive path.
-    called_cmd = mock_run.call_args.args[0]
-    assert called_cmd == ["pg_restore", "--list", str(real_path)]
-    assert mock_run.call_args.kwargs.get("timeout")
+    # Then the whole of it unpacked to nowhere: the list alone sits at the front.
+    listed, unpacked = mock_run.call_args_list[:2]
+    assert listed.args[0] == ["pg_restore", "--list", str(real_path)]
+    assert unpacked.args[0] == ["pg_restore", "--file=/dev/null", str(real_path)]
+    assert listed.kwargs.get("timeout") and unpacked.kwargs.get("timeout")
 
     assert resp2.json()["verified"] is True
 
@@ -1722,6 +1765,112 @@ async def test_admin_backup_verify_reads_back_the_recorded_media_archive(
     # Independent of the audio side, which this row never had.
     assert data["audio_archive_path"] is None
     assert data["audio_archive_detail"] is None
+
+
+@pytest.mark.parametrize("harm", ["cut short", "damaged", "not gzip data", "one byte"])
+async def test_admin_backup_verify_reports_a_broken_side_archive(
+    admin_client: AsyncClient, db: AsyncSession, harm: str
+):
+    """gzip raises EOFError and zlib.error for these, not a TarError: they were
+    a 500 rather than an answer."""
+    import os
+
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-broken-side"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    media_path = real_dir / "broken_media.tar.gz"
+    # Letters, so that gzip packs them: random bytes are stored as they are.
+    _write_tar(media_path, content=os.urandom(200_000).hex().encode())
+    whole = bytearray(media_path.read_bytes())
+    half = len(whole) // 2
+    if harm == "cut short":
+        del whole[half:]
+    elif harm == "damaged":
+        whole[20:2020] = b"\xff" * 2000
+    elif harm == "not gzip data":
+        whole[half : half + 2000] = b"\xff" * 2000
+    else:
+        whole[half] ^= 1
+    media_path.write_bytes(whole)
+    await _make_backup_log(
+        db, destination=str(dump_path), media_archive_path=str(media_path)
+    )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=_ok_pg_restore_result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["media_archive_path"] is None
+    assert data["media_archive_detail"]
+
+
+async def test_admin_backup_verify_counts_from_the_list_and_stops_when_it_fails(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from types import SimpleNamespace
+
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-two-steps"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "good.dump"
+    dump_path.write_bytes(b"dump")
+    await _make_backup_log(db, destination=str(dump_path))
+    listed = SimpleNamespace(returncode=0, stdout=b"111; TABLE a\n", stderr=b"")
+    unpacked = SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+    unreadable = SimpleNamespace(returncode=1, stdout=b"", stderr=b"corrupt")
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", side_effect=[listed, unpacked, unreadable]) as run,
+    ):
+        good = await admin_client.post("/api/admin/backup/verify")
+        bad = await admin_client.post("/api/admin/backup/verify")
+
+    assert (good.json()["verified"], good.json()["entries"]) == (True, 1)
+    assert bad.json()["verified"] is False
+    # What can't be listed isn't unpacked too.
+    assert run.call_count == 3
+
+
+async def test_admin_backup_verify_finds_a_dump_cut_short_after_its_list(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from types import SimpleNamespace
+
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify-cut"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    dump_path = real_dir / "cut.dump"
+    dump_path.write_bytes(b"dump")
+    await _make_backup_log(db, destination=str(dump_path))
+
+    def pg_restore(cmd, **_kwargs):
+        if "--list" in cmd:
+            return _ok_pg_restore_result()
+        return SimpleNamespace(
+            returncode=1, stdout=b"", stderr=b"could not read from input file"
+        )
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", side_effect=pg_restore),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is False
+    assert data["detail"]
+    assert "input file" not in data["detail"]
 
 
 async def test_admin_backup_verify_reports_a_missing_recorded_media_archive(

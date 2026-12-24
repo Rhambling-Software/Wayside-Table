@@ -175,6 +175,9 @@ function CapRow({ label, unit, mode, days, error, onMode, onDays, limitedMode, u
   );
 }
 
+// The least the nightly clean-up will wait, whatever is stored (#427).
+const MIN_BIN_DAYS = 7;
+
 function RetentionForm({ policy, trashDays }) {
   const [form, setForm] = useState(() => ({
     audio_mode: policy.audio_mode,
@@ -214,7 +217,7 @@ function RetentionForm({ policy, trashDays }) {
       Object.fromEntries(
         Object.entries(boxes).map(([key, text]) => {
           const max = key.endsWith("_months") ? MAX_RETENTION_MONTHS : MAX_RETENTION_DAYS;
-          return [key, [text, { min: 1, max }]];
+          return [key, [text, { min: key === "trash_days" ? MIN_BIN_DAYS : 1, max }]];
         }),
       ),
     );
@@ -296,9 +299,9 @@ function RetentionForm({ policy, trashDays }) {
         <Field
           label="The bin keeps audio for"
           type="number"
-          min="1"
+          min={MIN_BIN_DAYS}
           style={{ maxWidth: "6rem" }}
-          hint="Anything in the bin can be put back, below."
+          hint={`Days, ${MIN_BIN_DAYS} or more. Anything in the bin can be put back, below.`}
           value={form.trash_days}
           error={errors.trash_days}
           onChange={(e) => set("trash_days")(e.target.value)}

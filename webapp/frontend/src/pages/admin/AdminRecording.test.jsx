@@ -84,12 +84,12 @@ describe("AdminRecording", () => {
       max_transcript_mode: "retain_months",
       max_transcript_months: 12,
     });
-    api.fetchAudioRetention.mockResolvedValue({ days: 5 });
+    api.fetchAudioRetention.mockResolvedValue({ days: 9 });
     renderPage();
 
     expect(await screen.findByLabelText("Days")).toHaveValue(14);
     expect(screen.getByLabelText("Months")).toHaveValue(3);
-    expect(screen.getByLabelText("The bin keeps audio for")).toHaveValue(5);
+    expect(screen.getByLabelText("The bin keeps audio for")).toHaveValue(9);
     expect(
       screen.getByRole("spinbutton", { name: /No campaign may keep it longer than/ }),
     ).toHaveValue(90);
@@ -130,7 +130,7 @@ describe("AdminRecording", () => {
       max_transcript_mode: "retain_months",
       max_transcript_months: 12,
     });
-    api.fetchAudioRetention.mockResolvedValue({ days: 5 });
+    api.fetchAudioRetention.mockResolvedValue({ days: 9 });
     const user = userEvent.setup();
     renderPage();
 
@@ -148,7 +148,7 @@ describe("AdminRecording", () => {
         max_transcript_months: 12,
       }),
     );
-    expect(api.setAudioRetention).toHaveBeenCalledWith(5);
+    expect(api.setAudioRetention).toHaveBeenCalledWith(9);
   });
 
   it("shows a banner and changes nothing when the save fails", async () => {
@@ -361,12 +361,12 @@ describe("AdminRecording", () => {
   };
 
   it.each([
-    ["Days", 36500],
-    ["No campaign may keep it longer than days", 36500],
-    ["The bin keeps audio for", 36500],
-    ["Months", 1200],
-    ["No campaign may keep them longer than months", 1200],
-  ])("refuses an empty box, or too large a number, for “%s”, and asks and saves nothing", async (label, max) => {
+    ["Days", 1, 36500],
+    ["No campaign may keep it longer than days", 1, 36500],
+    ["The bin keeps audio for", 7, 36500],
+    ["Months", 1, 1200],
+    ["No campaign may keep them longer than months", 1, 1200],
+  ])("refuses an empty box, or too large a number, for “%s”, and asks and saves nothing", async (label, min, max) => {
     api.fetchRetentionPolicy.mockResolvedValue(LIMITED);
     const user = userEvent.setup();
     renderPage();
@@ -374,7 +374,7 @@ describe("AdminRecording", () => {
     await user.clear(box);
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    const says = `Type a whole number from 1 to ${max}.`;
+    const says = `Type a whole number from ${min} to ${max}.`;
     expect(await screen.findByText(says)).toBeVisible();
     expect(box).toBeInvalid();
     expect(box).toHaveAccessibleDescription(expect.stringContaining(says));

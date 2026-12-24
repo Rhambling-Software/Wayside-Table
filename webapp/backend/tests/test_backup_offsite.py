@@ -747,7 +747,11 @@ async def test_a_shipped_backup_records_both_and_reads_back(admin_client):
     data = resp.json()
     assert data["verified"] is True, data
     assert data["path"] == row.destination
-    assert pg_restore.call_args.args[0] == ["pg_restore", "--list", row.destination]
+    assert pg_restore.call_args_list[0].args[0] == [
+        "pg_restore",
+        "--list",
+        row.destination,
+    ]
 
 
 async def test_a_failed_shipment_still_says_where_the_local_dump_is():
