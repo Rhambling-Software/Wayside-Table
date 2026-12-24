@@ -49,6 +49,14 @@ def test_a_lan_request_uses_the_first_forwarded_address():
     assert get_rate_limit_key(request) == "10.1.1.50"
 
 
+def test_a_forwarded_entry_that_is_not_an_address_is_skipped():
+    request = _build_request("172.18.0.10", "9.9.9.9, anything-at-all, 172.18.0.2")
+    assert get_rate_limit_key(request) == "9.9.9.9"
+    # Nothing left to go by: the peer itself.
+    request = _build_request("172.18.0.10", "one, two")
+    assert get_rate_limit_key(request) == "172.18.0.10"
+
+
 def test_rate_limit_key_ignores_forwarded_for_from_public_peer():
     request = _build_request("8.8.8.8", "203.0.113.99")
     assert get_rate_limit_key(request) == "8.8.8.8"

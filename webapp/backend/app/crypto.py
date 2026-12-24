@@ -29,6 +29,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from app.config import settings
+
 _NONCE_LEN = 12  # GCM standard nonce length
 
 
@@ -60,16 +62,13 @@ def is_encrypted(value: dict | None) -> bool:
 
 def _derive_key() -> bytes:
     """Derive a 32-byte AES key from SECRET_KEY via HKDF-SHA256."""
-    secret = os.environ.get("SECRET_KEY", "")
-    if not secret:
-        raise RuntimeError("SECRET_KEY is not set; cannot encrypt settings")
     kdf = HKDF(
         algorithm=SHA256(),
         length=32,
         salt=b"questboard-settings",
         info=b"app-settings-encryption",
     )
-    return kdf.derive(secret.encode())
+    return kdf.derive(settings.secret_key.encode())
 
 
 def encrypt_setting(value: dict) -> dict:

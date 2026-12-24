@@ -23,6 +23,7 @@ import uuid
 import pytest
 from sqlalchemy import select
 
+from app.config import settings
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ai_settings import CampaignAiSettings
 from app.services import campaign_ai_service, settings_service
@@ -410,7 +411,7 @@ async def test_an_undecryptable_key_does_not_borrow_the_instances(
         llm_api_key=campaign_ai_service.encode_api_key(CAMPAIGN_LLM_KEY),
     )
 
-    monkeypatch.setenv("SECRET_KEY", "f" * 32)
+    monkeypatch.setattr(settings, "secret_key", "f" * 32)
     llm = await settings_service.get_llm_config(db, campaign_id=campaign.id)
 
     assert llm is not None

@@ -14,22 +14,28 @@ twice: the redirect says no, and there is no ``users`` row.
 
 The callback had no tests before this file. It also holds the sign-in's own
 checks (#1621): only the browser that started a sign-in can finish it, a state
-works once, and the ID token's signature and claims are verified. State is seeded through the real
-``store_pkce_state`` (and, for the full flow, the real ``/auth/login``) against
-an in-process Redis; the three provider calls are mocked.
+works once, and the ID token says who signed in: its signature, claims and nonce
+are verified (#1631). State is seeded through the real ``store_pkce_state`` (and,
+for the full flow, the real ``/auth/login``) against an in-process Redis; the
+calls to the provider are mocked.
 """
 
+import asyncio
+import json
 import logging
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, quote, urlparse
 
 import pytest
 from authlib.jose import JsonWebKey, jwt
 from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import oidc
 from app.auth.session import store_pkce_state
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_invite import (
@@ -48,6 +54,8 @@ class _FakeRedis:
 
     def __init__(self) -> None:
         self.store: dict[str, str] = {}
+        # What the sign-in now being finished sent, for the provider to echo.
+        self.nonce = ""
 
     async def __aenter__(self):
         return self
@@ -59,7 +67,10 @@ class _FakeRedis:
         self.store[key] = value
 
     async def getdel(self, key):
-        return self.store.pop(key, None)
+        value = self.store.pop(key, None)
+        if key.startswith("oidc_state:"):
+            self.nonce = json.loads(value).get("nonce", "") if value else ""
+        return value
 
     async def get(self, key):
         return self.store.get(key)
@@ -78,8 +89,22 @@ def fake_redis(monkeypatch):
     return fake
 
 
+@pytest.fixture(scope="module")
+def provider_key():
+    return JsonWebKey.generate_key("RSA", 2048, {"kid": "k"}, is_private=True)
+
+
+def _published(*keys) -> dict:
+    return {"keys": [key.as_dict(is_private=False) for key in keys]}
+
+
+def _signed(key, claims: dict) -> str:
+    claims = {name: value for name, value in claims.items() if value is not None}
+    return jwt.encode({"alg": "RS256", "kid": key.kid}, claims, key).decode()
+
+
 @pytest.fixture
-def userinfo(monkeypatch, fake_redis):
+def userinfo(monkeypatch, fake_redis, provider_key):
     """A provider that authenticates one brand-new identity."""
     profile = {
         "sub": f"new-player-{uuid.uuid4()}",
@@ -88,16 +113,36 @@ def userinfo(monkeypatch, fake_redis):
     }
     discovery = {"issuer": ISSUER, "authorization_endpoint": "http://idp/authorize"}
     monkeypatch.setattr(auth, "fetch_oidc_discovery", AsyncMock(return_value=discovery))
-    # No id_token, so the JWKS validation step is skipped — it is not what
-    # these tests are about.
     monkeypatch.setattr(
-        auth,
-        "exchange_code_for_tokens",
-        AsyncMock(return_value={"access_token": "access"}),
+        oidc, "fetch_jwks", AsyncMock(return_value=_published(provider_key))
     )
+    _give_token(monkeypatch, fake_redis, provider_key, profile["sub"])
     monkeypatch.setattr(auth, "fetch_userinfo", AsyncMock(return_value=profile))
     monkeypatch.setattr(auth.settings, "app_url", "http://app.test")
     return profile
+
+
+def _give_token(monkeypatch, redis, key, sub, **claims):
+    """Make the provider answer the code with an ID token holding these claims.
+
+    A claim given as None is left out.
+    """
+
+    async def exchange(*_args, **_kwargs):
+        token = _signed(
+            key,
+            {
+                "iss": ISSUER,
+                "aud": auth.settings.oidc_client_id,
+                "sub": sub,
+                "exp": int(time.time()) + 300,
+                "nonce": redis.nonce,
+                **claims,
+            },
+        )
+        return {"access_token": "access", "id_token": token}
+
+    monkeypatch.setattr(auth, "exchange_code_for_tokens", exchange)
 
 
 @pytest.fixture
@@ -108,10 +153,20 @@ def gated(monkeypatch):
 
 async def _callback(client, **state_fields):
     state = f"state-{uuid.uuid4()}"
-    await store_pkce_state(state, "verifier", browser="this-one", **state_fields)
+    state_fields = {"browser": "this-one", "nonce": "this-sign-in", **state_fields}
+    await store_pkce_state(state, "verifier", **state_fields)
     client.cookies.set("qb_sign_in", "this-one", path="/auth")
     return await client.get(
         "/auth/callback", params={"code": "auth-code", "state": state}
+    )
+
+
+async def _refused(client, **params) -> str:
+    """Come back from the provider with these parameters and no code."""
+    await store_pkce_state("refused", "verifier", browser="this-one")
+    client.cookies.set("qb_sign_in", "this-one", path="/auth")
+    return _message(
+        await client.get("/auth/callback", params={"state": "refused", **params})
     )
 
 
@@ -335,6 +390,16 @@ async def test_the_first_user_still_becomes_admin(anon_client, db, userinfo):
     # transaction — which is rolled back — rather than assume an empty table.
     # Marking them system rows is what the count already excludes.
     await db.execute(update(User).values(is_system=True))
+    # The "Deleted user" row is not a first user, so there is always one here.
+    db.add(
+        User(
+            oidc_sub=f"deleted-{uuid.uuid4()}",
+            oidc_issuer="system",
+            display_name="Deleted user",
+            is_system=True,
+        )
+    )
+    await db.flush()
 
     resp = await _callback(anon_client)
 
@@ -480,33 +545,13 @@ async def test_the_session_cookie_is_kept_from_scripts_and_other_sites(
 # ── The ID token (#1621) ──────────────────────────────────────────────────────
 
 
-@pytest.fixture(scope="module")
-def provider_key():
-    return JsonWebKey.generate_key("RSA", 2048, {"kid": "k"}, is_private=True)
-
-
 @pytest.fixture
-def id_token(monkeypatch, userinfo, provider_key):
+def id_token(monkeypatch, fake_redis, userinfo, provider_key):
     """Make the provider return an ID token with these claims."""
-    published = {"keys": [provider_key.as_dict(is_private=False)]}
-    monkeypatch.setattr(auth, "fetch_jwks", AsyncMock(return_value=published))
 
     def _issue(key=provider_key, **claims):
-        token = jwt.encode(
-            {"alg": "RS256", "kid": "k"},
-            {
-                "iss": ISSUER,
-                "aud": auth.settings.oidc_client_id,
-                "sub": userinfo["sub"],
-                "exp": int(time.time()) + 300,
-                **claims,
-            },
-            key,
-        ).decode()
-        monkeypatch.setattr(
-            auth,
-            "exchange_code_for_tokens",
-            AsyncMock(return_value={"access_token": "access", "id_token": token}),
+        _give_token(
+            monkeypatch, fake_redis, key, claims.pop("sub", userinfo["sub"]), **claims
         )
 
     return _issue
@@ -526,8 +571,20 @@ async def test_a_good_id_token_signs_in(anon_client, id_token):
         {"iss": "http://another-issuer"},
         {"aud": "another-client"},
         {"exp": 1_000_000_000},
+        {"exp": None},
+        {"sub": None},
+        {"nonce": "another-sign-in"},
+        {"nonce": None},
     ],
-    ids=["issuer", "audience", "expired"],
+    ids=[
+        "issuer",
+        "audience",
+        "expired",
+        "no-expiry",
+        "nobody",
+        "another-sign-in",
+        "no-nonce",
+    ],
 )
 async def test_an_id_token_with_a_wrong_claim_is_refused(
     anon_client, db, userinfo, id_token, claims
@@ -545,3 +602,179 @@ async def test_an_id_token_signed_by_another_key_is_refused(
 
     assert "invalid token" in _message(await _callback(anon_client))
     assert await _user_row(db, userinfo["sub"]) is None
+
+
+async def test_an_answer_with_no_id_token_is_refused(
+    anon_client, db, userinfo, monkeypatch
+):
+    """The profile alone does not say that this sign-in was theirs."""
+    monkeypatch.setattr(
+        auth,
+        "exchange_code_for_tokens",
+        AsyncMock(return_value={"access_token": "access"}),
+    )
+
+    assert "invalid token" in _message(await _callback(anon_client))
+    assert await _user_row(db, userinfo["sub"]) is None
+
+
+@pytest.mark.parametrize("sub", ["someone-else", None])
+async def test_a_profile_for_anyone_else_is_refused(anon_client, db, userinfo, sub):
+    signed_in = userinfo["sub"]
+    userinfo["sub"] = sub
+
+    assert "could not retrieve your profile" in _message(await _callback(anon_client))
+    assert await _user_row(db, signed_in) is None
+    assert await _user_row(db, "someone-else") is None
+
+
+async def test_login_sends_the_nonce_the_callback_checks(
+    anon_client, userinfo, fake_redis
+):
+    login = await anon_client.get("/auth/login")
+
+    sent = parse_qs(urlparse(login.headers["location"]).query)
+    (stored,) = fake_redis.store.values()
+    assert sent["nonce"] == [json.loads(stored)["nonce"]]
+    assert sent["nonce"] != sent["state"]
+
+
+async def test_a_sign_in_started_before_the_upgrade_still_finishes(
+    anon_client, id_token
+):
+    """Its stored state has no nonce, and the provider was sent none."""
+    id_token(nonce=None)
+
+    resp = await _callback(anon_client, nonce="")
+
+    assert resp.headers["location"] == "http://app.test/dashboard"
+
+
+async def test_a_provider_that_changed_its_keys_still_signs_people_in(
+    anon_client, monkeypatch, id_token, provider_key
+):
+    """The cached keys are an hour old at most, and a provider changes its own
+    whenever it likes (#1630)."""
+    new_key = JsonWebKey.generate_key("RSA", 2048, {"kid": "new"}, is_private=True)
+    id_token(key=new_key)
+
+    async def fetch_jwks(_discovery, *, fresh=False):
+        return _published(new_key if fresh else provider_key)
+
+    monkeypatch.setattr(oidc, "fetch_jwks", fetch_jwks)
+
+    resp = await _callback(anon_client)
+
+    assert resp.headers["location"] == "http://app.test/dashboard"
+
+
+async def test_a_key_reused_under_the_same_name_is_fetched_again(
+    anon_client, monkeypatch, id_token, provider_key
+):
+    new_key = JsonWebKey.generate_key("RSA", 2048, {"kid": "k"}, is_private=True)
+    id_token(key=new_key)
+
+    async def fetch_jwks(_discovery, *, fresh=False):
+        return _published(new_key if fresh else provider_key)
+
+    monkeypatch.setattr(oidc, "fetch_jwks", fetch_jwks)
+
+    resp = await _callback(anon_client)
+
+    assert resp.headers["location"] == "http://app.test/dashboard"
+
+
+async def test_a_wrong_claim_does_not_ask_for_the_keys_again(anon_client, id_token):
+    id_token(aud="another-client")
+
+    await _callback(anon_client)
+
+    assert oidc.fetch_jwks.await_count == 1
+
+
+async def test_fresh_keys_replace_the_kept_ones(monkeypatch):
+    answers = iter(["old", "new"])
+
+    class _Provider:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, _url, **_kwargs):
+            keys = {"keys": [next(answers)]}
+            return SimpleNamespace(json=lambda: keys, raise_for_status=lambda: None)
+
+    monkeypatch.setattr(oidc.httpx, "AsyncClient", lambda **_kwargs: _Provider())
+    monkeypatch.setattr(oidc, "_jwks_cache", None)
+    where = {"jwks_uri": "http://idp/jwks"}
+
+    assert await oidc.fetch_jwks(where) == {"keys": ["old"]}
+    assert await oidc.fetch_jwks(where) == {"keys": ["old"]}
+    assert await oidc.fetch_jwks(where, fresh=True) == {"keys": ["new"]}
+    assert await oidc.fetch_jwks(where) == {"keys": ["new"]}
+
+
+# ── When the provider doesn't finish it (#1630) ───────────────────────────────
+
+
+async def test_someone_who_cancels_at_the_provider_is_told_so(anon_client, userinfo):
+    message = await _refused(anon_client, error="access_denied")
+
+    assert "canceled or refused" in message
+
+
+@pytest.mark.parametrize(
+    "params", [{"error": "server_error"}, {}, {"error": "server_error", "code": "c"}]
+)
+async def test_a_provider_that_refused_is_named_as_the_reason(
+    anon_client, userinfo, params
+):
+    message = await _refused(anon_client, **params)
+
+    assert "identity provider couldn’t sign you in" in message
+
+
+async def test_a_refusal_uses_the_state_up(anon_client, userinfo, fake_redis):
+    await _refused(anon_client, error="access_denied")
+
+    assert fake_redis.store == {}
+
+
+async def test_a_refusal_with_no_state_goes_to_the_error_page(anon_client, userinfo):
+    resp = await anon_client.get("/auth/callback", params={"error": "access_denied"})
+
+    assert "expired or was already used" in _message(resp)
+
+
+async def test_a_provider_that_is_down_is_said_to_be(
+    anon_client, userinfo, monkeypatch
+):
+    monkeypatch.setattr(
+        auth, "fetch_oidc_discovery", AsyncMock(side_effect=OSError("down"))
+    )
+
+    assert "Could not reach the identity provider" in _message(
+        await _callback(anon_client)
+    )
+
+
+# ── Two first sign-ins at once (#1631) ────────────────────────────────────────
+
+
+async def test_the_first_user_is_counted_again_under_a_lock(engine, monkeypatch):
+    """The second of two waits for the first's account, then sees it."""
+    everyone = AsyncMock(side_effect=[True, True])
+    monkeypatch.setattr(auth, "_nobody_yet", everyone)
+    async with AsyncSession(engine) as first, AsyncSession(engine) as second:
+        assert await auth._is_first_user(first) is True
+
+        everyone.side_effect = [True, False]
+        waiting = asyncio.create_task(auth._is_first_user(second))
+        done, _ = await asyncio.wait({waiting}, timeout=0.3)
+        assert not done
+
+        await first.rollback()
+        assert await asyncio.wait_for(waiting, timeout=10) is False
+        await second.rollback()

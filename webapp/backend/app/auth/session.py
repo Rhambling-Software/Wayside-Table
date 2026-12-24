@@ -82,6 +82,7 @@ async def store_pkce_state(
     next_url: str = "",
     campaign_invite_code: str = "",
     browser: str = "",
+    nonce: str = "",
 ) -> None:
     """Store PKCE state with a 10-minute TTL.
 
@@ -91,7 +92,7 @@ async def store_pkce_state(
     is what lets a new player through the registration gate, and the callback
     has no other way to learn which invite they followed. ``browser`` is the
     sign-in cookie of the browser that started this, which the callback must
-    present again.
+    present again. ``nonce`` is what the ID token must carry.
     """
     payload = json.dumps(
         {
@@ -100,6 +101,7 @@ async def store_pkce_state(
             "next_url": next_url,
             "campaign_invite_code": campaign_invite_code,
             "browser": browser,
+            "nonce": nonce,
         }
     )
     async with _redis() as r:

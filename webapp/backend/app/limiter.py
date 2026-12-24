@@ -9,12 +9,23 @@ from slowapi import Limiter
 from app.auth.cookies import SESSION_COOKIE
 
 
+_LOCAL_NAMES = {"localhost", "testclient"}
+
+
+def _is_address(host: str) -> bool:
+    try:
+        ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
 def _is_private_or_loopback(host: str) -> bool:
     """Return True when the immediate peer is a private/loopback address."""
     try:
         addr = ip_address(host)
     except ValueError:
-        return host in {"localhost", "testclient"}
+        return host in _LOCAL_NAMES
     return addr.is_private or addr.is_loopback or addr.is_link_local
 
 
@@ -28,11 +39,17 @@ def get_rate_limit_key(request: Request) -> str:
     client send ``X-Forwarded-For: <anything>`` and get a fresh rate-limit
     bucket per request (#1552 security review). When every entry is private
     (a request from the LAN), the first is used: the whole chain is inside.
+    Someone on the LAN could still write that one; the other choice is one
+    shared count for everybody there. An entry that is not an address is
+    skipped, since no proxy writes one.
+
+    The counts are kept in memory by each worker process, so with two workers
+    a limit can be passed by up to twice.
     """
     client_host = request.client.host if request.client else "unknown"
     forwarded_for = request.headers.get("x-forwarded-for", "")
     if forwarded_for and _is_private_or_loopback(client_host):
-        hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
+        hops = [h.strip() for h in forwarded_for.split(",") if _is_address(h.strip())]
         for hop in reversed(hops):
             if not _is_private_or_loopback(hop):
                 return hop

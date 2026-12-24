@@ -8,16 +8,15 @@ before encryption existed stays readable forever and looks fine. #430 sat
 undetected because nothing ever read a row back under a *different*
 ``SECRET_KEY``, which is precisely the situation a restore creates.
 
-The key-mismatch tests work by swapping ``SECRET_KEY`` in the environment
+The key-mismatch tests work by swapping the setting ``secret_key``
 between the write and the read: ``crypto._derive_key`` resolves it per call, so
 that is a faithful stand-in for "this database came from another host".
 """
 
-import os
-
 import pytest
 from sqlalchemy import select
 
+from app.config import settings
 from app.crypto import (
     UndecryptableSettingError,
     decrypt_setting,
@@ -50,7 +49,7 @@ async def _stored_value(db, key: str):
 @pytest.fixture
 def other_secret_key(monkeypatch):
     """Pretend the database arrived from a host with a different SECRET_KEY."""
-    monkeypatch.setenv("SECRET_KEY", OTHER_KEY)
+    monkeypatch.setattr(settings, "secret_key", OTHER_KEY)
     return OTHER_KEY
 
 
@@ -92,15 +91,10 @@ def test_plaintext_is_recognised_as_such():
 # ── #430: a different SECRET_KEY must degrade, not raise ──────────────────────
 
 
-def test_decrypt_under_a_different_key_raises_a_typed_error(other_secret_key):
+def test_decrypt_under_a_different_key_raises_a_typed_error(monkeypatch):
     """Not InvalidTag. Callers need a condition, not a primitive failure."""
-    monkey = os.environ["SECRET_KEY"]
-    assert monkey == OTHER_KEY
-
-    # Encrypt under a key that is NOT the current one by swapping back briefly.
-    os.environ["SECRET_KEY"] = "0123456789abcdef0123456789abcdef"
     stored = encrypt_setting({"api_key": "s3cr3t"})
-    os.environ["SECRET_KEY"] = OTHER_KEY
+    monkeypatch.setattr(settings, "secret_key", OTHER_KEY)
 
     with pytest.raises(UndecryptableSettingError):
         decrypt_setting(stored)
@@ -131,7 +125,7 @@ async def test_get_setting_returns_none_for_an_undecryptable_row(db, monkeypatch
         "api_key": "abc",
     }
 
-    monkeypatch.setenv("SECRET_KEY", OTHER_KEY)
+    monkeypatch.setattr(settings, "secret_key", OTHER_KEY)
     assert await get_setting(db, key) is None
 
 
@@ -144,7 +138,7 @@ async def test_get_llm_config_degrades_rather_than_raising(db, monkeypatch):
     )
     assert await settings_service.get_llm_config(db) is not None
 
-    monkeypatch.setenv("SECRET_KEY", OTHER_KEY)
+    monkeypatch.setattr(settings, "secret_key", OTHER_KEY)
     assert await settings_service.get_llm_config(db) is None
 
 
@@ -154,7 +148,7 @@ async def test_the_undecryptable_warning_is_logged_once_per_key(
     """Settings are read on nearly every request; one line per key, not per read."""
     key = settings_service.KEY_WHISPER
     await set_setting(db, key, {"endpoint_url": "http://w.test", "api_key": "x"})
-    monkeypatch.setenv("SECRET_KEY", OTHER_KEY)
+    monkeypatch.setattr(settings, "secret_key", OTHER_KEY)
 
     with caplog.at_level("ERROR"):
         for _ in range(5):
@@ -213,7 +207,7 @@ async def test_audit_reports_undecryptable_rows(db, monkeypatch):
     await set_setting(db, settings_service.KEY_LLM, {"api_key": "a"})
     await set_setting(db, settings_service.KEY_WHISPER, {"api_key": "b"})
 
-    monkeypatch.setenv("SECRET_KEY", OTHER_KEY)
+    monkeypatch.setattr(settings, "secret_key", OTHER_KEY)
     audit = await audit_encrypted_settings(db, reencrypt=False)
 
     assert settings_service.KEY_LLM in audit.undecryptable
@@ -270,7 +264,7 @@ async def test_audit_reports_an_undecryptable_campaign_key(db, campaign, monkeyp
     )
     await db.flush()
 
-    monkeypatch.setenv("SECRET_KEY", OTHER_KEY)
+    monkeypatch.setattr(settings, "secret_key", OTHER_KEY)
     audit = await audit_encrypted_settings(db, reencrypt=False)
 
     assert audit.campaign_keys_total == 1

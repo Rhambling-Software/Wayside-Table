@@ -36,7 +36,7 @@ https://your-domain/auth/callback
 
 ### Other providers
 
-Any compliant OIDC provider should work. Use the provider's discovery URL and standard scopes such as `openid profile email`.
+Any compliant OIDC provider should work. Use the provider's discovery URL and standard scopes such as `openid profile email`. The provider must return a signed ID token: Quest Board won't sign anyone in without one.
 
 ---
 

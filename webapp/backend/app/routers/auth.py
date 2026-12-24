@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, Form, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.link_pages import (
@@ -22,12 +22,11 @@ from app.auth.cookies import SESSION_COOKIE, cookie_options, cookie_secure
 from app.auth.oidc import (
     build_authorization_url,
     exchange_code_for_tokens,
-    fetch_jwks,
     fetch_oidc_discovery,
     fetch_userinfo,
     generate_pkce_pair,
     generate_state,
-    validate_id_token,
+    verified_claims,
 )
 from app.auth.session import (
     DiscordAccount,
@@ -113,6 +112,33 @@ _DEAD_INVITE_SIGNUP_MESSAGE = (
     "That invite link is no longer valid, so it can't be used to sign up. "
     "Ask your GM for a new one."
 )
+
+
+_PROVIDER_UNREACHABLE_MESSAGE = (
+    "Could not reach the identity provider. Check OIDC_DISCOVERY_URL and try again."
+)
+
+
+async def _nobody_yet(db: AsyncSession) -> bool:
+    """Whether the server has no real user (the "Deleted user" row is not one)."""
+    count = await db.scalar(
+        select(func.count()).select_from(User).where(User.is_system.is_(False))
+    )
+    return not count
+
+
+async def _is_first_user(db: AsyncSession) -> bool:
+    """Whether the account about to be made is the server's first.
+
+    Asked again under a lock, held until the account is committed: two people
+    signing in to a new server together must not both become its owner.
+    """
+    if not await _nobody_yet(db):
+        return False
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended('qb:first-user', 0))")
+    )
+    return await _nobody_yet(db)
 
 
 def _is_safe_relative_path(value: str) -> bool:
@@ -246,10 +272,7 @@ async def login(
         discovery = await fetch_oidc_discovery()
     except Exception:
         logger.warning("login_oidc_discovery_failed", extra={"ip": _client_ip(request)})
-        return _error_redirect(
-            "Could not reach the identity provider. "
-            "Check OIDC_DISCOVERY_URL and try again."
-        )
+        return _error_redirect(_PROVIDER_UNREACHABLE_MESSAGE)
 
     # Validate next to prevent open redirect — see _SAFE_NEXT_INVITE above.
     safe_next = _safe_next(next)
@@ -260,6 +283,7 @@ async def login(
 
     code_verifier, code_challenge = generate_pkce_pair()
     state = generate_state()
+    nonce = generate_state()
     browser = qb_sign_in or secrets.token_urlsafe(32)
 
     await store_pkce_state(
@@ -269,8 +293,9 @@ async def login(
         next_url=safe_next,
         campaign_invite_code=campaign_invite_code,
         browser=browser,
+        nonce=nonce,
     )
-    auth_url = build_authorization_url(discovery, state, code_challenge)
+    auth_url = build_authorization_url(discovery, state, code_challenge, nonce)
     response = RedirectResponse(url=auth_url, status_code=302)
     response.set_cookie(
         key=_SIGN_IN_COOKIE,
@@ -286,8 +311,12 @@ async def login(
 @limiter.limit("10/minute")
 async def callback(
     request: Request,
-    code: str = Query(...),
-    state: str = Query(...),
+    code: str = Query(default=""),
+    state: str = Query(default=""),
+    error: str = Query(
+        default="",
+        description="Sent instead of `code` when the provider did not sign them in.",
+    ),
     qb_sign_in: str | None = Cookie(default=None, alias=_SIGN_IN_COOKIE),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RedirectResponse:
@@ -295,7 +324,8 @@ async def callback(
 
     Validates CSRF state, exchanges the code for tokens (PKCE), fetches
     the user profile, upserts the User record, creates a Redis session,
-    and sets the session cookie.
+    and sets the session cookie. A provider that refused, or a person who
+    cancelled there, comes back with `error` and is told so.
     """
     # ── 1. Validate & consume state (CSRF + replay protection) ────────────────
     pkce_data = await consume_pkce_state(state)
@@ -321,8 +351,24 @@ async def callback(
     next_url: str = pkce_data.get("next_url", "")
     campaign_invite_code: str = pkce_data.get("campaign_invite_code", "")
 
+    if error or not code:
+        # The provider's own word is not logged: it came in the address.
+        logger.info("auth_provider_refused", extra={"ip": _client_ip(request)})
+        if error == "access_denied":
+            return _error_redirect(
+                "You weren’t signed in: the sign-in was canceled or refused at "
+                "your identity provider. Please try again."
+            )
+        return _error_redirect(
+            "Your identity provider couldn’t sign you in. Please try again."
+        )
+
     # ── 2. Exchange code for tokens ────────────────────────────────────────────
-    discovery = await fetch_oidc_discovery()
+    try:
+        discovery = await fetch_oidc_discovery()
+    except Exception:
+        logger.warning("auth_oidc_discovery_failed", extra={"ip": _client_ip(request)})
+        return _error_redirect(_PROVIDER_UNREACHABLE_MESSAGE)
     try:
         tokens = await exchange_code_for_tokens(discovery, code, code_verifier)
     except Exception:
@@ -332,28 +378,30 @@ async def callback(
             "Please try signing in again."
         )
 
-    # ── 2a. Validate the ID token signature and standard claims ───────────────
-    id_token = tokens.get("id_token")
-    if id_token:
-        try:
-            jwks = await fetch_jwks(discovery)
-            validate_id_token(id_token, discovery, jwks)
-        except Exception:
-            logger.warning("auth_id_token_invalid", extra={"ip": _client_ip(request)})
-            return _error_redirect(
-                "The identity provider returned an invalid token. Please try signing in again."
-            )
+    # ── 2a. Validate the ID token: it says who signed in ──────────────────────
+    try:
+        claims = await verified_claims(
+            tokens["id_token"], discovery, nonce=pkce_data.get("nonce", "")
+        )
+        sub: str = claims["sub"]
+    except Exception:
+        logger.warning("auth_id_token_invalid", extra={"ip": _client_ip(request)})
+        return _error_redirect(
+            "The identity provider returned an invalid token. Please try signing in again."
+        )
 
     # ── 3. Fetch user profile from provider ───────────────────────────────────
     try:
         userinfo = await fetch_userinfo(discovery, tokens["access_token"])
+        if userinfo.get("sub") != sub:
+            # OpenID Connect Core 5.3.2: a profile for anyone else is not used.
+            raise ValueError("The profile is not the ID token's subject")
     except Exception:
         return _error_redirect(
             "Signed in successfully but could not retrieve your profile. "
             "Please try again."
         )
 
-    sub: str = userinfo["sub"]
     issuer: str = discovery["issuer"]
 
     # ── 4. Upsert user record ──────────────────────────────────────────────────
@@ -381,16 +429,7 @@ async def callback(
             # First user ever becomes admin automatically. Exclude the reserved
             # "Deleted user" tombstone (is_system) so a fresh install whose only
             # row is the seeded tombstone still auto-admins its first real user.
-            from sqlalchemy import func
-
-            user_count = (
-                await db.scalar(
-                    select(func.count())
-                    .select_from(User)
-                    .where(User.is_system.is_(False))
-                )
-                or 0
-            )
+            is_first = await _is_first_user(db)
             # The user and the redemption in one savepoint, so an invite that
             # is refused — revoked since the login began, or its last use taken
             # by someone else under the row lock — leaves no account behind.
@@ -403,11 +442,11 @@ async def callback(
                         display_name=_provider_name(userinfo, sub),
                         email=userinfo.get("email"),
                         avatar_url=userinfo.get("picture"),
-                        is_admin=(user_count == 0),
+                        is_admin=is_first,
                         # The first administrator is also the server's owner
                         # (D68): the migration's backfill only covered servers
                         # that existed before the column did.
-                        is_server_owner=(user_count == 0),
+                        is_server_owner=is_first,
                         last_login_at=datetime.now(timezone.utc),
                     )
                     db.add(user)
