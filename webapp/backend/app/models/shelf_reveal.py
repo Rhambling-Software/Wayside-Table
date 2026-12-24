@@ -124,7 +124,9 @@ class ShelfReveal(Base):
         nullable=True,
     )
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", deferrable=True, initially="DEFERRED"),
+        nullable=True,
     )
     """``party``: which party (D168). NULL is the campaign's main party."""
     # The card this came from, kept as a live link for provenance. SET NULL so a

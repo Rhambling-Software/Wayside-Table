@@ -83,6 +83,9 @@ async def _run(db, step: str | None = None, fn=None):
     from alembic.operations import Operations
 
     module = _module()
+    # The rows these tests add are checked now: a migration has a transaction
+    # of its own, with no checks waiting from before it (#1672).
+    await db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
     conn = await db.connection()
 
     later = _module(LATER, "me1279") if step in ("upgrade", "downgrade") else None

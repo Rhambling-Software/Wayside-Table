@@ -135,6 +135,9 @@ async def _run(db, fn):
 
     module = _module()
     conn = await db.connection()
+    # The rows these tests add are checked now: a migration has a transaction
+    # of its own, with no checks waiting from before it (#1672).
+    await db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
 
     def apply(sync_conn):
         context = MigrationContext.configure(sync_conn)

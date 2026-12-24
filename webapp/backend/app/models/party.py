@@ -327,7 +327,9 @@ class ReputationChange(Base):
         Text, nullable=False, default="table", server_default="table"
     )
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", deferrable=True, initially="DEFERRED"),
+        nullable=True,
     )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

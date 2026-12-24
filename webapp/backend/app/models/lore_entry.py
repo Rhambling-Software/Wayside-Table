@@ -131,7 +131,9 @@ class LoreRelationship(Base):
         nullable=True,
     )
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", deferrable=True, initially="DEFERRED"),
+        nullable=True,
     )
     """``party``: which party (D168). NULL is the campaign's main party."""
     # "A client of, until Session 13": the sessions it started and ended in.
@@ -605,7 +607,11 @@ class LoreEntry(Base):
         UUID(as_uuid=True),
         # parties.lore_entry_id points back here: the one cycle, added after.
         ForeignKey(
-            "parties.id", use_alter=True, name="fk_lore_entries_audience_party_id"
+            "parties.id",
+            use_alter=True,
+            name="fk_lore_entries_audience_party_id",
+            deferrable=True,
+            initially="DEFERRED",
         ),
         nullable=True,
     )

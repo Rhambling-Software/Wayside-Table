@@ -99,6 +99,7 @@ async def test_an_open_vote_keeps_its_time_to_close(scratch):
 async def test_a_party_that_is_an_audience_cannot_be_deleted(scratch):
     module = _module("f1672a1b2c3d")
     assert module._TABLES == AUDIENCES
+    everywhere = (*AUDIENCES, *module._WAIT)
     await scratch.execute(text("CREATE TABLE parties (id INT PRIMARY KEY)"))
     for table in AUDIENCES:
         await scratch.execute(
@@ -107,14 +108,31 @@ async def test_a_party_that_is_an_audience_cannot_be_deleted(scratch):
                 " REFERENCES parties (id) ON DELETE SET NULL)"
             )
         )
+    for table, name in module._WAIT.items():
+        await scratch.execute(
+            text(
+                f"CREATE TABLE {table} (audience_party_id INT"
+                f" CONSTRAINT {name} REFERENCES parties (id))"
+            )
+        )
     await _run(scratch, module.upgrade)
-    for party, table in enumerate(AUDIENCES):
+    for party, table in enumerate(everywhere):
         await scratch.execute(text(f"INSERT INTO parties VALUES ({party})"))
         await scratch.execute(text(f"INSERT INTO {table} VALUES ({party})"))
         with pytest.raises(IntegrityError):
             async with scratch.begin_nested():
                 await scratch.execute(text(f"DELETE FROM parties WHERE id = {party}"))
+                # Not refused yet: the check waits for the transaction to end.
+                await scratch.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        # Together with what is shown to it, as deleting a campaign does.
+        await scratch.execute(text(f"DELETE FROM parties WHERE id = {party}"))
+        await scratch.execute(text(f"DELETE FROM {table}"))
+        await scratch.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        await scratch.execute(text("SET CONSTRAINTS ALL DEFERRED"))
 
+    for party, table in enumerate(AUDIENCES):
+        await scratch.execute(text(f"INSERT INTO parties VALUES ({party})"))
+        await scratch.execute(text(f"INSERT INTO {table} VALUES ({party})"))
     await _run(scratch, module.downgrade)
     await scratch.execute(text("DELETE FROM parties"))
     for table in AUDIENCES:
@@ -123,13 +141,15 @@ async def test_a_party_that_is_an_audience_cannot_be_deleted(scratch):
 
 
 def test_the_models_refuse_as_the_migration_does():
-    """Every audience: an empty party means the main one, never "gone"."""
+    """Every audience: an empty party means the main one, never "gone". And
+    the check waits, or a campaign with one can't be deleted for good."""
     rules = {
-        table.name: fk.ondelete
+        table.name: (fk.ondelete, fk.deferrable, fk.initially)
         for table in Base.metadata.tables.values()
         for column in table.columns
         if column.name == "audience_party_id"
         for fk in column.foreign_keys
     }
-    assert set(AUDIENCES) <= set(rules)
-    assert {t: r for t, r in rules.items() if r not in (None, "RESTRICT")} == {}
+    module = _module("f1672a1b2c3d")
+    assert set(rules) == {*AUDIENCES, *module._WAIT}
+    assert set(rules.values()) == {(None, True, "DEFERRED")}

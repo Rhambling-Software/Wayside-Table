@@ -100,6 +100,9 @@ async def _run(db, fn, module=None):
     from alembic.operations import Operations
 
     module = module or _module()
+    # The rows these tests add are checked now: a migration has a transaction
+    # of its own, with no checks waiting from before it (#1672).
+    await db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
     conn = await db.connection()
 
     def apply(sync_conn):

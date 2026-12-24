@@ -161,6 +161,9 @@ async def _run(db, step: str | None = None, fn=None):
 
     module = _module()
     conn = await db.connection()
+    # The rows these tests add are checked now: a migration has a transaction
+    # of its own, with no checks waiting from before it (#1672).
+    await db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
 
     def apply(sync_conn):
         if fn is not None:

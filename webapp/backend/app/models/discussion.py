@@ -142,7 +142,9 @@ class DiscussionThread(Base):
     )
     """The one player of a ``mine`` audience."""
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", deferrable=True, initially="DEFERRED"),
+        nullable=True,
     )
     """``party``: which party (D168, lane 8 PR 3). NULL is the main party."""
 
@@ -244,7 +246,9 @@ class DiscussionPost(Base):
         nullable=True,
     )
     audience_party_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("parties.id"), nullable=True
+        UUID(as_uuid=True),
+        ForeignKey("parties.id", deferrable=True, initially="DEFERRED"),
+        nullable=True,
     )
 
     hidden_at: Mapped[datetime | None] = mapped_column(
