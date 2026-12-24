@@ -150,6 +150,23 @@ Nothing is counted twice, and nothing Foundry had is lost.
   removes only items carrying `flags.quest-board.loot` that aren't on it,
   marks Foundry's own item when the GM added it to the ledger, and changes a
   quantity only by the difference since the last send.
+- **Applied once (#1769).** Coins and quantities travel as differences, so a
+  command that arrives twice must change nothing the second time. The actor
+  keeps the ids of its last 20 ledger commands (`flags.quest-board.ledger`)
+  and an item the id of the last one that changed its count. dnd5e writes the
+  coins and the id together; pf2e writes the id straight after its purse has
+  moved, and puts back what it took when giving change fails.
+- **What came back is what was done.** The answer names the items that are
+  really there. The rest is worked out again and goes as a new command.
+- **A send that ends without an answer.** One that waited too long and never
+  left goes back to the outbox. Any other (cancelled, or no answer after five
+  tries) is shown to the GM as a change Foundry didn't make. A late "yes"
+  settles it and a late "no" isn't counted twice. Nothing is sent again by
+  itself, because Foundry may have made the change.
+- **Another actor.** Linking a character to another actor cancels what was on
+  its way to the old one, so a late answer can't bring the old actor back.
+- **Locks.** The link's ledger state is written whole, so every change to it
+  holds the link's row; a caller that also takes the command takes that first.
 - **Coins from Foundry:** the link remembers the total the ledger expects;
   a report that differs while no ledger command is with Foundry becomes a
   "Changed in Foundry" entry (`foundry_origin = 'change'`), in gold pieces,

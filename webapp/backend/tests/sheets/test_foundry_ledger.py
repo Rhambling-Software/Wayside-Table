@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import copy
 import uuid
+from datetime import timedelta
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import select
@@ -24,7 +25,13 @@ from app.foundry.adapters import ledger_items as L
 from app.foundry.adapters import pf2e_character as C
 from app.models.foundry import FoundryCommand, FoundrySuggestion
 from app.models.loot import GoldLedgerEntry, LootEntry
-from app.services import foundry_ledger, foundry_link, foundry_push, foundry_sheets
+from app.services import (
+    foundry_ledger,
+    foundry_link,
+    foundry_members,
+    foundry_push,
+    foundry_sheets,
+)
 from app.tasks import foundry_tasks
 from tests.foundry.conftest import ClockedRedis
 from tests.sheets.test_foundry_sheets import ACTOR, NOW, chosen, link_of, seelah
@@ -687,3 +694,227 @@ async def test_suggestions_never_cross_campaigns(api, world, db, redis):
         "dana", "POST", f"/api/campaigns/{other}/foundry/suggestions/{sid}/dismiss"
     )
     assert r.status_code in (403, 404)
+
+
+# ── A send that ends without an answer, or is answered in part (#1769) ───────
+
+
+async def _gold(api, world, character, amount):
+    r = await api(
+        "dana",
+        "POST",
+        ledger_url(world, "gold"),
+        json={"amount": amount, "currency": "gp", "character_id": str(character.id)},
+    )
+    assert r.status_code in (200, 201), r.text
+    return r.json()["id"]
+
+
+async def _idol(api, world, character, name="Glittering Idol", qty=1):
+    r = await api(
+        "dana",
+        "POST",
+        ledger_url(world, "loot"),
+        json={
+            "name": name,
+            "qty": qty,
+            "holder": {"kind": "character", "character_id": str(character.id)},
+        },
+    )
+    assert r.status_code in (200, 201), r.text
+    return r.json()["id"]
+
+
+async def _state(db, row, character):
+    return (await link_of(db, row, character)).ledger
+
+
+async def _queued(api, world, db, redis):
+    """Five gold and an idol for Ossian, waiting for Foundry."""
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    gold_id = await _gold(api, world, character, "5")
+    line_id = await _idol(api, world, character)
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "queued"
+    return row, character, gold_id, line_id, await ledger_command(db, character)
+
+
+async def test_a_send_foundry_never_took_goes_back_to_be_sent(api, world, db, redis):
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    old = cmd.id
+    later = NOW + foundry_push.COMMAND_LIFETIME + timedelta(minutes=1)
+    assert await foundry_push.expire_commands(db, later) == 1
+    state = await _state(db, row, character)
+    assert state["outbox_cp"] == 500
+    assert state["outbox_entries"] == {gold_id: 500}
+    assert not state.get("refused") and not state.get("problem")
+    assert await foundry_ledger.flush(db, redis, character.id, now=later) == "queued"
+    again = await ledger_command(db, character)
+    assert again.id != old
+    assert again.payload["ledger"]["coins_cp"] == 500
+    assert [e["entry"] for e in again.payload["ledger"]["loot"]["entries"]] == [line_id]
+
+
+async def test_a_send_that_waited_too_long_after_a_try_is_not_sent_again(
+    api, world, db, redis
+):
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    cmd.attempts = 1  # taken once, then put back in the queue unanswered
+    await db.flush()
+    later = NOW + foundry_push.COMMAND_LIFETIME + timedelta(minutes=1)
+    assert await foundry_push.expire_commands(db, later) == 1
+    state = await _state(db, row, character)
+    assert state["refused"] == {gold_id: 500}
+    assert not state.get("outbox_cp")
+    assert await foundry_ledger.flush(db, redis, character.id, now=later) == "nothing"
+
+
+async def test_a_send_that_was_never_answered_is_shown_and_not_sent_again(
+    api, world, db, redis
+):
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    cmd.status = "sent"
+    cmd.attempts = foundry_push.MAX_ATTEMPTS
+    cmd.sent_at = NOW
+    await db.flush()
+    later = NOW + timedelta(hours=1)
+    await foundry_push.requeue_commands(
+        db, world.campaign.id, later, stale_before=later
+    )
+    await db.refresh(cmd)
+    assert (cmd.status, cmd.error_code) == ("failed", "no_answer")
+    state = await _state(db, row, character)
+    assert state["refused"] == {gold_id: 500}
+    assert state["problem"] == foundry_push.MSG_NO_ANSWER
+    assert await foundry_ledger.flush(db, redis, character.id, now=later) == "nothing"
+
+    # Foundry answers late that it couldn't: that was counted already.
+    await foundry_push.apply_result(
+        db,
+        world.campaign.id,
+        cmd.id,
+        {"ok": False, "error_code": "invalid", "error": "Not enough coins."},
+        later,
+    )
+    assert (await _state(db, row, character))["refused"] == {gold_id: 500}
+
+
+async def test_a_late_yes_after_no_answer_settles_it(api, world, db, redis):
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    cmd.status = "sent"
+    cmd.attempts = foundry_push.MAX_ATTEMPTS
+    cmd.sent_at = NOW
+    await db.flush()
+    later = NOW + timedelta(hours=1)
+    await foundry_push.requeue_commands(
+        db, world.campaign.id, later, stale_before=later
+    )
+    await foundry_push.apply_result(
+        db,
+        world.campaign.id,
+        cmd.id,
+        {
+            "ok": True,
+            "result": {
+                "document_id": ACTOR,
+                "loot": {"items": {line_id: "IDOL1"}, "created": 1, "removed": 0},
+            },
+        },
+        later,
+    )
+    state = await _state(db, row, character)
+    assert not state.get("refused")
+    assert state["expected_cp"] == 730
+
+
+async def test_a_send_the_gm_cancels_is_shown_as_not_made(api, world, db, redis):
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    await foundry_push.cancel_command(db, world.campaign.id, cmd.id, NOW)
+    state = await _state(db, row, character)
+    assert state["refused"] == {gold_id: 500}
+    assert state["problem"] == "That change was cancelled."
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "nothing"
+
+
+async def test_a_send_foundry_may_have_made_is_not_added_to(api, world, db, redis):
+    """Sent once and back in the queue: the module knows it by its id, so
+    changing it now would lose what was added."""
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    cmd.attempts = 1
+    await db.flush()
+    await _gold(api, world, character, "1")
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "busy"
+    await db.refresh(cmd)
+    assert cmd.payload["ledger"]["coins_cp"] == 500
+    # And Foundry's report meanwhile may already hold those coins.
+    await report(db, row, actor_with(gp=7))
+    assert await movements(db, character, "change") == []
+
+
+async def test_a_waiting_send_that_grows_wakes_foundry_again(
+    api, world, db, redis, monkeypatch
+):
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    nudge = AsyncMock()
+    monkeypatch.setattr(foundry_push, "publish_nudge", nudge)
+    await _gold(api, world, character, "1")
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "coalesced"
+    nudge.assert_awaited_once()
+
+
+async def test_items_made_before_one_failed_are_not_made_again(api, world, db, redis):
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    first = await _idol(api, world, character, "Glittering Idol")
+    second = await _idol(api, world, character, "Silver Mirror")
+    await foundry_ledger.flush(db, redis, character.id, now=NOW)
+    cmd = await ledger_command(db, character)
+    await foundry_push.apply_result(
+        db,
+        world.campaign.id,
+        cmd.id,
+        {
+            "ok": True,
+            "result": {
+                "document_id": ACTOR,
+                "loot": {
+                    "items": {first: "IDOL1"},
+                    "created": 1,
+                    "removed": 0,
+                    "error": True,
+                },
+            },
+        },
+        NOW,
+    )
+    line = await db.get(LootEntry, uuid.UUID(first), populate_existing=True)
+    assert line.foundry_item_id == "IDOL1"
+    state = await _state(db, row, character)
+    assert state["loot_sent"] == {first: 1}
+    assert state["problem"]
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "queued"
+    again = await ledger_command(db, character)
+    sent = {e["entry"]: e for e in again.payload["ledger"]["loot"]["entries"]}
+    assert second in sent
+    assert first not in sent or sent[first]["item_id"] == "IDOL1"
+
+
+async def test_linking_another_actor_ends_what_was_on_its_way(api, world, db, redis):
+    row, character, gold_id, line_id, cmd = await _queued(api, world, db, redis)
+    cmd.status = "failed"
+    cmd.error_code = "no_answer"
+    await db.flush()
+    await _gold(api, world, character, "1")
+    await foundry_ledger.flush(db, redis, character.id, now=NOW)
+    waiting = await ledger_command(db, character)
+    assert waiting.id != cmd.id and waiting.status == "queued"
+    await foundry_members.set_link(db, world.campaign.id, character.id, None)
+    for old in (cmd, waiting):
+        await db.refresh(old)
+        assert (old.status, old.error_code) == ("cancelled", "stale")
+    # A late answer about the old actor changes nothing.
+    await foundry_push.apply_result(
+        db, world.campaign.id, cmd.id, {"ok": True, "result": {}}, NOW
+    )
+    await db.refresh(character)
+    assert character.foundry_document_id is None

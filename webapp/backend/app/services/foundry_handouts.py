@@ -29,7 +29,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.foundry.text import clean_text
@@ -114,6 +114,7 @@ async def _queue(
     show_users: list[str],
     revoke: bool = False,
     lifetime: timedelta = SHOW_LIFETIME,
+    link_id: str | None = None,
     user_id: uuid.UUID | None = None,
     now: datetime | None = None,
 ) -> FoundryCommand:
@@ -157,6 +158,8 @@ async def _queue(
             found = _link_of(cmd.payload)
             if found:
                 link_uuid = uuid.UUID(found)
+    if link_uuid is None and link_id:
+        link_uuid = uuid.UUID(link_id)
     link_uuid = link_uuid or uuid.uuid4()
     taken = {c.source_index for c in in_flight}
     index = next((i for i in range(MAX_INDEX + 1) if i not in taken), MAX_INDEX)
@@ -293,34 +296,45 @@ async def take_back_reveal(
     link = await foundry_push._link_for(
         db, world.id, SOURCE_REVEAL, reveal.id, 0, foundry_push.DOC_JOURNAL
     )
-    active = (
-        await db.execute(
-            select(FoundryCommand.status).where(
-                FoundryCommand.campaign_id == campaign_id,
-                FoundryCommand.source_type == SOURCE_REVEAL,
-                FoundryCommand.source_id == reveal.id,
-                FoundryCommand.status.in_(foundry_push.ACTIVE),
-            )
-        )
-    ).all()
-    statuses = {a[0] for a in active}
-    if link is None and "sent" not in statuses:
-        # Nothing in Foundry yet, and nothing on its way: cancel what waits.
-        if "queued" in statuses:
+    shows = (
+        (
             await db.execute(
-                update(FoundryCommand)
+                select(FoundryCommand)
                 .where(
                     FoundryCommand.campaign_id == campaign_id,
                     FoundryCommand.source_type == SOURCE_REVEAL,
                     FoundryCommand.source_id == reveal.id,
-                    FoundryCommand.status == "queued",
+                    or_(
+                        FoundryCommand.status.in_(foundry_push.ACTIVE),
+                        and_(
+                            FoundryCommand.status == "failed",
+                            FoundryCommand.error_code.in_(("no_answer", "expired")),
+                        ),
+                        # Sent, put back in the queue and cancelled there: the
+                        # first send may still have made its journal.
+                        and_(
+                            FoundryCommand.status == "cancelled",
+                            FoundryCommand.attempts > 0,
+                        ),
+                    ),
                 )
-                .values(status="cancelled", done_at=_utcnow())
-                .execution_options(synchronize_session=False)
+                .order_by(FoundryCommand.created_at)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
-            await db.commit()
-            return True
-        return False
+        )
+        .scalars()
+        .all()
+    )
+    # One that went out may have made its journal, whatever became of the answer.
+    went_out = [c for c in shows if c.status == "sent" or c.attempts > 0]
+    if link is None and not went_out:
+        # Nothing in Foundry, and nothing on its way: cancel what waits.
+        waiting = [c for c in shows if c.status == "queued"]
+        for cmd in waiting:
+            cmd.status, cmd.done_at = "cancelled", _utcnow()
+        await db.commit()
+        return bool(waiting)
     await _queue(
         db,
         redis,
@@ -335,6 +349,7 @@ async def take_back_reveal(
         show_users=[],
         revoke=True,
         lifetime=foundry_push.COMMAND_LIFETIME,
+        link_id=_link_of(went_out[-1].payload) if went_out else None,
     )
     return True
 

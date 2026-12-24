@@ -221,6 +221,7 @@ async def test_a_result_links_reports_and_the_pull_writes_play_state(
         "names": ["Longbow"],
     }
     assert kinds["hp_average"]["levels"] == [3]
+    assert "multiclass" not in kinds
 
     # The watch frame names the 5e paths.
     frame = foundry_sheets.watch_frame(True, ["WREN5E00000001"], "dnd5e")
@@ -621,3 +622,79 @@ async def test_a_stale_suggestion_for_a_build_row_is_cleared(api, world, db, red
     await db.flush()
     assert await _observe5e(db, row, wren())
     assert "Longbow" not in {s.name for s in await _gained(db, character)}
+
+
+@pytest.mark.parametrize(
+    ("said", "kinds"),
+    [
+        # Foundry had its own roll for level 3: no average was used (#1770).
+        ({"hp_kept": [3]}, []),
+        ({"hp_kept": [2]}, ["hp_average"]),
+        ({"hp_kept": "3"}, ["hp_average"]),
+        # Two classes there: their levels and hit points were left alone.
+        ({"multiclass": True}, ["multiclass"]),
+        ({"multiclass": "yes"}, ["hp_average"]),
+    ],
+)
+def test_the_report_says_what_foundry_kept(said, kinds):
+    sent = {"report_notes": [{"kind": "hp_average", "levels": [3]}]}
+    lines = foundry_sheets._report(
+        sent, {}, {}, not_found=None, other_edition=None, **said
+    )
+    assert [line["kind"] for line in lines] == kinds
+
+
+async def test_what_foundry_kept_reaches_the_page(api, world, db, redis):
+    page, sheet, row, character = await setup(db, world)
+    await api("priya", "POST", url(world, character, "send"), json={})
+    cmd = await db.scalar(select(FoundryCommand))
+    result = {
+        "document_id": "WREN5E00000001",
+        "created": False,
+        "build": {"actor": wren()},
+        "hp_kept": [3],
+        "multiclass": True,
+    }
+    answer = {"ok": True, "result": result}
+    await foundry_push.apply_result(db, cmd.campaign_id, cmd.id, answer, NOW)
+    await db.flush()
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    kinds = [line["kind"] for line in state["report"]]
+    assert "multiclass" in kinds
+    assert "hp_average" not in kinds
+
+
+async def test_sending_again_rewrites_the_send_still_waiting(api, world, db, redis):
+    """A closed world's queue holds one build, and it is the latest (#1769)."""
+    page, sheet, row, character = await setup(db, world)
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 202, r.text
+    first = await db.scalar(select(FoundryCommand))
+    first.payload = {"old": True}
+    await db.flush()
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 200, r.text
+    rows = (await db.scalars(select(FoundryCommand))).all()
+    assert [c.id for c in rows] == [first.id]
+    await db.refresh(first)
+    assert first.status == "queued"
+    assert "old" not in first.payload and first.payload["document"]
+
+
+async def test_a_create_that_may_have_landed_goes_again_as_it_was(
+    api, world, db, redis
+):
+    """Foundry answers a create it has done by the command's id, writing
+    nothing, so newer content put on it would be taken as sent (#1769)."""
+    page, sheet, row, character = await setup(db, world)
+    await api("priya", "POST", url(world, character, "send"), json={})
+    first = await db.scalar(select(FoundryCommand))
+    assert first.kind == "create_character"
+    first.payload, first.attempts = {"old": True}, 1
+    await db.flush()
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 200, r.text
+    rows = (await db.scalars(select(FoundryCommand))).all()
+    assert [c.id for c in rows] == [first.id]
+    await db.refresh(first)
+    assert (first.status, first.payload) == ("queued", {"old": True})

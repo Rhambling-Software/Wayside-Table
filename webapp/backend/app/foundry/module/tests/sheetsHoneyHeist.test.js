@@ -190,3 +190,9 @@ test("an NPC is made as a character only where the world has no npc type", async
   assert.equal(no.frame.error_code, "not_allowed");
   assert.equal(made.length, 0);
 });
+
+test("a record of coins and loot alone doesn't make an actor Quest Board's (#1769)", async () => {
+  const { actors, characters } = world();
+  actors.push({ id: "H900", type: "character", name: "Mine", flags: { "quest-board": { ledger: ["x"] } }, system: { biography: "" } });
+  await assert.rejects(characters.run("c", "update_character", payload({ document_id: "H900" })), /Quest Board didn't make that/);
+});

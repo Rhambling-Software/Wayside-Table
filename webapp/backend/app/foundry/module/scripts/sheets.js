@@ -517,7 +517,7 @@ export function createCharacterApplier(deps) {
     let target = getActor(payload.document_id) ?? findByLink(link);
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" }, play_init: undefined });
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
-    const ours = Boolean(qb(target));
+    const ours = Boolean(qb(target)?.link);
     if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
     const manual = target.system?.build?.attributes?.manual === true;
     const patch = { name: doc.name, ...checkSystem(doc.system, manual && ours) };
@@ -529,7 +529,7 @@ export function createCharacterApplier(deps) {
     return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), items: counts, missing };
   }
 
-  async function setPlay(payload) {
+  async function setPlay(payload, id) {
     // The server drops a reset whose session is over before it sends; one it
     // marks stale is ignored here all the same.
     if (payload.stale === true) throw new Refused("invalid", "That reset is out of date.");
@@ -562,14 +562,14 @@ export function createCharacterApplier(deps) {
     // A portrait goes only to an actor Quest Board made or adopted (its link flag).
     // An actor the GM linked by hand has no flag until something is sent with
     // `adopt`: it gets our link flag, as an update's does (#1765).
-    if (picture !== undefined && !qb(target)) {
+    if (picture !== undefined && !qb(target)?.link) {
       if (payload.adopt !== true || typeof payload.link !== "string" || !payload.link) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
       patch[`flags.${FLAG_SCOPE}.link`] = payload.link;
     }
     if (Object.keys(patch).length) await updateActor(target, patch);
     // The party ledger (#1464): coins by the difference, and only the items
     // carrying the ledger's flag.
-    const moved = ledger === undefined ? {} : await (ledgerApplier ??= createLedger(deps)).apply(target, ledger);
+    const moved = ledger === undefined ? {} : await (ledgerApplier ??= createLedger(deps)).apply(target, ledger, id);
     return { ...ref(target, { duplicate: false, created: false, from_compendium: false }), ...moved };
   }
   let ledgerApplier = null;
@@ -582,7 +582,7 @@ export function createCharacterApplier(deps) {
 
   return {
     async run(id, kind, payload) {
-      if (kind === "set_play") return setPlay(payload);
+      if (kind === "set_play") return setPlay(payload, id);
       if (payload.read !== undefined && !checkSpec(payload.read)) throw new Refused("invalid", "The read request is malformed.");
       if (payload?.system === "dnd5e") {
         dnd5e ??= createDnd5eApplier(held);

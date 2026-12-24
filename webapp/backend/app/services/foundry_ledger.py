@@ -157,11 +157,23 @@ def _version_ok(version: str | None) -> bool:
     return _version_key(version or "") >= _version_key(LEDGER_MIN_MODULE)
 
 
+async def _locked(db: AsyncSession, link_id: uuid.UUID) -> FoundryLink | None:
+    """The link as it is now, held until the transaction ends. Its ledger state
+    is read, changed and written whole, so two at once would lose one of the
+    changes (#1769). A caller that also takes the command takes that first."""
+    return await db.scalar(
+        select(FoundryLink)
+        .where(FoundryLink.id == link_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 async def _chosen(
     db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID | None
 ):
     """``(ready, character, link)`` for a character linked and chosen in this
-    campaign's paired world, or None."""
+    campaign's paired world, the link locked, or None."""
     from app.services import foundry_sheets as FS
 
     if character_id is None:
@@ -178,6 +190,7 @@ async def _chosen(
     except FS.SheetFoundryError:
         return None
     link = await FS.link_for(db, ready.world.id, character.id)
+    link = await _locked(db, link.id) if link is not None else None
     if link is None or FS._pending(link):
         return None
     return ready, character, link
@@ -262,7 +275,8 @@ async def note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> 
     """These characters' ledger items changed (a line given, taken, removed,
     brought back or edited): their Foundry items follow on the next flush."""
     try:
-        for character_id in {c for c in character_ids if c is not None}:
+        # In one order, so two moves between the same people can't deadlock.
+        for character_id in sorted({c for c in character_ids if c is not None}):
             found = await _chosen(db, campaign_id, character_id)
             if found is None:
                 continue
@@ -277,6 +291,13 @@ async def note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> 
 
 
 # ── Sending ──────────────────────────────────────────────────────────────────
+
+
+def _with_foundry(cmd: FoundryCommand) -> bool:
+    """Whether Foundry may have made this change already. One that was sent and
+    went back to the queue may have been: the module answers it by its id, so
+    it must go again exactly as it was (#1769)."""
+    return cmd.status == "sent" or (cmd.attempts or 0) > 0
 
 
 async def _held_lines(
@@ -347,6 +368,10 @@ async def flush(
     character = await db.get(CampaignCharacter, character_id)
     if character is None:
         return "no_character"
+    # The command first and then the link: the order an answer takes them in.
+    existing = await foundry_push._active_command(
+        db, character.campaign_id, SOURCE_TYPE, character.id, LEDGER_INDEX, lock=True
+    )
     found = await _chosen(db, character.campaign_id, character.id)
     if found is None:
         return "not_linked"
@@ -358,10 +383,7 @@ async def flush(
     dirty = bool(state.get("loot_dirty"))
     if not outbox and not dirty:
         return "nothing"
-    existing = await foundry_push._active_command(
-        db, character.campaign_id, SOURCE_TYPE, character.id, LEDGER_INDEX
-    )
-    if existing is not None and existing.status != "queued":
+    if existing is not None and _with_foundry(existing):
         return "busy"
     payload = (
         dict(existing.payload)
@@ -412,6 +434,8 @@ async def flush(
     if existing is not None:
         existing.payload = payload
         await db.commit()
+        # A claim made while this held the command passed it over.
+        await foundry_push.publish_nudge(redis, character.campaign_id)
         return "coalesced"
     db.add(
         FoundryCommand(
@@ -447,14 +471,16 @@ async def on_result(
     ok: bool,
     result: dict[str, Any] | None,
     now: datetime,
+    *,
+    retry: bool = True,
 ) -> None:
     """A ledger command's answer (the caller's transaction). On success the
     coins it moved join the total the ledger expects, and the items it made are
     remembered on their lines. On failure the reason is kept for the GM, and
-    the items are tried again a few times."""
+    the items are tried again a few times (not without *retry*)."""
     if cmd.source_index != LEDGER_INDEX or cmd.link_id is None:
         return
-    link = await db.get(FoundryLink, cmd.link_id)
+    link = await _locked(db, cmd.link_id)
     if link is None:
         return
     ledger = (cmd.payload or {}).get("ledger") or {}
@@ -482,7 +508,18 @@ async def on_result(
         answer = answer if isinstance(answer, dict) else {}
         state.pop("problem", None)
         if isinstance(loot, dict) and answer.get("error") is True:
-            # The coins moved; the items didn't: they are tried again.
+            # The coins moved; some of the items didn't: those are tried again.
+            # What the answer names was done, so only the rest goes again.
+            made = answer.get("items")
+            if isinstance(made, dict):
+                sent = dict(state.get("loot_sent") or {})
+                for e in loot.get("entries") or []:
+                    if not isinstance(e, dict) or e.get("entry") not in made:
+                        continue
+                    if isinstance(e.get("qty"), int):
+                        sent[e["entry"]] = e["qty"]
+                state["loot_sent"] = sent
+                await _remember_items(db, cmd, made)
             failures = int(state.get("loot_failures") or 0) + 1
             state["loot_failures"] = failures
             state["loot_dirty"] = failures < MAX_LOOT_FAILURES
@@ -512,13 +549,62 @@ async def on_result(
                 else:
                     refused.pop(key, None)
             state["refused"] = dict(list(refused.items())[-MAX_REFUSED:])
-        if "loot" in ledger:
+        if "loot" in ledger and retry:
             failures = int(state.get("loot_failures") or 0) + 1
             state["loot_failures"] = failures
             state["loot_dirty"] = failures < MAX_LOOT_FAILURES
     _save(link, state)
     if state.get("outbox_cp") or state.get("loot_dirty"):
         _mark(db, cmd.source_id)
+
+
+async def ended(db: AsyncSession, command_ids: list[uuid.UUID], now: datetime) -> None:
+    """Commands that ended without an answer (the caller's transaction): no
+    answer after every try, waited too long, or cancelled by the GM. A ledger
+    command's change must not vanish with it (#1769). One that waited too long
+    and never left goes back to be sent; any other is shown to the GM as one
+    Foundry didn't make, and a late answer still settles it."""
+    if not command_ids:
+        return
+    from app.services.foundry_sheets import SOURCE_TYPE
+
+    commands = await db.scalars(
+        select(FoundryCommand)
+        .where(
+            FoundryCommand.id.in_(command_ids),
+            FoundryCommand.kind == "set_play",
+            FoundryCommand.source_type == SOURCE_TYPE,
+            FoundryCommand.source_index == LEDGER_INDEX,
+        )
+        .order_by(FoundryCommand.link_id)
+        .execution_options(populate_existing=True)
+    )
+    for cmd in commands.all():
+        if cmd.error_code == "expired" and not cmd.attempts:
+            await _put_back(db, cmd)
+        else:
+            await on_result(db, cmd, False, None, now, retry=False)
+
+
+async def _put_back(db: AsyncSession, cmd: FoundryCommand) -> None:
+    link = await _locked(db, cmd.link_id) if cmd.link_id is not None else None
+    if link is None:
+        return
+    ledger = (cmd.payload or {}).get("ledger") or {}
+    state = _state(link)
+    state["outbox_cp"] = int(state.get("outbox_cp") or 0) + int(
+        ledger.get("coins_cp") or 0
+    )
+    entries = dict(state.get("outbox_entries") or {})
+    for key, cp in (ledger.get("gold_entries") or {}).items():
+        entries[key] = int(entries.get(key) or 0) + int(cp)
+        if not entries[key]:
+            entries.pop(key)
+    state["outbox_entries"] = entries
+    if "loot" in ledger:
+        state["loot_dirty"] = True
+    _save(link, state)
+    _mark(db, cmd.source_id)
 
 
 async def _remember_items(db: AsyncSession, cmd: FoundryCommand, made: dict) -> None:
@@ -605,6 +691,7 @@ async def observe(
     from app.services import foundry_push
     from app.services.foundry_sheets import SOURCE_TYPE
 
+    link = await _locked(db, link.id) or link
     state = _state(link)
     coins = L.coins_of(system, actor)
     if coins is not None:
@@ -616,7 +703,7 @@ async def observe(
         )
         in_flight = (
             command is not None
-            and command.status == "sent"
+            and _with_foundry(command)
             and "coins" in ((command.payload or {}).get("ledger") or {})
         )
         expected = state.get("expected_cp")

@@ -153,7 +153,7 @@ export function createHoneyHeistApplier(deps) {
     const target = getActor(payload.document_id) ?? findByLink(link);
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" } });
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
-    const ours = Boolean(qb(target));
+    const ours = Boolean(qb(target)?.link);
     if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
     const patch = { name: doc.name, ...checkSystemHH(doc.system), ...biographyPatch(target, checkSection(payload.biography)) };
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;

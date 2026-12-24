@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyCoins, checkLedger, COIN_RATES, createLedger } from "../scripts/ledger.js";
+import { APPLIED_MAX, applyCoins, checkLedger, COIN_RATES, createLedger } from "../scripts/ledger.js";
 import { createCharacterApplier } from "../scripts/sheets.js";
 import { createApplier } from "../scripts/apply.js";
 
@@ -157,4 +157,104 @@ test("an item that fails after the coins moved is reported, not thrown", async (
   const out = await ledger.apply(a, checkLedger({ system: "dnd5e", coins: { gp: 1 }, loot: loot([{ entry: E1, name: "Rope", qty: 1 }]) }));
   assert.equal(a.system.currency.gp, 11);
   assert.equal(out.loot.error, true);
+});
+
+// ── A command that arrives twice (#1769) ─────────────────────────────────────
+
+/** The same world after the browser was reloaded: nothing remembered but it. */
+function reloaded(w) {
+  return createApplier({ characters: createCharacterApplier(w.deps), actors: () => w.actors, getActor: w.deps.getActor, createActor: async () => { throw new Error("npc"); }, updateActor: w.deps.updateActor, fromCompendium: async () => null, log: { debug() {} } });
+}
+const actorsPatches = (w) => w.log.filter((l) => l[0] === "update").map((l) => l[1]);
+
+test("coins move once for a command, however often it arrives", async () => {
+  const w = world();
+  const a = w.makeActor({ system: { currency: { gp: 10 } } });
+  const f = frame({ document_id: a.id, values: [], ledger: { system: "dnd5e", coins: { gp: 50 } } });
+  await w.applier.apply(f);
+  const again = await reloaded(w).apply(f);
+  assert.equal(again.ok, true);
+  assert.deepEqual(again.result.coins, { gp: 50 }, "the answer still says what the command did");
+  assert.equal(a.system.currency.gp, 60);
+  assert.equal(actorsPatches(w).length, 1);
+  assert.equal(actorsPatches(w)[0]["system.currency.gp"], 60);
+  assert.deepEqual(actorsPatches(w)[0]["flags.quest-board.ledger"], ["c1"], "in the same write as the coins");
+  await reloaded(w).apply({ ...f, id: "c2" });
+  assert.equal(a.system.currency.gp, 110, "another command is another change");
+});
+
+test("pf2e coins move once too, and a note that can't be kept isn't told as a failure", async () => {
+  const purse = { gp: 2 };
+  const w = world({ purse });
+  const a = w.makeActor({ system: {} });
+  const f = frame({ document_id: a.id, values: [], ledger: { system: "pf2e", coins: { gp: 3 } } });
+  await w.applier.apply(f);
+  await reloaded(w).apply(f);
+  assert.equal(purse.gp, 5);
+  w.deps.updateActor = async () => { throw new Error("no"); };
+  const out = await reloaded(w).apply({ ...f, id: "c2" });
+  assert.equal(out.ok, true, out.error);
+  assert.equal(purse.gp, 8);
+});
+
+test("a purse that can't pay isn't remembered as paid", async () => {
+  const w = world();
+  const a = w.makeActor({ system: { currency: { gp: 1 } } });
+  const f = frame({ document_id: a.id, values: [], ledger: { system: "dnd5e", coins: { gp: -5 } } });
+  assert.equal((await w.applier.apply(f)).ok, false);
+  a.system.currency.gp = 9;
+  assert.equal((await reloaded(w).apply(f)).ok, true);
+  assert.equal(a.system.currency.gp, 4);
+});
+
+test("an actor remembers its last commands, not all of them", async () => {
+  const w = world();
+  const a = w.makeActor({ system: { currency: { gp: 0 } } });
+  for (let i = 0; i < APPLIED_MAX + 5; i += 1) await w.applier.apply(frame({ document_id: a.id, values: [], ledger: { system: "dnd5e", coins: { gp: 1 } } }, `c${i}`));
+  assert.equal(a.flags["quest-board"].ledger.length, APPLIED_MAX);
+  assert.equal(a.flags["quest-board"].ledger.at(-1), `c${APPLIED_MAX + 4}`);
+});
+
+test("pf2e coins that can't be given put back what was taken", async () => {
+  const purse = { gp: 2 };
+  const w = world({ purse });
+  const a = w.makeActor({ system: {} });
+  const give = w.deps.addCoins;
+  let calls = 0;
+  w.deps.addCoins = async (...args) => { calls += 1; if (calls === 1) throw new Error("offline"); return give(...args); };
+  const out = await reloaded(w).apply(frame({ document_id: a.id, values: [], ledger: { system: "pf2e", coins: { gp: -1, sp: 5 } } }));
+  assert.equal(out.ok, false);
+  assert.deepEqual(purse, { gp: 2 });
+  assert.equal(a.flags["quest-board"]?.ledger, undefined);
+});
+
+test("a quantity change is made once for a command", async () => {
+  const w = world();
+  const a = w.makeActor({ items: [{ id: "I-pot", type: "loot", name: "Potion", system: { quantity: 2 }, flags: { "quest-board": { loot: E1 } } }] });
+  const f = frame({ document_id: a.id, values: [], ledger: { system: "dnd5e", loot: loot([{ entry: E1, name: "Potion", qty: 5, qty_delta: 3 }]) } });
+  await w.applier.apply(f);
+  const again = await reloaded(w).apply(f);
+  assert.deepEqual(again.result.loot, { items: { [E1]: "I-pot" }, created: 0, removed: 0 });
+  assert.equal(a.items[0].system.quantity, 5);
+  await reloaded(w).apply({ ...f, id: "c2" });
+  assert.equal(a.items[0].system.quantity, 8);
+});
+
+test("when one item fails, the answer names the ones that are there", async () => {
+  const w = world();
+  const a = w.makeActor({ items: [
+    { id: "I-pot", type: "loot", name: "Potion", system: { quantity: 2 }, flags: { "quest-board": { loot: E1 } } },
+    { id: "I-old", type: "loot", name: "Old", system: { quantity: 1 }, flags: { "quest-board": { loot: "33333333-3333-3333-3333-333333333333" } } },
+  ] });
+  w.deps.createItems = async () => { throw new Error("validation"); };
+  const out = await reloaded(w).apply(frame({ document_id: a.id, values: [], ledger: { system: "dnd5e", loot: loot([{ entry: E1, name: "Potion", qty: 5, qty_delta: 3 }, { entry: E2, name: "Rope", qty: 1 }]) } }));
+  assert.deepEqual(out.result.loot, { items: { [E1]: "I-pot" }, created: 0, removed: 1, error: true });
+  // And one whose own write fails isn't named.
+  w.deps.updateItem = async () => { throw new Error("no"); };
+  const next = await reloaded(w).apply(frame({ document_id: a.id, values: [], ledger: { system: "dnd5e", loot: loot([{ entry: E1, name: "Potion", qty: 6, qty_delta: 1 }]) } }, "c2"));
+  assert.deepEqual(next.result.loot, { items: {}, created: 0, removed: 0, error: true });
+  // Items Foundry refused without an error are missing too.
+  w.deps.createItems = async () => [];
+  const none = await reloaded(w).apply(frame({ document_id: a.id, values: [], ledger: { system: "dnd5e", loot: loot([{ entry: E1, name: "Potion", qty: 5 }, { entry: E2, name: "Rope", qty: 1 }]) } }, "c3"));
+  assert.deepEqual(none.result.loot, { items: { [E1]: "I-pot" }, created: 0, removed: 0, error: true });
 });

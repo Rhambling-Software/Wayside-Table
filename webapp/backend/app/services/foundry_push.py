@@ -33,6 +33,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app import redis_pool
 from app.foundry.text import clean_text
@@ -89,6 +90,8 @@ MSG_CANT = "Foundry can't take this as an actor."
 MSG_TOO_BIG = "This is too large to send to Foundry."
 MSG_NOT_FOUND = "Quest Board can't find that in this campaign."
 MSG_ONLY_QUEUED = "You can cancel only something that's still waiting."
+MSG_PAGE_GONE = "The page is gone, so it wasn't sent."
+MSG_NEWER = "The page changed, so the newer one was sent."
 MSG_NO_ID = "Foundry didn't say which actor it made."
 MSG_NO_ANSWER = "Foundry didn't answer. Open the world and send it again."
 
@@ -675,21 +678,27 @@ async def _active_command(
     source_type: str,
     source_id: uuid.UUID,
     index: int,
+    *,
+    lock: bool = False,
 ) -> FoundryCommand | None:
-    return (
-        await db.execute(
-            select(FoundryCommand)
-            .where(
-                FoundryCommand.campaign_id == campaign_id,
-                FoundryCommand.source_type == source_type,
-                FoundryCommand.source_id == source_id,
-                FoundryCommand.source_index == index,
-                FoundryCommand.status.in_(ACTIVE),
-            )
-            .order_by(FoundryCommand.created_at.desc())
-            .limit(1)
+    """The source's one command still waiting or with Foundry. With *lock* it
+    is held until the transaction ends, so a caller that finds it queued can
+    change it knowing it hasn't just been sent."""
+    query = (
+        select(FoundryCommand)
+        .where(
+            FoundryCommand.campaign_id == campaign_id,
+            FoundryCommand.source_type == source_type,
+            FoundryCommand.source_id == source_id,
+            FoundryCommand.source_index == index,
+            FoundryCommand.status.in_(ACTIVE),
         )
-    ).scalar_one_or_none()
+        .order_by(FoundryCommand.created_at.desc())
+        .limit(1)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return (await db.execute(query)).scalar_one_or_none()
 
 
 async def _link_for(
@@ -711,6 +720,95 @@ async def _link_for(
             )
         )
     ).scalar_one_or_none()
+
+
+@dataclass
+class Built:
+    """What a send of one source carries, as the source reads now."""
+
+    kind: str
+    payload: dict[str, Any]
+    label: str
+    link: FoundryLink | None
+    compendium: Any = None
+
+
+def _check_takes_actors(ready: Readiness) -> None:
+    if ready.adapter is None:
+        raise PushError(422, MSG_CANT)
+    if ready.mismatch:
+        raise PushError(409, _mismatch_message(ready))
+
+
+async def _build(
+    db: AsyncSession,
+    ready: Readiness,
+    user: User | None,
+    source_type: str,
+    source_id: uuid.UUID,
+    source_index: int,
+    *,
+    entry: LoreEntry | None,
+    on_scene: bool,
+    link_id: str | None = None,
+) -> Built:
+    """The command a source makes now. *entry* is the page of a ``lore_entry``;
+    any other source needs the *user* who sends it. *link_id* is the link a
+    waiting send already named, kept while the source has none in this world."""
+    as_journal = entry is not None and not is_actor_page(entry)
+    compendium = None
+    if as_journal:
+        document = foundry_journal.journal(
+            _journal_source(entry, await _entry_links(db, ready, entry))
+        )
+    else:
+        _check_takes_actors(ready)
+        if entry is not None:
+            viewer = (
+                Viewer(user_id=user.id, is_member=True, is_gm=True)
+                if user is not None
+                else _GM_READER
+            )
+            source = _lore_source(
+                entry, ready, viewer, await _entry_links(db, ready, entry)
+            )
+        else:
+            source = await load_source(
+                db, ready, user, source_type, source_id, source_index
+            )
+        compendium = source.compendium
+        document = ready.adapter.npc_actor(source)
+        if document is None:
+            raise PushError(422, MSG_CANT)
+
+    doc_type = DOC_JOURNAL if as_journal else DOC_ACTOR
+    link = await _link_for(
+        db, ready.world.id, source_type, source_id, source_index, doc_type
+    )
+    document = dict(document)
+    flags = dict(document.get("flags") or {})
+    flags["quest-board"] = {
+        "link": str(link.id) if link is not None else link_id or str(uuid.uuid4())
+    }
+    document["flags"] = flags
+
+    payload: dict[str, Any] = {"document": document}
+    if link is not None:
+        kind = "update_journal" if as_journal else "update_actor"
+        payload["document_id"] = link.document_id
+    else:
+        kind = "create_journal" if as_journal else "create_actor"
+        if not as_journal:
+            payload["compendium"] = compendium
+    if on_scene:
+        payload["place_token"] = True
+    if as_journal:
+        payload["document_type"] = DOC_JOURNAL
+    size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    if size > PAYLOAD_MAX_BYTES:
+        raise PushError(422, MSG_TOO_BIG)
+    label = (document.get("name") or "Unnamed")[:LABEL_MAX]
+    return Built(kind, payload, label, link, compendium)
 
 
 async def push_source(
@@ -745,92 +843,61 @@ async def push_source(
     if source_type == "lore_entry":
         entry = await _lore_entry(db, ready, source_id)
     as_journal = entry is not None and not is_actor_page(entry)
-    doc_type = DOC_JOURNAL if as_journal else DOC_ACTOR
     if on_scene:
         if as_journal:
             raise PushError(409, MSG_CANT)
         if await live_session(db, redis, campaign_id) is None:
             raise PushError(409, MSG_NO_ANSWER)
 
-    source: NpcSource | None = None
     if not as_journal:
-        if ready.adapter is None:
-            raise PushError(422, MSG_CANT)
-        if ready.mismatch:
-            raise PushError(409, _mismatch_message(ready))
-        if entry is not None:
-            viewer = Viewer(user_id=user.id, is_member=True, is_gm=True)
-            source = _lore_source(
-                entry, ready, viewer, await _entry_links(db, ready, entry)
-            )
-        else:
-            source = await load_source(
-                db, ready, user, source_type, source_id, source_index
-            )
+        _check_takes_actors(ready)
+        if entry is None:
+            # Refused now, whether or not a send is already waiting.
+            await load_source(db, ready, user, source_type, source_id, source_index)
 
     delivery = "now" if await holder_connected(redis, campaign_id) else "waiting"
     existing = await _active_command(
-        db, campaign_id, source_type, source_id, source_index
+        db, campaign_id, source_type, source_id, source_index, lock=True
     )
     if existing is not None:
+        # What it carries is read again when it goes out (freshen_claimed), so
+        # asking again changes only how long it waits and where it goes.
+        if existing.status == "queued":
+            existing.expires_at = now + COMMAND_LIFETIME
+            if on_scene:
+                existing.payload = {**existing.payload, "place_token": True}
+            await db.commit()
         return PushResult(existing, delivery, False)
 
-    if as_journal:
-        document = foundry_journal.journal(
-            _journal_source(entry, await _entry_links(db, ready, entry))
-        )
-    else:
-        document = ready.adapter.npc_actor(source)
-        if document is None:
-            raise PushError(422, MSG_CANT)
-
-    link = await _link_for(
-        db, ready.world.id, source_type, source_id, source_index, doc_type
+    built = await _build(
+        db,
+        ready,
+        user,
+        source_type,
+        source_id,
+        source_index,
+        entry=entry,
+        on_scene=on_scene,
     )
-    link_uuid = link.id if link is not None else uuid.uuid4()
-    document = dict(document)
-    flags = dict(document.get("flags") or {})
-    flags["quest-board"] = {"link": str(link_uuid)}
-    document["flags"] = flags
-    digest = canonical_hash(document)
-
+    link = built.link
     # A token is new every send (D384), so "nothing changed" never holds for it.
     if (
         link is not None
         and not force
         and not on_scene
-        and link.last_push_hash == digest
+        and link.last_push_hash == canonical_hash(built.payload["document"])
     ):
         return PushResult(None, "unchanged", False)
 
-    if link is not None:
-        kind = "update_journal" if as_journal else "update_actor"
-        payload: dict[str, Any] = {
-            "document_id": link.document_id,
-            "document": document,
-        }
-    else:
-        kind = "create_journal" if as_journal else "create_actor"
-        payload = {"document": document}
-        if not as_journal:
-            payload["compendium"] = source.compendium
-    if on_scene:
-        payload["place_token"] = True
-    if as_journal:
-        payload["document_type"] = DOC_JOURNAL
-    size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-    if size > PAYLOAD_MAX_BYTES:
-        raise PushError(422, MSG_TOO_BIG)
-
     command = FoundryCommand(
         campaign_id=campaign_id,
-        kind=kind,
-        payload=payload,
+        kind=built.kind,
+        payload=built.payload,
         source_type=source_type,
         source_id=source_id,
         source_index=source_index,
         link_id=link.id if link is not None else None,
-        label=(document.get("name") or "Unnamed")[:LABEL_MAX],
+        label=built.label,
         status="queued",
         created_by_user_id=user.id,
         created_at=now,
@@ -851,11 +918,7 @@ async def push_source(
 
     await publish_nudge(redis, campaign_id)
     warning = None
-    if (
-        source_type == "reference_entry"
-        and source is not None
-        and source.compendium is None
-    ):
+    if source_type == "reference_entry" and built.compendium is None:
         warning = "Sent without its attacks, actions or spells."
     return PushResult(command, delivery, True, warning)
 
@@ -950,6 +1013,147 @@ async def claim_commands(
     return sorted(rows, key=lambda r: (r.created_at, str(r.id)))
 
 
+@dataclass
+class Claimed:
+    """A claimed command whose content was read again before it went out."""
+
+    id: uuid.UUID
+    kind: str
+    payload: dict[str, Any]
+    label: str
+    created_at: datetime
+    source_index: int
+
+
+async def freshen_claimed(
+    db: AsyncSession, campaign_id: uuid.UUID, claimed: list, now: datetime
+) -> list:
+    """Before a claimed batch goes to the holder: a page, creature or generated
+    NPC is sent as it is now, not as it was when the GM pressed Send, which may
+    be days ago. A wiki page that is in the bin or gone is not sent at all.
+    Returns what to send; the caller commits."""
+    if not claimed:
+        return claimed
+    rows = {
+        cmd.id: cmd
+        for cmd in (
+            await db.execute(
+                select(FoundryCommand)
+                .where(
+                    FoundryCommand.id.in_([row.id for row in claimed]),
+                    FoundryCommand.source_type.in_(SOURCE_TYPES),
+                )
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    }
+    if not rows:
+        return claimed
+    ready = await readiness(db, campaign_id)
+    out = []
+    for row in claimed:
+        cmd = rows.get(row.id)
+        if cmd is None:
+            out.append(row)
+            continue
+        try:
+            fresh = await _freshen(db, ready, cmd, now)
+        except PushError as exc:
+            cmd.status, cmd.done_at = "failed", now
+            cmd.error_code, cmd.error = "invalid", exc.detail
+            continue
+        except Exception:  # one page that can't be built must not stop the rest
+            logger.exception("Foundry command %s could not be built again", cmd.id)
+            cmd.status, cmd.done_at = "failed", now
+            cmd.error_code, cmd.error = "invalid", MSG_CANT
+            continue
+        if fresh is not None:
+            out.append(
+                Claimed(
+                    fresh.id,
+                    fresh.kind,
+                    fresh.payload,
+                    fresh.label,
+                    fresh.created_at,
+                    fresh.source_index,
+                )
+            )
+    await db.flush()
+    return out
+
+
+async def _freshen(
+    db: AsyncSession, ready: Readiness, cmd: FoundryCommand, now: datetime
+) -> FoundryCommand | None:
+    entry = user = None
+    if cmd.source_type == "lore_entry":
+        try:
+            entry = await _lore_entry(db, ready, cmd.source_id)
+        except PushError:
+            cmd.status, cmd.done_at = "cancelled", now
+            cmd.error = MSG_PAGE_GONE
+            return None
+    if cmd.created_by_user_id is not None:
+        user = await db.get(User, cmd.created_by_user_id)
+    old = cmd.payload if isinstance(cmd.payload, dict) else {}
+    flags = (old.get("document") or {}).get("flags") or {}
+    try:
+        if entry is None and user is None:
+            return cmd
+        built = await _build(
+            db,
+            ready,
+            user,
+            cmd.source_type,
+            cmd.source_id,
+            cmd.source_index,
+            entry=entry,
+            on_scene=old.get("place_token") is True,
+            link_id=(flags.get("quest-board") or {}).get("link"),
+        )
+    except PushError:
+        if entry is None:
+            return cmd  # the creature or the NPC is gone: what was sent stands
+        raise
+    if built.kind == cmd.kind and built.payload == old:
+        return cmd
+    if cmd.attempts <= 1:
+        cmd.kind, cmd.payload, cmd.label = built.kind, built.payload, built.label
+        cmd.link_id = built.link.id if built.link is not None else None
+        return cmd
+    # It went out before and may have landed without an answer. The module does
+    # nothing for an id it has applied, nor for a create whose link it holds, so
+    # the newer content goes as an update under a new id: it finds the document
+    # by its link, and makes it if there is none.
+    kind = built.kind.replace("create_", "update_")
+    payload = dict(built.payload)
+    payload.setdefault(
+        "document_id", payload["document"]["flags"]["quest-board"]["link"]
+    )
+    cmd.status, cmd.done_at = "cancelled", now
+    cmd.error = MSG_NEWER
+    await db.flush()
+    newer = FoundryCommand(
+        campaign_id=cmd.campaign_id,
+        kind=kind,
+        payload=payload,
+        source_type=cmd.source_type,
+        source_id=cmd.source_id,
+        source_index=cmd.source_index,
+        link_id=built.link.id if built.link is not None else None,
+        label=built.label,
+        status="sent",
+        attempts=cmd.attempts,
+        sent_at=now,
+        created_by_user_id=cmd.created_by_user_id,
+        created_at=cmd.created_at,
+        expires_at=cmd.expires_at,
+    )
+    db.add(newer)
+    await db.flush()
+    return newer
+
+
 async def requeue_commands(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -960,8 +1164,9 @@ async def requeue_commands(
 ) -> int:
     """Put ``sent`` commands back in the queue: those named in *ids* (their
     holder left), or sent at or before *stale_before* (no answer). One that has
-    used its 5 attempts fails with ``no_answer`` instead. Returns the number
-    handled."""
+    used its 5 attempts fails with ``no_answer`` instead. A handout with a newer
+    command for the same source is dropped: sent again after the one that hid
+    it, it would show it once more. Returns the number handled."""
     if ids is None and stale_before is None:
         return 0
     where = [FoundryCommand.campaign_id == campaign_id, FoundryCommand.status == "sent"]
@@ -971,21 +1176,44 @@ async def requeue_commands(
         where.append(FoundryCommand.id.in_(ids))
     if stale_before is not None:
         where.append(FoundryCommand.sent_at <= stale_before)
+    newer = aliased(FoundryCommand)
+    overtaken = await db.execute(
+        update(FoundryCommand)
+        .where(
+            *where,
+            FoundryCommand.kind == "show_journal",
+            select(newer.id)
+            .where(
+                newer.campaign_id == FoundryCommand.campaign_id,
+                newer.source_type == FoundryCommand.source_type,
+                newer.source_id == FoundryCommand.source_id,
+                newer.kind == "show_journal",
+                newer.status != "cancelled",
+                newer.created_at > FoundryCommand.created_at,
+            )
+            .exists(),
+        )
+        .values(status="cancelled", done_at=now)
+        .execution_options(synchronize_session=False)
+    )
     failed = await db.execute(
         update(FoundryCommand)
         .where(*where, FoundryCommand.attempts >= MAX_ATTEMPTS)
         .values(
             status="failed", error_code="no_answer", error=MSG_NO_ANSWER, done_at=now
         )
+        .returning(FoundryCommand.id)
         .execution_options(synchronize_session=False)
     )
+    failed_ids = list(failed.scalars())
     back = await db.execute(
         update(FoundryCommand)
         .where(*where, FoundryCommand.attempts < MAX_ATTEMPTS)
         .values(status="queued", sent_at=None)
         .execution_options(synchronize_session=False)
     )
-    return (failed.rowcount or 0) + (back.rowcount or 0)
+    await _ledger_ended(db, failed_ids, now)
+    return len(failed_ids) + (back.rowcount or 0) + (overtaken.rowcount or 0)
 
 
 async def touch_command(
@@ -1020,11 +1248,20 @@ async def expire_commands(
             error=f"It waited more than {COMMAND_LIFETIME.days} days for Foundry.",
             done_at=now,
         )
+        .returning(FoundryCommand.id)
         .execution_options(synchronize_session=False)
     )
     if campaign_id is not None:
         stmt = stmt.where(FoundryCommand.campaign_id == campaign_id)
-    return (await db.execute(stmt)).rowcount or 0
+    ids = list((await db.execute(stmt)).scalars())
+    await _ledger_ended(db, ids, now)
+    return len(ids)
+
+
+async def _ledger_ended(db: AsyncSession, ids: list[uuid.UUID], now: datetime) -> None:
+    from app.services import foundry_ledger
+
+    await foundry_ledger.ended(db, ids, now)
 
 
 async def cancel_command(
@@ -1040,12 +1277,13 @@ async def cancel_command(
                 FoundryCommand.campaign_id == campaign_id,
                 FoundryCommand.status == "queued",
             )
-            .values(status="cancelled", done_at=now)
+            .values(status="cancelled", done_at=now, error="That change was cancelled.")
             .returning(FoundryCommand.id)
             .execution_options(synchronize_session=False)
         )
     ).first()
     if cancelled is not None:
+        await _ledger_ended(db, [cancelled.id], now)
         return
     exists = await db.scalar(
         select(FoundryCommand.id).where(
@@ -1126,6 +1364,7 @@ async def apply_result(
     ).scalar_one_or_none()
     if cmd is None:
         return None
+    gave_up = cmd.status == "failed"  # its ledger change is counted already
 
     result = msg.get("result") if isinstance(msg.get("result"), dict) else {}
     document_id = result.get("document_id")
@@ -1143,7 +1382,8 @@ async def apply_result(
         cmd.error = (
             clean_text(error if isinstance(error, str) else "")[:ERROR_MAX] or None
         )
-        await _ledger_result(db, cmd, False, None, now)
+        if not gave_up:
+            await _ledger_result(db, cmd, False, None, now)
         return cmd
 
     cmd.status = "done"

@@ -100,6 +100,9 @@ MSG_NOT_PF2E = "Foundry sheets work only for Pathfinder 2e, D&D 5e and Honey Hei
 MSG_OLD_MODULE = "Update the Quest Board module in Foundry to send characters."
 MSG_CHOOSE = "Choose first: which one is right, Quest Board's sheet or Foundry's?"
 MSG_CHOSEN = "Someone has already made that choice."
+MSG_ON_ITS_WAY = (
+    "The last send is still with Foundry. Try again when Foundry has answered."
+)
 MSG_NOT_LINKED = "This character isn't linked to a Foundry actor."
 MSG_NOT_YOURS = "Only a GM or the character's player can do that."
 MSG_NO_SHEET = "This character has no sheet to send yet."
@@ -553,12 +556,16 @@ async def _queue_build(
     campaign_id = character.campaign_id
     delivery = "now" if await _holder(redis, campaign_id) else "waiting"
     existing = await foundry_push._active_command(
-        db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+        db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX, lock=True
     )
-    if existing is not None and not auto:
-        return {"command": existing, "delivery": delivery, "created": False}
-    if existing is not None and existing.status != "queued":
-        return {"command": existing, "delivery": "busy", "created": False}
+    if existing is not None and (
+        existing.status != "queued"
+        # A character Foundry may have made already: it answers by the
+        # command's id, so that one goes again as it was.
+        or (existing.kind == "create_character" and existing.attempts)
+    ):
+        shown = "busy" if auto else delivery
+        return {"command": existing, "delivery": shown, "created": False}
     create = character.foundry_document_id is None
     if not create and (link is None or _pending(link)):
         raise SheetFoundryError(409, MSG_CHOOSE)
@@ -578,7 +585,10 @@ async def _queue_build(
                 ctx.sheet.data.get("name") or character.name or "Unnamed"
             )[:200]
             await _commit_one(db)
-        return {"command": existing, "delivery": "coalesced", "created": False}
+            # A claim made while this held the command passed it over.
+            await foundry_push.publish_nudge(redis, campaign_id)
+        shown = "coalesced" if auto else delivery
+        return {"command": existing, "delivery": shown, "created": False}
     if link is not None and not force and not create and link.last_push_hash == digest:
         return {"command": None, "delivery": "unchanged", "created": False}
     if create:
@@ -1785,32 +1795,34 @@ async def choose(
     payload["document_id"] = character.foundry_document_id
     payload["adopt"] = True
     existing = await foundry_push._active_command(
-        db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+        db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX, lock=True
     )
-    if existing is None:
-        now = utcnow()
-        db.add(
-            FoundryCommand(
-                campaign_id=campaign_id,
-                kind="update_character",
-                payload=payload,
-                source_type=SOURCE_TYPE,
-                source_id=character.id,
-                source_index=BUILD_INDEX,
-                link_id=link.id,
-                label=str(ctx.sheet.data.get("name") or character.name)[:200],
-                status="queued",
-                created_by_user_id=user.id,
-                created_at=now,
-                expires_at=now + foundry_push.COMMAND_LIFETIME,
-            )
-        )
-        # Chosen: the baseline is what Foundry has now, so nothing "differs".
-        link.baseline_build = link.foundry_build
-        link.baseline_hash = link.foundry_build_hash
-        link.report = []
-        await _commit_one(db)
-        await foundry_push.publish_nudge(redis, campaign_id)
+    if existing is not None and existing.status != "queued":
+        # Saying "sent" here would leave the choice unmade and nobody told.
+        raise SheetFoundryError(409, MSG_ON_ITS_WAY)
+    now = utcnow()
+    command = existing or FoundryCommand(
+        campaign_id=campaign_id,
+        source_type=SOURCE_TYPE,
+        source_id=character.id,
+        source_index=BUILD_INDEX,
+        status="queued",
+        created_by_user_id=user.id,
+        created_at=now,
+    )
+    # One still waiting carries this choice instead of what it had.
+    command.kind = "update_character"
+    command.payload = payload
+    command.link_id = link.id
+    command.label = str(ctx.sheet.data.get("name") or character.name)[:200]
+    command.expires_at = now + foundry_push.COMMAND_LIFETIME
+    db.add(command)
+    # Chosen: the baseline is what Foundry has now, so nothing "differs".
+    link.baseline_build = link.foundry_build
+    link.baseline_hash = link.foundry_build_hash
+    link.report = []
+    await _commit_one(db)
+    await foundry_push.publish_nudge(redis, campaign_id)
     return {
         "choice": "quest_board",
         "committed": True,
@@ -2091,9 +2103,33 @@ async def erase_member_character_links(
 
 async def reset_link(db: AsyncSession, character_id: uuid.UUID) -> None:
     """Members relinked or unlinked the character: the sheet link and its
-    choice go with the old actor (the new one is asked about afresh)."""
-    from sqlalchemy import delete
+    choice go with the old actor (the new one is asked about afresh), and so
+    does what was still on its way to it, or a late answer would bring the old
+    actor back (#1769). Its coins need no other home: the first report after
+    the next link opens the ledger afresh."""
+    from sqlalchemy import and_, delete, or_
 
+    await db.execute(
+        update(FoundryCommand)
+        .where(
+            FoundryCommand.source_type == SOURCE_TYPE,
+            FoundryCommand.source_id == character_id,
+            or_(
+                FoundryCommand.status.in_(ACTIVE),
+                # Given up on, but its answer would still be taken.
+                and_(
+                    FoundryCommand.status == "failed",
+                    FoundryCommand.error_code == "no_answer",
+                ),
+            ),
+        )
+        .values(
+            status="cancelled",
+            done_at=utcnow(),
+            error_code="stale",
+            error="The character was linked to another actor.",
+        )
+    )
     await db.execute(
         delete(FoundryLink).where(
             FoundryLink.source_type == SOURCE_TYPE,

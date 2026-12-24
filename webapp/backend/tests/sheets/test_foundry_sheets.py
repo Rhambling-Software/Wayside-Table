@@ -12,7 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -447,6 +447,45 @@ async def test_use_quest_boards_sheet_queues_an_adopting_update(api, world, db, 
     assert cmd.kind == "update_character" and cmd.payload["adopt"] is True
     state = (await api("priya", "GET", url(world, character, "sheet"))).json()
     assert state["state"] in ("linked", "differs")
+
+
+async def test_choosing_over_a_send_already_waiting(api, world, db, redis):
+    """The one waiting carries the choice; one with Foundry can't, and the GM
+    hears so rather than "sent" (#1769)."""
+    page, sheet, row = await setup(db, world)
+    character = world.characters["Ossian Vale"]
+    await observe(db, row, character)
+    link = await link_of(db, row, character)
+    waiting = FoundryCommand(
+        campaign_id=world.campaign.id,
+        kind="create_character",
+        payload={"name": "Before"},
+        source_type="character_sheet",
+        source_id=character.id,
+        source_index=foundry_sheets.BUILD_INDEX,
+        label="Ossian",
+        status="sent",
+        created_at=NOW,
+        expires_at=NOW + timedelta(days=1),
+    )
+    db.add(waiting)
+    await db.flush()
+    choose = {"choice": "quest_board", "confirm": True}
+    r = await api("priya", "POST", url(world, character, "choose"), json=choose)
+    assert r.status_code == 409, r.text
+    assert "still with Foundry" in r.json()["detail"]
+
+    waiting.status = "queued"
+    await db.flush()
+    r = await api("priya", "POST", url(world, character, "choose"), json=choose)
+    assert r.status_code == 200, r.text
+    await db.refresh(waiting)
+    await db.refresh(link)
+    assert waiting.kind == "update_character"
+    assert waiting.payload["adopt"] is True
+    assert waiting.payload["document_id"] == character.foundry_document_id
+    assert waiting.link_id == link.id
+    assert link.baseline_hash == link.foundry_build_hash is not None
 
 
 async def test_nothing_is_pulled_before_the_choice(db, world, redis):

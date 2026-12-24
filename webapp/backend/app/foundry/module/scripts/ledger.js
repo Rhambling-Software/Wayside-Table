@@ -8,6 +8,11 @@
 // (`flags.quest-board.loot`) are ever removed; nothing else on the actor is
 // touched, except that an item the GM added to the ledger from Foundry is
 // given the flag.
+//
+// A command can arrive twice: its answer may be lost and the server sends it
+// again, to a browser that has been reloaded since. What it did is therefore
+// remembered in the world, not here: the actor keeps the ids of the last
+// commands whose coins moved, and an item the last one that changed its count.
 
 import { Refused, FLAG_SCOPE } from "./apply.js";
 
@@ -20,6 +25,9 @@ export const COIN_RATES = Object.freeze({
   pf2e: Object.freeze({ pp: 1000, gp: 100, sp: 10, cp: 1 }),
   dnd5e: Object.freeze({ pp: 1000, gp: 100, ep: 50, sp: 10, cp: 1 }),
 });
+/** How many commands an actor remembers. One is with Foundry at a time. */
+export const APPLIED_MAX = 20;
+const APPLIED = `flags.${FLAG_SCOPE}.ledger`;
 const FALLBACK_TYPES = { pf2e: ["equipment", "treasure"], dnd5e: ["loot"] };
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -104,16 +112,31 @@ export function createLedger(deps) {
   const qb = (i) => i?.flags?.[FLAG_SCOPE] ?? null;
   const itemList = (actor) => { const list = actorItems(actor); return list?.contents ?? Array.from(list ?? []); };
 
-  async function coins(actor, system, delta) {
+  const applied = (actor) => { const ids = qb(actor)?.ledger; return Array.isArray(ids) ? ids : []; };
+
+  async function coins(actor, system, delta, id) {
     const entries = Object.entries(delta);
     if (!entries.length) return {};
+    if (applied(actor).includes(id)) return delta; // moved the first time it came
+    const remember = { [APPLIED]: [...applied(actor), id].slice(-APPLIED_MAX) };
     if (system === "pf2e") {
       const take = Object.fromEntries(entries.filter(([, v]) => v < 0).map(([k, v]) => [k, -v]));
       const give = Object.fromEntries(entries.filter(([, v]) => v > 0));
       if (typeof deps.removeCoins !== "function" || typeof deps.addCoins !== "function") throw new Refused("not_allowed", "This world can't change coins.");
       // Taken first, so a purse that can't pay changes nothing.
       if (Object.keys(take).length && !(await deps.removeCoins(actor, take))) throw new Refused("invalid", "Not enough coins.");
-      if (Object.keys(give).length) await deps.addCoins(actor, give);
+      if (Object.keys(give).length) {
+        try {
+          await deps.addCoins(actor, give);
+        } catch (err) {
+          // Neither half happened: what was taken goes back.
+          if (Object.keys(take).length) await deps.addCoins(actor, take);
+          throw err;
+        }
+      }
+      // pf2e keeps its coins as items, so this can't be part of the same write.
+      // The coins have moved: a failure here must not be told as theirs.
+      try { await updateActor(actor, remember); } catch { /* only a resend would miss it */ }
       return delta;
     }
     const rates = COIN_RATES[system];
@@ -122,7 +145,8 @@ export function createLedger(deps) {
     if (!next) throw new Refused("invalid", "Not enough coins.");
     const patch = {};
     for (const [k, n] of Object.entries(next)) if (n !== (current[k] ?? 0)) patch[`system.currency.${k}`] = n;
-    if (Object.keys(patch).length) await updateActor(actor, patch);
+    // One write: the coins and the memory of them land together or not at all.
+    await updateActor(actor, { ...patch, ...remember });
     return delta;
   }
 
@@ -146,48 +170,57 @@ export function createLedger(deps) {
     };
   }
 
-  async function items(actor, loot) {
+  /** Each part is tried on its own: `items` holds only what is really there,
+   *  so the server sends the rest again and nothing twice. */
+  async function items(actor, loot, id) {
     const list = itemList(actor);
     const wanted = new Set(loot.entries.map((e) => e.entry));
     const byFlag = new Map(list.filter((i) => qb(i)?.loot).map((i) => [qb(i).loot, i]));
     const gone = list.filter((i) => qb(i)?.loot && !wanted.has(qb(i).loot)).map((i) => i.id);
-    if (gone.length) await deleteItems(actor, gone);
-    const made = {};
+    const out = { items: {}, created: 0, removed: 0 };
+    const attempt = async (fn) => { try { await fn(); } catch { out.error = true; } };
+    if (gone.length) await attempt(async () => { await deleteItems(actor, gone); out.removed = gone.length; });
     const create = [];
     for (const e of loot.entries) {
-      let item = byFlag.get(e.entry) ?? null;
-      if (!item && e.item_id) {
-        // Foundry's own item, added to the ledger by the GM: it becomes the
-        // ledger's (the flag), nothing else about it changes.
-        item = list.find((i) => i.id === e.item_id && !qb(i)?.row && !qb(i)?.loot) ?? null;
-        if (item) await updateItem(item, { [`flags.${FLAG_SCOPE}.loot`]: e.entry });
+      const flagged = byFlag.get(e.entry) ?? null;
+      // Foundry's own item, added to the ledger by the GM: it becomes the
+      // ledger's (the flag), nothing else about it changes.
+      const item = flagged ?? (e.item_id ? list.find((i) => i.id === e.item_id && !qb(i)?.row && !qb(i)?.loot) : null) ?? null;
+      if (!item) { create.push(e); continue; }
+      const patch = {};
+      if (!flagged) patch[`flags.${FLAG_SCOPE}.loot`] = e.entry;
+      if (e.qty_delta && qb(item)?.ledger !== id) {
+        patch["system.quantity"] = Math.max(1, (isInt(item.system?.quantity) ? item.system.quantity : 1) + e.qty_delta);
+        patch[APPLIED] = id;
       }
-      if (item) {
-        if (e.qty_delta) {
-          const qty = Math.max(1, (isInt(item.system?.quantity) ? item.system.quantity : 1) + e.qty_delta);
-          await updateItem(item, { "system.quantity": qty });
-        }
-        made[e.entry] = item.id;
-        continue;
-      }
-      create.push({ e, data: await itemData(e, loot) });
+      await attempt(async () => {
+        if (Object.keys(patch).length) await updateItem(item, patch);
+        out.items[e.entry] = item.id;
+      });
     }
     if (create.length) {
-      const docs = (await createItems(actor, create.map((c) => c.data))) ?? [];
-      create.forEach((c, i) => { if (docs[i]?.id) made[c.e.entry] = docs[i].id; });
+      await attempt(async () => {
+        const data = [];
+        for (const e of create) data.push(await itemData(e, loot));
+        const docs = (await createItems(actor, data)) ?? [];
+        create.forEach((e, i) => {
+          if (docs[i]?.id) { out.items[e.entry] = docs[i].id; out.created += 1; } else out.error = true;
+        });
+      });
     }
-    return { items: made, created: create.length, removed: gone.length };
+    return out;
   }
 
   return {
-    /** Apply a checked ledger change to *actor*: `{coins, loot}` for the result. */
-    async apply(actor, ledger) {
+    /** Apply a checked ledger change to *actor*, once for each command *id*:
+     *  `{coins, loot}` for the result. */
+    async apply(actor, ledger, id) {
       const out = {};
-      if (ledger.coins) out.coins = await coins(actor, ledger.system, ledger.coins);
+      if (ledger.coins) out.coins = await coins(actor, ledger.system, ledger.coins, id);
       if (ledger.loot) {
         // Once the coins have moved, the answer must say so: an item that
         // fails is reported, not thrown, or the coins would be counted twice.
-        try { out.loot = await items(actor, ledger.loot); } catch { out.loot = { items: {}, error: true }; }
+        try { out.loot = await items(actor, ledger.loot, id); } catch { out.loot = { items: {}, error: true }; }
       }
       return out;
     },

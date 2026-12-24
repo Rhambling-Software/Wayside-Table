@@ -934,6 +934,9 @@ class FoundrySession:
                 claimed = await foundry_push.claim_commands(
                     db, ident.campaign_id, now, world_id=tok.world_id
                 )
+                claimed = await foundry_push.freshen_claimed(
+                    db, ident.campaign_id, claimed, now
+                )
                 claimed = await foundry_sheets.drop_stale_resets(
                     db, ident.campaign_id, claimed, now
                 )

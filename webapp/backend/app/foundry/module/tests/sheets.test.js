@@ -507,3 +507,18 @@ test("answering stops even when the apply fails", async () => {
   const kinds = w.log.map(([k]) => k);
   if (kinds.includes("answering")) assert.ok(kinds.includes("stopped"));
 });
+
+test("a record of coins and loot alone doesn't make an actor Quest Board's (#1769)", async () => {
+  const w = world();
+  const img = "https://qb.example/media/p.png";
+  const theirs = w.makeActor({ type: "character", name: "Theirs", flags: { "quest-board": { ledger: ["x"] } }, system: {} });
+  const sent = await w.applier.apply(frame("update_character", { document_id: theirs.id, document: doc(), items: [] }));
+  assert.equal(sent.frame.error_code, "not_allowed");
+  const shown = await w.applier.apply(frame("set_play", { document_id: theirs.id, values: [], picture: { img } }, "c2"));
+  assert.equal(shown.frame.error_code, "not_allowed");
+  assert.equal(theirs.img, undefined);
+  const adopted = await w.applier.apply(frame("update_character", { document_id: theirs.id, adopt: true, document: doc(), items: [] }, "c3"));
+  assert.equal(adopted.ok, true, adopted.error);
+  assert.equal(theirs.flags["quest-board"].link, "L1");
+  assert.deepEqual(theirs.flags["quest-board"].ledger, ["x"]);
+});

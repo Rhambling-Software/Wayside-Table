@@ -30,6 +30,12 @@ let lastState = { status: State.NOT_CONNECTED, heldBy: null, message: "", messag
 let formApp = null;
 
 const t = (key, data) => (data ? game.i18n.format(key, data) : game.i18n.localize(key));
+/** An actor's purse, for the coins of a ledger change: both ways or none. */
+function purseOf(actor) {
+  const purse = actor.inventory;
+  if (typeof purse?.addCoins !== "function" || typeof purse?.removeCoins !== "function") throw new Error("This actor has no purse.");
+  return purse;
+}
 const camel = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // While a command is being applied, the server hears it is still in hand this
 // often (its own wait for an answer is 60 s).
@@ -422,8 +428,9 @@ Hooks.once("ready", () => {
     // treasure items, and its own inventory API makes change.
     // CHECK: pf2e 8.x `actor.inventory.addCoins` / `removeCoins` (the latter
     // returns false when the purse can't pay).
-    addCoins: (actor, coins) => actor.inventory?.addCoins?.(coins),
-    removeCoins: async (actor, coins) => (await actor.inventory?.removeCoins?.(coins)) === true,
+    // Without both, nothing is taken or given: a purse half changed is worse.
+    addCoins: async (actor, coins) => purseOf(actor).addCoins(coins),
+    removeCoins: async (actor, coins) => (await purseOf(actor).removeCoins(coins)) === true,
     // By name, from the pack's default index (packs.js: never `fields`, which
     // rebuilt dnd5e's equipment24 index for 44–50 s on a cold send).
     // With { type }, only an entry of that item type (or one of those) counts:

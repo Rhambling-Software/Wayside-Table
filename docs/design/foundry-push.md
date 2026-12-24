@@ -130,6 +130,12 @@ queued ──the GM cancels──▶ cancelled
 - **Expiry:** a command not done within 14 days fails with `expired`. D335
   queues for a closed world, but not forever. A daily Beat task does it.
 - **Order:** commands go oldest first, at most 10 in flight per campaign.
+- **Content:** a page, creature or generated NPC is read again when its command
+  is claimed, so it goes out as it is then, not as it was when the GM pressed
+  Send. A page that is in the bin by then is not sent. Pressing Send again while
+  one waits only starts its 14 days again (and adds the open map, if asked). A
+  changed page whose earlier try got no answer goes as an update under a new id,
+  because the module does nothing for an id it has applied (`freshen_claimed`).
 
 **Applied once, by construction.** The module looks for an actor whose
 `flags["quest-board"].command` equals the command id. If one exists, it answers
