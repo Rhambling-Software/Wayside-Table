@@ -296,6 +296,70 @@ describe("dedup and caching", () => {
     stop();
   });
 
+  describe("a read on the wire when something is saved", () => {
+    /** A server whose reads wait to be let go, and answer what was true when
+     *  they arrived. */
+    function server() {
+      const state = { name: "Old", waiting: [], reads: 0 };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((_path, init) => {
+          if (init.method !== "GET") {
+            state.name = "New";
+            return Promise.resolve(jsonResponse({}));
+          }
+          state.reads += 1;
+          const body = { name: state.name };
+          return new Promise((resolve, reject) => {
+            state.waiting.push(() => resolve(jsonResponse(body)));
+            init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+          });
+        }),
+      );
+      state.letGo = () => state.waiting.splice(0).forEach((go) => go());
+      return state;
+    }
+    const save = () => request("/api/campaigns/1", { method: "PATCH", body: "{}" });
+
+    it("isn't joined by the read after it", async () => {
+      const state = server();
+      const before = request("/api/campaigns");
+      await save();
+      const after = request("/api/campaigns");
+      state.letGo();
+      expect(await before).toEqual({ name: "Old" });
+      expect(await after).toEqual({ name: "New" });
+    });
+
+    it("isn't kept for the next one", async () => {
+      const state = server();
+      const before = request("/api/campaigns");
+      await save();
+      state.letGo();
+      await before;
+      const later = request("/api/campaigns");
+      state.letGo();
+      expect(await later).toEqual({ name: "New" });
+    });
+
+    it("leaves the read after it shared when its own caller goes", async () => {
+      const state = server();
+      const gone = new AbortController();
+      const before = request("/api/campaigns", { signal: gone.signal });
+      await save();
+      const after = request("/api/campaigns");
+      gone.abort();
+      await expect(before).rejects.toThrow();
+      const alongside = request("/api/campaigns");
+      state.letGo();
+      expect(await Promise.all([after, alongside])).toEqual([
+        { name: "New" },
+        { name: "New" },
+      ]);
+      expect(state.reads).toBe(2);
+    });
+  });
+
   it("honours cache:false", async () => {
     global.fetch = vi.fn().mockResolvedValue(jsonResponse({ v: 1 }));
 

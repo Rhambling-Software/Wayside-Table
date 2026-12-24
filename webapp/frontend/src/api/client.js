@@ -71,9 +71,13 @@ const inFlight = new Map();
 
 /** Drop all cached GETs. Called after any successful mutation, and exported for
  *  tests. Without this a mutation could be followed by a stale read inside the
- *  TTL window (create a campaign, navigate back, not see it). */
+ *  TTL window (create a campaign, navigate back, not see it).
+ *
+ *  Reads still on the wire are let go of too: whoever asked gets their answer,
+ *  but it was asked before the change, so nobody joins it and it isn't kept. */
 export function clearApiCache() {
   responseCache.clear();
+  inFlight.clear();
 }
 
 // ── Writes, announced ─────────────────────────────────────────────────────────
@@ -138,7 +142,7 @@ function newAbortError() {
 function release(key, entry) {
   entry.refs -= 1;
   if (entry.refs <= 0) {
-    inFlight.delete(key);
+    if (inFlight.get(key) === entry) inFlight.delete(key);
     entry.controller.abort();
   }
 }
