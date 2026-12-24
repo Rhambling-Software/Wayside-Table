@@ -369,6 +369,23 @@ async def live_part(
     return part if is_live(part) else None
 
 
+async def under_way(db: AsyncSession, session: Session) -> bool:
+    """Whether the room is being recorded for *session*, or was and is waiting
+    to be sent (#1608).
+
+    The parts say so. ``recording_source`` only becomes "room" when the
+    recording is finished, so until then the session itself looks untouched.
+    """
+    if session.transcript_updated_at is not None:
+        return False
+    if session.audio_processing_status == AudioProcessingStatus.failed:
+        return False
+    if session.audio_file_path and session.recording_source != "room":
+        return False  # its recording is Discord's
+    parts = await list_parts(db, session.id)
+    return any(part.bytes_received or is_live(part) for part in parts)
+
+
 def recording_out(parts: list[RoomRecordingPart]) -> dict:
     open_part = next((p for p in parts if p.closed_at is None), None)
     return {

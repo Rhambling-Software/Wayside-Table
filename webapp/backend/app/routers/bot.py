@@ -1805,15 +1805,7 @@ async def bot_upload_audio(
             "Another recording of this session is still being processed. Send "
             "this one again once it has finished."
         )
-    if (
-        session.recording_source == "room"
-        and session.transcript_updated_at is None
-        and session.audio_processing_status != AudioProcessingStatus.failed
-        and any(
-            part.bytes_received
-            for part in await room_recording.list_parts(db, session.id)
-        )
-    ):
+    if await room_recording.under_way(db, session):
         raise _recording_in_the_way(
             "This session is being recorded in the room. Send this recording "
             "again once that one has been processed or removed."

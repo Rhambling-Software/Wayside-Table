@@ -144,6 +144,9 @@ async def create_part(
                 else "This browser records in a format Quest Board can't use."
             ),
         )
+    # Locked, so a Discord recording can't be handed over between the check and
+    # the new part (#1608).
+    await _lock(db, session)
     rr.check_can_record(session, body.kind)
     parts = await rr.list_parts(db, session.id)
     if any(p.closed_at is None for p in parts):
@@ -221,6 +224,15 @@ async def append_chunk(
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > rr.CHUNK_BYTES:
         raise rr.too_large("Send the recording in pieces of 8 MB or less.")
+    body = bytearray()
+    async for piece in request.stream():
+        body += piece
+        if len(body) > rr.CHUNK_BYTES:
+            raise rr.too_large("Send the recording in pieces of 8 MB or less.")
+    data = bytes(body)
+    # Only once the piece is here: a slow connection must not hold the session.
+    # The session before the part, as everything else here locks them.
+    await _lock(db, session)
     part = await _locked_part(db, session.id, seq)
     if part.closed_at is not None:
         return _part_conflict("This part of the recording is closed.", part)
@@ -231,12 +243,6 @@ async def append_chunk(
         return _part_conflict(
             f"Quest Board has {have} bytes of this part. Send from {have}.", part
         )
-    body = bytearray()
-    async for piece in request.stream():
-        body += piece
-        if len(body) > rr.CHUNK_BYTES:
-            raise rr.too_large("Send the recording in pieces of 8 MB or less.")
-    data = bytes(body)
     parts = await rr.list_parts(db, session.id)
     if sum(int(p.bytes_received or 0) for p in parts) + len(data) > rr.MAX_BYTES:
         raise rr.too_large("This recording is too large for Quest Board to take.")

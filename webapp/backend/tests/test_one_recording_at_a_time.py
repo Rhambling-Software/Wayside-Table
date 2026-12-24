@@ -14,7 +14,7 @@ from app.models.session import (
     Session,
     SessionStatus,
 )
-from app.services import transcript_versions
+from app.services import room_recording, transcript_versions
 from tests.test_hallucination_filter import build_seam
 
 # ── The hand-off ─────────────────────────────────────────────────────────────
@@ -91,7 +91,7 @@ async def test_the_same_recording_sent_twice_is_started_once(
     assert queued.await_count == 1
 
 
-async def _room_part(db, session, received):
+async def _room_part(db, session, received, **fields):
     db.add(
         RoomRecordingPart(
             session_id=session.id,
@@ -99,39 +99,75 @@ async def _room_part(db, session, received):
             kind="mic",
             content_type="audio/webm",
             bytes_received=received,
+            **fields,
         )
     )
     await db.flush()
 
 
-async def test_a_room_recording_under_way_is_not_dropped(
-    bot_client, db, campaign, gm_user, audio_root, queued
-):
-    session = await _session(db, campaign, gm_user, recording_source="room")
-    await _room_part(db, session, 10)
+LONG_AGO = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
-    answer = await _hand_over(bot_client, session, audio_root / "discord")
+
+# Nothing on the session says the room is being recorded until it is finished,
+# so these leave ``recording_source`` as the recorder does: NULL.
+@pytest.mark.parametrize(
+    "received, fields",
+    [
+        (10, {}),
+        (10, {"created_at": LONG_AGO, "closed_at": LONG_AGO}),
+        (0, {}),
+    ],
+    ids=["recording", "stopped, not sent", "just started"],
+)
+async def test_a_room_recording_under_way_is_not_dropped(
+    bot_client, db, campaign, gm_user, audio_root, queued, received, fields
+):
+    session = await _session(db, campaign, gm_user)
+    await _room_part(db, session, received, **fields)
+
+    answer = await _hand_over(bot_client, session, audio_root / "discord", force=True)
 
     assert answer.status_code == 423
     assert queued.await_count == 0
     await db.refresh(session)
-    assert session.recording_source == "room"
+    assert session.audio_file_path is None
+    assert session.audio_processing_status is None
 
 
-@pytest.mark.parametrize(
-    "received, status", [(0, None), (10, AudioProcessingStatus.failed)]
-)
-async def test_an_empty_or_failed_room_recording_gives_way(
-    bot_client, db, campaign, gm_user, audio_root, queued, received, status
+async def test_the_recorder_leaves_the_session_as_the_test_above_has_it(
+    gm_client, db, campaign, gm_user
+):
+    session = await _session(db, campaign, gm_user)
+    made = await gm_client.post(
+        f"/api/sessions/{session.id}/room-recording/parts",
+        json={"kind": "mic", "content_type": "audio/webm"},
+    )
+    assert made.status_code == 201
+    await db.refresh(session)
+    assert session.recording_source is None
+    assert await room_recording.under_way(db, session)
+
+
+async def test_an_abandoned_empty_room_recording_gives_way(
+    bot_client, db, campaign, gm_user, audio_root, queued
+):
+    session = await _session(db, campaign, gm_user)
+    await _room_part(db, session, 0, created_at=LONG_AGO)
+    answer = await _hand_over(bot_client, session, audio_root / "discord")
+    assert answer.status_code == 202
+
+
+async def test_a_failed_room_recording_gives_way(
+    bot_client, db, campaign, gm_user, audio_root, queued
 ):
     session = await _session(
         db,
         campaign,
         gm_user,
         recording_source="room",
-        audio_processing_status=status,
+        audio_processing_status=AudioProcessingStatus.failed,
     )
-    await _room_part(db, session, received)
+    await _room_part(db, session, 10)
 
     answer = await _hand_over(bot_client, session, audio_root / "discord")
 
