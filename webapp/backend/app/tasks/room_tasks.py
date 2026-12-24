@@ -276,6 +276,24 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                     "Transcript was empty — audio may have contained no speech."
                 )
 
+            # Asked again now, with the row held (#1608): this was checked
+            # before the transcription, which can take an hour.
+            keep_theirs = await transcript_versions.landed_since(db, session, None)
+            if (
+                keep_theirs
+                and session.audio_processing_status != AudioProcessingStatus.processing
+            ):
+                # Another run of this recording got here first, and the GM may
+                # already be naming its voices.
+                logger.warning(
+                    "process_room_audio: session %s was transcribed by another "
+                    "run meanwhile; leaving it as it is",
+                    session_id_str,
+                )
+                await _usage(USAGE_STATUS_SUCCEEDED)
+                await db.commit()
+                return
+
             # ── Rows, voices, transcript ────────────────────────────────────
             await fact_suggestions.forget_transcript(db, [session.id])
             await db.execute(
@@ -323,22 +341,39 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                         seconds=voice["seconds"],
                         turns=voice["turns"],
                         spread=voice["spread"],
-                        may_be_several=rr.may_be_several(voice["spread"]),
+                        may_be_several=rr.may_be_several(
+                            voice["spread"], voice["label"]
+                        ),
                         clips=clips,
                     )
                 )
 
-            session.transcript = transcript
             now = datetime.now(timezone.utc)
-            session.transcript_updated_at = now
+            if not keep_theirs:
+                session.transcript = transcript
+                session.transcript_updated_at = now
+                # A new transcript, so not the one that was in the bin.
+                session.transcript_trashed_at = None
+                session.transcript_deletion_warned_at = None
             if session.audio_processed_at is None:
                 session.audio_processed_at = now
             session.audio_processing_status = AudioProcessingStatus.ready
             session.audio_processing_error = None
             session.recorded_seconds = int(audio_seconds) or session.recorded_seconds
-            await transcript_versions.record(
-                db, session, source=TRANSCRIPT_SOURCE_PIPELINE
-            )
+            if keep_theirs:
+                # A GM wrote the transcript meanwhile. Theirs stays, and this
+                # one is a version they can put back.
+                await transcript_versions.record_behind(
+                    db,
+                    session,
+                    text=transcript,
+                    source=TRANSCRIPT_SOURCE_PIPELINE,
+                    created_at=now,
+                )
+            else:
+                await transcript_versions.record(
+                    db, session, source=TRANSCRIPT_SOURCE_PIPELINE
+                )
             await _usage(USAGE_STATUS_SUCCEEDED)
             await db.commit()
 

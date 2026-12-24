@@ -92,6 +92,16 @@ TRANSCRIPT_READS = {
     ("services/transcript_versions.py", "record"): (
         "the text a writer has just put there, recorded as a version"
     ),
+    ("services/transcript_versions.py", "landed_since"): (
+        "only whether there is any text, before a run saves its own"
+    ),
+    ("services/room_recording.py", "rebuild_transcript"): (
+        "a writer: carries the GM's edits over a renaming; refused while binned"
+    ),
+    ("tasks/reminder_tasks.py", "process_audio._run"): (
+        "the transcript written while this run transcribed, which it keeps and "
+        "summarises instead of its own; landed_since says no for a binned one"
+    ),
     ("services/transcript_versions.py", "put_back"): (
         "compared with the version put back; the router refuses a binned one"
     ),
@@ -145,8 +155,8 @@ SEGMENT_USES = {
     ("services/room_recording.py", "apply_names"): (
         "a writer: relabels the GM's named voices; refused while binned"
     ),
-    ("services/room_recording.py", "rebuild_transcript"): (
-        "a writer: rebuilds the text from the rows; refused while binned"
+    ("services/room_recording.py", "_rows"): (
+        "the rows a writer rebuilds the text from; refused while binned"
     ),
     ("services/room_recording.py", "stash_entry"): "a type annotation",
     ("services/room_recording.py", "_line_dict"): "a type annotation",

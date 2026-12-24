@@ -28,6 +28,7 @@ from sqlalchemy import delete as sa_delete
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.app_setting import AppSetting
+from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import (
     AudioProcessingStatus,
@@ -816,6 +817,11 @@ async def _cleanup(campaign_id, user_id):
         )
         await db.execute(sa_delete(Campaign).where(Campaign.id == campaign_id))
         await db.execute(sa_delete(User).where(User.id == user_id))
+        # The sweep commits an audit entry that names no campaign. Left behind,
+        # it is counted by the whole-table reads of files that run after this.
+        await db.execute(
+            sa_delete(AuditLog).where(AuditLog.event == "retention.enforced")
+        )
         await db.commit()
 
 

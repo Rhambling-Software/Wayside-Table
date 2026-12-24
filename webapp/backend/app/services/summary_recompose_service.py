@@ -596,6 +596,8 @@ async def _compose(
         windows_read=source.windows_read,
         prompt_truncated=source.prompt_truncated,
         beats_collapsed=source.beats_collapsed,
+        # The same transcript, missing the same speech (#1609).
+        transcription_losses=source.transcription_losses,
         # hallucination_drops / name_snaps / vocabulary_style stay None: this
         # run did not transcribe, and None is "not measured on this run".
     )

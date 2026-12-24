@@ -354,6 +354,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           speakers={speakers}
           approve={approve}
           processAgain={processAgain}
+          losses={run.value?.transcription_losses}
           transcriptVersions={transcriptVersions}
           transcriptDraft={transcriptDraft}
           setTranscriptDraft={setTranscriptDraft}

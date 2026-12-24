@@ -30,7 +30,6 @@
  * somebody has asked.
  */
 
-import { useMicRecording } from "../pages/session/useMicRecording.js";
 import { holdsAudio, useRecorderStatus } from "../pages/session/recorderContext.js";
 import { RecClock } from "../pages/session/RecWord.jsx";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -629,11 +628,12 @@ function deviceBar({ sessionId, label, status, since, watched, stopped, muted, p
 }
 
 /**
- * The three states, each saying its own words and none of them leaning on the
- * bar's colour: whether a session is in progress and whether the bot is
- * recording are independent facts (IS-306).
+ * Each state says its own words and none of them leans on the bar's colour:
+ * whether a session is in progress and whether it is being recorded are
+ * independent facts (IS-306). Everybody at the table reads the same state; only
+ * a GM is told how to start the bot (#1757).
  */
-function liveBar(live, mic = false) {
+function liveBar(live, gm = false) {
   const session = live?.session;
   if (!session) return null;
   const state = live?.recording?.state ?? "none";
@@ -658,17 +658,12 @@ function liveBar(live, mic = false) {
         : "Quest Board hasn’t heard from the bot in a while",
     };
   }
-  if (mic) {
+  if (state === "mic") {
     // A microphone is recording this session (#1541): the bot isn't, and needn't.
     return { ...props, state: "mic" };
   }
-  return {
-    ...props,
-    state: "playing",
-    meta: session.started_at
-      ? `In progress since ${clock(session.started_at)}. Start the bot from the table`
-      : "In progress. Start the bot from the table",
-  };
+  const since = session.started_at ? `In progress since ${clock(session.started_at)}` : "In progress";
+  return { ...props, state: "playing", meta: gm ? `${since}. Start the bot from the table` : since };
 }
 
 /* ── The frame ────────────────────────────────────────────────────────────── */
@@ -787,13 +782,10 @@ export default function AppFrame() {
   // Never inside Table mode (IS-309), which is a frame of its own now (D111)
   // and so never renders in this one.
   const live = useLiveSession(campaignId, true);
-  // The bot is not recording an in-progress session, but a microphone may be (#1541); only the GM can ask.
-  const botQuiet = Boolean(live?.session) && (live?.recording?.state ?? "none") === "none";
-  const micOn = useMicRecording(live?.session?.id, gm && botQuiet);
   // This device's own recorder outlives its page (#1726), so when its panel is
   // not on screen the bar is about it, whichever campaign is open.
   const recorder = useRecorderStatus();
-  const liveProps = deviceBar(recorder) ?? liveBar(live, micOn);
+  const liveProps = deviceBar(recorder) ?? liveBar(live, gm);
 
   const name = user?.effective_display_name ?? user?.display_name ?? "You";
   const me = useMemo(

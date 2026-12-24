@@ -306,6 +306,7 @@ def to_response(
         # beside them, so the two cannot disagree (#569).
         hallucinations_dropped=run.hallucinations_dropped,
         hallucination_drops=run.hallucination_drops,
+        transcription_losses=run.transcription_losses,
         # As stored. The names are this run's — a character renamed since is
         # still what the transcript it produced was corrected to (#579).
         name_snaps=run.name_snaps,

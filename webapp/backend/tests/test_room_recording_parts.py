@@ -16,6 +16,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.services import room_recording as rr
+from app.services.foundry_play import timeline_offset
 
 # 4 bytes of an MP3 frame header plus padding: libmagic calls it audio.
 EBML = b"\x1a\x45\xdf\xa3"  # a WebM/Matroska header: the light check on a mic part
@@ -413,3 +414,55 @@ async def test_seconds_that_are_not_a_length_are_refused(
     r = await put(gm_client, mic_session, 1, 0, EBML, seconds=seconds)
     assert r.status_code == 422
     assert await db.scalar(select(RoomRecordingPart.seconds_received)) is None
+
+
+# ── When the recording started (#1611) ───────────────────────────────────────
+
+
+async def finished(client, db, session):
+    r = await client.post(f"{base(session)}/finish", json={})
+    assert r.status_code in (200, 202), r.text
+    await db.refresh(session)
+
+
+async def test_a_recording_made_after_a_discarded_one_has_its_own_start(
+    gm_client, db, mic_session, queued
+):
+    await new_part(gm_client, mic_session)
+    await put(gm_client, mic_session, 1, 0, EBML + b"a" * 96, seconds=60)
+    await finished(gm_client, db, mic_session)
+    first = mic_session.recording_t0
+    mic_session.audio_processing_status = AudioProcessingStatus.failed
+    mic_session.recording_t0 = first - timedelta(hours=2)
+    await db.flush()
+
+    r = await gm_client.delete(base(mic_session))
+    assert r.status_code in (200, 204), r.text
+    await db.refresh(mic_session)
+    assert mic_session.recording_t0 is None
+    assert mic_session.audio_received_at is None
+
+    await new_part(gm_client, mic_session)
+    await put(gm_client, mic_session, 1, 0, EBML + b"a" * 96, seconds=60)
+    await finished(gm_client, db, mic_session)
+    assert abs(mic_session.recording_t0 - first) < timedelta(minutes=10)
+
+
+async def test_an_uploaded_file_did_not_start_when_it_was_uploaded(
+    gm_client, db, mic_session, queued
+):
+    """The upload can be days after the game. Dating the recording from it puts
+    everything Foundry saw before the first word."""
+    mic_session.started_at = datetime.now(timezone.utc) - timedelta(days=1)
+    mic_session.status = SessionStatus.completed
+    await db.flush()
+    r = await new_part(
+        gm_client, mic_session, kind="file", ct="audio/mpeg", file_name="game.mp3"
+    )
+    assert r.status_code == 201, r.text
+    await put(gm_client, mic_session, 1, 0, MP3)
+    await finished(gm_client, db, mic_session)
+
+    assert mic_session.recording_t0 is None
+    half_an_hour_in = mic_session.started_at + timedelta(minutes=30)
+    assert timeline_offset(half_an_hour_in, mic_session) >= 0

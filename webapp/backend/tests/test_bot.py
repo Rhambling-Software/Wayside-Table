@@ -18,7 +18,12 @@ from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
-from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 
@@ -931,6 +936,8 @@ async def test_bot_upload_audio_stamps_audio_received_at_once(
     first = s.audio_received_at
     assert first is not None
     assert datetime.now(timezone.utc) - first < timedelta(minutes=1)
+    s.audio_processing_status = AudioProcessingStatus.ready
+    await db.flush()
 
     resp = await bot_client.post(
         f"/api/bot/sessions/{s.id}/audio", json={**body, "force": True}

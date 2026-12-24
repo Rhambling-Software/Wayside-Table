@@ -45,7 +45,7 @@ from app.config import (
     ai_timeouts,
 )
 from app.providers.asr import audio_duration_seconds, transcribe_to_completion
-from app.providers.errors import ProviderInputTooLargeError
+from app.providers.errors import ProviderInputTooLargeError, ProviderRateLimitError
 from app.providers.llm import LLMConfig, LlmProvider
 from app.providers.registry import (
     llm_provider_for,
@@ -54,6 +54,7 @@ from app.providers.registry import (
 )
 from app.services import beat_service, play_evidence, pronoun_context, provider_slots
 from app.services.provider_slots import raise_for_rate_limit
+from app.services.transcription_losses import TranscriptionLosses
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     DEFAULT_CONTEXT_TOKENS,
@@ -1279,11 +1280,15 @@ def _describe_cut_failure(exc: Exception) -> str:
 
 
 # How many times one speech span is offered to the transcription service before
-# it is given up on, and how large a share of a track's spans may fail before the
-# whole run is treated as an outage rather than a handful of bad clips.
+# it is given up on. How many may be given up on is the session's question, not
+# a track's: see ``transcription_losses``.
 _SPAN_ATTEMPTS = 3
 _SPAN_RETRY_BACKOFF_SECONDS = 1.0
-_SPAN_MAX_FAILURE_SHARE = 0.25
+
+# Failures that are the server's and not the clip's (#1609): busy, or not there.
+# Skipping the clip would lose speech that a later try transcribes, so these end
+# the attempt and the task waits and starts again.
+_NOT_THE_CLIPS_FAULT = (ProviderRateLimitError, httpx.TransportError)
 
 # How many of a track's longest spans to try before giving up on detecting its
 # language. More than one because the longest span may itself be unusable.
@@ -1411,6 +1416,9 @@ async def _transcribe_span_resiliently(
     span alone and let the caller carry on. The loss is counted and reported by
     the caller rather than swallowed — a transcript quietly missing a passage is
     the failure mode this whole pipeline is built to avoid.
+
+    A server that is busy or cannot be reached is not a bad clip (#1609). After
+    the same short tries that error is raised, so the whole run waits its turn.
     """
     start, end = span
     last_error: Exception | None = None
@@ -1464,6 +1472,9 @@ async def _transcribe_span_resiliently(
                 )
                 await asyncio.sleep(_SPAN_RETRY_BACKOFF_SECONDS * attempt)
 
+    if isinstance(last_error, _NOT_THE_CLIPS_FAULT):
+        raise last_error
+
     log.error(
         "VAD span %d/%d of %r (%.1f-%.1fs, %.2fs) could not be transcribed after "
         "%d attempts: %s — skipping this span and continuing",
@@ -1494,6 +1505,7 @@ async def transcribe_track_vad(
     asr_model: str = "",
     max_span_seconds: float | None = None,
     vocabulary: tuple[str, ...] = (),
+    losses: TranscriptionLosses | None = None,
 ) -> tuple[list[dict], float, float]:
     """Transcribe only the speech spans of one track, returned session-relative.
 
@@ -1512,7 +1524,12 @@ async def transcribe_track_vad(
     cut again into overlapping windows and each window keeps only the output
     nearer to it (:func:`split_oversized_spans`). ``None``, which is what the
     bundled server produces, leaves the spans exactly as VAD computed them.
+
+    *losses* counts the clips given up on across a session, and its owner judges
+    them once every track is in. Without one this track is judged on its own.
     """
+    judged_here = losses is None
+    losses = TranscriptionLosses() if losses is None else losses
     total = _wav_duration_seconds(track.path)
     stderr = _run_silencedetect(track.path, noise_floor_db, min_silence_ms)
     silences = parse_silencedetect(stderr, total)
@@ -1562,7 +1579,7 @@ async def transcribe_track_vad(
         )
 
     all_segments: list[dict] = []
-    skipped: list[tuple[float, float]] = []
+    losses.sending([(w.start, w.end) for w in windows])
     with tempfile.TemporaryDirectory(prefix="qb-vad-") as tmpdir:
         tmp = Path(tmpdir)
         # Detect once, from the longest span, and reuse it for the rest — see
@@ -1633,42 +1650,17 @@ async def transcribe_track_vad(
                     vocabulary=vocabulary,
                 )
                 if raw_segments is None:
-                    skipped.append((window.start, window.end))
+                    losses.lost(track.label, window.start, window.end)
                     continue
+            losses.heard()
             # Offset first, then decide: ``keeps`` is expressed on the session
             # timeline, which is the only frame in which two windows of the same
             # split span are comparable at all.
             placed = _offset_segments(raw_segments, window.start)
             all_segments.extend(seg for seg in placed if window.keeps(seg))
 
-    if skipped:
-        lost = sum(b - a for a, b in skipped)
-        share = len(skipped) / len(windows)
-        # A couple of spans the server chokes on is a bad clip; a quarter of them
-        # is the server being down, and quietly returning three-quarters of a
-        # session as if it were whole is the silent-loss failure this pipeline
-        # exists to avoid. Fail loudly there and let the GM reprocess.
-        if share > _SPAN_MAX_FAILURE_SHARE:
-            raise RuntimeError(
-                f"Transcription failed for {len(skipped)} of {len(windows)} speech "
-                f"spans on {track.label!r} ({share:.0%}) after {_SPAN_ATTEMPTS} "
-                f"attempts each. Refusing to build a transcript that is missing "
-                f"{lost:.0f}s of speech — check the Whisper service."
-            )
-        log.warning(
-            "VAD track %r: %d of %d span(s) could not be transcribed after "
-            "%d attempts — %.1fs of speech is missing from this track "
-            "(%.1f%% of the %.1fs selected). Spans: %s",
-            track.label,
-            len(skipped),
-            len(windows),
-            _SPAN_ATTEMPTS,
-            lost,
-            (100 * lost / kept) if kept else 0.0,
-            kept,
-            ", ".join(f"{a:.1f}-{b:.1f}" for a, b in skipped[:20]),
-        )
-
+    if judged_here:
+        losses.judge()
     return all_segments, total, kept
 
 
@@ -1685,6 +1677,7 @@ async def transcribe_session_vad(
     asr_model: str = "",
     max_span_seconds: float | None = None,
     vocabulary: tuple[str, ...] = (),
+    losses: TranscriptionLosses | None = None,
 ) -> tuple[list[dict], float, float]:
     """VAD-trimmed counterpart to :func:`transcribe_session`.
 
@@ -1697,7 +1690,11 @@ async def transcribe_session_vad(
     every segment already on the session timeline.  *segments* are returned
     unsorted; :func:`merge_attributed_transcript` sorts them by start time, so
     the merged transcript matches the untrimmed path exactly.
+
+    *losses* collects the clips that could not be transcribed. They are judged
+    here, over every track together: raises when too much is missing.
     """
+    losses = TranscriptionLosses() if losses is None else losses
     all_segments: list[dict] = []
     original_seconds = 0.0
     kept_seconds = 0.0
@@ -1729,6 +1726,7 @@ async def transcribe_session_vad(
             asr_model=asr_model,
             max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
+            losses=losses,
         )
         all_segments.extend(segments)
         original_seconds += original
@@ -1741,6 +1739,7 @@ async def transcribe_session_vad(
         original_seconds,
         kept_seconds,
     )
+    losses.judge()
     # Checked here rather than in the caller because this is where per-track
     # speech duration is known, and that is what separates "the server dropped
     # a track" from "this player barely spoke" (#343).
@@ -1758,6 +1757,7 @@ async def transcribe_with_optional_vad(
     asr_provider: str | None = None,
     asr_model: str = "",
     vocabulary: tuple[str, ...] = (),
+    losses: TranscriptionLosses | None = None,
 ) -> tuple[list[dict], float | None, float | None]:
     """Select the transcribe path based on the VAD config.
 
@@ -1775,7 +1775,8 @@ async def transcribe_with_optional_vad(
     *asr_provider*, *asr_model* and *vocabulary* are settled once by the caller
     — the configured adapter, its model, and the campaign's proper nouns (#355)
     — and reach every request either branch makes, down to each individual VAD
-    span.
+    span. *losses* is filled in with the clips that had to be left out (#1609);
+    without voice detection there are none, as a refused track ends the run.
 
     ## Why a provider limit can force the trimmed path on
 
@@ -1816,6 +1817,7 @@ async def transcribe_with_optional_vad(
             asr_model=asr_model,
             max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
+            losses=losses,
         )
 
     oversized = [
@@ -1851,6 +1853,7 @@ async def transcribe_with_optional_vad(
             asr_model=asr_model,
             max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
+            losses=losses,
         )
     # *language* now reaches this path too. It could not before: the single
     # multi-file request took no language, so a campaign that had pinned one
@@ -4665,6 +4668,10 @@ class SummarisationRecord:
     lines are gone deliberately, and this record must not become the place they
     come back.
     """
+
+    transcription_losses: dict | None = None
+    """The speech this run's transcript is missing (#1609), as
+    ``TranscriptionLosses.as_record`` gives it. ``None`` when nothing was lost."""
 
     windows_failed: list[int] | None = None
     """Extraction windows nothing was ever returned for, by index (#572).

@@ -39,7 +39,7 @@ import ReviewVoices from "./ReviewVoices.jsx";
 import ReviewTranscript from "./ReviewTranscript.jsx";
 import TranscriptVersions from "./TranscriptVersions.jsx";
 import { transcriptState } from "./read.js";
-import { processAgainTakes, tallyParts } from "./review.js";
+import { processAgainTakes, talkingFor, tallyParts } from "./review.js";
 
 export function Tally({ counts }) {
   const parts = tallyParts(counts);
@@ -134,6 +134,21 @@ export function TranscriptBin({ session, restore }) {
   );
 }
 
+/**
+ * Speech the server refused, missing from the transcript (#1609). How much, and
+ * what to do about it where there is something to do.
+ */
+export function MissingSpeech({ losses, canProcessAgain }) {
+  if (!losses?.clips) return null;
+  const clips = losses.clips === 1 ? "1 clip" : `${losses.clips} clips`;
+  return (
+    <Banner kind="warn" className="sess-rev__failed" title="Some speech is missing from the transcript">
+      Quest Board couldn’t transcribe {clips} of the recording, {talkingFor(losses.seconds)} in all.
+      {canProcessAgain && " Process the recording again to try to recover the missing speech."}
+    </Banner>
+  );
+}
+
 /** "Process again"'s question (#1491): what goes, what stays, how long. */
 export function ProcessAgainQuestion({ open, minutes, busy, error, onKeep, onGo }) {
   return (
@@ -171,6 +186,7 @@ export default function ReviewRecording({
   speakers,
   approve,
   processAgain,
+  losses,
   transcriptVersions,
   transcriptDraft,
   setTranscriptDraft,
@@ -228,6 +244,7 @@ export default function ReviewRecording({
         <TranscriptState state={state} />
       </div>
       <ErasureNotes notes={session.erasure_notes} />
+      {!session.transcript_trashed_at && <MissingSpeech losses={losses} canProcessAgain={canProcessAgain} />}
 
       {summary && !approved && <Tally counts={session.transcript_feedback_counts} />}
 

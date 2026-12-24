@@ -3297,6 +3297,7 @@ def process_audio(
             snap_names,
             transcribe_with_optional_vad,
         )
+        from app.services.transcription_losses import TranscriptionLosses
         from app.services.speaker_service import (
             format_legend,
             resolve_speakers,
@@ -3429,6 +3430,10 @@ def process_audio(
                     session.transcript_updated_at.isoformat(),
                 )
                 return
+
+            # The transcript this run was started over: asked again before the
+            # new one is saved.
+            transcript_seen = session.transcript_updated_at
 
             # Everything from here can fail, and a failure must reach the
             # session and its GMs, so all of it is under the one handler (#1605).
@@ -3806,6 +3811,7 @@ def process_audio(
 
                 # ── Usage telemetry: the ASR phase (#357) ────────────────────
                 _usage_asr_started = _usage_time.monotonic()
+                losses = TranscriptionLosses()
                 try:
                     (
                         all_segments,
@@ -3820,6 +3826,7 @@ def process_audio(
                         asr_provider=whisper_cfg.provider,
                         asr_model=whisper_cfg.model,
                         vocabulary=vocabulary,
+                        losses=losses,
                     )
                 except ProviderRateLimitError as exc:
                     # The same answer as a full slot, from the other direction
@@ -4111,8 +4118,16 @@ def process_audio(
                 # transcription is the slow half and often the paid one: a
                 # summary that fails must not cost it.
                 saved_at = _usage_datetime.now(_usage_tz.utc)
-                session.transcript = transcript
-                session.transcript_updated_at = saved_at
+                keep_theirs = (
+                    await transcript_versions.landed_since(db, session, transcript_seen)
+                    and not replace_existing
+                )
+                if not keep_theirs:
+                    session.transcript = transcript
+                    session.transcript_updated_at = saved_at
+                    # A new transcript, so not the one that was in the bin.
+                    session.transcript_trashed_at = None
+                    session.transcript_deletion_warned_at = None
                 # Write-once (#791): the retention clock starts when the
                 # recording is first transcribed and a reprocess never
                 # restarts it. It is how long we have held this recording,
@@ -4122,12 +4137,30 @@ def process_audio(
                 # A version (#1491): a reprocess keeps the old one as a version
                 # the GM can put back, the last five of them. Its date is also
                 # how a retry knows this run got this far.
-                await transcript_versions.record(
-                    db,
-                    session,
-                    source=TRANSCRIPT_SOURCE_PIPELINE,
-                    created_at=saved_at,
-                )
+                if keep_theirs:
+                    # A GM wrote the transcript while this ran (#1608). Theirs
+                    # stays and the summary is written from it; this one is
+                    # kept as a version they can put back.
+                    logger.warning(
+                        "process_audio: session %s was given a transcript while "
+                        "this run was transcribing; keeping that one",
+                        session_id_str,
+                    )
+                    await transcript_versions.record_behind(
+                        db,
+                        session,
+                        text=transcript,
+                        source=TRANSCRIPT_SOURCE_PIPELINE,
+                        created_at=saved_at,
+                    )
+                    transcript = session.transcript
+                else:
+                    await transcript_versions.record(
+                        db,
+                        session,
+                        source=TRANSCRIPT_SOURCE_PIPELINE,
+                        created_at=saved_at,
+                    )
                 await db.commit()
 
                 await _publish(
@@ -4136,6 +4169,7 @@ def process_audio(
                     hallucination_drops=hallucination_drops,
                     name_snaps=name_snaps,
                     vocabulary_style=vocabulary_style,
+                    transcription_losses=losses.as_record(),
                     play=play,
                 )
 
@@ -4441,6 +4475,7 @@ async def _summarise_and_publish(
     track_count,
     first_time,
     attendance_user_ids=None,
+    transcription_losses=None,
 ) -> None:
     """The summary stage of a recording, shared by both pipelines (#1541).
 
@@ -4506,6 +4541,8 @@ async def _summarise_and_publish(
         # from the runs rather than from someone's memory of when
         # they changed the setting.
         vocabulary_style=vocabulary_style,
+        # The speech the transcript is missing (#1609).
+        transcription_losses=transcription_losses,
     )
     # ── Whose pronouns the writer is told (#999) ─────────────────
     # The players', their characters' and those of the wiki's
@@ -9423,6 +9460,7 @@ async def _persist_summarisation_run(
                 # that was already filtered on the run that produced it, and
                 # writing 0 there would claim a measurement nobody made.
                 hallucination_drops=record.hallucination_drops,
+                transcription_losses=record.transcription_losses,
                 # Which character names the transcript had to be corrected to,
                 # and how often (#579). None from any caller that did not
                 # transcribe, for the same reason as the line above: a
@@ -9589,7 +9627,8 @@ async def _recompose_session_summary_async(
 
 # Rows in an in-progress state older than this are presumed lost. Well above
 # any legitimate run — the longest real pipeline is a full-length transcription
-# bounded by the 6h task time limit — so this fires only on genuine stalls.
+# bounded by the 6h task time limit, and a session has one at a time (#1608) —
+# so this fires only on genuine stalls.
 STUCK_TASK_THRESHOLD_HOURS = 8
 
 

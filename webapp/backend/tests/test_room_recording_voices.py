@@ -20,6 +20,7 @@ from app.models.session_summary_version import SessionSummaryVersion  # noqa: F4
 from app.models.session_transcript_version import SessionTranscriptVersion
 from app.models.transcript_segment import TranscriptSegment
 from app.services import room_recording as rr
+from app.services import transcript_versions
 from app.tasks.reminder_tasks import run_member_erasure
 
 DISCORD_ID = "555000111"
@@ -554,3 +555,95 @@ async def test_voices_and_clips_are_held_back_while_the_transcript_is_in_the_bin
     assert (
         await gm_client.get(f"{voices_url(named_session)}/1/clips/0")
     ).status_code == 404
+
+
+# ── Naming the voices again (#1610) ──────────────────────────────────────────
+
+
+async def write(client, db, session, voices):
+    """ "Write the summary" with *voices*, as if the last run had finished."""
+    session.audio_processing_status = AudioProcessingStatus.ready
+    await db.flush()
+    r = await client.post(
+        f"{voices_url(session)}/write-summary", json={"voices": voices}
+    )
+    assert r.status_code in (200, 202), r.text
+    await db.refresh(session)
+
+
+async def name_line(client, db, session, seq, body):
+    session.audio_processing_status = AudioProcessingStatus.ready
+    await db.flush()
+    r = await client.patch(
+        f"/api/sessions/{session.id}/transcript-segments/{seq}", json=body
+    )
+    assert r.status_code == 200, r.text
+    await db.refresh(session)
+
+
+async def test_a_line_taken_out_as_noise_stays_out_when_the_voices_are_named_again(
+    gm_client, db, named_session, queued
+):
+    several = [{"number": 4, "assignment": "several"}]
+    await write(gm_client, db, named_session, several)
+    await name_line(gm_client, db, named_session, 5, {"assignment": "noise"})
+    assert "second argument" not in named_session.transcript
+
+    await write(gm_client, db, named_session, several)
+    assert "second argument" not in named_session.transcript
+    assert "we argue loudly" in named_session.transcript
+
+
+async def test_a_voice_that_turns_out_to_be_several_people_loses_its_old_name(
+    gm_client, db, named_session, queued, player_user
+):
+    member = {"number": 4, "assignment": "member", "user_id": str(player_user.id)}
+    await write(gm_client, db, named_session, [member])
+    old_name = (await lines(db, named_session))[4][0]
+    assert old_name != "Voice 4"
+
+    several = [{"number": 4, "assignment": "several"}]
+    named_session.audio_processing_status = AudioProcessingStatus.ready
+    await db.flush()
+    r = await gm_client.put(voices_url(named_session), json={"voices": several})
+    assert r.status_code == 200, r.text
+    await write(gm_client, db, named_session, several)
+
+    now = await lines(db, named_session)
+    assert old_name not in {now[4][0], now[5][0]}
+
+
+async def test_a_correction_to_the_transcript_outlives_naming_the_voices_again(
+    gm_client, db, named_session, queued
+):
+    guest = [{"number": 1, "assignment": "guest"}]
+    await write(gm_client, db, named_session, guest)
+    r = await gm_client.patch(
+        f"/api/sessions/{named_session.id}",
+        json={"transcript": named_session.transcript.replace("bat", "wyvern")},
+    )
+    assert r.status_code == 200, r.text
+
+    await write(gm_client, db, named_session, guest)
+    assert "A wyvern flies out" in named_session.transcript
+
+
+async def test_naming_lines_one_by_one_does_not_push_out_the_original_transcript(
+    gm_client, db, named_session, queued, gm_user
+):
+    """Only five versions are kept, and each line named used to take one."""
+    named_session.transcript = "[00:00:00] Voice 1: ORIGINAL"
+    await transcript_versions.record(db, named_session, source="pipeline")
+    await write(gm_client, db, named_session, [{"number": 4, "assignment": "several"}])
+    guest = {"assignment": "guest"}
+    member = {"assignment": "member", "user_id": str(gm_user.id)}
+    for body in (guest, member, guest):
+        for seq in (4, 5):
+            await name_line(gm_client, db, named_session, seq, body)
+
+    kept = await db.scalars(
+        select(SessionTranscriptVersion.text).where(
+            SessionTranscriptVersion.session_id == named_session.id
+        )
+    )
+    assert any("ORIGINAL" in text for text in kept)

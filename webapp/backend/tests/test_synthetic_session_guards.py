@@ -58,7 +58,7 @@ def _no_retry_backoff(monkeypatch):
     The attempt *count* is deliberately left alone, so what the guard actually
     asserts is unchanged: every attempt is still made and still fails, the span
     is still skipped, the failure share still passes
-    ``_SPAN_MAX_FAILURE_SHARE``, and the run still raises.
+    ``transcription_losses.MAX_LOST_SHARE``, and the run still raises.
     """
     from app.services import audio_service
 

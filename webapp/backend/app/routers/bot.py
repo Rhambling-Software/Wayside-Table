@@ -33,6 +33,7 @@ from app.schemas.safety import SAFETY_SUBMISSION_TEXT_MAX, SafetySubmissionSent
 from app.services import (
     campaign_service,
     reprocess_service,
+    room_recording,
     attendance_service,
     discord_delivery_service,
     game_system_service,
@@ -1729,6 +1730,16 @@ def recording_t0_from(t0_utc: float | None, now: datetime) -> datetime | None:
     return datetime.fromtimestamp(t0_utc, tz=timezone.utc)
 
 
+def _recording_in_the_way(detail: str) -> HTTPException:
+    """423: refused for now, not for good.
+
+    Not a 409, which tells the bot the session already has its transcript and
+    the audio is finished with. Anything else keeps the recording on the bot's
+    list, to be offered again when it next starts.
+    """
+    return HTTPException(status_code=status.HTTP_423_LOCKED, detail=detail)
+
+
 @router.post("/bot/sessions/{session_id}/audio", status_code=status.HTTP_202_ACCEPTED)
 @limiter.limit("30/minute")
 async def bot_upload_audio(
@@ -1770,6 +1781,43 @@ async def bot_upload_audio(
         )
 
     from app.models.session import AudioProcessingStatus
+
+    # One hand-off at a time (#1608). Two that arrive together would each see a
+    # session with nothing running, and transcribe it twice.
+    await db.refresh(
+        session,
+        [
+            "audio_processing_status",
+            "audio_processing_started_at",
+            "audio_file_path",
+            "audio_received_at",
+            "recording_source",
+            "transcript_updated_at",
+        ],
+        with_for_update=True,
+    )
+    if session.audio_processing_status == AudioProcessingStatus.processing:
+        if session.audio_file_path == str(session_dir):
+            # The bot sending again what it already handed over: its first
+            # request got here and the answer did not get back.
+            return {"detail": "processing queued"}
+        raise _recording_in_the_way(
+            "Another recording of this session is still being processed. Send "
+            "this one again once it has finished."
+        )
+    if (
+        session.recording_source == "room"
+        and session.transcript_updated_at is None
+        and session.audio_processing_status != AudioProcessingStatus.failed
+        and any(
+            part.bytes_received
+            for part in await room_recording.list_parts(db, session.id)
+        )
+    ):
+        raise _recording_in_the_way(
+            "This session is being recorded in the room. Send this recording "
+            "again once that one has been processed or removed."
+        )
 
     # Refuse to overwrite work that already exists for this session (#397).
     #

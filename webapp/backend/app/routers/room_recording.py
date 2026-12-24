@@ -371,8 +371,11 @@ async def finish_recording(
     # Write-once, as the Discord handoff has it (#798).
     if session.audio_received_at is None:
         session.audio_received_at = now
-    if session.recording_t0 is None:
-        session.recording_t0 = min(p.created_at for p in parts)
+    # Only a microphone's part was made as it was recorded. A file was made when
+    # it was uploaded, which says nothing about when its audio starts (#1611).
+    first = next(p for p in parts if p.bytes_received)
+    if session.recording_t0 is None and first.kind == "mic":
+        session.recording_t0 = first.created_at
     if body.end_session and session.status in (
         SessionStatus.confirmed,
         SessionStatus.in_progress,
@@ -454,11 +457,20 @@ async def get_voices(
 async def save_voices(
     body: VoicesIn,
     session: Session = Depends(get_session_for_gm),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
+    await _lock(db, session)
     voices = await rr.list_voices(db, session.id)
     _require_nameable(session, voices)
-    await rr.save_assignments(db, session, voices, body.voices)
+    before = await rr.save_assignments(db, session, voices, body.voices)
+    newly_several = {
+        v.number
+        for v in voices
+        if v.assignment == "several" and before.get(v.number, "several") != "several"
+    }
+    if newly_several:
+        await rr.lines_to_voice(db, session, newly_several, created_by_id=user.id)
     await db.commit()
     return await _voices_out(db, session)
 
@@ -626,6 +638,7 @@ async def name_line(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Name one line of a "More than one person" voice (#1541)."""
+    await _lock(db, session)
     if session.recording_source != "room":
         raise rr.conflict("This session's lines can't be named one by one.")
     if rr.is_approved(session):
@@ -666,6 +679,7 @@ async def name_line(
         voice_owner_id,
     )
 
+    before = await rr.transcript_lines(db, session.id)
     if body.assignment == "member":
         if body.user_id is None:
             raise HTTPException(
@@ -711,9 +725,11 @@ async def name_line(
         "removed": removed,
     }
     if removed:
-        voice.removed_lines = (voice.removed_lines or []) + [rr.stash_entry(row)]
+        voice.removed_lines = (voice.removed_lines or []) + [
+            rr.stash_entry(row, by_line=True)
+        ]
         await db.delete(row)
-        await db.flush()
-    await rr.rebuild_transcript(db, session, created_by_id=user.id)
+    await db.flush()
+    await rr.rebuild_transcript(db, session, before, created_by_id=user.id)
     await db.commit()
     return out

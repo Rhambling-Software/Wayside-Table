@@ -281,6 +281,7 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
         asr_model="",
         max_span_seconds=None,
         vocabulary=(),
+        losses=None,
     ):
         captured.update(
             min_silence_ms=min_silence_ms,

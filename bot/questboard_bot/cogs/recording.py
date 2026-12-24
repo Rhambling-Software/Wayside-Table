@@ -3094,8 +3094,10 @@ async def recover_interrupted_recordings(bot, audio_temp_dir: str) -> dict[str, 
     if not grouped:
         return counts
 
-    # Oldest first: when two takes of one session are both recovered, the later
-    # one should be the last the backend hears about.
+    # Oldest first: the backend takes one recording of a session at a time
+    # (#1608), so when two takes of one are both recovered the first is
+    # transcribed. The later is refused for now, kept, and offered again at the
+    # next start.
     for key, tracks in sorted(grouped.items(), key=lambda kv: _last_written(kv[1])):
         session_id, take_id = _split_recording_key(key)
         try:
@@ -3173,9 +3175,9 @@ async def _recover_one_recording(
     # Already the backend's. _retry_pending_handoffs runs first (setup_hook,
     # before the gateway is even up) and may have just succeeded on a directory
     # whose raw tracks are still here because the crash landed between the
-    # conversion and the ack. Re-submitting would queue process_audio a second
-    # time for the same session — and the 409 guard would not stop it, because
-    # the first run has not written a transcript yet.
+    # conversion and the ack. The backend answers a repeat of the directory it
+    # is working on without starting it again (#1608), but a fresh conversion
+    # here would be a new directory, and it would refuse that one.
     tracks = _drop_tracks_already_sent(base, session_id, take_id, tracks)
     if not tracks:
         return False

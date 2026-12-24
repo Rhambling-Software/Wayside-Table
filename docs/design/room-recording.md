@@ -130,6 +130,9 @@ assignment, user_id}`.
   (default **0.30**, from the #1541 calibration: single voices 0.14–0.28, mixed
   0.32 and 0.47). An env setting until real rooms are measured (D392).
 - Clips: 404 when the audio is gone (approved and deleted, or in the trash).
+- "Save for later" keeps the names without applying them, with one exception: a
+  voice newly marked `several` loses the name all its lines had, so they start
+  again as "Voice N" and can be named one by one (#1610).
 - `write-summary`: saves the names, applies them (below), sets
   `voices_named_at`, and queues `summarise_session`. 409 while a summary is
   being written. Allowed again after a summary exists ("Name the voices again"):
@@ -151,9 +154,19 @@ Each `TranscriptSegment` of Voice N gets the speaker its voice was named as:
 - not named: keeps "Voice N"; the summariser's legend says it's an unnamed voice
   and the summary calls them "someone".
 
-Then `session.transcript` is rebuilt from the segments with
-`merge_attributed_transcript` and recorded as a transcript version
-(`SOURCE_GM_EDIT`).
+A line taken out one by one from a `several` voice stays out for as long as the
+voice is `several`; it comes back when the voice is named as anything else.
+
+Then `session.transcript` is rebuilt (`rebuild_transcript`) and recorded as a
+transcript version (`SOURCE_GM_EDIT`). One naming after another replaces the last
+one's version, so naming a voice line by line doesn't push the first transcript
+out of the five that are kept.
+
+A transcript the GM has edited by hand is not rebuilt from the segments, which
+don't hold their corrections. `transcript_relabel.relabel` changes the speakers in
+their text and leaves their words: a line goes only when its segment has gone, a
+segment that came back is put in by its time, and a line whose speaker the GM
+typed by hand stays as it is (#1610).
 
 ## The worker
 
@@ -164,8 +177,10 @@ Then `session.transcript` is rebuilt from the segments with
      (`/health` capabilities); otherwise fail with "The transcription server
      can't separate voices. An administrator can update it."
   3. Submit `room.wav` with `diarize=true` and the campaign's language and
-     vocabulary. Split a segment where its words change speaker.
-  4. Number the server's speakers by talk time: Voice 1 talked most.
+     vocabulary. Split a segment where its words change speaker. A line the
+     server gave no speaker is kept, never dropped (#1610).
+  4. Number the server's speakers by talk time: Voice 1 talked most. Lines with
+     no speaker are the last voice, and that one always "may be several".
   5. The same clean-up a Discord transcript gets: `drop_hallucinations`,
      `snap_names`, Foundry typed chat if any, `merge_attributed_transcript`,
      `TranscriptSegment` rows (`speaker_label` "Voice N").

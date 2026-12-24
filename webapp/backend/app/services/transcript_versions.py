@@ -27,7 +27,7 @@ transcript out of the bin writes no version: the text is the one it held.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +37,7 @@ from app.models.session_transcript_version import (
     KEEP_VERSIONS,
     SessionTranscriptVersion,
 )
+from app.retention import transcript_in_bin
 from app.services import text_versions
 
 
@@ -64,6 +65,33 @@ async def prune(
             SessionTranscriptVersion.id.not_in(keep.scalar_subquery()),
         )
         .execution_options(synchronize_session=False)
+    )
+
+
+async def landed_since(
+    db: AsyncSession, session: Session, seen: datetime | None
+) -> bool:
+    """Has somebody written *session*'s transcript since it was dated *seen*?
+
+    A transcription takes minutes to hours, and what it checked at its start
+    says nothing about its end (#1608). Holds the session's row, so nobody can
+    write one between this answer and the caller's commit. A transcript that
+    was cleared, or that is in the bin, is not one to keep.
+    """
+    await db.refresh(
+        session,
+        [
+            "transcript",
+            "transcript_updated_at",
+            "transcript_trashed_at",
+            "audio_processing_status",
+        ],
+        with_for_update=True,
+    )
+    return (
+        session.transcript_updated_at != seen
+        and not transcript_in_bin(session)
+        and bool((session.transcript or "").strip())
     )
 
 
@@ -99,6 +127,26 @@ async def record(
         **columns,
     )
     return row
+
+
+async def record_behind(
+    db: AsyncSession,
+    session: Session,
+    *,
+    text: str,
+    source: str,
+    created_at: datetime,
+) -> SessionTranscriptVersion:
+    """Keep *text* as a version without showing it (#1608).
+
+    For a transcription that finished after a GM had written the session's
+    transcript themselves: theirs stays, and this one can be put back. The
+    newest version is the one showing, so this is dated just before it.
+    """
+    newest = await showing(db, session.id)
+    if newest is not None:
+        created_at = min(created_at, newest.created_at - timedelta(milliseconds=1))
+    return await record(db, session, source=source, text=text, created_at=created_at)
 
 
 async def list_for_session(

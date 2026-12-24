@@ -385,3 +385,63 @@ async def test_a_failure_after_the_segment_writes_leaves_no_segments_or_voices(
     assert session.audio_processing_status == AudioProcessingStatus.failed
     assert session.audio_processing_error == "the database went away"
     assert session.transcript is None and session.transcript_updated_at is None
+
+
+class WrittenMeanwhile(StubProvider):
+    """Somebody saves the session's transcript while this transcribes."""
+
+    def __init__(self, db, session, status):
+        super().__init__()
+        self.db, self.session, self.status = db, session, status
+
+    async def submit(self, **kw):
+        self.session.transcript = "Somebody else's words."
+        self.session.transcript_updated_at = datetime.now(timezone.utc)
+        self.session.audio_processing_status = self.status
+        await self.db.flush()
+        return await super().submit(**kw)
+
+
+async def _voices_and_versions(db, session):
+    from app.services import transcript_versions
+
+    return (
+        await rr.list_voices(db, session.id),
+        await transcript_versions.list_for_session(db, session.id),
+    )
+
+
+async def test_a_second_run_leaves_what_the_first_one_saved(
+    db, finished_session, same_task_session, rollback_to_the_start_of_the_run
+):
+    """Delivered twice, both past the check at the start (#1608, #1612)."""
+    provider = WrittenMeanwhile(db, finished_session, AudioProcessingStatus.ready)
+    await run(finished_session, provider, db, same_task_session)
+
+    assert finished_session.transcript == "Somebody else's words."
+    assert await _voices_and_versions(db, finished_session) == ([], [])
+
+
+async def test_a_transcript_the_gm_wrote_meanwhile_is_kept(
+    db, finished_session, same_task_session, rollback_to_the_start_of_the_run
+):
+    provider = WrittenMeanwhile(db, finished_session, AudioProcessingStatus.processing)
+    await run(finished_session, provider, db, same_task_session)
+
+    assert finished_session.transcript == "Somebody else's words."
+    assert finished_session.audio_processing_status == AudioProcessingStatus.ready
+    voices, (version,) = await _voices_and_versions(db, finished_session)
+    assert len(voices) == 2
+    assert "Welcome back everyone" in version.text
+
+
+async def test_run_twice_it_transcribes_once(
+    db, finished_session, same_task_session, rollback_to_the_start_of_the_run
+):
+    provider = StubProvider()
+    await run(finished_session, provider, db, same_task_session)
+    saved = finished_session.transcript
+    await run(finished_session, provider, db, same_task_session)
+
+    assert len(provider.calls) == 1
+    assert finished_session.transcript == saved

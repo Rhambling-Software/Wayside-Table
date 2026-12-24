@@ -1,7 +1,8 @@
 /**
  * Whether this session is being recorded from a microphone right now (#1541):
- * the room recording has an open part of kind `mic` that is being fed. The table's bar and the
- * live bar read it so they never say "not recording" over a live microphone.
+ * the room recording has an open part of kind `mic` that is being fed. The GM's table
+ * reads it so it never says "not recording" over a live microphone; everyone
+ * else's bar is told by `/live` (#1757).
  * GM-only (the route is the GM's); read again every `ms`, and a failure is "no".
  */
 

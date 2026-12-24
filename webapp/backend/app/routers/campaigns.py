@@ -96,24 +96,28 @@ from app.services import (
     campaign_character_service,
     campaign_service,
     discord_delivery_service,
+    fact_suggestions,
     files_service,
+    fill_service,
     game_system_service,
     handout_service,
     image_service,
     invite_service,
-    lore_service,
     loot_service,
+    lore_service,
     media_limits,
     milestone_service,
     notification_service,
     notification_settings_service,
     npc_service,
-    picture_import,
     ownership_service,
+    picture_import,
     planning_service,
     prep_service,
     quest_service,
+    recording_presence,
     relationship_service,
+    room_recording,
     session_note_service,
     session_service,
     settings_service,
@@ -126,8 +130,6 @@ from app.services import (
     trash_service,
     wiki_audience,
     wiki_edit,
-    fact_suggestions,
-    fill_service,
     wiki_facts,
     wiki_feed,
     wiki_health,
@@ -3726,8 +3728,15 @@ def _since(last_heard: datetime, payload: dict) -> datetime | None:
     return last_heard - timedelta(seconds=int(elapsed))
 
 
-async def _live_recording(guild_id: str) -> CampaignLiveRecording:
-    """Whether this guild is recording, as far as the backend has heard (SH-6).
+async def _live_recording(
+    guild_id: str, session_id: uuid.UUID
+) -> CampaignLiveRecording:
+    """Whether the bot is recording *session_id*, as far as the backend has heard
+    (SH-6).
+
+    The bot's status belongs to its Discord server, and two campaigns can share
+    one. A recording of another campaign's session is not this one's, so it reads
+    as ``none`` here (#1661).
 
     Two sources, in this order:
 
@@ -3766,6 +3775,8 @@ async def _live_recording(guild_id: str) -> CampaignLiveRecording:
         # it never reads as live, and a crashed one never reads as stale.
         if not cached.get("active") or cached.get("test_id"):
             return CampaignLiveRecording(state="none")
+        if recording_presence.is_other_session(cached, session_id):
+            return CampaignLiveRecording(state="none")
         last_heard = now - timedelta(seconds=age or 0.0)
         return CampaignLiveRecording(
             state="recording" if (age or 0.0) <= LIVE_STALE_AFTER_SECONDS else "stale",
@@ -3779,7 +3790,9 @@ async def _live_recording(guild_id: str) -> CampaignLiveRecording:
         return CampaignLiveRecording(state="none")
     if payload is None or seen_at is None:
         return CampaignLiveRecording(state="none")
-    if isinstance(payload, dict) and payload.get("test_id"):
+    if payload.get("test_id") or recording_presence.is_other_session(
+        payload, session_id
+    ):
         return CampaignLiveRecording(state="none")
     if (now - seen_at).total_seconds() > RECORDING_LAST_ACTIVE_TTL_SECONDS:
         # Belt and braces: the key expires on its own, so this only catches a
@@ -3810,13 +3823,15 @@ async def get_campaign_live(
     ``GET /api/sessions/{id}/record/live`` is the one that may fall back to the
     bot itself.
 
-    The three states:
+    The states:
 
     * ``recording`` — the bot said it was recording, within the last 90
       seconds.
     * ``stale`` — it said so, but not recently enough to believe, or it stopped
       saying anything at all while a recording was running.
-    * ``none`` — it said it is not recording, or nothing is known.
+    * ``mic`` — the bot is not recording the session, and a microphone in the
+      room is (#1757). Every member is told, not only the GM.
+    * ``none`` — nothing is being recorded, or nothing is known.
 
     ``stale`` is the state that matters, and it is the reason for the memo in
     ``bot_pubsub``: the bot's own status key lives 15 seconds, so a bot that
@@ -3848,10 +3863,19 @@ async def get_campaign_live(
         else None
     )
 
-    campaign = await db.get(Campaign, campaign_id)
     recording = CampaignLiveRecording(state="none")
-    if campaign is not None and campaign.guild_id:
-        recording = await _live_recording(campaign.guild_id)
+    if session is not None:
+        campaign = await db.get(Campaign, campaign_id)
+        if campaign is not None and campaign.guild_id:
+            recording = await _live_recording(campaign.guild_id, session.id)
+        if recording.state == "none":
+            part = await room_recording.live_part(db, session.id)
+            if part is not None:
+                recording = CampaignLiveRecording(
+                    state="mic",
+                    since=part.created_at,
+                    last_heard_at=room_recording.fed_to(part),
+                )
     return CampaignLiveResponse(session=live_session, recording=recording)
 
 

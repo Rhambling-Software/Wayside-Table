@@ -1533,7 +1533,7 @@ Redis and **never** by calling the bot.
     "started_at": "datetime | null"
   },
   "recording": {
-    "state": "recording | stale | none",
+    "state": "recording | stale | mic | none",
     "since": "datetime | null",
     "last_heard_at": "datetime | null"
   }
@@ -1554,7 +1554,15 @@ session leaves a gap rather than shifting the rest.
 - **`stale`**: it said so, but not recently enough to believe, *or* it stopped
   saying anything at all while a recording was running. `last_heard_at` is when
   it last said something; `since` is when that recording started.
-- **`none`**: it said it isn't recording, or nothing is known.
+- **`mic`**: the bot isn't recording this session and a microphone in the room
+  is (#1757). `since` is when that microphone's part began and `last_heard_at`
+  the moment its audio reaches to. One that has sent nothing for two minutes
+  doesn't count.
+- **`none`**: nothing is being recorded, or nothing is known.
+
+It is always about the session in `session`: with none, it is `none`, and a bot
+recording another campaign's session on the same Discord server isn't recording
+this one (#1661). Every member reads the same answer.
 
 `stale` is the state that matters, and it is why the backend keeps its own memo
 of the last active status (`qb:bot:recording:last_active:<guild_id>`, 10-minute
@@ -3307,6 +3315,12 @@ same audio is a real use case, not noise to be collapsed away.
     "schema_degraded": false,
     "hallucinations_dropped": 143,
     "hallucination_drops": {"artefact": 119, "prompt_echo": 24},
+    "transcription_losses": {
+      "clips": 2,
+      "seconds": 41.5,
+      "speech_seconds": 9120.0,
+      "spans": [[3106.9, 3124.0], [3130.2, 3154.6]]
+    },
     "name_snaps": {"Viq": 22, "Idani": 5},
     "vocabulary_style": "hotwords",
     "windows_failed": [3],
@@ -3352,6 +3366,12 @@ vocabulary prompt. `hallucination_drops` is the same figure split by rule
 (`artefact`, `repetition`, `prompt_echo`, `script_mismatch`, `no_speech`); it is
 `null` for a run that didn't transcribe, where `{}` would claim the filter ran
 and found nothing. Counts only: the dropped lines are never stored or logged.
+
+`transcription_losses` is the speech missing from the transcript because the
+speech server refused it (#1609): how many clips, how many seconds of the
+`speech_seconds` sent, and when the first 50 of them were (`spans`, in seconds
+from the start of the recording). It names nobody. `null` when nothing was lost.
+A run that loses more than a quarter of the speech fails instead.
 
 `name_snaps` is which character names this run's transcript had to be corrected
 to, and how often (#579); `{"Viq": 22}` means 22 mentions were written as one
@@ -14035,14 +14055,20 @@ The session's campaign must belong to `guild_id`; a mismatch returns `404` (indi
   "session_dir": "/audio_temp/<session_id>",
   "guild_id": "string",
   "channel_id": "string",
-  "duration_seconds": 3600
+  "duration_seconds": 3600,
+  "force": false
 }
 ```
 
-**Response `202`:** `{ "detail": "processing queued" }`
+`force` replaces a transcript the session already has.
+
+**Response `202`:** `{ "detail": "processing queued" }`. Sending the same `session_dir` again while it is being processed gets the same answer and starts nothing.
 
 **Error responses:**
+- `400`: `session_dir` isn't a valid path inside the shared audio volume
 - `404`: Session not found, or its campaign doesn't belong to `guild_id`
+- `409`: The session already has a transcript and `force` wasn't set. The bot stops offering this recording
+- `423`: Another recording of this session is being processed, or it's being recorded in the room. Applies with `force` too. The bot keeps the recording and offers it again when it next starts
 
 ---
 

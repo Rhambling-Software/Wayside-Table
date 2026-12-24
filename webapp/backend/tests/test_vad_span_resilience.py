@@ -19,10 +19,13 @@ when the losses stop looking like bad clips and start looking like an outage.
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
+from app.providers.errors import ProviderRateLimitError
 from app.services import audio_service
 from app.services.audio_service import Track
+from app.services.transcription_losses import FAILED_IN_A_ROW, TranscriptionLosses
 
 
 def _spans(n):
@@ -243,3 +246,112 @@ async def test_a_clean_run_reports_nothing_and_behaves_as_before(monkeypatch):
 
     assert len(segments) == 5
     assert kept == pytest.approx(5.0)
+
+
+# ── The whole session is judged, not each track (#1609) ──────────────────────
+
+
+async def _run_session(monkeypatch, tracks, failing):
+    """Transcribe *tracks* ({name: clips}) with *failing* ({name: indices})."""
+    fakes = {name: _fails_on(failing.get(name, set())) for name in tracks}
+
+    async def fake(track, *a, **k):
+        answer = await fakes[track.label](track, *a, **k)
+        for segment in answer[0] if k.get("return_language") else answer:
+            segment["track_owner_id"] = track.owner_id
+        return answer
+
+    _patch_vad(monkeypatch, [])
+    by_path = {f"/tmp/x/{name}.wav": _spans(n) for name, n in tracks.items()}
+    current = {}
+
+    def silences(path, *a, **k):
+        current["path"] = str(path)
+        return ""
+
+    monkeypatch.setattr(audio_service, "_run_silencedetect", silences)
+    monkeypatch.setattr(
+        audio_service,
+        "compute_speech_spans",
+        lambda *a, **k: by_path[current["path"]],
+    )
+    losses = TranscriptionLosses()
+    with patch.object(audio_service, "transcribe_track", side_effect=fake):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            await audio_service.transcribe_session_vad(
+                [
+                    Track(path=Path(f"/tmp/x/{name}.wav"), label=name, owner_id=name)
+                    for name in tracks
+                ],
+                "http://whisper:8091",
+                min_silence_ms=2000,
+                noise_floor_db=-45,
+                losses=losses,
+            )
+    return losses
+
+
+async def test_a_quiet_player_losing_half_their_clips_does_not_end_the_session(
+    monkeypatch,
+):
+    losses = await _run_session(monkeypatch, {"Kira": 40, "Bram": 4}, {"Bram": {0, 2}})
+    assert losses.as_record() == {
+        "clips": 2,
+        "seconds": 2.0,
+        "speech_seconds": 44.0,
+        "spans": [[0.0, 1.0], [6.0, 7.0]],
+    }
+
+
+async def test_losses_spread_over_the_tracks_are_added_up(monkeypatch):
+    every_third = set(range(0, 12, 3))
+    with pytest.raises(RuntimeError, match="8 of 24 speech clips on 'Kira', 'Bram'"):
+        await _run_session(
+            monkeypatch,
+            {"Kira": 12, "Bram": 12},
+            {"Kira": every_third, "Bram": every_third},
+        )
+
+
+async def test_one_bad_clip_of_a_short_recording_is_not_an_outage(monkeypatch):
+    _patch_vad(monkeypatch, _spans(3))
+    with patch.object(audio_service, "transcribe_track", side_effect=_fails_on({1})):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            segments, _, _ = await _run()
+    assert [s["text"] for s in segments] == ["words0", "words2"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ProviderRateLimitError("slow down", retry_after=30),
+        httpx.ConnectError("refused"),
+    ],
+)
+async def test_a_failure_the_task_can_wait_out_keeps_its_kind(monkeypatch, error):
+    """The task tries again later for these, and only for these."""
+    _patch_vad(monkeypatch, _spans(8))
+    with patch.object(audio_service, "transcribe_track", AsyncMock(side_effect=error)):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            with pytest.raises((ProviderRateLimitError, httpx.TransportError)) as info:
+                await _run()
+    assert type(info.value) is type(error)
+
+
+async def test_a_server_that_is_down_is_not_asked_for_every_clip(monkeypatch):
+    _patch_vad(monkeypatch, _spans(400))
+    spy = AsyncMock(side_effect=_fails_on(set(range(400))))
+    with patch.object(audio_service, "transcribe_track", spy):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            with pytest.raises(RuntimeError, match="Refusing to build a transcript"):
+                await _run()
+    # And the language probes before them.
+    clips = FAILED_IN_A_ROW * audio_service._SPAN_ATTEMPTS
+    assert clips <= spy.await_count < clips + 20
+
+
+def test_nothing_lost_leaves_nothing_to_say():
+    losses = TranscriptionLosses()
+    losses.sending(_spans(3))
+    losses.judge()
+    assert losses.as_record() is None

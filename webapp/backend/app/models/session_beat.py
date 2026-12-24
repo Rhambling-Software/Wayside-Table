@@ -201,6 +201,15 @@ class SummarisationRun(Base):
     and removed nothing.
     """
 
+    transcription_losses: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    """The speech missing from the transcript this run read (#1609): clips the
+    speech server refused, as ``{clips, seconds, speech_seconds, spans}``.
+
+    Times only, never a word or a name. NULL when nothing was lost, and for runs
+    older than this column. A summary written again from corrected events keeps
+    its source run's record: it is the same transcript.
+    """
+
     windows_failed: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     """Which extraction windows the summariser never returned anything for, by
     index (#572).

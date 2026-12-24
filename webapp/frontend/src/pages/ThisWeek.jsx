@@ -271,7 +271,7 @@ function StillNeeded({ session, roster, gm, routed }) {
  * The table (TABLE-2's door). While a session is being played it is the only
  * thing on this page anybody wants, so it says so in the live colour and in
  * words — never the colour alone (IS-295) — and it only claims to be recording
- * when the bot says it is (IS-306).
+ * when the bot or a microphone in the room is (IS-306, #1757).
  */
 function TableCard({ session, live, recording, isGm, routed }) {
   // "Session 14 is being recorded right now." — by number, as the drawing has
@@ -288,7 +288,9 @@ function TableCard({ session, live, recording, isGm, routed }) {
             ? `The bot is recording ${what}.`
             : recording === "stale"
               ? `${what} is in progress. The bot hasn’t received any audio for a while.`
-              : `${what} is in progress. The bot isn’t recording.`}
+              : recording === "mic"
+                ? `A microphone in the room is recording ${what}.`
+                : `${what} is in progress. The bot isn’t recording.`}
         </p>
         <Button variant="primary" block {...routed(`/sessions/${session.id}/table`)}>
           <Icon name="table" />
@@ -664,7 +666,7 @@ export default function ThisWeek() {
   const isGm = Boolean(gm);
   const live = Boolean(session?.live);
 
-  /* Whether the bot is recording is `/live`'s and nothing else's, so it is
+  /* Whether it is being recorded is `/live`'s and nothing else's, so it is
      asked for on its own — and only while there is a session under way, which
      is the only time the answer changes anything. */
   const [recording, setRecording] = useState("none");

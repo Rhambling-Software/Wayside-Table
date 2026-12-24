@@ -1558,6 +1558,30 @@ describe("the live bar", () => {
     expect(bar).toHaveTextContent(/Start the bot from the table/);
   });
 
+  it("doesn’t tell a player to start the bot (#1757)", async () => {
+    api.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s1", number: 14, status: "in_progress", started_at: "2026-09-21T20:04:00Z" },
+      recording: { state: "none" },
+    });
+    renderAt("/campaigns/c2");
+
+    await waitFor(() => expect(liveBar()).not.toBeNull());
+    expect(liveBar()).toHaveTextContent(/In progress since/);
+    expect(liveBar()).not.toHaveTextContent(/Start the bot/);
+  });
+
+  it("tells a player too that a microphone is recording (#1757)", async () => {
+    api.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s1", number: 14, status: "in_progress", started_at: "2026-09-21T20:04:00Z" },
+      recording: { state: "mic", since: "2026-09-21T20:05:00Z" },
+    });
+    renderAt("/campaigns/c2");
+
+    await waitFor(() => expect(liveBar()).not.toBeNull());
+    expect(liveBar()).not.toHaveTextContent("not being recorded");
+    expect(liveBar()).toHaveTextContent(/recording/);
+  });
+
   it("is not there when nothing is happening", async () => {
     renderAt("/campaigns/c1");
 

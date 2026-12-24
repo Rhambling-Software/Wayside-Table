@@ -25,6 +25,7 @@ from app.models.room_recording import RoomRecordingPart, SessionVoice
 from app.models.session import AudioProcessingStatus, Session, SessionStatus
 from app.models.transcript_segment import TranscriptSegment
 from app.retention import readable_transcript
+from app.services import transcript_relabel
 from app.services.audio_path_service import get_audio_root
 
 logger = logging.getLogger(__name__)
@@ -338,14 +339,34 @@ def part_out(part: RoomRecordingPart) -> dict:
     }
 
 
+def fed_to(part: RoomRecordingPart) -> datetime:
+    """The moment *part*'s audio reaches to."""
+    return part.created_at + timedelta(seconds=float(part.seconds_received or 0.0))
+
+
 def is_live(part: RoomRecordingPart | None) -> bool:
     """Whether a microphone is feeding *part* now (#1728): its audio reaches to
     within ``LIVE_WITHIN`` of this moment. A device that lost its connection
     stops counting as live until it catches up."""
     if part is None or part.kind != "mic" or part.closed_at is not None:
         return False
-    fed_to = part.created_at + timedelta(seconds=float(part.seconds_received or 0.0))
-    return fed_to > datetime.now(timezone.utc) - LIVE_WITHIN
+    return fed_to(part) > datetime.now(timezone.utc) - LIVE_WITHIN
+
+
+async def live_part(
+    db: AsyncSession, session_id: uuid.UUID
+) -> RoomRecordingPart | None:
+    """The part a microphone is feeding for this session now, if there is one."""
+    part = await db.scalar(
+        select(RoomRecordingPart)
+        .where(
+            RoomRecordingPart.session_id == session_id,
+            RoomRecordingPart.closed_at.is_(None),
+        )
+        .order_by(RoomRecordingPart.seq)
+        .limit(1)
+    )
+    return part if is_live(part) else None
 
 
 def recording_out(parts: list[RoomRecordingPart]) -> dict:
@@ -452,8 +473,16 @@ def cut_clip(source: Path, start: float, end: float) -> bytes:
 # ── From a diarized transcription to voices ──────────────────────────────────
 
 
+#: The label of lines the server heard but gave no speaker.
+UNKNOWN_SPEAKER = "UNKNOWN"
+
+
 def split_by_speaker(segments) -> list[dict]:
     """Segment dicts, split wherever a segment's words change speaker.
+
+    A word the server gave no speaker goes with the word before it in the
+    segment (the one after, for the first). A segment with no speaker at all is
+    kept as :data:`UNKNOWN_SPEAKER`: nothing that was said is lost (#1610).
 
     *segments* are ``asr.Segment`` objects from a diarized request. A segment
     whose words all share one speaker (the usual case) comes through as one
@@ -468,40 +497,38 @@ def split_by_speaker(segments) -> list[dict]:
     for seg in segments:
         words = list(seg.words)
         if not words:
-            if seg.speaker:
-                out.append(
-                    {
-                        "start": seg.start,
-                        "end": seg.end,
-                        "text": seg.text,
-                        "speaker": seg.speaker,
-                        "words": [],
-                    }
-                )
+            out.append(
+                {
+                    "start": seg.start,
+                    "end": seg.end,
+                    "text": seg.text,
+                    "speaker": seg.speaker or UNKNOWN_SPEAKER,
+                    "words": [],
+                }
+            )
             continue
         runs: list[list] = []
+        who = seg.speaker or next(
+            (w.speaker for w in words if w.speaker), UNKNOWN_SPEAKER
+        )
         for word in words:
-            who = word.speaker or seg.speaker
+            who = word.speaker or who
             if runs and runs[-1][0] == who:
                 runs[-1][1].append(word)
             else:
                 runs.append([who, [word]])
         if len(runs) == 1:
-            who = runs[0][0]
-            if who:
-                out.append(
-                    {
-                        "start": seg.start,
-                        "end": seg.end,
-                        "text": seg.text,
-                        "speaker": who,
-                        "words": words_as_dicts(words),
-                    }
-                )
+            out.append(
+                {
+                    "start": seg.start,
+                    "end": seg.end,
+                    "text": seg.text,
+                    "speaker": runs[0][0],
+                    "words": words_as_dicts(words),
+                }
+            )
             continue
         for who, run in runs:
-            if not who:
-                continue
             out.append(
                 {
                     "start": run[0].start,
@@ -519,7 +546,8 @@ def number_voices(segments: list[dict], server_speakers=()) -> list[dict]:
 
     *segments* are dicts with the server's ``speaker`` label. Talk time is the
     sum of what is left of the voice's lines; ``turns`` and ``spread`` come from
-    the server's statistics when it sent them. Returns
+    the server's statistics when it sent them. Lines nobody was heard as come
+    last, however many there are. Returns
     ``[{"number", "label", "seconds", "turns", "spread"}]`` in number order.
     """
     stats = {str(s["speaker"]): s for s in (server_speakers or ())}
@@ -531,7 +559,7 @@ def number_voices(segments: list[dict], server_speakers=()) -> list[dict]:
             0.0, float(seg["end"]) - float(seg["start"])
         )
         lines[label] = lines.get(label, 0) + 1
-    ranked = sorted(seconds, key=lambda label: (-seconds[label], label))
+    ranked = sorted(seconds, key=lambda x: (x == UNKNOWN_SPEAKER, -seconds[x], x))
     voices = []
     for number, label in enumerate(ranked, start=1):
         server = stats.get(label) or {}
@@ -547,7 +575,9 @@ def number_voices(segments: list[dict], server_speakers=()) -> list[dict]:
     return voices
 
 
-def may_be_several(spread: float | None) -> bool:
+def may_be_several(spread: float | None, label: str = "") -> bool:
+    if label == UNKNOWN_SPEAKER:
+        return True
     return spread is not None and spread >= settings.room_voice_spread_threshold
 
 
@@ -713,9 +743,14 @@ async def save_assignments(
     return previous
 
 
-def stash_entry(row: TranscriptSegment) -> dict:
-    """A line put aside, with the identity member erasure matches on."""
+def stash_entry(row: TranscriptSegment, *, by_line: bool = False) -> dict:
+    """A line put aside, with the identity member erasure matches on.
+
+    *by_line* marks a line the GM took out of a "More than one person" voice on
+    its own, which stays out for as long as the voice is that.
+    """
     return {
+        **({"by_line": True} if by_line else {}),
         "start": row.start_seconds,
         "end": row.end_seconds,
         "text": row.text,
@@ -781,35 +816,118 @@ def _line_dict(row: TranscriptSegment) -> dict:
     }
 
 
-async def rebuild_transcript(
-    db: AsyncSession,
-    session: Session,
-    *,
-    created_by_id: uuid.UUID | None,
-) -> str:
-    """``sessions.transcript`` from the segment rows, recorded as a GM edit."""
-    from app.models.session_transcript_version import SOURCE_GM_EDIT
-    from app.services import transcript_versions
-    from app.services.audio_service import merge_attributed_transcript
-
-    rows = (
+async def _rows(db: AsyncSession, session_id: uuid.UUID) -> list[TranscriptSegment]:
+    return list(
         (
             await db.execute(
                 select(TranscriptSegment)
-                .where(TranscriptSegment.session_id == session.id)
+                .where(TranscriptSegment.session_id == session_id)
                 .order_by(TranscriptSegment.seq)
             )
         )
         .scalars()
         .all()
     )
-    text = merge_attributed_transcript([_line_dict(r) for r in rows])
-    session.transcript = text
-    session.transcript_updated_at = datetime.now(timezone.utc)
-    await transcript_versions.record(
-        db, session, source=SOURCE_GM_EDIT, created_by_id=created_by_id
+
+
+async def transcript_lines(
+    db: AsyncSession, session_id: uuid.UUID
+) -> list[transcript_relabel.Line]:
+    """The transcript as the segment rows have it now. Taken before a naming
+    changes them, for :func:`rebuild_transcript`."""
+    return transcript_relabel.rendered(
+        [{**_line_dict(r), "key": r.id} for r in await _rows(db, session_id)]
     )
+
+
+async def rebuild_transcript(
+    db: AsyncSession,
+    session: Session,
+    before: list[transcript_relabel.Line],
+    *,
+    created_by_id: uuid.UUID | None,
+) -> str:
+    """``sessions.transcript`` from the segment rows, recorded as a GM edit.
+
+    *before* is :func:`transcript_lines` from before the naming. When the GM
+    has edited the transcript by hand, their text is kept and only its speakers
+    change (#1610). One naming after another replaces the last one's version:
+    only five are kept, and naming a voice line by line would push out the
+    transcript as it was first written.
+    """
+    from app.models.session_transcript_version import (
+        SOURCE_GM_EDIT,
+        SOURCE_LEGACY,
+        SOURCE_PIPELINE,
+    )
+    from app.services import transcript_versions
+
+    newest = (await transcript_versions.list_for_session(db, session.id))[:2]
+    was = transcript_relabel.as_text(before)
+    current = session.transcript or ""
+    edited = (
+        bool(newest)
+        and newest[0].source not in (SOURCE_PIPELINE, SOURCE_LEGACY)
+        and current != was
+    )
+    after = await transcript_lines(db, session.id)
+    text = (
+        transcript_relabel.relabel(current, before, after)
+        if edited
+        else transcript_relabel.as_text(after)
+    )
+    now = datetime.now(timezone.utc)
+    session.transcript = text
+    session.transcript_updated_at = now
+    last_was_naming = (
+        len(newest) == 2
+        and newest[0].source == SOURCE_GM_EDIT
+        and newest[0].text == current
+        and (
+            not edited
+            or transcript_relabel.only_speakers_differ(newest[1].text, current)
+        )
+    )
+    if last_was_naming:
+        newest[0].text = text
+        newest[0].created_by = created_by_id
+        newest[0].created_at = now
+    else:
+        await transcript_versions.record(
+            db, session, source=SOURCE_GM_EDIT, created_by_id=created_by_id
+        )
     return text
+
+
+async def lines_to_voice(
+    db: AsyncSession,
+    session: Session,
+    numbers: set[int],
+    *,
+    created_by_id: uuid.UUID | None,
+) -> None:
+    """Take the names off every line of these voices (#1610).
+
+    For voices newly marked "More than one person" by a save for later: their
+    lines start again as "Voice N", instead of keeping the name the whole voice
+    had and passing for lines the GM named one by one.
+    """
+    from app.services.speaker_service import voice_label, voice_owner_id
+
+    named = [
+        r
+        for r in await _rows(db, session.id)
+        if r.voice_number in numbers
+        and r.track_owner_id != voice_owner_id(r.voice_number)
+    ]
+    if not named:
+        return
+    before = await transcript_lines(db, session.id)
+    for r in named:
+        r.speaker_label = voice_label(r.voice_number)
+        r.track_owner_id = voice_owner_id(r.voice_number)
+    await db.flush()
+    await rebuild_transcript(db, session, before, created_by_id=created_by_id)
 
 
 async def apply_names(
@@ -827,7 +945,7 @@ async def apply_names(
     so naming again works from the same lines. A ``noise`` voice's lines are put
     aside on the voice (so naming it again brings them back) and leave the
     transcript. A voice that was ``several`` and still is keeps the names the GM
-    gave its lines one by one.
+    gave its lines one by one, and the lines they took out one by one stay out.
     """
     from app.services import fact_suggestions
     from app.services.speaker_service import (
@@ -838,17 +956,8 @@ async def apply_names(
         voice_owner_id,
     )
 
-    rows = list(
-        (
-            await db.execute(
-                select(TranscriptSegment)
-                .where(TranscriptSegment.session_id == session.id)
-                .order_by(TranscriptSegment.seq)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    rows = await _rows(db, session.id)
+    before = await transcript_lines(db, session.id)
     erased = {
         str(n.get("member_user_id"))
         for n in (session.erasure_notes or [])
@@ -878,6 +987,10 @@ async def apply_names(
             # brought back, whoever it was (D94).
             voice.removed_lines = None
             stashed = []
+        stay_out: list[dict] = []
+        if kind == "several" and previous.get(voice.number) == "several":
+            stay_out = [item for item in stashed if item.get("by_line")]
+            stashed = [item for item in stashed if not item.get("by_line")]
         if kind != "noise" and stashed:
             for item in stashed:
                 row = TranscriptSegment(
@@ -893,7 +1006,7 @@ async def apply_names(
                 )
                 db.add(row)
                 lines.append(row)
-            voice.removed_lines = None
+            voice.removed_lines = stay_out or None
             renumber = True
         if kind == "noise":
             if lines:
@@ -939,7 +1052,7 @@ async def apply_names(
         for i, r in enumerate(remaining):
             r.seq = i
         await db.flush()
-    await rebuild_transcript(db, session, created_by_id=created_by_id)
+    await rebuild_transcript(db, session, before, created_by_id=created_by_id)
 
 
 async def next_part_seq(db: AsyncSession, session_id: uuid.UUID) -> int:
@@ -962,4 +1075,8 @@ async def clear_recording(db: AsyncSession, session: Session) -> None:
     session.audio_processing_status = None
     session.audio_processing_error = None
     session.audio_processing_started_at = None
+    # Both are written once per recording, and this one is gone: the next has
+    # its own start and its own day of arrival (#1611).
+    session.recording_t0 = None
+    session.audio_received_at = None
     await asyncio.to_thread(remove_room_files, session.id)

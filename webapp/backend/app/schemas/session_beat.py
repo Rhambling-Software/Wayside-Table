@@ -193,6 +193,15 @@ class SessionEventLogResponse(BaseModel):
     heading."""
 
 
+class TranscriptionLossesOut(BaseModel):
+    """The speech a transcript is missing (#1609): times, never words or names."""
+
+    clips: int
+    seconds: float
+    speech_seconds: float
+    spans: list[tuple[float, float]] = []
+
+
 class SummarisationRunResponse(BaseModel):
     """One summarisation of a session, with the events it produced."""
 
@@ -247,6 +256,9 @@ class SummarisationRunResponse(BaseModel):
     not equally safe: ``prompt_echo`` is the one that could in principle remove
     real speech, so a run where it dominates is a run to look at.
     """
+
+    transcription_losses: TranscriptionLossesOut | None = None
+    """The speech missing from this run's transcript (#1609); null when none is."""
 
     name_snaps: dict[str, int] | None = None
     """Character names this run's transcript had to be corrected to, and how

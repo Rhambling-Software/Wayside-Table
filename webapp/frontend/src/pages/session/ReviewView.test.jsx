@@ -758,6 +758,40 @@ const TRANSCRIPT_VERSIONS = [
   },
 ];
 
+describe("speech missing from the transcript (#1609)", () => {
+  const lost = (clips, seconds) =>
+    sessionsApi.fetchLatestSummarisationRun.mockResolvedValue({
+      ...RUN,
+      transcription_losses: { clips, seconds, speech_seconds: 9000, spans: [[10, 20]] },
+    });
+
+  it("says how much, and that processing again may get it back", async () => {
+    lost(3, 95);
+    sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: true, reason: null, estimate_minutes: 40 });
+    renderReview();
+    const rec = await section("The recording");
+    expect(await within(rec).findByText("Some speech is missing from the transcript")).toBeInTheDocument();
+    expect(rec).toHaveTextContent("Quest Board couldn’t transcribe 3 clips of the recording, 1 m 35 s in all.");
+    await waitFor(() => expect(rec).toHaveTextContent("Process the recording again to try to recover the missing speech."));
+  });
+
+  it("doesn’t suggest it when the recording can’t be processed again", async () => {
+    lost(1, 12);
+    renderReview();
+    const rec = await section("The recording");
+    await within(rec).findByText("Some speech is missing from the transcript");
+    expect(rec).toHaveTextContent("couldn’t transcribe 1 clip of the recording, 12 s in all.");
+    expect(rec).not.toHaveTextContent("to try to recover");
+  });
+
+  it("says nothing when nothing was lost", async () => {
+    renderReview();
+    const rec = await section("The recording");
+    await waitFor(() => expect(sessionsApi.fetchLatestSummarisationRun).toHaveBeenCalled());
+    expect(rec).not.toHaveTextContent("Some speech is missing");
+  });
+});
+
 describe("process again", () => {
   it("is not offered when the server says it cannot be", async () => {
     renderReview();

@@ -911,10 +911,12 @@ class CampaignLiveSession(BaseModel):
 
 
 class CampaignLiveRecording(BaseModel):
-    """Whether the bot is recording, as far as the backend has heard."""
+    """Whether the live session is being recorded, as far as the backend has heard."""
 
-    state: Literal["recording", "stale", "none"] = "none"
-    # When the recording started, and when the bot last said anything.
+    # `mic` is a microphone in the room (#1757); the others are about the bot.
+    state: Literal["recording", "stale", "mic", "none"] = "none"
+    # When the recording started, and when the bot (or the microphone) was last
+    # heard from.
     since: datetime | None = None
     last_heard_at: datetime | None = None
 

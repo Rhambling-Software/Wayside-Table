@@ -850,6 +850,17 @@ describe("This week · being played now", () => {
     ).toBeInTheDocument();
   });
 
+  it("says when a microphone in the room is recording it (#1757)", async () => {
+    live();
+    campaignsApi.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s-14", status: "in_progress" },
+      recording: { state: "mic", since: MONDAY },
+    });
+    renderPage();
+
+    expect(await screen.findByText("A microphone in the room is recording Session 14.")).toBeInTheDocument();
+  });
+
   it("does not claim a recording when there is none", async () => {
     live();
     renderPage();

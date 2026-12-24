@@ -11,10 +11,12 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
+from app.models.room_recording import RoomRecordingPart
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 
@@ -63,6 +65,20 @@ async def _in_progress(db: AsyncSession, campaign: Campaign, gm: User) -> Sessio
     db.add(session)
     await db.flush()
     return session
+
+
+async def _played_on_a_server(db: AsyncSession, campaign, gm: User) -> Session:
+    campaign.guild_id = "424242"
+    return await _in_progress(db, campaign, gm)
+
+
+def _recording(session: Session, elapsed: int) -> dict:
+    """The status the bot publishes while it records *session*."""
+    return {
+        "active": True,
+        "session_id": str(session.id),
+        "elapsed_seconds": elapsed,
+    }
 
 
 # ── Who may ask ───────────────────────────────────────────────────────────────
@@ -123,9 +139,10 @@ async def test_another_campaigns_live_session_is_not_this_ones(
 
 
 async def test_a_campaign_with_no_guild_never_asks_the_cache(
-    gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
-    with _cache({"active": True, "elapsed_seconds": 10}, 1.0):
+    session = await _in_progress(db, campaign, gm_user)
+    with _cache(_recording(session, 10), 1.0):
         body = (await gm_client.get(_url(campaign))).json()
     assert body["recording"] == {
         "state": "none",
@@ -135,11 +152,10 @@ async def test_a_campaign_with_no_guild_never_asks_the_cache(
 
 
 async def test_a_fresh_status_is_recording(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
-    campaign.guild_id = "424242"
-    await db.flush()
-    with _cache({"active": True, "elapsed_seconds": 900}, 3.0):
+    session = await _played_on_a_server(db, campaign, gm_user)
+    with _cache(_recording(session, 900), 3.0):
         body = (await gm_client.get(_url(campaign))).json()
 
     assert body["recording"]["state"] == "recording"
@@ -150,31 +166,28 @@ async def test_a_fresh_status_is_recording(
 
 
 async def test_a_status_older_than_ninety_seconds_is_stale(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
-    campaign.guild_id = "424242"
-    await db.flush()
-    with _cache({"active": True, "elapsed_seconds": 900}, 91.0):
+    session = await _played_on_a_server(db, campaign, gm_user)
+    with _cache(_recording(session, 900), 91.0):
         body = (await gm_client.get(_url(campaign))).json()
     assert body["recording"]["state"] == "stale"
     assert body["recording"]["last_heard_at"] is not None
 
 
 async def test_a_status_that_says_it_is_not_recording_is_none(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
-    campaign.guild_id = "424242"
-    await db.flush()
+    await _played_on_a_server(db, campaign, gm_user)
     with _cache({"active": False}, 1.0):
         body = (await gm_client.get(_url(campaign))).json()
     assert body["recording"]["state"] == "none"
 
 
 async def test_an_empty_cache_is_none(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
-    campaign.guild_id = "424242"
-    await db.flush()
+    await _played_on_a_server(db, campaign, gm_user)
     with _cache(None, None):
         body = (await gm_client.get(_url(campaign))).json()
     assert body["recording"]["state"] == "none"
@@ -184,7 +197,7 @@ async def test_an_empty_cache_is_none(
 
 
 async def test_a_bot_that_went_quiet_mid_recording_reads_as_stale(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
     """The case the memo exists for.
 
@@ -193,12 +206,11 @@ async def test_a_bot_that_went_quiet_mid_recording_reads_as_stale(
     indistinguishable from a clean stop, and the bar would say nothing is being
     recorded over a session nobody is capturing.
     """
-    campaign.guild_id = "424242"
-    await db.flush()
+    session = await _played_on_a_server(db, campaign, gm_user)
     with _cache(
         None,
         None,
-        memo={"active": True, "elapsed_seconds": 1800},
+        memo=_recording(session, 1800),
         memo_seen_seconds_ago=120.0,
     ):
         body = (await gm_client.get(_url(campaign))).json()
@@ -211,15 +223,14 @@ async def test_a_bot_that_went_quiet_mid_recording_reads_as_stale(
 
 
 async def test_a_memo_older_than_its_window_is_none_again(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
     """It is a memo, not a claim for ever: ten minutes on, we no longer know."""
-    campaign.guild_id = "424242"
-    await db.flush()
+    session = await _played_on_a_server(db, campaign, gm_user)
     with _cache(
         None,
         None,
-        memo={"active": True, "elapsed_seconds": 1800},
+        memo=_recording(session, 1800),
         memo_seen_seconds_ago=601.0,
     ):
         body = (await gm_client.get(_url(campaign))).json()
@@ -227,14 +238,13 @@ async def test_a_memo_older_than_its_window_is_none_again(
 
 
 async def test_a_live_status_wins_over_the_memo(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
-    campaign.guild_id = "424242"
-    await db.flush()
+    session = await _played_on_a_server(db, campaign, gm_user)
     with _cache(
-        {"active": True, "elapsed_seconds": 60},
+        _recording(session, 60),
         2.0,
-        memo={"active": True, "elapsed_seconds": 1800},
+        memo=_recording(session, 1800),
         memo_seen_seconds_ago=400.0,
     ):
         body = (await gm_client.get(_url(campaign))).json()
@@ -242,19 +252,18 @@ async def test_a_live_status_wins_over_the_memo(
 
 
 async def test_a_bot_that_said_it_stopped_is_none_whatever_the_memo_says(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
     """An explicit "not recording" ends the question — the memo is not consulted.
 
     In production the memo is deleted the moment that payload is read, so this
     is belt and braces for the moment between the two.
     """
-    campaign.guild_id = "424242"
-    await db.flush()
+    session = await _played_on_a_server(db, campaign, gm_user)
     with _cache(
         {"active": False},
         1.0,
-        memo={"active": True, "elapsed_seconds": 1800},
+        memo=_recording(session, 1800),
         memo_seen_seconds_ago=30.0,
     ):
         body = (await gm_client.get(_url(campaign))).json()
@@ -262,12 +271,11 @@ async def test_a_bot_that_said_it_stopped_is_none_whatever_the_memo_says(
 
 
 async def test_redis_being_unreachable_is_not_an_error(
-    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
 ):
     """ "We do not know" and "it is not recording" look the same to a reader, and
     the live bar must not be the thing that takes the page down."""
-    campaign.guild_id = "424242"
-    await db.flush()
+    await _played_on_a_server(db, campaign, gm_user)
 
     async def _boom(_guild_id):
         raise RuntimeError("no redis here")
@@ -286,9 +294,120 @@ async def test_a_player_sees_the_same_live_answer_as_the_gm(
 ):
     """Recording is not GM-only: the whole table is being recorded, and the live
     bar is how a player knows."""
-    campaign_with_player.guild_id = "424242"
-    await _in_progress(db, campaign_with_player, gm_user)
-    with _cache({"active": True, "elapsed_seconds": 60}, 2.0):
+    session = await _played_on_a_server(db, campaign_with_player, gm_user)
+    with _cache(_recording(session, 60), 2.0):
         body = (await player_client.get(_url(campaign_with_player))).json()
     assert body["session"] is not None
+    assert body["recording"]["state"] == "recording"
+
+
+# ── Two campaigns on one Discord server (#1661) ───────────────────────────────
+
+
+async def _elsewhere(db: AsyncSession, gm: User) -> Session:
+    other = Campaign(name="Elsewhere", owner_id=gm.id, guild_id="424242")
+    db.add(other)
+    await db.flush()
+    return await _in_progress(db, other, gm)
+
+
+async def test_another_campaigns_recording_is_not_this_ones(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
+):
+    await _played_on_a_server(db, campaign, gm_user)
+    theirs = await _elsewhere(db, gm_user)
+    with _cache(_recording(theirs, 60), 2.0):
+        body = (await gm_client.get(_url(campaign))).json()
+    assert body["session"] is not None
+    assert body["recording"] == {"state": "none", "since": None, "last_heard_at": None}
+
+
+async def test_another_campaigns_lost_recording_is_not_this_ones(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
+):
+    await _played_on_a_server(db, campaign, gm_user)
+    theirs = await _elsewhere(db, gm_user)
+    with _cache(None, None, memo=_recording(theirs, 60), memo_seen_seconds_ago=60.0):
+        body = (await gm_client.get(_url(campaign))).json()
+    assert body["recording"]["state"] == "none"
+
+
+async def test_nothing_is_recorded_here_while_nothing_is_played_here(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
+):
+    campaign.guild_id = "424242"
+    theirs = await _elsewhere(db, gm_user)
+    with _cache(_recording(theirs, 60), 2.0):
+        body = (await gm_client.get(_url(campaign))).json()
+    assert body == {
+        "session": None,
+        "recording": {"state": "none", "since": None, "last_heard_at": None},
+    }
+
+
+# ── A microphone in the room (#1757) ──────────────────────────────────────────
+
+
+async def _mic(db: AsyncSession, session: Session, **over) -> RoomRecordingPart:
+    part = RoomRecordingPart(
+        **{
+            "session_id": session.id,
+            "seq": 1,
+            "kind": "mic",
+            "content_type": "audio/webm",
+            "bytes_received": 4096,
+            "seconds_received": 600.0,
+            "created_at": datetime.now(timezone.utc) - timedelta(minutes=10),
+            **over,
+        }
+    )
+    db.add(part)
+    await db.flush()
+    return part
+
+
+async def test_a_player_is_told_a_microphone_is_recording(
+    db: AsyncSession,
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    """A campaign without a Discord server, too: there is no bot to ask."""
+    session = await _in_progress(db, campaign_with_player, gm_user)
+    await _mic(db, session)
+    body = (await player_client.get(_url(campaign_with_player))).json()
+    assert body["recording"]["state"] == "mic"
+    assert body["recording"]["since"] is not None
+    assert body["recording"]["last_heard_at"] is not None
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"closed_at": datetime(2026, 1, 1, tzinfo=timezone.utc)},
+        {"seconds_received": 60.0},
+        {"kind": "file"},
+    ],
+    ids=["closed", "nothing for nine minutes", "a file"],
+)
+async def test_a_microphone_that_is_not_recording_is_none(
+    db: AsyncSession,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    gm_user: User,
+    over: dict,
+):
+    session = await _in_progress(db, campaign, gm_user)
+    await _mic(db, session, **over)
+    body = (await gm_client.get(_url(campaign))).json()
+    assert body["recording"]["state"] == "none"
+
+
+async def test_the_bots_recording_comes_before_a_microphones(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign, gm_user: User
+):
+    session = await _played_on_a_server(db, campaign, gm_user)
+    await _mic(db, session)
+    with _cache(_recording(session, 60), 2.0):
+        body = (await gm_client.get(_url(campaign))).json()
     assert body["recording"]["state"] == "recording"
