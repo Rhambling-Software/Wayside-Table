@@ -245,8 +245,8 @@ adapter normalises it; the importer turns it into an `ImportResult`.
 | condition items `dying`, `wounded` (`system.value.value`) | tracks `dying`, `wounded` | |
 | every other condition item (`slug`, `system.value.value`; `system.references.parent` ignored) | `conditions.<slug>` `{value}` | a slug the sheet's definition does not know is kept (conditions are open) but only slugs matching `^[a-z0-9-]{1,60}$` |
 | spontaneous entries: `slots.slotN.value` | `slots.<n>.left` | |
-| prepared entries: `slots.slotN.prepared[i].expended` (true only when spent) | the spell row's `expended` | matched by the prepared spell's id → the row it came from (same identity key as the build) |
-| `consumable` and `ammo` items: `quantity`, `uses.value` | the inventory row's `qty` (hot for **consumable rows**) | **expended items.** Their presence and count after the first send follow Foundry. See "Open questions" 3 |
+| prepared entries: `slots.slotN.prepared[i].expended` (true only when spent) | the spell row's `expended` | the slot's spell id gives the spell's name, which is why `spell` items are watched; matched to the prepared rows by name and rank. A row standing for several copies is spent when none is left. A report whose slots name a spell it doesn't hold changes no marks (#1771) |
+| `consumable` and `ammo` items: `quantity`, `uses.value` | the inventory row's `qty` (hot for **consumable rows**) | several rows of one name share out Foundry's stacks and always add up to its total (#1771). **expended items.** Their presence and count after the first send follow Foundry. See "Open questions" 3 |
 | `system.exploration`, effects (`effect` items), `system.details.xp.value` | **not read** | effects are v5.1; XP is the ledger's (D204) |
 
 Hot writes go through the same code as the table's own, in a system context:
@@ -449,6 +449,9 @@ when a character is added to the campaign's linked set.
   changing value, a spellcasting entry's slots, a consumable's `quantity` or
   `uses`. (An embedded `updateItem` is a separate hook from `updateActor`, so
   expended slots and used potions would be missed with `updateActor` alone.)
+  A changed `spell` marks the build as well: play reads only its name.
+  An item that is added or deleted marks both: a potion more or fewer is a
+  change of build, while a count that moved is play alone (#1770).
 - `deleteActor`: tells the server (`character_gone`), which marks the link
   "not in the world" (the existing wording), and stops watching.
 
@@ -456,7 +459,8 @@ when a character is added to the campaign's linked set.
 (trailing debounce, per actor) and at most once every **2 s per actor**; one
 frame carries up to 20 actors and stays under **16 KiB** (the cap is far
 under the 64 KiB transport limit, so a play frame can never be refused for
-size). A frame is
+size): actors that don't fit go in another frame, and an actor over the cap by
+itself goes without its spells. A frame is
 `{"type": "event", "name": "character_play", "data": {"actors": [{"id",
 "play": {key: primitive}, "rows": [{"item": "<id>", "kind": "...", "values":
 {...}}]}]}}`. A combat's worth of HP changes is a few frames, not a flood.

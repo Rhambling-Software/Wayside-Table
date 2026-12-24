@@ -307,3 +307,83 @@ test("a name not found is remembered: the next send does not search for it again
   await characters.run("cmd2", "update_character", payload({ document_id: a.id }));
   assert.ok(!finds.some(([, n]) => n === "Invented Feat"));
 });
+
+test("a record of coins and loot alone doesn't make an actor Quest Board's (#1769)", async () => {
+  const { actors, characters } = world();
+  const a = { id: "X1", type: "character", name: "Old", flags: { "quest-board": { ledger: ["x"] } }, system: {}, items: [] };
+  a.update = async (patch) => { for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
+  actors.push(a);
+  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /Quest Board didn't make that/);
+  await characters.run("cmd2", "update_character", payload({ document_id: "X1", adopt: true }));
+  assert.equal(a.flags["quest-board"].link, "L1");
+  assert.deepEqual(a.flags["quest-board"].ledger, ["x"]);
+});
+
+// ── What an update leaves as Foundry has it (#1770) ───────────────────────────
+
+const levelled = (levels, hp, over = {}) => ({ ...payload().class, levels, hp, ...over });
+
+test("a level the sheet has no hit points for keeps the roll made in Foundry, and says so", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const cls = actors[0].items.find((i) => i.type === "class");
+  cls.system.levels = 4;
+  cls.system.advancement.hpAdv.value = { 1: "max", 2: 6, 3: "avg", 4: 9 };
+  const hp = { 1: "max", 2: 7, 3: "avg", 4: "avg", 5: "avg" };
+  const out = await characters.run("cmd2", "update_character", payload({ class: levelled(5, hp, { hp_default: [2, 3, 4, 5] }), document_id: actors[0].id }));
+  // Level 2 is written on the sheet, so the sheet's wins whatever the list
+  // says; level 5 is new.
+  assert.deepEqual(cls.system.advancement.hpAdv.value, { 1: "max", 2: 7, 3: "avg", 4: 9, 5: "avg" });
+  assert.equal(cls.system.levels, 5);
+  assert.deepEqual(out.hp_kept, [4]);
+});
+
+test("a subclass waits for the class level that gives it", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", payload({ class: levelled(2, { 1: "max", 2: 6 }) }));
+  assert.ok(!actors[0].items.some((i) => i.type === "subclass"));
+  await characters.run("cmd2", "update_character", payload({ document_id: actors[0].id }));
+  assert.ok(actors[0].items.some((i) => i.type === "subclass"));
+});
+
+test("a payload from before hp_default still sends every level", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const cls = actors[0].items.find((i) => i.type === "class");
+  cls.system.advancement.hpAdv.value = { 1: "max", 2: 6, 3: 9 };
+  const out = await characters.run("cmd2", "update_character", payload({ document_id: actors[0].id }));
+  assert.equal(cls.system.advancement.hpAdv.value[3], "avg");
+  assert.equal("hp_kept" in out, false);
+});
+
+test("an actor with two classes keeps its class levels, and gains no features for a level it hasn't got", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  a.items.push({ id: "K2", name: "Rogue", type: "class", system: { identifier: "rogue", levels: 2 }, flags: {}, parent: a });
+  const cls = a.items.find((i) => i.name === "Ranger");
+  const before = structuredClone(cls.system.advancement.hpAdv.value);
+  const out = await characters.run("cmd2", "update_character", payload({ class: levelled(5, { 1: "max", 2: 6, 3: "avg", 4: 8, 5: 8 }), document_id: a.id }));
+  assert.equal(cls.system.levels, 3);
+  assert.deepEqual(cls.system.advancement.hpAdv.value, before);
+  assert.equal(a.items.find((i) => i.id === "K2").system.levels, 2);
+  assert.ok(!a.items.some((i) => i.name === "Extra Attack"));
+  assert.equal(out.multiclass, true);
+});
+
+test("an update keeps the single weapons, single armors and half proficiency only Foundry can hold", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  a.system.traits.weaponProf.value = new Set(["sim", "mar", "longsword"]);
+  setDeep(a, "system.traits.armorProf.value", ["hvy", "breastplate"]);
+  setDeep(a, "system.skills.ath.value", 0.5);
+  setDeep(a, "system.skills.arc.value", 1);
+  const doc = payload().document;
+  const system = { ...doc.system, skills: { ste: { value: 1 }, ath: { value: 0 }, arc: { value: 0 } }, traits: { weaponProf: { value: ["sim"] }, armorProf: { value: ["lgt"] } } };
+  await characters.run("cmd2", "update_character", payload({ document: { ...doc, system }, document_id: a.id }));
+  assert.deepEqual(a.system.traits.weaponProf.value, ["sim", "longsword"]); // "mar" left the sheet
+  assert.deepEqual(a.system.traits.armorProf.value, ["lgt", "breastplate"]);
+  assert.equal(a.system.skills.ath.value, 0.5);
+  assert.equal(a.system.skills.arc.value, 0);
+});

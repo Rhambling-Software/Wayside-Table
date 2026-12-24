@@ -88,6 +88,8 @@ export const SAYS = {
     levels.length === 1
       ? `Hit points for level ${levels[0]} used the class average.`
       : `Hit points for levels ${levels.slice(0, -1).join(", ")} and ${levels.at(-1)} used the class average.`,
+  // #1770: the sheet has one class, so how the levels are shared stays Foundry's.
+  multiclass: "This character has more than one class in Foundry. Set the class levels and hit points there.",
   // #1528: a Honey Heist hat that is none of the system's hats stays here.
   hatNotSent: (hat) => `Foundry has no hat called “${hat}”, so the hat wasn’t sent. It stays in Quest Board.`,
 };
@@ -431,6 +433,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
   const notSent = (state.report ?? []).filter((r) => r.kind === "skipped" && r.name).map((r) => r.name);
   const otherEdition = (state.report ?? []).find((r) => r.kind === "other_edition" && Array.isArray(r.names) && r.names.length);
   const hpAverage = (state.report ?? []).find((r) => r.kind === "hp_average" && Array.isArray(r.levels) && r.levels.length);
+  const multiclass = (state.report ?? []).some((r) => r.kind === "multiclass");
   const held = linked && state.state === "differs" && Boolean(state.held);
   const hatNotSent = (state.report ?? []).find((r) => r.kind === "hat_not_sent" && r.text);
   const actions = { send, diff: seeDiff, update };
@@ -467,6 +470,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       {linked && notSent.length ? <p className="cs-foundry__fine">{SAYS.notSent(notSent.join(", "))}</p> : null}
       {linked && otherEdition ? <p className="cs-foundry__fine">{SAYS.otherEdition(otherEdition.rules, otherEdition.names.join(", "))}</p> : null}
       {linked && hpAverage ? <p className="cs-foundry__fine">{SAYS.hpAverage(hpAverage.levels)}</p> : null}
+      {linked && multiclass ? <p className="cs-foundry__fine">{SAYS.multiclass}</p> : null}
       {linked && hatNotSent ? <p className="cs-foundry__fine">{SAYS.hatNotSent(hatNotSent.text)}</p> : null}
       {notice && !state.waiting ? (
         <p role="status" className="cs-foundry__fine">

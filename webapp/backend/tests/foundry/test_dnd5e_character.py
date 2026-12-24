@@ -165,7 +165,7 @@ def test_play_state_reads_hp_slots_death_saves_conditions_and_counts():
     assert play["tracks"] == {"death_saves.successes": 2, "death_saves.failures": 3}
     assert play["conditions"] == {"exhaustion": 2, "prone": 1}
     assert play["inspiration"] is True
-    assert play["qty"] == {"arrows": 20, "potion of healing": 1}
+    assert play["qty"] == {"arrows": [20], "potion of healing": [1]}
 
 
 # ── Sending ──────────────────────────────────────────────────────────────────
@@ -197,6 +197,8 @@ def test_the_payload_writes_build_values_and_the_class_with_its_hit_points():
     # Level 1 the maximum, level 2 its roll, level 3 no row: the average (D372).
     assert cls["hp"] == {"1": "max", "2": 7, "3": "avg"}
     assert p["report_notes"] == [{"kind": "hp_average", "levels": [3]}]
+    # And said to Foundry, which keeps a roll it already has there (#1770).
+    assert cls["hp_default"] == [3]
     items = {i["name"]: i for i in p["items"]}
     assert items["Human"]["type"] == "race" and items["Soldier"]["type"] == "background"
     assert items["Alert"] == {

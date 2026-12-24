@@ -697,7 +697,7 @@ Hooks.once("ready", () => {
   // watch); embedded changes are separate hooks from the actor's own.
   Hooks.on("updateActor", (actor, change) => characters.onUpdateActor(actor, change));
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
-    Hooks.on(hook, (item) => characters.onItem(item));
+    Hooks.on(hook, (item) => characters.onItem(item, hook !== "updateItem"));
   }
   for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) {
     Hooks.on(hook, (effect) => characters.onEffect(effect));

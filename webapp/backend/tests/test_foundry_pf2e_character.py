@@ -20,6 +20,28 @@ def prepared(a: dict, **mods) -> dict:
     return a
 
 
+def as_module_reads(a: dict) -> dict:
+    """The actor as a play frame carries it: only the item types and the item
+    paths the server asked for."""
+
+    def kept(item: dict) -> dict:
+        out: dict = {}
+        for spec in C.PLAY_ITEM_PATHS:
+            *way, last = spec["path"].split(".")
+            src, dst = item, out
+            for key in way:
+                src = src.get(key) if isinstance(src, dict) else None
+            if not isinstance(src, dict) or last not in src:
+                continue
+            for key in way:
+                dst = dst.setdefault(key, {})
+            dst[last] = src[last]
+        return out
+
+    items = [i for i in a["items"] if i["type"] in C.PLAY_ITEM_TYPES_WATCHED]
+    return {**copy.deepcopy(a), "items": [kept(i) for i in items]}
+
+
 def names(rows):
     return {r["name"] for r in rows}
 
@@ -147,7 +169,7 @@ def test_play_state():
             "system": {"slug": "dying", "value": {"value": 9}},
         }
     )
-    play = C.play_state(a)
+    play = C.play_state(as_module_reads(a))
     assert play["hp"] == {"current": 30, "temp": 4, "max": 53}
     assert play["hero"] == 2
     assert play["conditions"] == {"frightened": 2}
@@ -169,19 +191,63 @@ def test_play_state_drops_bad_values():
     assert C.play_state(a) == {"conditions": {}, "tracks": {}}
 
 
-def test_prepared_spell_expended():
-    a = prepared(actor("feiya5"))
-    entry = next(
+def prepared_entry(a: dict) -> dict:
+    return next(
         i
         for i in a["items"]
         if i["type"] == "spellcastingEntry"
         and i["system"]["prepared"]["value"] == "prepared"
     )
-    entry["system"]["slots"]["slot1"]["prepared"][0]["expended"] = True
-    play = C.play_state(a)
-    spent = entry["system"]["slots"]["slot1"]["prepared"][0]["id"]
-    spell = next(i for i in a["items"] if i["_id"] == spent)
-    assert play["expended"] == [C.norm_name(spell["name"])]
+
+
+def test_prepared_spell_expended():
+    a = prepared(actor("feiya5"))
+    first = prepared_entry(a)["system"]["slots"]["slot1"]["prepared"]
+    first[0]["expended"] = True
+    play = C.play_state(as_module_reads(a))
+    spell = next(i for i in a["items"] if i["_id"] == first[0]["id"])
+    copies = sum(p.get("id") == first[0]["id"] for p in first)
+    assert play["expended"][C.norm_name(spell["name"])][1] == [1, copies]
+
+
+def test_every_prepared_spell_is_told_spent_or_not():
+    play = C.play_state(as_module_reads(prepared(actor("feiya5"))))
+    assert play["expended"]
+    assert all(
+        spent == 0 and ready > 0
+        for ranks in play["expended"].values()
+        for spent, ready in ranks.values()
+    )
+
+
+def test_a_slot_whose_spell_is_not_told_says_nothing_about_spells():
+    """An older watch, or a frame that had no room, has the slots without the
+    spells: that is not "nothing is spent"."""
+    a = as_module_reads(prepared(actor("feiya5")))
+    a["items"] = [i for i in a["items"] if i["type"] != "spell"]
+    assert "expended" not in C.play_state(a)
+
+
+def test_one_untold_spell_is_enough_to_say_nothing():
+    """Counts that leave a slot out would unmark a copy that is spent."""
+    a = as_module_reads(prepared(actor("feiya5")))
+    refs = prepared_entry(a)["system"]["slots"]["slot1"]["prepared"]
+    gone = next(r["id"] for r in refs if r.get("id"))
+    a["items"] = [i for i in a["items"] if i.get("_id") != gone]
+    assert any(i["type"] == "spell" for i in a["items"])
+    assert "expended" not in C.play_state(a)
+
+
+def test_stacks_of_one_name_are_told_apart():
+    stack = {"type": "consumable", "name": "Healing Potion"}
+    a = {
+        "system": {},
+        "items": [
+            {**stack, "_id": "p1", "system": {"quantity": 3}},
+            {**stack, "_id": "p2", "system": {"quantity": 2}},
+        ],
+    }
+    assert C.play_state(a)["qty"] == {"healing potion": [3, 2]}
 
 
 def test_payload_has_no_play_paths():

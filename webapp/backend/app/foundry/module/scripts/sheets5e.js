@@ -135,8 +135,27 @@ export function checkClass5e(c) {
     if (!/^(?:[1-9]|1[0-9]|20)$/.test(k) || !(v === "max" || v === "avg" || (isInt(v) && v >= 1 && v <= 12))) throw new Refused("invalid", "The class's hit points are malformed.");
     hp[k] = v;
   }
+  const hpDefault = Array.isArray(c.hp_default) ? c.hp_default.filter((lv) => isInt(lv) && hp[lv] === "avg") : [];
   const subclass = c.subclass === undefined || c.subclass === null ? null : checkName(c.subclass);
-  return { row: c.row, type: "class", name: c.name, compendium, lookup: c.lookup === true, levels: c.levels, hp, subclass };
+  return { row: c.row, type: "class", name: c.name, compendium, lookup: c.lookup === true, levels: c.levels, hp, hpDefault, subclass };
+}
+
+/** What an update must leave as Foundry has it (#1770): the sheet knows only
+ *  the weapon and armor groups and whole proficiency, so a longsword on its own
+ *  and a skill at half are Foundry's to keep. */
+export function keepFoundrys(patch, system) {
+  for (const [key, known] of [["weaponProf", WEAPONS], ["armorProf", ARMOR]]) {
+    const path = `system.traits.${key}.value`;
+    if (!Array.isArray(patch[path])) continue;
+    const held = system?.traits?.[key]?.value;
+    // A Set on a live actor, an array in its source.
+    const others = held && typeof held !== "string" && typeof held[Symbol.iterator] === "function" ? [...held].filter((c) => typeof c === "string" && !known.includes(c)) : [];
+    patch[path] = [...patch[path], ...others];
+  }
+  for (const skill of SKILLS) {
+    if (patch[`system.skills.${skill}.value`] === 0 && system?.skills?.[skill]?.value === 0.5) delete patch[`system.skills.${skill}.value`];
+  }
+  return patch;
 }
 
 /** Advancements of a document's data, as `[id, advancement]`, whatever form
@@ -317,6 +336,8 @@ export function createDnd5eApplier(deps) {
     const counts = { created: 0, updated: 0, deleted: 0, skipped: 0 };
     const missing = [];
     const otherEdition = [];
+    let multiclass = false;
+    const hpKept = [];
     const miss = (n) => { counts.skipped += 1; if (missing.length < MISSING_MAX) missing.push(n.slice(0, 100)); };
 
     // Names first, then every entry in one fetch per pack (#1443).
@@ -358,6 +379,7 @@ export function createDnd5eApplier(deps) {
 
     // The class: its level, its hit points, its features, its subclass.
     let classItem = null;
+    let classLevel = cls?.levels;
     if (cls) {
       const items = itemList(actor);
       const base = docOf(cls.compendium);
@@ -383,29 +405,42 @@ export function createDnd5eApplier(deps) {
         }
         [classItem] = (await createItems(actor, [data])) ?? [];
         counts.created += 1;
+      } else if (items.filter((i) => i.type === "class").length > 1) {
+        // The sheet has one class and the actor's whole level (#1770): how the
+        // levels are shared between classes is Foundry's to say.
+        multiclass = true;
+        classLevel = isInt(classItem.system?.levels) ? classItem.system.levels : 0;
       } else {
         const patch = {};
         if (classItem.system?.levels !== cls.levels) patch["system.levels"] = cls.levels;
-        if (hpEntry && !Array.isArray(classItem.system?.advancement)) patch[`system.advancement.${hpEntry[0]}.value`] = { ...cls.hp };
+        if (hpEntry && !Array.isArray(classItem.system?.advancement)) {
+          const hp = { ...cls.hp };
+          // A level the sheet has no hit points for: a roll made in Foundry stays.
+          const held = classItem.system?.advancement?.[hpEntry[0]]?.value;
+          for (const lv of cls.hpDefault) {
+            if (isInt(held?.[lv]) && held[lv] > 0) { hp[lv] = held[lv]; hpKept.push(lv); }
+          }
+          patch[`system.advancement.${hpEntry[0]}.value`] = hp;
+        }
         if (Object.keys(patch).length) { await updateItem(classItem, patch); counts.updated += 1; }
       }
       if (classItem && base) {
-        await grant(actor, classItem, base, cls.levels, counts);
+        await grant(actor, classItem, base, classLevel, counts);
         const ident = classItem.system?.identifier ?? base.system?.identifier;
         const subBase = docOf(subRef);
         const subAt = advancementsOf(base).find(([, a]) => a.type === "Subclass")?.[1]?.level;
         const hasSub = itemList(actor).some((i) => i.type === "subclass" && (!ident || i.system?.classIdentifier === ident));
-        if (cls.subclass && !hasSub && (!isInt(subAt) || subAt <= cls.levels)) {
+        if (cls.subclass && !hasSub && (!isInt(subAt) || subAt <= classLevel)) {
           if (!subBase) miss(cls.subclass);
           else {
             tell();
             const [sub] = (await createItems(actor, [fromDoc(subBase, subRef.pack, {})])) ?? [];
             counts.created += 1;
-            if (sub) await grant(actor, sub, subBase, cls.levels, counts);
+            if (sub) await grant(actor, sub, subBase, classLevel, counts);
           }
         } else if (hasSub) {
           const sub = itemList(actor).find((i) => i.type === "subclass" && (!ident || i.system?.classIdentifier === ident));
-          if (sub && subBase && sourceOf(sub) === subRef.id) await grant(actor, sub, subBase, cls.levels, counts);
+          if (sub && subBase && sourceOf(sub) === subRef.id) await grant(actor, sub, subBase, classLevel, counts);
         }
       }
     }
@@ -455,7 +490,7 @@ export function createDnd5eApplier(deps) {
     // Only an item this module made, whose row left the sheet, is removed.
     const gone = itemList(actor).filter((i) => qb(i)?.row && !keep.includes(qb(i).row)).map((i) => i.id);
     if (gone.length && !create) { await deleteItems(actor, gone); counts.deleted = gone.length; }
-    return { counts, missing, otherEdition };
+    return { items: counts, missing, other_edition: otherEdition, ...(multiclass ? { multiclass } : {}), ...(hpKept.length ? { hp_kept: hpKept } : {}) };
   }
 
   function resultFor(actor, extra, spec) {
@@ -483,10 +518,10 @@ export function createDnd5eApplier(deps) {
     if (prior) {
       // Already there, perhaps half-made: brought to the payload (#1766).
       if (prior.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
-      await updateActor(prior, { name: doc.name, ...patch });
-      const { counts, missing, otherEdition } = await reconcile(prior, payload, { create: false, name: doc.name });
+      await updateActor(prior, { name: doc.name, ...keepFoundrys(patch, prior.system) });
+      const done = await reconcile(prior, payload, { create: false, name: doc.name });
       const actor = qb(prior)?.building === true ? await finish(prior, payload) : prior;
-      return { ...resultFor(actor, { duplicate: true, created: false, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };
+      return { ...resultFor(actor, { duplicate: true, created: false, from_compendium: false }, payload.read), ...done };
     }
     const system = {};
     for (const [path, value] of Object.entries(patch)) {
@@ -497,9 +532,9 @@ export function createDnd5eApplier(deps) {
     }
     const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id, building: true } } });
     if (!actor) throw new Refused("foundry_error", NOT_MADE);
-    const { counts, missing, otherEdition } = await reconcile(actor, payload, { create: true, name: doc.name });
+    const done = await reconcile(actor, payload, { create: true, name: doc.name });
     const fresh = await finish(actor, payload);
-    return { ...resultFor(fresh, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };
+    return { ...resultFor(fresh, { duplicate: false, created: true, from_compendium: false }, payload.read), ...done };
   }
 
   /** The last step of making an actor: where play starts, and the end of its
@@ -530,14 +565,14 @@ export function createDnd5eApplier(deps) {
     const target = getActor(payload.document_id) ?? findByLink(link);
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" }, play_init: undefined });
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
-    const ours = Boolean(qb(target));
+    const ours = Boolean(qb(target)?.link);
     if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
-    const patch = { name: doc.name, ...checkSystem5e(doc.system) };
+    const patch = { name: doc.name, ...keepFoundrys(checkSystem5e(doc.system), target.system) };
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);
-    const { counts, missing, otherEdition } = await reconcile(target, payload, { create: false, name: doc.name });
+    const done = await reconcile(target, payload, { create: false, name: doc.name });
     if (qb(target)?.building === true) await finish(target, {});
-    return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };
+    return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), ...done };
   }
 
   return {

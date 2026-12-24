@@ -234,6 +234,12 @@ test("a D&D send says what came from the other rules and which hit points were a
   expect(SAYS.hpAverage([2])).toBe("Hit points for level 2 used the class average.");
 });
 
+test("a character with two classes in Foundry is told where its levels are set", async () => {
+  ask({ state: "linked", can_send: true, connected: true, report: [{ kind: "multiclass" }] });
+  draw();
+  expect(await screen.findByText(SAYS.multiclass)).toBeInTheDocument();
+});
+
 test("D&D lines read as a person would say them", () => {
   expect(lineText({ kind: "value", path: "abilities.dex.score", from: 14, to: 16 })).toBe("Dexterity: 14 → 16");
   expect(lineText({ kind: "value", path: "abilities.dex.save_prof", from: false, to: true })).toBe("Dexterity saving throw: Not proficient → Proficient");

@@ -473,7 +473,8 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     """``hp`` ``{current, temp, max}``; ``resources`` ``{sheet path: left}``
     (spell and pact slots Foundry has); ``tracks`` the death saves;
     ``conditions`` ``{slug: value}`` (exhaustion's value is its level);
-    ``inspiration``; ``qty`` consumables by normalised name."""
+    ``inspiration``; ``qty`` ``{normalised name: [quantity, …]}``, one for each
+    stack of consumables."""
     out: dict[str, Any] = {}
     hp: dict[str, int] = {}
     for key, path in (("current", "value"), ("temp", "temp"), ("max", "max")):
@@ -518,7 +519,7 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     inspiration = _get(actor, "system.attributes.inspiration")
     if isinstance(inspiration, bool):
         out["inspiration"] = inspiration
-    qty: dict[str, int] = {}
+    qty: dict[str, list[int]] = {}
     raw = actor.get("items")
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict) or item.get("type") not in PLAY_ITEM_TYPES:
@@ -526,7 +527,7 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
         n = _int(_get(item, "system.quantity"))
         name = norm_name(str(item.get("name") or ""))
         if n is not None and 0 <= n <= 100000 and name:
-            qty[name] = qty.get(name, 0) + n
+            qty.setdefault(name, []).append(n)
     if qty:
         out["qty"] = dict(sorted(qty.items())[:200])
     return out
@@ -675,6 +676,10 @@ def character_payload(
                 "levels": level,
                 "hp": hp,
             }
+            if average:
+                # The levels nobody wrote on the sheet: a roll already in
+                # Foundry stays there (#1770).
+                cls["hp_default"] = average
             if not comp:
                 cls["lookup"] = True
             sub = _text(fields.get("subclass"), 100)

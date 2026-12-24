@@ -637,16 +637,22 @@ PLAY_ITEM_PATHS: list[dict[str, Any]] = [
     {"path": "_id"},
     {"path": "type"},
     {"path": "name"},
-    {"path": "_stats.compendiumSource"},
     {"path": "system.slug"},
     {"path": "system.value.value"},
     {"path": "system.quantity"},
-    {"path": "system.uses.value"},
     {"path": "system.prepared.value"},
     {"path": "system.slots", "deep": True},
-    {"path": "system.location", "deep": True},
 ]
-PLAY_ITEM_TYPES_WATCHED = ["condition", "spellcastingEntry", "consumable", "ammo"]
+#: Spells are here for their names alone: a slot says which spell is spent by
+#: its id (#1771). Every path above is paid for once per spell, inside a frame
+#: of 16 KiB, so only what ``play_state`` reads is asked for.
+PLAY_ITEM_TYPES_WATCHED = [
+    "condition",
+    "spellcastingEntry",
+    "consumable",
+    "ammo",
+    "spell",
+]
 _SLUG = re.compile(r"^[a-z0-9-]{1,60}$")
 TRACKS = {"dying": 4, "wounded": 3}
 
@@ -655,8 +661,10 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     """The play state in a module report, bounded and typed. ``hp`` is
     ``{current, temp, max}``; ``conditions`` ``{slug: value}``; ``tracks``
     ``{dying|wounded: n}``; ``slots`` ``{rank: left}`` (spontaneous);
-    ``expended`` the normalised names of prepared spells spent; ``qty``
-    ``{normalised name: quantity}`` of consumables and ammunition."""
+    ``expended`` ``{normalised name: {rank: [spent, prepared]}}`` of prepared
+    spells, left out when a slot names a spell the report doesn't hold: the
+    sheet's own marks then stand; ``qty`` ``{normalised name: [quantity, …]}``,
+    one for each stack of consumables and ammunition."""
     raw_items = actor.get("items")
     items = (
         [i for i in raw_items if isinstance(i, dict)]
@@ -680,8 +688,9 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     conditions: dict[str, int] = {}
     tracks: dict[str, int] = {}
     slots: dict[str, int] = {}
-    expended_ids: set[str] = set()
-    qty: dict[str, int] = {}
+    expended: dict[str, dict[int, list[int]]] = {}
+    unnamed = False
+    qty: dict[str, list[int]] = {}
     names = {
         str(i.get("_id")): norm_name(str(i.get("name") or ""))
         for i in items
@@ -711,13 +720,20 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
                 if not m or not isinstance(slot, Mapping) or int(m.group(1)) < 1:
                     continue
                 if prepared:
-                    for ref in slot.get("prepared") or []:
-                        if (
-                            isinstance(ref, Mapping)
-                            and ref.get("expended") is True
-                            and isinstance(ref.get("id"), str)
+                    refs = slot.get("prepared")
+                    for ref in refs if isinstance(refs, list) else []:
+                        if not isinstance(ref, Mapping) or not isinstance(
+                            ref.get("id"), str
                         ):
-                            expended_ids.add(ref["id"])
+                            continue  # an empty slot
+                        spell = names.get(ref["id"])
+                        if not spell:
+                            unnamed = True
+                            continue
+                        ranks = expended.setdefault(spell, {})
+                        n = ranks.setdefault(int(m.group(1)), [0, 0])
+                        n[0] += ref.get("expended") is True
+                        n[1] += 1
                 else:
                     left = _int(slot.get("value"))
                     if left is not None and 0 <= left <= 99:
@@ -726,14 +742,13 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
             n = _int(_get(item, "system.quantity"))
             name = norm_name(str(item.get("name") or ""))
             if n is not None and 0 <= n <= 100000 and name:
-                qty[name] = qty.get(name, 0) + n
+                qty.setdefault(name, []).append(n)
     out["conditions"] = dict(sorted(conditions.items()))
     out["tracks"] = tracks
     if slots:
         out["slots"] = slots
-    expended = sorted({names[i] for i in expended_ids if i in names})
-    if expended:
-        out["expended"] = expended[:200]
+    if expended and not unnamed:
+        out["expended"] = dict(sorted(expended.items())[:200])
     if qty:
         out["qty"] = dict(sorted(qty.items())[:200])
     return out

@@ -985,6 +985,8 @@ def _report(
     *,
     not_found: Any = None,
     other_edition: Any = None,
+    hp_kept: Any = None,
+    multiclass: Any = None,
 ) -> list[dict]:
     """What the page says after a send. ``skipped``: rows that never left
     (nothing to look them up by) and rows Foundry's compendium did not have
@@ -1035,9 +1037,19 @@ def _report(
                     "names": list(dict.fromkeys(names)),
                 }
             )
+    # What Foundry kept because the sheet cannot say it (#1770): a level's own
+    # roll, and how a character with two classes shares its levels.
+    multiclass = multiclass is True
+    if multiclass:
+        lines.append({"kind": "multiclass"})
+    kept = hp_kept if isinstance(hp_kept, list) else []
     for note in payload.get("report_notes") or []:
         if isinstance(note, dict) and note.get("kind") == "hp_average":
-            levels = [lv for lv in note.get("levels") or [] if isinstance(lv, int)]
+            levels = [
+                lv
+                for lv in note.get("levels") or []
+                if isinstance(lv, int) and lv not in kept and not multiclass
+            ]
             if levels:
                 lines.append({"kind": "hp_average", "levels": levels[:20]})
         # Honey Heist (#1528): a hat Foundry has no key for stays in Quest Board.
@@ -1100,6 +1112,8 @@ async def on_result(
         projection or {},
         not_found=result.get("missing"),
         other_edition=result.get("other_edition"),
+        hp_kept=result.get("hp_kept"),
+        multiclass=result.get("multiclass"),
     )
     if waiting is not None:
         link.report = [*link.report, waiting]
@@ -1333,49 +1347,102 @@ def play_ops(
     return ops, hp_new
 
 
+def _spent_rows(
+    rows: list[dict[str, Any]], ranks: dict[int, list[int]]
+) -> dict[str, bool]:
+    """Which rows of one prepared spell are spent: ``{row id: spent}``. *ranks*
+    is what Foundry has, ``{rank: [spent, prepared]}``. A row that stands for
+    several prepared copies is spent when none is left, and of several alike
+    the ones already marked stay the marked ones."""
+
+    def rank_of(row: dict[str, Any]) -> Any:
+        return (row.get("fields") or {}).get("rank")
+
+    if all(rank_of(r) in ranks for r in rows):
+        groups = [
+            ([r for r in rows if rank_of(r) == rank], counts)
+            for rank, counts in ranks.items()
+        ]
+    else:  # ranks the two sides don't share: the name's own total
+        total = [sum(c[i] for c in ranks.values()) for i in (0, 1)]
+        groups = [(rows, total)]
+    out: dict[str, bool] = {}
+    for group, (spent, prepared) in groups:
+        n = min(spent, max(0, len(group) - (prepared - spent)))
+        marked_first = sorted(
+            group, key=lambda r: not (r.get("fields") or {}).get("expended")
+        )
+        out.update({r["id"]: i < n for i, r in enumerate(marked_first)})
+    return out
+
+
+def _stack_rows(rows: list[dict[str, Any]], stacks: list[int]) -> dict[str, int]:
+    """Foundry's stacks of one consumable handed out to the sheet's rows of that
+    name: ``{row id: quantity}``. The rows always add up to what Foundry has. A
+    row whose count hasn't moved keeps its stack; a stack too many goes on the
+    last row, and a row too many is empty."""
+    left = list(stacks)
+    out: dict[str, int] = {}
+    if len(rows) > 1:
+        for row in rows:
+            n = (row.get("fields") or {}).get("qty")
+            if n in left:
+                left.remove(n)
+                out[row["id"]] = n
+    for row in rows:
+        if row["id"] not in out:
+            out[row["id"]] = left.pop(0) if left else 0
+    if left:
+        out[rows[-1]["id"]] += sum(left)
+    return out
+
+
 def row_ops(
     ctx: S.Ctx, sheet: CharacterSheet, play: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """Hot columns of rows: a prepared spell's ``expended`` and a consumable's
-    ``qty``, matched to the sheet's rows by kind and name."""
-    ops: list[dict[str, Any]] = []
+    ``qty``, matched to the sheet's rows by kind and name, and shared out where
+    several rows have the same name (#1771). A row whose name the report
+    doesn't hold is left alone."""
     hot = S.hot_columns(ctx.definition, linked=True)
-    spent = set(play.get("expended") or [])
+    spent = play.get("expended") or {}
     qty = play.get("qty") or {}
+    spells: dict[str, list[dict[str, Any]]] = {}
+    stacks: dict[str, list[dict[str, Any]]] = {}
     for row in sheet.entries or []:
         if not isinstance(row, dict):
             continue
         field, key = row.get("field"), C.norm_name(str(row.get("name") or ""))
-        fields = row.get("fields") or {}
-        if (
-            field == "spells"
-            and "expended" in hot.get("spells", set())
-            and fields.get("prepared")
-        ):
-            want = key in spent
-            if bool(fields.get("expended")) != want:
-                ops.append(
-                    {
-                        "path": "spells",
-                        "row": row["id"],
-                        "column": "expended",
-                        "op": "set",
-                        "value": want,
-                    }
-                )
-        elif (
-            field == "inventory" and "qty" in hot.get("inventory", set()) and key in qty
-        ):
-            if fields.get("qty") != qty[key]:
-                ops.append(
-                    {
-                        "path": "inventory",
-                        "row": row["id"],
-                        "column": "qty",
-                        "op": "set",
-                        "value": qty[key],
-                    }
-                )
+        if field == "spells" and key in spent:
+            if (row.get("fields") or {}).get("prepared"):
+                spells.setdefault(key, []).append(row)
+        elif field == "inventory" and key in qty:
+            stacks.setdefault(key, []).append(row)
+    ops: list[dict[str, Any]] = []
+
+    def put(row: dict[str, Any], column: str, value: Any) -> None:
+        ops.append(
+            {
+                "path": row["field"],
+                "row": row["id"],
+                "column": column,
+                "op": "set",
+                "value": value,
+            }
+        )
+
+    if "expended" in hot.get("spells", set()):
+        for key, rows in spells.items():
+            want = _spent_rows(rows, spent[key])
+            for row in rows:
+                if bool((row.get("fields") or {}).get("expended")) != want[row["id"]]:
+                    put(row, "expended", want[row["id"]])
+    if "qty" in hot.get("inventory", set()):
+        for key, rows in stacks.items():
+            counts = _stack_rows(rows, qty[key])
+            for row in rows:
+                if (row.get("fields") or {}).get("qty") != counts[row["id"]]:
+                    put(row, "qty", counts[row["id"]])
     return ops
 
 

@@ -171,20 +171,34 @@ export function createCharacters(deps) {
     playDirty.clear();
   }
 
-  function playFrame(ids) {
-    if (!playSpec) return null;
+  /** The play frames for *ids*: as many as it takes, each under the cap. An
+   *  actor too large by itself goes without its spells, so its hit points still
+   *  arrive; one that is too large even then is left out. */
+  function playFrames(ids) {
+    if (!playSpec) return [];
     const rows = [];
     for (const id of ids) {
       const actor = getActor(id);
       if (!actor) continue;
       rows.push({ id, actor: readActor(actor, playSpec, getProperty) });
     }
-    // The whole frame under its cap: drop actors from the end, never send an
-    // oversized frame.
     const frame = (list) => ({ type: "event", name: "character_play", data: { actors: list } });
-    let list = rows.slice(0, MAX_WATCHED);
-    while (list.length > 0 && bytes(frame(list)) > PLAY_FRAME_BYTES) list = list.slice(0, -1);
-    return list.length ? frame(list) : null;
+    const fits = (list) => bytes(frame(list)) <= PLAY_FRAME_BYTES;
+    const out = [];
+    let list = [];
+    for (let row of rows.slice(0, MAX_WATCHED)) {
+      if (!fits([row])) {
+        row = { ...row, actor: { ...row.actor, items: row.actor.items.filter((i) => i.type !== "spell") } };
+        if (!fits([row])) continue;
+      }
+      if (list.length && !fits([...list, row])) {
+        out.push(frame(list));
+        list = [];
+      }
+      list.push(row);
+    }
+    if (list.length) out.push(frame(list));
+    return out;
   }
 
   function buildFrame(id) {
@@ -207,8 +221,7 @@ export function createCharacters(deps) {
         playTimers.delete(t);
       }
     }
-    const frame = playFrame(due);
-    if (frame) send(frame);
+    for (const frame of playFrames(due)) send(frame);
   }
 
   function markPlay(id) {
@@ -248,8 +261,7 @@ export function createCharacters(deps) {
       watched = new Set(actors.map((a) => a.id));
       // A full snapshot of every watched actor, hooks or not: it covers the
       // time between sessions and a world nobody had open.
-      const frames = playFrame([...watched]);
-      if (frames) send(frames);
+      for (const f of playFrames([...watched])) send(f);
       for (const id of watched) {
         const b = buildFrame(id);
         if (b) send(b);
@@ -264,14 +276,19 @@ export function createCharacters(deps) {
       if (c.play) markPlay(id);
       if (c.build) markBuild(id);
     },
-    /** `createItem`, `updateItem`, `deleteItem`: an embedded change. */
-    onItem(item) {
+    /** `createItem`, `updateItem`, `deleteItem`: an embedded change. A potion
+     *  is play and build both: one more or one fewer is a change of build, so
+     *  *whole* (an item that came or went) reports both (#1770); a count that
+     *  moved is play alone. A spell is read with the play state only for its
+     *  name, so any change to one is build as well (#1771). */
+    onItem(item, whole = false) {
       const parent = item?.parent;
       const id = parent?.id;
       if (!isHolder() || !watched.has(id) || !playSpec || !buildSpec) return;
       const type = item.type;
-      if (playSpec.item_types.includes(type)) markPlay(id);
-      else if (buildSpec.item_types.includes(type)) markBuild(id);
+      const played = playSpec.item_types.includes(type);
+      if (played) markPlay(id);
+      if ((whole || !played || type === "spell") && buildSpec.item_types.includes(type)) markBuild(id);
     },
     /** `createActiveEffect`, `updateActiveEffect`, `deleteActiveEffect`: a
      *  dnd5e condition is an effect on the actor (#1399), play state. */

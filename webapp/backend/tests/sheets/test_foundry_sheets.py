@@ -1292,3 +1292,164 @@ def test_the_push_hash_ignores_the_per_send_keys():
     assert foundry_sheets.push_hash(p) != foundry_sheets.push_hash(
         {**p, "items": [{"row": "r"}]}
     )
+
+
+# ── Rows of the same name (#1771) ────────────────────────────────────────────
+
+
+def spell_row(id_, rank=1, expended=False, name="Heal", prepared=True):
+    fields = {"rank": rank, "prepared": prepared, "expended": expended}
+    return {
+        "id": id_,
+        "field": "spells",
+        "kind": "spell",
+        "name": name,
+        "fields": fields,
+    }
+
+
+def potion_row(id_, qty, name="Healing Potion"):
+    return {
+        "id": id_,
+        "field": "inventory",
+        "kind": "item",
+        "name": name,
+        "fields": {"qty": qty},
+    }
+
+
+def slots(**ranks) -> list[dict]:
+    """A prepared entry; ``slot1=[True, False]`` is Heal prepared twice at rank
+    1, the first spent."""
+    return [
+        {
+            "_id": "SE1",
+            "type": "spellcastingEntry",
+            "name": "Divine",
+            "system": {
+                "prepared": {"value": "prepared"},
+                "slots": {
+                    slot: {"prepared": [{"id": "SP1", "expended": e} for e in spent]}
+                    for slot, spent in ranks.items()
+                },
+            },
+        },
+        {"_id": "SP1", "type": "spell", "name": "Heal", "system": {}},
+    ]
+
+
+def stacks(*counts) -> list[dict]:
+    return [
+        {
+            "_id": f"P{i}",
+            "type": "consumable",
+            "name": "Healing Potion",
+            "system": {"quantity": n},
+        }
+        for i, n in enumerate(counts)
+    ]
+
+
+async def play_over(db, world, rows, items) -> dict:
+    """The rows' hot columns once Foundry has reported *items*."""
+    _page, sheet, row, _character = await chosen(db, world, level=5)
+    sheet_id = uuid.UUID(str(sheet["id"]))
+    stored = await db.get(CharacterSheet, sheet_id)
+    stored.entries = [*(stored.entries or []), *rows]
+    await db.flush()
+    actor = seelah(5)
+    actor["system"]["attributes"]["hp"] = {"value": 31, "temp": 0, "max": 78}
+    actor["items"] = items
+    received, _ = await foundry_sheets.apply_play(
+        db, row.campaign_id, row.id, {"actors": [{"id": ACTOR, "actor": actor}]}, NOW
+    )
+    assert received == 1
+    after = await db.scalar(
+        select(CharacterSheet)
+        .where(CharacterSheet.id == sheet_id)
+        .execution_options(populate_existing=True)
+    )
+    mine = {r["id"] for r in rows}
+    return {
+        e["id"]: e["fields"]["expended" if e["field"] == "spells" else "qty"]
+        for e in after.entries
+        if e["id"] in mine
+    }
+
+
+@pytest.mark.parametrize(
+    ("rows", "ranks", "want"),
+    [
+        # one row, spent and got back
+        ([("a", 1, False)], {"slot1": [True]}, [True]),
+        ([("a", 1, True)], {"slot1": [False]}, [False]),
+        # one row for two prepared copies: spent when none is left
+        ([("a", 1, False)], {"slot1": [True, False]}, [False]),
+        ([("a", 1, False)], {"slot1": [True, True]}, [True]),
+        # two rows, one spent; and the row already marked stays the marked one
+        ([("a", 1, False), ("b", 1, False)], {"slot1": [True, False]}, [True, False]),
+        ([("a", 1, False), ("b", 1, True)], {"slot1": [True, False]}, [False, True]),
+        # the same spell at two ranks
+        (
+            [("a", 1, False), ("b", 2, False)],
+            {"slot1": [False], "slot2": [True]},
+            [False, True],
+        ),
+        # ranks the two sides don't share: the name's own total
+        ([("a", 3, False)], {"slot1": [True]}, [True]),
+    ],
+)
+async def test_a_prepared_spells_marks_follow_foundry(
+    db, world, redis, rows, ranks, want
+):
+    got = await play_over(
+        db, world, [spell_row(i, r, e) for i, r, e in rows], slots(**ranks)
+    )
+    assert list(got.values()) == want
+
+
+async def test_a_mark_stands_when_foundry_does_not_tell_the_spell(db, world, redis):
+    rows = [
+        spell_row("a", expended=True),
+        spell_row("b", expended=True, name="Bless"),
+        spell_row("c", expended=True, prepared=False),
+    ]
+    got = await play_over(db, world, rows, slots(slot1=[False]))
+    # Bless isn't among Foundry's, and c isn't prepared on the sheet
+    assert got == {"a": False, "b": True, "c": True}
+
+
+async def test_a_mark_stands_when_the_spells_are_left_out(db, world, redis):
+    entry = slots(slot1=[False])[:1]
+    got = await play_over(db, world, [spell_row("a", expended=True)], entry)
+    assert got == {"a": True}
+
+
+@pytest.mark.parametrize(
+    ("rows", "counts", "want"),
+    [
+        ([5], [3, 2], [5]),  # one row holds both stacks
+        ([5], [2], [2]),
+        ([3, 2], [2, 3], [3, 2]),  # the order alone changed
+        ([3, 2], [3, 1], [3, 1]),  # one drunk from the second stack
+        ([3, 2], [2, 2], [2, 2]),
+        ([3, 2], [5], [5, 0]),  # stacks merged in Foundry
+        ([3, 2], [3, 1, 4], [3, 5]),  # a stack more than rows
+    ],
+)
+async def test_stacks_of_a_consumable_keep_their_total(
+    db, world, redis, rows, counts, want
+):
+    got = await play_over(
+        db,
+        world,
+        [potion_row(f"p{i}", n) for i, n in enumerate(rows)],
+        stacks(*counts),
+    )
+    assert list(got.values()) == want
+    assert sum(got.values()) == sum(counts)
+
+
+async def test_a_consumable_foundry_does_not_have_is_left_alone(db, world, redis):
+    got = await play_over(db, world, [potion_row("p", 4, "Elixir")], stacks(1))
+    assert got == {"p": 4}
