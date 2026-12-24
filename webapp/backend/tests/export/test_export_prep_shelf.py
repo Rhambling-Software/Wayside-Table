@@ -231,7 +231,7 @@ async def _seed(api, world, db) -> dict:
     shown = await _reveal_card(api, w.played, note["id"], "A toll board, freshly cut.")
     shown_row = await db.get(ShelfReveal, uuid.UUID(shown["id"]))
     # As if the bot had posted it: none of this may leave the server.
-    shown_row.targets = ["players", "discord"]
+    shown_row.targets = ["players", "discord", "screen"]
     shown_row.discord_message_id = DISCORD_MESSAGE
     shown_row.discord_channel_id = DISCORD_CHANNEL
     db.add(
@@ -668,6 +668,8 @@ async def test_an_import_never_shows_more_than_was_shown(api, world, db):
         assert reveal.discord_message_id is None
         assert reveal.discord_channel_id is None
         assert "discord" not in reveal.targets
+    # The shared screen is this app's own, so a card shown there still is.
+    assert reveals["A toll board, freshly cut."].targets == ["players", "screen"]
     assert (
         await db.scalars(
             select(ShelfRevealMessage).where(

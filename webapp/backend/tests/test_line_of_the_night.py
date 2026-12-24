@@ -661,6 +661,8 @@ async def test_export_carries_the_line_and_the_setting_and_import_restores_them(
     ).scalar_one()
     best = await db.get(SessionHighlight, imported.best_highlight_id)
     assert best.text == "Said at the table." and best.campaign_id == new_id
+    # Imported words wait for this campaign's GM, whoever approved them there.
+    assert best.approved is False and imported.content_approved_at is None
 
 
 async def test_import_accepts_a_file_without_the_line_or_the_setting(
@@ -731,7 +733,8 @@ async def test_the_chime_travels_in_an_export_and_an_older_file_imports_as_on(
 
     assert (await _import(resp.content)).recording_chime is False
 
-    del data["campaign"]["recording_chime"]
+    # An older file carries neither the key nor the settings block.
+    del data["campaign"]["recording_chime"], data["campaign"]["setup_settings"]
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as zo:
         for name in z.namelist():

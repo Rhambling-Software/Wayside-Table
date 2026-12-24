@@ -13,7 +13,8 @@
  * themselves it stays as they left it.
  *
  * The clone is a background job like an import (#1054): the dialog shows that
- * it is under way, then opens the new campaign.
+ * it is under way, then opens the new campaign. When something ticked didn't
+ * come (a content pack, the invitations), it stays and says what (#1655).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +27,13 @@ import "./StartFromThisDialog.css";
 
 /** How often the clone job is asked after. */
 export const CLONE_POLL_MS = 2000;
+
+/** What the finished job says didn't come, or null when everything did. */
+function leftOut(result) {
+  const packs = result?.clone?.packs_left_out ?? [];
+  const invitations = Boolean(result?.clone?.invitations_failed);
+  return packs.length || invitations ? { packs, invitations } : null;
+}
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const kindLabel = (kind) => ENTRY_TYPE_PLURAL_LABELS[kind] ?? kind.replace(/_/g, " ");
@@ -57,6 +65,8 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
   const [phase, setPhase] = useState("idle"); // idle | sending | waiting | working | saving
   const [error, setError] = useState(null);
   const [jobId, setJobId] = useState(null);
+  // The new campaign, when it was made without something that was ticked.
+  const [made, setMade] = useState(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -99,6 +109,12 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
       if (job?.status === "done") {
         announceApiWrite("POST", "/api/campaigns/import");
         setJobId(null);
+        const missing = leftOut(job.result);
+        if (missing) {
+          setPhase("idle");
+          setMade({ id: job.result.id, name: job.result.name, ...missing });
+          return;
+        }
         navigate(`/campaigns/${job.result.id}`);
         return;
       }
@@ -176,7 +192,14 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
   };
 
   const title = clone ? "Start a new campaign from this one" : "Save the setup as a file";
-  const actions = (
+  const actions = made ? (
+    <>
+      <Button onClick={onClose}>Close</Button>
+      <Button variant="primary" onClick={() => navigate(`/campaigns/${made.id}`)}>
+        Open the campaign
+      </Button>
+    </>
+  ) : (
     <>
       <Button onClick={onClose}>{working && clone ? "Close" : "Cancel"}</Button>
       <Button variant="primary" busy={working} onClick={go} why={why}>
@@ -187,9 +210,23 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
 
   return (
     <Modal open={open} onClose={onClose} title={title} actions={actions} stickyFoot className="qb-start">
+      {made && (
+        <div className="qb-start__body" role="status">
+          <p>{made.name ? `${made.name} is ready, but not everything came.` : "The campaign is ready, but not everything came."}</p>
+          {made.packs.length > 0 && (
+            <p>
+              {made.packs.length === 1 ? "This content pack wasn’t copied: " : "These content packs weren’t copied: "}
+              {made.packs.join(", ")}. Import {made.packs.length === 1 ? "it" : "them"} again in the new campaign.
+            </p>
+          )}
+          {made.invitations && (
+            <p>The invitations weren’t made. Invite people from the new campaign’s Members page.</p>
+          )}
+        </div>
+      )}
       {!setup && !loadFailed && <Busy>Loading the choices…</Busy>}
       {loadFailed && <InlineError>Quest Board couldn’t load the choices. Close this and try again.</InlineError>}
-      {setup && (
+      {setup && !made && (
         <div className="qb-start__body">
           {clone && (
             <Field

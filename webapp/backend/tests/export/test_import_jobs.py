@@ -202,7 +202,9 @@ async def test_the_job_is_followed_from_waiting_to_working_to_done(
         "sheets_left_out",
         "rule_links",
         "files_left_out",
+        "clone",
     }
+    assert done["result"]["clone"] is None
     assert done["result"]["name"] == "The Salt Crown"
     assert done["result"]["unlinked_member_count"] == 1
     campaign = await db.get(Campaign, uuid.UUID(done["result"]["id"]))

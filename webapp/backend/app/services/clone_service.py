@@ -15,7 +15,9 @@ One server action built on the export and the import that already exist:
 3. Once the campaign exists, :func:`finish` does what a file cannot carry:
    copies the campaign's own content packs (only when the request carried the
    current affirmation), makes the invitations for "Invite the same people",
-   and writes the two audit entries (T11).
+   and writes the two audit entries (T11). What it could not do is put on the
+   job (:class:`CloneOutcome`), and the job reads "done" only then, so the
+   person who started it is told (#1655).
 
 **Nobody is added to the new campaign** (Q190 a). An invitation is an ordinary
 invite link (``invite_service``), single use and labelled with the person's
@@ -80,6 +82,19 @@ class CloneJob:
         )
 
 
+@dataclass
+class CloneOutcome:
+    """What a clone could not bring, for the person who started it (#1655).
+
+    Filled in as :func:`finish` goes, so what it says holds wherever that
+    stops: a thing asked for counts as missing until it has been done.
+    """
+
+    #: The names of the campaign's own packs that did not come.
+    packs_left_out: list[str] = field(default_factory=list)
+    invitations_failed: bool = False
+
+
 async def campaign_packs(db: AsyncSession, campaign_id: uuid.UUID) -> list[ContentPack]:
     """The campaign's own packs that hold content (instance packs are every
     campaign's already)."""
@@ -101,20 +116,34 @@ async def campaign_packs(db: AsyncSession, campaign_id: uuid.UUID) -> list[Conte
 
 
 async def copy_packs(
-    db: AsyncSession, source_id: uuid.UUID, new_id: uuid.UUID, user: User
+    db: AsyncSession,
+    source_id: uuid.UUID,
+    new_id: uuid.UUID,
+    user_id: uuid.UUID,
+    outcome: CloneOutcome | None = None,
 ) -> dict:
     """Copy the source's own content packs into the new campaign, as the person
     cloning (who affirmed them again in the request, T5). A pack is copied as
     its own export: a record the pack's licence does not let out is not in it,
-    and is counted as left behind."""
+    and is counted as left behind.
+
+    One pack that cannot be copied leaves the others to come. Each is its own
+    transaction (``import_pack`` commits), and a rollback expires every row the
+    session holds, so the loop carries ids and names and loads the rows afresh
+    for each pack (#1655).
+    """
     from app.reference import export_service
     from app.reference import import_service as pack_import
     from app.reference.affirmation import AFFIRMATION_VERSION
 
+    outcome = outcome if outcome is not None else CloneOutcome()
+    packs = [(pack.id, pack.name) for pack in await campaign_packs(db, source_id)]
+    outcome.packs_left_out = [name for _id, name in packs]
     copied, left_behind, failed = 0, 0, []
-    for pack in await campaign_packs(db, source_id):
-        name = pack.name
+    for pack_id, name in packs:
         try:
+            pack = await db.get_one(ContentPack, pack_id)
+            user = await db.get_one(User, user_id)
             payload, manifest = await export_service.export_pack(db, pack)
             await pack_import.import_pack(
                 db,
@@ -133,7 +162,8 @@ async def copy_packs(
             await db.commit()
             copied += 1
             left_behind += len(manifest["withheld"])
-        except Exception as exc:  # noqa: BLE001 — told in the audit entry
+            outcome.packs_left_out.remove(name)
+        except Exception as exc:  # noqa: BLE001 — told to the person, and in the audit entry
             logger.warning("clone: could not copy a content pack: %s", exc)
             await db.rollback()
             failed.append(name)
@@ -188,11 +218,20 @@ async def invite_same_people(
     return made
 
 
-async def finish(job: CloneJob, new_id: uuid.UUID, db: AsyncSession) -> dict:
+async def finish(
+    job: CloneJob,
+    new_id: uuid.UUID,
+    db: AsyncSession,
+    outcome: CloneOutcome | None = None,
+) -> dict:
     """What happens once the new campaign exists. Best effort: the campaign is
-    committed already, and what fails here is told in the audit entry and
-    logged, never raised."""
+    committed already, and what fails here is told to the person who asked
+    (*outcome*, which the caller puts on the job), in the audit entry and in
+    the log, never raised."""
     from app.services import setup_archive
+
+    outcome = outcome if outcome is not None else CloneOutcome()
+    outcome.invitations_failed = job.invite_same_people
 
     source_id = uuid.UUID(job.source_id)
     source = await db.get(Campaign, source_id)
@@ -200,22 +239,27 @@ async def finish(job: CloneJob, new_id: uuid.UUID, db: AsyncSession) -> dict:
     actor = await db.get(User, uuid.UUID(job.user_id))
     if campaign is None or actor is None:
         return {}
+    # Read now: a rollback below expires every row, and the entries at the end
+    # are written whatever came before them.
     source_name = source.name if source is not None else "a campaign"
+    campaign_name, actor_id = campaign.name, actor.id
 
     packs: dict = {}
     if job.include_packs:
-        packs = await copy_packs(db, source_id, new_id, actor)
+        packs = await copy_packs(db, source_id, new_id, actor_id, outcome)
 
     invitations: list[dict] = []
-    invite_error = False
     if job.invite_same_people:
         try:
+            campaign = await db.get_one(Campaign, new_id)
+            actor = await db.get_one(User, actor_id)
             invitations = await invite_same_people(db, source_id, campaign, actor)
             await db.commit()
-        except Exception:  # noqa: BLE001 — told in the audit entry
+            outcome.invitations_failed = False
+        except Exception:  # noqa: BLE001 — told to the person, and in the entry
             logger.exception("clone: could not make the invitations")
             await db.rollback()
-            invite_error = True
+            invitations = []
 
     # What the dialog left unticked is recorded here and not in the file (T12).
     offered = await setup_archive.live_page_ids(db, source_id)
@@ -230,13 +274,13 @@ async def finish(job: CloneJob, new_id: uuid.UUID, db: AsyncSession) -> dict:
         "packs_requested": job.include_packs,
         "packs": packs,
         "invited": len(invitations),
-        "invite_failed": invite_error,
+        "invite_failed": outcome.invitations_failed,
     }
     await audit_service.log_event(
         db,
         event="campaign.setup.copied_out",
-        description=f"Started a new campaign from this one: {campaign.name}",
-        actor_id=actor.id,
+        description=f"Started a new campaign from this one: {campaign_name}",
+        actor_id=actor_id,
         campaign_id=source_id,
         target_type="campaign",
         target_id=str(new_id),
@@ -246,7 +290,7 @@ async def finish(job: CloneJob, new_id: uuid.UUID, db: AsyncSession) -> dict:
         db,
         event="campaign.setup.copied_from",
         description=f"Started from the setup of {source_name}",
-        actor_id=actor.id,
+        actor_id=actor_id,
         campaign_id=new_id,
         target_type="campaign",
         target_id=job.source_id,

@@ -37,6 +37,8 @@ from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
 from app.models.lore_entry import (
     LoreEntry,
     LoreEntryAlias,
+    LoreEntryOwner,
+    LoreEntryOwnerRole,
     LoreSessionAppearance,
     LoreType,
 )
@@ -170,6 +172,25 @@ async def _seed(api, world, db) -> dict:
         )
     )
     db.add(LoreEntryAlias(lore_entry_id=kettle.id, alias="The Bridge Town"))
+    # A former name, and who may know it was one.
+    db.add(
+        LoreEntryAlias(
+            lore_entry_id=kettle.id,
+            alias="Old Crossing",
+            kind="former",
+            audience={
+                "kind": "chosen",
+                "people": [{"user_id": str(world.id("priya"))}],
+            },
+        )
+    )
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=kettle.id,
+            user_id=world.id("priya"),
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
     db.add(LoreSessionAppearance(lore_entry_id=kettle.id, session_id=played.id))
     db.add(
         LorePersonalNote(
@@ -284,12 +305,9 @@ def clone_runs_at_once(request, monkeypatch, same_task_session):
                 return
             answer = await import_tasks._read_import_async(str(job_id))
             if answer["status"] == "done":
-                from app.database import task_session
-
-                async with task_session() as session:
-                    await clone_service.finish(
-                        job, uuid.UUID(answer["campaign_id"]), session
-                    )
+                await import_tasks._finish_clone(
+                    str(job_id), job, uuid.UUID(answer["campaign_id"])
+                )
         except Exception:  # noqa: BLE001
             logging.getLogger(__name__).exception("the clone's task raised")
 
@@ -311,6 +329,7 @@ async def _clone(api, world, *, who="dana", **body):
     "path,method",
     [
         ("setup", "GET"),
+        ("export", "GET"),
         ("setup-file", "POST"),
         ("clone", "POST"),
         ("archive-suggestion/dismiss", "POST"),
@@ -614,7 +633,9 @@ async def test_everything_that_points_at_a_session_is_dropped(api, world, db):
         a["start_session_key"] is None and a["end_session_key"] is None
         for a in page["aliases"]
     )
-    assert [a["alias"] for a in page["aliases"]] == ["The Bridge Town"]
+    assert {a["alias"] for a in page["aliases"]} == {"The Bridge Town", "Old Crossing"}
+    # Who may know a former name is a list of this campaign's players.
+    assert all(a.get("audience") is None for a in page["aliases"])
     # The footnote that cited a moment of the recording is words now.
     assert f"session:{world.played.id}" not in page["body"]
     assert "[^1]: said at the table" in page["body"]
@@ -669,7 +690,8 @@ async def test_a_character_page_carries_no_sheet_and_no_stat_block(api, world, d
 
 
 async def test_maps_come_without_the_trail_and_without_reveals(api, world, db):
-    from app.models.map import Atlas, Map, MapMarker
+    from app.models.map import Atlas, Map, MapMarker, TrailStop
+    from app.models.party import Party
 
     pages = await _seed(api, world, db)
     atlas = Atlas(campaign_id=world.campaign.id, name="The Marches")
@@ -689,6 +711,19 @@ async def test_maps_come_without_the_trail_and_without_reveals(api, world, db):
             label="The ford",
             lore_entry_id=pages["Hidden Cellar"].id,
             revealed_at=datetime.now(timezone.utc),
+        )
+    )
+    party = Party(campaign_id=world.campaign.id, name="The Lowmoor Irregulars")
+    db.add(party)
+    await db.flush()
+    db.add(
+        TrailStop(
+            party_id=party.id,
+            session_id=world.played.id,
+            map_id=the_map.id,
+            x=33.0,
+            y=44.0,
+            days_on_road=1,
         )
     )
     await db.flush()

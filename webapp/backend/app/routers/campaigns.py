@@ -8839,6 +8839,13 @@ async def regenerate_session_title_suggestions(
 # imports the texts showing, as it always did. A version that is the text
 # showing carries ``current: true`` in place of ``text`` (#1652), which an older
 # Quest Board leaves unread: it records the text showing itself.
+#
+# Still 21, additively (#1653): ``campaign.setup_settings`` (every setting a
+# copy takes; a setup file always had it), ``is_one_shot``,
+# ``join_requires_approval`` and ``media_add_mode``; on a loot entry
+# ``holder_kind``, ``holder_entry_key``, ``holder_character``, ``party_key``
+# and ``entry_key``; on a gold entry ``party_key`` and ``character``. An older
+# Quest Board ignores them and imports what it always did.
 EXPORT_SCHEMA_VERSION = "21"
 
 
@@ -9448,6 +9455,12 @@ async def build_campaign_export(
             # The bot's chimes (#1502). A file without the key (an older
             # export) imports as on.
             "recording_chime": campaign.recording_chime,
+            "is_one_shot": campaign.is_one_shot,
+            "join_requires_approval": campaign.join_requires_approval,
+            "media_add_mode": campaign.media_add_mode,
+            # Every setting a copy takes (#1653): retention, the quorum, the
+            # language, the sheet rules. The keys above stay, and win on the way in.
+            "setup_settings": setup_archive.settings_of(campaign),
         },
         "members": [
             {
@@ -9790,6 +9803,11 @@ async def build_campaign_export(
                 "holder_member_key": member_key.get(entry.holder_user_id)
                 if entry.holder_user_id
                 else None,
+                "holder_kind": entry.holder_kind,
+                "holder_entry_key": lore_key.get(entry.holder_entry_id),
+                "holder_character": character_out.get(entry.holder_character_id),
+                "party_key": party_key.get(entry.party_id),
+                "entry_key": lore_key.get(entry.lore_entry_id),
                 "created_at": _iso(entry.created_at),
             }
             for entry in loot_entries_data
@@ -9825,6 +9843,8 @@ async def build_campaign_export(
                 "member_key": member_key.get(entry.member_user_id)
                 if entry.member_user_id
                 else None,
+                "party_key": party_key.get(entry.party_id),
+                "character": character_out.get(entry.character_id),
                 "created_at": _iso(entry.created_at),
             }
             for entry in gold_entries_data
@@ -10002,6 +10022,12 @@ async def build_campaign_export(
                 "was exported. They are in `data.json` only, and an import puts "
                 "them back in the bin, with the time left that they had._",
             ]
+        readme_lines += [
+            "",
+            "_An import does not bring back who answered for a session, "
+            "proposed times and their votes, how a standing changed over time, "
+            "or who held an item before the person who has it now._",
+        ]
 
         # sessions/<date>_<title>.md
         # The table note: what everyone at the table could read (D97). The

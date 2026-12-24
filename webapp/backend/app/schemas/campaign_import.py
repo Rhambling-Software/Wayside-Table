@@ -57,6 +57,16 @@ class ImportRuleLinks(BaseModel):
     no_entry: int = 0
 
 
+class CloneLeftOut(BaseModel):
+    """What did not come to a campaign started from another (#1655). The
+    campaign itself is there."""
+
+    # The names of the source's own content packs that could not be copied.
+    packs_left_out: list[str] = Field(default_factory=list)
+    # "Invite the same people" was asked for, and no invitation was made.
+    invitations_failed: bool = False
+
+
 class ImportResponse(BaseModel):
     id: uuid.UUID
     name: str
@@ -71,6 +81,9 @@ class ImportResponse(BaseModel):
     # The files that did not come (#991 part 2, export schema 18), each with
     # the page or the map it belongs to. See ``files_archive``.
     files_left_out: list[ImportFileLeftOut] = Field(default_factory=list)
+    # A clone's only (#125); null for an import, and for a clone whose worker
+    # stopped before it could say.
+    clone: CloneLeftOut | None = None
 
 
 class ImportJobResponse(BaseModel):

@@ -715,13 +715,37 @@ def clone_campaign(self, job_id: str, clone: dict) -> dict:
         return await _build_setup_upload(job_id, job)
 
     async def finish(new_id: uuid.UUID) -> None:
-        try:
-            async with database.task_session() as db:
-                await clone_service.finish(job, new_id, db)
-        except Exception:  # noqa: BLE001 — the campaign exists; the log has it
-            logger.exception("clone_campaign %s: finishing raised", job_id)
+        await _finish_clone(job_id, job, new_id)
 
     return _drive(self, job_id, build=build, finish=finish)
+
+
+async def _finish_clone(job_id: str, job, new_id: uuid.UUID) -> None:
+    """Do what the file could not carry, then put on the job what did not come
+    (#1655). Never raises: the campaign exists.
+
+    The outcome is written however the finishing ended: until it is, the job
+    answers "working" (``import_jobs.view``).
+    """
+    from app.services import clone_service
+
+    outcome = clone_service.CloneOutcome()
+    try:
+        async with database.task_session() as db:
+            await clone_service.finish(job, new_id, db, outcome)
+    except Exception:  # noqa: BLE001 — the campaign exists; the log has it
+        logger.exception("clone_campaign %s: finishing raised", job_id)
+    try:
+        async with database.task_session() as db:
+            await import_jobs.set_clone_outcome(
+                db,
+                uuid.UUID(job_id),
+                packs_left_out=outcome.packs_left_out,
+                invitations_failed=outcome.invitations_failed,
+            )
+            await db.commit()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("clone_campaign %s: could not write its outcome", job_id)
 
 
 async def _build_setup_upload(job_id: str, job) -> bool:

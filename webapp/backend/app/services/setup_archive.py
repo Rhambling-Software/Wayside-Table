@@ -164,7 +164,8 @@ async def live_page_ids(db: AsyncSession, campaign_id: uuid.UUID) -> set[uuid.UU
 
 
 def settings_of(campaign) -> dict:
-    """The campaign's settings, as ``campaign.setup_settings`` carries them.
+    """The campaign's settings, as ``campaign.setup_settings`` carries them:
+    in a setup file, and since #1653 in every export.
 
     The columns ``campaign_service.SETTINGS_COPIED_FROM_TEMPLATE`` names, and
     no others: credentials, Discord wiring and the AI keys are not settings.
@@ -218,6 +219,16 @@ def _flag(v):
     return v
 
 
+def _sheet_options(v):
+    from app.schemas.campaign import SHEET_OPTION_KEY
+
+    if not isinstance(v, dict) or len(v) > 32:
+        raise ValueError
+    if not all(SHEET_OPTION_KEY.fullmatch(key) for key in v):
+        raise ValueError
+    return {key: _flag(on) for key, on in v.items()}
+
+
 def _offsets(v):
     from app.schemas.campaign import _validate_reminder_offsets
 
@@ -261,6 +272,7 @@ def read_plain_settings(raw: Any) -> dict:
     takes is left out, so an import never stores one that a later page or
     scheduled job cannot read (#1654).
     """
+    from app.models.campaign import MEDIA_ADD_MODES
     from app.schemas.campaign import _validate_vote_notification_mode
 
     out: dict = {}
@@ -275,11 +287,16 @@ def read_plain_settings(raw: Any) -> dict:
     keep("vote_notification_mode", _validate_vote_notification_mode)
     keep("vote_auto_close_hours", _whole(1, 24 * 365, nullable=True))
     keep("narrative_style", _text(200))
+    # What a new campaign made from this one does not take, so they are here
+    # and not in ``setup_settings`` (#1653).
+    keep("is_one_shot", _flag)
+    keep("join_requires_approval", _flag)
+    keep("media_add_mode", _choice(MEDIA_ADD_MODES))
     return out
 
 
 async def read_settings(db: AsyncSession, raw: Any) -> dict:
-    """A setup file's ``campaign.setup_settings`` as columns for a new campaign.
+    """A file's ``campaign.setup_settings`` as columns for a new campaign.
 
     Read like any file: a name this server does not copy is ignored, and a
     value that is not what its column takes is dropped, leaving the column's
@@ -335,6 +352,7 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
     keep("recording_start_window_minutes", _whole(0, 1440))
     keep("wiki_edit_mode", _choice(WIKI_EDIT_MODES))
     keep("advancement", _choice(ADVANCEMENT_MODES))
+    keep("sheet_options", _sheet_options)
     await campaign_service._clamp_copied_retention(db, out)
     return out
 
@@ -479,6 +497,9 @@ def reduce(
     if options.name:
         campaign["name"] = options.name
     campaign["setup_settings"] = campaign_settings
+    # How the old campaign was run, not how it was set up.
+    for name in ("is_one_shot", "join_requires_approval", "media_add_mode"):
+        campaign.pop(name, None)
     # A copy is a new campaign: its name is asked for, and the old one's
     # description is kept only as the GM's starting text.
     used = {

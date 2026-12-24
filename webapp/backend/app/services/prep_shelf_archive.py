@@ -114,6 +114,7 @@ from app.models.shelf_reveal import (
     REVEAL_KIND_STAT_BLOCK,
     REVEAL_KINDS,
     REVEAL_TARGET_PLAYERS,
+    REVEAL_TARGET_SCREEN,
     ShelfReveal,
 )
 from app.schemas.prep import WANT_MAX, PrepPlanIn
@@ -909,8 +910,13 @@ async def import_sections(
             player_text=raw.get("player_text")
             if isinstance(raw.get("player_text"), str)
             else "",
-            # Shown in Quest Board only, as far as the new campaign knows.
-            targets=[REVEAL_TARGET_PLAYERS] if REVEAL_TARGET_PLAYERS in targets else [],
+            # Quest Board's own surfaces only: the Discord post and Foundry's
+            # copy belong to the campaign the file came from.
+            targets=[
+                target
+                for target in (REVEAL_TARGET_PLAYERS, REVEAL_TARGET_SCREEN)
+                if target in targets
+            ],
             revealed_by=importing_user_id,
             revealed_at=_parse(raw.get("revealed_at")) or now,
             revoked_at=(_parse(raw.get("taken_back_at")) or now)

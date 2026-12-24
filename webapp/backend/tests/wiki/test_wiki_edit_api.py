@@ -530,6 +530,21 @@ async def test_the_wiki_settings_travel_in_an_export(api, world, db):
         },
     )
     assert response.status_code == 201, response.text
+    response = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/lore/relationships",
+        json={
+            "from_entry_id": survey["id"],
+            "to_entry_id": town["id"],
+            "relation_label": "was paid for by",
+            "audience": {
+                "kind": "chosen",
+                "people": [{"user_id": str(world.id("priya"))}],
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
 
     exported = await api("dana", "GET", f"/api/campaigns/{world.campaign.id}/export")
     assert exported.status_code == 200
@@ -577,6 +592,16 @@ async def test_the_wiki_settings_travel_in_an_export(api, world, db):
         )
     ).scalar_one()
     assert new_rel.audience_kind == "gm" and new_rel.start_session_id is not None
+    # Told to one player there, who is nobody here: it waits with the GMs.
+    chosen = (
+        await db.execute(
+            select(LoreRelationship).where(
+                LoreRelationship.campaign_id == new_id,
+                LoreRelationship.relation_label == "was paid for by",
+            )
+        )
+    ).scalar_one()
+    assert chosen.audience_kind == "gm"
     link = (
         await db.execute(
             select(LoreLink).where(

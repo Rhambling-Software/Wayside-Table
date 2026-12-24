@@ -636,6 +636,20 @@ def _event_world_of(defn: dict | None, event: dict, carries: bool) -> dict:
     return out
 
 
+def _loot_notes(loot: dict) -> str | None:
+    """An item's notes, with whose it was when a character held it: an import
+    makes no characters, and the party pool says nothing about who had it."""
+    notes = loot.get("notes")
+    holder = loot.get("holder_character")
+    name = holder.get("name") if isinstance(holder, dict) else None
+    if loot.get("holder_kind") != "character" or not isinstance(name, str):
+        return notes
+    if not name.strip():
+        return notes
+    line = f"Held by {name.strip()[:200]} before the import."
+    return f"{notes}\n\n{line}" if isinstance(notes, str) and notes else line
+
+
 def _held_to_its_count(build):
     """Run an import with the rows it writes counted by model, and hold them
     to what it counted in the file before it built anything
@@ -993,14 +1007,18 @@ async def import_campaign(
         # created in this campaign afterwards — can land on one (#760).
         next_session_number=max(kept_numbers.values(), default=0) + 1,
     )
-    # A setup file (#125) carries the campaign's settings in full, which an
-    # ordinary export spreads over a handful of columns. They are read like
-    # the rest of the file: a value that is not one is left at its default.
-    if data.get("setup_only") is True:
-        for column, value in (
-            await setup_archive.read_settings(db, campaign_data.get("setup_settings"))
-        ).items():
+    # The campaign's settings in full: in a setup file (#125), and in every
+    # export since #1653. They are read like the rest of the file: a value
+    # that is not one is left at its default. An export says some of them twice,
+    # and there the older place, read above, is the one that counts: it is where
+    # every earlier version looked, and where somebody editing a file would.
+    setup_only = data.get("setup_only") is True
+    for column, value in (
+        await setup_archive.read_settings(db, campaign_data.get("setup_settings"))
+    ).items():
+        if setup_only or column not in campaign_data:
             setattr(campaign, column, value)
+    if setup_only:
         report["setup_only"] = True
     db.add(campaign)
     # From here a file may be written under this id. If the import fails,
@@ -1316,8 +1334,11 @@ async def import_campaign(
 
     # ── Milestones ────────────────────────────────────────────────────────────
     await db.flush()
+    # A row keeps the day it was made (#1653), and rows without one the
+    # file's order.
+    now = datetime.now(timezone.utc)
     milestone_by_key: dict[str, Milestone] = {}
-    for m in milestones_data:
+    for index, m in enumerate(milestones_data):
         key = str(_require(m, "key", "milestone"))
         title = _require(m, "title", f"milestone[{key}]")
         session_key_ref = _first_present(m, "session_key", "session_id")
@@ -1335,6 +1356,7 @@ async def import_campaign(
             milestone_date=_parse_dt(m.get("milestone_date")),
             session_id=linked_session.id if linked_session else None,
             created_by=importing_user.id,
+            created_at=files_archive.made_at(m.get("created_at"), now, index),
         )
         db.add(milestone)
         milestone_by_key[key] = milestone
@@ -1866,13 +1888,18 @@ async def import_campaign(
         )
 
     # ── Loot ledger, XP, gold (#112, schema v8) ───────────────────────────────
-    # Members import as stubs with no real user_id, so holder / member / creator
-    # references cannot be resolved to a user account. Following the same
-    # placeholder policy as attendance and session-note authorship, holder and
-    # member references are dropped (NULL = party pool / party fund) and the
-    # creator is set to the importing user. session_id is remapped via the
-    # session key. v7-and-earlier zips simply omit these keys → empty ledgers.
-    for loot in loot_data:
+    # Members import as stubs with no real user_id, and an import makes no
+    # characters, so what a player's character holds goes to the party pool,
+    # with a line in its notes that says whose it was (#1653); a member's gold
+    # goes to the party fund. An item an NPC or a place holds stays there: its
+    # page is here. The creator is the importing user, and session_id is
+    # remapped via the session key. v7-and-earlier zips simply omit these
+    # keys → empty ledgers.
+    def _party_id(key: object) -> uuid.UUID | None:
+        party = party_by_key.get(archive_json.key(key))
+        return party.id if party is not None else None
+
+    for index, loot in enumerate(loot_data):
         name = loot.get("name")
         if not name:
             continue
@@ -1881,6 +1908,12 @@ async def import_campaign(
             qty = int(loot.get("qty", 1))
         except (TypeError, ValueError):
             qty = 1
+        holder_kind = loot.get("holder_kind")
+        holder_page = (
+            page_id_by_key.get(archive_json.key(loot.get("holder_entry_key")))
+            if holder_kind in ("npc", "place")
+            else None
+        )
         db.add(
             LootEntry(
                 id=uuid.uuid4(),
@@ -1891,8 +1924,15 @@ async def import_campaign(
                 est_value=loot.get("est_value"),
                 currency=loot.get("currency"),
                 holder_user_id=None,
-                notes=loot.get("notes"),
+                holder_kind=holder_kind if holder_page is not None else "pool",
+                holder_entry_id=holder_page,
+                party_id=_party_id(loot.get("party_key")),
+                lore_entry_id=page_id_by_key.get(
+                    archive_json.key(loot.get("entry_key"))
+                ),
+                notes=_loot_notes(loot),
                 created_by_id=importing_user.id,
+                created_at=files_archive.made_at(loot.get("created_at"), now, index),
             )
         )
         await written.more()
@@ -1962,7 +2002,7 @@ async def import_campaign(
         db.add(xp_award)
         await written.more()
 
-    for gold in gold_data:
+    for index, gold in enumerate(gold_data):
         try:
             amount = Decimal(str(gold.get("amount")))
         except (TypeError, ValueError, InvalidOperation):
@@ -1977,7 +2017,9 @@ async def import_campaign(
                 currency=gold.get("currency"),
                 description=gold.get("description"),
                 member_user_id=None,
+                party_id=_party_id(gold.get("party_key")),
                 created_by_id=importing_user.id,
+                created_at=files_archive.made_at(gold.get("created_at"), now, index),
             )
         )
         await written.more()

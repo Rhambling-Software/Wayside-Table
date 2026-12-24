@@ -103,6 +103,10 @@ KEEP_ENDED_DAYS = 7
 #: clean.
 LATEST_ENDED_SECONDS = 24 * 3600
 
+#: How long a clone whose campaign is made may go on copying its packs and
+#: making its invitations before its job reads as done without word of them.
+CLONE_FINISHING_SECONDS = 10 * 60
+
 #: The key of the advisory lock that makes "count, then take a place" one
 #: step across the backend's processes. Any constant no one else uses.
 _SLOT_LOCK_KEY = 1054_0001
@@ -489,14 +493,50 @@ async def get_job(db: AsyncSession, job_id: uuid.UUID) -> ImportJob | None:
     ).scalar_one_or_none()
 
 
+async def set_clone_outcome(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    packs_left_out: list[str],
+    invitations_failed: bool,
+) -> None:
+    """Put on a clone's result what did not come with it (#1655). Until this is
+    there, the job answers "working" (:func:`view`). The caller commits."""
+    job = await get_job(db, job_id)
+    if job is None or job.status != IMPORT_DONE:
+        return
+    job.result = {
+        **(job.result or {}),
+        "clone": {
+            "packs_left_out": packs_left_out,
+            "invitations_failed": invitations_failed,
+        },
+    }
+
+
+def _still_finishing(job: ImportJob) -> bool:
+    """Whether a clone's campaign is made and its packs and invitations are
+    still being seen to. Bounded, since a worker that died there never says
+    so: after :data:`CLONE_FINISHING_SECONDS` the job reads as done."""
+    if job.kind != CLONE_KIND or job.status != IMPORT_DONE:
+        return False
+    if "clone" in (job.result or {}) or job.finished_at is None:
+        return False
+    age = datetime.now(timezone.utc) - job.finished_at
+    return age < timedelta(seconds=CLONE_FINISHING_SECONDS)
+
+
 def view(job: ImportJob) -> dict:
-    """A job as the route answers it (``ImportJobResponse``)."""
+    """A job as the route answers it (``ImportJobResponse``). A clone is
+    "done" once its packs and its invitations have been seen to, and not when
+    its campaign was made (#1655)."""
+    status = IMPORT_WORKING if _still_finishing(job) else job.status
     return {
         "id": job.id,
         "kind": job.kind,
-        "status": job.status,
+        "status": status,
         "created_at": job.created_at,
-        "result": job.result if job.status == IMPORT_DONE else None,
+        "result": job.result if status == IMPORT_DONE else None,
         "status_code": job.status_code if job.status == IMPORT_FAILED else None,
         "detail": job.detail if job.status == IMPORT_FAILED else None,
     }

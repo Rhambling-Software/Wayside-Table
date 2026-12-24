@@ -200,6 +200,34 @@ describe("Start from this one · going", () => {
     expect(await screen.findByText("The new campaign")).toBeInTheDocument();
   });
 
+  async function cloneEnds(clone) {
+    renderDialog();
+    const d = await dialog();
+    await userEvent.type(await within(d).findByLabelText(/Name of the new campaign/), "Season two");
+    await userEvent.click(within(d).getByRole("button", { name: "Start the campaign" }));
+    expect(await within(d).findByText(/Waiting for its turn/)).toBeInTheDocument();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.fetchImportJob.mockResolvedValueOnce(
+      job("done", { result: { id: "c9", name: "Season two", clone } }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(CLONE_POLL_MS));
+  }
+
+  it("says what did not come before it opens the new campaign", async () => {
+    await cloneEnds({ packs_left_out: ["House rules"], invitations_failed: true });
+    expect(await screen.findByText(/This content pack wasn’t copied: House rules/)).toBeInTheDocument();
+    expect(screen.getByText(/The invitations weren’t made/)).toBeInTheDocument();
+    expect(screen.queryByText("The new campaign")).not.toBeInTheDocument();
+    vi.useRealTimers();
+    await userEvent.click(screen.getByRole("button", { name: "Open the campaign" }));
+    expect(await screen.findByText("The new campaign")).toBeInTheDocument();
+  });
+
+  it("opens the new campaign straight away when everything came", async () => {
+    await cloneEnds({ packs_left_out: [], invitations_failed: false });
+    expect(await screen.findByText("The new campaign")).toBeInTheDocument();
+  });
+
   it("says plainly when another is under way", async () => {
     api.cloneCampaign.mockRejectedValue(Object.assign(new Error("busy"), { status: 429 }));
     renderDialog();

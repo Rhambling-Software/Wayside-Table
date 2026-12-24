@@ -220,7 +220,9 @@ async def start_clone(
 
     A background job, the import's own (#1054): the answer is the job, and
     `GET /api/campaigns/import/jobs/{id}` follows it until `done`, whose
-    `result.id` is the new campaign. The caller owns the new campaign and is
+    `result.id` is the new campaign and whose `result.clone` says what did not
+    come: the packs that could not be copied, and whether the invitations
+    failed. The caller owns the new campaign and is
     its GM. Nobody else is added: with `invite_same_people`, each other member
     of the source gets an ordinary single-use invitation (the invites page
     lists them, labelled with their names; the source's GMs are invited as
