@@ -637,6 +637,29 @@ describe("the session form · making a series", () => {
     );
   });
 
+  it("won't make a series until the campaign has a time zone (#1731)", async () => {
+    const user = userEvent.setup();
+    setup({ campaign: { ...CAMPAIGN, timezone: null } });
+    await openSeries(user);
+
+    // This device's zone is what one session is read in, and never a series.
+    expect(document.body.textContent).not.toMatch(/your device’s time zone/);
+    expect(
+      screen.getByText(/before you make a series\. Its sessions follow the campaign’s clock\./),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Set the campaign’s time zone" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/settings/general",
+    );
+
+    await setTime("Starting", "2026-09-21", "8");
+    await user.click(screen.getByRole("button", { name: "Make the series" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Set the campaign’s time zone, then make the series.",
+    );
+    expect(seriesApi.createSeries).not.toHaveBeenCalled();
+  });
+
   it("asks for the first evening, and for an end it was told to have", async () => {
     const user = userEvent.setup();
     setup();

@@ -135,6 +135,35 @@ it("posts a rumour about no quest yet (D196, W10)", async () => {
   );
 });
 
+describe("a rumour, and the campaign's quests (#1751)", () => {
+  const post = async (user) => {
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Something in the harbour");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "Heard at the ferry.");
+    await user.click(screen.getByRole("button", { name: "Post" }));
+    expect(api.startThread).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ kind: "rumour", about: null }));
+  };
+
+  it("posts when there are none", async () => {
+    const user = userEvent.setup();
+    api.fetchQuestPages.mockResolvedValue([]);
+    renderForm();
+    await screen.findByRole("button", { name: /Who can see this/ });
+    await user.click(screen.getByRole("radio", { name: "A rumor" }));
+    expect(await screen.findByText("There’s no quest yet. This one can start without one.")).toBeInTheDocument();
+    await post(user);
+  });
+
+  it("posts when they would not load, and says that is what happened", async () => {
+    const user = userEvent.setup();
+    api.fetchQuestPages.mockRejectedValue(new Error("no"));
+    renderForm();
+    await screen.findByRole("button", { name: /Who can see this/ });
+    await user.click(screen.getByRole("radio", { name: "A rumor" }));
+    expect(await screen.findByText("Quest Board couldn’t load the quests. This one can start without one.")).toBeInTheDocument();
+    await post(user);
+  });
+});
+
 it("is about the session a Talk tab started it from, and can be about nothing", async () => {
   const user = userEvent.setup();
   api.fetchSession.mockResolvedValue({ id: "s13", number: 13, title: "The Drowned Halls" });

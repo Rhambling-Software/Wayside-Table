@@ -1,0 +1,1 @@
+- **[webapp] A rumor can be posted in a campaign with no quests.** The page said it could start without one and then refused to post it. When the list of quests can't be loaded, the page now says that instead of saying there are none. (#1751)

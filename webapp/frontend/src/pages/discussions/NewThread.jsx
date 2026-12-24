@@ -214,6 +214,7 @@ export default function NewThread() {
   const [aboutChoice, setAboutChoice] = useState(undefined);
   const [quest, setQuest] = useState("");
   const [quests, setQuests] = useState(null);
+  const [questsFailed, setQuestsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [tried, setTried] = useState(false);
@@ -236,7 +237,10 @@ export default function NewThread() {
         // yet, and picking one is the writer's choice, not a default.
         setQuests(Array.isArray(list) ? list : []);
       })
-      .catch(() => setQuests([]));
+      .catch(() => {
+        setQuests([]);
+        setQuestsFailed(true);
+      });
   }, [kind, quests, campaignId]);
 
   const dirty = !done && Boolean(title.trim() || body.trim());
@@ -309,7 +313,9 @@ export default function NewThread() {
             <div className="form__row">
               <span className="form__lab">About which quest</span>
               <p className="form__hint">
-                There’s no quest yet. This one can start without one.
+                {questsFailed
+                  ? "Quest Board couldn’t load the quests. This one can start without one."
+                  : "There’s no quest yet. This one can start without one."}
               </p>
             </div>
           ) : (
@@ -360,12 +366,7 @@ export default function NewThread() {
           </Banner>
         )}
         <FormActions>
-          <Button
-            type="submit"
-            variant="primary"
-            busy={busy}
-            why={noQuest ? "A rumor needs a quest." : undefined}
-          >
+          <Button type="submit" variant="primary" busy={busy}>
             {busy ? "Posting…" : kind === "question" ? "Ask" : "Post"}
           </Button>
           <Button

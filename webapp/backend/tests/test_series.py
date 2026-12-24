@@ -562,7 +562,28 @@ async def test_monthly_by_weekday_skips_months_without_nth():
 # ── API surface ──────────────────────────────────────────────────────────────
 
 
+async def test_a_series_needs_the_campaigns_time_zone(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    """Without one it was scheduled in UTC, hours from the time that was typed."""
+    assert campaign.timezone is None
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/series",
+        json={
+            "cadence": "weekly",
+            "weekday": 2,
+            "time_of_day": "19:00:00",
+            "start_date": "2026-08-01",
+            "default_duration_minutes": 180,
+        },
+    )
+    assert resp.status_code == 422
+    assert "no time zone" in resp.json()["detail"]
+    assert await series_service.list_series(db, campaign.id) == []
+
+
 async def test_create_series_endpoint_gm(gm_client: AsyncClient, campaign: Campaign):
+    campaign.timezone = "America/Chicago"
     resp = await gm_client.post(
         f"/api/campaigns/{campaign.id}/series",
         json={

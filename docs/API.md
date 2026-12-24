@@ -4599,7 +4599,7 @@ Creates a recurring series for a campaign. Requires GM role.
 ```
 
 **Error responses:**
-- `422`: Both `until_date` and `count` supplied, or `until_date` before `start_date`
+- `422`: Both `until_date` and `count` supplied, `until_date` before `start_date`, or the campaign has no `timezone`
 
 ---
 

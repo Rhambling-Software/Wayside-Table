@@ -1,0 +1,1 @@
+- **[webapp] A repeating session needs the campaign's time zone.** Without one, the sessions were set up in UTC, hours away from the time that was typed. The form now asks for the time zone first and links to the setting. Series you already have are unchanged. (#1731)

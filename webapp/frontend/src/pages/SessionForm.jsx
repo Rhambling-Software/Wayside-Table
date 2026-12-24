@@ -275,6 +275,10 @@ export default function SessionForm({ editing = false }) {
   useDeclareCampaign(campaignId ?? null, editing ? session.result : null);
 
   const timezone = campaign.result?.timezone ?? null;
+  /* A single session is sent as an instant, so this device's clock will do. A
+     series is a wall clock kept in the campaign's zone, so it can't be made
+     until there is one (#1731). */
+  const zoneless = Boolean(campaign.result) && !timezone;
   const isGm = mine.status === "done" && mine.result?.my_role === "gm";
 
   /* The campaign's own preference for a new session, which the templates set
@@ -408,6 +412,7 @@ export default function SessionForm({ editing = false }) {
   const check = () => {
     if (editing) return null;
     if (recurring) {
+      if (zoneless) return "Set the campaign’s time zone, then make the series.";
       if (!startDate || slots[0].length < 16) return "Choose a day and a time for the first one.";
       return endProblem(endMode, untilDate, count);
     }
@@ -568,7 +573,7 @@ export default function SessionForm({ editing = false }) {
       : "When";
   const whenZone = timezone ? (
     <span className="faint qb-sform__zone"> · {timezone}, the campaign’s time zone</span>
-  ) : (
+  ) : series ? null : (
     <span className="slot__warn qb-sform__zone">
       {" "}
       <Icon name="warning" /> your device’s time zone, {zone}. The campaign has no time zone yet.
@@ -788,7 +793,9 @@ export default function SessionForm({ editing = false }) {
                   >
                     Set the campaign’s time zone
                   </a>{" "}
-                  so that a Monday is the same day to everyone.
+                  {series
+                    ? "before you make a series. Its sessions follow the campaign’s clock."
+                    : "so that a Monday is the same day to everyone."}
                 </p>
               )}
             </div>

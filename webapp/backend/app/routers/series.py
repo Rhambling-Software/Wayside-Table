@@ -20,7 +20,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.database import get_db
-from app.models.campaign import CampaignMember, MemberRole
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.session_series import SessionSeries
 from app.models.user import User
@@ -108,6 +108,17 @@ async def create_series(
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SeriesResponse:
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or not campaign.timezone:
+        # A series is a wall clock kept in the campaign's zone. Without one it
+        # would be scheduled in UTC, which nobody at the table asked for (#1731).
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "This campaign has no time zone, so a series can't be scheduled. "
+                "Set one in the campaign's settings, then try again."
+            ),
+        )
     series = await series_service.create_series(db, campaign_id, current_user, data)
     return SeriesResponse.model_validate(series)
 
