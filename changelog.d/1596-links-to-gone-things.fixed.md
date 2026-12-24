@@ -1,0 +1,1 @@
+- **[webapp] A wiki page's facts and events can be edited after something they link to is deleted for good.** One dead link used to stop every change to the list. It is now left out when you save, and the fact or event stays. (#1596)

@@ -1255,76 +1255,81 @@ def _lore_response(
     )
 
 
+async def _links_to_drop(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    model,
+    keys: tuple[str, ...],
+    rows: list,
+    stored: list[dict] | None,
+    refusal: str,
+) -> set[uuid.UUID]:
+    """The ids *rows* hold under *keys* that name no *model* of this campaign
+    any more, for the caller to leave out (#1596).
+
+    Only an id the page already had (*stored*) is let go like this: what it
+    named has been deleted for good since, and the person editing another row
+    can neither see that nor mend it. Any other id is a mistake and is refused.
+    """
+    ids = {getattr(row, key) for row in rows for key in keys} - {None}
+    if not ids:
+        return set()
+    found = await db.scalars(
+        sel(model.id).where(model.campaign_id == campaign_id, model.id.in_(ids))
+    )
+    gone = ids - set(found)
+    had = {str(row.get(key)) for row in stored or [] for key in keys}
+    if any(str(missing) not in had for missing in gone):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refusal
+        )
+    return gone
+
+
+def _kept_link(value: uuid.UUID | None, gone: set[uuid.UUID]) -> str | None:
+    return str(value) if value is not None and value not in gone else None
+
+
 async def _normalise_sidebar_fields(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     fields: list["LoreSidebarFieldInput"] | None,
+    *,
+    stored: list[dict] | None = None,
 ) -> list[dict]:
+    """*fields* checked and ready to store. *stored* is what the page holds
+    now, when it is an edit (:func:`_links_to_drop`)."""
     from app.models.lore_entry import LoreEntry
     from app.models.session import Session as SessionModel
 
     if not fields:
         return []
-    entry_ids = {
-        field.related_entry_id for field in fields if field.related_entry_id is not None
-    }
-    session_ids = {
-        session_id
-        for field in fields
-        for session_id in (field.start_session_id, field.end_session_id)
-        if session_id is not None
-    }
-    if entry_ids:
-        found_entry_ids = set(
-            (
-                await db.execute(
-                    sel(LoreEntry.id).where(
-                        LoreEntry.campaign_id == campaign_id,
-                        LoreEntry.id.in_(entry_ids),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if found_entry_ids != entry_ids:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="A sidebar field can link only to pages in this campaign.",
-            )
-    if session_ids:
-        found_session_ids = set(
-            (
-                await db.execute(
-                    sel(SessionModel.id).where(
-                        SessionModel.campaign_id == campaign_id,
-                        SessionModel.id.in_(session_ids),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if found_session_ids != session_ids:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="A sidebar field can refer only to sessions in this campaign.",
-            )
+    gone = await _links_to_drop(
+        db,
+        campaign_id,
+        LoreEntry,
+        ("related_entry_id",),
+        fields,
+        stored,
+        "A sidebar field can link only to pages in this campaign.",
+    ) | await _links_to_drop(
+        db,
+        campaign_id,
+        SessionModel,
+        ("start_session_id", "end_session_id"),
+        fields,
+        stored,
+        "A sidebar field can refer only to sessions in this campaign.",
+    )
     return [
         {
             "id": field.id or str(uuid.uuid4()),
             "label": field.label.strip(),
             "value": field.value.strip(),
             "visibility": field.visibility,
-            "related_entry_id": str(field.related_entry_id)
-            if field.related_entry_id
-            else None,
-            "start_session_id": str(field.start_session_id)
-            if field.start_session_id
-            else None,
-            "end_session_id": str(field.end_session_id)
-            if field.end_session_id
-            else None,
+            "related_entry_id": _kept_link(field.related_entry_id, gone),
+            "start_session_id": _kept_link(field.start_session_id, gone),
+            "end_session_id": _kept_link(field.end_session_id, gone),
             **(
                 {"audience": field.audience.model_dump(mode="json")}
                 if field.audience is not None
@@ -1339,83 +1344,38 @@ async def _normalise_timeline_events(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     events: list["LoreTimelineEventInput"] | None,
+    *,
+    stored: list[dict] | None = None,
 ) -> list[dict]:
+    """*events* checked and ready to store. *stored* is what the page holds
+    now, when it is an edit (:func:`_links_to_drop`)."""
     from app.models.lore_entry import LoreEntry
     from app.models.milestone import Milestone
     from app.models.session import Session as SessionModel
 
     if not events:
         return []
-    entry_ids = {
-        event.related_entry_id for event in events if event.related_entry_id is not None
-    }
-    session_ids = {
-        session_id
-        for event in events
-        for session_id in (
-            event.session_id,
-            event.start_session_id,
-            event.end_session_id,
+    gone: set[uuid.UUID] = set()
+    for model, keys, refusal in (
+        (
+            LoreEntry,
+            ("related_entry_id",),
+            "A timeline event can link only to pages in this campaign.",
+        ),
+        (
+            SessionModel,
+            ("session_id", "start_session_id", "end_session_id"),
+            "A timeline event can refer only to sessions in this campaign.",
+        ),
+        (
+            Milestone,
+            ("milestone_id",),
+            "A timeline event can refer only to milestones in this campaign.",
+        ),
+    ):
+        gone |= await _links_to_drop(
+            db, campaign_id, model, keys, events, stored, refusal
         )
-        if session_id is not None
-    }
-    milestone_ids = {
-        event.milestone_id for event in events if event.milestone_id is not None
-    }
-    if entry_ids:
-        found_entry_ids = set(
-            (
-                await db.execute(
-                    sel(LoreEntry.id).where(
-                        LoreEntry.campaign_id == campaign_id,
-                        LoreEntry.id.in_(entry_ids),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if found_entry_ids != entry_ids:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="A timeline event can link only to pages in this campaign.",
-            )
-    if session_ids:
-        found_session_ids = set(
-            (
-                await db.execute(
-                    sel(SessionModel.id).where(
-                        SessionModel.campaign_id == campaign_id,
-                        SessionModel.id.in_(session_ids),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if found_session_ids != session_ids:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="A timeline event can refer only to sessions in this campaign.",
-            )
-    if milestone_ids:
-        found_milestone_ids = set(
-            (
-                await db.execute(
-                    sel(Milestone.id).where(
-                        Milestone.campaign_id == campaign_id,
-                        Milestone.id.in_(milestone_ids),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if found_milestone_ids != milestone_ids:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="A timeline event can refer only to milestones in this campaign.",
-            )
     # In-world dates (#126, C10): checked against the campaign's calendar and
     # stored with their sort number. A named age is plain text with a position.
     from app.services import world_calendar_service
@@ -1456,17 +1416,11 @@ async def _normalise_timeline_events(
             if isinstance(event.details, str) and event.details.strip()
             else None,
             "visibility": event.visibility,
-            "related_entry_id": str(event.related_entry_id)
-            if event.related_entry_id
-            else None,
-            "session_id": str(event.session_id) if event.session_id else None,
-            "milestone_id": str(event.milestone_id) if event.milestone_id else None,
-            "start_session_id": str(event.start_session_id)
-            if event.start_session_id
-            else None,
-            "end_session_id": str(event.end_session_id)
-            if event.end_session_id
-            else None,
+            "related_entry_id": _kept_link(event.related_entry_id, gone),
+            "session_id": _kept_link(event.session_id, gone),
+            "milestone_id": _kept_link(event.milestone_id, gone),
+            "start_session_id": _kept_link(event.start_session_id, gone),
+            "end_session_id": _kept_link(event.end_session_id, gone),
             **(
                 {"audience": event.audience.model_dump(mode="json")}
                 if event.audience is not None
@@ -6729,7 +6683,9 @@ async def update_lore_entry(
     sidebar_in = timeline_in = None
     if "sidebar_fields" in updates:
         sidebar_in = _normalise_item_audiences(
-            await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields),
+            await _normalise_sidebar_fields(
+                db, campaign_id, data.sidebar_fields, stored=entry.sidebar_fields
+            ),
             reader,
             owner_role=owner_role,
             existing=wiki_audience.visible_items(
@@ -6741,7 +6697,9 @@ async def update_lore_entry(
         )
     if "timeline_events" in updates:
         timeline_in = _normalise_item_audiences(
-            await _normalise_timeline_events(db, campaign_id, data.timeline_events),
+            await _normalise_timeline_events(
+                db, campaign_id, data.timeline_events, stored=entry.timeline_events
+            ),
             reader,
             owner_role=owner_role,
             existing=wiki_audience.visible_items(
