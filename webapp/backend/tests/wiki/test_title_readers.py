@@ -589,6 +589,7 @@ NOT_A_PAGE = {
     ("services/discussion_service.py", "make_canon", "payload"),
     ("services/discussion_service.py", "open_thread_titles", "T"),
     ("services/discussion_service.py", "open_thread_titles", "row"),
+    ("services/discussion_service.py", "texts_naming", "DiscussionThread"),
     ("services/discussion_service.py", "update_thread", "payload"),
     ("services/discussion_telling.py", "_line", "thread"),
     ("services/discussion_telling.py", "needs_you", "T"),

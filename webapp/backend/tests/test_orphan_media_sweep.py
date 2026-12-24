@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.models.campaign import Campaign
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.map import Atlas, Map
 from app.services import files_service
 from app.tasks.celery_app import celery_app
 from app.tasks.reminder_tasks import (
@@ -126,6 +128,67 @@ async def test_a_live_campaign_is_never_touched(run, media_root, campaign: Campa
     await run()
 
     assert base.exists()
+
+
+def _item(base, folder: str, item_id, *, old: bool = True):
+    directory = base / folder / str(item_id)
+    directory.mkdir(parents=True)
+    (directory / "image.png").write_bytes(b"x")
+    if old:
+        _age_tree(directory)
+    return directory
+
+
+async def _rows(db, campaign: Campaign):
+    """A binned map and a binned page: a row in the bin owns its files."""
+    gone = datetime.now(timezone.utc)
+    atlas = Atlas(campaign_id=campaign.id, name="Coast", audience_kind="table")
+    page = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Marek",
+        body="",
+        deleted_at=gone,
+    )
+    db.add_all([atlas, page])
+    await db.flush()
+    chart = Map(
+        campaign_id=campaign.id,
+        atlas_id=atlas.id,
+        name="Bay",
+        audience_kind="table",
+        deleted_at=gone,
+    )
+    db.add(chart)
+    await db.flush()
+    return chart.id, page.id
+
+
+@pytest.mark.parametrize("public", [False, True])
+async def test_a_live_campaigns_ownerless_maps_and_pictures_go(
+    run, media_root, db, campaign: Campaign, public
+):
+    """What a purge could not remove used to stay for good (#1598)."""
+    map_id, page_id = await _rows(db, campaign)
+    base = _make(media_root, campaign.id, public=public)
+    owned = [_item(base, "maps", map_id), _item(base, "lore", page_id)]
+    fresh = _item(base, "maps", uuid.uuid4(), old=False)
+    orphans = [_item(base, "maps", uuid.uuid4()), _item(base, "lore", uuid.uuid4())]
+
+    totals = await run()
+
+    assert not any(path.exists() for path in orphans)
+    assert all(path.exists() for path in [*owned, fresh, base / "maps" / "m1"])
+    assert totals == {"removed": 2, "bytes": 2, "files": 2, "failed": 0}
+
+
+async def test_an_empty_table_is_not_believed(run, media_root, campaign: Campaign):
+    """A restore loads one table at a time."""
+    base = _make(media_root, campaign.id)
+    kept = [_item(base, "maps", uuid.uuid4()), _item(base, "lore", uuid.uuid4())]
+
+    assert (await run())["removed"] == 0
+    assert all(path.exists() for path in kept)
 
 
 async def test_a_trashed_campaign_keeps_its_files(

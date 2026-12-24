@@ -1976,20 +1976,25 @@ def _reencode(data: bytes, mime: str, limit: int, scale: int = 1) -> tuple[str, 
 
 def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
     """Validate MIME type, re-encode through Pillow, strip EXIF, save
-    privately, and return the authorised route's URL (#894)."""
-    ext, clean_bytes = validate_and_reencode(data, max_pixels=PICTURE_MAX_PIXELS)
+    privately, and return the authorised route's URL (#894).
 
-    # Remove any previous image for this entry before writing the new one,
-    # including a public one from before #894.
-    delete_image(campaign_id, entry_id)
-    dest_dir = _media_dir(campaign_id, entry_id)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-
-    filename = f"image{ext}"
-    dest_path = dest_dir / filename
-    dest_path.write_bytes(clean_bytes)
-
-    version = hashlib.sha256(clean_bytes).hexdigest()[:12]
+    The new picture is written whole outside the page's directory and moved
+    in, and only then does the old one go: a disk that is full must not cost
+    the page the picture it had (#1598)."""
+    staged, ext, version = stage_picture(data)
+    try:
+        dest_dir = _media_dir(campaign_id, entry_id)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_path = dest_dir / f"image{ext}"
+        staged.replace(dest_path)
+    finally:
+        staged.unlink(missing_ok=True)
+    # The one before may have had another extension, or be a public one from
+    # before #894.
+    for other in dest_dir.iterdir():
+        if other != dest_path:
+            other.unlink(missing_ok=True)
+    _remove_dir_files(_legacy_dir(campaign_id, entry_id))
     return image_route_url(campaign_id, entry_id, version)
 
 
@@ -2234,7 +2239,11 @@ def stage_picture(data: bytes) -> tuple[Path, str, str]:
     staging = Path(settings.media_root) / _PRIVATE_ROOT / ".staging"
     staging.mkdir(parents=True, exist_ok=True)
     path = staging / f"{uuid.uuid4().hex}{ext}"
-    path.write_bytes(clean_bytes)
+    try:
+        path.write_bytes(clean_bytes)
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
     return path, ext, hashlib.sha256(clean_bytes).hexdigest()[:12]
 
 

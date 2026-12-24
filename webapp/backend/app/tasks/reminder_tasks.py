@@ -4962,7 +4962,8 @@ def purge_trashed_lore_entries() -> None:
     """Permanently delete wiki entries whose grace period has elapsed (#408).
 
     Runs daily via Celery Beat. This is the only place a lore entry is actually
-    removed, and the only place its version history goes with it.
+    removed, and the only place its version history goes with it. Its picture
+    and attached files go from the disk once that has committed (#1598).
     """
     import asyncio
 
@@ -4975,11 +4976,12 @@ async def _purge_trashed_lore_entries_async() -> dict[str, int]:
 
     from app.database import task_session
     from app.models.lore_entry import LoreEntry
-    from app.services import audit_service, trash_service
+    from app.services import audit_service, stored_files, trash_service
     from app.services.settings_service import get_trash_retention_days
 
     logger = logging.getLogger(__name__)
     counts = {"considered": 0, "purged": 0}
+    files = []
 
     async with task_session() as db:
         retention_days = await get_trash_retention_days(db)
@@ -4995,6 +4997,7 @@ async def _purge_trashed_lore_entries_async() -> dict[str, int]:
             )
             if entry is None:
                 continue
+            files += await stored_files.files_of_page(db, entry)
             # Hard delete: the FK cascade takes the version history with it,
             # which is the whole point of having waited.
             await db.delete(entry)
@@ -5021,6 +5024,10 @@ async def _purge_trashed_lore_entries_async() -> dict[str, int]:
             },
         )
         await db.commit()
+        # After the commit, like a purged map's: a delete that failed must not
+        # have removed the files of a page that is still there.
+        for f in files:
+            stored_files.remove_from_disk(f)
         logger.info(
             "purge_trashed_lore_entries: purged=%d considered=%d retention_days=%d",
             counts["purged"],
@@ -10122,7 +10129,9 @@ async def _sweep_legacy_lore_images_async() -> dict[str, int]:
     name="app.tasks.reminder_tasks.sweep_orphan_campaign_media",
 )
 def sweep_orphan_campaign_media() -> None:
-    """Remove campaign media directories that no campaign row owns (#1075).
+    """Remove campaign media directories that no campaign row owns (#1075),
+    and, inside a campaign's own, the directories of maps and page pictures
+    that no map or page row owns (#1598).
 
     Runs daily via Celery Beat. Idempotent; safe beside imports and uploads
     (see ORPHAN_MEDIA_MIN_AGE_HOURS).
@@ -10132,6 +10141,84 @@ def sweep_orphan_campaign_media() -> None:
     asyncio.run(_sweep_orphan_campaign_media_async())
 
 
+def _remove_old_media_dir(directory, cutoff: float, totals: dict[str, int]) -> bool:
+    """Remove one ownerless media *directory* unless something in it changed
+    after *cutoff*, counting into *totals*. True when it went."""
+    import logging
+
+    from app.services import files_service
+
+    logger = logging.getLogger(__name__)
+    try:
+        newest, size, files = files_service.tree_stats(directory)
+        if newest > cutoff:
+            return False
+        files_service.remove_campaign_dir(directory)
+    except (OSError, ValueError) as exc:
+        totals["failed"] += 1
+        logger.warning(
+            "sweep_orphan_campaign_media: could not remove %s: %s", directory, exc
+        )
+        return False
+    totals["removed"] += 1
+    totals["bytes"] += size
+    totals["files"] += files
+    logger.info(
+        "sweep_orphan_campaign_media: removed %s bytes=%d files=%d",
+        directory,
+        size,
+        files,
+    )
+    return True
+
+
+def _dirs_named_by_id(parent) -> dict:
+    """``{id: directory}`` for the real directories in *parent* whose name is
+    a UUID. Anything else there is not the sweep's to judge."""
+    import uuid as _uuid
+
+    found = {}
+    try:
+        entries = list(parent.iterdir())
+    except OSError:
+        return found  # no such directory yet
+    for entry in entries:
+        try:
+            item_id = _uuid.UUID(entry.name)
+        except ValueError:
+            continue
+        if not entry.is_symlink() and entry.is_dir():
+            found[item_id] = entry
+    return found
+
+
+async def _ownerless_item_dirs(db, campaign_dirs: list) -> list:
+    """The map and page-picture directories inside *campaign_dirs* that no row
+    owns: what a purge could not remove. A row in the bin still owns its files.
+
+    A table with no rows at all is not believed, for the reason an empty
+    campaigns table is not: a restore loads one table at a time."""
+    from sqlalchemy import select
+
+    from app.models.lore_entry import LoreEntry
+    from app.models.map import Map
+
+    ownerless = []
+    for folder, model in (("maps", Map), ("lore", LoreEntry)):
+        found = [
+            pair
+            for directory in campaign_dirs
+            if not (directory / folder).is_symlink()
+            for pair in _dirs_named_by_id(directory / folder).items()
+        ]
+        if not found:
+            continue
+        owned = set((await db.execute(select(model.id))).scalars().all())
+        if owned:
+            ownerless += [path for item_id, path in found if item_id not in owned]
+    return ownerless
+
+
 async def _sweep_orphan_campaign_media_async(
     min_age_hours: float = ORPHAN_MEDIA_MIN_AGE_HOURS,
 ) -> dict[str, int]:
@@ -10139,7 +10226,6 @@ async def _sweep_orphan_campaign_media_async(
     ``failed``."""
     import logging
     import time
-    import uuid as _uuid
 
     from sqlalchemy import select
 
@@ -10153,20 +10239,10 @@ async def _sweep_orphan_campaign_media_async(
     cutoff = time.time() - min_age_hours * 3600
 
     # Candidates first, from the disk alone.
-    candidates: dict[_uuid.UUID, list] = {}
+    candidates: dict = {}
     for root in files_service.campaign_media_roots():
-        try:
-            entries = list(root.iterdir())
-        except OSError:
-            continue  # no such root yet
-        for entry in entries:
-            try:
-                campaign_id = _uuid.UUID(entry.name)
-            except ValueError:
-                continue
-            if entry.is_symlink() or not entry.is_dir():
-                continue
-            candidates.setdefault(campaign_id, []).append(entry)
+        for campaign_id, directory in _dirs_named_by_id(root).items():
+            candidates.setdefault(campaign_id, []).append(directory)
 
     if candidates:
         # Trashed campaigns have a row too and are deliberately included: the
@@ -10190,6 +10266,9 @@ async def _sweep_orphan_campaign_media_async(
             any_campaign = (
                 await db.execute(select(Campaign.id).limit(1))
             ).first() is not None
+            item_dirs = await _ownerless_item_dirs(
+                db, [d for i in existing for d in candidates[i]]
+            )
 
         if not any_campaign:
             logger.warning(
@@ -10200,36 +10279,14 @@ async def _sweep_orphan_campaign_media_async(
             )
             return totals
 
+        for directory in item_dirs:
+            _remove_old_media_dir(directory, cutoff, totals)
         for campaign_id, directories in candidates.items():
             if campaign_id in existing:
                 continue
-            kept = False
-            for directory in directories:
-                try:
-                    newest, size, files = files_service.tree_stats(directory)
-                    if newest > cutoff:
-                        kept = True
-                        continue
-                    files_service.remove_campaign_dir(directory)
-                except (OSError, ValueError) as exc:
-                    kept = True
-                    totals["failed"] += 1
-                    logger.warning(
-                        "sweep_orphan_campaign_media: could not remove %s: %s",
-                        directory,
-                        exc,
-                    )
-                    continue
-                totals["removed"] += 1
-                totals["bytes"] += size
-                totals["files"] += files
-                logger.info(
-                    "sweep_orphan_campaign_media: removed %s bytes=%d files=%d",
-                    directory,
-                    size,
-                    files,
-                )
-            if kept:
+            # Every one is tried, so not a generator.
+            gone = [_remove_old_media_dir(d, cutoff, totals) for d in directories]
+            if not all(gone):
                 continue  # something of this id is still in use: leave its state
             # The map walk's own state for this id, under the same age rule.
             state = map_tiles.import_walk_state_path(campaign_id)

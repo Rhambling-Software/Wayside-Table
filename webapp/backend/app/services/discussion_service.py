@@ -1630,6 +1630,32 @@ async def make_canon(
     return entry.id
 
 
+# ── For the Files page ───────────────────────────────────────────────────────
+
+
+async def texts_naming(
+    db: AsyncSession, campaign_id: uuid.UUID, needle: str
+) -> list[tuple[uuid.UUID, str, list[str]]]:
+    """``(thread id, title, post bodies)`` for each of the campaign's threads
+    with a post that contains *needle*, so the Files page can say a discussion
+    still uses a file (#1598). For a GM only: a GM is in every audience (D97).
+    Hidden posts count, since one can be shown again."""
+    rows = await db.execute(
+        select(DiscussionThread.id, DiscussionThread.title, DiscussionPost.body)
+        .join(DiscussionPost, DiscussionPost.thread_id == DiscussionThread.id)
+        .where(
+            DiscussionThread.campaign_id == campaign_id,
+            DiscussionThread.deleted_at.is_(None),
+            DiscussionPost.body.icontains(needle, autoescape=True),
+        )
+        .order_by(DiscussionThread.created_at, DiscussionPost.created_at)
+    )
+    found: dict[uuid.UUID, tuple[uuid.UUID, str, list[str]]] = {}
+    for thread_id, title, body in rows:
+        found.setdefault(thread_id, (thread_id, title, []))[2].append(body)
+    return list(found.values())
+
+
 __all__ = [
     "ABOUT_FOR_KIND",
     "CANON_AUDIENCES",
@@ -1639,4 +1665,5 @@ __all__ = [
     "WRITERS_EDIT_OWN_POSTS",
     "DiscussionError",
     "ThreadContext",
+    "texts_naming",
 ]

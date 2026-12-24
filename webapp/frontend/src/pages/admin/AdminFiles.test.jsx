@@ -97,7 +97,7 @@ describe("Admin → Files", () => {
     await waitFor(() => expect(api.fetchAdminFiles).toHaveBeenLastCalledWith(expect.objectContaining({ campaign_id: "c2" })));
     await userEvent.selectOptions(screen.getByLabelText("Came from"), "downloaded");
     await waitFor(() => expect(api.fetchAdminFiles).toHaveBeenLastCalledWith(expect.objectContaining({ downloaded: "true" })));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Not used by any page" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Not used anywhere" }));
     await waitFor(() => expect(api.fetchAdminFiles).toHaveBeenLastCalledWith(expect.objectContaining({ unused: true })));
   });
 

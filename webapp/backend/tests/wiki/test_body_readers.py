@@ -116,13 +116,10 @@ PAGE_TEXT_RAW = {
         "Wiki health's Bring it in (#1181, require_gm): a GM editing the page, "
         "like Link it; the stored text is edited whole, addresses replaced"
     ),
-    ("services/stored_files.py", "_references", "page"): (
+    ("services/stored_files.py", "_texts", "page"): (
         "the Files page (#1181, require_gm): finds which stored files a page's "
-        "text points at, to say whether one is still used; the text is not shown"
-    ),
-    ("services/stored_files.py", "excerpts", "page"): (
-        "the Files page (#1181, require_gm): the lines that point at a file "
-        "about to be removed, for the GM who would break them"
+        "text points at, and shows the lines that point at a file about to be "
+        "removed to the GM who would break them"
     ),
     ("services/planning_service.py", "planning_view", "entry"): (
         "the GM's own Planning page (require_gm): the top ':::gm' block is "
@@ -158,6 +155,7 @@ NOT_A_PAGE = {
     ("services/discussion_service.py", "create_thread", "payload"),
     ("services/discussion_service.py", "make_canon", "post"),
     ("services/discussion_service.py", "reply", "payload"),
+    ("services/discussion_service.py", "texts_naming", "DiscussionPost"),
     ("services/lore_service.py", "approve_lore_proposal", "entry"),  # a proposal
     ("services/wiki_text.py", "append_gm_note", "split"),
     ("services/wiki_text.py", "replace_legacy", "split"),

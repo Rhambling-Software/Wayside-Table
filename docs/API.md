@@ -11197,19 +11197,19 @@ A `file`:
 }
 ```
 
-`added_by`, `page` and `map` are `null` when there's none. `reason` is `page_deleted` or `no_record` for a file that isn't in use, and `null` otherwise. `preview` carries `thumbnail_url` for `image`, `text_url` for `text`, and `pages` for `pdf`.
+`added_by`, `page` and `map` are `null` when there's none. `used_on` lists the pages and discussions that show or point at the file. `reason` is `not_in_text`, `page_deleted` or `no_record` for a file that isn't in use, and `null` otherwise. A file on a deleted page is still in use while another page or a discussion points at it. `preview` carries `thumbnail_url` for `image`, `text_url` for `text`, and `pages` for `pdf`.
 
 ---
 
 ### `GET /api/campaigns/{campaign_id}/stored-files/{file_id}`
 
-Returns 1 file, with the lines of page text that point at it, so a GM can see what removing it would break. Requires GM role.
+Returns 1 file, with the lines of text in pages and discussions that point at it, so a GM can see what removing it would break. Requires GM role.
 
 **Response `200`:** the file, as above, plus
 ```json
 { "excerpts": [{ "id": "uuid", "title": "string", "lines": ["string"] }] }
 ```
-`lines` holds up to 3 lines of the page's text (300 characters each) that contain the file's address. It's empty for a file that isn't an attachment.
+`id` and `title` are a page's or a discussion's. `lines` holds up to 3 lines of its text (300 characters each) that contain the file's address. It's empty for a file that isn't an attachment.
 
 - `404`: `"Quest Board can't find that. Check the link and try again."`
 
@@ -11224,7 +11224,7 @@ Removes a file. A file that something still uses isn't removed until `confirm=tr
 **Response `204`:** no body.
 
 - `404`: `"Quest Board can't find that. Check the link and try again."`
-- `409`: `{"detail": "Something still uses this file. Remove it anyway?", "excerpts": [...]}`. `excerpts` is as for the single file, and lists the pages that point at it.
+- `409`: `{"detail": "Something still uses this file. Remove it anyway?", "excerpts": [...]}`. `excerpts` is as for the single file, and lists the pages and discussions that point at it.
 
 ---
 

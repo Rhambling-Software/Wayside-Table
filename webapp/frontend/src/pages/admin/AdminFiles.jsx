@@ -240,7 +240,7 @@ export default function AdminFiles() {
               <Select label="Came from" value={filters.origin} onChange={(e) => set({ origin: e.target.value })} options={ORIGINS} />
             </div>
             <div className="files__checks">
-              <Check label="Not used by any page" checked={filters.unused} onChange={(unused) => set({ unused })} />
+              <Check label="Not used anywhere" checked={filters.unused} onChange={(unused) => set({ unused })} />
               {active && (
                 <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>
                   Clear the filters

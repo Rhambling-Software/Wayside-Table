@@ -329,6 +329,8 @@ async def test_a_picture_chosen_while_it_was_fetched_keeps_its_file_and_address(
 
     def gm_uploads_meanwhile(data):
         # The GM's upload lands after the fetch, before the claim.
+        # Put back first: an upload stages its picture the same way (#1598).
+        monkeypatch.setattr(image_service, "stage_picture", real)
         image_service.save_uploaded_image(_png((9, 9)), pf2e_campaign.id, entry.id)
         return real(data)
 

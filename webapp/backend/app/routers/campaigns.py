@@ -7313,13 +7313,14 @@ async def delete_lore_image(
 
     entry = await _picture_page(db, campaign_id, entry_id, current_user)
 
-    delete_image(campaign_id, entry_id)
     entry.image_url = None
     entry.image_source_url = None
     entry.image_fetched_at = None
     entry.image_added_by_id = None
     entry.image_added_at = None
     await db.commit()
+    # Only now: a commit that fails must not have cost the page its picture.
+    delete_image(campaign_id, entry_id)
 
 
 # ── Attachments and private files (lane 8 PR 5, #734, §3.8, W7) ────────────

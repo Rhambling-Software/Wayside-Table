@@ -138,7 +138,7 @@ describe("Settings → Files", () => {
     renderPage();
     expect(await screen.findByText("9.0 MB")).toBeInTheDocument();
     expect(screen.getByText(/in 5 files/)).toBeInTheDocument();
-    expect(screen.getByText(/2\.0 MB of it not used by any page/)).toBeInTheDocument();
+    expect(screen.getByText(/2\.0 MB of it not used anywhere/)).toBeInTheDocument();
 
     const inUse = screen.getByRole("heading", { name: "In use · 4" }).closest("section");
     // A picture is its thumbnail, named by its page.
@@ -157,14 +157,14 @@ describe("Settings → Files", () => {
 
   it("tells files on one page apart by their size and the day they were added", async () => {
     renderPage();
-    const apart = (await screen.findByRole("heading", { name: "Not used by any page · 1" })).closest("section");
+    const apart = (await screen.findByRole("heading", { name: "Not used anywhere · 1" })).closest("section");
     const name = within(apart).getByText(/^Picture on /, { selector: "p" });
     expect(name).toHaveTextContent(/Picture on .+ · \d.*B, .*\d{4}/);
   });
 
   it("lists files nothing uses apart, with why, so they can be cleared", async () => {
     renderPage();
-    const apart = (await screen.findByRole("heading", { name: "Not used by any page · 1" })).closest("section");
+    const apart = (await screen.findByRole("heading", { name: "Not used anywhere · 1" })).closest("section");
     expect(within(apart).getByText("No page uses it")).toBeInTheDocument();
     expect(within(apart).getByRole("button", { name: /^Remove Picture on Old Draft/ })).toBeInTheDocument();
   });
@@ -194,7 +194,7 @@ describe("Settings → Files", () => {
         expect.objectContaining({ content: "pdf", sort: "size", order: "desc" }),
       ),
     );
-    await userEvent.click(screen.getByRole("checkbox", { name: "Not used by any page" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Not used anywhere" }));
     await waitFor(() =>
       expect(api.fetchCampaignFiles).toHaveBeenLastCalledWith("c1", expect.objectContaining({ unused: true })),
     );
@@ -249,9 +249,9 @@ describe("Settings → Files", () => {
     const remove = await screen.findByRole("button", { name: /^Remove Picture on The Heron Stairs/ });
     await userEvent.click(remove);
     const dialog = await screen.findByRole("dialog", { name: /Remove picture on the heron stairs\?/i });
-    expect(within(dialog).getByText("A page uses this file. Removing it breaks the lines below.")).toBeInTheDocument();
+    expect(within(dialog).getByText("A page or discussion uses this file. Removing it breaks the lines below.")).toBeInTheDocument();
     expect(await within(dialog).findByText("![the stairs](/api/campaigns/c1/files/att-1)")).toBeInTheDocument();
-    expect(within(dialog).getByRole("list", { name: "Pages that use this file" })).toHaveTextContent("The Heron Stairs");
+    expect(within(dialog).getByRole("list", { name: "Where this file is used" })).toHaveTextContent("The Heron Stairs");
     // Nothing is removed until it is confirmed.
     expect(api.removeCampaignFile).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove file" }));

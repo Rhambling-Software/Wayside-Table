@@ -5,7 +5,7 @@
  * **What it shows.** The page each file is on, who added it and when, its
  * size, the address it was downloaded from (if it was), and whether anything
  * still uses it. Files nothing uses any more are listed apart, under "Not used
- * by any page", so they can be cleared. A grid and a table are the same list
+ * anywhere", so they can be cleared. A grid and a table are the same list
  * drawn two ways: the grid for a GM reviewing pictures, the table for one
  * counting bytes.
  *
@@ -245,7 +245,7 @@ function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
       onClose={() => !busy && onClose()}
       tier="confirm"
       title={file ? `Remove ${fileName(file).toLowerCase()}?` : "Remove"}
-      consequence={inUse ? "A page uses this file. Removing it breaks the lines below." : undefined}
+      consequence={inUse ? "A page or discussion uses this file. Removing it breaks the lines below." : undefined}
       confirmLabel="Remove file"
       confirmVariant="danger"
       busy={busy}
@@ -259,7 +259,7 @@ function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
       {inUse && !loadFailed && excerpts === null && <Busy>Finding the lines that use it…</Busy>}
       {inUse && loadFailed && <p className="faint">Quest Board couldn’t read the lines that use it.</p>}
       {excerpts && (
-        <ul className="files__excerpts" aria-label="Pages that use this file">
+        <ul className="files__excerpts" aria-label="Where this file is used">
           {excerpts.map((page) => (
             <li key={page.id}>
               <b>{page.title}</b>
@@ -350,7 +350,7 @@ function Files({ campaignId }) {
     <>
       <p className="files__total">
         <b>{fileSize(data.total_bytes)}</b> stored, in {files(data.file_count)}
-        {data.orphan_bytes > 0 && <> · {fileSize(data.orphan_bytes)} of it not used by any page</>}
+        {data.orphan_bytes > 0 && <> · {fileSize(data.orphan_bytes)} of it not used anywhere</>}
       </p>
       {data.limit_bytes ? (
         <Meter value={data.total_bytes} max={data.limit_bytes} label={`Storage used, of ${fileSize(data.limit_bytes)}`} />
@@ -396,7 +396,7 @@ function Files({ campaignId }) {
               />
             </div>
             <div className="files__checks">
-              <Check label="Not used by any page" checked={filters.unused} onChange={(unused) => set({ unused })} />
+              <Check label="Not used anywhere" checked={filters.unused} onChange={(unused) => set({ unused })} />
               <Check label="Handouts only" checked={filters.handout} onChange={(handout) => set({ handout })} />
               {active && (
                 <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>
@@ -430,7 +430,7 @@ function Files({ campaignId }) {
           )}
           {orphans.length > 0 && (
             <Section
-              title={`Not used by any page · ${orphans.length}`}
+              title={`Not used anywhere · ${orphans.length}`}
               className="files__orphans"
               first={items.length === 0}
             >
@@ -439,7 +439,7 @@ function Files({ campaignId }) {
                 view={view}
                 onView={setViewing}
                 onRemove={(f) => setRemoving(f)}
-                caption="Files not used by any page"
+                caption="Files not used anywhere"
               />
             </Section>
           )}

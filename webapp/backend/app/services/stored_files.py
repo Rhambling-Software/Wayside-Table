@@ -15,11 +15,12 @@ own. A file on disk that no row names is a fourth kind, ``disk``: an orphan the
 Files page can list and clear.
 
 **What "in use" means.** A page's own picture and a map's image are in use
-while their page or map is. An attachment is in use while its page is live
-and either it is not a picture (a PDF or text file is listed on its page), or
-the page is a handout, or some live page's text points at it
-(``/api/campaigns/{cid}/files/{id}``). A picture on a page whose text no longer
-points at it, a file on a deleted page, and a file on disk with no row are
+while their page or map is. An attachment is in use while some live page's
+text (its body, notes, summary, facts or timeline) or a discussion points at it
+(``/api/campaigns/{cid}/files/{id}``), whatever became of its own page (#1598);
+and, while its own page is live, when it is not a picture (a PDF or text file
+is listed on its page) or the page is a handout. A picture nothing points at
+any more, a deleted page's own files, and a file on disk with no row are
 *orphans*: listed apart, so they can be cleared.
 
 **Previews.** A thumbnail is made once, from the stored file (a map's from its
@@ -34,9 +35,9 @@ how many pages it has, and the page shows it through the viewer.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
-import shutil
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -50,14 +51,16 @@ from app.models.campaign import Campaign
 from app.models.lore_entry import LoreAttachment, LoreEntry, LoreType
 from app.models.map import Map
 from app.models.user import User
-from app.services import files_service, image_service
+from app.services import discussion_service, files_service, image_service
+
+logger = logging.getLogger(__name__)
 
 #: The longest side of a thumbnail, in pixels.
 THUMB_SIDE = 256
 #: A text preview: at most this many lines, and this many characters.
 TEXT_PREVIEW_LINES = 8
 TEXT_PREVIEW_CHARS = 800
-#: How many pages' names a file's "used on" lists.
+#: How many names of pages and discussions a file's "used on" lists.
 _USED_ON_CAP = 20
 
 _THUMB_DIR = "thumbs"
@@ -213,11 +216,26 @@ async def _names(db: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     return {r.id: (r.display_name_override or r.display_name) for r in rows}
 
 
+def _texts(page: LoreEntry) -> list[str]:
+    """Every text of *page* that can point at a stored file: the body, both
+    kinds of notes, the summary, and what its facts and timeline say."""
+    texts = [page.body, page.gm_notes, page.player_private_notes, page.summary]
+    for rows, keys in (
+        (page.sidebar_fields, ("value",)),
+        (page.timeline_events, ("title", "details")),
+    ):
+        for row in rows or []:
+            if isinstance(row, dict):
+                texts.extend(row.get(key) for key in keys)
+    return [text for text in texts if isinstance(text, str) and text]
+
+
 async def _references(
     db: AsyncSession, campaign_id: uuid.UUID
 ) -> dict[str, dict[uuid.UUID, str]]:
-    """``{attachment id: {page id: page title}}`` for every live page whose text
-    points at one of this campaign's stored files."""
+    """``{attachment id: {page or discussion id: its title}}`` for every live
+    page or discussion whose text points at one of this campaign's stored
+    files."""
     pages = (
         (
             await db.execute(
@@ -230,18 +248,15 @@ async def _references(
         .scalars()
         .all()
     )
+    sources = [(page.id, page.title, _texts(page)) for page in pages]
+    sources += await discussion_service.texts_naming(db, campaign_id, "/files/")
     found: dict[str, dict[uuid.UUID, str]] = {}
-    for page in pages:
-        for text in (
-            page.body,
-            page.gm_notes,
-            page.player_private_notes,
-            page.summary,
-        ):
-            for cid, aid in _ATTACHMENT_REF.findall(text or ""):
+    for source_id, title, texts in sources:
+        for text in texts:
+            for cid, aid in _ATTACHMENT_REF.findall(text):
                 if cid.lower() != str(campaign_id):
                     continue
-                found.setdefault(aid.lower(), {})[page.id] = page.title
+                found.setdefault(aid.lower(), {})[source_id] = title
     return found
 
 
@@ -311,9 +326,11 @@ async def gather(db: AsyncSession, campaign_id: uuid.UUID) -> list[StoredFile]:
             entry_deleted=deleted,
             pages=att.pages,
         )
-        if deleted:
+        if cited:
+            item.in_use = True
+        elif deleted:
             item.in_use, item.reason = False, "page_deleted"
-        elif content != "image" or item.is_handout or cited:
+        elif content != "image" or item.is_handout:
             item.in_use = True
         else:
             item.in_use, item.reason = False, "not_in_text"
@@ -724,16 +741,16 @@ def text_preview(f: StoredFile) -> list[str]:
 
 
 async def remove(db: AsyncSession, f: StoredFile) -> None:
-    """Delete *f*: its row's file, its row (or the page's / map's pointer to it)
-    and its thumbnails. The caller has decided that it may, and commits."""
+    """Delete *f*'s row, or the page's or map's pointer to it. The caller has
+    decided that it may, commits, and **then** calls :func:`remove_from_disk`:
+    a commit that fails must not leave a row pointing at a file already gone
+    (#1598)."""
     if f.source == SOURCE_ATTACHMENT:
         att = await db.get(LoreAttachment, uuid.UUID(parse_file_id(f.fid)[1]))
         if att is not None:
             await db.delete(att)
-        files_service.absolute_path(f.campaign_id, f.relative).unlink(missing_ok=True)
     elif f.source == SOURCE_PAGE_PICTURE:
         entry = await db.get(LoreEntry, f.entry_id)
-        image_service.delete_image(f.campaign_id, f.entry_id)
         if entry is not None:
             entry.image_url = None
             entry.image_source_url = None
@@ -742,10 +759,6 @@ async def remove(db: AsyncSession, f: StoredFile) -> None:
             entry.image_added_at = None
     elif f.source == SOURCE_MAP:
         m = await db.get(Map, f.map_id)
-        shutil.rmtree(
-            files_service._private_map_dir(f.campaign_id, f.map_id),
-            ignore_errors=True,
-        )
         if m is not None:
             m.image_path = None
             m.width = None
@@ -753,16 +766,67 @@ async def remove(db: AsyncSession, f: StoredFile) -> None:
             m.bytes = None
             m.tiles_status = "none"
             m.tiles_failure_reason = None
-    else:
-        (_private_root() / f.relative).unlink(missing_ok=True)
-    _drop_thumbnails(f)
     await db.flush()
 
 
+def remove_from_disk(f: StoredFile) -> None:
+    """Remove *f*'s file and its thumbnails, once :func:`remove` has been
+    committed. Never raises: the row is gone by now, and a file that stays is
+    listed as an orphan or left for the sweep."""
+    try:
+        if f.source == SOURCE_PAGE_PICTURE:
+            image_service.delete_image(f.campaign_id, f.entry_id)
+        elif f.source == SOURCE_MAP:
+            files_service.remove_map_files(f.campaign_id, f.map_id)
+        else:
+            (_private_root() / f.relative).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove stored file %s", f.fid, exc_info=True)
+    _drop_thumbnails(f)
+
+
+async def files_of_page(db: AsyncSession, entry: LoreEntry) -> list[StoredFile]:
+    """What :func:`remove_from_disk` needs to clear the disk of a page that is
+    about to be deleted for good: its picture and its attached files. Read
+    before the delete, whose cascade takes the attachment rows."""
+    files = [
+        StoredFile(
+            fid=file_id(SOURCE_PAGE_PICTURE, entry.id),
+            source=SOURCE_PAGE_PICTURE,
+            campaign_id=entry.campaign_id,
+            content="image",
+            relative=None,
+            bytes=0,
+            entry_id=entry.id,
+        )
+    ]
+    rows = await db.execute(
+        select(
+            LoreAttachment.id,
+            LoreAttachment.kind,
+            LoreAttachment.path,
+            LoreAttachment.bytes,
+        ).where(LoreAttachment.lore_entry_id == entry.id)
+    )
+    for row in rows:
+        files.append(
+            StoredFile(
+                fid=file_id(SOURCE_ATTACHMENT, row.id),
+                source=SOURCE_ATTACHMENT,
+                campaign_id=entry.campaign_id,
+                content=_content_of_attachment(row.kind),
+                relative=row.path,
+                bytes=row.bytes or 0,
+                entry_id=entry.id,
+            )
+        )
+    return files
+
+
 async def excerpts(db: AsyncSession, f: StoredFile) -> list[dict]:
-    """Where page text points at *f*: ``{id, title, lines}`` per page, the
-    lines of its text that hold the address, for the "removing this breaks
-    these pages" view. Only an attachment is pointed at by text."""
+    """Where text points at *f*: ``{id, title, lines}`` per page or discussion,
+    the lines that hold the address, for the "removing this breaks these" view.
+    Only an attachment is pointed at by text."""
     if f.source != SOURCE_ATTACHMENT:
         return [{"id": u["id"], "title": u["title"], "lines": []} for u in f.used_on]
     needle = str(parse_file_id(f.fid)[1])
@@ -772,14 +836,21 @@ async def excerpts(db: AsyncSession, f: StoredFile) -> list[dict]:
         .scalars()
         .all()
     )
+    sources = [(page.id, page.title, _texts(page)) for page in pages]
+    sources += [
+        source
+        for source in await discussion_service.texts_naming(db, f.campaign_id, needle)
+        if source[0] in ids
+    ]
     out = []
-    for page in pages:
+    for source_id, title, texts in sources:
         lines = [
             line.strip()[:300]
-            for line in (page.body or "").splitlines()
+            for text in texts
+            for line in text.splitlines()
             if needle in line.lower()
         ][:3]
-        out.append({"id": str(page.id), "title": page.title, "lines": lines})
+        out.append({"id": str(source_id), "title": title, "lines": lines})
     return out
 
 
@@ -793,9 +864,11 @@ __all__ = [
     "campaign_used_bytes",
     "describe",
     "file_id",
+    "files_of_page",
     "gather",
     "parse_file_id",
     "remove",
+    "remove_from_disk",
     "resolve",
     "text_preview",
     "thumbnail_relative",

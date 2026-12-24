@@ -245,8 +245,9 @@ async def remove_campaign_file(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Remove a file (GM only). A file something still uses is not removed
-    until ``confirm=true``: the answer is a 409 that lists the pages that
-    point at it, with the lines of their text, since removing it breaks them."""
+    until ``confirm=true``: the answer is a 409 that lists the pages and
+    discussions that point at it, with the lines of their text, since removing
+    it breaks them."""
     everything = await stored_files.gather(db, campaign_id)
     f = next((x for x in everything if x.fid == file_id), None)
     if f is None:
@@ -279,6 +280,7 @@ async def remove_campaign_file(
         },
     )
     await db.commit()
+    stored_files.remove_from_disk(f)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

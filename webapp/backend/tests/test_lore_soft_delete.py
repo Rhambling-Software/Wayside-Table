@@ -12,15 +12,16 @@ results" long after the change that caused it, so there is a test per surface
 here rather than one test for the flag.
 """
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models.campaign import Campaign
-from app.models.lore_entry import LoreEntry, LoreType
+from app.models.lore_entry import LoreAttachment, LoreEntry, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
-from app.services import lore_service
+from app.services import files_service, image_service, lore_service
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
 
 # `same_task_session` (patches `app.database.task_session`) is shared via
@@ -335,6 +336,36 @@ async def test_the_purge_removes_an_entry_past_its_grace(
 
     assert counts["purged"] == 1
     assert await db.scalar(select(LoreEntry).where(LoreEntry.id == entry.id)) is None
+
+
+async def test_the_purge_takes_the_pages_files_and_only_those(
+    db, campaign: Campaign, same_task_session, media_root
+):
+    """Nothing else removed them: the rows that named them cascade away (#1598)."""
+
+    async def with_files(entry):
+        picture = image_service._media_dir(campaign.id, entry.id) / "image.png"
+        picture.parent.mkdir(parents=True)
+        picture.write_bytes(b"x")
+        relative = f"campaigns/{campaign.id}/files/{uuid.uuid4()}.txt"
+        attached = files_service.absolute_path(campaign.id, relative)
+        attached.parent.mkdir(parents=True, exist_ok=True)
+        attached.write_bytes(b"y")
+        db.add(
+            LoreAttachment(lore_entry_id=entry.id, kind="text", path=relative, bytes=1)
+        )
+        await db.flush()
+        return picture, attached
+
+    old = await _entry(db, campaign, title="Long Gone")
+    kept = await _entry(db, campaign, title="In use")
+    gone, stay = await with_files(old), await with_files(kept)
+    await _trash(db, old, days_ago=90)
+
+    assert (await _purge_trashed_lore_entries_async())["purged"] == 1
+
+    assert not any(path.exists() for path in gone)
+    assert all(path.exists() for path in stay)
 
 
 async def test_the_purge_never_touches_a_live_entry(

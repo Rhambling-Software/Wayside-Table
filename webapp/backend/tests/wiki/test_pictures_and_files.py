@@ -20,6 +20,7 @@ from PIL import Image
 from sqlalchemy import select
 
 from app.models.audit_log import AuditLog
+from app.models.discussion import DiscussionPost, DiscussionThread
 from app.models.lore_entry import LoreAttachment, LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.map import Atlas, Map
@@ -1078,6 +1079,95 @@ async def test_removing_a_picture_the_text_uses_asks_first_and_shows_the_text(
     db.expire_all()
     assert await db.get(LoreAttachment, uuid.UUID(pic["id"])) is None
     assert not list(stored_dir.glob("*.png"))
+
+
+@pytest.mark.parametrize("place", ["fact", "event", "discussion", "binned"])
+async def test_a_file_used_anywhere_is_in_use_and_asks_first(
+    api, world, db, png, place
+):
+    """#1598: only the text of live pages used to count, and never when the
+    file's own page was in the trash."""
+    page = await _page(api, world, "dana", "Odile Marsh")
+    pic = await _attach(api, world, "dana", page["id"], png)
+    line = f"![map](/api/campaigns/{world.campaign.id}/files/{pic['id']})"
+    other = await _page(api, world, "dana", "The Heron Stairs")
+    used_by = {"id": other["id"], "title": "The Heron Stairs", "lines": [line]}
+    entry = await db.get(LoreEntry, uuid.UUID(other["id"]))
+    if place == "fact":
+        entry.sidebar_fields = [{"label": "Seal", "value": line}, "not a row"]
+    elif place == "event":
+        entry.timeline_events = [{"title": "Found", "details": line}]
+    elif place == "binned":
+        entry.body = f"Intro\n{line}"
+        owner = await db.get(LoreEntry, uuid.UUID(page["id"]))
+        owner.deleted_at = datetime.now(timezone.utc)
+    else:
+        thread = DiscussionThread(
+            campaign_id=world.campaign.id,
+            kind="discussion",
+            title="Whose seal?",
+            audience_kind="table",
+            started_by=world.id("priya"),
+        )
+        db.add(thread)
+        await db.flush()
+        db.add(
+            DiscussionPost(
+                thread_id=thread.id, author_id=world.id("priya"), body=f"See\n{line}"
+            )
+        )
+        used_by = {"id": str(thread.id), "title": "Whose seal?", "lines": [line]}
+    await db.flush()
+
+    out = (await api("dana", "GET", _files(world))).json()
+    item = next(f for f in out["items"] if f["id"] == f"a-{pic['id']}")
+    assert out["orphans"] == []
+    assert {k: used_by[k] for k in ("id", "title")} in item["used_on"]
+    r = await api("dana", "DELETE", f"{_files(world)}/a-{pic['id']}")
+    assert r.status_code == 409
+    assert used_by in r.json()["excerpts"]
+
+
+async def test_a_removal_that_cannot_be_saved_keeps_the_file(
+    api, world, db, png, monkeypatch
+):
+    page = await _page(api, world, "dana", "Odile Marsh")
+    pic = await _attach(api, world, "dana", page["id"], png)
+
+    async def fail():
+        raise RuntimeError("the database went away")
+
+    with monkeypatch.context() as m:
+        m.setattr(db, "commit", fail)
+        with pytest.raises(RuntimeError):
+            await api("dana", "DELETE", f"{_files(world)}/a-{pic['id']}")
+    assert list(files_dir(world).glob("*.png"))
+
+
+async def test_a_full_disk_keeps_the_picture_a_page_had(world, png, monkeypatch):
+    cid, eid = world.campaign.id, world.article.id
+    image_service.save_uploaded_image(png, cid, eid)
+    directory = image_service._media_dir(cid, eid)
+    before = {p.name: p.read_bytes() for p in directory.iterdir()}
+    assert before
+
+    def full(self, data):
+        self.touch()
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr("pathlib.Path.write_bytes", full)
+        with pytest.raises(OSError):
+            image_service.save_uploaded_image(_png(colour=(0, 0, 200)), cid, eid)
+    assert {p.name: p.read_bytes() for p in directory.iterdir()} == before
+    staging = directory.parents[3] / ".staging"
+    assert not staging.exists() or not list(staging.iterdir())
+
+    # And one that lands leaves only itself.
+    (directory / "image.webp").write_bytes(b"old")
+    image_service.save_uploaded_image(_png(colour=(0, 0, 200)), cid, eid)
+    after = {p.name: p.read_bytes() for p in directory.iterdir()}
+    assert len(after) == 1 and after != before
 
 
 async def test_removing_an_orphan_needs_no_confirmation_and_is_audited(
