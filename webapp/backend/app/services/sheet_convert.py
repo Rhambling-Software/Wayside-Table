@@ -958,7 +958,7 @@ async def draft(
         {c["path"]: c["from_keys"] for c in report["converted"]},
         report["entries"],
     )
-    report["hidden"] = [target_ctx.label(path) for path in narrowed]
+    report["hidden"] = list(dict.fromkeys(map(target_ctx.label, narrowed)))
     return out
 
 
