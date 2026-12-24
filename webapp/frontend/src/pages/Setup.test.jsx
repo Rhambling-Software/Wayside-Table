@@ -13,7 +13,7 @@
  * and a test that stubs the navigation is testing something else.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import Setup, { ago, bytes } from "./Setup.jsx";
@@ -187,6 +187,15 @@ describe("the words for a size and an age", () => {
 
 /* ── Walking it ───────────────────────────────────────────────────────────── */
 
+/** What a step reads before it can be left as done. The others read nothing. */
+const READS = {
+  key: "fetchSecretsHealth",
+  backups: "fetchBackupConfig",
+  retention: "fetchRetentionPolicy",
+  ai: "fetchBotSettings",
+  discord: "fetchBotSettings",
+};
+
 describe("every step can be left, either way (D70)", () => {
   for (const step of SETUP_STEPS) {
     it(`records "${step.id}" as done`, async () => {
@@ -203,7 +212,13 @@ describe("every step can be left, either way (D70)", () => {
         );
         await user.click(await screen.findByRole("checkbox"));
       }
-      // Before its settings have arrived, a step refuses to be left as done.
+      // Before its settings have arrived, a step refuses to be left as done. It
+      // asks for them a tick after it is drawn, so the "Reading" line being
+      // absent means nothing until it has asked.
+      if (READS[step.id]) {
+        await waitFor(() => expect(api[READS[step.id]]).toHaveBeenCalled());
+        await act(async () => {});
+      }
       await waitFor(() => expect(screen.queryByText(/^(Reading|Checking) /)).toBeNull());
 
       await user.click(await screen.findByRole("button", { name: step.next }));
