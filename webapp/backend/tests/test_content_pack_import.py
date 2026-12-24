@@ -22,7 +22,7 @@ from sqlalchemy import select
 from app.models.content_pack import ContentPack
 from app.models.reference_entry import ReferenceEntry
 from app.reference import import_service
-from app.reference.adapters import ADAPTERS, DETECT_ORDER
+from app.reference.adapters import ADAPTERS, DETECT_ORDER, questboard
 from app.reference.adapters.base import Licence, PackMeta
 from app.reference.affirmation import (
     AFFIRMATION_TEXT,
@@ -1031,3 +1031,51 @@ async def test_a_json_body_may_carry_the_url_instead_of_a_file(
     )
     assert "sha256" in resp.json()["pack"]["source"]
     assert json.loads(json.dumps(resp.json()["pack"]["source"]))["bytes"] > 0
+
+
+# ── Limits, and one pack beside another ───────────────────────────────────────
+
+
+async def _import(client: AsyncClient, payload: bytes, **data):
+    return await client.post(
+        "/api/admin/content-packs",
+        files=upload_files(payload, "x.qbpack"),
+        data={**AFFIRMED, **data},
+    )
+
+
+async def test_a_member_over_the_limit_is_refused(
+    admin_client: AsyncClient, game_systems, monkeypatch
+):
+    monkeypatch.setattr(questboard, "MAX_MEMBER_BYTES", 10)
+    resp = await _import(admin_client, qbpack_bytes(), system_key="dnd5e")
+    assert resp.status_code == 400, resp.text
+
+
+async def test_records_over_the_limit_are_left_out(
+    admin_client: AsyncClient, game_systems, monkeypatch
+):
+    monkeypatch.setattr(import_service, "MAX_RECORDS", 2)
+    records = [creature(slug=f"c{n}", name=f"C{n}") for n in range(5)]
+    resp = await _import(admin_client, qbpack_bytes(records), system_key="dnd5e")
+    assert resp.json()["pack"]["counts"]["records"] == 2
+
+
+async def test_a_pack_cannot_rename_a_system_another_pack_added(
+    admin_client: AsyncClient, game_systems, db
+):
+    from app.models.game_system import GameSystem
+
+    for key, name in (
+        ("first", "Mossrun"),
+        ("second", "Hijacked"),
+        ("second", "Hijacked"),
+    ):
+        payload = qbpack_bytes(
+            pack_manifest=manifest(key=key, system_key="mossrun"),
+            system_json={"key": "mossrun", "name": name},
+        )
+        resp = await _import(admin_client, payload)
+        assert resp.status_code == 201, resp.text
+    names = await db.scalars(select(GameSystem.name).where(GameSystem.key == "mossrun"))
+    assert names.all() == ["Mossrun"]

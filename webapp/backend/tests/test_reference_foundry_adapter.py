@@ -927,3 +927,154 @@ def test_an_entry_that_will_not_read_names_no_library_and_logs_the_cause(
     assert "BadZipFile" not in message
     assert "CRC" not in message
     assert any("could not be read" in r.getMessage() for r in caplog.records)
+
+
+# ── What Foundry shows only to the GM (#1737) ─────────────────────────────────
+
+LEFT_OUT = "Foundry shows only to the GM"
+
+
+def _read_one(tmp_path, source: Path, change):
+    document = json.loads(source.read_text(encoding="utf-8"))
+    change(document)
+    path = tmp_path / "one.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    meta, (record,) = read_all(path)
+    told = [w for w in meta.extra.get("warnings", []) if LEFT_OUT in w]
+    return record, told
+
+
+def _sentinel(tmp_path, biography: str):
+    def change(document):
+        document["system"]["details"]["biography"]["value"] = biography
+
+    return _read_one(tmp_path, DND5E_PACK / "hollowvane-sentinel.json", change)
+
+
+def test_an_unrevealed_secret_is_left_out_with_a_warning(tmp_path):
+    record, told = _sentinel(
+        tmp_path,
+        '<p>A quiet weathervane.</p><section class="secret" id="secret-abc">'
+        "<p>It is secretly the mayor.</p></section>"
+        '<section class="secret"><p>It hates rain.</p></section>',
+    )
+    assert "A quiet weathervane." in record.body_md
+    assert "mayor" not in record.body_md and "rain" not in record.body_md
+    assert "mayor" not in (record.summary or "")
+    (warning,) = told
+    assert warning.startswith("2 blocks")
+
+
+def test_a_secret_the_gm_has_revealed_is_kept(tmp_path):
+    record, told = _sentinel(
+        tmp_path, '<section class="secret revealed"><p>It is the mayor.</p></section>'
+    )
+    assert "It is the mayor." in record.body_md
+    assert told == []
+
+
+def test_marked_text_nested_too_deep_to_read_is_left_out_whole(tmp_path):
+    record, told = _sentinel(
+        tmp_path,
+        "<div>" * 150
+        + '<section class="secret">It is the mayor.</section>'
+        + "</div>" * 150,
+    )
+    assert "mayor" not in record.body_md
+    assert len(told) == 1
+
+
+def test_pf2e_gm_only_text_is_left_out(tmp_path):
+    def change(document):
+        document["system"]["details"]["publicNotes"] = (
+            '<p>A light.</p><p data-visibility="gm">It is secretly the mayor.</p>'
+            '<p data-visibility="all">It hums.</p>'
+        )
+
+    record, told = _read_one(tmp_path, PF2E_PACK / "cairnlight-warden.json", change)
+    assert "A light." in record.body_md and "It hums." in record.body_md
+    assert "mayor" not in record.body_md
+    (warning,) = told
+    assert warning.startswith("1 block ")
+
+
+# ── A dnd5e v4 weapon (#1742) ─────────────────────────────────────────────────
+
+
+def _dice(number, denomination, kind, **extra) -> dict:
+    return {
+        "number": number,
+        "denomination": denomination,
+        "bonus": "",
+        "types": [kind],
+        **extra,
+    }
+
+
+@pytest.mark.parametrize(
+    ("base", "attack", "expected"),
+    [
+        (_dice(2, 8, "bludgeoning"), {"parts": []}, "2d8 bludgeoning"),
+        (
+            _dice(2, 8, "bludgeoning"),
+            {"parts": [_dice(1, 6, "cold")], "includeBase": True},
+            "2d8 bludgeoning plus 1d6 cold",
+        ),
+        (
+            _dice(2, 8, "bludgeoning"),
+            {"parts": [_dice(1, 6, "cold")], "includeBase": False},
+            "damage 1d6 cold",
+        ),
+        (
+            _dice(2, 8, "bludgeoning", custom={"enabled": True, "formula": "3d4 + 2"}),
+            {"parts": []},
+            "3d4 + 2 bludgeoning",
+        ),
+    ],
+)
+def test_a_v4_weapon_says_its_damage(tmp_path, base, attack, expected):
+    def change(document):
+        document["items"] = [
+            {
+                "_id": "w1",
+                "name": "Vane Slam",
+                "type": "weapon",
+                "system": {
+                    "damage": {"base": base},
+                    "activities": {"a1": {"type": "attack", "damage": attack}},
+                    "description": {"value": ""},
+                },
+            }
+        ]
+
+    source = DND5E_PACK / "hollowvane-sentinel.json"
+    record, _told = _read_one(tmp_path, source, change)
+    assert expected in record.body_md.split("Vane Slam")[1]
+
+
+def test_a_weapon_takes_its_damage_from_its_attack(tmp_path):
+    def change(document):
+        document["items"] = [
+            {
+                "_id": "w1",
+                "name": "Vane Slam",
+                "type": "weapon",
+                "system": {
+                    "damage": {"base": _dice(2, 8, "bludgeoning")},
+                    "activities": {
+                        "a0": {
+                            "type": "save",
+                            "damage": {"parts": [_dice(9, 9, "acid")]},
+                        },
+                        "a1": {"type": "attack", "damage": {"parts": []}},
+                    },
+                    "description": {"value": ""},
+                },
+            }
+        ]
+
+    source = DND5E_PACK / "hollowvane-sentinel.json"
+    record, _told = _read_one(tmp_path, source, change)
+    said = record.body_md.split("Vane Slam")[1]
+    assert "2d8 bludgeoning" in said
+    assert "9d9" not in said

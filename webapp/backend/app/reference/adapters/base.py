@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Protocol
@@ -85,6 +86,32 @@ class NormalizedRecord:
 
 class AdapterError(ValueError):
     """The file is not readable as this format; the message is shown to the importer."""
+
+
+#: What one archive may unpack to and hold in all. An upload is capped at
+#: 50 MiB; without these a small zip of many large members, each under its own
+#: limit, unpacks without bound (#1738).
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+MAX_ARCHIVE_MEMBERS = 25_000
+
+
+def check_archive(archive: zipfile.ZipFile, name: str) -> None:
+    """Refuse *archive* before anything in it is unpacked.
+
+    The sizes are the ones the archive declares. ``zipfile`` never reads past a
+    member's declared size, so a false one gives a short read and not a big one.
+    """
+    members = archive.infolist()
+    if len(members) > MAX_ARCHIVE_MEMBERS:
+        raise AdapterError(
+            f"'{name}' holds {len(members):,} files, over the limit of "
+            f"{MAX_ARCHIVE_MEMBERS:,}. Split it into smaller archives."
+        )
+    if sum(info.file_size for info in members) > MAX_ARCHIVE_BYTES:
+        raise AdapterError(
+            f"'{name}' unpacks to more than {MAX_ARCHIVE_BYTES // (1024 * 1024)} "
+            "MiB. Split it into smaller archives."
+        )
 
 
 class Adapter(Protocol):

@@ -6,6 +6,11 @@ the backend and the worker share; this task does the expensive part —
 sanitising and writing up to twenty thousand records — and lands the row on
 ``active`` or ``failed``.
 
+A pack already in use is not touched until its new records are written: it keeps
+its status, its version and its records, and ``pending_update`` says that a file
+is being read. If that file fails, the pack stays as it was and
+``pending_update`` says why (#1740).
+
 ``failed`` is a real state with a reason in ``status_detail``, not an absence.
 The alternative, deleting the row on failure, would mean an admin who uploaded
 a 30 MiB file, went away and came back found nothing at all and no way to learn
@@ -71,8 +76,15 @@ def import_content_pack(
     format_hint: str | None = None,
     default_visibility: str = "members",
     user_id: str | None = None,
+    source: dict | None = None,
+    system_id: str | None = None,
 ) -> dict:
-    """Finish importing a staged content pack. Returns a small result summary."""
+    """Finish importing a staged content pack. Returns a small result summary.
+
+    *source* and *system_id* describe the new file. They are not on the pack's
+    row when it is a pack already in use. A job queued before they existed has
+    neither, and its row has both.
+    """
     return asyncio.run(
         _import_content_pack_async(
             pack_id=pack_id,
@@ -81,6 +93,8 @@ def import_content_pack(
             format_hint=format_hint,
             default_visibility=default_visibility,
             user_id=user_id,
+            source=source,
+            system_id=system_id,
         )
     )
 
@@ -93,11 +107,13 @@ async def _import_content_pack_async(
     format_hint: str | None,
     default_visibility: str,
     user_id: str | None,
+    source: dict | None = None,
+    system_id: str | None = None,
 ) -> dict:
     from app.models.content_pack import ContentPack
     from app.models.game_system import GameSystem
     from app.models.user import User
-    from app.reference import import_service
+    from app.reference import import_service, pack_state
 
     try:
         async with task_session() as db:
@@ -106,49 +122,59 @@ async def _import_content_pack_async(
                 logger.warning("import_content_pack: pack %s no longer exists", pack_id)
                 return {"status": "gone", "pack_id": pack_id}
 
-            system = await db.get(GameSystem, pack.system_id)
+            system = await db.get(
+                GameSystem, uuid.UUID(system_id) if system_id else pack.system_id
+            )
             user = await db.get(User, uuid.UUID(user_id)) if user_id else None
             path = Path(staged_path)
             if not path.is_file():
-                pack.status = "failed"
-                pack.status_detail = (
+                pack = await pack_state.locked(db, pack.id)
+                if pack is None:
+                    return {"status": "gone", "pack_id": pack_id}
+                await import_service.record_failure(
+                    db,
+                    pack,
                     "The uploaded file was no longer available when the import "
-                    "started. Upload it again."
+                    "started. Upload it again.",
                 )
                 await db.commit()
                 return {"status": "failed", "pack_id": pack_id}
 
             try:
-                _written, warnings = await import_service.import_from_path(
+                written, warnings = await import_service.import_from_path(
                     db,
                     path,
                     filename=filename,
                     scope=pack.scope,
                     campaign_id=pack.campaign_id,
                     system=system,
-                    source=pack.source or {},
+                    source=source or pack.source or {},
                     format_hint=format_hint,
                     default_visibility=default_visibility,
                     user=user,
                     pack=pack,
                 )
+                status = written.status
                 await db.commit()
+            except import_service.PackGone:
+                await db.rollback()
+                logger.info("import_content_pack: pack %s was removed", pack_id)
+                return {"status": "gone", "pack_id": pack_id}
             except Exception as exc:
                 await db.rollback()
+                logger.warning("import_content_pack %s failed", pack_id, exc_info=True)
+                message = import_service.failure_message(exc)
                 # A fresh read of the row: the rollback above discarded the
                 # session's copy along with everything the failed import wrote,
                 # and the point of this handler is that the failure is recorded.
-                pack = await db.get(ContentPack, uuid.UUID(pack_id))
+                pack = await pack_state.locked(db, uuid.UUID(pack_id))
                 if pack is not None:
-                    pack.status = "failed"
-                    pack.status_detail = str(exc)[:2000]
-                    pack.counts = {"records": 0, "by_kind": {}, "warnings": 0}
+                    await import_service.record_failure(db, pack, message)
                     await db.commit()
-                logger.warning("import_content_pack %s failed: %s", pack_id, exc)
-                return {"status": "failed", "pack_id": pack_id, "error": str(exc)}
+                return {"status": "failed", "pack_id": pack_id, "error": message}
 
             return {
-                "status": "active",
+                "status": status,
                 "pack_id": pack_id,
                 "warnings": len(warnings),
             }

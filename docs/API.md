@@ -12795,9 +12795,11 @@ List packs. Read-only: importing and removing live on the scoped routes below.
     "format": "questboard",
     "source": { "filename": "emberhollow.qbpack", "sha256": "…", "bytes": 20481 },
     "licence": { "id": "cc-by-4.0", "name": "…", "url": "…", "notice": "…", "redistributable": true },
+    "record_licences": [ { "id": "ogl-1.0a", "name": "…", "notice": "…" } ],
     "counts": { "records": 142, "by_kind": { "creature": 120, "spell": 22 }, "warnings": 3 },
     "status": "importing | active | failed | disabled",
     "status_detail": "string | null",
+    "pending_update": { "state": "reading | failed", "version": "1.1", "at": "datetime", "detail": "string | null" },
     "default_visibility": "members | gm",
     "affirmation": { "version": "2026-09", "accepted_at": "datetime", "user_id": "uuid", "text_sha256": "…" },
     "imported_by": "uuid | null",
@@ -12809,6 +12811,15 @@ List packs. Read-only: importing and removing live on the scoped routes below.
   }
 ]
 ```
+
+`record_licences` holds the licenses that records carry themselves, each once,
+where they differ from the pack's own. `pending_update` is `null` unless a newer
+file for a pack already in use is being read or failed to load; the pack itself
+is unchanged by either.
+
+Only an admin, or a GM of the pack's campaign, gets `status_detail`,
+`pending_update.detail`, `imported_by`, `disabled_by`, `affirmation` and the
+address in `source.url`. For everyone else they are empty.
 
 **Error responses:**
 - `400`: `scope=campaign` with no `campaign_id`, from a non-admin
@@ -13009,7 +13020,12 @@ Accepts either a **multipart** upload or a **JSON** body carrying a URL.
 
 `mode: "queued"` means the pack exceeded 2 MiB and went to a worker: the pack
 row exists with `status: "importing"` and its real `key`, and no records are
-written yet. Poll `GET /api/admin/content-packs/{id}`.
+written yet. Poll `GET /api/admin/content-packs/{id}`. When the file replaces a
+pack already in use, the pack keeps its `status`, records and details until the
+new file has been read, and `pending_update` says how that is going.
+
+A record with the same `kind` and `slug` as before keeps its id. A disabled pack
+stays disabled.
 
 **Error responses:**
 - `400`: Neither a file nor a URL; unreadable file; unknown format or system key; the URL was refused
@@ -13054,7 +13070,8 @@ without deleting it. **Admin only.**
 ```
 
 **Response `200`:** The `ContentPack`, with `status: "disabled"`, the reason in
-`status_detail`, and `disabled_at` / `disabled_by` set.
+`status_detail`, and `disabled_at` / `disabled_by` set. The pack's sheet
+definitions are no longer offered for new characters.
 
 ---
 
@@ -13062,7 +13079,11 @@ without deleting it. **Admin only.**
 
 Put a disabled pack back into search results. **Admin only.**
 
-**Response `200`:** The `ContentPack`, with `status: "active"`.
+**Response `200`:** The `ContentPack`, with `status: "active"`. Its sheet
+definitions are offered again.
+
+**Error responses:**
+- `409`: The pack isn't disabled: it's already on, still importing, or never loaded
 
 ---
 
@@ -13113,6 +13134,9 @@ defaults to `gm`, and a bundled `system.json` is ignored with a warning
 
 **Response `201`:** As `POST /api/admin/content-packs`.
 
+**Error responses:** as `POST /api/admin/content-packs`, and:
+- `400`: An administrator disabled the pack with this key, so it can't be replaced
+
 ---
 
 ### `GET /api/campaigns/{campaign_id}/content-packs/{pack_id}`
@@ -13132,6 +13156,9 @@ Remove one of this campaign's packs, and every record in it. **GM only.**
 
 **Response `204`:** No content.
 
+**Error responses:**
+- `409`: An administrator disabled the pack
+
 ---
 
 ### `GET /api/campaigns/{campaign_id}/content-packs/{pack_id}/export`
@@ -13140,6 +13167,9 @@ Export one of this campaign's packs as a native `.qbpack`. **GM only.**
 Withholding works exactly as for the admin export.
 
 **Response `200`:** `application/zip`.
+
+**Error responses:**
+- `409`: An administrator disabled the pack
 
 ### `GET /api/admin/content-packs/{pack_id}/browse/filters`
 
@@ -13501,7 +13531,9 @@ Three things happen for every action:
   affirmation that importer made, e.g. *"Disabled on 2026-09-08 following
   rightsholder notice 0f3b…. The affirmation you made at import (version
   2026-09) noted that the operator may remove content on such a request."*
-  `remove_pack` is the exception: there is no row left to carry a message;
+  `remove_pack` is the exception: there is no row left to carry a message.
+  Removing records from a pack that is already disabled keeps the reason it was
+  disabled, with the new message after it;
 - the notice's `actions_taken` grows and `actioned_at` is set.
 
 The notice's **`status` isn't changed.** Whether having acted answers the

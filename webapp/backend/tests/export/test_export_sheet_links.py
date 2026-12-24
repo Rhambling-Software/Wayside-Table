@@ -68,6 +68,14 @@ async def _pack(db) -> ContentPack:
     return await db.scalar(select(ContentPack).where(ContentPack.key == PACK_KEY))
 
 
+async def _load_with_new_ids(db) -> None:
+    """The pack as another server has it: the same records, under other ids. A
+    record keeps its id when its pack is only loaded again (#1739)."""
+    pack = await _pack(db)
+    await db.execute(delete(ReferenceEntry).where(ReferenceEntry.pack_id == pack.id))
+    await _load_pack(db, "pf2e")
+
+
 async def _ids(db) -> dict[str, uuid.UUID]:
     pack = await _pack(db)
     rows = await db.execute(
@@ -278,11 +286,11 @@ async def test_a_schema_20_file_has_no_pack_or_record_id_in_a_sheet(api, world, 
 async def test_a_record_whose_id_is_stale_is_named_by_its_pack_kind_and_slug(
     api, world, db
 ):
-    """A pack loaded again gives its records new ids, and a sheet nobody has
+    """A record taken away and loaded again has a new id, and a sheet nobody has
     saved since still holds the old one. It reads (``resolve_entries`` finds
     the record by its pack, kind and slug), and so the file names it."""
     seeded = await _seed(api, world, db)
-    await _load_pack(db, "pf2e")
+    await _load_with_new_ids(db)
     assert (await _ids(db))["item/dagger"] != seeded["ids"]["item/dagger"]
     before = await _read(api, db, world.campaign.id)
     assert _dagger(before)["gone"] is None
@@ -354,7 +362,7 @@ async def test_the_same_pack_links_every_row_and_every_number_is_what_it_was(
     # same file, so the same hash (the test's pack is zipped afresh at each
     # load, which stamps the time into it and would make it another file).
     the_file = dict((await _pack(db)).source)
-    await _load_pack(db, "pf2e")
+    await _load_with_new_ids(db)
     (await _pack(db)).source = the_file
     await db.flush()
     here = await _ids(db)
@@ -405,7 +413,7 @@ async def test_another_version_with_the_record_links_and_says_so(api, world, db)
     seeded = await _seed(api, world, db)
     before = await _read(api, db, world.campaign.id)
     content, _archive, _data = await _export(api, world)
-    await _load_pack(db, "pf2e")
+    await _load_with_new_ids(db)
     pack = await _pack(db)
     pack.version = "2"
     pack.source = {**pack.source, "sha256": "c3" * 32}
@@ -443,7 +451,7 @@ async def test_another_version_without_the_record_leaves_the_row_alone(api, worl
     seeded = await _seed(api, world, db)
     before = await _read(api, db, world.campaign.id)
     content, _archive, _data = await _export(api, world)
-    await _load_pack(db, "pf2e")
+    await _load_with_new_ids(db)
     here = await _ids(db)
     await db.execute(
         delete(ReferenceEntry).where(ReferenceEntry.id == here["item/dagger"])
@@ -483,7 +491,7 @@ async def test_a_disabled_pack_is_not_linked_to(api, world, db):
     seeded = await _seed(api, world, db)
     before = await _read(api, db, world.campaign.id)
     content, _archive, _data = await _export(api, world)
-    await _load_pack(db, "pf2e")
+    await _load_with_new_ids(db)
     pack = await _pack(db)
     pack.status = "disabled"
     await db.flush()

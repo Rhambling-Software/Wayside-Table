@@ -14,6 +14,8 @@ Module map:
 - ``sanitize.py``         HTML → Markdown, with everything executable removed.
 - ``affirmation.py``      the text a person agrees to, and its hash.
 - ``import_service.py``   receive → affirm → detect → read → normalise → write.
+- ``pack_state.py``       turning a pack off and on, removing it, and the lock.
+- ``pack_sheets.py``      a pack's character sheets, kept in step with its state.
 - ``search_service.py``   the member-facing lookup and its visibility rules.
 - ``export_service.py``   the native ``.qbpack`` writer and what it withholds.
 """

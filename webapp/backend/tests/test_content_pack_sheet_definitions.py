@@ -394,6 +394,12 @@ async def test_disabling_a_pack_deprecates_its_definitions_and_enabling_restores
     assert mine["status"] == "deprecated" and mine["sheets_count"] == 1
     assert (await db.get(CharacterSheet, sheet.id)) is not None
 
+    # A new file for a pack that is off brings its sheets in, off like the pack.
+    resp = await _upload(admin_client, pack())
+    assert resp.json()["pack"]["status"] == "disabled", resp.text
+    await db.refresh(row)
+    assert row.status == "deprecated"
+
     resp = await admin_client.post(f"/api/admin/content-packs/{pack_id}/enable")
     assert resp.status_code == 200, resp.text
     await db.refresh(row)

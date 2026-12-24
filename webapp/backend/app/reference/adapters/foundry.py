@@ -50,12 +50,18 @@ from app.reference.adapters.base import (
     Licence,
     NormalizedRecord,
     PackMeta,
+    check_archive,
 )
 from app.reference.adapters.foundry_maps import dnd5e as dnd5e_map
 from app.reference.adapters.foundry_maps import generic as generic_map
 from app.reference.adapters.foundry_maps import pf2e as pf2e_map
 from app.reference.adapters.foundry_maps.common import as_text, dig
-from app.reference.sanitize import sanitize_markdown, sanitize_summary
+from app.reference.sanitize import (
+    cap_raw,
+    sanitize_markdown,
+    sanitize_summary,
+    too_deep,
+)
 from app.reference.slugs import slugify
 
 logger = logging.getLogger(__name__)
@@ -94,7 +100,9 @@ _SYSTEM_ALIASES = {
 # [[/r 1d20+17]]{+17}. Brackets nest, so the spans are read by counting rather
 # than matched by a regex; these only find where one starts.
 _ENRICHER_HEAD = re.compile(r"@([A-Za-z]+)\[")
-_INLINE_ROLL = re.compile(r"\[\[(.*?)\]\](?!\])(?:\{(.*?)\})?", re.S)
+_INLINE_ROLL = re.compile(r"\[\[(.{0,500}?)\]\](?!\])(?:\{(.{0,500}?)\})?", re.S)
+# Cheap test for "worth parsing": see ``_is_gm_only``.
+_GM_ONLY_MARK = re.compile(r"(?i)\bsecret\b|data-visibility")
 _DAMAGE_TYPE = re.compile(r"\[([^\[\]]*)\]")
 _ROLL_COMMAND = re.compile(r"^/(?:[a-z]+)\s+")
 _ROLL_COMMENT = re.compile(r"#.*$")
@@ -127,27 +135,22 @@ _KNOWN_LICENCES: dict[str, tuple[str, str, str | None, bool]] = {
 # ── Text ────────────────────────────────────────────────────────────────────
 
 
-def _read_balanced(
-    text: str, start: int, opener: str, closer: str
-) -> tuple[str | None, int]:
-    """Read a balanced ``opener…closer`` span beginning at *start*.
+def _closers(text: str, opener: str, closer: str) -> dict[int, int]:
+    """Where each *opener* in *text* is closed; an unclosed one is not there.
 
-    Returns ``(inner, index_after_closer)``, or ``(None, start)`` when the span
-    is unterminated. Counting is not optional here: Foundry nests brackets, and
-    ``@Damage[(4d6)[fire]]`` defeats any non-greedy regex.
+    Counting is not optional here: Foundry nests brackets, and
+    ``@Damage[(4d6)[fire]]`` defeats any non-greedy regex. Counted once for the
+    whole text, so a run of brackets nobody closes costs one pass and not one
+    pass each (#1738).
     """
-    if start >= len(text) or text[start] != opener:
-        return None, start
-    depth = 0
-    for index in range(start, len(text)):
-        char = text[index]
-        if char == opener:
-            depth += 1
-        elif char == closer:
-            depth -= 1
-            if depth == 0:
-                return text[start + 1 : index], index + 1
-    return None, start
+    open_at: list[int] = []
+    closed: dict[int, int] = {}
+    for match in re.finditer(f"[{re.escape(opener + closer)}]", text):
+        if match.group() == opener:
+            open_at.append(match.start())
+        elif open_at:
+            closed[open_at.pop()] = match.start()
+    return closed
 
 
 def _clean_formula(inner: str) -> str:
@@ -217,24 +220,27 @@ def _strip_enrichers(html: str) -> str:
     """
     out: list[str] = []
     index = 0
+    if _ENRICHER_HEAD.search(html):
+        brackets = _closers(html, "[", "]")
+        braces = _closers(html, "{", "}")
     while index < len(html):
         match = _ENRICHER_HEAD.search(html, index)
         if match is None:
             out.append(html[index:])
             break
         out.append(html[index : match.start()])
-        inner, after = _read_balanced(html, match.end() - 1, "[", "]")
-        if inner is None:
+        end = brackets.get(match.end() - 1)
+        if end is None:
             # An unterminated `@Word[` — leave it as written rather than
             # swallowing the rest of the description.
             out.append(html[match.start() : match.end()])
             index = match.end()
             continue
+        inner, after = html[match.end() : end], end + 1
         label = None
-        if after < len(html) and html[after] == "{":
-            label, after_label = _read_balanced(html, after, "{", "}")
-            if label is not None:
-                after = after_label
+        if after in braces:
+            label = html[after + 1 : braces[after]]
+            after = braces[after] + 1
         out.append(
             label if label is not None else _enricher_text(match.group(1), inner)
         )
@@ -250,8 +256,42 @@ def _strip_enrichers(html: str) -> str:
     return _INLINE_ROLL.sub(_roll, "".join(out))
 
 
-def _to_markdown(html: str) -> str:
-    """Foundry enrichers out, then ``app.reference.sanitize``.
+def _is_gm_only(tag: Any) -> bool:
+    """Foundry's own two marks: a secret block that has not been revealed, and
+    the pf2e system's ``data-visibility``."""
+    classes = tag.get("class") or []
+    if "secret" in classes and "revealed" not in classes:
+        return True
+    visibility = tag.get("data-visibility")
+    return visibility is not None and visibility.strip().lower() not in ("", "all")
+
+
+def _remove_gm_only(html: str, hidden: list[int]) -> str:
+    """*html* without what Foundry shows only to a GM (#1737).
+
+    A record is one text for everyone who may read it, and the sanitiser drops
+    the attributes that carried the mark, so this is the last point at which the
+    difference can be seen. *hidden* gets one entry per block left out.
+    """
+    if not _GM_ONLY_MARK.search(html):
+        return html
+    if too_deep(html):
+        hidden.append(1)
+        return ""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    found = soup.find_all(_is_gm_only)
+    if not found:
+        return html
+    for tag in found:
+        tag.extract()
+    hidden.append(len(found))
+    return str(soup)
+
+
+def _to_markdown(html: str, hidden: list[int]) -> str:
+    """GM-only blocks and Foundry enrichers out, then ``app.reference.sanitize``.
 
     ``sanitize.sanitize_markdown`` — not ``sanitize.to_markdown``, which is
     markdownify alone without the nh3 allowlist in front of it. Descriptions
@@ -261,7 +301,8 @@ def _to_markdown(html: str) -> str:
     """
     if not isinstance(html, str) or not html.strip():
         return ""
-    return _collapse(sanitize_markdown(_strip_enrichers(html)))
+    html, _ = cap_raw(html)
+    return _collapse(sanitize_markdown(_strip_enrichers(_remove_gm_only(html, hidden))))
 
 
 def _collapse(markdown: str) -> str:
@@ -446,6 +487,7 @@ def _iter_zip_documents(path: Path) -> Iterator[tuple[str, dict]]:
             "finished and try uploading it again."
         ) from exc
     with archive:
+        check_archive(archive, path.name)
         infos = sorted(
             (info for info in archive.infolist() if _is_document_entry(info)),
             key=lambda info: info.filename,
@@ -523,7 +565,7 @@ def _iter_documents(path: Path) -> Iterator[tuple[str, dict]]:
 # ── Rendering ───────────────────────────────────────────────────────────────
 
 
-def _render_row(row: dict) -> str:
+def _render_row(row: dict, hidden: list[int]) -> str:
     name = as_text(row.get("name"))
     line = f"**{name}**" if name else ""
     meta = as_text(row.get("meta"))
@@ -532,16 +574,18 @@ def _render_row(row: dict) -> str:
     detail = as_text(row.get("detail"))
     if detail:
         line = f"{line}, {detail}" if line else detail
-    body = _to_markdown(row.get("html") or "")
+    body = _to_markdown(row.get("html") or "", hidden)
     if body:
         return f"{line}\n\n{body}" if line else body
     return line
 
 
-def _render_body(intro: str, sections: list[tuple[str, list[dict]]]) -> str:
+def _render_body(
+    intro: str, sections: list[tuple[str, list[dict]]], hidden: list[int]
+) -> str:
     parts = [intro] if intro else []
     for heading, rows in sections:
-        rendered = [_render_row(row) for row in rows]
+        rendered = [_render_row(row, hidden) for row in rows]
         rendered = [row for row in rendered if row]
         if not rendered:
             continue
@@ -654,8 +698,19 @@ class FoundryAdapter:
         self, path: Path, system_key: str | None, warnings: list[str]
     ) -> Iterator[NormalizedRecord]:
         mapping = _map_for(system_key)
+        # How many GM-only blocks each document gave up.
+        hidden: list[int] = []
         for label, doc in _iter_documents(path):
-            yield from _records_for_document(doc, label, mapping, warnings)
+            yield from _records_for_document(doc, label, mapping, warnings, hidden)
+        if hidden:
+            count = sum(hidden)
+            _warn(
+                warnings,
+                f"{count} {'block' if count == 1 else 'blocks'} of text that "
+                "Foundry shows only to the GM "
+                f"{'was' if count == 1 else 'were'} left out, because everyone "
+                "who can read an entry sees all of it.",
+            )
 
 
 def _pack_warnings(
@@ -697,17 +752,17 @@ def _licence_block(doc: dict, system_key: str | None) -> dict | None:
 
 
 def _records_for_document(
-    doc: dict, label: str, mapping: Any, warnings: list[str]
+    doc: dict, label: str, mapping: Any, warnings: list[str], hidden: list[int]
 ) -> Iterator[NormalizedRecord]:
     pages = doc.get("pages")
     if isinstance(pages, list) and pages:
-        yield from _journal_records(doc, pages, label, warnings)
+        yield from _journal_records(doc, pages, label, warnings, hidden)
         return
-    yield _document_record(doc, label, mapping, warnings)
+    yield _document_record(doc, label, mapping, warnings, hidden)
 
 
 def _document_record(
-    doc: dict, label: str, mapping: Any, warnings: list[str]
+    doc: dict, label: str, mapping: Any, warnings: list[str], hidden: list[int]
 ) -> NormalizedRecord:
     kind = mapping.kind_for(doc)
     name = as_text(doc.get("name"))
@@ -717,8 +772,8 @@ def _document_record(
         _warn(warnings, f"'{label}' has no name; imported as 'Untitled'.")
     slug = slugify(name, fallback=slugify(doc_id, fallback="entry"))
 
-    intro = _to_markdown(mapping.description_html(doc, kind))
-    body_md = _render_body(intro, mapping.body_sections(doc, kind))
+    intro = _to_markdown(mapping.description_html(doc, kind), hidden)
+    body_md = _render_body(intro, mapping.body_sections(doc, kind), hidden)
 
     values = mapping.stats_values(doc, kind)
     stats = None
@@ -757,7 +812,7 @@ def _document_record(
 
 
 def _journal_records(
-    doc: dict, pages: list, label: str, warnings: list[str]
+    doc: dict, pages: list, label: str, warnings: list[str], hidden: list[int]
 ) -> Iterator[NormalizedRecord]:
     """One ``rule`` record per journal page.
 
@@ -784,7 +839,7 @@ def _journal_records(
             if page_slug.startswith(journal_slug)
             else slugify(f"{journal_slug}-{page_slug}")
         )
-        body_md = _to_markdown(as_text(dig(page, "text", "content")) or "")
+        body_md = _to_markdown(as_text(dig(page, "text", "content")) or "", hidden)
         yield NormalizedRecord(
             kind="rule",
             slug=slug,

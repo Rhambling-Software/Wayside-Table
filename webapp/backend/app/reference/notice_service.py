@@ -60,6 +60,7 @@ from app.models.content_notice import ContentNotice
 from app.models.content_pack import ContentPack, utcnow
 from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
+from app.reference import pack_state
 from app.reference.affirmation import AFFIRMATION_VERSION
 from app.services import audit_service
 
@@ -247,7 +248,7 @@ async def update_notice(
 async def _pack_or_404(db: AsyncSession, pack_id: uuid.UUID | None) -> ContentPack:
     if pack_id is None:
         raise NoticeActionError("This action needs a pack_id.")
-    pack = await db.get(ContentPack, pack_id)
+    pack = await pack_state.locked(db, pack_id)
     if pack is None:
         raise NoticeTargetNotFound(f"There is no content pack {pack_id}.")
     return pack
@@ -315,11 +316,13 @@ async def _do_disable(
     when: datetime,
 ) -> dict:
     pack = await _pack_or_404(db, action.get("pack_id"))
-    pack.status = "disabled"
-    pack.status_detail = disabled_message(pack, notice, when)
-    pack.disabled_at = when
-    pack.disabled_by = actor.id if actor else None
-    pack.updated_at = when
+    await pack_state.turn_off(
+        db,
+        pack,
+        detail=disabled_message(pack, notice, when),
+        by=actor.id if actor else None,
+        when=when,
+    )
     await _audit_action(
         db,
         notice,
@@ -344,11 +347,9 @@ async def _do_enable(
     when: datetime,
 ) -> dict:
     pack = await _pack_or_404(db, action.get("pack_id"))
-    pack.status = "active"
-    pack.status_detail = enabled_message(pack, notice, when)
-    pack.disabled_at = None
-    pack.disabled_by = None
-    pack.updated_at = when
+    await pack_state.turn_on(
+        db, pack, detail=enabled_message(pack, notice, when), when=when
+    )
     await _audit_action(
         db,
         notice,
@@ -394,8 +395,7 @@ async def _do_remove_pack(
     # The audit row is written first on purpose: after this the pack, its name
     # and its records are gone, and the log line is the only thing left that
     # says what was removed.
-    await db.delete(pack)
-    await db.flush()
+    await pack_state.remove(db, pack)
     return result
 
 
@@ -445,7 +445,10 @@ async def _do_remove_records(
     await db.execute(delete(ReferenceEntry).where(ReferenceEntry.id.in_(found)))
     await db.flush()
     counts = await recount_pack(db, pack)
-    pack.status_detail = records_removed_message(pack, notice, when, len(found))
+    removed = records_removed_message(pack, notice, when, len(found))
+    # A pack that is off keeps the reason it is off.
+    why_off = pack.status_detail if pack.status == "disabled" else None
+    pack.status_detail = f"{why_off} {removed}" if why_off else removed
     pack.updated_at = when
 
     await _audit_action(

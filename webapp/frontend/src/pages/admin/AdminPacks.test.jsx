@@ -114,6 +114,22 @@ describe("starter packs", () => {
     // Affirming a starter is per import, same rule as the load form's.
     expect(screen.getByRole("checkbox", { name: /I affirm the statement above/ })).not.toBeChecked();
   });
+
+  it("doesn't call a starter ready while the pack is turned off (#1739)", async () => {
+    packsApi.listStarters.mockResolvedValue([{ key: "srd", name: "SRD Bestiary", system_key: "pf2e", licence: {} }]);
+    packsApi.importStarter.mockResolvedValue({
+      pack: { name: "SRD Bestiary", status: "disabled" },
+      mode: "imported",
+      warnings: [],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const row = (await screen.findByText("SRD Bestiary")).closest("li");
+    await user.click(await screen.findByRole("checkbox", { name: /I affirm the statement above/ }));
+    await user.click(within(row).getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("SRD Bestiary is loaded, and still turned off")).toBeInTheDocument();
+    expect(screen.queryByText(/Ready to look up/)).toBeNull();
+  });
 });
 
 /* ── Sheet definitions (IS-430, lane 11 PR 14) ────────────────────────────── */

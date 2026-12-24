@@ -46,6 +46,11 @@ def test_one_of_our_own_pictures_is_kept():
     assert sanitize_markdown(f"![a wren]({OWN})") == f"![a wren]({OWN})"
 
 
+def test_one_of_our_own_pictures_keeps_its_title():
+    picture = f'![a wren]({OWN} "At dawn")'
+    assert sanitize_markdown(picture) == picture
+
+
 def test_the_summary_follows_the_same_rule():
     out = sanitize_summary("Seen ![x](https://tracker.example/p.png) here.")
     assert "![" not in out

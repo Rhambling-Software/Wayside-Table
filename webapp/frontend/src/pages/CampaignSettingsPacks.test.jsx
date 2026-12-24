@@ -202,7 +202,7 @@ describe("Content packs · the list (AD-144, CA-103)", () => {
   it("says in a sentence that a pack with no licence cannot be exported, and offers no Export (IS-315, IS-188)", async () => {
     renderPage();
     const row = await rowFor("Amberwake house rules");
-    expect(row).toHaveTextContent("No licence given — nothing in this pack can be exported.");
+    expect(row).toHaveTextContent("No license given. Nothing in this pack can be exported.");
     expect(within(row).queryByRole("link", { name: "Export" })).toBeNull();
     // No way to give it one: there is no server for that yet, and D36 says no dead buttons.
     expect(within(row).queryByRole("button", { name: /licence/i })).toBeNull();
@@ -293,6 +293,91 @@ describe("Content packs · removing one (AD-146, CA-109)", () => {
     const row = await rowFor("Sallow Reach gazetteer");
     await userEvent.click(within(row).getByRole("button", { name: "Stop" }));
     expect(screen.getByRole("dialog", { name: "Stop loading Sallow Reach gazetteer?" })).toBeInTheDocument();
+  });
+});
+
+/* ── A newer version on its way (#1739) and licences by record (#1741) ───── */
+
+describe("Content packs · a newer version of a loaded pack", () => {
+  const reading = pack({ pending_update: { state: "reading", version: "2.2", at: "2026-12-24T10:00:00Z", detail: null } });
+
+  it("keeps the pack in use, and says what is loading and that the old one stays", async () => {
+    api.listPacks.mockResolvedValue([reading]);
+    renderPage();
+    const row = await rowFor("Tidewater Bestiary");
+    expect(row).toHaveTextContent("In use");
+    expect(row).toHaveTextContent("Loading v2.2. What was loaded before stays as it is until that’s done.");
+  });
+
+  it("reads the pack again until the update settles", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.listPacks.mockResolvedValue([reading]);
+      api.getPack.mockResolvedValue(pack({ version: "2.2", pending_update: null }));
+      renderPage();
+      const row = await rowFor("Tidewater Bestiary");
+      await vi.advanceTimersByTimeAsync(3100);
+      await waitFor(() => expect(row).not.toHaveTextContent("Loading v2.2"));
+      expect(api.getPack).toHaveBeenCalledWith("p1", { campaignId: CAMPAIGN });
+      const reads = api.getPack.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(7000);
+      expect(api.getPack).toHaveBeenCalledTimes(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when it didn't load, why, and that the old one is still there", async () => {
+    api.listPacks.mockResolvedValue([
+      pack({ pending_update: { state: "failed", version: null, at: null, detail: "The file is not a zip archive." } }),
+    ]);
+    renderPage();
+    const row = await rowFor("Tidewater Bestiary");
+    expect(row).toHaveTextContent("In use");
+    expect(row).toHaveTextContent(
+      "A newer version didn’t load, so this is still the version from before. The file is not a zip archive.",
+    );
+  });
+});
+
+describe("Content packs · a pack whose records carry their own licences", () => {
+  it("names them, holds their notices, and offers Export", async () => {
+    api.listPacks.mockResolvedValue([
+      pack({
+        licence: {},
+        record_licences: [
+          { id: "ogl-1.0a", name: "OGL 1.0a", notice: "Tome of Tides © 2020 Example Press." },
+          { id: "cc-by-4.0", name: "CC BY 4.0", notice: null },
+        ],
+      }),
+    ]);
+    renderPage();
+    const row = await rowFor("Tidewater Bestiary");
+    expect(row).toHaveTextContent("No license for the whole pack. Its entries carry their own: OGL 1.0a, CC BY 4.0.");
+    await userEvent.click(within(row).getByText("The notices they carry"));
+    expect(within(row).getByText("Tome of Tides © 2020 Example Press.")).toBeVisible();
+    expect(within(row).getByRole("link", { name: "Export" })).toBeInTheDocument();
+  });
+});
+
+describe("Content packs · one an administrator turned off", () => {
+  it("offers a GM neither Export nor Remove, which the server would refuse", async () => {
+    renderPage();
+    const row = await rowFor("Grimoire of Excess");
+    expect(within(row).queryByRole("link", { name: "Export" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "Remove" })).toBeNull();
+    // One in use has both.
+    const used = await rowFor("Tidewater Bestiary");
+    expect(within(used).getByRole("link", { name: "Export" })).toBeInTheDocument();
+    expect(within(used).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+  });
+
+  it("still offers both to an administrator", async () => {
+    auth.user = { ...auth.user, is_admin: true };
+    renderPage();
+    const row = await rowFor("Grimoire of Excess");
+    expect(within(row).getByRole("link", { name: "Export" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Remove" })).toBeInTheDocument();
   });
 });
 
@@ -429,6 +514,32 @@ describe("Content packs · the load form, in each of its states", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /I have the right to load this/ }));
     await userEvent.click(loadButton());
     expect(await screen.findByText("Sallow Reach gazetteer is loading in the background")).toBeInTheDocument();
+    expect(screen.queryByText(/The version loaded before/)).toBeNull();
+  });
+
+  it.each([
+    [
+      "a newer version loading in the background leaves the one before it",
+      { pack: pack({ pending_update: { state: "reading", version: "2.2" } }), mode: "queued", warnings: [] },
+      "Tidewater Bestiary is loading in the background",
+      /The version loaded before stays as it is until then\./,
+    ],
+    [
+      "a pack that is turned off is loaded, not in use",
+      { pack: pack({ status: "disabled" }), mode: "imported", warnings: [] },
+      "Tidewater Bestiary is loaded, and still turned off",
+      "Turn it on in the list above to look things up in it.",
+    ],
+  ])("says %s", async (_, answer, title, body) => {
+    api.importCampaignPack.mockResolvedValue(answer);
+    renderPage();
+    await screen.findByTestId("affirmation-text");
+    await chooseFile();
+    await userEvent.click(screen.getByRole("checkbox", { name: /I have the right to load this/ }));
+    await userEvent.click(loadButton());
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText(body)).toBeInTheDocument();
+    expect(screen.queryByText("Tidewater Bestiary is in")).toBeNull();
   });
 
   it("re-arms with the new words when the affirmation changed under the page (a 422)", async () => {

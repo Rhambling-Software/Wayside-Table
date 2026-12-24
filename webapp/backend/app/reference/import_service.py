@@ -10,10 +10,17 @@ them.
 written in one transaction. A failure part-way through leaves either the
 previous contents of that pack (on a re-import) or no pack at all — never a
 bestiary missing its second half with nothing saying so. On the asynchronous
-path the row exists with ``status = 'importing'`` before the work starts, so
-the failure has somewhere to be recorded, and a failure sets
-``status = 'failed'`` with the reason and deletes whatever records it had
-written.
+path a new pack's row exists with ``status = 'importing'`` before the work
+starts, so a failure has somewhere to be recorded, as ``status = 'failed'``
+with the reason. A pack already in use is left as it is until the worker writes
+the new records: ``pending_update`` says that a file is being read, or that it
+failed, and people keep the records they had (#1740).
+
+**A record keeps its id.** A re-import updates the record with the same kind and
+slug, so a wiki page made from it still points at it.
+
+**An import never turns a pack back on.** One an administrator disabled stays
+disabled, and only an administrator may replace it.
 
 **The uploaded file is not kept.** ``source`` records the filename or URL, the
 sha256 and the byte count and nothing else. A large upload is staged on the
@@ -35,7 +42,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
 import logging
 import socket
 import tempfile
@@ -46,7 +52,7 @@ from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
@@ -60,6 +66,7 @@ from app.reference import affirmation as affirmation_module
 from app.reference import browse_defs
 from app.reference import fields as reference_fields
 from app.reference import pack_sheets
+from app.reference import pack_state
 from app.reference import sanitize
 from app.reference.adapters.base import (
     KINDS,
@@ -70,6 +77,11 @@ from app.reference.adapters.base import (
 )
 from app.reference.slugs import slugify, suffixed
 from app.services import audit_service, game_system_service
+from app.services.guarded_http import (
+    GuardedBackend,
+    guarded_transport,
+    is_blocked_ip,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +127,10 @@ class PackImportError(Exception):
     """The import cannot proceed; the message is shown to the importer."""
 
 
+class PackGone(PackImportError):
+    """The pack was removed while the import was reading its file."""
+
+
 class PackFetchError(PackImportError):
     """The URL could not be fetched, or is not one we are willing to fetch."""
 
@@ -144,31 +160,22 @@ class NormalisedPack:
 def _is_private_host(hostname: str) -> bool:
     """True when *hostname* resolves anywhere we refuse to send a request.
 
-    Resolution happens here and the request is then made by hostname, so this
-    does not defend against a DNS rebind between the two — that needs a pinned
-    connection, which httpx does not offer. It does defend against the case
-    that actually happens: an operator or an attacker handing the importer
-    ``http://169.254.169.254/…`` or a hostname whose A record is 10.x.
+    This is the check that can say so in a sentence before anything is sent. It
+    looks a name up, so call it off the event loop. The connection is judged
+    again where it is made (:mod:`app.services.guarded_http`), because a DNS
+    server may answer the two lookups differently.
     """
     try:
         resolved = socket.getaddrinfo(hostname, None)
     except socket.gaierror:
         raise PackFetchError(f"Could not resolve {hostname}.")
-    for family, _type, _proto, _canon, sockaddr in resolved:
-        try:
-            addr = ipaddress.ip_address(sockaddr[0])
-        except ValueError:
-            continue
-        if (
-            addr.is_private
-            or addr.is_loopback
-            or addr.is_link_local
-            or addr.is_multicast
-            or addr.is_reserved
-            or addr.is_unspecified
-        ):
-            return True
-    return False
+    return any(is_blocked_ip(answer[4][0]) for answer in resolved)
+
+
+def _refused_address() -> PackFetchError:
+    return PackFetchError(
+        "That address is on this server's own network, so it is refused."
+    )
 
 
 def _check_fetch_target(url: str) -> str:
@@ -182,13 +189,9 @@ def _check_fetch_target(url: str) -> str:
     if not hostname:
         raise PackFetchError("A content pack URL must include a hostname.")
     if hostname == "localhost" or hostname.endswith(".localhost"):
-        raise PackFetchError(
-            "That address is on this server's own network, so it is refused."
-        )
+        raise _refused_address()
     if _is_private_host(hostname):
-        raise PackFetchError(
-            "That address is on this server's own network, so it is refused."
-        )
+        raise _refused_address()
     return hostname
 
 
@@ -211,12 +214,19 @@ async def fetch_pack(
     owns_client = client is None
     if client is None:
         client = httpx.AsyncClient(
-            timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False
+            timeout=FETCH_TIMEOUT_SECONDS,
+            follow_redirects=False,
+            # No proxy from the environment: a proxy would make the connection,
+            # and the check on the address would judge the proxy's.
+            trust_env=False,
+            transport=guarded_transport(
+                GuardedBackend(lambda _host, ip: is_blocked_ip(ip), _refused_address)
+            ),
         )
     try:
         current = url
         for _hop in range(MAX_REDIRECTS + 1):
-            _check_fetch_target(current)
+            await asyncio.to_thread(_check_fetch_target, current)
             try:
                 async with client.stream("GET", current) as response:
                     if response.is_redirect:
@@ -682,9 +692,6 @@ def _apply_meta(
     pack.affirmation = affirmation_module.record(user.id if user else None)
     pack.imported_by = user.id if user else None
     pack.imported_at = utcnow()
-    pack.status_detail = None
-    pack.disabled_at = None
-    pack.disabled_by = None
 
 
 #: Rows per INSERT. A full bestiary is 20 000 rows and a unit-of-work flush of
@@ -694,20 +701,63 @@ _INSERT_CHUNK = 500
 
 
 async def write_records(db: AsyncSession, pack: ContentPack, rows: list[dict]) -> None:
-    """Replace *pack*'s records with *rows*, in the caller's transaction."""
-    await db.execute(delete(ReferenceEntry).where(ReferenceEntry.pack_id == pack.id))
-    payload = [
-        {
-            "id": uuid.uuid4(),
-            "pack_id": pack.id,
-            "system_id": pack.system_id,
-            **row,
-        }
-        for row in rows
-    ]
-    for start in range(0, len(payload), _INSERT_CHUNK):
-        await db.execute(insert(ReferenceEntry), payload[start : start + _INSERT_CHUNK])
+    """Make *pack*'s records exactly *rows*, in the caller's transaction.
+
+    A record the pack already had, by kind and slug, keeps its id: a wiki page,
+    a sheet or a shelf item may point at it.
+    """
+    held = {
+        (kind, slug): entry_id
+        for entry_id, kind, slug in await db.execute(
+            select(ReferenceEntry.id, ReferenceEntry.kind, ReferenceEntry.slug).where(
+                ReferenceEntry.pack_id == pack.id
+            )
+        )
+    }
+    changed: list[dict] = []
+    added: list[dict] = []
+    for row in rows:
+        entry_id = held.pop((row["kind"], row["slug"]), None)
+        record = {"pack_id": pack.id, "system_id": pack.system_id, **row}
+        if entry_id is None:
+            added.append({"id": uuid.uuid4(), **record})
+        else:
+            changed.append({"id": entry_id, **record})
+
+    gone = list(held.values())
+    for start in range(0, len(gone), _INSERT_CHUNK):
+        await db.execute(
+            delete(ReferenceEntry).where(
+                ReferenceEntry.id.in_(gone[start : start + _INSERT_CHUNK])
+            )
+        )
+    for start in range(0, len(changed), _INSERT_CHUNK):
+        await db.execute(update(ReferenceEntry), changed[start : start + _INSERT_CHUNK])
+    for start in range(0, len(added), _INSERT_CHUNK):
+        await db.execute(insert(ReferenceEntry), added[start : start + _INSERT_CHUNK])
     await db.flush()
+
+
+def _refuse_if_blocked(pack: ContentPack | None, user: User | None) -> None:
+    if pack is not None and pack_state.is_blocked_for(pack, user):
+        raise PackImportError(
+            "An administrator turned this pack off, so it can't be replaced. "
+            "Ask them to turn it back on first."
+        )
+
+
+async def _system_change(
+    db: AsyncSession, pack: ContentPack | None, system: GameSystem
+) -> list[str]:
+    """A warning when *pack* is about to move to another game system."""
+    if pack is None or pack.system_id == system.id:
+        return []
+    before = await db.get(GameSystem, pack.system_id)
+    return [
+        f"This pack was for {before.name if before else 'another game system'} "
+        f"and is now for {system.name}. Campaigns that play the old one no "
+        "longer see it."
+    ]
 
 
 async def persist(
@@ -722,12 +772,28 @@ async def persist(
     user: User | None,
     pack: ContentPack | None = None,
 ) -> ContentPack:
-    """Create or replace the pack and its records. One transaction, one audit row."""
+    """Create or replace the pack and its records. One transaction, one audit row.
+
+    *pack* is the worker's: the request that queued it already decided that this
+    person may replace it.
+    """
     meta = normalised.meta
     existing = pack or await find_pack(
         db, scope=scope, campaign_id=campaign_id, key=meta.key
     )
+    if existing is not None:
+        # As it is now, not as it was when the reading started: it may have been
+        # turned off or removed since, and it can't be until this has written.
+        existing = await pack_state.locked(db, existing.id)
+        if existing is None:
+            raise PackGone("This pack was removed while its file was being read.")
+        if pack is None:
+            _refuse_if_blocked(existing, user)
     reimport = existing is not None and existing.status != "importing"
+    if reimport:
+        moved = await _system_change(db, existing, system)
+        normalised.warnings[:0] = moved
+        normalised.warning_count += len(moved)
 
     if existing is None:
         existing = ContentPack(
@@ -750,7 +816,10 @@ async def persist(
         user=user,
     )
     existing.counts = normalised.counts
-    existing.status = "active"
+    existing.pending_update = None
+    if existing.status != "disabled":
+        existing.status = "active"
+        existing.status_detail = None
     _adopt(db, system, existing)
     await write_records(db, existing, normalised.rows)
 
@@ -860,7 +929,10 @@ async def import_from_path(
     )
     if sheet_report:
         written.counts = {**(written.counts or {}), "sheet_definitions": sheet_report}
-    return written, normalised.warnings + sheet_warnings
+    warnings = normalised.warnings + sheet_warnings
+    if written.status == "disabled":
+        await pack_sheets.deprecate_for_pack(db, written)
+    return written, warnings
 
 
 async def import_pack(
@@ -943,6 +1015,12 @@ async def import_pack(
             system_hint=system.key,
         )
         pack = await find_pack(db, scope=scope, campaign_id=campaign_id, key=meta.key)
+        if pack is not None:
+            pack = await pack_state.locked(db, pack.id)
+        _refuse_if_blocked(pack, user)
+        in_use = pack is not None and pack.status in ("active", "disabled")
+        if in_use:
+            system_warnings = system_warnings + await _system_change(db, pack, system)
         if pack is None:
             pack = ContentPack(
                 scope=scope,
@@ -953,16 +1031,24 @@ async def import_pack(
                 format=meta.source_format,
             )
             db.add(pack)
-        _apply_meta(
-            pack,
-            meta,
-            system=system,
-            source=source,
-            default_visibility=default_visibility,
-            user=user,
-        )
-        pack.status = "importing"
-        pack.status_detail = "Reading the pack…"
+        if in_use:
+            pack.pending_update = {
+                "state": "reading",
+                "version": meta.version,
+                "at": utcnow().isoformat(),
+                "detail": None,
+            }
+        else:
+            _apply_meta(
+                pack,
+                meta,
+                system=system,
+                source=source,
+                default_visibility=default_visibility,
+                user=user,
+            )
+            pack.status = "importing"
+            pack.status_detail = "Reading the pack…"
         await db.flush()
         _adopt(db, system, pack)
     except Exception:
@@ -982,14 +1068,53 @@ async def import_pack(
             format_hint=format_hint,
             default_visibility=default_visibility,
             user_id=str(user.id) if user else None,
+            source=source,
+            system_id=str(system.id),
         )
-    except Exception as exc:  # pragma: no cover - broker down
+    except Exception:
         logger.exception("Could not queue content pack import %s", pack_id)
-        pack.status = "failed"
-        pack.status_detail = f"Could not queue the import: {exc}"
-        await db.commit()
         unstage(staged)
+        await record_failure(db, pack, NOT_QUEUED)
+        await db.commit()
+        if in_use:
+            raise PackImportError(NOT_QUEUED)
     return pack, system_warnings, "queued"
+
+
+NOT_QUEUED = "Quest Board couldn't start reading this file. Try again in a few minutes."
+
+#: What a person is told when the failure is not one the importer wrote for
+#: them. The exception itself is in the server's log: a database error carries
+#: the statement and the row it was writing (#1737).
+UNEXPECTED = (
+    "Something went wrong while reading this file. Try again, and if it "
+    "happens again, ask whoever runs this server to check its log."
+)
+
+
+def failure_message(exc: Exception) -> str:
+    """What may be said about *exc* to the person who loaded the file."""
+    if isinstance(exc, (PackImportError, AdapterError)):
+        return str(exc)[:2000]
+    return UNEXPECTED
+
+
+async def record_failure(db: AsyncSession, pack: ContentPack, message: str) -> None:
+    """Say on *pack* that its import failed. One already in use keeps its
+    records and its status; one that never had any is ``failed``."""
+    if pack.status in ("active", "disabled"):
+        pack.pending_update = {
+            "version": None,
+            **(pack.pending_update or {}),
+            "state": "failed",
+            "at": utcnow().isoformat(),
+            "detail": message,
+        }
+    else:
+        pack.status = "failed"
+        pack.status_detail = message
+        pack.counts = {"records": 0, "by_kind": {}, "warnings": 0}
+    await db.flush()
 
 
 async def _prepare_system(

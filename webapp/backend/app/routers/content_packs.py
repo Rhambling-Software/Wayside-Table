@@ -55,7 +55,7 @@ from app.reference import (
     export_service,
     facet_service,
     import_service,
-    pack_sheets,
+    pack_state,
     search_service,
 )
 from app.services import audit_service
@@ -184,9 +184,18 @@ class ContentPackResponse(BaseModel):
     format: str
     source: dict
     licence: dict
+    #: The licences its records carry themselves, each once, where they differ
+    #: from the pack's own (#1741).
+    record_licences: list[dict] = []
     counts: dict
     status: str
+    #: Empty, like ``pending_update.detail``, ``affirmation``, ``imported_by``,
+    #: ``disabled_by`` and the address in ``source``, for people who don't run
+    #: this pack (#1737).
     status_detail: str | None
+    #: ``{"state": "reading"|"failed", "version", "at", "detail"}`` while a newer
+    #: file is read for a pack in use, and after that file failed (#1740).
+    pending_update: dict | None = None
     default_visibility: str
     affirmation: dict
     imported_by: uuid.UUID | None
@@ -366,12 +375,30 @@ async def _editions(db: AsyncSession, packs: list[ContentPack], keys: dict) -> d
 
 async def _pack_response(db: AsyncSession, pack: ContentPack) -> ContentPackResponse:
     keys = await _system_keys(db, [pack])
-    return _build_pack_response(pack, keys, await _editions(db, [pack], keys))
+    return _build_pack_response(
+        pack,
+        keys,
+        await _editions(db, [pack], keys),
+        await export_service.record_notices(db, [pack], gm=True),
+    )
 
 
 def _build_pack_response(
-    pack: ContentPack, keys: dict, pack_editions: dict | None = None
+    pack: ContentPack,
+    keys: dict,
+    pack_editions: dict | None = None,
+    notices: dict | None = None,
+    *,
+    runs_it: bool = True,
 ) -> ContentPackResponse:
+    """*runs_it*: whether the reader is an admin or a GM of the pack's campaign.
+    Everyone else is told what the pack is and whether it is on, not who loaded
+    it, from which address, or why it failed."""
+    source = pack.source or {}
+    pending = pack.pending_update
+    if not runs_it:
+        source = {key: value for key, value in source.items() if key != "url"}
+        pending = {**pending, "detail": None} if pending else None
     return ContentPackResponse(
         id=pack.id,
         scope=pack.scope,
@@ -385,19 +412,21 @@ def _build_pack_response(
         description=pack.description,
         language=pack.language,
         format=pack.format,
-        source=pack.source or {},
+        source=source,
         licence=pack.licence or {},
+        record_licences=(notices or {}).get(pack.id, []),
         counts=pack.counts or {},
         status=pack.status,
-        status_detail=pack.status_detail,
+        status_detail=pack.status_detail if runs_it else None,
+        pending_update=pending,
         default_visibility=pack.default_visibility,
-        affirmation=pack.affirmation or {},
-        imported_by=pack.imported_by,
+        affirmation=(pack.affirmation or {}) if runs_it else {},
+        imported_by=pack.imported_by if runs_it else None,
         imported_at=pack.imported_at,
         created_at=pack.created_at,
         updated_at=pack.updated_at,
         disabled_at=pack.disabled_at,
-        disabled_by=pack.disabled_by,
+        disabled_by=pack.disabled_by if runs_it else None,
         edition=(pack_editions or {}).get(pack.id),
     )
 
@@ -606,8 +635,14 @@ async def _run_import(
     )
 
 
-async def _get_pack_or_404(db: AsyncSession, pack_id: uuid.UUID) -> ContentPack:
-    pack = await db.get(ContentPack, pack_id)
+async def _get_pack_or_404(
+    db: AsyncSession, pack_id: uuid.UUID, *, lock: bool = False
+) -> ContentPack:
+    """*lock* it to change it: an import may be writing the same pack."""
+    if lock:
+        pack = await pack_state.locked(db, pack_id)
+    else:
+        pack = await db.get(ContentPack, pack_id)
     if pack is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -619,11 +654,9 @@ async def _get_pack_or_404(db: AsyncSession, pack_id: uuid.UUID) -> ContentPack:
 async def _disable(
     db: AsyncSession, pack: ContentPack, *, reason: str, user: User
 ) -> ContentPack:
-    pack.status = "disabled"
-    pack.status_detail = reason or None
-    pack.disabled_at = utcnow()
-    pack.disabled_by = user.id
-    await pack_sheets.deprecate_for_pack(db, pack)
+    await pack_state.turn_off(
+        db, pack, detail=reason or None, by=user.id, when=utcnow()
+    )
     await audit_service.log_event(
         db,
         event="content_pack.disable",
@@ -640,11 +673,12 @@ async def _disable(
 
 
 async def _enable(db: AsyncSession, pack: ContentPack, *, user: User) -> ContentPack:
-    pack.status = "active"
-    pack.status_detail = None
-    pack.disabled_at = None
-    pack.disabled_by = None
-    await pack_sheets.restore_for_pack(db, pack)
+    try:
+        await pack_state.turn_on(db, pack, detail=None, when=utcnow())
+    except pack_state.PackStateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     await audit_service.log_event(
         db,
         event="content_pack.enable",
@@ -674,8 +708,7 @@ async def _remove(db: AsyncSession, pack: ContentPack, *, user: User) -> None:
         target_id=str(pack.id),
         context={"scope": pack.scope, "key": pack.key, "counts": counts},
     )
-    await pack_sheets.deprecate_for_pack(db, pack)
-    await db.delete(pack)
+    await pack_state.remove(db, pack)
     await db.commit()
 
 
@@ -765,7 +798,16 @@ async def list_content_packs(
     packs = list((await db.execute(stmt.order_by(ContentPack.name))).scalars().all())
     keys = await _system_keys(db, packs)
     pack_editions = await _editions(db, packs, keys)
-    return [_build_pack_response(pack, keys, pack_editions) for pack in packs]
+    runs_them = current_user.is_admin
+    if scope == "campaign" and not runs_them:
+        _member, runs_them = await search_service.campaign_standing(
+            db, campaign_id, current_user
+        )
+    notices = await export_service.record_notices(db, packs, gm=runs_them)
+    return [
+        _build_pack_response(pack, keys, pack_editions, notices, runs_it=runs_them)
+        for pack in packs
+    ]
 
 
 @router.get(
@@ -1360,7 +1402,7 @@ async def remove_pack_admin(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Remove a pack of any scope, and every record in it."""
-    await _remove(db, await _get_pack_or_404(db, pack_id), user=current_user)
+    await _remove(db, await _get_pack_or_404(db, pack_id, lock=True), user=current_user)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -1378,7 +1420,7 @@ async def disable_pack_admin(
     """Take a pack out of every search result without deleting it."""
     pack = await _disable(
         db,
-        await _get_pack_or_404(db, pack_id),
+        await _get_pack_or_404(db, pack_id, lock=True),
         reason=(body.reason or "").strip(),
         user=current_user,
     )
@@ -1396,7 +1438,8 @@ async def enable_pack_admin(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentPackResponse:
     """Put a disabled pack back into search results."""
-    pack = await _enable(db, await _get_pack_or_404(db, pack_id), user=current_user)
+    pack = await _get_pack_or_404(db, pack_id, lock=True)
+    pack = await _enable(db, pack, user=current_user)
     return await _pack_response(db, pack)
 
 
@@ -1414,10 +1457,24 @@ async def export_pack_admin(
 # ── GM (campaign scope) ───────────────────────────────────────────────────────
 
 
+def _refuse_if_blocked(pack: ContentPack, user: User) -> None:
+    if pack_state.is_blocked_for(pack, user):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An administrator turned this pack off. Ask them to turn it back "
+                "on before you export or remove it."
+            ),
+        )
+
+
 async def _campaign_pack_or_404(
-    db: AsyncSession, campaign_id: uuid.UUID, pack_id: uuid.UUID
+    db: AsyncSession, campaign_id: uuid.UUID, pack_id: uuid.UUID, *, lock: bool = False
 ) -> ContentPack:
-    pack = await db.get(ContentPack, pack_id)
+    if lock:
+        pack = await pack_state.locked(db, pack_id)
+    else:
+        pack = await db.get(ContentPack, pack_id)
     if pack is None or pack.scope != "campaign" or pack.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1478,7 +1535,8 @@ async def remove_campaign_pack(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Remove one of this campaign's packs, and every record in it."""
-    pack = await _campaign_pack_or_404(db, campaign_id, pack_id)
+    pack = await _campaign_pack_or_404(db, campaign_id, pack_id, lock=True)
+    _refuse_if_blocked(pack, current_user)
     await _remove(db, pack, user=current_user)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -1495,4 +1553,5 @@ async def export_campaign_pack(
 ) -> Response:
     """Export one of this campaign's packs as a native ``.qbpack``."""
     pack = await _campaign_pack_or_404(db, campaign_id, pack_id)
+    _refuse_if_blocked(pack, current_user)
     return await _export(db, pack, user=current_user)

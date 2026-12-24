@@ -125,7 +125,7 @@ def _doc(name: str, type_: str, system: dict, **extra) -> dict:
 
 def _pf2e_record(doc: dict):
     """One Foundry document through the adapter's own record builder."""
-    return foundry._document_record(doc, "sample.json", pf2e_map, [])
+    return foundry._document_record(doc, "sample.json", pf2e_map, [], [])
 
 
 def test_a_foundry_weapon_maps_to_what_a_strike_reads():

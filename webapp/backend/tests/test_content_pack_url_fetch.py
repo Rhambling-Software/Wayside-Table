@@ -83,6 +83,18 @@ async def test_a_private_or_loopback_address_is_refused(url):
     assert "own network" in str(caught.value)
 
 
+async def test_a_proxy_named_in_the_environment_is_not_used(monkeypatch):
+    """A proxy would make the connection, so the check where it is made would
+    judge the proxy's address and not the pack's."""
+    monkeypatch.setattr(import_service, "_check_fetch_target", lambda url: "x")
+    for name in ("NO_PROXY", "no_proxy", "HTTP_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    with pytest.raises(PackFetchError) as caught:
+        await fetch_pack("http://10.0.0.5/pack.json")
+    assert "own network" in str(caught.value)
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -319,3 +331,25 @@ async def test_a_refused_url_reaches_the_caller_as_a_400(
     )
     assert resp.status_code == 400
     assert "own network" in resp.json()["detail"]
+
+
+@pytest.mark.allow_network
+@pytest.mark.parametrize("proxy", [None, "http://127.0.0.1:9"])
+async def test_a_name_that_changes_its_answer_is_refused(monkeypatch, proxy):
+    """A public address for the check, this server's own for the connection
+    (#1738). A proxy named in the environment would connect on our behalf,
+    past the check, so it is not used."""
+    if proxy:
+        for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+            monkeypatch.setenv(name, proxy)
+    answers = [PUBLIC_ADDRESS]
+
+    def _resolve(host, port, *args, **kwargs):
+        address = answers.pop() if answers else "127.0.0.1"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))]
+
+    monkeypatch.setattr(import_service.socket, "getaddrinfo", _resolve)
+    with pytest.raises(PackFetchError) as caught:
+        await fetch_pack("http://packs.invalid/pack.json")
+    assert answers == []
+    assert "own network" in str(caught.value)

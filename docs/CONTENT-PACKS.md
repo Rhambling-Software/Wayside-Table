@@ -63,7 +63,7 @@ Two campaigns can each load a pack keyed `bestiary` without a clash. An instance
 Records default to `members` visibility in an instance pack and `gm` in a campaign pack. An administrator who loads a monster manual wants everyone to have it, and a GM who loads their own notes usually doesn't. A record that explicitly
 says `"visibility": "gm"` is GM-only regardless of the pack default.
 
-**Administrators can disable, enable and remove campaign packs as well as instance packs.** A host has to be able to act on any content on their server.
+**Administrators can disable, enable and remove campaign packs as well as instance packs.** A host has to be able to act on any content on their server. When an administrator has disabled a campaign's pack, the campaign's GM can't replace, export or remove it until an administrator enables it again.
 
 ## The affirmation
 
@@ -133,7 +133,7 @@ emberhollow-bestiary.qbpack
 }
 ```
 
-`key` is the pack's stable identity. **Re-importing the same key replaces the pack's records and keeps the pack id.** That's how you ship version 1.1 of your own pack without breaking anything that references it. `system_key` is a game system key (`dnd5e`, `pf2e`, `generic`, or one you've added). If the importer also chooses a system, the choice wins.
+`key` is the pack's stable identity. **Re-importing the same key replaces the pack's records and keeps the pack id.** A record with the same `kind` and `slug` as before keeps its id too, so wiki pages, prep and pinned cards linked to it stay linked. That's how you ship version 1.1 of your own pack without breaking anything that references it. A record that's no longer in the file is deleted. A disabled pack stays disabled when it's imported again. If the new file is for another game system, the pack moves to that system and the import warns. `system_key` is a game system key (`dnd5e`, `pf2e`, `generic`, or one you've added). If the importer also chooses a system, the choice wins.
 
 `licence.redistributable` is the field that decides export. Set it to `true` only when the license genuinely permits onward sharing. If you leave it out, it means "unknown", and nothing exports.
 
@@ -229,6 +229,7 @@ JSON array people share.
 - **Pathfinder 2e** and **D&D 5e** are mapped in full, so creatures arrive as stat blocks instead of prose. A system with no map still imports, as text records with the document's `system` block kept whole in `extra`.
 - HTML descriptions become Markdown. The rest of the stat block follows them under these headings. **Statistics** holds perception and senses, languages and skills (for 5e, the save and skill *proficiencies*, because that's what the file stores, not a computed bonus). **Defences** holds armor class with the saves, and hit points with immunities, weaknesses and resistances (for 5e, the damage and condition immunities). The actor's own `items[]` follow as its **Strikes** or **Attacks**, **Abilities** or **Features**, and **Spells**.
 - Quest Board renders Foundry's own markup into prose instead of leaving it as arguments. `@Check[fortitude|dc:26|basic:true]` reads "DC 26 basic Fortitude", `@Template[emanation|distance:30]` reads "30-foot emanation", and `@Damage[(4d6)[fire]]` reads "4d6 fire". A link with a label (`@UUID[…]{Dazzled}`) keeps the label its author chose.
+- **Text that Foundry shows only to the GM is left out**, because everyone who can read an entry sees all of it. That means secret blocks that haven't been revealed, and text marked as visible to the GM only. The import warns with how many were left out. A secret that has been revealed is kept.
 - **Licenses are per record.** Quest Board reads them from the four places Foundry keeps them: `system.publication` and `system.source` for items, and `system.details.publication` and `system.details.source` for actors. The `source` spellings are what exports made before the Pathfinder remaster use.
 
 ### 5etools homebrew (`fivetools`)
@@ -237,7 +238,7 @@ A `.json` file with a `_meta` block and one array per content type, the shape th
 
 - `monster` becomes creatures, with armor class, hit points, speed, challenge rating, the six ability scores, size and creature type filled in. `spell` becomes spells, `item` and `baseitem` become items, `condition` becomes conditions, `action` becomes actions, `feat` becomes feats, `trap` and `hazard` become hazards, `variantrule` becomes rules, `class` and `subclass` become classes, and `background` becomes backgrounds. **An array that Quest Board doesn't recognize still imports**, as `other` records with the original objects kept in `extra`, and the import warns.
 - Quest Board renders 5etools' inline markup to plain text, because the number inside a tag is usually the only place it appears. `{@hit 7}` becomes "+7 to hit", `{@damage 2d8+4}` becomes "2d8+4", and `{@dc 14}` becomes "DC 14". A tag Quest Board has never seen keeps its text and loses only the markup.
-- The pack's name, key, publisher and URL come from `_meta.sources[0]`. **Quest Board records a license only if `_meta` states one.** It assumes nothing.
+- The pack's name, key, publisher and URL come from `_meta.sources[0]`. **Quest Board records a license only if `_meta` states one.** It assumes nothing. The license notice is kept complete, as written.
 - Detection reads the first 512 bytes, so `_meta` needs to be near the top of the file, where 5etools itself writes it. Otherwise name the format on upload.
 
 ### Dungeon Master's Vault and OrcPub2 (`orcbrew`)
@@ -254,6 +255,7 @@ A `.orcbrew` file, which is EDN. It's the export Dungeon Master's Vault produces
 Open5e's v2 data, in any of the forms people keep it in: a saved API page (`{"count", "next", "previous", "results": [...]}`), a bare JSON array, a single record, the project's data-export layout (`{"creatures": [...], "spells": [...]}`), or a zip or folder of any of those.
 
 - Everything Open5e publishes is D&D 5e, so the pack's system is always `dnd5e`, and Quest Board ignores any system you choose.
+- A creature's bonus actions, reactions, legendary, mythic and lair actions each go under their own heading, with their recharge, uses per day or cost. A spell's text includes what it does at a higher level.
 - Open5e has no license field on a record. A record's license is its document's license, and Quest Board knows only the documents it lists (the SRD 5.1 and 5.2.1, and others). A document it doesn't recognize imports as unlicensed, and export withholds it.
 
 ## Starter packs
@@ -294,11 +296,15 @@ Quest Board validates **stats** against the game system's stat schema for that k
 5. **Normalize:** HTML is sanitized to Markdown, summaries and bodies are capped, kinds are checked, stats are validated, duplicate slugs get a suffix, and warnings are collected.
 6. **Write:** the pack, its records and one audit entry, in a single transaction. Nothing is ever half-imported.
 
-**Sanitization.** Descriptions arrive as arbitrary third-party HTML, and Quest Board renders `body_md` as Markdown, which passes raw HTML through. So Quest Board cleans text that contains tags against a small allowlist, then converts it to Markdown. It removes `<script>`, `<style>` and `<iframe>` with their *contents*, and removes event handlers and `javascript:` URLs. Text with no tags is left exactly as written, because a converter would escape your `**bold**` and eat the blank lines between your paragraphs. On both paths, Quest Board strips `javascript:` and `data:` targets from Markdown links.
+**Sanitization.** Descriptions arrive as arbitrary third-party HTML, and Quest Board renders `body_md` as Markdown, which passes raw HTML through. So Quest Board cleans text that contains tags against a small allowlist, then converts it to Markdown. It removes `<script>`, `<style>` and `<iframe>` with their *contents*, and removes event handlers and `javascript:` URLs. Text with no tags is left exactly as written, because a converter would escape your `**bold**` and eat the blank lines between your paragraphs. On both paths, Quest Board strips `javascript:` and `data:` targets from Markdown links. A picture stored somewhere else becomes a link, so reading an entry never contacts another site. Very long text is cut before it's cleaned, and text with more than 100 tags inside each other keeps its words and loses its tags.
 
 **Size.** A pack of 2 MiB or less imports inside the request, and the response carries the warnings. For a larger pack, Quest Board reads its metadata, gives it a pack row with `status: "importing"`, and hands it to a background worker. Poll `GET /api/admin/content-packs/{id}` (or the campaign equivalent) until `status` becomes `active` or `failed`. A failure leaves `status: "failed"`, the reason in `status_detail` and no records. It never leaves a partial pack.
 
-**Fetching a URL** has limits. Quest Board accepts only `http` and `https`, and no embedded credentials. It follows at most 3 redirects and re-checks **every hop**. It stops after 30 seconds, and enforces a 50 MiB cap while streaming. It refuses any host that resolves to a private, loopback, link-local or reserved address. The response must be JSON, zip or `application/octet-stream`. Quest Board refuses an HTML sign-in page by its content type, so it doesn't turn into a confusing parse error. Upload a CSV instead of fetching one, because `text/csv` isn't an accepted content type.
+Importing a large file over a pack that's already in use doesn't interrupt it. The old records stay in use while the worker reads the new file, and `pending_update` on the pack says `reading`. When the file has been read, the new records take their place and `pending_update` becomes `null`. If the file fails, `pending_update` says `failed` with the reason, and the pack carries on as it was.
+
+A zip can unpack to at most 256 MiB and hold at most 25,000 files.
+
+**Fetching a URL** has limits. Quest Board accepts only `http` and `https`, and no embedded credentials. It follows at most 3 redirects and re-checks **every hop**. It stops after 30 seconds, and enforces a 50 MiB cap while streaming. It refuses any host that resolves to a private, loopback, link-local or reserved address, and checks the address again as it connects. It connects directly, and doesn't use a proxy set in the server's environment. The response must be JSON, zip or `application/octet-stream`. Quest Board refuses an HTML sign-in page by its content type, so it doesn't turn into a confusing parse error. Upload a CSV instead of fetching one, because `text/csv` isn't an accepted content type.
 
 ## Searching
 
@@ -417,12 +423,12 @@ Everything else goes in the manifest under `withheld`, with a reason:
 
 The three reasons are "the source declared no licence, so there is no basis for redistributing it", "its licence does not permit redistribution", and "its licence does not say whether it may be redistributed". The export writes them exactly as quoted. The last one covers a record extracted from somebody else's file into a pack that declares itself shareable. The pack's word doesn't extend to that record.
 
-Quest Board copies every license notice that covers anything included into the manifest under `notices`, word for word, so a pack that leaves carries its attribution. The response header `X-Content-Pack-Withheld` gives the withheld count without unpacking the zip.
+Quest Board copies every license notice that covers anything included into the manifest under `notices`, word for word, so a pack that leaves carries its attribution. In Quest Board, a record that carries its own license shows that license beside its text, and the pack lists each one. The response header `X-Content-Pack-Withheld` gives the withheld count without unpacking the zip.
 
 ## Disabling and removing
 
-- **Disable** (`POST …/{id}/disable` with a `reason`) takes the pack out of every search result and every record fetch, keeps the rows, and records who did it and why. Use it when you get a notice.
-- **Enable** (`POST …/{id}/enable`) puts it back.
+- **Disable** (`POST …/{id}/disable` with a `reason`) takes the pack out of every search result and every record fetch, stops its sheet definitions being offered for new characters, keeps the rows, and records who did it and why. It stays disabled if its file is imported again. Use it when you get a notice.
+- **Enable** (`POST …/{id}/enable`) puts it back, sheet definitions included. Only a disabled pack can be enabled.
 - **Remove** (`DELETE …/{id}`) deletes the pack and its records.
 
 All three are written to the audit log with the pack id, key, scope and counts,
@@ -433,6 +439,7 @@ as are import, re-import and export.
 | | |
 |---|---|
 | Upload or fetched body | 50 MiB |
+| Zip, unpacked | 256 MiB and 25 000 files |
 | Synchronous import | 2 MiB (a larger pack goes to a worker) |
 | Records per pack | 20 000 |
 | `summary` | 200 characters |

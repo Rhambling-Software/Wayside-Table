@@ -356,9 +356,38 @@ def _attack_row(item: dict) -> dict:
     return {
         "name": item_name(item),
         "meta": meta,
-        "detail": _damage_text(dig(item, "system", "damage", "parts")),
+        "detail": _damage_text(_damage_parts(item)),
         "html": as_text(dig(item, "system", "description", "value")) or "",
     }
+
+
+def _damage_parts(item: dict) -> list:
+    """A weapon's damage, from the shape of dnd5e v3 or of v4 and later.
+
+    v3 lists it all in ``damage.parts``. v4 keeps the weapon's own damage in
+    ``damage.base`` and what an attack adds in that attack's activity, which
+    can also say that the weapon's own damage does not count.
+    """
+    damage = dig(item, "system", "damage", default={})
+    damage = damage if isinstance(damage, dict) else {}
+    if isinstance(damage.get("parts"), list) and damage["parts"]:
+        return damage["parts"]
+    activities = dig(item, "system", "activities", default={})
+    if isinstance(activities, dict):
+        activities = list(activities.values())
+    attacks = [
+        activity["damage"]
+        for activity in activities or []
+        if isinstance(activity, dict)
+        and activity.get("type") == "attack"
+        and isinstance(activity.get("damage"), dict)
+    ]
+    # One line per weapon: a second attack is usually the same one thrown.
+    first = attacks[0] if attacks else {}
+    base = damage.get("base")
+    parts = [base] if base and first.get("includeBase") is not False else []
+    extra = first.get("parts")
+    return parts + (extra if isinstance(extra, list) else [])
 
 
 def _damage_text(parts: Any) -> str | None:
@@ -385,6 +414,8 @@ def _damage_text(parts: Any) -> str | None:
 
 def _v4_formula(part: dict) -> str | None:
     """Rebuild ``2d6 + 4`` from the dnd5e v4 damage object."""
+    if dig(part, "custom", "enabled"):
+        return as_text(dig(part, "custom", "formula"))
     number = as_int(part.get("number"))
     denomination = as_int(part.get("denomination"))
     bonus = as_text(part.get("bonus"))

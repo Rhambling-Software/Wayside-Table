@@ -1,7 +1,8 @@
 """Which addresses the server may connect to, and connections that keep to it.
 
-Two features send requests to an address somebody other than the administrator
-typed: a picture brought in from the web, and a campaign's own AI service. A
+Three features send requests to an address somebody other than the administrator
+typed: a picture brought in from the web, a content pack read from a link, and a
+campaign's own AI service. A
 check on the URL's text cannot settle where the request goes, because a name
 says nothing about the address behind it, and a DNS server can give a harmless
 answer to the check and another to the connection. So the check is made where

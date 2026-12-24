@@ -101,6 +101,34 @@ async def campaign_standing(
     return True, role == MemberRole.gm
 
 
+async def server_packs_gm(
+    db: AsyncSession,
+    campaign_id: uuid.UUID | None,
+    user: User | None,
+    system_id: uuid.UUID,
+    *,
+    runs_campaign: bool,
+) -> bool:
+    """May *user* read the GM-only records the server's own packs hold for
+    *system_id*?
+
+    Running a campaign (*runs_campaign*) opens them for the system it plays. For
+    any other system, and outside a campaign, :func:`library_gm` decides (D306).
+    Someone who plays in the campaign gets none of them there.
+    """
+    from app.models.campaign import Campaign
+
+    if campaign_id is not None:
+        if not runs_campaign:
+            return False
+        plays = await db.scalar(
+            select(Campaign.game_system_id).where(Campaign.id == campaign_id)
+        )
+        if plays == system_id:
+            return True
+    return await library_gm(db, user, system_id)
+
+
 async def library_gm(db: AsyncSession, user: User | None, system_id: uuid.UUID) -> bool:
     """May *user* see GM-only records of *system_id* outside a campaign? (D306)
 
@@ -222,15 +250,16 @@ async def _matching(
         if admin_pack is None:
             return None
         system_id = admin_pack.system_id
-        is_member = is_gm = False
+        is_member = runs_campaign = reads_gm = False
     else:
         system = await resolve_system(db, system_key)
         if system is None:
             return None
         system_id = system.id
-        is_member, is_gm = await campaign_standing(db, campaign_id, user)
-        if campaign_id is None:
-            is_gm = await library_gm(db, user, system.id)
+        is_member, runs_campaign = await campaign_standing(db, campaign_id, user)
+        reads_gm = await server_packs_gm(
+            db, campaign_id, user, system.id, runs_campaign=runs_campaign
+        )
 
     pack_visible = [ContentPack.scope == "instance"]
     if campaign_id is not None and is_member:
@@ -269,8 +298,13 @@ async def _matching(
             or_(*pack_visible),
             text_filter,
         ]
-        if not is_gm:
-            conditions.append(ReferenceEntry.visibility == "members")
+        # A campaign's own packs open to whoever runs it; the server's packs
+        # follow the game system (#1737).
+        if not reads_gm:
+            open_to = [ReferenceEntry.visibility == "members"]
+            if runs_campaign:
+                open_to.append(ContentPack.scope == "campaign")
+            conditions.append(or_(*open_to))
     if kind:
         conditions.append(ReferenceEntry.kind == kind)
     if level_min is not None:
@@ -422,6 +456,7 @@ async def search(
             ContentPack.name.label("pack_name"),
             ContentPack.publisher.label("publisher"),
             ContentPack.licence.label("licence"),
+            ReferenceEntry.licence.label("own_licence"),
             ContentPack.scope.label("scope"),
             cast(prefix_rank, Integer).label("prefix_rank"),
             cast(rank, Float).label("rank"),
@@ -526,7 +561,7 @@ async def search(
                 "pack_id": row.pack_id,
                 "pack_name": row.pack_name,
                 "publisher": row.publisher,
-                "licence": row.licence or {},
+                "licence": row.own_licence or row.licence or {},
                 "scope": row.scope,
             },
         }
@@ -573,9 +608,10 @@ async def get_entry(
         if not is_member:
             return None
     else:
-        _member, is_gm = await campaign_standing(db, campaign_id, user)
-        if campaign_id is None:
-            is_gm = await library_gm(db, user, entry.system_id)
+        _member, runs_campaign = await campaign_standing(db, campaign_id, user)
+        is_gm = await server_packs_gm(
+            db, campaign_id, user, entry.system_id, runs_campaign=runs_campaign
+        )
 
     if entry.visibility == "gm" and not is_gm:
         return None
@@ -598,7 +634,7 @@ async def get_entry(
             "pack_id": pack.id,
             "pack_name": pack.name,
             "publisher": pack.publisher,
-            "licence": pack.licence or {},
+            "licence": entry.licence or pack.licence or {},
             "scope": pack.scope,
         },
     }

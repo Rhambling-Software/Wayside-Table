@@ -17,13 +17,16 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models.audit_log import AuditLog
+from app.models.content_pack import ContentPack
 from tests.content_pack_support import (
     AFFIRMED,
     CLOSED_LICENCE,
     ORC_LIKE_LICENCE,
+    creature,
     qbpack_bytes,
     upload_files,
 )
+from tests.test_content_pack_sheet_definitions import _upload, pack as sheet_pack
 from tests.test_reference_search import make_entry, make_pack
 
 
@@ -203,3 +206,42 @@ async def test_an_exported_pack_can_be_imported_again(
     assert again.status_code == 201, again.text
     assert again.json()["pack"]["id"] == pack_id
     assert again.json()["pack"]["counts"]["records"] == 1
+
+
+async def test_a_records_own_notice_leaves_with_it(
+    admin_client: AsyncClient, game_systems
+):
+    """A licence that asks for its notice to be kept is broken by a copy
+    without it, whoever's licence the pack itself carries (#1741)."""
+    own = {
+        "id": "x-1",
+        "name": "Marsh Licence",
+        "url": None,
+        "notice": "Words by Nell Ardwick.",
+        "redistributable": True,
+    }
+    resp = await admin_client.post(
+        "/api/admin/content-packs",
+        files=upload_files(qbpack_bytes([creature(licence=own)]), "x.qbpack"),
+        data={"system_key": "dnd5e", **AFFIRMED},
+    )
+    pack_id = resp.json()["pack"]["id"]
+    resp = await admin_client.get(f"/api/admin/content-packs/{pack_id}/export")
+    described, _records = read_export(resp.content)
+    assert "Words by Nell Ardwick." in [one["notice"] for one in described["notices"]]
+
+
+async def test_the_sheets_of_a_pack_with_no_licence_are_withheld(
+    admin_client: AsyncClient, game_systems, db
+):
+    async def _sheets() -> list[str]:
+        resp = await admin_client.get(f"/api/admin/content-packs/{pack_id}/export")
+        names = zipfile.ZipFile(io.BytesIO(resp.content)).namelist()
+        return [name for name in names if name.startswith("sheets/")]
+
+    pack_id = (await _upload(admin_client, sheet_pack())).json()["pack"]["id"]
+    assert await _sheets()
+    row = await db.scalar(select(ContentPack))
+    row.licence = {}
+    await db.flush()
+    assert await _sheets() == []

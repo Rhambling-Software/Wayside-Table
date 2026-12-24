@@ -28,7 +28,7 @@ import {
   listPacks,
 } from "../../api/contentPacks.js";
 import { searchRules } from "../../api/handouts.js";
-import { FoundLine, Hit, KindOpen, KindsGrid, useRulesBrowse, useRulesSearch } from "../wiki/rulesBrowse.jsx";
+import { FoundLine, Hit, KindOpen, KindsGrid, PackLicences, useRulesBrowse, useRulesSearch } from "../wiki/rulesBrowse.jsx";
 import "../wiki/Rules.css";
 
 const LEAD =
@@ -287,20 +287,7 @@ export default function RulesLibrary() {
             {!asking && <KindsGrid kinds={browse.kinds} gm={gm} onRetry={browse.retryKinds} onOpen={browse.openKind} />}
           </>
         )}
-        {licence.length > 0 && (
-          <div className="rules__licence faint">
-            {licence.map((p) => (
-              <p key={p.id}>
-                {p.name}
-                {p.licence?.name ? ` · used under the ${p.licence.name}` : ""}
-                {p.licence?.notice ? `: “${p.licence.notice.trim()}”` : "."}
-              </p>
-            ))}
-            <p>
-              <Link to="/licences">Licences &amp; notices</Link>
-            </p>
-          </div>
-        )}
+        <PackLicences packs={licence} />
         <UseInCampaign entry={useIt} system={system} onClose={() => setUseIt(null)} />
       </>
     );

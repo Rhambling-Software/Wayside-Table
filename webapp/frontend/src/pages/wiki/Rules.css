@@ -83,6 +83,11 @@
 .rule-open__src {
   font-size: var(--step--1);
 }
+.rule-open__credit {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 .statblock {
   width: 100%;
   display: grid;

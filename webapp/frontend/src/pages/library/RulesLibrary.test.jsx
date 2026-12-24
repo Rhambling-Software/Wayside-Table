@@ -125,7 +125,7 @@ describe("the systems", () => {
     renderPage();
     expect(await screen.findByText(/used under the ORC licence/)).toBeInTheDocument();
     expect(screen.queryByText(/CC BY 4.0/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Licences/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Licenses & notices" })).toBeInTheDocument();
   });
 });
 

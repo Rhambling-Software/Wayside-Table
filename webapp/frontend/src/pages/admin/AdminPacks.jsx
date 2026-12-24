@@ -34,7 +34,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Banner, Busy, Button, Check, Icon, InlineError, Section, SectionBoundary, useAsync } from "../../ui/index.js";
+import { Busy, Button, Check, Icon, InlineError, Section, SectionBoundary, useAsync } from "../../ui/index.js";
 import {
   affirmationFromError,
   fetchAffirmation,
@@ -46,7 +46,7 @@ import { fetchAdminUsers } from "../../api/auth.js";
 import { fetchGameSystems } from "../../api/gameSystems.js";
 import { fetchAdminSheetDefinitions } from "../../api/sheets.js";
 import { SHEET_DEFINITIONS } from "../../vocabulary.js";
-import { INSTANCE_WHO, Loaded, LoadOne } from "../contentPacksShared.jsx";
+import { INSTANCE_WHO, Loaded, LoadedBanner, LoadOne } from "../contentPacksShared.jsx";
 import { DefinitionsTable, PackDefinitions } from "../packSheets.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -71,7 +71,7 @@ function StarterPacks({ onLoaded }) {
     setOutcome(null);
     try {
       const result = await importStarter(starter.key, { affirmed: true, affirmationVersion: affirmation?.version });
-      setOutcome({ name: result.pack?.name ?? starter.name, mode: result.mode, warnings: result.warnings ?? [] });
+      setOutcome({ name: result.pack?.name ?? starter.name, mode: result.mode, pack: result.pack });
       setAffirmed(false);
       onLoaded();
     } catch (err) {
@@ -159,11 +159,7 @@ function StarterPacks({ onLoaded }) {
               ))}
             </ul>
             {outcome && (
-              <Banner kind="quiet" title={outcome.mode === "queued" ? `${outcome.name} is loading in the background` : `${outcome.name} is in`}>
-                {outcome.mode === "queued"
-                  ? "It can take a few minutes. It shows in the list above as it goes."
-                  : "Ready to look up at every campaign that loads it."}
-              </Banner>
+              <LoadedBanner outcome={outcome} ready="Ready to look up at every campaign that loads it." />
             )}
           </>
         )}

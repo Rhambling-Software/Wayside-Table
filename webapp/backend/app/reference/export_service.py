@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import io
 import json
+import uuid
 import zipfile
 from datetime import datetime, timezone
 
@@ -94,6 +95,42 @@ def _notice(licence: dict | None) -> dict | None:
     }
 
 
+def _marker(notice: dict) -> str:
+    return json.dumps(notice, sort_keys=True)
+
+
+async def record_notices(
+    db: AsyncSession, packs: list[ContentPack], *, gm: bool
+) -> dict[uuid.UUID, list[dict]]:
+    """The notices the records of *packs* carry themselves, by pack: each one
+    once, leaving out what the pack's own licence already says. A pack made of
+    several documents has no licence of its own, so these are the only place
+    its credits are (#1741). Without *gm*, those of GM-only records are left
+    out, as the records are."""
+    if not packs:
+        return {}
+    stmt = (
+        select(ReferenceEntry.pack_id, ReferenceEntry.licence)
+        .where(
+            ReferenceEntry.pack_id.in_([pack.id for pack in packs]),
+            ReferenceEntry.licence.is_not(None),
+        )
+        .distinct()
+    )
+    if not gm:
+        stmt = stmt.where(ReferenceEntry.visibility != "gm")
+    own = {pack.id: _notice(pack.licence) for pack in packs}
+    found: dict[uuid.UUID, dict[str, dict]] = {}
+    for pack_id, licence in (await db.execute(stmt)).all():
+        notice = _notice(licence)
+        if notice is not None and notice != own[pack_id]:
+            found.setdefault(pack_id, {})[_marker(notice)] = notice
+    return {
+        pack_id: [notices[marker] for marker in sorted(notices)]
+        for pack_id, notices in found.items()
+    }
+
+
 def _record_json(entry: ReferenceEntry) -> dict:
     return {
         "kind": entry.kind,
@@ -150,7 +187,7 @@ async def export_pack(db: AsyncSession, pack: ContentPack) -> tuple[bytes, dict]
         notice = _notice(licence)
         if notice is None:
             continue
-        marker = json.dumps(notice, sort_keys=True)
+        marker = _marker(notice)
         if marker in seen:
             continue
         seen.add(marker)

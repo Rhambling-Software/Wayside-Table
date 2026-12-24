@@ -19,8 +19,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import ReactMarkdown from "react-markdown";
-import { Busy, Button, Chip, Field, Icon, InlineError, KV, Pager } from "../../ui/index.js";
+import { Busy, Button, Chip, Field, Fold, Icon, InlineError, KV, Pager } from "../../ui/index.js";
 import { FilterControl, FilterControls, useNarrow } from "./rulesFilters.jsx";
+import { LICENCES_AND_NOTICES } from "../../vocabulary.js";
 import "./Rules.css";
 
 export const DEBOUNCE_MS = 250;
@@ -103,6 +104,45 @@ function sourceLine(entry) {
   return [book, page, entry.source?.pack_name].filter(Boolean).join(" · ");
 }
 
+/** The licence a record's text is used under, and the credit it requires
+ *  (#1741): the server sends the record's own, or its pack's. */
+function RecordLicence({ licence }) {
+  const name = licence?.name;
+  const notice = licence?.notice?.trim();
+  if (!name && !notice) return null;
+  if (!notice) return <p className="faint rule-open__src">Used under the {name}.</p>;
+  return (
+    <Fold summary={name ? `Used under the ${name}` : "The credit it carries"}>
+      <p className="faint rule-open__src rule-open__credit">{notice}</p>
+    </Fold>
+  );
+}
+
+/** The foot of a rules page (IS-178, IS-392, D64): each pack with its licence
+ *  and the notice that licence requires, then any its records carry
+ *  themselves, which a pack made of several documents has instead (#1741). */
+export function PackLicences({ packs }) {
+  if (!packs.length) return null;
+  const said = (l) => `${l?.name ? ` · used under the ${l.name}` : ""}${l?.notice ? `: “${l.notice.trim()}”` : "."}`;
+  return (
+    <div className="rules__licence faint">
+      {packs.map((p) => {
+        const own = p.licence?.name || p.licence?.notice ? [p.licence] : [];
+        const all = [...own, ...(p.record_licences ?? [])];
+        return (all.length ? all : [null]).map((l) => (
+          <p key={`${p.id}|${l?.id}|${l?.name}|${l?.notice}`}>
+            {p.name}
+            {said(l)}
+          </p>
+        ));
+      })}
+      <p>
+        <Link to="/licences">{LICENCES_AND_NOTICES}</Link>
+      </p>
+    </div>
+  );
+}
+
 /** A record, opened in place. `entry` is `{load(id, signal), actions(entry)?}`. */
 export function EntryOpen({ hit, entry: source }) {
   const [state, setState] = useState({ id: null, entry: null, failed: false });
@@ -149,6 +189,7 @@ export function EntryOpen({ hit, entry: source }) {
       ) : null}
       {body && <RuleText>{body}</RuleText>}
       <p className="faint rule-open__src">{sourceLine(e)}</p>
+      <RecordLicence licence={e.licence} />
       {actions && <div className="rule-open__acts">{actions}</div>}
     </div>
   );

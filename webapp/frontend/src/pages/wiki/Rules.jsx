@@ -38,7 +38,7 @@ import { fetchReferenceEntry, fetchRuleKinds, fetchRulesFilters, fetchRulesPage,
 import { makeRuleOurs, searchRules } from "../../api/handouts.js";
 import { CONTENT_PACKS, RULES_AND_BESTIARY } from "../../vocabulary.js";
 import { AddToSheet } from "./AddToSheet.jsx";
-import { FoundLine, Hit, KindOpen, KindsGrid, useRulesBrowse, useRulesSearch } from "./rulesBrowse.jsx";
+import { FoundLine, Hit, KindOpen, KindsGrid, PackLicences, useRulesBrowse, useRulesSearch } from "./rulesBrowse.jsx";
 import "./Rules.css";
 
 /** The packs this campaign's rules come from: the instance's for its game
@@ -251,20 +251,7 @@ export default function Rules() {
             )}
           </>
         )}
-        {setup.packs.length > 0 && (
-          <div className="rules__licence faint">
-            {setup.packs.map((p) => (
-              <p key={p.id}>
-                {p.name}
-                {p.licence?.name ? ` · used under the ${p.licence.name}` : ""}
-                {p.licence?.notice ? `: “${p.licence.notice.trim()}”` : "."}
-              </p>
-            ))}
-            <p>
-              <Link to="/licences">Licenses &amp; notices</Link>
-            </p>
-          </div>
-        )}
+        <PackLicences packs={setup.packs} />
       </>
     );
 

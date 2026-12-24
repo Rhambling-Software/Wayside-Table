@@ -437,3 +437,36 @@ async def test_a_second_campaigns_pack_is_not_visible_to_the_first(
         params={"campaign_id": str(campaign.id)},
     )
     assert resp.json() == []
+
+
+async def test_the_paged_search_keeps_another_campaigns_packs_out(
+    gm_client: AsyncClient, dnd5e_campaign, db
+):
+    """The caller runs a campaign of the same game system, but not this one."""
+    from app.models.campaign import Campaign
+    from app.models.user import User
+
+    other = User(
+        oidc_sub="o-9",
+        oidc_issuer="https://i.example",
+        email="o9@example.com",
+        display_name="Other",
+    )
+    db.add(other)
+    await db.flush()
+    elsewhere = Campaign(
+        name="Elsewhere",
+        owner_id=other.id,
+        game_system_id=dnd5e_campaign.game_system_id,
+    )
+    db.add(elsewhere)
+    await db.flush()
+    theirs = await make_pack(
+        db, key="theirs", scope="campaign", campaign_id=elsewhere.id
+    )
+    await make_entry(db, theirs, slug="gloomfen", name="Gloomfen Thing")
+    resp = await gm_client.get(
+        "/api/game-systems/dnd5e/reference/page",
+        params={"q": "Gloomfen", "campaign_id": str(elsewhere.id)},
+    )
+    assert resp.status_code == 403, resp.text

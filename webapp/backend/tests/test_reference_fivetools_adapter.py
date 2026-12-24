@@ -359,3 +359,14 @@ def test_an_unreadable_file_names_no_library_and_logs_the_cause(
     assert "Errno" not in message
     assert path.name in message
     assert any(path.name in r.getMessage() for r in caplog.records)
+
+
+def test_a_licence_notice_is_kept_whole(adapter, tmp_path):
+    """A notice cut short is not the notice the licence asks for (#1741)."""
+    notice = "This work is shared under invented terms. " * 12
+    data = json.loads(HOMEBREW.read_text(encoding="utf-8"))
+    data["_meta"]["sources"][0]["license"] = notice
+    path = tmp_path / "h.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    meta, _records = adapter.read(path, system_hint=None)
+    assert meta.licence.notice.strip() == notice.strip()

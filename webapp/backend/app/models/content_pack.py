@@ -51,8 +51,10 @@ from app.database import Base
 SCOPES = ("instance", "campaign")
 
 #: A pack's lifecycle. ``importing`` is only ever seen on the asynchronous
-#: path; ``failed`` carries its reason in ``status_detail`` and holds no
-#: records, because the import transaction is all-or-nothing.
+#: path, for a pack with no records yet; ``failed`` carries its reason in
+#: ``status_detail`` and holds no records, because the import transaction is
+#: all-or-nothing. ``disabled`` is an administrator's, and an import never ends
+#: it. The changes between them are in :mod:`app.reference.pack_state`.
 STATUSES = ("importing", "active", "failed", "disabled")
 
 #: Who may see a record by default. Instance packs default to ``members``
@@ -137,6 +139,13 @@ class ContentPack(Base):
         Text, nullable=False, default="active", server_default=text("'active'")
     )
     status_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: ``{"state": "reading"|"failed", "version", "at", "detail"}`` while a newer
+    #: file is being read for a pack that is already in use, and after that file
+    #: failed. The pack itself keeps its records and status until the new ones
+    #: are written (#1740). ``None`` otherwise.
+    pending_update: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text(), none_as_null=True), nullable=True
+    )
     default_visibility: Mapped[str] = mapped_column(
         Text, nullable=False, default="members", server_default=text("'members'")
     )

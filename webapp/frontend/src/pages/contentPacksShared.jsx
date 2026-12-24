@@ -143,12 +143,28 @@ const runImport = (campaignId, params) =>
 
 /* ── One pack ─────────────────────────────────────────────────────────────── */
 
-export function Licence({ licence }) {
+/** `ofRecords`: the licences the pack's records carry themselves (#1741). */
+export function Licence({ licence, ofRecords = [] }) {
   const name = licence?.name || licence?.id;
+  if (!name && ofRecords.length) {
+    return (
+      <div className="pk__lic">
+        <Icon name="good" /> <b>No license for the whole pack</b>. Its entries carry their own:{" "}
+        {[...new Set(ofRecords.map((l) => l.name || l.id).filter(Boolean))].join(", ") || "see the notices"}.
+        <Fold summary="The notices they carry">
+          {ofRecords.map((l) => (
+            <p key={`${l.id}|${l.name}|${l.notice}`} className="pk__notice">
+              {l.notice || l.name}
+            </p>
+          ))}
+        </Fold>
+      </div>
+    );
+  }
   if (!name) {
     return (
       <div className="pk__lic">
-        <Icon name="warning" /> <b>No licence given</b> — nothing in this pack can be exported.
+        <Icon name="warning" /> <b>No license given</b>. Nothing in this pack can be exported.
       </div>
     );
   }
@@ -175,7 +191,11 @@ export function Licence({ licence }) {
 export function PackRow({ pack, campaignId, admin, systemName, importer, turningOn, error, onRemove, onTurnOff, onTurnOn, turningOff, rules = null, children }) {
   const status = STATUS[pack.status] ?? { label: pack.status, kind: "default" };
   const settled = pack.status === "active" || pack.status === "disabled";
-  const licensed = Boolean(pack.licence?.name || pack.licence?.id);
+  const licensed = Boolean(pack.licence?.name || pack.licence?.id || pack.record_licences?.length);
+  // An administrator turned it off, so only one may export or remove it.
+  const blocked = pack.status === "disabled" && !admin;
+  const update = settled ? pack.pending_update : null;
+  const newer = update?.version ? versionLabel(update.version) : "a newer version";
   const what = whatsInIt(pack.counts);
   const system = systemName(pack.system_key) ?? "Unknown system";
   const edition = pack.edition ? EDITION_LABELS[pack.edition] : null;
@@ -205,11 +225,24 @@ export function PackRow({ pack, campaignId, admin, systemName, importer, turning
             <Icon name="warning" /> {pack.status_detail}
           </div>
         )}
+        {update?.state === "reading" && (
+          <Busy since={update.at ? Date.parse(update.at) : null}>
+            Loading {newer}. What was loaded before stays as it is until that’s done.
+          </Busy>
+        )}
+        {update?.state === "failed" && (
+          <div className="pk__detail pk__detail--bad">
+            <Icon name="warning" /> {newer[0].toUpperCase() + newer.slice(1)} didn’t load, so this is still the version
+            from before.{update.detail ? ` ${update.detail}` : ""}
+          </div>
+        )}
         {mismatch && <div className="pk__detail">{mismatch}</div>}
         {pack.status_detail && pack.status === "disabled" && (
           <div className="pk__detail">Turned off by an administrator: “{pack.status_detail}”</div>
         )}
-        {pack.status !== "importing" && pack.status !== "failed" && <Licence licence={pack.licence} />}
+        {pack.status !== "importing" && pack.status !== "failed" && (
+          <Licence licence={pack.licence} ofRecords={pack.record_licences} />
+        )}
         <div className="pk__by">
           {importer ? `Loaded by ${importer}, ` : "Loaded "}
           {onDay(pack.imported_at)}
@@ -233,16 +266,18 @@ export function PackRow({ pack, campaignId, admin, systemName, importer, turning
             Browse
           </Link>
         )}
-        {settled && licensed && (
+        {settled && licensed && !blocked && (
           // A link, not a fetch: the zip's filename comes with it, and a pack
           // can be 50 MB (the reason `components/ContentPacks.jsx` gives, too).
           <a className="btn btn--ghost btn--sm" href={exportPackUrl(pack.id, { campaignId })} download>
             Export
           </a>
         )}
-        <Button variant="ghost" size="sm" onClick={onRemove}>
-          {pack.status === "importing" ? "Stop" : "Remove"}
-        </Button>
+        {!blocked && (
+          <Button variant="ghost" size="sm" onClick={onRemove}>
+            {pack.status === "importing" ? "Stop" : "Remove"}
+          </Button>
+        )}
       </div>
       {children}
     </li>
@@ -312,7 +347,7 @@ export function Loaded({ campaignId, admin, systemName, names, list, reload, ext
   // read again until it settles. Keyed on *which* packs are loading, so the
   // timer is not rebuilt on every answer.
   const loadingKey = packs
-    .filter((p) => p.status === "importing")
+    .filter((p) => p.status === "importing" || p.pending_update?.state === "reading")
     .map((p) => p.id)
     .join(",");
   useEffect(() => {
@@ -451,6 +486,30 @@ const SOURCES = [
   { value: "file", label: "A file" },
   { value: "url", label: "A web address" },
 ];
+
+/** What came of loading a pack, once the server has answered. `ready` is said
+ *  of one that can be looked things up in now. A pack an administrator turned
+ *  off stays off whatever is loaded into it (#1739), so it isn't "in". */
+export function LoadedBanner({ outcome: { name, mode, pack }, ready }) {
+  if (mode === "queued")
+    return (
+      <Banner kind="quiet" icon="clock" title={`${name} is loading in the background`}>
+        It takes a few minutes. It shows in the list above as it goes, and you can leave this page.
+        {pack?.pending_update ? " The version loaded before stays as it is until then." : ""}
+      </Banner>
+    );
+  if (pack?.status === "disabled")
+    return (
+      <Banner kind="quiet" title={`${name} is loaded, and still turned off`}>
+        Turn it on in the list above to look things up in it.
+      </Banner>
+    );
+  return (
+    <Banner kind="quiet" title={`${name} is in`}>
+      {ready}
+    </Banner>
+  );
+}
 
 /** A campaign's own two members (CA-117, replaced). */
 export const CAMPAIGN_WHO = [
@@ -647,18 +706,14 @@ export function LoadOne({ campaignId = null, systems, onLoaded, whoOptions = CAM
 
       {outcome && (
         <div className="qb-set__outcome">
-          {outcome.mode === "queued" ? (
-            <Banner kind="quiet" icon="clock" title={`${outcome.name} is loading in the background`}>
-              It takes a few minutes. It shows in the list above as it goes, and you can leave this
-              page.
-            </Banner>
-          ) : (
-            <Banner kind="quiet" title={`${outcome.name} is in`}>
-              {whatsInIt(outcome.pack?.counts)
+          <LoadedBanner
+            outcome={outcome}
+            ready={
+              whatsInIt(outcome.pack?.counts)
                 ? `${whatsInIt(outcome.pack?.counts)}, ready to look up here and at the table.`
-                : "Ready to look up here and at the table."}
-            </Banner>
-          )}
+                : "Ready to look up here and at the table."
+            }
+          />
           {warningsBesideReport(outcome.warnings, outcome.sheets).length > 0 && (
             <ul className="warns">
               {warningsBesideReport(outcome.warnings, outcome.sheets).map((w) => (

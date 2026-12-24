@@ -17,8 +17,9 @@ that system and kind. A definition that fails is *not* activated — and the
 pack's content still imports. Nothing here raises for a bad definition.
 
 **Never deleted (D83).** Disabling or removing a pack marks its definitions
-``deprecated``; sheets made under them stay readable. Enabling restores the
-newest of them if nothing newer has been activated since. A newer version
+``deprecated``; sheets made under them stay readable. So does importing a newer
+file that no longer carries them (#1739). Enabling restores the ones the pack's
+last file carried, if nothing newer has been activated since. A newer version
 beats the built-in one because the active definition is simply the highest
 active version (D220).
 
@@ -126,6 +127,7 @@ async def apply(
     ``(report entries, warnings)``. Does not commit."""
     read = (meta_extra or {}).get(EXTRA_KEY)
     if not isinstance(read, dict):
+        await _drop_missing(db, pack, system, [])
         return [], []
     files: list[dict] = read.get("files") or []
     fixtures: dict = read.get("fixtures") or {}
@@ -152,7 +154,43 @@ async def apply(
                 f"{'' if len(entry['errors']) == 1 else 's'}). "
                 "The pack's content was imported."
             )
+    await _drop_missing(db, pack, system, report)
     return report, warnings
+
+
+def _kind_of(entry: dict) -> str:
+    """The kind an entry is for; its file's name when it couldn't be read."""
+    return entry.get("entity_kind") or _stem(entry.get("file") or "")
+
+
+def _carried(row: SheetDefinition, system_id: uuid.UUID, report: list[dict]) -> bool:
+    """Whether the pack's last file still stands behind *row*. A file whose own
+    definition was refused leaves the one before it in use."""
+    if row.system_id != system_id:
+        return False
+    for entry in report:
+        if _kind_of(entry) == row.entity_kind:
+            activated = entry.get("status") == "activated"
+            return not activated or row.version <= entry["version"]
+    return False
+
+
+async def _drop_missing(
+    db: AsyncSession, pack: ContentPack, system: GameSystem, report: list[dict]
+) -> None:
+    """Deprecate the definitions this pack brought before and no longer does."""
+    rows = (
+        await db.execute(
+            select(SheetDefinition).where(
+                SheetDefinition.pack_id == pack.id,
+                SheetDefinition.status == "active",
+            )
+        )
+    ).scalars()
+    for row in rows:
+        if not _carried(row, system.id, report):
+            row.status = "deprecated"
+    await db.flush()
 
 
 async def _apply_one(
@@ -270,8 +308,10 @@ async def deprecate_for_pack(db: AsyncSession, pack: ContentPack) -> int:
 
 
 async def restore_for_pack(db: AsyncSession, pack: ContentPack) -> int:
-    """Re-enabling: a deprecated definition of this pack is active again if it
-    is still newer than every other active version for its system and kind."""
+    """Re-enabling: a deprecated definition of this pack is active again if the
+    pack's last file carried it and it is still newer than every other active
+    version for its system and kind."""
+    report = (pack.counts or {}).get("sheet_definitions") or []
     rows = (
         await db.execute(
             select(SheetDefinition).where(
@@ -282,6 +322,8 @@ async def restore_for_pack(db: AsyncSession, pack: ContentPack) -> int:
     ).scalars()
     restored = 0
     for row in rows:
+        if not _carried(row, pack.system_id, report):
+            continue
         newest_other = await db.scalar(
             select(func.max(SheetDefinition.version)).where(
                 SheetDefinition.system_id == row.system_id,

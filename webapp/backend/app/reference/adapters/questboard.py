@@ -40,6 +40,7 @@ from app.reference.adapters.base import (
     Licence,
     NormalizedRecord,
     PackMeta,
+    check_archive,
 )
 from app.reference.slugs import slugify
 
@@ -309,6 +310,7 @@ def _read_qbpack(path: Path) -> tuple[PackMeta, Iterator[NormalizedRecord]]:
     except zipfile.BadZipFile as exc:
         raise AdapterError("This file is not a readable zip archive.") from exc
 
+    check_archive(archive, path.name)
     names = set(archive.namelist())
     if MANIFEST_NAME not in names:
         raise AdapterError(

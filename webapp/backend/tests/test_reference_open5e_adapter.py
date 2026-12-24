@@ -484,3 +484,85 @@ def test_a_folder_without_json_raises_adapter_error(tmp_path: Path):
     with pytest.raises(AdapterError) as excinfo:
         read_records(tmp_path)
     assert "no .json files" in str(excinfo.value)
+
+
+# ── What v2 says beside the text (#1742) ──────────────────────────────────────
+
+
+def _one(tmp_path: Path, fixture: str, **changes):
+    page = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+    page["results"] = [{**page["results"][0], **changes}]
+    page["count"] = 1
+    path = tmp_path / fixture
+    path.write_text(json.dumps(page), encoding="utf-8")
+    _meta, (record,) = read_records(path)
+    return record
+
+
+def test_a_spells_higher_level_text_is_in_the_body(tmp_path: Path):
+    text = "The damage increases by 1d4 for each slot level above 1st."
+    spell = _one(tmp_path, "spells_page.json", level=1, higher_level=text)
+    assert f"**At Higher Levels.** {text}" in spell.body_md
+    cantrip = _one(tmp_path, "spells_page.json", level=0, higher_level=text)
+    assert f"**Cantrip Upgrade.** {text}" in cantrip.body_md
+
+
+def test_each_action_is_under_its_own_heading_with_its_limit(tmp_path: Path):
+    def action(name, kind="ACTION", **extra):
+        return {"name": name, "desc": "Some text.", "action_type": kind, **extra}
+
+    def limit(kind, number):
+        return {"usage_limits": {"type": kind, "param": number}}
+
+    record = _one(
+        tmp_path,
+        "creatures_page.json",
+        actions=[
+            action("Silt Breath", **limit("RECHARGE_ON_ROLL", 5)),
+            action("Mud Gaze", **limit("RECHARGE_ON_ROLL", 6)),
+            action("Sink", **limit("PER_DAY", 3)),
+            action("Roar (Recharge 5-6)", **limit("RECHARGE_ON_ROLL", 5)),
+            action("Tail Swat", "LEGENDARY_ACTION", legendary_action_cost=2),
+            action("Drift", "LEGENDARY_ACTION", legendary_action_cost=1),
+            action("Parry", "REACTION"),
+        ],
+    )
+    body = record.body_md
+    for name in (
+        "Silt Breath (Recharge 5–6)",
+        "Mud Gaze (Recharge 6)",
+        "Sink (3/Day)",
+        "Tail Swat (Costs 2 Actions)",
+    ):
+        assert name in body
+    assert "Roar (Recharge 5-6)" in body
+    assert body.count("Recharge") == 3
+    assert body.count("Costs") == 1
+    legendary = body.index("Legendary Actions")
+    reactions = body.index("Reactions")
+    for name, start in (("Tail Swat", legendary), ("Parry", reactions)):
+        assert start < body.index(name)
+        assert "\n## " not in body[start:].split(name)[0]
+    assert body.index("Sink") < min(legendary, reactions)
+
+
+def test_actions_follow_the_order_of_the_stat_block(tmp_path: Path):
+    record = _one(
+        tmp_path,
+        "creatures_page.json",
+        actions=[
+            {"name": "Second", "desc": "Two.", "order_in_statblock": 1},
+            {"name": "First", "desc": "One.", "order_in_statblock": 0},
+        ],
+    )
+    assert record.body_md.index("First") < record.body_md.index("Second")
+
+
+def test_a_v2_language_line_is_read_as_printed(tmp_path: Path):
+    line = "understands Common but can't speak"
+    record = _one(
+        tmp_path,
+        "creatures_page.json",
+        languages={"as_string": line, "data": [{"name": "Common"}]},
+    )
+    assert line in record.body_md + json.dumps(record.stats or {})

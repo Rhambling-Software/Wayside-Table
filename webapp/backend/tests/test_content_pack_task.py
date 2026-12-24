@@ -22,6 +22,7 @@ from sqlalchemy import select
 
 from app.models.content_pack import ContentPack
 from app.models.reference_entry import ReferenceEntry
+from app.reference import import_service
 from app.tasks import content_pack_tasks
 from app.tasks.content_pack_tasks import _import_content_pack_async
 from tests.content_pack_support import creature, json_array_bytes, qbpack_bytes
@@ -175,3 +176,77 @@ async def test_the_staging_directory_is_outside_the_orphan_sweeps_reach(
     assert root.parent == Path(str(tmp_path))
     with pytest.raises(ValueError):
         uuid.UUID(root.name)
+
+
+async def test_a_failure_part_way_leaves_the_old_records(
+    task_db, game_systems, tmp_path, monkeypatch
+):
+    """The records of a pack in use are replaced whole or not at all (#1739)."""
+    pack = await _importing_pack(task_db, game_systems)
+    pack.status = "active"
+    entry = ReferenceEntry(
+        pack_id=pack.id,
+        system_id=pack.system_id,
+        kind="creature",
+        slug="old-wren",
+        name="Old Wren",
+        body_md="",
+    )
+    task_db.add(entry)
+    await task_db.flush()
+    pack_id, entry_id = pack.id, entry.id
+    staged = tmp_path / "pack.qbpack"
+    staged.write_bytes(qbpack_bytes([creature()]))
+    write = import_service.write_records
+
+    async def _write_then_fail(*args, **kwargs):
+        await write(*args, **kwargs)
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(import_service, "write_records", _write_then_fail)
+    # As in production, where the rollback goes back to before the import.
+    point = await task_db.begin_nested()
+    monkeypatch.setattr(task_db, "rollback", point.rollback)
+
+    result = await _import_content_pack_async(
+        pack_id=str(pack_id),
+        staged_path=str(staged),
+        filename="x.qbpack",
+        format_hint=None,
+        default_visibility="members",
+        user_id=None,
+    )
+    assert result["status"] == "failed"
+    assert "database" not in result["error"]
+    left = (await task_db.execute(select(ReferenceEntry.id, ReferenceEntry.name))).all()
+    assert [tuple(row) for row in left] == [(entry_id, "Old Wren")]
+    row = await task_db.get(ContentPack, pack_id, populate_existing=True)
+    assert row.status == "active"
+
+
+async def test_a_pack_removed_while_it_was_read_stays_removed(
+    task_db, game_systems, tmp_path, monkeypatch
+):
+    pack = await _importing_pack(task_db, game_systems)
+    pack_id = pack.id
+    staged = tmp_path / "pack.qbpack"
+    staged.write_bytes(qbpack_bytes([creature()]))
+
+    async def _removed(*_args, **_kwargs):
+        raise import_service.PackGone()
+
+    async def _no_rollback():
+        return None
+
+    monkeypatch.setattr(import_service, "import_from_path", _removed)
+    monkeypatch.setattr(task_db, "rollback", _no_rollback)
+    result = await _import_content_pack_async(
+        pack_id=str(pack_id),
+        staged_path=str(staged),
+        filename="x.qbpack",
+        format_hint=None,
+        default_visibility="members",
+        user_id=None,
+    )
+    assert result == {"status": "gone", "pack_id": str(pack_id)}
+    assert not staged.exists()

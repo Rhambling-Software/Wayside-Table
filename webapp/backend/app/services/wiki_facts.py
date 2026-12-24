@@ -46,6 +46,7 @@ from app.models.lore_entry import (
     LoreSessionAppearance,
 )
 from app.models.map import Atlas, Map, MapMarker
+from app.models.content_pack import ContentPack
 from app.models.reference_entry import ReferenceEntry
 from app.models.session import Session, SessionStatus
 from app.models.user import User
@@ -336,6 +337,11 @@ async def _rules(
         return {}  # its level and price would say what it is (#1645)
     record = await db.get(ReferenceEntry, entry.source_reference_entry_id)
     if record is None or (record.visibility == "gm" and not viewer.is_gm):
+        return {}
+    pack = await db.get(ContentPack, record.pack_id)
+    if pack is None or pack.status != "active":
+        return {}  # turned off, or never finished loading (#1737)
+    if pack.scope == "campaign" and pack.campaign_id != entry.campaign_id:
         return {}
     out: dict[str, dict] = {}
     for field in wanted:

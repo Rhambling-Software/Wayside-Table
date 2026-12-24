@@ -34,6 +34,7 @@ from app.reference.adapters.base import (
     Licence,
     NormalizedRecord,
     PackMeta,
+    check_archive,
 )
 from app.reference.slugs import slugify
 
@@ -495,6 +496,55 @@ def _record_slug(record: dict) -> str:
     return ""
 
 
+#: Open5e v2 lists every kind of action together under ``actions`` and says
+#: which kind each one is; v1 kept a list per kind. Both end up under the same
+#: headings.
+_ACTION_SECTIONS = {
+    "BONUS_ACTION": "bonus_actions",
+    "REACTION": "reactions",
+    "LEGENDARY_ACTION": "legendary_actions",
+    "MYTHIC_ACTION": "mythic_actions",
+    "LAIR_ACTION": "lair_actions",
+}
+
+
+def _action_limits(item: dict) -> str:
+    """What a stat block prints after an action's name, such as "Recharge 5–6"."""
+    # Some records carry the limit in the name as well.
+    name = str(item.get("name") or "").lower()
+    notes: list[str] = []
+    form = item.get("limited_to_form")
+    if isinstance(form, str) and form.strip() and form.strip().lower() not in name:
+        notes.append(form.strip())
+    limits = item.get("usage_limits")
+    if isinstance(limits, dict) and "recharge" not in name and "/day" not in name:
+        kind, number = limits.get("type"), _as_int(limits.get("param"))
+        if kind == "PER_DAY" and number:
+            notes.append(f"{number}/Day")
+        elif kind in ("RECHARGE", "RECHARGE_ON_ROLL") and number:
+            notes.append("Recharge 6" if number >= 6 else f"Recharge {number}–6")
+    cost = _as_int(item.get("legendary_action_cost"))
+    if cost and cost > 1 and "cost" not in name:
+        notes.append(f"Costs {cost} Actions")
+    return f" ({'; '.join(notes)})" if notes else ""
+
+
+def _body_sections(record: dict) -> dict[str, list]:
+    """The lists of a creature's record by section, each action in its own kind's."""
+    sections = {
+        field: list(record[field])
+        for field, _ in _BODY_SECTIONS
+        if isinstance(record.get(field), list)
+    }
+    actions = sections.pop("actions", [])
+    if all(isinstance(i, dict) and "order_in_statblock" in i for i in actions):
+        actions.sort(key=lambda i: _as_int(i["order_in_statblock"]) or 0)
+    for item in actions:
+        kind = item.get("action_type") if isinstance(item, dict) else None
+        sections.setdefault(_ACTION_SECTIONS.get(kind, "actions"), []).append(item)
+    return sections
+
+
 def _named_entries(value: Any) -> list[tuple[str, str]]:
     entries: list[tuple[str, str]] = []
     if not isinstance(value, list):
@@ -509,6 +559,8 @@ def _named_entries(value: Any) -> list[tuple[str, str]]:
             continue
         name = str(item.get("name") or "").strip()
         desc = _markdown(item.get("desc") or item.get("description"))
+        if name:
+            name += _action_limits(item)
         if name or desc:
             entries.append((name, desc))
     return entries
@@ -553,6 +605,13 @@ def _languages_line(record: dict) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
     names: list[str] = []
+    if isinstance(value, dict):
+        # v2: the line as printed, beside the languages it names. The line says
+        # more ("understands Common but can't speak"), so it wins.
+        line = value.get("as_string")
+        if isinstance(line, str) and line.strip():
+            return line.strip()
+        value = value.get("data")
     if isinstance(value, list):
         for item in value:
             name = _text_of(item)
@@ -581,8 +640,9 @@ def _creature_body(record: dict) -> str:
     if languages:
         blocks.append(f"**Languages** {languages}")
 
+    sections = _body_sections(record)
     for field, heading in _BODY_SECTIONS:
-        entries = _named_entries(record.get(field))
+        entries = _named_entries(sections.get(field))
         if not entries:
             continue
         blocks.append(f"## {heading}")
@@ -767,13 +827,18 @@ def _map_prose(record: dict, resource: str | None) -> _Mapped:
         raw_level = record.get("level")
         if isinstance(raw_level, (int, float)) and not isinstance(raw_level, bool):
             level = float(raw_level)
-        consumed |= {"level", "school"}
+        consumed |= {"level", "school", "higher_level"}
+    summary = _first_sentence(body)
+    higher = _markdown(record.get("higher_level")) if resource == "spells" else ""
+    if higher:
+        heading = "Cantrip Upgrade" if level == 0 else "At Higher Levels"
+        body = f"{body}\n\n**{heading}.** {higher}".strip()
     if resource == "backgrounds":
         consumed.add("benefits")
     return (
         kind,
         level,
-        _first_sentence(body),
+        summary,
         body,
         None,
         _leftovers(record, consumed),
@@ -1472,6 +1537,7 @@ class Open5eAdapter:
             ]
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as archive:
+                check_archive(archive, path.name)
                 members = sorted(
                     (
                         info

@@ -73,6 +73,12 @@ def _plain(value: object) -> str:
     return sanitize.sanitize_summary(value if isinstance(value, str) else str(value))
 
 
+def _notice(value: object) -> str | None:
+    """A licence notice, complete and as written: it is only of use whole."""
+    text = value.replace("\x00", "").strip() if isinstance(value, str) else ""
+    return text or None
+
+
 def _summary(value: object) -> str:
     """A record summary: one line of plain text, at most 200 characters."""
     return _plain(value)
@@ -1162,7 +1168,7 @@ class FiveToolsAdapter:
                         id=_plain(value.get("id")) or None,
                         name=_plain(value.get("name")) or None,
                         url=_plain(value.get("url")) or None,
-                        notice=_plain(value.get("notice") or value.get("text")) or None,
+                        notice=_notice(value.get("notice") or value.get("text")),
                         redistributable=None,
                     )
                 text = _plain(value)
@@ -1172,7 +1178,7 @@ class FiveToolsAdapter:
                         id=None,
                         name=text,
                         url=url or None,
-                        notice=text,
+                        notice=_notice(value) or text,
                         redistributable=None,
                     )
         return _UNKNOWN_LICENCE
