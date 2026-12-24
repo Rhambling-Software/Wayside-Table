@@ -39,7 +39,7 @@ class NotificationBackend(Protocol):
         campaign_name: str,
         session_title: str,
         confirmed_time: datetime,
-        hours_until: int,
+        hours_until: float,
         webhook_url: str,
     ) -> None:
         """Send a reminder ahead of a confirmed session."""

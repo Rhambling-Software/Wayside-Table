@@ -1,7 +1,7 @@
 """Celery reminder tasks for Quest Board sessions."""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import html
 import logging
@@ -9,11 +9,13 @@ import re
 
 from celery.exceptions import Retry as CeleryRetry
 import httpx  # noqa: F401 — used by process_audio's autoretry_for (#398)
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.metrics import bot_event_delivery_failed_total
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry
 from app.models.session import Session
+from app.models.session_series import SessionSeries
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.retention import AUDIO_DELETION_WARNING_LEAD_DAYS
@@ -58,6 +60,11 @@ _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
 # created only up to today + this many days, so the task is cheap and re-runs
 # safely as time advances.
 SERIES_MATERIALIZE_WINDOW_DAYS = 28
+
+# When a campaign that never chose its reminders sends them: 7 days, 24 hours
+# and 1 hour before. Campaign settings shows the same three
+# (``DEFAULT_REMINDERS`` in ``CampaignSettingsGeneral.jsx``).
+DEFAULT_REMINDER_OFFSETS_MINUTES = [7 * 24 * 60, 24 * 60, 60]
 
 # How many existing lore entries of one type a match prompt may compare against.
 # At 800 chars each this is ~12k characters — bounded, where it previously grew
@@ -2063,9 +2070,10 @@ def poll_session_reminders() -> None:
     survive broker/worker restarts and are delivered exactly once per offset.
 
     For each scheduled session, checks every configured reminder offset. If
-    now is within [eta, eta + 2 min) and no row exists in session_reminders_sent
-    for that (session_id, offset_minutes) pair, delivers the reminder and inserts
-    the row atomically.
+    it came due since the poll before this one (``poll_heartbeat``) and no row
+    exists in session_reminders_sent for that (session_id, offset_minutes) pair,
+    delivers the reminder and inserts the row atomically. After an outage, only
+    the nearest of a session's missed reminders is sent (#1638).
     """
     import asyncio
 
@@ -2166,18 +2174,21 @@ async def _poll_session_reminders_async() -> None:
     from app.models.notification import NotificationKind
     from app.models.session import Session, SessionStatus
     from app.models.session_reminder_sent import SessionReminderSent
-    from app.services import notification_service
+    from app.services import notification_service, poll_heartbeat
     from app.services.session_service import _effective_webhook
 
     now = datetime.now(timezone.utc)
-    # Look ahead 30 seconds to tolerate beat scheduler drift,
-    # and look back 5 minutes to recover from a brief outage without missing reminders.
-    window_start = now - timedelta(minutes=5)
+    # Look ahead 30 seconds to tolerate beat scheduler drift, and back to the
+    # last poll, so what came due while the scheduler was away is still sent.
+    window_start = await poll_heartbeat.look_back_to(
+        poll_heartbeat.SESSION_REMINDERS, now
+    )
     window_end = now + timedelta(seconds=30)
 
     async with task_session() as db:
-        # Fetch all scheduled sessions that have a confirmed_time in the future
-        # (or recently passed — within the lookback window).  in_progress is
+        # Fetch all scheduled sessions that have a confirmed_time in the
+        # future: a reminder is never sent once its session has started,
+        # however late the poll is.  in_progress is
         # included because a session rescheduled after it started keeps that
         # status while its confirmed_time moves back into the future.
         result = await db.execute(
@@ -2185,7 +2196,7 @@ async def _poll_session_reminders_async() -> None:
                 Session.status.in_(
                     (SessionStatus.confirmed, SessionStatus.in_progress)
                 ),
-                Session.confirmed_time > window_start,
+                Session.confirmed_time > now,
             )
         )
         # Ids, not the rows: a delivery that fails rolls the transaction back,
@@ -2209,11 +2220,15 @@ async def _poll_session_reminders_async() -> None:
             if _archived_so_stays_quiet(campaign, "poll_session_reminders", session.id):
                 continue
 
-            offsets_minutes: list[int] = campaign.reminder_offsets_minutes or [
-                7 * 24 * 60,
-                24 * 60,
-                60,
-            ]
+            # Null is a campaign that never chose, and has the usual three. An
+            # empty list is a GM who removed every one (#1638).
+            offsets_minutes: list[int] = (
+                DEFAULT_REMINDER_OFFSETS_MINUTES
+                if campaign.reminder_offsets_minutes is None
+                else campaign.reminder_offsets_minutes
+            )
+            if not offsets_minutes:
+                continue
             # The "Previously on..." recap (#110) is attached only to the FINAL
             # (smallest-offset) reminder, so players see it once, right before
             # the session — not on every reminder for the same session.
@@ -2229,16 +2244,23 @@ async def _poll_session_reminders_async() -> None:
                 else session.confirmed_time.astimezone(timezone.utc)
             )
 
-            for offset_minutes in offsets_minutes:
-                eta = confirmed_time - timedelta(minutes=offset_minutes)
-                if not (window_start <= eta <= window_end):
-                    continue
+            due = sorted(
+                offset
+                for offset in set(offsets_minutes)
+                if window_start
+                <= confirmed_time - timedelta(minutes=offset)
+                <= window_end
+            )
+            if not due:
+                continue
 
-                # Claim this reminder atomically — skip if already sent. In a
-                # savepoint, so a reminder already sent (every poll after the
-                # first, inside the window) undoes this insert and nothing
-                # else: ``db.rollback()`` here expired every loaded row and
-                # the log line below then ended the poll (#1115).
+            # Claim each due reminder atomically. In savepoints, so a reminder
+            # already sent (every poll after the first, inside the window)
+            # undoes this insert and nothing else: ``db.rollback()`` here
+            # expired every loaded row and the log line below then ended the
+            # poll (#1115).
+            claimed: list[int] = []
+            for offset_minutes in due:
                 try:
                     async with db.begin_nested():
                         db.add(
@@ -2255,126 +2277,142 @@ async def _poll_session_reminders_async() -> None:
                         offset_minutes,
                     )
                     continue
+                claimed.append(offset_minutes)
 
+            # Only the nearest is sent. Two are due at once after an outage, or
+            # when they are minutes apart, and the further one then says
+            # nothing the nearer one doesn't.
+            offset_minutes = due[0]
+            passed_over = [offset for offset in claimed if offset != offset_minutes]
+            if passed_over:
+                logger.info(
+                    "poll_session_reminders: session=%s offsets %s min not sent, "
+                    "a nearer reminder is due",
+                    session_id,
+                    passed_over,
+                )
+            if offset_minutes not in claimed:
+                await db.commit()
+                continue
+
+            # On time, the reminder says the time the GM chose. Late, after an
+            # outage, it says what is really left.
+            late = now - (confirmed_time - timedelta(minutes=offset_minutes))
+            if late <= poll_heartbeat.USUAL_LOOK_BACK:
                 hours_until = offset_minutes / 60
-                session_id_str = str(session.id)
-                confirmed_iso = confirmed_time.isoformat()
-                title = display_title(session)
+            else:
+                minutes_left = (confirmed_time - now).total_seconds() / 60
+                hours_until = max(1, round(minutes_left)) / 60
+            session_id_str = str(session.id)
+            confirmed_iso = confirmed_time.isoformat()
+            title = display_title(session)
 
-                # Only the FINAL (smallest-offset) reminder ever carries a recap,
-                # and only when the campaign has opted in. For every other
-                # offset this stays {}, so the published payload is unchanged.
-                recap: dict = {}
-                if (
-                    offset_minutes == final_offset_minutes
-                    and campaign.recap_in_reminder
-                ):
-                    recap = await _build_reminder_recap(db, campaign, session.id)
+            # Only the FINAL (smallest-offset) reminder ever carries a recap,
+            # and only when the campaign has opted in. For every other
+            # offset this stays {}, so the published payload is unchanged.
+            recap: dict = {}
+            if offset_minutes == final_offset_minutes and campaign.recap_in_reminder:
+                recap = await _build_reminder_recap(db, campaign, session.id)
 
-                try:
-                    # Every member, by email or DM per their own settings —
-                    # and by email by default where the campaign has no
-                    # Discord channel (D153). Beside the channel post, never
-                    # instead of it. Only the last reminder before the session
-                    # goes in the bell; the earlier ones are delivered only.
-                    await notification_service.notify_campaign(
-                        db,
-                        kind=NotificationKind.session_reminder,
-                        campaign_id=campaign.id,
-                        subject_type="session",
-                        subject_id=session.id,
-                        in_bell=offset_minutes == final_offset_minutes,
-                    )
-                    if campaign.guild_id:
-                        # "Who's in" and Where (lane 10, EX-026), read before
-                        # the publish so a failure to read them is a failure
-                        # of the reminder's facts, never of the reminder.
-                        try:
-                            post_facts = {
-                                **session_facts(session, campaign),
-                                **await rsvp_facts(db, session.id, campaign.id),
-                            }
-                        except Exception as exc:
-                            logger.warning(
-                                "poll_session_reminders: no RSVP line for "
-                                "session=%s: %s",
-                                session.id,
-                                exc,
-                            )
-                            post_facts = session_facts(session, campaign)
-                        try:
-                            publish_bot_event(
-                                {
-                                    "event_type": "session_reminder",
-                                    "session_id": session_id_str,
-                                    "campaign_id": str(campaign.id),
-                                    "guild_id": campaign.guild_id,
-                                    "channel_id": campaign.notification_channel_id
-                                    or "",
-                                    "extra": {
-                                        **post_facts,
-                                        "confirmed_time": confirmed_iso,
-                                        "hours_until": hours_until,
-                                        "campaign_name": campaign.name,
-                                        **recap,
-                                        **session_url_extra(session_id_str),
-                                    },
+            try:
+                # Every member, by email or DM per their own settings —
+                # and by email by default where the campaign has no
+                # Discord channel (D153). Beside the channel post, never
+                # instead of it. Only the last reminder before the session
+                # goes in the bell; the earlier ones are delivered only.
+                await notification_service.notify_campaign(
+                    db,
+                    kind=NotificationKind.session_reminder,
+                    campaign_id=campaign.id,
+                    subject_type="session",
+                    subject_id=session.id,
+                    in_bell=offset_minutes == final_offset_minutes,
+                )
+                if campaign.guild_id:
+                    # "Who's in" and Where (lane 10, EX-026), read before
+                    # the publish so a failure to read them is a failure
+                    # of the reminder's facts, never of the reminder.
+                    try:
+                        post_facts = {
+                            **session_facts(session, campaign),
+                            **await rsvp_facts(db, session.id, campaign.id),
+                        }
+                    except Exception as exc:
+                        logger.warning(
+                            "poll_session_reminders: no RSVP line for "
+                            "session=%s: %s",
+                            session.id,
+                            exc,
+                        )
+                        post_facts = session_facts(session, campaign)
+                    try:
+                        publish_bot_event(
+                            {
+                                "event_type": "session_reminder",
+                                "session_id": session_id_str,
+                                "campaign_id": str(campaign.id),
+                                "guild_id": campaign.guild_id,
+                                "channel_id": campaign.notification_channel_id or "",
+                                "extra": {
+                                    **post_facts,
+                                    "confirmed_time": confirmed_iso,
+                                    "hours_until": hours_until,
+                                    "campaign_name": campaign.name,
+                                    **recap,
+                                    **session_url_extra(session_id_str),
                                 },
-                            )
-                        except Exception as exc:
-                            bot_event_delivery_failed_total.inc()
-                            logger.warning(
-                                "poll_session_reminders: bot notify failed, falling back to webhook "
-                                "(session=%s offset=%d min): %s",
-                                session.id,
-                                offset_minutes,
-                                exc,
-                            )
-                            if webhook_url is None:
-                                webhook_url = _effective_webhook(campaign)
-                            if webhook_url:
-                                for backend in _BACKENDS:
-                                    backend.send_reminder(
-                                        campaign_name=campaign.name,
-                                        session_title=title,
-                                        confirmed_time=confirmed_time,
-                                        hours_until=hours_until,
-                                        webhook_url=webhook_url,
-                                    )
-                    elif webhook_url:
-                        for backend in _BACKENDS:
-                            backend.send_reminder(
-                                campaign_name=campaign.name,
-                                session_title=title,
-                                confirmed_time=confirmed_time,
-                                hours_until=hours_until,
-                                webhook_url=webhook_url,
-                            )
+                            },
+                        )
+                    except Exception as exc:
+                        bot_event_delivery_failed_total.inc()
+                        logger.warning(
+                            "poll_session_reminders: bot notify failed, falling back to webhook "
+                            "(session=%s offset=%d min): %s",
+                            session.id,
+                            offset_minutes,
+                            exc,
+                        )
+                        if webhook_url is None:
+                            webhook_url = _effective_webhook(campaign)
+                        if webhook_url:
+                            for backend in _BACKENDS:
+                                backend.send_reminder(
+                                    campaign_name=campaign.name,
+                                    session_title=title,
+                                    confirmed_time=confirmed_time,
+                                    hours_until=hours_until,
+                                    webhook_url=webhook_url,
+                                )
+                elif webhook_url:
+                    for backend in _BACKENDS:
+                        backend.send_reminder(
+                            campaign_name=campaign.name,
+                            session_title=title,
+                            confirmed_time=confirmed_time,
+                            hours_until=hours_until,
+                            webhook_url=webhook_url,
+                        )
 
-                    await db.commit()
-                    logger.info(
-                        "poll_session_reminders: delivered session=%s offset=%d min",
-                        session_id,
-                        offset_minutes,
-                    )
-                except Exception as exc:
-                    # The whole transaction, which is this reminder's claim and
-                    # its notifications and nothing else (every reminder before
-                    # it was committed or left nothing behind): the claim goes,
-                    # so the next poll inside the window tries it again.
-                    await db.rollback()
-                    logger.error(
-                        "poll_session_reminders: failed to deliver session=%s offset=%d min: %s",
-                        session_id,
-                        offset_minutes,
-                        exc,
-                    )
-                    # The rollback expired ``session`` and ``campaign``, and
-                    # this session's other offsets still read them (#1115).
-                    session = await db.get(Session, session_id)
-                    campaign = await campaign_service.get_live_campaign(db, campaign_id)
-                    if session is None or campaign is None:
-                        break
+                await db.commit()
+                logger.info(
+                    "poll_session_reminders: delivered session=%s offset=%d min",
+                    session_id,
+                    offset_minutes,
+                )
+            except Exception as exc:
+                # The whole transaction, which is this reminder's claim and
+                # its notifications and nothing else (every reminder before
+                # it was committed or left nothing behind): the claim goes,
+                # so the next poll inside the window tries it again.
+                await db.rollback()
+                logger.error(
+                    "poll_session_reminders: failed to deliver session=%s offset=%d min: %s",
+                    session_id,
+                    offset_minutes,
+                    exc,
+                )
+
+    await poll_heartbeat.finished(poll_heartbeat.SESSION_REMINDERS, now)
 
 
 @celery_app.task(
@@ -2385,11 +2423,11 @@ def poll_rsvp_nudges() -> None:
 
     Runs every minute via Celery Beat. For each confirmed, upcoming session in
     a campaign whose ``rsvp_nudge_minutes`` is set (NULL is off), it sends the
-    nudge when ``confirmed_time - rsvp_nudge_minutes`` is inside the poll's
-    window. A session confirmed after that moment is never inside it, so it is
-    not nudged late. The once-only marker and the 12-hour limit are claimed
-    in ``rsvp_nudge_service.send_nudge``; this poll does not touch the
-    scheduled reminders.
+    nudge when ``confirmed_time - rsvp_nudge_minutes`` came due since the poll
+    before this one, so a session confirmed after that moment is not nudged
+    late. The once-only marker and the 12-hour limit are claimed in
+    ``rsvp_nudge_service.send_nudge``; this poll does not touch the scheduled
+    reminders.
     """
     import asyncio
 
@@ -2401,12 +2439,12 @@ async def _poll_rsvp_nudges_async() -> None:
 
     from app.database import task_session
     from app.models.session import Session, SessionStatus
-    from app.services import rsvp_nudge_service
+    from app.services import poll_heartbeat, rsvp_nudge_service
 
     now = datetime.now(timezone.utc)
-    # The reminder poller's window: a little ahead for beat drift, five
-    # minutes back to recover from a short outage.
-    window_start = now - timedelta(minutes=5)
+    # The reminder poller's window: a little ahead for beat drift, and back to
+    # the last poll.
+    window_start = await poll_heartbeat.look_back_to(poll_heartbeat.RSVP_NUDGES, now)
     window_end = now + timedelta(seconds=30)
 
     async with task_session() as db:
@@ -2466,6 +2504,8 @@ async def _poll_rsvp_nudges_async() -> None:
                     result.via,
                     session_id,
                 )
+
+    await poll_heartbeat.finished(poll_heartbeat.RSVP_NUDGES, now)
 
 
 @celery_app.task(
@@ -9236,16 +9276,24 @@ def materialize_session_series() -> None:
     asyncio.run(_materialize_session_series_async())
 
 
-async def _materialize_session_series_async() -> None:
-    from datetime import datetime, timedelta, timezone
+async def _materialize_one_series(
+    db: AsyncSession,
+    series: SessionSeries,
+    campaign: Campaign,
+    reached: tuple[datetime | None, date | None],
+    now: datetime,
+) -> int:
+    """Create the sessions one series is missing; return how many were made.
 
-    from sqlalchemy import func, select, text
+    *reached* is how far the series has got: its latest session's time and its
+    latest occurrence date.
+    """
+    from sqlalchemy import select, text
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-    from app.database import task_session
-    from app.models.campaign import Campaign, CampaignMember, MemberRole
+    from app.models.campaign import CampaignMember, MemberRole
     from app.models.session import SchedulingMode, Session, SessionStatus
-    from app.models.session_series import SessionSeries, SessionSeriesSkip
+    from app.models.session_series import SessionSeriesSkip
     from app.services.series_service import (
         compute_occurrence_times,
         iter_series_occurrences,
@@ -9254,8 +9302,135 @@ async def _materialize_session_series_async() -> None:
     )
     from app.services.session_numbering import allocate_session_number
 
-    today = datetime.now(timezone.utc).date()
+    # sessions.created_by is NOT NULL, but series.created_by is SET NULL
+    # when the creator deletes their account. Rather than let the group's
+    # recurring game silently stop, fall back to a current GM of the
+    # campaign; only skip if the campaign somehow has no GM at all.
+    creator_id = series.created_by
+    if creator_id is None:
+        creator_id = (
+            await db.execute(
+                select(CampaignMember.user_id)
+                .where(
+                    CampaignMember.campaign_id == series.campaign_id,
+                    CampaignMember.role == MemberRole.gm,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if creator_id is None:
+            logger.warning(
+                "materialize_session_series: skipping series=%s "
+                "(creator deleted and campaign has no GM)",
+                series.id,
+            )
+            return 0
+    tz_name = campaign.timezone
+    # Today where the campaign plays. By the server's UTC date an evening game
+    # in New York lost that evening's session once midnight had passed in
+    # London (#1637).
+    today = local_day(now, tz_name)
     window_end = today + timedelta(days=SERIES_MATERIALIZE_WINDOW_DAYS)
+    # Rolling window: never materialize before today or the series start.
+    window_start = max(series.start_date, today)
+    floor = materialize_floor(series, tz_name, *reached)
+    # What this series has already made in the window. Asked first
+    # because an occurrence now takes a number from the campaign's
+    # counter (#760), and letting ON CONFLICT discover the duplicate
+    # would burn one per existing occurrence on every hourly run.
+    existing = set(
+        (
+            await db.execute(
+                select(Session.series_occurrence_date).where(
+                    Session.series_id == series.id,
+                    Session.series_occurrence_date >= window_start,
+                )
+            )
+        ).scalars()
+    )
+
+    # Dates the series must not fill: ones a GM deleted outright
+    # (D298), and days one of its own sessions already stands on
+    # because it was moved there (D299). The session standing there
+    # *is* that day's occurrence, whatever occurrence date it holds; a
+    # second one beside it is the duplicate #1156 was filed over. A
+    # cancelled session does not hold its day.
+    skipped_dates = set(
+        (
+            await db.execute(
+                select(SessionSeriesSkip.occurrence_date).where(
+                    SessionSeriesSkip.series_id == series.id
+                )
+            )
+        ).scalars()
+    )
+    standing_days = {
+        local_day(when, tz_name)
+        for when in (
+            await db.execute(
+                select(Session.confirmed_time).where(
+                    Session.series_id == series.id,
+                    Session.confirmed_time.is_not(None),
+                    Session.status != SessionStatus.cancelled,
+                )
+            )
+        ).scalars()
+    }
+
+    inserted = 0
+    for _ordinal, occ_date in iter_series_occurrences(series, window_end):
+        if occ_date < window_start or occ_date in existing:
+            continue
+        if occ_date in skipped_dates or occ_date in standing_days:
+            continue
+        if floor is not None and datetime.combine(occ_date, series.time_of_day) < floor:
+            continue
+        confirmed, end = compute_occurrence_times(
+            occ_date,
+            series.time_of_day,
+            tz_name,
+            series.default_duration_minutes,
+        )
+        # A Core INSERT, so the ORM's numbering hook never sees it: the
+        # number is claimed here. ON CONFLICT DO NOTHING still guards a
+        # concurrent run that inserts the same occurrence between the
+        # check above and this statement; that race throws away the
+        # number just claimed, which D86 allows — the sequence may have
+        # gaps, it may never repeat or move.
+        number = await allocate_session_number(db, series.campaign_id)
+        stmt = (
+            pg_insert(Session)
+            .values(
+                campaign_id=series.campaign_id,
+                number=number,
+                series_id=series.id,
+                series_occurrence_date=occ_date,
+                status=SessionStatus.confirmed,
+                scheduling_mode=SchedulingMode.direct,
+                confirmed_time=confirmed,
+                end_time=end,
+                title=series.title_template,
+                created_by=creator_id,
+            )
+            .on_conflict_do_nothing(
+                index_elements=["series_id", "series_occurrence_date"],
+                index_where=text("series_id IS NOT NULL"),
+            )
+        )
+        result = await db.execute(stmt)
+        inserted += result.rowcount or 0
+    return inserted
+
+
+async def _materialize_session_series_async() -> None:
+    from sqlalchemy import func, select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.session import Session
+    from app.models.session_series import SessionSeries
+
+    now = datetime.now(timezone.utc)
 
     async with task_session() as db:
         # Joined to the campaign rather than selecting series alone, because
@@ -9298,7 +9473,14 @@ async def _materialize_session_series_async() -> None:
 
         inserted = 0
         skipped = 0
-        for series, campaign in rows:
+        failed = 0
+        # Ids, and each row read by id as its turn comes: a savepoint that is
+        # rolled back can expire the rows behind it (#1115).
+        for series_id, campaign_id in [(s.id, c.id) for s, c in rows]:
+            series = await db.get(SessionSeries, series_id)
+            campaign = await db.get(Campaign, campaign_id)
+            if series is None or campaign is None:
+                continue
             # Trashed as well as archived: a campaign on its way to permanent
             # deletion (#405) has even less business growing new sessions, and
             # the previous code would have materialised into it happily — the
@@ -9306,128 +9488,29 @@ async def _materialize_session_series_async() -> None:
             if campaign.deleted_at is not None or campaign.is_archived:
                 skipped += 1
                 continue
-            # sessions.created_by is NOT NULL, but series.created_by is SET NULL
-            # when the creator deletes their account. Rather than let the group's
-            # recurring game silently stop, fall back to a current GM of the
-            # campaign; only skip if the campaign somehow has no GM at all.
-            creator_id = series.created_by
-            if creator_id is None:
-                creator_id = (
-                    await db.execute(
-                        select(CampaignMember.user_id)
-                        .where(
-                            CampaignMember.campaign_id == series.campaign_id,
-                            CampaignMember.role == MemberRole.gm,
-                        )
-                        .limit(1)
+            # Each in its own savepoint: one series that cannot be worked out
+            # used to end the run, and no campaign's games were made (#1637).
+            try:
+                async with db.begin_nested():
+                    inserted += await _materialize_one_series(
+                        db,
+                        series,
+                        campaign,
+                        reached.get(series_id, (None, None)),
+                        now,
                     )
-                ).scalar_one_or_none()
-                if creator_id is None:
-                    logger.warning(
-                        "materialize_session_series: skipping series=%s "
-                        "(creator deleted and campaign has no GM)",
-                        series.id,
-                    )
-                    continue
-            tz_name = campaign.timezone
-            # Rolling window: never materialize before today or the series start.
-            window_start = max(series.start_date, today)
-            floor = materialize_floor(
-                series, tz_name, *reached.get(series.id, (None, None))
-            )
-            # What this series has already made in the window. Asked first
-            # because an occurrence now takes a number from the campaign's
-            # counter (#760), and letting ON CONFLICT discover the duplicate
-            # would burn one per existing occurrence on every hourly run.
-            existing = set(
-                (
-                    await db.execute(
-                        select(Session.series_occurrence_date).where(
-                            Session.series_id == series.id,
-                            Session.series_occurrence_date >= window_start,
-                        )
-                    )
-                ).scalars()
-            )
-
-            # Dates the series must not fill: ones a GM deleted outright
-            # (D298), and days one of its own sessions already stands on
-            # because it was moved there (D299). The session standing there
-            # *is* that day's occurrence, whatever occurrence date it holds; a
-            # second one beside it is the duplicate #1156 was filed over. A
-            # cancelled session does not hold its day.
-            skipped_dates = set(
-                (
-                    await db.execute(
-                        select(SessionSeriesSkip.occurrence_date).where(
-                            SessionSeriesSkip.series_id == series.id
-                        )
-                    )
-                ).scalars()
-            )
-            standing_days = {
-                local_day(when, tz_name)
-                for when in (
-                    await db.execute(
-                        select(Session.confirmed_time).where(
-                            Session.series_id == series.id,
-                            Session.confirmed_time.is_not(None),
-                            Session.status != SessionStatus.cancelled,
-                        )
-                    )
-                ).scalars()
-            }
-
-            for _ordinal, occ_date in iter_series_occurrences(series, window_end):
-                if occ_date < window_start or occ_date in existing:
-                    continue
-                if occ_date in skipped_dates or occ_date in standing_days:
-                    continue
-                if (
-                    floor is not None
-                    and datetime.combine(occ_date, series.time_of_day) < floor
-                ):
-                    continue
-                confirmed, end = compute_occurrence_times(
-                    occ_date,
-                    series.time_of_day,
-                    tz_name,
-                    series.default_duration_minutes,
+            except Exception:
+                failed += 1
+                logger.exception(
+                    "materialize_session_series: series=%s could not be made",
+                    series_id,
                 )
-                # A Core INSERT, so the ORM's numbering hook never sees it: the
-                # number is claimed here. ON CONFLICT DO NOTHING still guards a
-                # concurrent run that inserts the same occurrence between the
-                # check above and this statement; that race throws away the
-                # number just claimed, which D86 allows — the sequence may have
-                # gaps, it may never repeat or move.
-                number = await allocate_session_number(db, series.campaign_id)
-                stmt = (
-                    pg_insert(Session)
-                    .values(
-                        campaign_id=series.campaign_id,
-                        number=number,
-                        series_id=series.id,
-                        series_occurrence_date=occ_date,
-                        status=SessionStatus.confirmed,
-                        scheduling_mode=SchedulingMode.direct,
-                        confirmed_time=confirmed,
-                        end_time=end,
-                        title=series.title_template,
-                        created_by=creator_id,
-                    )
-                    .on_conflict_do_nothing(
-                        index_elements=["series_id", "series_occurrence_date"],
-                        index_where=text("series_id IS NOT NULL"),
-                    )
-                )
-                result = await db.execute(stmt)
-                inserted += result.rowcount or 0
 
         await db.commit()
         logger.info(
             "materialize_session_series: inserted %d occurrence(s) across %d series",
             inserted,
-            len(rows) - skipped,
+            len(rows) - skipped - failed,
         )
         if skipped:
             logger.info(

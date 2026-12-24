@@ -13,7 +13,9 @@ truly requires no session cookie.
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import unquote
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -282,6 +284,51 @@ async def test_session_download_is_named_for_its_campaign(
     name = r"Salt\, Sand\; and\nSea\\Shore · Quest Board"
     assert f"NAME:{name}" in lines
     assert f"X-WR-CALNAME:{name}" in lines
+
+
+@pytest.mark.parametrize(
+    ("title", "plain"),
+    [
+        ("The Duke’s “Last” Supper", "The_Duke's_Last_Supper"),
+        ("Café 🐉", "Cafe"),
+        ("龍の巣", None),
+        ('a"b\r\nX-Evil: 1', None),
+        ("", None),
+    ],
+)
+async def test_any_title_can_be_downloaded(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    title: str,
+    plain: str | None,
+):
+    """A curly apostrophe is not Latin-1, and the header it went into raised
+    (#1639)."""
+    session = Session(
+        campaign_id=campaign.id,
+        title=title,
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=3),
+        created_by=gm_user.id,
+    )
+    db.add(session)
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/sessions/{session.id}/calendar.ics")
+    assert resp.status_code == 200
+    assert "x-evil" not in resp.headers
+    header = resp.headers["content-disposition"]
+    assert header.isascii()
+    match = re.fullmatch(
+        r"""attachment; filename="([^"]+)\.ics"; filename\*=UTF-8''(\S+)""", header
+    )
+    assert match, header
+    if plain is not None:
+        assert match.group(1) == plain
+        assert unquote(match.group(2)) == f"{title}.ics".replace(" ", "_")
 
 
 def test_a_long_name_is_folded_and_unfolds_whole():

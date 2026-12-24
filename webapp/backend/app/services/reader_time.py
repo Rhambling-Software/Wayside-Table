@@ -20,7 +20,9 @@ and ``%a``/``%b`` follow the process locale.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
+
+from app.time_zones import zone_named
 
 _MONTHS = (
     "Jan",
@@ -39,20 +41,11 @@ _MONTHS = (
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
-def _zone_named(name: str | None) -> ZoneInfo | None:
-    if not name:
-        return None
-    try:
-        return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):
-        return None
-
-
 def reader_zone(user=None, campaign=None) -> ZoneInfo:
     """The zone to show a time in for *user*, reading about *campaign*."""
     return (
-        _zone_named(getattr(user, "timezone", None))
-        or _zone_named(getattr(campaign, "timezone", None))
+        zone_named(getattr(user, "timezone", None))
+        or zone_named(getattr(campaign, "timezone", None))
         or ZoneInfo("UTC")
     )
 

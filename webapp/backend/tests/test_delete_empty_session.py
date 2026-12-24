@@ -426,11 +426,22 @@ async def test_the_series_ending_and_detaching_are_unaffected(
             .where(Session.series_id == series.id)
         )
     ) == 1
-    # Taking the other out of the series leaves no skip behind.
+    # Taking the other out of the series remembers its date too, so the series
+    # doesn't make that evening a second time (#1637).
+    evening = second.series_occurrence_date
     await series_service.detach_session_from_series(db, second)
     assert second.series_id is None
     skips = await db.scalar(select(func.count()).select_from(SessionSeriesSkip))
-    assert skips == 1
+    assert skips == 2
+    series.count = None
+    await db.flush()
+    await _materialize(db)
+    made = (
+        await db.execute(
+            select(Session.series_occurrence_date).where(Session.series_id == series.id)
+        )
+    ).scalars()
+    assert evening not in set(made)
 
 
 # ── D299: the series' own day ────────────────────────────────────────────────

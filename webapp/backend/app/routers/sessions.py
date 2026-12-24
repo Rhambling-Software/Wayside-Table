@@ -25,6 +25,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.concurrency import require_unmodified_since
+from app.content_disposition import attachment
 from app.retention import (
     permanent_deletion_at,
     readable_transcript,
@@ -1968,7 +1969,12 @@ async def create_session_highlight(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HighlightResponse:
-    """GM manually adds a highlight to a session."""
+    """GM manually adds a highlight to a session.
+
+    Approving a session's summary approves its highlights with it, and nothing
+    approves one on its own. So one added afterwards is approved as it is made:
+    it used to wait for an approval that had already happened (#1641).
+    """
     from app.models.session_highlight import SessionHighlight
 
     highlight = SessionHighlight(
@@ -1978,7 +1984,7 @@ async def create_session_highlight(
         speaker=data.speaker,
         text=data.text,
         timestamp_ref=data.timestamp_ref,
-        approved=False,
+        approved=session.content_approved_at is not None,
         edited_by_id=current_user.id,
     )
     db.add(highlight)
@@ -2414,11 +2420,13 @@ async def download_ics(
     campaign = await db.get(Campaign, session.campaign_id)
     campaign_name = campaign.name if campaign else "Campaign"
     ics = calendar_service.build_single_session_ics(session, campaign_name)
-    safe_title = (session.title or "session").replace(" ", "_").replace("/", "-")[:40]
+    file_name = (session.title or "session").replace(" ", "_")[:40]
     return Response(
         content=ics,
         media_type="text/calendar",
-        headers={"Content-Disposition": f'attachment; filename="{safe_title}.ics"'},
+        headers={
+            "Content-Disposition": attachment(file_name, "ics", fallback="session")
+        },
     )
 
 

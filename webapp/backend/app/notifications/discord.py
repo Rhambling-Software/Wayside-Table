@@ -20,12 +20,19 @@ def _fmt(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%a, %b %-d %Y at %H:%M UTC")
 
 
-def _hours_label(hours_until: int) -> str:
-    if hours_until >= 7 * 24:
-        return "1 week"
-    if hours_until >= 24:
-        return "24 hours"
-    return "1 hour"
+def _time_left(hours_until: float) -> str:
+    """How long is left, in the largest unit that says it to the nearest one:
+    "1 week", "3 days", "24 hours", "90 minutes" (#1638)."""
+    minutes = max(1, round(hours_until * 60))
+    if minutes < 120 and minutes != 60:
+        count, unit = minutes, "minute"
+    elif minutes < 48 * 60:
+        count, unit = round(minutes / 60), "hour"
+    elif minutes % (7 * 24 * 60) == 0:
+        count, unit = minutes // (7 * 24 * 60), "week"
+    else:
+        count, unit = round(minutes / (24 * 60)), "day"
+    return f"{count} {unit}" + ("" if count == 1 else "s")
 
 
 class DiscordNotificationBackend:
@@ -100,10 +107,10 @@ class DiscordNotificationBackend:
         campaign_name: str,
         session_title: str,
         confirmed_time: datetime,
-        hours_until: int,
+        hours_until: float,
         webhook_url: str,
     ) -> None:
-        label = _hours_label(hours_until)
+        label = _time_left(hours_until)
         payload = {
             "embeds": [
                 {

@@ -563,7 +563,7 @@ test.describe("J1 a GM's first campaign", () => {
 
         // The reminders the campaign already has are the ones on the form —
         // read from the campaign, never assumed (repo CLAUDE.md).
-        const before = (await stored()).reminder_offsets_minutes ?? [];
+        const before = (await stored()).reminder_offsets_minutes ?? [10080, 1440, 60];
         expect(before.length, "a new campaign has room for another reminder").toBeLessThan(4);
         const amounts = page.getByRole("spinbutton", { name: /^Reminder \d+ · how long before$/ });
         await expect(amounts).toHaveCount(before.length);

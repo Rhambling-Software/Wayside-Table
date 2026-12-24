@@ -11,6 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +22,10 @@ from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.user import User
 from app.schemas.series import SeriesCreate, SeriesEditScope, SeriesUpdate
 from app.services import series_service
-from app.tasks.reminder_tasks import _materialize_session_series_async
+from app.tasks.reminder_tasks import (
+    _materialize_one_series,
+    _materialize_session_series_async,
+)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -231,6 +235,100 @@ async def test_detach_removes_link_without_deleting_session(
     assert refreshed.series_occurrence_date is None
 
 
+async def test_a_detached_evening_is_not_made_again(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """The next hourly run found the date empty and made a second game (#1637)."""
+    start = datetime.now(timezone.utc).date() + timedelta(days=2)
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=start, weekday=start.weekday()
+    )
+    await _run_materialize(db)
+    made = await _count_series_sessions(db, series)
+    target = await db.scalar(
+        select(Session)
+        .where(Session.series_id == series.id)
+        .order_by(Session.series_occurrence_date.desc())
+        .limit(1)
+    )
+    evening = target.series_occurrence_date
+
+    await series_service.detach_session_from_series(db, target)
+    await _run_materialize(db)
+
+    assert await _count_series_sessions(db, series) == made - 1
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(Session)
+            .where(
+                Session.series_id == series.id,
+                Session.series_occurrence_date == evening,
+            )
+        )
+        == 0
+    )
+
+
+async def test_one_series_that_fails_does_not_stop_the_others(
+    db: AsyncSession, campaign: Campaign, gm_user: User, monkeypatch
+):
+    start = datetime.now(timezone.utc).date() + timedelta(days=2)
+    broken = await _make_weekly_series(
+        db, campaign, gm_user, start_date=start, weekday=start.weekday()
+    )
+    fine = await _make_weekly_series(
+        db,
+        campaign,
+        gm_user,
+        start_date=start + timedelta(days=1),
+        weekday=(start + timedelta(days=1)).weekday(),
+    )
+    broken.default_duration_minutes = 61
+    await db.flush()
+    broken_id, fine_id = broken.id, fine.id
+    real = series_service.compute_occurrence_times
+
+    def compute(occ_date, tod, tz_name, duration):
+        if duration == 61:
+            raise ValueError("cannot be worked out")
+        return real(occ_date, tod, tz_name, duration)
+
+    monkeypatch.setattr(series_service, "compute_occurrence_times", compute)
+    await _run_materialize(db)
+
+    made = set(
+        await db.scalars(
+            select(Session.series_id).where(Session.series_id.in_([broken_id, fine_id]))
+        )
+    )
+    assert made == {fine_id}
+
+
+async def test_tonights_game_is_made_after_midnight_in_london(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Today is the campaign's day: at 00:30 UTC it is still 20:30 the evening
+    before in New York, with a 23:00 game to come (#1637)."""
+    campaign.timezone = "America/New_York"
+    evening = date(2026, 7, 7)
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=evening, weekday=evening.weekday()
+    )
+    series.time_of_day = time(23, 0)
+    await db.flush()
+
+    now = datetime(2026, 7, 8, 0, 30, tzinfo=timezone.utc)
+    await _materialize_one_series(db, series, campaign, (None, None), now)
+
+    dates = set(
+        await db.scalars(
+            select(Session.series_occurrence_date).where(Session.series_id == series.id)
+        )
+    )
+    assert evening in dates
+
+
 # ── Edit scope ───────────────────────────────────────────────────────────────
 
 
@@ -293,6 +391,39 @@ async def test_future_all_updates_unmodified_but_not_rescheduled(
     )
     assert s1.confirmed_time == expected1  # unmodified → moved to 20:00
     assert s2.confirmed_time == rescheduled  # rescheduled → untouched
+
+
+async def test_future_all_keeps_a_title_the_gm_gave_one_evening(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    today = datetime.now(timezone.utc).date()
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=today, weekday=today.weekday()
+    )
+    usual, named = [
+        await _make_future_occurrence(
+            db,
+            campaign,
+            gm_user,
+            series,
+            today + timedelta(days=days),
+            time(19, 0),
+            180,
+        )
+        for days in (7, 14)
+    ]
+    usual.title, named.title = "Weekly Game", "The Siege of Kettlebridge"
+    await db.flush()
+
+    await series_service.update_series(
+        db,
+        series,
+        SeriesUpdate(title_template="Thursday Game", scope=SeriesEditScope.future_all),
+        SeriesEditScope.future_all,
+    )
+
+    assert usual.title == "Thursday Game"
+    assert named.title == "The Siege of Kettlebridge"
 
 
 async def test_future_unmaterialized_does_not_touch_existing_sessions(
@@ -585,3 +716,48 @@ async def test_a_series_that_does_not_exist_is_a_404(gm_client: AsyncClient):
     assert resp.json() == {
         "detail": "Quest Board can't find that series. Check the link and try again."
     }
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["cadence", "time_of_day", "start_date", "default_duration_minutes", "weekday"],
+)
+async def test_a_series_cannot_be_emptied(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user, field
+):
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=date(2026, 8, 5), weekday=2
+    )
+    resp = await gm_client.patch(f"/api/series/{series.id}", json={field: None})
+    assert resp.status_code == 422
+    assert "without this" in resp.text
+
+
+async def test_a_series_cannot_end_before_it_starts(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user
+):
+    refusal = "The last date can't be before the first date."
+    made = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/series",
+        json={
+            "cadence": "weekly",
+            "weekday": 2,
+            "time_of_day": "19:00:00",
+            "start_date": "2026-08-05",
+            "until_date": "2026-08-01",
+            "default_duration_minutes": 180,
+        },
+    )
+    assert made.status_code == 422
+    assert refusal in made.text
+
+    # Only one of the two sent: checked against the one already saved.
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=date(2026, 8, 5), weekday=2
+    )
+    saved = await gm_client.patch(
+        f"/api/series/{series.id}", json={"until_date": "2026-08-01"}
+    )
+    assert saved.status_code == 422
+    assert refusal in saved.text
+    assert series.until_date is None

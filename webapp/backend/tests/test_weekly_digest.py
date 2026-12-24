@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -173,7 +174,9 @@ async def test_the_row_saves_and_cannot_be_turned_on_without_mail(
     [
         ("UTC", datetime(2026, 11, 9, 8, 0, tzinfo=timezone.utc), True),
         ("UTC", datetime(2026, 11, 9, 8, 59, tzinfo=timezone.utc), True),
-        ("UTC", datetime(2026, 11, 9, 9, 0, tzinfo=timezone.utc), False),
+        ("UTC", datetime(2026, 11, 9, 9, 0, tzinfo=timezone.utc), True),
+        # Still due late that evening: a missed hour isn't a missed week (#1641).
+        ("UTC", datetime(2026, 11, 9, 23, 59, tzinfo=timezone.utc), True),
         ("UTC", datetime(2026, 11, 9, 7, 59, tzinfo=timezone.utc), False),
         # Their Monday 08:30 is 13:30 UTC (EST, UTC-5).
         ("America/New_York", datetime(2026, 11, 9, 13, 30, tzinfo=timezone.utc), True),
@@ -187,7 +190,7 @@ async def test_the_row_saves_and_cannot_be_turned_on_without_mail(
         ("Not/AZone", datetime(2026, 11, 9, 8, 30, tzinfo=timezone.utc), True),
     ],
 )
-def test_the_hour_is_the_readers_monday_morning(tz, now, due):
+def test_it_is_due_from_the_readers_monday_morning(tz, now, due):
     assert digest_service.is_due(User(timezone=tz, digest_sent_at=None), now) is due
 
 
@@ -655,3 +658,34 @@ async def test_tampered_wrong_kind_and_foreign_tokens_stop_nothing(
     await db.refresh(other)
     assert player_user.digest_email_opt_in is True
     assert other.digest_email_opt_in is False
+
+
+async def test_one_person_whose_digest_fails_does_not_stop_the_rest(
+    db: AsyncSession, monkeypatch
+):
+    """The loop used to end at the first digest that could not be read (#1641)."""
+    people = [await _user(db, name) for name in ("Ana", "Bo", "Cass")]
+    campaign = await _campaign(db, people[0], people[1])
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=people[2].id, role=MemberRole.player
+        )
+    )
+    await _session(db, campaign, people[0])
+    broken = (await digest_service.due_users(db, NOW))[0]
+    real = digest_service.collect
+
+    async def collect(session, user, now):
+        if user.id == broken.id:
+            # A failed query, which also ends the transaction unless contained.
+            await session.execute(text("SELECT 1/0"))
+        return await real(session, user, now)
+
+    monkeypatch.setattr(digest_service, "collect", collect)
+    broken_id, broken_email = broken.id, broken.email
+    others = {p.email for p in people if p.id != broken_id}
+
+    assert {to for to, *_ in await _queue(db)} == others
+    await db.refresh(broken)
+    assert broken.digest_sent_at is None
+    assert broken_email not in others

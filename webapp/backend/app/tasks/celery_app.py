@@ -188,8 +188,8 @@ celery_app.conf.update(
         },
         "poll-weekly-digests": {
             # The weekly email digest (#11): queues it for each opted-in person
-            # whose local time is Monday 08:00-08:59 and who has not had one in
-            # six days. Hourly, so every zone's Monday-morning hour is seen.
+            # for whom it is 08:00 or later on their chosen weekday and who has
+            # not had one in six days. Hourly, so every zone's 08:00 is seen.
             "task": "app.tasks.digest_tasks.poll_weekly_digests",
             "schedule": 3600.0,  # every hour
         },

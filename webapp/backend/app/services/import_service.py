@@ -158,6 +158,7 @@ from app.services.image_service import (
 )
 from app.services.session_note_service import combine
 from app.services.session_numbering import allocate_session_numbers
+from app.time_zones import zone_named
 
 logger = logging.getLogger(__name__)
 
@@ -975,7 +976,12 @@ async def import_campaign(
         # key, and a value this server can't read is the default.
         pronoun_mix=stored_mix(parse_mix(campaign_data.get("pronoun_mix"))),
         description=campaign_data.get("description"),
-        timezone=campaign_data.get("timezone"),
+        # A zone this server can't look up would stop the campaign's clock.
+        timezone=(
+            campaign_data.get("timezone")
+            if zone_named(campaign_data.get("timezone")) is not None
+            else None
+        ),
         reminder_offsets_minutes=campaign_data.get("reminder_offsets_minutes"),
         # Who picks the line of the night (#1191); an older file has no key.
         line_of_the_night_mode=(

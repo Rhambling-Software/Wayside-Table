@@ -29,11 +29,13 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.user import User
 from app.schemas.series import (
+    LAST_BEFORE_FIRST,
     SeriesCreate,
     SeriesEditScope,
     SeriesSessionItem,
     SeriesUpdate,
 )
+from app.services import session_deletion
 
 
 # ── Pure recurrence math ─────────────────────────────────────────────────────
@@ -621,8 +623,14 @@ async def update_series(
     tz_name = campaign.timezone if campaign else None
     old_time = series.time_of_day
     old_duration = series.default_duration_minutes
+    old_title = series.title_template
 
     fields = data.model_dump(exclude_unset=True, exclude={"scope"})
+    # Checked against the stored half when only one of the two dates is sent.
+    starts = fields.get("start_date", series.start_date)
+    ends = fields.get("until_date", series.until_date)
+    if fields.get("count") is None and ends is not None and ends < starts:
+        raise ValueError(LAST_BEFORE_FIRST)
     # Keep the end condition mutually exclusive: setting one clears the other.
     if fields.get("count") is not None:
         series.until_date = None
@@ -664,7 +672,8 @@ async def update_series(
                 tz_name,
                 series.default_duration_minutes,
             )
-            if "title_template" in fields:
+            # A title a GM gave this one evening is theirs, not the series' (#1637).
+            if "title_template" in fields and s.title == old_title:
                 s.title = series.title_template
             if _same_instant(s.confirmed_time, new_conf):
                 s.end_time = new_end
@@ -729,6 +738,12 @@ async def deactivate_series(
 
 async def detach_session_from_series(db: AsyncSession, session: Session) -> Session:
     """Remove a session's link to its series without deleting the session."""
+    if session.series_id is not None and session.series_occurrence_date is not None:
+        # The series would find its date empty on the next hourly run and make
+        # the same evening again beside this one (#1637).
+        await session_deletion.remember_skip(
+            db, session.series_id, session.series_occurrence_date
+        )
     session.series_id = None
     session.series_occurrence_date = None
     await db.commit()

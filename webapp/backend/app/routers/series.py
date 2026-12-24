@@ -148,9 +148,14 @@ async def update_series(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SeriesResponse:
-    updated = await series_service.update_series(
-        db, series, data, data.scope, actor_id=current_user.id
-    )
+    try:
+        updated = await series_service.update_series(
+            db, series, data, data.scope, actor_id=current_user.id
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     return SeriesResponse.model_validate(updated)
 
 

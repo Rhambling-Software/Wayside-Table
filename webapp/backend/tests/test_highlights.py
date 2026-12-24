@@ -399,6 +399,35 @@ async def test_approve_audio_flips_highlights_to_approved(
     assert refreshed.approved is True
 
 
+@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
+@patch("app.tasks.reminder_tasks.generate_journal_entry")
+async def test_a_highlight_added_after_approval_reaches_players(
+    _mock_journal,
+    _mock_titles,
+    gm_client: AsyncClient,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """Approval is what flips highlights, so one a GM wrote afterwards stayed a
+    draft that nothing would ever approve (#1641)."""
+    sid = ready_audio_session.id
+    assert (
+        await gm_client.post(f"/api/sessions/{sid}/audio/approve")
+    ).status_code == 200
+
+    created = await gm_client.post(
+        f"/api/sessions/{sid}/highlights",
+        json={
+            "kind": "quote",
+            "speaker": "Bob",
+            "text": "Added the morning after.",
+            "timestamp_ref": "[00:12:00]",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["approved"] is True
+
+
 async def test_campaign_quote_board_lists_approved_quotes_with_speaker_filter(
     gm_client: AsyncClient, campaign: Campaign, gm_user, db: AsyncSession
 ):

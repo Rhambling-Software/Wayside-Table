@@ -58,6 +58,9 @@ const LEAD =
   "The name, system and description are what every member reads on This week. Only you can change them here.";
 
 const MAX_REMINDERS = 4;
+/** What a campaign that never chose is sent: the server's
+ * ``DEFAULT_REMINDER_OFFSETS_MINUTES``. An empty list is no reminders (#1638). */
+const DEFAULT_REMINDERS = [10080, 1440, 60];
 const UNITS = ["minutes", "hours", "days"];
 const UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440 };
 /** How many rows of the conversion queue are shown before "and N more". */
@@ -98,7 +101,7 @@ function seed(campaign) {
     freeText: campaign.game_system_ref ? "" : (campaign.game_system ?? ""),
     description: campaign.description ?? "",
     timezone: campaign.timezone ?? "",
-    reminders: (campaign.reminder_offsets_minutes ?? []).map(minutesToReminder),
+    reminders: (campaign.reminder_offsets_minutes ?? DEFAULT_REMINDERS).map(minutesToReminder),
     nudge: seedNudge(campaign.rsvp_nudge_minutes),
     quorum: campaign.quorum_min_players == null ? "" : String(campaign.quorum_min_players),
     voteHours: campaign.vote_auto_close_hours == null ? "" : String(campaign.vote_auto_close_hours),
@@ -593,7 +596,7 @@ function GeneralForm({ campaignId, campaign }) {
       game_system_id: form.systemId || null,
       description: form.description.trim() || null,
       timezone: form.timezone || null,
-      reminder_offsets_minutes: minutes.length > 0 ? minutes : null,
+      reminder_offsets_minutes: minutes,
       rsvp_nudge_minutes: nudgeToMinutes(form.nudge),
       quorum_min_players: quorum > 0 ? quorum : null,
       vote_auto_close_hours: hours > 0 ? hours : null,

@@ -309,19 +309,32 @@ async def test_reminder_poll_goes_on_after_a_reminder_that_fails(
     committed: _Committed,
 ):
     """A reminder that could not be sent is left unclaimed for the next poll,
-    and the same session's next reminder still goes."""
+    and another session's reminder still goes."""
     # Two offsets two minutes apart, so both fall due in one poll's window.
     gm_id, campaign_id = await _reminder_campaign(committed, [60, 58])
     due = datetime.now(timezone.utc) + timedelta(minutes=58, seconds=-10)
-    session_id = await committed.session(campaign_id, gm_id, "Both Due", due)
+    failing = await committed.session(campaign_id, gm_id, "Webhook Down", due)
+    other = await committed.session(campaign_id, gm_id, "Goes Out", due)
+
+    down = True
+
+    def send(**kwargs):
+        if down and kwargs["session_title"] == "Webhook Down":
+            raise RuntimeError("webhook down")
 
     backend = MagicMock()
-    backend.send_reminder.side_effect = [RuntimeError("webhook down"), None, None]
+    backend.send_reminder.side_effect = send
+
+    # Each session is told once, though two of its reminders are due (#1639).
+    await _poll_reminders(backend)
+    assert sorted(_reminded(backend)) == ["Goes Out", "Webhook Down"]
+    assert await _reminder_markers(committed, failing) == []
+    assert await _reminder_markers(committed, other) == [58, 60]
+
+    down = False
+    await _poll_reminders(backend)
+    assert _reminded(backend)[2:] == ["Webhook Down"]
+    assert await _reminder_markers(committed, failing) == [58, 60]
 
     await _poll_reminders(backend)
-    assert backend.send_reminder.call_count == 2
-    assert await _reminder_markers(committed, session_id) == [58]
-
-    await _poll_reminders(backend)
-    assert backend.send_reminder.call_count == 3
-    assert await _reminder_markers(committed, session_id) == [58, 60]
+    assert len(_reminded(backend)) == 3

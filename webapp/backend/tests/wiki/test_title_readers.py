@@ -609,6 +609,7 @@ NOT_A_PAGE = {
     ("services/recording_presence.py", "describe_other", "Session"),
     ("services/safety_service.py", "waiting", "Session"),
     ("services/series_service.py", "list_series_sessions", "session"),
+    ("services/series_service.py", "update_series", "s"),
     ("services/session_feedback_service.py", "get_prompts", "Session"),
     ("services/session_note_service.py", "get_campaign_notes", "session"),
     ("services/session_service.py", "_session_name", "session"),

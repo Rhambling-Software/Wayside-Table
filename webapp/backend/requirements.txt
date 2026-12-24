@@ -56,3 +56,8 @@ sentry-sdk==2.78.0
 # ── Content packs ──────────────────────────────────────────────────────────────
 # EDN (Clojure data) parsing, for Dungeon Master's Vault `.orcbrew` imports (#553).
 edn-format==0.9.0
+
+# ── Time zones ─────────────────────────────────────────────────────────────────
+# zoneinfo reads this when the system has no such zone. The base image leaves out
+# the older names browsers still report (Asia/Calcutta, Europe/Kiev) (#1637).
+tzdata==2026.6

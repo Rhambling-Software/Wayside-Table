@@ -20,6 +20,7 @@ from app.services.settings_service import (
     normalise_audio_retention_mode,
 )
 from app.services.url_policy_service import validate_discord_webhook_url
+from app.time_zones import known_zone_or_none
 
 
 def _validate_webhook(v: str | None) -> str | None:
@@ -166,6 +167,11 @@ class CampaignCreate(BaseModel):
         if v is False:
             return None
         return v
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, v: str | None) -> str | None:
+        return known_zone_or_none(v)
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -323,6 +329,11 @@ class CampaignUpdate(BaseModel):
             return stored_mix(parse_mix(v, strict=True))
         except MixError as exc:
             raise ValueError(str(exc)) from None
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, v: str | None) -> str | None:
+        return known_zone_or_none(v)
 
     @field_validator("discord_webhook_url")
     @classmethod

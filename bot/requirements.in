@@ -20,3 +20,7 @@ redis>=5.0.0
 # FIR at 50 frames/sec/speaker is not something pure Python can do on the event
 # loop.
 numpy>=2.0.0
+
+# Zone names the base image leaves out (Asia/Calcutta, Europe/Kiev), which a
+# campaign's time zone can still be (#1637).
+tzdata>=2026.1

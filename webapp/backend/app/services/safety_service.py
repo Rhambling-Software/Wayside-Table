@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +30,7 @@ from app.models.safety import SafetyEntry, SafetySubmission
 from app.models.session import Session
 from app.schemas.safety import SAFETY_ENTRY_TEXT_MAX
 from app.services import notification_service
+from app.time_zones import zone_named
 
 
 class EntryTooLong(ValueError):
@@ -147,11 +147,7 @@ def submission_day(campaign: Campaign, now: datetime | None = None) -> date:
     """The day a submission is dated with (T3): today, in the campaign's
     timezone, which is the table's idea of "Tuesday". Never a time."""
     moment = now or datetime.now(timezone.utc)
-    try:
-        zone = ZoneInfo(campaign.timezone) if campaign.timezone else timezone.utc
-    except (ZoneInfoNotFoundError, ValueError):
-        zone = timezone.utc
-    return moment.astimezone(zone).date()
+    return moment.astimezone(zone_named(campaign.timezone) or timezone.utc).date()
 
 
 async def session_in_campaign(

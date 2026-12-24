@@ -1,6 +1,6 @@
 """The weekly email digest (#11): who is due one, and what it says.
 
-One email a week, at 08:00 in the reader's own zone on the weekday they chose
+One email a week, from 08:00 in the reader's own zone on the weekday they chose
 (``users.digest_weekday``, Monday unless they picked another), across every live
 campaign they are in: the sessions coming up in the next week and the answer
 they gave, the sessions played in the last week, and the time votes still
@@ -43,16 +43,19 @@ from app.notifications.templates import EmailButton, footer, render
 from app.services import email_tokens, reader_time
 from app.services.bot_pubsub import app_url_for
 from app.services.session_label import display_title
+from app.time_zones import zone_named
 
 logger = logging.getLogger(__name__)
 
 #: The default weekday, as ``datetime.weekday()`` counts it (Monday is 0).
 #: Each person's own choice is ``users.digest_weekday`` (0 Monday to 6 Sunday).
 DIGEST_WEEKDAY = 0
-#: The local hour the digest goes out in: 08:00-08:59.
+#: The local hour the digest goes out from. It stays due for the rest of that
+#: day, so a scheduler that was away at 08:00 costs an hour or two and not the
+#: week (#1641).
 DIGEST_HOUR = 8
 #: Nobody is sent a second digest inside this long. Six days, not seven, so a
-#: poll that ran a little late last Monday does not push this one past its hour.
+#: digest that went out late last Monday does not push this one past its day.
 DIGEST_MIN_GAP = timedelta(days=6)
 #: How far ahead "coming up" looks, and how far back "played" does.
 DIGEST_LOOKAHEAD = timedelta(days=7)
@@ -105,17 +108,17 @@ class DigestContent:
 def user_zone(user: User) -> ZoneInfo:
     """The user's own zone, else :data:`DIGEST_FALLBACK_ZONE` (not the
     campaign's: one digest spans several campaigns)."""
-    return reader_time._zone_named(user.timezone) or ZoneInfo(DIGEST_FALLBACK_ZONE)
+    return zone_named(user.timezone) or ZoneInfo(DIGEST_FALLBACK_ZONE)
 
 
 def is_due(user: User, now: datetime) -> bool:
-    """Whether *user* is inside their chosen weekday's 08:00 hour, in their own
-    zone, and has not been sent one in the last :data:`DIGEST_MIN_GAP`."""
+    """Whether it is 08:00 or later on *user*'s chosen weekday, in their own
+    zone, and they have not been sent one in the last :data:`DIGEST_MIN_GAP`."""
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     local = now.astimezone(user_zone(user))
     weekday = DIGEST_WEEKDAY if user.digest_weekday is None else user.digest_weekday
-    if local.weekday() != weekday or local.hour != DIGEST_HOUR:
+    if local.weekday() != weekday or local.hour < DIGEST_HOUR:
         return False
     sent = user.digest_sent_at
     if sent is not None:
@@ -127,7 +130,7 @@ def is_due(user: User, now: datetime) -> bool:
 
 
 async def due_users(db: AsyncSession, now: datetime) -> list[User]:
-    """Opted-in people with an address, whose local hour it is."""
+    """Opted-in people with an address, whose digest is due."""
     users = (
         (
             await db.execute(
@@ -359,17 +362,28 @@ async def queue_due_digests(
     once per person. The stamp
     (``digest_sent_at``) is written and committed per person right after the
     enqueue succeeds: a failed enqueue leaves that person
-    unstamped, so the next hourly poll — still inside their hour — tries again,
+    unstamped, so the next hourly poll of their day tries again,
     and a stamped person is never queued twice. A person with nothing to say is
-    not stamped either, so something that appears later in the same hour is
+    not stamped either, so something that appears later the same day is
     still sent.
+
+    One person whose digest cannot be read or built is logged and passed over;
+    the loop used to end there, and everyone after them had none (#1641).
     """
     queued = 0
     for user in await due_users(db, now):
-        content = await collect(db, user, now)
-        if content.is_empty():
+        user_id = user.id
+        try:
+            # In a savepoint, so a query that fails leaves the transaction
+            # usable for the next person.
+            async with db.begin_nested():
+                content = await collect(db, user, now)
+            if content.is_empty():
+                continue
+            subject, html_body, text_body = build_digest_email(content, user)
+        except Exception:
+            logger.exception("Weekly digest could not be built for user %s", user_id)
             continue
-        subject, html_body, text_body = build_digest_email(content, user)
         try:
             await off_loop(
                 queue_one,
@@ -386,5 +400,5 @@ async def queue_due_digests(
             # Nothing is written before the enqueue succeeds, so there is
             # nothing to undo but a half-set stamp.
             user.digest_sent_at = None
-            logger.exception("Weekly digest could not be queued for user %s", user.id)
+            logger.exception("Weekly digest could not be queued for user %s", user_id)
     return queued

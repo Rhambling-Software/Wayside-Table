@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
 from app.name_text import has_control_char
+from app.time_zones import known_zone_or_none
 
 
 class UserResponse(BaseModel):
@@ -49,6 +50,11 @@ class UserUpdate(BaseModel):
     timezone: str | None = Field(default=None, max_length=100)
     recap_email_opt_in: bool | None = None
     calendar_invite_opt_in: bool | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, v: str | None) -> str | None:
+        return known_zone_or_none(v)
 
     @field_validator("display_name_override")
     @classmethod

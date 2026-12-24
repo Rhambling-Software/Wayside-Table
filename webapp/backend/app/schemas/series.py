@@ -4,9 +4,11 @@ import enum
 import uuid
 from datetime import date, datetime, time
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.session_series import SeriesCadence
+
+LAST_BEFORE_FIRST = "The last date can't be before the first date."
 
 
 class SeriesEditScope(str, enum.Enum):
@@ -40,7 +42,7 @@ class SeriesCreate(BaseModel):
                 "End the series on a date or after a number of sessions, not both."
             )
         if self.until_date is not None and self.until_date < self.start_date:
-            raise ValueError("The last date can't be before the first date.")
+            raise ValueError(LAST_BEFORE_FIRST)
         return self
 
 
@@ -57,12 +59,33 @@ class SeriesUpdate(BaseModel):
     title_template: str | None = Field(default=None, max_length=200)
     scope: SeriesEditScope = SeriesEditScope.future_unmaterialized
 
+    @field_validator(
+        "cadence",
+        "weekday",
+        "time_of_day",
+        "start_date",
+        "default_duration_minutes",
+    )
+    @classmethod
+    def _not_emptied(cls, v: object) -> object:
+        # Leaving one out keeps it. Sending null would empty a column every
+        # series needs, which used to come back as a server error (#1637).
+        if v is None:
+            raise ValueError("A series can't be saved without this.")
+        return v
+
     @model_validator(mode="after")
     def validate_end_condition(self) -> "SeriesUpdate":
         if self.until_date is not None and self.count is not None:
             raise ValueError(
                 "End the series on a date or after a number of sessions, not both."
             )
+        if (
+            self.until_date is not None
+            and self.start_date is not None
+            and self.until_date < self.start_date
+        ):
+            raise ValueError(LAST_BEFORE_FIRST)
         return self
 
 

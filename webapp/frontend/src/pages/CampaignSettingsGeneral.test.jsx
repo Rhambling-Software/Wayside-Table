@@ -152,6 +152,28 @@ describe("General · what is on the form", () => {
     expect(screen.queryByLabelText("Reminder 2 · how long before")).toBeNull();
     expect(screen.getByLabelText("Reminder 1 · how long before")).toHaveValue(2);
   });
+
+  it("shows the usual three to a campaign that never chose (#1638)", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ reminder_offsets_minutes: null }));
+    renderPage();
+
+    expect(await screen.findByLabelText("Reminder 1 · how long before")).toHaveValue(7);
+    expect(screen.getByLabelText("Reminder 1 · unit")).toHaveValue("days");
+    expect(screen.getByRole("button", { name: "Remove reminder 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add a fourth, the last one" })).toBeInTheDocument();
+  });
+
+  it("saves no reminders as none, not as the usual three (#1638)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Remove reminder 1" }));
+    await user.click(screen.getByRole("button", { name: "Remove reminder 1" }));
+    await user.click(screen.getByRole("button", { name: /^Save/ }));
+
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    expect(api.updateCampaign.mock.calls[0][1].reminder_offsets_minutes).toEqual([]);
+  });
 });
 
 describe("General · the game, in each of its states (CA-052, CA-216, CA-217)", () => {

@@ -67,6 +67,8 @@ python-dotenv==1.2.4
     # via pydantic-settings
 redis==8.2.1
     # via -r requirements.in
+tzdata==2026.6
+    # via -r requirements.in
 typing-extensions==4.16.0
     # via
     #   aiohttp

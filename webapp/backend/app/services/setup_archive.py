@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.lore_entry import LoreEntry, LoreType
 from app.services import wiki_links, wiki_text
 from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
+from app.time_zones import zone_named
 
 #: The wiki kinds that start ticked in the dialog (Q189 a): the world.
 WORLD_KINDS: tuple[str, ...] = (
@@ -263,11 +264,8 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
     def zone(v):
         if v is None:
             return None
-        from zoneinfo import ZoneInfo
-
-        if not isinstance(v, str) or len(v) > 100:
+        if not isinstance(v, str) or len(v) > 100 or zone_named(v) is None:
             raise ValueError
-        ZoneInfo(v)
         return v
 
     keep("timezone", zone)
