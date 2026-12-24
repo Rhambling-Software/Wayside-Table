@@ -344,7 +344,7 @@
 /* ── Lapis Table: Game Night's shape and tokens, in blue ──────────────── */
 :root[data-look="lapistable"] {
   --paper: #eef1f7; --paper-raised: #ffffff; --paper-sunk: #e3e8f1;
-  --rule: #d3d9e5; --rule-strong: #848da0;
+  --rule: #d3d9e5; --rule-strong: #788195;
   --ink: #161a24; --ink-soft: #414859; --ink-faint: #596175;
   --accent: #1d4ea6; --accent-soft: #e2eafa; --accent-ink: #163d84; --on-accent: #ffffff;
   --warn: #7c5400; --warn-soft: #f8eed9;

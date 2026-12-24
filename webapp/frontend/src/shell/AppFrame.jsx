@@ -505,22 +505,26 @@ function useNotifications() {
 /**
  * The search box (SH-9), which exists only inside a campaign.
  *
- * The query is held with the campaign it was typed in, so walking out of one
- * empties the box without an effect having to reach in and do it. Two letters
+ * The query and the transcripts switch are held with the campaign they were
+ * set in, so walking out of one resets both without an effect having to reach
+ * in and do it, and an answer is only ever shown in the campaign that gave
+ * it (#1758). Two letters
  * before anything is asked (CA-095), a quarter-second of quiet, and the
  * previous request aborted — a search-as-you-type that does not abort is a
  * race to render the wrong answer.
  */
 function useCampaignSearch(campaignId, gm) {
   const [typed, setTyped] = useState({ id: null, text: "" });
-  const [deep, setDeep] = useState(false);
+  const [dug, setDug] = useState({ id: null, on: false });
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState({ key: null, items: [], counts: null, total: null, failed: false });
 
   const value = typed.id === campaignId ? typed.text : "";
   const term = value.trim();
   const asking = Boolean(campaignId) && term.length >= 2;
-  const key = asking ? `${attempt}|${deep ? 1 : 0}|${term}` : null;
+  // D16's switch is the GM's alone: a player has nothing behind it.
+  const deep = Boolean(gm) && dug.id === campaignId && dug.on;
+  const key = asking ? `${campaignId}|${attempt}|${deep ? 1 : 0}|${term}` : null;
   const answered = key != null && answer.key === key;
 
   useEffect(() => {
@@ -563,8 +567,7 @@ function useCampaignSearch(campaignId, gm) {
     loading: asking && !answered,
     error: answered && answer.failed,
     onRetry: () => setAttempt((n) => n + 1),
-    // D16's switch is the GM's alone: a player has nothing behind it.
-    transcripts: gm ? { value: deep, onChange: setDeep } : undefined,
+    transcripts: gm ? { value: deep, onChange: (on) => setDug({ id: campaignId, on }) } : undefined,
   };
 }
 

@@ -52,6 +52,12 @@ describe("AudiencePicker", () => {
     }
   });
 
+  it("can still be reached with nothing chosen (#1761)", async () => {
+    render(<AudiencePicker value={null} />);
+    await userEvent.tab();
+    expect(screen.getByRole("radio", { name: "Everyone at the table" })).toHaveFocus();
+  });
+
   it("is one tab stop, and the arrows move the choice", async () => {
     const onChange = vi.fn();
     render(<AudiencePicker value="table" onChange={onChange} />);

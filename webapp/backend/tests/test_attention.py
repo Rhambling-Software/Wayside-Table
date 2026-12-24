@@ -6,8 +6,10 @@ answering makes it go away, and that an empty list is a shape rather than an
 error.
 """
 
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -783,3 +785,17 @@ async def test_no_open_offer_means_no_item(admin_client: AsyncClient):
     body = (await admin_client.get(ENDPOINT)).json()
 
     assert _of_kind(body, "server_owner_offer") == []
+
+
+def test_home_draws_every_kind_the_server_sends():
+    """Home drops a kind it has no words for, so one added here and not there
+    is never seen by anybody (#1759)."""
+    from app.services import attention_service
+
+    page = Path(__file__).parents[2] / "frontend" / "src" / "pages" / "Home.jsx"
+    table = re.search(
+        r"^const KINDS = \{\n(.*?)^\};", page.read_text(encoding="utf-8"), re.S | re.M
+    )
+    assert table is not None
+    drawn = re.findall(r"^  (\w+): \{", table.group(1), re.M)
+    assert drawn == list(attention_service._KIND_ORDER)

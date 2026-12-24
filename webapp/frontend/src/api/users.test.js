@@ -18,6 +18,9 @@ describe("changesAttention", () => {
     // "Does this look right?", answered or waved away.
     "/api/sessions/s1/attendance-proposals/apply",
     "/api/sessions/s1/attendance-proposals",
+    // The offer of the server itself.
+    "/api/admin/server-owner/offers/o1/accept",
+    "/api/admin/server-owner/offers/o1/decline",
     "/api/sessions/s1/attendance/u1",
     // A transcript approved, and the session's own lifecycle.
     "/api/sessions/s1/approve",

@@ -58,6 +58,12 @@ describe("Tabs", () => {
     expect(onChange).toHaveBeenLastCalledWith("cancelled");
   });
 
+  it("can still be reached when the tab showing is not one of them (#1761)", async () => {
+    setup("gone");
+    await userEvent.tab();
+    expect(screen.getByRole("tab", { name: /Upcoming/ })).toHaveFocus();
+  });
+
   it("Home and End go to the ends", async () => {
     const onChange = setup("completed");
     await userEvent.tab();

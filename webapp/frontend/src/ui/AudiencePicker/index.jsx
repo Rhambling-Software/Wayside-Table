@@ -68,6 +68,8 @@ export function AudiencePicker({
     onChange?.(options[next]);
     btns[next].focus();
   };
+  // With none of them chosen, the first is the way in from the keyboard (#1761).
+  const stop = options.includes(value) ? value : options[0];
   return (
     <div className={cx("audpick", className)} role="radiogroup" aria-label={label} {...rest}>
       {options.map((k) => {
@@ -77,7 +79,7 @@ export function AudiencePicker({
             key={k}
             role="radio"
             aria-checked={on}
-            tabIndex={on ? 0 : -1}
+            tabIndex={k === stop ? 0 : -1}
             kind={NARROW.has(k) ? "gm" : "default"}
             icon={ICONS[k]}
             onClick={() => onChange?.(k)}

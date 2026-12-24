@@ -49,9 +49,21 @@
   text-underline-offset: 2px;
 }
 .qb :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus, var(--accent));
   outline-offset: 2px;
   border-radius: var(--r-1);
+}
+/* The bar and the Contents are painted in the chrome's dark blue, where the
+   accent is 1.8:1 in the light theme; the chrome's own accent is 6.8:1. What
+   opens over them is on paper again (#1761). */
+.appbar,
+.rail {
+  --focus: var(--chrome-accent);
+}
+.appbar .menu,
+.appbar dialog,
+.rail dialog {
+  --focus: var(--accent);
 }
 .qb img {
   max-width: 100%;

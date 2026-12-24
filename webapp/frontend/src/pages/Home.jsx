@@ -66,6 +66,7 @@ import {
 /* The words for a time, shared with This week and the sessions list (lane 3):
    two pages printing the same session's time must print the same string. */
 import { dayText, gap, MINUTE, plural, useMinute, whenText } from "../utils/when.js";
+import { focusIfLost } from "../utils/focusSoon.js";
 import "./Home.css";
 
 /** How long a campaign wears its "New" chip. */
@@ -85,14 +86,12 @@ const FRESHLY_MADE = 60 * MINUTE;
  * questions no GM has answered, one row each per campaign with a count. The
  * last is #654's and is not drawn in lane 1b; it takes the rumours' shape.
  *
- * Still to come, and deliberately absent rather than stubbed: the
- * ownership-offer row (IS-195) — the offer is
- * readable only one campaign at a time (`GET /api/campaigns/{id}/ownership/
- * offer`, see `components/CampaignOwnership.jsx`), so putting it here would
- * mean a request per campaign on every load; it wants a row on
- * `/api/me/attention` first.
+ * The offer of the server itself (D141, #1759) belongs to no campaign, so its
+ * row is the kind and "This server". The kinds here are held against the
+ * server's own list by the backend's `tests/test_attention.py`.
  */
 const KINDS = {
+  server_owner_offer: { icon: "owner", label: "You’ve been offered this server", cta: "Answer the offer" },
   in_progress: { icon: "live", label: "Being played now", cta: "Join the table" },
   vote: { icon: "vote", label: "Vote on a time", cta: "Vote on a time" },
   rsvp: { icon: "attendance", label: "Are you in?", cta: "Say if you’re in" },
@@ -495,6 +494,15 @@ function lastTimeName(last) {
   return last.title ? `${sessionLabel(last)}, “${last.title}”` : sessionLabel(last);
 }
 
+/* A card can take the keyboard: the button that brings a campaign back leaves
+   with its row, and the campaign is what the reader wants next (#1761). */
+const cardId = (id) => `campaign-${id}`;
+const cardPlace = (campaign) => ({
+  id: cardId(campaign.id),
+  tabIndex: -1,
+  "aria-label": campaign.name,
+});
+
 function Campaign({ campaign, now, routed }) {
   const fresh = !campaign.this_week && !campaign.last_time;
   const last = campaign.last_time;
@@ -520,6 +528,7 @@ function Campaign({ campaign, now, routed }) {
   const at = `/campaigns/${campaign.id}`;
   return (
     <CampCard
+      {...cardPlace(campaign)}
       name={campaign.name}
       chips={
         <>
@@ -579,6 +588,7 @@ function binWhen(row, now) {
 
 function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
   const [pending, setPending] = useState(null);
+  const [tried, setTried] = useState(null);
   const work = useAsync(async (kind, id) => {
     if (kind === "unarchive") await restoreCampaign(id);
     else await undeleteCampaign(id);
@@ -586,6 +596,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
     // session and its recap line, and this response carries neither.
     await onChanged();
     setPending(null);
+    focusIfLost(cardId(id));
   });
 
   if (archived.length === 0 && bin.length === 0) return null;
@@ -599,6 +610,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
 
   const run = (kind, id) => {
     setPending(id);
+    setTried(kind);
     work.run(kind, id);
   };
 
@@ -611,6 +623,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
             {archived.map((c) => (
               <CampCard
                 key={c.id}
+                {...cardPlace(c)}
                 dim
                 name={c.name}
                 chips={<Chip>Archived</Chip>}
@@ -669,7 +682,11 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
       {work.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the trash"
+          title={
+            tried === "unarchive"
+              ? "Quest Board couldn’t un-archive the campaign"
+              : "Quest Board couldn’t restore the campaign"
+          }
           actions={
             <Button size="sm" onClick={work.retry}>
               Try again
@@ -693,7 +710,9 @@ export default function Home() {
   // The prompts waved away this visit, by session: each card goes on its own.
   const [wishDone, setWishDone] = useState(() => new Set());
 
-  const home = useAsync(fetchHome, { immediate: true });
+  // Kept while it is asked for again, so the list, and the control that was
+  // just pressed in it, stay on the page (#1761).
+  const home = useAsync(fetchHome, { immediate: true, keep: true });
   const attention = useAsync(fetchAttention, { immediate: true });
   const wish = useAsync(fetchStarWish, { immediate: true });
 
@@ -719,8 +738,8 @@ export default function Home() {
     await refresh();
   }, [refresh]);
 
-  const loading = home.status === "idle" || home.busy;
-  const data = home.status === "done" ? home.result : null;
+  const data = home.result ?? null;
+  const loading = !data && !home.failed;
   const campaigns = data?.campaigns ?? [];
   const archived = data?.archived ?? [];
   const bin = data?.bin ?? [];

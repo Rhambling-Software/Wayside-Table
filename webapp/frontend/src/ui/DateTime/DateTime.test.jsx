@@ -80,5 +80,6 @@ describe("DateTime", () => {
     );
     expect(screen.getByLabelText("Day")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("That is in the past.")).toHaveClass("form__err");
+    expect(screen.getByRole("alert")).toHaveTextContent("That is in the past.");
   });
 });

@@ -17,6 +17,8 @@ describe("LiveBar", () => {
     const bar = screen.getByRole("status");
     expect(bar).toHaveTextContent("Session 14 · recording 1:42:17");
     expect(container.querySelector(".clock")).toHaveTextContent("1:42:17");
+    // A clock read out every second would drown the sentence it sits in (#1761).
+    expect(container.querySelector(".clock").closest("[aria-live]")).toHaveAttribute("aria-live", "off");
     expect(container.querySelector(".dot--live")).toBeInTheDocument();
     expect(bar).not.toHaveClass("livebar--quiet", "livebar--stale");
   });

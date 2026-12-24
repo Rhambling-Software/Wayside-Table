@@ -24,6 +24,7 @@ describe("Field", () => {
     expect(input).toHaveAccessibleDescription("That is a name, not an id.");
     // The class is the contract: the kit draws the error line with it.
     expect(screen.getByText("That is a name, not an id.")).toHaveClass("form__err");
+    expect(screen.getByRole("alert")).toHaveTextContent("That is a name, not an id.");
   });
 
   it("describes the control by the hint and the error together", () => {

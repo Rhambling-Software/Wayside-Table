@@ -3,7 +3,7 @@
    group, so the rule keys on `aria-checked="true"`. */
 .seg {
   display: flex;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--rule-strong);
   border-radius: var(--r-2);
   overflow: hidden;
 }
@@ -11,7 +11,7 @@
   flex: 1;
   background: var(--paper);
   border: 0;
-  border-right: 1px solid var(--rule);
+  border-right: 1px solid var(--rule-strong);
   padding: 0.35rem 0.2rem;
   cursor: pointer;
   font: 500 var(--step--1) / 1.3 var(--sans);
@@ -24,6 +24,8 @@
   background: var(--accent-soft);
   color: var(--accent-ink);
   font-weight: 600;
+  /* The fill alone is 1.07:1 from its neighbours; the line says which (#1761). */
+  box-shadow: inset 0 -3px 0 var(--accent);
 }
 /* The strip clips its children, so a ring drawn outside the button is cut in
    half; this one is drawn inside it. */

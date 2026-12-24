@@ -38,7 +38,8 @@
  * `since` is the figure that moves. Only `recording` draws one — a bar that
  * claims to be recording has to show something running — and it is the pulsing
  * `.dot--live` beside it that says so without words, standing still for anyone
- * who asked for less motion.
+ * who asked for less motion. The bar is a live region, so the figure is kept out
+ * of it: a screen reader says the state once, not the time every second (#1761).
  */
 
 import { cx } from "../cx.js";
@@ -71,7 +72,7 @@ export function LiveBar({ state = "recording", session, since, meta, action, cla
         <b>
           {session ? `${session} · ` : ""}
           {s.said}
-          {!s.icon && since ? <span className="clock"> {since}</span> : null}
+          {!s.icon && since ? <span className="clock" aria-live="off"> {since}</span> : null}
         </b>
         {meta && <span className="livebar__meta">{meta}</span>}
       </span>

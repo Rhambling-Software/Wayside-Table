@@ -58,6 +58,8 @@ const ATTENTION_WRITES = [
   /^\/api\/campaigns\/[^/?]+\/archive-suggestion\/dismiss(?:\?.*)?$/,
   /^\/api\/(?:discussions|discussion-posts)\//,
   /^\/api\/campaigns\/[^/?]+\/discussions(?:\?.*)?$/,
+  // The offer of the server itself, answered on its own page (D141, #1759).
+  /^\/api\/admin\/server-owner\/offers\/[^/?]+\/(?:accept|decline)(?:\?.*)?$/,
 ];
 
 /** Whether a successful write to `path` can have changed what needs you. */

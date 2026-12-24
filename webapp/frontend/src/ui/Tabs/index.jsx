@@ -41,6 +41,8 @@ export function Tabs({ tabs = [], active, onChange, label = "Sections", idPrefix
     onChange?.(tabs[next].id);
     btns[next].focus();
   };
+  // One tab stop, whatever `active` says: with none of them on, the first (#1761).
+  const stop = tabs.some((t) => t.id === active) ? active : tabs[0]?.id;
   return (
     <div className={cx("tabs", className)} role="tablist" aria-label={label} {...rest}>
       {tabs.map((t) => {
@@ -54,7 +56,7 @@ export function Tabs({ tabs = [], active, onChange, label = "Sections", idPrefix
             className="tabs__btn"
             aria-selected={on}
             aria-controls={panelId(pre, t.id)}
-            tabIndex={on ? 0 : -1}
+            tabIndex={t.id === stop ? 0 : -1}
             onClick={() => onChange?.(t.id)}
             onKeyDown={onKeyDown}
           >

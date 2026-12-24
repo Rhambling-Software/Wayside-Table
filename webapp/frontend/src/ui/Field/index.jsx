@@ -47,7 +47,7 @@ function Row({ parts, label, required, hint, error, className, children }) {
         </p>
       )}
       {error && (
-        <p className="form__err" id={parts.errId}>
+        <p className="form__err" role="alert" id={parts.errId}>
           <Icon name="warning" />
           {error}
         </p>

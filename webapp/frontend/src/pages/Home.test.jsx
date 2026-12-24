@@ -6,7 +6,7 @@
  * document is there to be absent from.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -194,6 +194,15 @@ describe("Home · Needs you", () => {
     await userEvent.click(screen.getByRole("button", { name: "Don’t archive it" }));
     expect(api.dismissArchiveSuggestion).toHaveBeenCalledWith("c5");
     await waitFor(() => expect(screen.queryByText(/was a one-shot/)).toBeNull());
+  });
+
+  it("shows the offer of the server, which belongs to no campaign (#1759)", async () => {
+    api.fetchAttention.mockResolvedValue({
+      items: [{ kind: "server_owner_offer", title: "This server", href: "/admin", when: "2026-09-22T01:00:00Z" }],
+    });
+    renderAt();
+    expect(await screen.findByText("You’ve been offered this server")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Answer the offer/ })).toHaveAttribute("href", "/admin");
   });
 
   it("lists what is waiting, each row with its own action", async () => {
@@ -848,8 +857,44 @@ describe("Home · the campaigns put away", () => {
     renderAt();
 
     await userEvent.click(await screen.findByRole("button", { name: /Restore/ }));
-    expect(await screen.findByText("Quest Board couldn’t load the trash")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t restore the campaign")).toBeInTheDocument();
     expect(screen.getByText("Nothing in it has been lost.")).toBeInTheDocument();
+  });
+
+  it("names un-archiving when that is what did not land (#1761)", async () => {
+    api.fetchHome.mockResolvedValue({ campaigns: [AMBERWAKE], archived: [ARCHIVED], bin: [] });
+    api.restoreCampaign.mockRejectedValue(new Error("nope"));
+    renderAt();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Un-archive/ }));
+    expect(await screen.findByText("Quest Board couldn’t un-archive the campaign")).toBeInTheDocument();
+  });
+
+  it("keeps the page while it reads again, and moves on to the campaign brought back (#1761)", async () => {
+    let answer;
+    api.fetchHome.mockResolvedValueOnce({ campaigns: [AMBERWAKE], archived: [], bin: [BINNED] });
+    api.fetchHome.mockImplementationOnce(() => new Promise((ok) => (answer = ok)));
+    api.undeleteCampaign.mockResolvedValue({ id: "b1" });
+    renderAt();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Restore/ }));
+    await waitFor(() => expect(api.fetchHome).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText(AMBERWAKE.name).length).toBeGreaterThan(0);
+
+    await act(async () => answer({ campaigns: [AMBERWAKE, { ...AMBERWAKE, id: "b1", name: BINNED.name }], archived: [], bin: [] }));
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(BINNED.name));
+  });
+
+  it("keeps the campaigns when the second read fails (#1761)", async () => {
+    api.fetchHome.mockResolvedValueOnce({ campaigns: [AMBERWAKE], archived: [], bin: [BINNED] });
+    api.fetchHome.mockRejectedValueOnce(new Error("no"));
+    api.undeleteCampaign.mockResolvedValue({ id: "b1" });
+    renderAt();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Restore/ }));
+    await waitFor(() => expect(api.fetchHome).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getAllByText(AMBERWAKE.name).length).toBeGreaterThan(0);
   });
 });
 

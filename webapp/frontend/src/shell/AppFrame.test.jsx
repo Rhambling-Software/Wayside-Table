@@ -834,6 +834,54 @@ describe("the search box", () => {
   });
 });
 
+describe("the search box, from one campaign to another (#1758)", () => {
+  const box = () => screen.findByRole("searchbox", { name: "Search this campaign" });
+
+  it("leaves one campaign's results behind", async () => {
+    const user = userEvent.setup();
+    api.searchCampaign.mockImplementation((id) =>
+      id === "c1"
+        ? Promise.resolve({ items: [{ id: "w1", kind: "wiki", title: "The harbour's secret", line: "x", href: "/campaigns/c1/wiki/w1" }], total: 1 })
+        : new Promise(() => {}),
+    );
+    const router = renderAt("/campaigns/c1");
+    await user.type(await box(), "tide");
+    expect(await screen.findByText("The harbour's secret")).toBeInTheDocument();
+    await act(() => router.navigate("/campaigns/c2"));
+    expect(await box()).toHaveValue("");
+    await user.type(await box(), "tide");
+    expect(screen.queryByText("The harbour's secret")).toBeNull();
+  });
+
+  it("asks for transcripts only where you run the game", async () => {
+    const user = userEvent.setup();
+    api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
+    const router = renderAt("/campaigns/c1");
+    await user.type(await box(), "tide");
+    await user.click(await screen.findByRole("switch"));
+    await waitFor(() => expect(api.searchCampaign.mock.calls.at(-1)[2].transcripts).toBe(true));
+    await act(() => router.navigate("/campaigns/c2"));
+    await user.type(await box(), "tide");
+    await waitFor(() => expect(api.searchCampaign.mock.calls.at(-1)[0]).toBe("c2"));
+    expect(api.searchCampaign.mock.calls.at(-1)[2].transcripts).toBe(false);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("starts with transcripts off in another campaign you run", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaigns.mockResolvedValue([RUNS, { ...PLAYS, my_role: "gm" }]);
+    const router = renderAt("/campaigns/c1");
+    await user.type(await box(), "tide");
+    await user.click(await screen.findByRole("switch"));
+    await waitFor(() => expect(api.searchCampaign.mock.calls.at(-1)[2].transcripts).toBe(true));
+    await act(() => router.navigate("/campaigns/c2"));
+    await user.type(await box(), "tide");
+    await waitFor(() => expect(api.searchCampaign.mock.calls.at(-1)[0]).toBe("c2"));
+    expect(api.searchCampaign.mock.calls.at(-1)[2].transcripts).toBe(false);
+    expect(await screen.findByRole("switch")).not.toBeChecked();
+  });
+});
+
 /* The page behind the panel (#1033). Until it existed the frame passed neither
    link, and a kind stopped at the ten the server sends with no way to the
    rest. */

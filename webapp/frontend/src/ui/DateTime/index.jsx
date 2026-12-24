@@ -143,7 +143,7 @@ export function DateTime({ value, onChange, label, hint, error, className, ...re
         </p>
       )}
       {error && (
-        <p className="form__err" id={`${auto}e`}>
+        <p className="form__err" role="alert" id={`${auto}e`}>
           <Icon name="warning" />
           {error}
         </p>
