@@ -20,10 +20,15 @@ from sqlalchemy import func, select
 
 from app.models.content_pack import ContentPack
 from app.models.lore_entry import LoreEntry, LoreType
+from app.models.loot import XpAward, XpAwardScope
 from app.models.reference_entry import ReferenceEntry
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.providers.llm import LLMConfig
-from app.services import game_system_service, sheet_definitions_service
+from app.services import (
+    game_system_service,
+    sheet_archive,
+    sheet_definitions_service,
+)
 from tests.conformance.stubs import LlmFake, install_transport
 
 CFG = LLMConfig(
@@ -493,16 +498,17 @@ async def test_a_value_the_model_gets_wrong_for_the_field_never_lands(
 # ── Applying it ──────────────────────────────────────────────────────────────
 
 
-async def _accept(api, world, page, monkeypatch, who="priya", **changes):
-    _fake(monkeypatch)
+async def _accept(api, world, page, monkeypatch, who="priya", answer=ANSWER, **changes):
+    _fake(monkeypatch, answer)
     draft = (await _draft(api, world, page, who)).json()
     data = {c["path"]: c["value"] for c in draft["report"]["converted"]}
     entries = [
-        {k: e[k] for k in ("field", "kind", "name", "fields")}
+        {k: e[k] for k in ("field", "kind", "name", "fields", "from_keys")}
         for e in draft["report"]["entries"]
     ]
     body = {
         "data": data,
+        "sources": {c["path"]: c["from_keys"] for c in draft["report"]["converted"]},
         "entries": entries,
         "expected_version": draft["version"],
         "replace": True,
@@ -749,3 +755,204 @@ async def test_a_gm_is_never_locked_out_of_a_conversion(
     draft, r = await _accept(api, world, page, monkeypatch, who="dana")
     assert "level" in {c["path"] for c in draft["report"]["converted"]}
     assert r.status_code == 200, r.text
+
+
+# ── What was hidden stays hidden (#1704) ─────────────────────────────────────
+
+ONLY_ME = {"kind": "mine"}
+SECRET = "412, not the 30 on the papers"
+
+
+async def _hide(api, world, db, page, visibility, data=None):
+    row = await _row(db, page)
+    r = await api(
+        "priya",
+        "PATCH",
+        f"/api/campaigns/{world.campaign.id}/sheets/{row.id}",
+        json={
+            "expected_version": row.version,
+            "data": data or {},
+            "visibility": visibility,
+        },
+    )
+    assert r.status_code == 200, r.text
+
+
+def _with_age(cited) -> dict:
+    age = {
+        "path": "origin.age",
+        "value": SECRET,
+        "confidence": "high",
+        "note": "",
+        "from": cited,
+    }
+    return {**ANSWER, "values": [*ANSWER["values"], age]}
+
+
+async def _sheet_as(api, world, page, who) -> str:
+    r = await api(who, "GET", _url(world, page).removesuffix("/convert"))
+    assert r.status_code == 200, r.text
+    return r.text
+
+
+async def test_a_hidden_value_stays_hidden_under_its_new_name(
+    api, world, db, llm, monkeypatch
+):
+    page, _ = await _world(db, world, api)
+    await _hide(api, world, db, page, {"age": ONLY_ME}, {"age": SECRET})
+    assert SECRET not in await _sheet_as(api, world, page, "marcus")
+    draft, r = await _accept(api, world, page, monkeypatch, answer=_with_age(["age"]))
+    assert r.status_code == 200, r.text
+    # The spell nobody could place counts as made from anything, the age too.
+    assert draft["report"]["hidden"] == ["Age", "Spells"]
+    visibility = (await _row(db, page)).field_visibility
+    assert {k: v["kind"] for k, v in visibility.items()} == {
+        "origin.age": "mine",
+        "spells": "mine",
+    }
+    assert SECRET not in await _sheet_as(api, world, page, "marcus")
+    # Its player and the GM read it, and the rest is open as before.
+    assert SECRET in await _sheet_as(api, world, page, "priya")
+    assert SECRET in await _sheet_as(api, world, page, "dana")
+    assert "Ossian Vale" in await _sheet_as(api, world, page, "marcus")
+
+
+@pytest.mark.parametrize("cited", [[], ["nothing.here"], ["age", "nothing.here"], 5])
+async def test_a_value_from_who_knows_where_counts_as_from_what_was_hidden(
+    api, world, db, llm, monkeypatch, cited
+):
+    page, _ = await _world(db, world, api)
+    await _hide(api, world, db, page, {"age": ONLY_ME}, {"age": SECRET})
+    _, r = await _accept(api, world, page, monkeypatch, answer=_with_age(cited))
+    assert r.status_code == 200, r.text
+    assert SECRET not in await _sheet_as(api, world, page, "marcus")
+
+
+async def test_a_client_that_sends_no_sources_opens_nothing(
+    api, world, db, llm, monkeypatch
+):
+    page, _ = await _world(db, world, api)
+    await _hide(api, world, db, page, {"age": ONLY_ME}, {"age": SECRET})
+    _, r = await _accept(
+        api, world, page, monkeypatch, answer=_with_age(["age"]), sources={}
+    )
+    assert r.status_code == 200, r.text
+    assert SECRET not in await _sheet_as(api, world, page, "marcus")
+
+
+async def test_a_value_of_two_hidden_ones_is_as_private_as_both(
+    api, world, db, llm, monkeypatch
+):
+    """Shown to Marcus only and shown to Tomas only: neither may read both."""
+    page, _ = await _world(db, world, api)
+    chosen = {
+        who: {"kind": "chosen", "people": [{"user_id": str(world.id(who))}]}
+        for who in ("marcus", "tomas")
+    }
+    await _hide(
+        api,
+        world,
+        db,
+        page,
+        {"age": chosen["marcus"], "alignment": chosen["tomas"]},
+        {"age": SECRET},
+    )
+    _, r = await _accept(
+        api, world, page, monkeypatch, answer=_with_age(["age", "alignment"])
+    )
+    assert r.status_code == 200, r.text
+    assert (await _row(db, page)).field_visibility["origin.age"] == {"kind": "gm"}
+
+
+async def test_a_hidden_list_stays_hidden_whatever_list_it_lands_in(
+    api, world, db, llm, monkeypatch
+):
+    page, _ = await _world(db, world, api)
+    await _hide(api, world, db, page, {"feats": ONLY_ME})
+    # The old feat becomes an item, among items anyone may see.
+    moved = {**ANSWER["entries"][1], "from": "Alert"}
+    _, r = await _accept(
+        api,
+        world,
+        page,
+        monkeypatch,
+        answer={**ANSWER, "entries": [moved]},
+    )
+    assert r.status_code == 200, r.text
+    visibility = (await _row(db, page)).field_visibility
+    assert visibility["inventory"]["kind"] == "mine"
+    assert "Corset Knife" not in await _sheet_as(api, world, page, "marcus")
+
+
+async def test_a_hidden_column_hides_what_is_made_from_its_list(
+    api, world, db, llm, monkeypatch
+):
+    """The list is open and one column of it isn't: the model read them both."""
+    page, _ = await _world(db, world, api)
+    await _hide(
+        api,
+        world,
+        db,
+        page,
+        {"features[*].text": ONLY_ME},
+        {"features": [{"name": "Old scar", "text": SECRET}]},
+    )
+    assert SECRET not in await _sheet_as(api, world, page, "marcus")
+    _, r = await _accept(api, world, page, monkeypatch, answer=_with_age(["features"]))
+    assert r.status_code == 200, r.text
+    visibility = (await _row(db, page)).field_visibility
+    assert visibility["origin.age"]["kind"] == "mine"
+    assert SECRET not in await _sheet_as(api, world, page, "marcus")
+
+
+async def test_a_locked_value_is_as_open_as_it_was(api, world, db, llm, monkeypatch):
+    """It is the old value under its old name, so nothing about it is in doubt."""
+    page, _ = await _world(db, world, api)
+    await _hide(api, world, db, page, {"age": ONLY_ME}, {"age": SECRET})
+    sheet = await _row(db, page)
+    r = await api(
+        "dana",
+        "PATCH",
+        f"/api/campaigns/{world.campaign.id}/sheets/{sheet.id}",
+        json={"expected_version": sheet.version, "locks": {"level": True}},
+    )
+    assert r.status_code == 200, r.text
+    draft, r = await _accept(api, world, page, monkeypatch, answer=_with_age(["age"]))
+    assert r.status_code == 200, r.text
+    assert [k["path"] for k in draft["report"]["kept"]] == ["level"]
+    visibility = (await _row(db, page)).field_visibility
+    assert "level" not in visibility and "origin.age" in visibility
+
+
+async def test_a_sheet_that_hid_nothing_hides_nothing_after(
+    api, world, db, llm, monkeypatch
+):
+    page, _ = await _world(db, world, api)
+    draft, r = await _accept(api, world, page, monkeypatch, answer=_with_age([]))
+    assert r.status_code == 200, r.text
+    assert draft["report"]["hidden"] == []
+    assert (await _row(db, page)).field_visibility == {}
+
+
+async def test_xp_that_waits_for_its_player_survives_a_conversion(
+    api, world, db, llm, monkeypatch
+):
+    page, _ = await _world(db, world, api)
+    award = XpAward(
+        campaign_id=world.campaign.id, amount=500, scope=XpAwardScope.member, note="x"
+    )
+    db.add(award)
+    await db.flush()
+    row = await _row(db, page)
+    row.source_ref = {sheet_archive.AWARDS_WAITING: [str(award.id)]}
+    await db.flush()
+    _, r = await _accept(api, world, page, monkeypatch)
+    assert r.status_code == 200, r.text
+    moved = await sheet_archive.claim_awards(
+        db,
+        world.campaign.id,
+        page.id,
+        world.characters["Ossian Vale"].id,
+        world.id("priya"),
+    )
+    assert moved == 1

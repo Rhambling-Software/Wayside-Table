@@ -303,14 +303,15 @@ export const fetchSheetConvertOffer = (campaignId, entryId, options = {}) =>
 
 /**
  * Ask the campaign's AI for the draft. Saves nothing. → `{from, to, version,
- * report: {converted, kept, not_converted, entries, warnings, counts, locks},
- * usage}`. 422 with no AI or the same system; 503 when the model is down.
+ * report: {converted, kept, not_converted, entries, hidden, warnings, counts,
+ * locks}, usage}`. 422 with no AI or the same system; 503 when the model is down.
  */
 export const draftSheetConversion = (campaignId, entryId, options = {}) =>
   request(`${campaignBase(campaignId)}/lore/${entryId}/sheet/convert/draft`, { method: "POST", ...options });
 
 /**
- * Accept a draft: `{data, entries, expected_version, replace: true}`. The model
+ * Accept a draft: `{data, sources, entries, expected_version, replace: true}`,
+ * with the draft's `from_keys` as `sources` (by path) and on each entry. The model
  * is not asked again; the server checks every value afresh. → `{committed,
  * sheet}`; 409 `{detail, current}` when the sheet moved or a lock would be
  * lost; 422 `errors` when something no longer fits.

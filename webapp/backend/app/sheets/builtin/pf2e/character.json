@@ -15,6 +15,7 @@
   "scales": {"pf2e": {"names": ["Untrained", "Trained", "Expert", "Master", "Legendary"], "bonus": [0, 2, 4, 6, 8]}},
   "tables": {
     "advancement": {"xp_per_level": 1000},
+    "weapon_specialization": {"0": 0, "2": 2, "3": 3, "4": 4},
     "attribute_short": {"str": "Str", "dex": "Dex", "con": "Con", "int": "Int", "wis": "Wis", "cha": "Cha"},
     "skill_names": {
       "acrobatics": "Acrobatics",
@@ -389,6 +390,18 @@
       "default": false,
       "group": "strikes"
     },
+    "options.weapon_specialization": {
+      "type": "bool",
+      "label": "Weapon specialization",
+      "default": false,
+      "group": "strikes"
+    },
+    "options.greater_weapon_specialization": {
+      "type": "bool",
+      "label": "Greater weapon specialization",
+      "default": false,
+      "group": "strikes"
+    },
     "armor.worn": {
       "type": "derived_rows",
       "label": "Armor worn",
@@ -620,7 +633,7 @@
           "stack": "bonus"
         },
         "damage": {
-          "expr": "concat(max(entry.weapon.damage.dice, 1) + max(entry.runes.striking, 0), entry.weapon.damage.die, if(if(entry.weapon.range > 0, if(any(entry.weapon.traits, it == \"propulsive\"), if(@abilities.str.mod > 0, floor(@abilities.str.mod / 2), @abilities.str.mod), 0), if(@options.finesse_dex_damage and any(entry.weapon.traits, it == \"finesse\"), max(@abilities.str.mod, @abilities.dex.mod), @abilities.str.mod)) == 0, \"\", signed(if(entry.weapon.range > 0, if(any(entry.weapon.traits, it == \"propulsive\"), if(@abilities.str.mod > 0, floor(@abilities.str.mod / 2), @abilities.str.mod), 0), if(@options.finesse_dex_damage and any(entry.weapon.traits, it == \"finesse\"), max(@abilities.str.mod, @abilities.dex.mod), @abilities.str.mod)))), \" \", lookup(\"damage_types\", entry.weapon.damage.type, entry.weapon.damage.type), if(any(entry.weapon.traits, it == \"versatile-p\"), \"/P\", \"\"), if(any(entry.weapon.traits, it == \"versatile-b\"), \"/B\", \"\"), if(any(entry.weapon.traits, it == \"versatile-s\"), \"/S\", \"\"))",
+          "expr": "concat(without_suffix(concat(max(entry.weapon.damage.dice, 1) + max(entry.runes.striking, 0), entry.weapon.damage.die, signed(if(entry.weapon.range > 0, if(any(entry.weapon.traits, it == \"propulsive\"), if(@abilities.str.mod > 0, floor(@abilities.str.mod / 2), @abilities.str.mod) + @penalty.str, if(any(entry.weapon.traits, it == \"thrown\"), @abilities.str.mod + @penalty.str, 0)), if(@options.finesse_dex_damage and any(entry.weapon.traits, it == \"finesse\") and @abilities.dex.mod > @abilities.str.mod, @abilities.dex.mod, @abilities.str.mod + @penalty.str)) + if(@options.greater_weapon_specialization, 2, if(@options.weapon_specialization, 1, 0)) * step(\"weapon_specialization\", if(entry.weapon.category == \"simple\", @proficiency.simple.rank, if(entry.weapon.category == \"martial\", @proficiency.martial.rank, if(entry.weapon.category == \"advanced\", @proficiency.advanced.rank, if(entry.weapon.category == \"unarmed\", @proficiency.unarmed.rank, 0))))))), \"+0\"), \" \", lookup(\"damage_types\", entry.weapon.damage.type, entry.weapon.damage.type), if(any(entry.weapon.traits, it == \"versatile-p\"), \"/P\", \"\"), if(any(entry.weapon.traits, it == \"versatile-b\"), \"/B\", \"\"), if(any(entry.weapon.traits, it == \"versatile-s\"), \"/S\", \"\"))",
           "label": "Damage"
         },
         "traits": {"expr": "entry.weapon.traits", "label": "Traits"}
@@ -706,7 +719,7 @@
     "bulk.encumbered": {
       "type": "computed",
       "label": "Encumbered",
-      "expr": "@bulk.total > @bulk.encumbered_at",
+      "expr": "floor(round(@bulk.total * 1000) / 1000) > @bulk.encumbered_at",
       "group": "inventory"
     },
     "invested.count": {
@@ -1411,7 +1424,10 @@
           {
             "title": "Strikes", "area": {"col": 5, "span": 8},
             "blocks": [
-              {"field": "strikes"}
+              {"field": "strikes"},
+              {"field": "options.weapon_specialization"},
+              {"field": "options.greater_weapon_specialization"},
+              {"field": "options.finesse_dex_damage"}
             ]
           },
           {

@@ -1,0 +1,257 @@
+{
+  "name": "Ten light items past the Bulk limit",
+  "description": "Ten light items make 1 Bulk. With 9 Bulk of gear and Str +4 that is 10, over the limit of 9, so the character is encumbered. Ten tenths added up must not come out just under 1.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Corin Ashdown",
+    "level": 1,
+    "class": "Fighter",
+    "class.hp": 10,
+    "class.key_attribute": "str",
+    "speed.base": 25,
+    "abilities.str.mod": 4,
+    "abilities.dex.mod": 1,
+    "abilities.con.mod": 2,
+    "proficiency.medium.rank": 1,
+    "proficiency.simple.rank": 2,
+    "proficiency.martial.rank": 2,
+    "saves.reflex.rank": 2
+  },
+  "entries": [
+    {
+      "id": "inv-mail",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Chain mail",
+      "fields": {
+        "where": "worn"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "armor",
+          "bulk": 2,
+          "armor": {
+            "category": "medium",
+            "ac_bonus": 4,
+            "dex_cap": 1,
+            "check_penalty": -2,
+            "speed_penalty": -5,
+            "strength": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-sword",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Longsword",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {
+              "dice": 1,
+              "die": "d8",
+              "type": "slashing"
+            },
+            "traits": [
+              "versatile-p"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-pack",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Everything else",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 6
+        }
+      }
+    },
+    {
+      "id": "inv-torch-1",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-2",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-3",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-4",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-5",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-6",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-7",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-8",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-9",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    },
+    {
+      "id": "inv-torch-10",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Torch",
+      "fields": {
+        "where": "stowed"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "gear",
+          "bulk": 0.1
+        }
+      }
+    }
+  ],
+  "resources": {},
+  "expect": {
+    "values": {
+      "bulk.encumbered_at": 9,
+      "bulk.encumbered": true,
+      "penalty.dex": -1
+    }
+  }
+}

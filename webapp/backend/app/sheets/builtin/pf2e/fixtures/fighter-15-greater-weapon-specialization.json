@@ -1,0 +1,108 @@
+{
+  "name": "Greater weapon specialization at level 15",
+  "description": "Greater weapon specialization adds 4 damage at expert, 6 at master and 8 at legendary, instead of 2, 3 and 4.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Corin Ashdown",
+    "level": 15,
+    "class": "Fighter",
+    "class.hp": 10,
+    "class.key_attribute": "str",
+    "speed.base": 25,
+    "abilities.str.mod": 4,
+    "abilities.dex.mod": 1,
+    "abilities.con.mod": 2,
+    "proficiency.medium.rank": 1,
+    "proficiency.simple.rank": 2,
+    "proficiency.martial.rank": 3,
+    "saves.reflex.rank": 2,
+    "options.weapon_specialization": true,
+    "options.greater_weapon_specialization": true
+  },
+  "entries": [
+    {
+      "id": "inv-sword",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Longsword",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {
+              "dice": 1,
+              "die": "d8",
+              "type": "slashing"
+            },
+            "traits": [
+              "versatile-p"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-javelin",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Javelin",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 0.1,
+          "weapon": {
+            "category": "simple",
+            "range": 30,
+            "damage": {
+              "dice": 1,
+              "die": "d6",
+              "type": "piercing"
+            },
+            "traits": [
+              "thrown"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "resources": {},
+  "expect": {
+    "values": {
+      "strikes": [
+        {
+          "name": "Longsword",
+          "kind": "melee",
+          "attack": 25,
+          "map2": 20,
+          "map3": 15,
+          "damage": "1d8+10 S/P",
+          "traits": [
+            "versatile-p"
+          ]
+        },
+        {
+          "name": "Javelin",
+          "kind": "ranged",
+          "attack": 20,
+          "map2": 15,
+          "map3": 10,
+          "damage": "1d6+8 P",
+          "traits": [
+            "thrown"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "name": "Heavy armor with low Dexterity",
+  "description": "Heavy armor ignores the Dexterity modifier, a negative one as well: chain mail 16 and a shield 2 make AC 18 with Dexterity 8.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Aldis Verrin",
+    "level": 1,
+    "abilities.str.score": 16,
+    "abilities.dex.score": 8,
+    "abilities.con.score": 14,
+    "abilities.int.score": 10,
+    "abilities.wis.score": 10,
+    "abilities.cha.score": 10
+  },
+  "entries": [
+    {
+      "id": "c1",
+      "field": "class",
+      "kind": "class",
+      "ref": null,
+      "name": "Paladin",
+      "overrides": {
+        "hit_die": 10
+      }
+    },
+    {
+      "id": "i1",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Chain mail",
+      "fields": {
+        "equipped": true
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "armor",
+          "armor": {
+            "category": "heavy",
+            "base_ac": 16
+          }
+        }
+      }
+    },
+    {
+      "id": "i2",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Shield",
+      "fields": {
+        "equipped": true
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "armor",
+          "armor": {
+            "category": "shield",
+            "base_ac": 2
+          }
+        }
+      }
+    }
+  ],
+  "resources": {},
+  "expect": {
+    "values": {
+      "abilities.dex.mod": -1,
+      "ac.armor": 16,
+      "ac.dex": 0,
+      "ac.shield": 2,
+      "ac": 18
+    },
+    "derivations": {
+      "ac": [
+        [
+          "Chain mail",
+          16
+        ],
+        [
+          "Dex",
+          0
+        ],
+        [
+          "Shield",
+          2
+        ]
+      ]
+    }
+  }
+}

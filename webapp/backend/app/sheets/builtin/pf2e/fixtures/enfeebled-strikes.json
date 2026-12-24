@@ -1,0 +1,113 @@
+{
+  "name": "Enfeebled, with a sword and a javelin",
+  "description": "Enfeebled 2 takes 2 from Strength-based attacks and from Strength-based damage. A thrown weapon adds the full Strength modifier to damage, so the javelin loses 2 as well; its attack uses Dexterity and does not.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Corin Ashdown",
+    "level": 1,
+    "class": "Fighter",
+    "class.hp": 10,
+    "class.key_attribute": "str",
+    "speed.base": 25,
+    "abilities.str.mod": 4,
+    "abilities.dex.mod": 1,
+    "abilities.con.mod": 2,
+    "proficiency.medium.rank": 1,
+    "proficiency.simple.rank": 2,
+    "proficiency.martial.rank": 2,
+    "saves.reflex.rank": 2
+  },
+  "entries": [
+    {
+      "id": "inv-sword",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Longsword",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {
+              "dice": 1,
+              "die": "d8",
+              "type": "slashing"
+            },
+            "traits": [
+              "versatile-p"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-javelin",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Javelin",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 0.1,
+          "weapon": {
+            "category": "simple",
+            "range": 30,
+            "damage": {
+              "dice": 1,
+              "die": "d6",
+              "type": "piercing"
+            },
+            "traits": [
+              "thrown"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "resources": {
+    "conditions": {
+      "enfeebled": {
+        "value": 2
+      }
+    }
+  },
+  "expect": {
+    "values": {
+      "penalty.str": -2,
+      "strikes": [
+        {
+          "name": "Longsword",
+          "kind": "melee",
+          "attack": 7,
+          "map2": 2,
+          "map3": -3,
+          "damage": "1d8+2 S/P",
+          "traits": [
+            "versatile-p"
+          ]
+        },
+        {
+          "name": "Javelin",
+          "kind": "ranged",
+          "attack": 6,
+          "map2": 1,
+          "map3": -4,
+          "damage": "1d6+2 P",
+          "traits": [
+            "thrown"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -20,6 +20,8 @@ What the model does and does not do:
   new system (:mod:`app.services.sheet_import`'s matching); a name the rules
   do not have is kept as text and said so.
 * Locks the GM set hold for everyone but a GM.
+* A value stays as private as what it was made from, under whatever field it
+  lands (:mod:`app.services.sheet_convert_audiences`).
 
 **The draft is stateless.** A preview asks the model and changes nothing, and
 returns the draft; applying posts the (possibly edited) draft back and the
@@ -50,6 +52,8 @@ from app.models.content_pack import utcnow
 from app.models.user import User
 from app.services import (
     game_system_service,
+    sheet_archive,
+    sheet_convert_audiences,
     sheet_service,
     sheet_values,
     usage_meter,
@@ -247,6 +251,8 @@ class Source:
     values: dict[str, tuple[str, Any]]
     #: lower-cased row name → the old row.
     rows: dict[str, dict[str, Any]]
+    #: lower-cased row name → every list with a row of that name.
+    row_fields: dict[str, list[str]]
 
     def label(self, key: str) -> str:
         return self.values[key][0] if key in self.values else key
@@ -281,11 +287,13 @@ async def _source(db: AsyncSession, ctx: Ctx) -> Source:
         worked.append(f"  - {path} — {label}: {_quote(value)}")
     entries: list[str] = []
     rows: dict[str, dict[str, Any]] = {}
+    row_fields: dict[str, list[str]] = {}
     for row in sheet.entries or []:
         name = str(row.get("name") or "").strip()
         if not name:
             continue
         rows.setdefault(_norm(name), row)
+        row_fields.setdefault(_norm(name), []).append(str(row.get("field")))
         extra = ", ".join(
             f"{k} {_quote(v)}" for k, v in (row.get("fields") or {}).items()
         )
@@ -293,7 +301,7 @@ async def _source(db: AsyncSession, ctx: Ctx) -> Source:
             f"  - {ctx.label(str(row.get('field')))} ({row.get('kind')}): {name}"
             + (f" [{extra}]" if extra else "")
         )
-    return Source(lines, worked, entries, values, rows)
+    return Source(lines, worked, entries, values, rows, row_fields)
 
 
 @dataclasses.dataclass
@@ -467,6 +475,14 @@ class Proposal:
     used_rows: set[str]
 
 
+def _keys(*found: list[str]) -> list[str]:
+    return list(dict.fromkeys(k for keys in found for k in keys))
+
+
+#: What is said of a value or entry the model gave no word on.
+_NO_NOTE = {"confidence": None, "note": None, "from": [], "from_keys": []}
+
+
 def _confidence(value: Any) -> str | None:
     return value if value in CONFIDENCE else None
 
@@ -490,7 +506,15 @@ def _read(answer: Mapping[str, Any], source: Source, target: Target) -> Proposal
             continue
         if path in result.data or not isinstance(raw, str) or not raw.strip():
             continue
-        cited = [k for k in (item.get("from") or []) if k in source.values]
+        named = item.get("from")
+        named = (
+            [k for k in named if isinstance(k, str)] if isinstance(named, list) else []
+        )
+        cited = [k for k in named if k in source.values]
+        came_from = [
+            [k] if k in source.values else source.row_fields.get(_norm(k), [])
+            for k in named
+        ]
         used.update(cited)
         said = ", ".join(source.label(k) for k in cited) or "the old sheet"
         coerced, problem = _coerce(target.ctx.fields[path], raw)
@@ -503,6 +527,8 @@ def _read(answer: Mapping[str, Any], source: Source, target: Target) -> Proposal
             "confidence": _confidence(item.get("confidence")),
             "note": note.strip() if isinstance(note, str) and note.strip() else None,
             "from": [source.label(k) for k in cited],
+            # One source that isn't on the old sheet leaves them all in doubt.
+            "from_keys": _keys(*came_from) if all(came_from) else [],
         }
     for item in answer.get("entries") or []:
         if not isinstance(item, Mapping):
@@ -527,10 +553,21 @@ def _read(answer: Mapping[str, Any], source: Source, target: Target) -> Proposal
         )
         result.entries.append(draft)
         note = item.get("note")
+        made_from = (
+            source.row_fields.get(_norm(origin), []) if isinstance(origin, str) else []
+        )
+        # Two entries of one name share the note, so they share the sources:
+        # known only when both are.
+        same = entry_notes.get(_norm(name))
+        if same is not None:
+            made_from = (
+                made_from and same["from_keys"] and [*same["from_keys"], *made_from]
+            )
         entry_notes[_norm(name)] = {
             "confidence": _confidence(item.get("confidence")),
             "note": note.strip() if isinstance(note, str) and note.strip() else None,
             "from": [str(origin)] if isinstance(origin, str) and origin else [],
+            "from_keys": _keys(made_from),
         }
     return Proposal(result, notes, entry_notes, used, used_rows)
 
@@ -704,6 +741,32 @@ def locks_lost(old: Ctx, target: Ctx) -> list[str]:
     return list(dict.fromkeys(lost))
 
 
+def _audiences(
+    old: Ctx,
+    target: Ctx,
+    landed: Landed,
+    sources: Mapping[str, Any],
+    entries: list[Mapping[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The audiences of the new sheet: the old ones it has the field or group
+    for, and what else keeps a value as private as what it was made from.
+    *sources* and each entry's ``from_keys`` name the old keys (the draft's,
+    posted back: whoever may convert the sheet may choose its audiences too)."""
+    kept = {
+        k: v
+        for k, v in (old.sheet.field_visibility or {}).items()
+        if landed.change._audience_key(k)
+    }
+    made_from: dict[str, list[Any]] = {
+        path: [sources.get(path)] for path in landed.change.data
+    }
+    for row in landed.kept:  # a locked value, still under its own key
+        made_from[row["path"]] = [[row["path"]]]
+    for item in entries:
+        made_from.setdefault(item["field"], []).append(item.get("from_keys"))
+    return kept, sheet_convert_audiences.carry(old, target, kept, made_from)
+
+
 async def _target_ctx(db: AsyncSession, old: Ctx, ref: defs.DefinitionRef) -> Ctx:
     ctx = await _blank_ctx(
         db,
@@ -803,15 +866,13 @@ def _out(
                 "value": value,
                 "display": _display(value),
                 "spec": _spec_out(spec),
-                **notes.get(path, {"confidence": None, "note": None, "from": []}),
+                **notes.get(path, _NO_NOTE),
             }
         )
     entries = []
     for row in landed.entries:
         extra = (proposal.entry_notes if proposal else {}).get(_norm(row["name"]))
-        entries.append(
-            {**row, **(extra or {"confidence": None, "note": None, "from": []})}
-        )
+        entries.append({**row, **(extra or _NO_NOTE)})
     not_converted = list(result.report.not_read)
     if source is not None and proposal is not None:
         said = {
@@ -889,6 +950,15 @@ async def draft(
         if blocked
         else None,
     }
+    report = out["report"]
+    _, narrowed = _audiences(
+        old,
+        target_ctx,
+        landed,
+        {c["path"]: c["from_keys"] for c in report["converted"]},
+        report["entries"],
+    )
+    report["hidden"] = [target_ctx.label(path) for path in narrowed]
     return out
 
 
@@ -935,6 +1005,7 @@ async def apply(
     *,
     data: Mapping[str, Any],
     entries: list[Mapping[str, Any]],
+    sources: Mapping[str, Any],
     expected_version: int,
     replace: bool,
 ) -> dict[str, Any]:
@@ -987,11 +1058,7 @@ async def apply(
     )
     await db.flush()
     change = landed.change
-    carried_visibility = {
-        k: v
-        for k, v in (sheet.field_visibility or {}).items()
-        if change._audience_key(k)
-    }
+    kept, narrowed = _audiences(old, target_ctx, landed, sources, entries or [])
     carried_locks = [
         k for k in (sheet.locked_paths or []) if k != "*" and change._audience_key(k)
     ]
@@ -1016,7 +1083,7 @@ async def apply(
     sheet.data = change.data
     sheet.entries = sheet_service._refresh_snapshots(change.entries, resolved, now)
     sheet.overrides = {}
-    sheet.field_visibility = carried_visibility
+    sheet.field_visibility = {**kept, **narrowed}
     sheet.locked_paths = carried_locks
     sheet.resources = {}
     sheet.resources_rev = (sheet.resources_rev or 0) + 1
@@ -1024,7 +1091,12 @@ async def apply(
     sheet.level_waiting_to = None
     sheet.level_waiting_at = None
     sheet.level_waiting_by = None
-    sheet.source_ref = {"converted_from": was}
+    # XP from an import that waits for its player stays theirs to claim.
+    waiting = (sheet.source_ref or {}).get(sheet_archive.AWARDS_WAITING)
+    sheet.source_ref = {
+        "converted_from": was,
+        **({sheet_archive.AWARDS_WAITING: waiting} if waiting else {}),
+    }
     sheet.version = (sheet.version or 0) + 1
     sheet.updated_by = user.id
     sheet.updated_at = now

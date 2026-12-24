@@ -1,0 +1,150 @@
+{
+  "name": "Weapon specialization at level 7",
+  "description": "Weapon specialization adds 2 damage at expert, 3 at master and 4 at legendary. A master longsword with Str +4 deals 1d8+7; the expert javelin, thrown, deals 1d6+6. The rapier uses Strength because Dexterity is lower, even with Dexterity to damage on.",
+  "definition": "pf2e/character",
+  "data": {
+    "name": "Corin Ashdown",
+    "level": 7,
+    "class": "Fighter",
+    "class.hp": 10,
+    "class.key_attribute": "str",
+    "speed.base": 25,
+    "abilities.str.mod": 4,
+    "abilities.dex.mod": 1,
+    "abilities.con.mod": 2,
+    "proficiency.medium.rank": 1,
+    "proficiency.simple.rank": 2,
+    "proficiency.martial.rank": 3,
+    "saves.reflex.rank": 2,
+    "options.weapon_specialization": true,
+    "options.finesse_dex_damage": true
+  },
+  "entries": [
+    {
+      "id": "inv-sword",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Longsword",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {
+              "dice": 1,
+              "die": "d8",
+              "type": "slashing"
+            },
+            "traits": [
+              "versatile-p"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-javelin",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Javelin",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 0.1,
+          "weapon": {
+            "category": "simple",
+            "range": 30,
+            "damage": {
+              "dice": 1,
+              "die": "d6",
+              "type": "piercing"
+            },
+            "traits": [
+              "thrown"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "inv-rapier",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Rapier",
+      "fields": {
+        "where": "held"
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "weapon",
+          "bulk": 1,
+          "weapon": {
+            "category": "martial",
+            "damage": {
+              "dice": 1,
+              "die": "d6",
+              "type": "piercing"
+            },
+            "traits": [
+              "deadly-d8",
+              "disarm",
+              "finesse"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "resources": {},
+  "expect": {
+    "values": {
+      "strikes": [
+        {
+          "name": "Longsword",
+          "kind": "melee",
+          "attack": 17,
+          "map2": 12,
+          "map3": 7,
+          "damage": "1d8+7 S/P",
+          "traits": [
+            "versatile-p"
+          ]
+        },
+        {
+          "name": "Javelin",
+          "kind": "ranged",
+          "attack": 12,
+          "map2": 7,
+          "map3": 2,
+          "damage": "1d6+6 P",
+          "traits": [
+            "thrown"
+          ]
+        },
+        {
+          "name": "Rapier",
+          "kind": "melee",
+          "attack": 17,
+          "map2": 12,
+          "map3": 7,
+          "damage": "1d6+7 P",
+          "traits": [
+            "deadly-d8",
+            "disarm",
+            "finesse"
+          ]
+        }
+      ]
+    }
+  }
+}

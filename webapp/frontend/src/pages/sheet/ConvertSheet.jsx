@@ -34,6 +34,7 @@ import {
   NOT_CONVERTED,
   convertBody,
   convertConsequence,
+  stayHidden,
   convertHeading,
   convertInto,
   convertTitle,
@@ -201,12 +202,19 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
   const draft = ask.status === "done" ? ask.result : null;
   const apply = useAsync(async () => {
     const data = {};
-    for (const r of rows) if (r.include && r.value !== "") data[r.path] = r.value;
+    // What each value was made from goes back too, so it stays as private as that was.
+    const sources = {};
+    for (const r of rows) {
+      if (!r.include || r.value === "") continue;
+      data[r.path] = r.value;
+      sources[r.path] = r.from_keys ?? [];
+    }
     const chosen = entries
       .filter((e) => e.include)
-      .map((e) => ({ field: e.field, kind: e.kind, name: e.name, fields: e.fields ?? {} }));
+      .map((e) => ({ field: e.field, kind: e.kind, name: e.name, fields: e.fields ?? {}, from_keys: e.from_keys ?? [] }));
     return applySheetConversion(campaignId, entryId, {
       data,
+      sources,
       entries: chosen,
       expected_version: draft.version,
       replace: true,
@@ -261,6 +269,7 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
               {locks.detail}
             </Banner>
           )}
+          {draft.report.hidden?.length > 0 && <p className="rem">{stayHidden(draft.report.hidden)}</p>}
           {draft.report.warnings.map((w) => (
             <p key={w} className="rem">
               {w}

@@ -1,0 +1,54 @@
+{
+  "name": "Medium armor with low Dexterity",
+  "description": "Medium armor caps the Dexterity modifier at 2 and still takes a negative one: scale mail 14 with Dexterity 8 is AC 13.",
+  "definition": "dnd5e/character",
+  "data": {
+    "name": "Aldis Verrin",
+    "level": 1,
+    "abilities.str.score": 16,
+    "abilities.dex.score": 8,
+    "abilities.con.score": 14,
+    "abilities.int.score": 10,
+    "abilities.wis.score": 10,
+    "abilities.cha.score": 10
+  },
+  "entries": [
+    {
+      "id": "c1",
+      "field": "class",
+      "kind": "class",
+      "ref": null,
+      "name": "Cleric",
+      "overrides": {
+        "hit_die": 8
+      }
+    },
+    {
+      "id": "i1",
+      "field": "inventory",
+      "kind": "item",
+      "name": "Scale mail",
+      "fields": {
+        "equipped": true
+      },
+      "ref": null,
+      "snapshot": {
+        "fields": {
+          "category": "armor",
+          "armor": {
+            "category": "medium",
+            "base_ac": 14
+          }
+        }
+      }
+    }
+  ],
+  "resources": {},
+  "expect": {
+    "values": {
+      "ac.armor": 14,
+      "ac.dex": -1,
+      "ac": 13
+    }
+  }
+}

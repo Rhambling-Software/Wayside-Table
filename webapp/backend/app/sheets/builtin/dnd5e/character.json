@@ -245,6 +245,7 @@
         "dex_cap": {
           "expr": "if(entry.armor.category == \"heavy\", 0, if(entry.armor.category == \"medium\", 2, entry.armor.dex_cap))"
         },
+        "heavy": {"expr": "entry.armor.category == \"heavy\""},
         "str_min": {"expr": "entry.armor.str_min"}
       }
     },
@@ -259,7 +260,7 @@
     "ac.dex": {
       "type": "computed",
       "label": "Dexterity to AC",
-      "expr": "if(count(@armor_worn[*]) > 0, min(@abilities.dex.mod, min(@armor_worn[*].dex_cap)), @abilities.dex.mod)"
+      "expr": "if(any(@armor_worn[*], it.heavy), 0, if(count(@armor_worn[*]) > 0, min(@abilities.dex.mod, min(@armor_worn[*].dex_cap)), @abilities.dex.mod))"
     },
     "ac.shield": {"type": "computed", "label": "Shield", "expr": "max(0, @shields_held[*].bonus)"},
     "ac": {
@@ -304,13 +305,13 @@
       "label": "Hit Points",
       "min": 0,
       "reset": ["long"],
-      "max_expr": "@hit_die + sum(@hp_levels_taken[*].value) + @abilities.con.mod * @level",
+      "max_expr": "@hit_die + sum(@hp_levels_taken[*], if(it.value, max(it.value, 1 - @abilities.con.mod), 0)) + @abilities.con.mod * @level",
       "derivation": [
         {"label": "Level 1", "label_expr": "str(@hit_die)"},
         {
           "label": "Later levels",
           "label_expr": "if(count(@hp_levels_taken[*]) == 1, \"1 level\", if(count(@hp_levels_taken[*]) > 1, concat(count(@hp_levels_taken[*]), \" levels\"), null))",
-          "note_expr": "if(count(@hp_levels_taken[*]) > 0, concat(@hit_die.name, \" → \", join(@hp_levels_taken[*].value)), null)"
+          "note_expr": "if(count(@hp_levels_taken[*]) > 0, concat(@hit_die.name, \" → \", join(@hp_levels_taken[*].value), if(any(@hp_levels_taken[*], it.value and it.value + @abilities.con.mod < 1), \", at least 1 HP a level\", \"\")), null)"
         },
         {"label": "Con", "note_expr": "concat(@abilities.con.mod, \" × \", @level)"}
       ]

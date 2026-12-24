@@ -39,6 +39,7 @@ const DRAFT = {
         confidence: "high",
         note: "Same level.",
         from: ["Level"],
+        from_keys: ["level"],
       },
       {
         path: "speed.base",
@@ -78,6 +79,7 @@ const DRAFT = {
         confidence: "medium",
         note: "Nearest to Alert.",
         from: ["Alert"],
+        from_keys: ["feats"],
       },
       {
         field: "spells",
@@ -191,11 +193,18 @@ describe("the draft", () => {
     await waitFor(() => expect(onConverted).toHaveBeenCalled());
     expect(sheets.applySheetConversion).toHaveBeenCalledWith("c-1", "e-1", {
       data: { level: 5, "speed.base": 30 },
-      entries: [{ field: "feats", kind: "feat", name: "Toughness", fields: {} }],
+      sources: { level: ["level"], "speed.base": [] },
+      entries: [{ field: "feats", kind: "feat", name: "Toughness", fields: {}, from_keys: ["feats"] }],
       expected_version: 7,
       replace: true,
     });
     expect(sheets.draftSheetConversion).toHaveBeenCalledTimes(1);
+  });
+
+  it("names what stays hidden, and says nothing when nothing was", async () => {
+    sheets.draftSheetConversion.mockResolvedValue({ ...DRAFT, report: { ...DRAFT.report, hidden: ["Age", "Notes"] } });
+    draft();
+    expect(await screen.findByText("Players who couldn’t see what these came from won’t see them either: Age, Notes.")).toBeInTheDocument();
   });
 
   it("says why it cannot be converted when a GM lock would be lost", async () => {

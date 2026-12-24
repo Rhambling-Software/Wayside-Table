@@ -84,7 +84,7 @@
       "passive_perception": 11,
       "xp.current": 900,
       "xp.next": 2700,
-      "armor_worn": [ { "name": "Chain mail", "base": 16, "dex_cap": 0, "str_min": 13 } ],
+      "armor_worn": [ { "name": "Chain mail", "base": 16, "dex_cap": 0, "str_min": 13, "heavy": true } ],
       "attacks": [
         { "name": "Longsword", "attack": 5, "damage": "1d8+3 Slashing" },
         { "name": "Javelin", "attack": 5, "damage": "1d6+3 Piercing" }

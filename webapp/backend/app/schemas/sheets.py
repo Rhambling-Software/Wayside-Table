@@ -134,10 +134,12 @@ class RestoreIn(BaseModel):
 
 class ConvertApplyIn(BaseModel):
     """Convert a sheet from another system, accepting a draft (#958): the
-    draft's values and entries as the person left them, the version of the
-    sheet they looked at, and their say-so to replace it."""
+    draft's values and entries as the person left them, the old keys each value
+    was made from (the draft's ``from_keys``, so it keeps their audience), the
+    version of the sheet they looked at, and their say-so to replace it."""
 
     data: dict[str, Any] = Field(default_factory=dict)
+    sources: dict[str, list[str]] = Field(default_factory=dict)
     entries: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
     expected_version: int = Field(ge=1)
     replace: bool = False

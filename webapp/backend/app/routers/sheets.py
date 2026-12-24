@@ -496,6 +496,7 @@ async def convert_apply(
                 user,
                 data=payload.data,
                 entries=payload.entries,
+                sources=payload.sources,
                 expected_version=payload.expected_version,
                 replace=payload.replace,
             )
