@@ -10,6 +10,8 @@ directories standing in for the two volumes. It is the shipped text that runs,
 not a copy of it.
 
 The upgrade itself needs Docker and is rehearsed by hand (docs/OPERATIONS.md).
+What it does with the answers it gets, above all refusing to finish when the
+two databases differ, is run here against a stand-in `docker` (#1675).
 """
 
 import shutil
@@ -215,3 +217,80 @@ async def test_the_table_count_query_runs_on_a_real_database(db):
     assert names, "the suite's schema has tables"
     assert names == sorted(names), "ordered by table name, byte order"
     assert all(r.split("\t")[1].isdigit() for r in rows)
+
+
+# ── The whole script, against a stand-in docker (#1675) ──────────────────────
+
+_STUB = r"""#!/bin/sh
+printf '%s\n' "$*" >> "$STUB/log"
+case "$*" in
+    "compose config") cat "$STUB/config" ;;
+    "volume inspect quest-board_postgres18_data") exit 1 ;;
+    "run "*"cat /v/PG_VERSION"*) echo 16 ;;
+    "run "*"/backups/pre-pg18-upgrade_"*) echo dump ;;
+    "compose exec -T db pg_restore"*) cat > /dev/null; exit "$RESTORE" ;;
+    "exec "*query_to_xml*) printf "$OLD_COUNTS" ;;
+    "compose exec "*query_to_xml*) printf "$NEW_COUNTS" ;;
+    "exec "*version_num*) echo "$OLD_REV" ;;
+    "compose exec "*version_num*) echo "$NEW_REV" ;;
+esac
+"""
+
+
+def _upgrade(tmp_path: Path, **answers: str):
+    """Run scripts/pg-upgrade.sh. Returns the result and what docker was asked."""
+    (tmp_path / "config").write_text(_CONFIG, encoding="utf-8")
+    docker = tmp_path / "docker"
+    docker.write_text(_STUB, encoding="utf-8")
+    docker.chmod(0o755)
+    counts = "campaigns\\t3\\nsessions\\t41\\n"
+    env = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "STUB": str(tmp_path),
+        "BACKUP_DIR": str(tmp_path / "backups"),
+        "OLD_COUNTS": counts,
+        "NEW_COUNTS": counts,
+        "OLD_REV": "abc123",
+        "NEW_REV": "abc123",
+        "RESTORE": "0",
+        **answers,
+    }
+    result = subprocess.run(
+        ["sh", str(_SCRIPT)], env=env, capture_output=True, text=True, timeout=60
+    )
+    return result, (tmp_path / "log").read_text(encoding="utf-8").splitlines()
+
+
+_REMOVE_NEW = "volume rm quest-board_postgres18_data"
+_REMOVE_OLD = "volume rm quest-board_postgres_data"
+
+
+def test_an_upgrade_whose_databases_match_finishes(tmp_path):
+    result, asked = _upgrade(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "All 2 tables match" in result.stdout
+    assert "pg-upgrade done" in result.stdout
+    assert _REMOVE_NEW not in asked
+    assert _REMOVE_OLD not in asked
+
+
+@pytest.mark.parametrize(
+    ("answers", "says"),
+    [
+        ({"NEW_COUNTS": "campaigns\\t3\\nsessions\\t40\\n"}, "row counts differ"),
+        ({"NEW_COUNTS": "campaigns\\t3\\n"}, "row counts differ"),
+        ({"NEW_REV": "abc122"}, "alembic revision differs"),
+        ({"RESTORE": "1"}, "pg_restore failed"),
+    ],
+    ids=["a row short", "a table short", "another revision", "restore failed"],
+)
+def test_an_upgrade_that_lost_something_is_undone_not_reported_done(
+    tmp_path, answers, says
+):
+    result, asked = _upgrade(tmp_path, **answers)
+    assert result.returncode != 0
+    assert says in result.stderr
+    assert "pg-upgrade done" not in result.stdout
+    # The new volume goes, so the guard keeps stopping the stack; the old stays.
+    assert _REMOVE_NEW in asked
+    assert _REMOVE_OLD not in asked

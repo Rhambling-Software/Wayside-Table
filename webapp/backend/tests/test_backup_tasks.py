@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import delete, select
 
+from app.cli import _backup_now
 from app.database import AsyncSessionLocal
 from app.models.app_setting import AppSetting
 from app.models.audit_log import AuditLog
@@ -125,6 +126,38 @@ async def test_run_backup_logs_invalid_destination_failure():
         assert row is not None
         assert row.status == BackupStatus.failed
         assert "within /app/backups" in (row.error_message or "")
+
+
+async def test_a_dump_this_server_could_not_restore_is_never_written(capsys):
+    """#1675: the rule had tests, but nothing noticed if a backup skipped it."""
+    scoped_dir = get_backup_root() / "unit-tests"
+    before = set(scoped_dir.glob("*")) if scoped_dir.exists() else set()
+    async with AsyncSessionLocal() as db:
+        await set_setting(
+            db,
+            KEY_BACKUP_CONFIG,
+            {"enabled": True, "destination_path": "unit-tests", "retention_count": 2},
+        )
+
+    with (
+        patch("app.services.backup_dump_service.local_pg_dump_major", return_value=99),
+        patch("subprocess.run") as run,
+    ):
+        await _run_backup_async(force=True)
+        with pytest.raises(SystemExit) as stopped:
+            await _backup_now("unit-tests")
+
+    run.assert_not_called()
+    assert stopped.value.code == 1
+    assert "pg_dump" in capsys.readouterr().err
+    assert (set(scoped_dir.glob("*")) if scoped_dir.exists() else set()) == before
+    async with AsyncSessionLocal() as db:
+        row = await db.scalar(
+            select(BackupLog).order_by(BackupLog.started_at.desc()).limit(1)
+        )
+        assert row is not None
+        assert row.status == BackupStatus.failed
+        assert "99" in (row.error_message or "")
 
 
 # ── #414: enabled by default, and an explicit opt-out is still honoured ────────
