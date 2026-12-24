@@ -158,7 +158,6 @@ from app.services.image_service import (
 )
 from app.services.session_note_service import combine
 from app.services.session_numbering import allocate_session_numbers
-from app.time_zones import zone_named
 
 logger = logging.getLogger(__name__)
 
@@ -757,6 +756,7 @@ async def import_campaign(
     blocks_in_body = int(schema_version) >= 14
 
     campaign_data = _require(data, "campaign", "root")
+    archive_json.check(campaign_data, "The campaign's settings")
     # A row that says it was deleted is left out before anything reads it
     # (#990). There is no importing into the bin, so the only other thing to
     # do with it is bring it back live, with whatever audience the file gives
@@ -952,6 +952,8 @@ async def import_campaign(
     nudge = _nudge_setting(campaign_data)
 
     # ── Campaign ──────────────────────────────────────────────────────────────
+    from app.services import setup_archive
+
     campaign = Campaign(
         id=campaign_id or uuid.uuid4(),
         name=name.strip(),
@@ -960,7 +962,6 @@ async def import_campaign(
         # account that does not exist here, and an import must not be a way to
         # hand a campaign to someone who never accepted it.
         owner_id=importing_user.id,
-        game_system=campaign_data.get("game_system"),
         game_system_id=linked_system_id,
         # How its characters level (D204): a sheet reads it. XP unless the
         # file says milestones.
@@ -975,14 +976,6 @@ async def import_campaign(
         # The pronoun mix for generated people (#1376); an older file has no
         # key, and a value this server can't read is the default.
         pronoun_mix=stored_mix(parse_mix(campaign_data.get("pronoun_mix"))),
-        description=campaign_data.get("description"),
-        # A zone this server can't look up would stop the campaign's clock.
-        timezone=(
-            campaign_data.get("timezone")
-            if zone_named(campaign_data.get("timezone")) is not None
-            else None
-        ),
-        reminder_offsets_minutes=campaign_data.get("reminder_offsets_minutes"),
         # Who picks the line of the night (#1191); an older file has no key.
         line_of_the_night_mode=(
             campaign_data["line_of_the_night_mode"]
@@ -991,11 +984,10 @@ async def import_campaign(
         ),
         # The bot's chimes (#1502); an older file has no key, and chimes are on.
         recording_chime=bool(campaign_data.get("recording_chime", True)),
-        vote_notification_mode=campaign_data.get("vote_notification_mode"),
-        vote_auto_close_hours=campaign_data.get("vote_auto_close_hours"),
         recap_email_enabled=bool(campaign_data.get("recap_email_enabled", False)),
         journal_entry_enabled=bool(campaign_data.get("journal_entry_enabled", False)),
-        narrative_style=campaign_data.get("narrative_style"),
+        # Its description, time zone, reminders, voting and style.
+        **setup_archive.read_plain_settings(campaign_data),
         **nudge,
         # Past every number the bundle keeps, so nothing allocated below — or
         # created in this campaign afterwards — can land on one (#760).
@@ -1005,8 +997,6 @@ async def import_campaign(
     # ordinary export spreads over a handful of columns. They are read like
     # the rest of the file: a value that is not one is left at its default.
     if data.get("setup_only") is True:
-        from app.services import setup_archive
-
         for column, value in (
             await setup_archive.read_settings(db, campaign_data.get("setup_settings"))
         ).items():

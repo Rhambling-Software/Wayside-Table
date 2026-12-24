@@ -2164,18 +2164,232 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     return recap
 
 
+async def _send_due_reminder(db, session_id, now, window_start, window_end) -> None:
+    """Send one session the reminder that is due in the window, if one is.
+
+    Raises only for something wrong with this session or its campaign; the
+    poll contains that, so the sessions after it are still reminded (#1654).
+    """
+    from datetime import timedelta, timezone
+
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.notification import NotificationKind
+    from app.models.session import Session
+    from app.models.session_reminder_sent import SessionReminderSent
+    from app.services import notification_service, poll_heartbeat
+    from app.services.session_service import _effective_webhook
+
+    session = await db.get(Session, session_id)
+    if session is None:
+        return
+    campaign_id = session.campaign_id
+    campaign = await campaign_service.get_live_campaign(db, campaign_id)
+    if not campaign:
+        return
+    # Before the SessionReminderSent claim below, not after: an archived
+    # campaign must not burn the marker, so a campaign un-archived while
+    # a reminder is still inside its window still delivers it.
+    if _archived_so_stays_quiet(campaign, "poll_session_reminders", session.id):
+        return
+
+    # Null is a campaign that never chose, and has the usual three. An
+    # empty list is a GM who removed every one (#1638).
+    offsets_minutes: list[int] = (
+        DEFAULT_REMINDER_OFFSETS_MINUTES
+        if campaign.reminder_offsets_minutes is None
+        else campaign.reminder_offsets_minutes
+    )
+    if not offsets_minutes:
+        return
+    # The "Previously on..." recap (#110) is attached only to the FINAL
+    # (smallest-offset) reminder, so players see it once, right before
+    # the session — not on every reminder for the same session.
+    final_offset_minutes = min(offsets_minutes)
+
+    webhook_url = _effective_webhook(campaign) if not campaign.guild_id else None
+
+    confirmed_time = (
+        session.confirmed_time.replace(tzinfo=timezone.utc)
+        if session.confirmed_time.tzinfo is None
+        else session.confirmed_time.astimezone(timezone.utc)
+    )
+
+    due = sorted(
+        offset
+        for offset in set(offsets_minutes)
+        if window_start <= confirmed_time - timedelta(minutes=offset) <= window_end
+    )
+    if not due:
+        return
+
+    # Claim each due reminder atomically. In savepoints, so a reminder
+    # already sent (every poll after the first, inside the window)
+    # undoes this insert and nothing else: ``db.rollback()`` here
+    # expired every loaded row and the log line below then ended the
+    # poll (#1115).
+    claimed: list[int] = []
+    for offset_minutes in due:
+        try:
+            async with db.begin_nested():
+                db.add(
+                    SessionReminderSent(
+                        session_id=session_id,
+                        offset_minutes=offset_minutes,
+                    )
+                )
+                await db.flush()
+        except IntegrityError:
+            logger.info(
+                "poll_session_reminders: already sent session=%s offset=%d min",
+                session_id,
+                offset_minutes,
+            )
+            continue
+        claimed.append(offset_minutes)
+
+    # Only the nearest is sent. Two are due at once after an outage, or
+    # when they are minutes apart, and the further one then says
+    # nothing the nearer one doesn't.
+    offset_minutes = due[0]
+    passed_over = [offset for offset in claimed if offset != offset_minutes]
+    if passed_over:
+        logger.info(
+            "poll_session_reminders: session=%s offsets %s min not sent, "
+            "a nearer reminder is due",
+            session_id,
+            passed_over,
+        )
+    if offset_minutes not in claimed:
+        await db.commit()
+        return
+
+    # On time, the reminder says the time the GM chose. Late, after an
+    # outage, it says what is really left.
+    late = now - (confirmed_time - timedelta(minutes=offset_minutes))
+    if late <= poll_heartbeat.USUAL_LOOK_BACK:
+        hours_until = offset_minutes / 60
+    else:
+        minutes_left = (confirmed_time - now).total_seconds() / 60
+        hours_until = max(1, round(minutes_left)) / 60
+    session_id_str = str(session.id)
+    confirmed_iso = confirmed_time.isoformat()
+    title = display_title(session)
+
+    # Only the FINAL (smallest-offset) reminder ever carries a recap,
+    # and only when the campaign has opted in. For every other
+    # offset this stays {}, so the published payload is unchanged.
+    recap: dict = {}
+    if offset_minutes == final_offset_minutes and campaign.recap_in_reminder:
+        recap = await _build_reminder_recap(db, campaign, session.id)
+
+    try:
+        # Every member, by email or DM per their own settings —
+        # and by email by default where the campaign has no
+        # Discord channel (D153). Beside the channel post, never
+        # instead of it. Only the last reminder before the session
+        # goes in the bell; the earlier ones are delivered only.
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.session_reminder,
+            campaign_id=campaign.id,
+            subject_type="session",
+            subject_id=session.id,
+            in_bell=offset_minutes == final_offset_minutes,
+        )
+        if campaign.guild_id:
+            # "Who's in" and Where (lane 10, EX-026), read before
+            # the publish so a failure to read them is a failure
+            # of the reminder's facts, never of the reminder.
+            try:
+                post_facts = {
+                    **session_facts(session, campaign),
+                    **await rsvp_facts(db, session.id, campaign.id),
+                }
+            except Exception as exc:
+                logger.warning(
+                    "poll_session_reminders: no RSVP line for session=%s: %s",
+                    session.id,
+                    exc,
+                )
+                post_facts = session_facts(session, campaign)
+            try:
+                publish_bot_event(
+                    {
+                        "event_type": "session_reminder",
+                        "session_id": session_id_str,
+                        "campaign_id": str(campaign.id),
+                        "guild_id": campaign.guild_id,
+                        "channel_id": campaign.notification_channel_id or "",
+                        "extra": {
+                            **post_facts,
+                            "confirmed_time": confirmed_iso,
+                            "hours_until": hours_until,
+                            "campaign_name": campaign.name,
+                            **recap,
+                            **session_url_extra(session_id_str),
+                        },
+                    },
+                )
+            except Exception as exc:
+                bot_event_delivery_failed_total.inc()
+                logger.warning(
+                    "poll_session_reminders: bot notify failed, falling back to webhook "
+                    "(session=%s offset=%d min): %s",
+                    session.id,
+                    offset_minutes,
+                    exc,
+                )
+                if webhook_url is None:
+                    webhook_url = _effective_webhook(campaign)
+                if webhook_url:
+                    for backend in _BACKENDS:
+                        backend.send_reminder(
+                            campaign_name=campaign.name,
+                            session_title=title,
+                            confirmed_time=confirmed_time,
+                            hours_until=hours_until,
+                            webhook_url=webhook_url,
+                        )
+        elif webhook_url:
+            for backend in _BACKENDS:
+                backend.send_reminder(
+                    campaign_name=campaign.name,
+                    session_title=title,
+                    confirmed_time=confirmed_time,
+                    hours_until=hours_until,
+                    webhook_url=webhook_url,
+                )
+
+        await db.commit()
+        logger.info(
+            "poll_session_reminders: delivered session=%s offset=%d min",
+            session_id,
+            offset_minutes,
+        )
+    except Exception as exc:
+        # The whole transaction, which is this reminder's claim and
+        # its notifications and nothing else (every reminder before
+        # it was committed or left nothing behind): the claim goes,
+        # so the next poll inside the window tries it again.
+        await db.rollback()
+        logger.error(
+            "poll_session_reminders: failed to deliver session=%s offset=%d min: %s",
+            session_id,
+            offset_minutes,
+            exc,
+        )
+
+
 async def _poll_session_reminders_async() -> None:
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import select
-    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.exc import InterfaceError, OperationalError
 
     from app.database import task_session
-    from app.models.notification import NotificationKind
     from app.models.session import Session, SessionStatus
-    from app.models.session_reminder_sent import SessionReminderSent
-    from app.services import notification_service, poll_heartbeat
-    from app.services.session_service import _effective_webhook
+    from app.services import poll_heartbeat
 
     now = datetime.now(timezone.utc)
     # Look ahead 30 seconds to tolerate beat scheduler drift, and back to the
@@ -2207,209 +2421,16 @@ async def _poll_session_reminders_async() -> None:
         session_ids = [row.id for row in result.scalars().all()]
 
         for session_id in session_ids:
-            session = await db.get(Session, session_id)
-            if session is None:
-                continue
-            campaign_id = session.campaign_id
-            campaign = await campaign_service.get_live_campaign(db, campaign_id)
-            if not campaign:
-                continue
-            # Before the SessionReminderSent claim below, not after: an archived
-            # campaign must not burn the marker, so a campaign un-archived while
-            # a reminder is still inside its window still delivers it.
-            if _archived_so_stays_quiet(campaign, "poll_session_reminders", session.id):
-                continue
-
-            # Null is a campaign that never chose, and has the usual three. An
-            # empty list is a GM who removed every one (#1638).
-            offsets_minutes: list[int] = (
-                DEFAULT_REMINDER_OFFSETS_MINUTES
-                if campaign.reminder_offsets_minutes is None
-                else campaign.reminder_offsets_minutes
-            )
-            if not offsets_minutes:
-                continue
-            # The "Previously on..." recap (#110) is attached only to the FINAL
-            # (smallest-offset) reminder, so players see it once, right before
-            # the session — not on every reminder for the same session.
-            final_offset_minutes = min(offsets_minutes)
-
-            webhook_url = (
-                _effective_webhook(campaign) if not campaign.guild_id else None
-            )
-
-            confirmed_time = (
-                session.confirmed_time.replace(tzinfo=timezone.utc)
-                if session.confirmed_time.tzinfo is None
-                else session.confirmed_time.astimezone(timezone.utc)
-            )
-
-            due = sorted(
-                offset
-                for offset in set(offsets_minutes)
-                if window_start
-                <= confirmed_time - timedelta(minutes=offset)
-                <= window_end
-            )
-            if not due:
-                continue
-
-            # Claim each due reminder atomically. In savepoints, so a reminder
-            # already sent (every poll after the first, inside the window)
-            # undoes this insert and nothing else: ``db.rollback()`` here
-            # expired every loaded row and the log line below then ended the
-            # poll (#1115).
-            claimed: list[int] = []
-            for offset_minutes in due:
-                try:
-                    async with db.begin_nested():
-                        db.add(
-                            SessionReminderSent(
-                                session_id=session_id,
-                                offset_minutes=offset_minutes,
-                            )
-                        )
-                        await db.flush()
-                except IntegrityError:
-                    logger.info(
-                        "poll_session_reminders: already sent session=%s offset=%d min",
-                        session_id,
-                        offset_minutes,
-                    )
-                    continue
-                claimed.append(offset_minutes)
-
-            # Only the nearest is sent. Two are due at once after an outage, or
-            # when they are minutes apart, and the further one then says
-            # nothing the nearer one doesn't.
-            offset_minutes = due[0]
-            passed_over = [offset for offset in claimed if offset != offset_minutes]
-            if passed_over:
-                logger.info(
-                    "poll_session_reminders: session=%s offsets %s min not sent, "
-                    "a nearer reminder is due",
-                    session_id,
-                    passed_over,
-                )
-            if offset_minutes not in claimed:
-                await db.commit()
-                continue
-
-            # On time, the reminder says the time the GM chose. Late, after an
-            # outage, it says what is really left.
-            late = now - (confirmed_time - timedelta(minutes=offset_minutes))
-            if late <= poll_heartbeat.USUAL_LOOK_BACK:
-                hours_until = offset_minutes / 60
-            else:
-                minutes_left = (confirmed_time - now).total_seconds() / 60
-                hours_until = max(1, round(minutes_left)) / 60
-            session_id_str = str(session.id)
-            confirmed_iso = confirmed_time.isoformat()
-            title = display_title(session)
-
-            # Only the FINAL (smallest-offset) reminder ever carries a recap,
-            # and only when the campaign has opted in. For every other
-            # offset this stays {}, so the published payload is unchanged.
-            recap: dict = {}
-            if offset_minutes == final_offset_minutes and campaign.recap_in_reminder:
-                recap = await _build_reminder_recap(db, campaign, session.id)
-
             try:
-                # Every member, by email or DM per their own settings —
-                # and by email by default where the campaign has no
-                # Discord channel (D153). Beside the channel post, never
-                # instead of it. Only the last reminder before the session
-                # goes in the bell; the earlier ones are delivered only.
-                await notification_service.notify_campaign(
-                    db,
-                    kind=NotificationKind.session_reminder,
-                    campaign_id=campaign.id,
-                    subject_type="session",
-                    subject_id=session.id,
-                    in_bell=offset_minutes == final_offset_minutes,
-                )
-                if campaign.guild_id:
-                    # "Who's in" and Where (lane 10, EX-026), read before
-                    # the publish so a failure to read them is a failure
-                    # of the reminder's facts, never of the reminder.
-                    try:
-                        post_facts = {
-                            **session_facts(session, campaign),
-                            **await rsvp_facts(db, session.id, campaign.id),
-                        }
-                    except Exception as exc:
-                        logger.warning(
-                            "poll_session_reminders: no RSVP line for "
-                            "session=%s: %s",
-                            session.id,
-                            exc,
-                        )
-                        post_facts = session_facts(session, campaign)
-                    try:
-                        publish_bot_event(
-                            {
-                                "event_type": "session_reminder",
-                                "session_id": session_id_str,
-                                "campaign_id": str(campaign.id),
-                                "guild_id": campaign.guild_id,
-                                "channel_id": campaign.notification_channel_id or "",
-                                "extra": {
-                                    **post_facts,
-                                    "confirmed_time": confirmed_iso,
-                                    "hours_until": hours_until,
-                                    "campaign_name": campaign.name,
-                                    **recap,
-                                    **session_url_extra(session_id_str),
-                                },
-                            },
-                        )
-                    except Exception as exc:
-                        bot_event_delivery_failed_total.inc()
-                        logger.warning(
-                            "poll_session_reminders: bot notify failed, falling back to webhook "
-                            "(session=%s offset=%d min): %s",
-                            session.id,
-                            offset_minutes,
-                            exc,
-                        )
-                        if webhook_url is None:
-                            webhook_url = _effective_webhook(campaign)
-                        if webhook_url:
-                            for backend in _BACKENDS:
-                                backend.send_reminder(
-                                    campaign_name=campaign.name,
-                                    session_title=title,
-                                    confirmed_time=confirmed_time,
-                                    hours_until=hours_until,
-                                    webhook_url=webhook_url,
-                                )
-                elif webhook_url:
-                    for backend in _BACKENDS:
-                        backend.send_reminder(
-                            campaign_name=campaign.name,
-                            session_title=title,
-                            confirmed_time=confirmed_time,
-                            hours_until=hours_until,
-                            webhook_url=webhook_url,
-                        )
-
-                await db.commit()
-                logger.info(
-                    "poll_session_reminders: delivered session=%s offset=%d min",
-                    session_id,
-                    offset_minutes,
-                )
-            except Exception as exc:
-                # The whole transaction, which is this reminder's claim and
-                # its notifications and nothing else (every reminder before
-                # it was committed or left nothing behind): the claim goes,
-                # so the next poll inside the window tries it again.
+                await _send_due_reminder(db, session_id, now, window_start, window_end)
+            except (OperationalError, InterfaceError, OSError):
+                # The database, not this session. The poll fails, so the next
+                # one looks back to the last that finished.
+                raise
+            except Exception:
                 await db.rollback()
-                logger.error(
-                    "poll_session_reminders: failed to deliver session=%s offset=%d min: %s",
-                    session_id,
-                    offset_minutes,
-                    exc,
+                logger.exception(
+                    "poll_session_reminders: skipped session=%s", session_id
                 )
 
     await poll_heartbeat.finished(poll_heartbeat.SESSION_REMINDERS, now)

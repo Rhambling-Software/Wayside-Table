@@ -15,12 +15,13 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_transcript_version import SessionTranscriptVersion
 from app.services import archive_zip, transcript_versions, versions_archive
 from app.services.archive_zip import Archive, Refused
-from tests.export.test_export_bin import _export, _import, _rows
+from tests.export.test_export_bin import _export, _import, _rows, _zip
 from tests.import_answer import import_answer
 
 pytestmark = pytest.mark.filterwarnings("error:Duplicate name")
@@ -228,3 +229,59 @@ def test_versions_go_oldest_first_and_transcripts_before_summaries():
         ("A", "summary", 1),
     ]
     assert data["sessions"][0]["transcript_versions"] == [{"current": True}]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("timezone", "Nowhere/Land"),
+        ("timezone", 5),
+        ("reminder_offsets_minutes", ["x"]),
+        ("reminder_offsets_minutes", [1440, -5, 10**12]),
+        ("vote_auto_close_hours", "soon"),
+        ("vote_auto_close_hours", 10**12),
+        ("vote_notification_mode", "z"),
+        ("description", 5),
+        ("narrative_style", {"a": 1}),
+    ],
+)
+async def test_a_setting_the_form_would_refuse_is_left_at_its_default(
+    api, world, db, key, value
+):
+    """A file is not checked by the settings form, and one bad value used to be
+    stored as it was or fail the whole import (#1654)."""
+
+    async def stored(campaign: dict):
+        new = await _import(api, _zip({"schema_version": "21", "campaign": campaign}))
+        return getattr(await db.get(Campaign, new), key)
+
+    assert await stored({"name": "X", key: value}) == await stored({"name": "Y"})
+
+
+async def test_good_settings_are_kept(api, world, db):
+    settings = {
+        "timezone": "Europe/Oslo",
+        "reminder_offsets_minutes": [120, 30],
+        "vote_auto_close_hours": 48,
+        "description": "A long road.",
+        "narrative_style": "Dry and brief",
+    }
+    data = {"schema_version": "21", "campaign": {"name": "X", **settings}}
+    campaign = await db.get(Campaign, await _import(api, _zip(data)))
+    assert {key: getattr(campaign, key) for key in settings} == settings
+
+
+@pytest.mark.parametrize("text", ["a\x00b", "a\ud800b"])
+async def test_settings_the_database_cannot_hold_refuse_the_file(api, world, text):
+    """With a reason. It used to answer a server error that said to try again."""
+    data = {"schema_version": "21", "campaign": {"name": "X", "description": text}}
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", _zip(data), "application/zip")},
+        )
+    )
+    assert response.status_code == 422, response.text
+    assert "The campaign's settings" in response.json()["detail"]

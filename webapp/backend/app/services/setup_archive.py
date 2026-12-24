@@ -192,6 +192,92 @@ def _whole(low, high, *, nullable=False):
     return read
 
 
+def _text(limit):
+    def read(v):
+        if v is None:
+            return None
+        if not isinstance(v, str) or (limit is not None and len(v) > limit):
+            raise ValueError
+        return v
+
+    return read
+
+
+def _choice(options):
+    def read(v):
+        if v not in options:
+            raise ValueError
+        return v
+
+    return read
+
+
+def _flag(v):
+    if not isinstance(v, bool):
+        raise ValueError
+    return v
+
+
+def _offsets(v):
+    from app.schemas.campaign import _validate_reminder_offsets
+
+    if v is None:
+        return None
+    if not isinstance(v, list) or not all(
+        isinstance(i, int) and not isinstance(i, bool) for i in v
+    ):
+        raise ValueError
+    return _validate_reminder_offsets(v)
+
+
+def _zone(v):
+    if v is None:
+        return None
+    if not isinstance(v, str) or len(v) > 100 or zone_named(v) is None:
+        raise ValueError
+    return v
+
+
+def _keeper(raw: dict, out: dict):
+    """``keep(name, convert)``: a value of ``raw`` that reads, into ``out``."""
+
+    def keep(name, convert):
+        if name not in raw:
+            return
+        try:
+            value = convert(raw[name])
+        except (ValueError, TypeError, KeyError, OSError):
+            # KeyError: a zone this server does not know; OSError: its data.
+            return
+        out[name] = value
+
+    return keep
+
+
+def read_plain_settings(raw: Any) -> dict:
+    """The settings every export carries on the campaign itself, as columns.
+
+    By the rule :func:`read_settings` has: a value that is not what its column
+    takes is left out, so an import never stores one that a later page or
+    scheduled job cannot read (#1654).
+    """
+    from app.schemas.campaign import _validate_vote_notification_mode
+
+    out: dict = {}
+    if not isinstance(raw, dict):
+        return out
+    keep = _keeper(raw, out)
+    # However long: an older file's own words are kept whole.
+    keep("game_system", _text(None))
+    keep("description", _text(None))
+    keep("timezone", _zone)
+    keep("reminder_offsets_minutes", _offsets)
+    keep("vote_notification_mode", _validate_vote_notification_mode)
+    keep("vote_auto_close_hours", _whole(1, 24 * 365, nullable=True))
+    keep("narrative_style", _text(200))
+    return out
+
+
 async def read_settings(db: AsyncSession, raw: Any) -> dict:
     """A setup file's ``campaign.setup_settings`` as columns for a new campaign.
 
@@ -208,7 +294,6 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
     )
     from app.schemas.campaign import (
         _validate_audio_retention_mode,
-        _validate_reminder_offsets,
         _validate_transcript_retention_mode,
         _validate_transcription_language,
         _validate_vote_notification_mode,
@@ -219,60 +304,13 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
         return {}
     out: dict = {}
 
-    def keep(name, convert):
-        if name not in raw:
-            return
-        try:
-            value = convert(raw[name])
-        except (ValueError, TypeError, KeyError, OSError):
-            # KeyError: a zone this server does not know; OSError: its data.
-            return
-        out[name] = value
+    keep = _keeper(raw, out)
 
-    def text(limit):
-        def read(v):
-            if v is None:
-                return None
-            if not isinstance(v, str) or len(v) > limit:
-                raise ValueError
-            return v
-
-        return read
-
-    def choice(options):
-        def read(v):
-            if v not in options:
-                raise ValueError
-            return v
-
-        return read
-
-    def flag(v):
-        if not isinstance(v, bool):
-            raise ValueError
-        return v
-
-    def offsets(v):
-        if v is None:
-            return None
-        if not isinstance(v, list) or not all(
-            isinstance(i, int) and not isinstance(i, bool) for i in v
-        ):
-            raise ValueError
-        return _validate_reminder_offsets(v)
-
-    def zone(v):
-        if v is None:
-            return None
-        if not isinstance(v, str) or len(v) > 100 or zone_named(v) is None:
-            raise ValueError
-        return v
-
-    keep("timezone", zone)
-    keep("reminder_offsets_minutes", offsets)
+    keep("timezone", _zone)
+    keep("reminder_offsets_minutes", _offsets)
     keep(
         "default_scheduling_mode",
-        lambda v: None if v is None else choice(DEFAULT_SCHEDULING_MODES)(v),
+        lambda v: None if v is None else _choice(DEFAULT_SCHEDULING_MODES)(v),
     )
     keep("vote_notification_mode", _validate_vote_notification_mode)
     keep("vote_auto_close_hours", _whole(1, 24 * 365, nullable=True))
@@ -285,8 +323,8 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
         "highlights_in_discord",
         "recording_chime",
     ):
-        keep(name, flag)
-    keep("narrative_style", text(200))
+        keep(name, _flag)
+    keep("narrative_style", _text(200))
     keep("transcription_language", _validate_transcription_language)
     keep("highlights_max_quotes", _whole(0, 20))
     keep("attendance_autofill", lambda v: AttendanceAutofillMode(v))
@@ -295,8 +333,8 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
     keep("transcript_retention_mode", _validate_transcript_retention_mode)
     keep("transcript_retention_months", _whole(1, MAX_RETENTION_MONTHS, nullable=True))
     keep("recording_start_window_minutes", _whole(0, 1440))
-    keep("wiki_edit_mode", choice(WIKI_EDIT_MODES))
-    keep("advancement", choice(ADVANCEMENT_MODES))
+    keep("wiki_edit_mode", _choice(WIKI_EDIT_MODES))
+    keep("advancement", _choice(ADVANCEMENT_MODES))
     await campaign_service._clamp_copied_retention(db, out)
     return out
 

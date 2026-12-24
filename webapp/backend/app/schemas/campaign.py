@@ -32,6 +32,8 @@ def _validate_webhook(v: str | None) -> str | None:
 
 _VOTE_NOTIFICATION_MODES = {"each_vote", "all_voted"}
 _MAX_REMINDER_OFFSETS = 4
+# Thirty days, as far ahead as the RSVP nudge goes too.
+_MAX_REMINDER_OFFSET_MINUTES = 43200
 
 
 def _validate_vote_notification_mode(v: str | None) -> str | None:
@@ -73,6 +75,8 @@ def _validate_reminder_offsets(v: list[int] | None) -> list[int] | None:
         )
     if any(offset <= 0 for offset in v):
         raise ValueError("reminder_offsets_minutes values must be positive")
+    if any(offset > _MAX_REMINDER_OFFSET_MINUTES for offset in v):
+        raise ValueError("A reminder can be at most 30 days before the session")
     return v
 
 

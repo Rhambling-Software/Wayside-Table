@@ -170,6 +170,19 @@ async def test_create_campaign_rejects_more_than_four_reminder_offsets(
     assert resp.status_code == 422
 
 
+async def test_a_reminder_is_at_most_thirty_days_ahead(gm_client: AsyncClient):
+    """A number too large to be a time stopped every campaign's reminders (#1654)."""
+
+    async def create(offset: int):
+        return await gm_client.post(
+            "/api/campaigns",
+            json={"name": "Far Ahead", "reminder_offsets_minutes": [offset]},
+        )
+
+    assert (await create(30 * 24 * 60)).status_code == 201
+    assert (await create(30 * 24 * 60 + 1)).status_code == 422
+
+
 # ── Game system linkage (#133) ──────────────────────────────────────────────────
 
 

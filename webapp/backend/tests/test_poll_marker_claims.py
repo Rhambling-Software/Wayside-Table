@@ -20,10 +20,12 @@ expires them. They clean up after themselves by deleting what they made.
 
 import uuid
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 import pytest_asyncio
 from sqlalchemy import delete, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -338,3 +340,42 @@ async def test_reminder_poll_goes_on_after_a_reminder_that_fails(
 
     await _poll_reminders(backend)
     assert len(_reminded(backend)) == 3
+
+
+@pytest.mark.parametrize("bad", [["x"], [10**12]])
+async def test_one_campaign_whose_reminders_cannot_be_read_stops_nobody_elses(
+    committed: _Committed, bad
+):
+    """Offsets no form would accept, as an older import could store them
+    (#1654). The poll reads the sessions in no fixed order, so there is a good
+    campaign on each side of the bad one."""
+    due = datetime.now(timezone.utc) + timedelta(minutes=60, seconds=-10)
+    for title, offsets in (("Before", [60]), ("Bad", bad), ("After", [60])):
+        gm_id, campaign_id = await _reminder_campaign(committed, offsets)
+        await committed.session(campaign_id, gm_id, title, due)
+    backend = MagicMock()
+
+    await _poll_reminders(backend)
+
+    assert sorted(_reminded(backend)) == ["After", "Before"]
+
+
+async def test_a_reminder_poll_that_loses_the_database_fails(committed: _Committed):
+    """It must not count as a finished poll, or what came due meanwhile would
+    be passed over by the next one (#1638)."""
+    gm_id, campaign_id = await _reminder_campaign(committed, [60])
+    due = datetime.now(timezone.utc) + timedelta(minutes=60, seconds=-10)
+    await committed.session(campaign_id, gm_id, "Waiting", due)
+    finished = AsyncMock()
+
+    with (
+        patch(
+            "app.tasks.reminder_tasks._send_due_reminder",
+            AsyncMock(side_effect=OperationalError("select", {}, Exception("gone"))),
+        ),
+        patch("app.services.poll_heartbeat.finished", finished),
+        pytest.raises(OperationalError),
+    ):
+        await _poll_reminders(MagicMock())
+
+    finished.assert_not_awaited()

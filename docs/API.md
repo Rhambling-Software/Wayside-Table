@@ -1079,7 +1079,7 @@ Creates a new campaign. The creator becomes its owner and is assigned the GM rol
 
 - `discord_webhook_url` must start with `https://discord.com/api/webhooks/` or the request will be rejected with `422`.
 - `guild_id` and `notification_channel_id` must be numeric Discord snowflake strings if provided.
-- `reminder_offsets_minutes` is an array of integers (minutes before session); up to 4 values.
+- `reminder_offsets_minutes` is an array of integers (minutes before session); up to 4 values, each at most 43200 (30 days).
   `null` means the usual three (7 days, 24 hours and 1 hour), and `[]` means no reminders (#1638).
 - `timezone` must be a zone name Quest Board knows (`Europe/London`), or empty for none; anything else is a `422` (#1637).
 - **Every setting listed above is applied** (#743). Eight of them (
