@@ -4,7 +4,7 @@
 Both `CLAUDE.md` and `bot/CLAUDE.md` require these be bumped on *both* sides in
 the same commit. This turns that convention into something CI enforces.
 
-Three invariants:
+Four invariants:
 
 * ``BOT_CONTRACT_VERSION`` — the wire contract. The bot's startup handshake
   calls ``SystemExit(1)`` on a mismatch, so a commit that bumps only one side
@@ -20,6 +20,10 @@ Three invariants:
   checks out a release tag runs that release's images. The release commit sets
   both.
 
+* The Playwright image in the ``Dockerfile`` and ``@playwright/test`` in
+  ``package.json``. The image ships the browsers that exact version expects, so
+  a bump of one alone fails every journey (#1132).
+
 The constants are read with ``ast`` rather than imported: the backend and bot
 have separate dependency sets, so importing either module would drag in its
 whole runtime (FastAPI/SQLAlchemy, or discord.py) just to read two literals.
@@ -31,6 +35,7 @@ Run directly, or via ``make check-versions``.
 from __future__ import annotations
 
 import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -39,6 +44,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKEND_VERSION_FILE = REPO_ROOT / "webapp" / "backend" / "app" / "version.py"
 BOT_VERSION_FILE = REPO_ROOT / "bot" / "questboard_bot" / "api_client.py"
 IMAGES_OVERLAY_FILE = REPO_ROOT / "docker-compose.images.yml"
+DOCKERFILE = REPO_ROOT / "Dockerfile"
+PACKAGE_JSON = REPO_ROOT / "webapp" / "frontend" / "package.json"
 
 _IMAGE_LINE_RE = re.compile(
     r"^\s*image:\s*git\.rhoving\.com/rbrooks/quest-board-"
@@ -122,6 +129,25 @@ def check_images_overlay(path: Path, app_version: object) -> list[str]:
     return failures
 
 
+def check_playwright(dockerfile: Path, package_json: Path) -> list[str]:
+    """Failures when the browser image and the npm package name two versions."""
+    image = re.search(
+        r"^FROM mcr\.microsoft\.com/playwright:v(\S+?)-\S+ ",
+        dockerfile.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    package = json.loads(package_json.read_text(encoding="utf-8"))
+    wanted = package.get("devDependencies", {}).get("@playwright/test")
+    if image and image.group(1) == wanted:
+        return []
+    return [
+        f"{_rel(dockerfile)} builds on Playwright "
+        f"{image.group(1) if image else '(no image found)'}, but "
+        f"{_rel(package_json)} has @playwright/test {wanted}\n"
+        "    The image ships the browsers that version expects: change both."
+    ]
+
+
 def main() -> int:
     backend = read_constants(
         BACKEND_VERSION_FILE, {"APP_VERSION", "BOT_CONTRACT_VERSION"}
@@ -154,6 +180,7 @@ def main() -> int:
         )
 
     failures.extend(check_images_overlay(IMAGES_OVERLAY_FILE, backend["APP_VERSION"]))
+    failures.extend(check_playwright(DOCKERFILE, PACKAGE_JSON))
 
     if failures:
         print("Version sync check FAILED\n", file=sys.stderr)

@@ -361,9 +361,25 @@ jobs:
       # runner slot for twenty seconds of work). link.js and the appliers have
       # no Foundry globals, so node's own test runner drives them; the glue in
       # main.js needs a live Foundry and is checked there.
+      #
+      # The files are piped in, not mounted: this job's container uses the
+      # host's Docker daemon, which cannot see `$PWD`. Mounted, the directory was
+      # empty and node passed on zero tests (#1674); node_tests.sh fails on that.
       - name: Foundry module tests
         if: success() || failure()
-        run: docker run --rm -v "$PWD:/w" -w /w node:24-alpine node --test "webapp/backend/app/foundry/module/tests/*.test.js"
+        run: |
+          tar -cf - scripts webapp/backend/app/foundry/module |
+            docker run --rm -i -w /w node:24-alpine sh -c \
+              'tar -xf - && sh scripts/node_tests.sh "webapp/backend/app/foundry/module/tests/*.test.js"'
+
+      # The two npm audit gates: a report npm could not make must not read as a
+      # clean one (#1674).
+      - name: Audit script tests
+        if: success() || failure()
+        run: |
+          tar -cf - scripts webapp/frontend/scripts |
+            docker run --rm -i -w /w node:24-alpine sh -c \
+              'tar -xf - && sh scripts/node_tests.sh "scripts/tests/*.test.mjs"'
 
   docker:
     name: Docker image build
@@ -649,7 +665,9 @@ jobs:
 
       # Which jobs this change can affect, and which of them its pull request
       # already passed on this exact commit (ci-speed audit, 2026-11-30): see
-      # scripts/ci_plan.py for the rules and why each is safe. It fails open:
+      # scripts/ci_plan.py for the rules and why each is safe. On a push, "this
+      # change" is everything since the branch's last green push run, so a job
+      # that failed is not skipped by the next push (#1674). It fails open:
       # anything it cannot read or prove, runs. A job it turns off reports
       # `skipped`, which branch protection's `CI / *` accepts (#784).
       - name: What each job needs (path rules, and work its pull request already did)
@@ -657,7 +675,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
-          BEFORE: ${{ github.event.before }}
+          REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
@@ -765,12 +783,14 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       # Pulled explicitly and up front so a registry hiccup fails here, saying
-      # "pull", rather than three minutes later inside a build. It is the base
-      # of the `e2e-playwright` stage, and its tag must match
-      # `@playwright/test` in webapp/frontend/package.json — the image ships the
-      # browsers that version expects.
+      # "pull", rather than three minutes later inside a build. The name is read
+      # from the `e2e-playwright` stage, so what is pulled is what the build uses
+      # (#1674); scripts/check_version_sync.py holds that tag and
+      # `@playwright/test` in webapp/frontend/package.json to one version.
       - name: Pull the Playwright image
-        run: docker pull mcr.microsoft.com/playwright:v1.64.1-noble
+        run: |
+          image="$(sed -n 's/^FROM \(.*\) AS e2e-playwright$/\1/p' Dockerfile)"
+          docker pull "${image:?the Dockerfile has no e2e-playwright stage}"
 
       # Stack up from nothing with the e2e overlay, the fiction seeded through
       # the product's own API, every journey in all three projects, then

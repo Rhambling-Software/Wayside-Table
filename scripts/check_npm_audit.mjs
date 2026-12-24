@@ -58,7 +58,7 @@ function runAudit(extraArgs) {
 /** Collect {id, name, severity, title} for every advisory in the report. */
 function collectAdvisories(report) {
   const found = new Map();
-  for (const [name, vuln] of Object.entries(report.vulnerabilities ?? {})) {
+  for (const [name, vuln] of Object.entries(report.vulnerabilities)) {
     for (const via of vuln.via ?? []) {
       // A string `via` is an indirection to another vulnerable package; the
       // advisory object it points at is reported under that package's own
@@ -87,6 +87,14 @@ try {
   report = JSON.parse(runAudit(extraArgs));
 } catch (err) {
   console.error(`Could not parse npm audit JSON: ${err.message}`);
+  process.exit(2);
+}
+
+// When npm cannot reach the registry it still prints JSON: an `error`, and no
+// `vulnerabilities`. Read as a report that is a clean one (#1674).
+if (report?.error || !report?.vulnerabilities || !report?.metadata) {
+  const why = report?.error?.summary || report?.message || "it holds no report";
+  console.error(`${label} did not run: ${why}`);
   process.exit(2);
 }
 

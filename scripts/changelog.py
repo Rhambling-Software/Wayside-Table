@@ -302,16 +302,15 @@ def render(fragments_dir: Path = FRAGMENTS_DIR) -> int:
 RELEASE_NOTES_MAX_CHARS = 60_000
 
 
-def _final_notes(version: str, changelog_path: Path) -> str:
-    """The `## [version]` section of *changelog_path*, without its heading."""
+def _final_notes(version: str, changelog_path: Path) -> str | None:
+    """The `## [version]` section of *changelog_path*, without its heading.
+
+    None when there is no such section, or nothing in it."""
     with open(changelog_path, encoding="utf-8") as f:
         text = f.read()
     pattern = rf"## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)"
     match = re.search(pattern, text, re.DOTALL)
-    if not match:
-        print(f"WARNING: No CHANGELOG entry found for {version}", file=sys.stderr)
-        return "No changelog entry found for this version."
-    return match.group(1).strip()
+    return (match.group(1).strip() or None) if match else None
 
 
 def _summarise(notes: str, preamble: str, link: str, link_label: str) -> str:
@@ -367,6 +366,14 @@ def release_notes(
         body_for_counts = pending
     else:
         notes = _final_notes(version, changelog_path)
+        if notes is None:
+            print(
+                f"error: {changelog_path.name} has no entries under "
+                f"## [{version}]. Gather the fragments (make changelog) and add "
+                "the heading before tagging.",
+                file=sys.stderr,
+            )
+            return 1
         first = _HEADING_RE.search(notes)
         preamble = notes[: first.start()] if first else notes
         link, label = f"{base_url}/CHANGELOG.md", f"CHANGELOG.md, section {version}"

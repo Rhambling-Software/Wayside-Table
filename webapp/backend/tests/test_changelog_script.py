@@ -394,14 +394,23 @@ def test_release_notes_over_the_cap_is_preamble_counts_and_link(clog, tmp_path):
     assert "entry 1." not in text
 
 
-def test_release_notes_missing_section_still_writes_a_body(clog, tmp_path):
+def test_release_notes_missing_section_is_an_error(clog, tmp_path, capsys):
+    """#1674: it used to publish a release that said it had no changelog."""
     changelog = _release_changelog(tmp_path, {"Added": 1})
     out = tmp_path / "notes.md"
 
-    assert clog.release_notes("v9.9.9", 10_000, out, changelog_path=changelog) == 0
-    assert out.read_text(encoding="utf-8").strip() == (
-        "No changelog entry found for this version."
-    )
+    assert clog.release_notes("v9.9.9", 10_000, out, changelog_path=changelog) == 1
+    assert "[9.9.9]" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_release_notes_empty_section_is_an_error(clog, tmp_path):
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("## [2.0.0] — 2026-01-02\n\n## [1.0.0] — 2026-01-01\n\n- x\n")
+    out = tmp_path / "notes.md"
+
+    assert clog.release_notes("v2.0.0", 10_000, out, changelog_path=changelog) == 1
+    assert not out.exists()
 
 
 def test_release_notes_prerelease_renders_fragments_under_a_first_line(

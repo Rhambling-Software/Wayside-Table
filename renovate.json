@@ -216,7 +216,7 @@
       "groupName": "postgres"
     },
     {
-      "description": "Move the Playwright Docker image with @playwright/test in one PR. The image ships the browsers that exact version expects, so a PR that bumps only the package fails every journey with 'Executable doesn't exist' (#1132). The image is pinned in the Dockerfile (e2e-playwright stage) and pulled in ci.yml.",
+      "description": "Move the Playwright Docker image with @playwright/test in one PR. The image ships the browsers that exact version expects, so a PR that bumps only the package fails every journey with 'Executable doesn't exist' (#1132). The image is pinned in the Dockerfile (e2e-playwright stage); ci.yml reads it from there, and check_version_sync.py fails when the two differ.",
       "matchPackageNames": [
         "@playwright/test",
         "mcr.microsoft.com/playwright"

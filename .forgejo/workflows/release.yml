@@ -6,8 +6,41 @@ on:
       - "v*.*.*"
 
 jobs:
+  # Nothing is published until this passes (#1674): the tag names the version in
+  # the code, CI passed on the commit, and a final release has its changelog
+  # section. It also decides whether :latest moves.
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    outputs:
+      latest: ${{ steps.check.outputs.latest }}
+
+    steps:
+      - name: Checkout, with every tag
+        uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Version, CI and :latest
+        id: check
+        env:
+          TAG_NAME: ${{ forge.ref_name }}
+          SHA: ${{ forge.sha }}
+          SERVER_URL: ${{ forge.server_url }}
+          REPO: ${{ forge.repository }}
+          TOKEN: ${{ forge.token }}
+        run: python3 scripts/release_check.py --tag "$TAG_NAME" --sha "$SHA"
+
+      - name: The release has notes
+        env:
+          TAG_NAME: ${{ forge.ref_name }}
+        run: |
+          python3 scripts/changelog.py release-notes \
+            --tag "$TAG_NAME" --base-url https://example.invalid --out "$(mktemp)"
+
   release:
     name: Create Forgejo release
+    needs: check
     runs-on: ubuntu-latest
 
     steps:
@@ -103,6 +136,7 @@ jobs:
 
   images:
     name: Build and push versioned images
+    needs: check
     runs-on: ubuntu-latest
 
     # Requires two repo/org Actions secrets:
@@ -123,16 +157,19 @@ jobs:
         env:
           REGISTRY: git.rhoving.com/rbrooks
           REF_NAME: ${{ forge.ref_name }}
+          LATEST: ${{ needs.check.outputs.latest }}
         run: |
           set -euo pipefail
           # v3.4.0 -> 3.4.0
           version="${REF_NAME#v}"
-          # Only move :latest for a final release, never a prerelease (v1.2.3-rc1).
+          # scripts/release_check.py: true for the newest final release, never for
+          # a prerelease or a patch to an older one.
           publish_latest=""
-          case "$REF_NAME" in
-            *-*) echo "Prerelease $REF_NAME — tagging :$version only, not :latest" ;;
-            *)   publish_latest="1" ;;
-          esac
+          if [ "$LATEST" = true ]; then
+            publish_latest="1"
+          else
+            echo "Tagging :$version only, not :latest"
+          fi
 
           for comp in backend frontend bot; do
             image="${REGISTRY}/quest-board-${comp}"

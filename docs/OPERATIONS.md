@@ -1241,6 +1241,11 @@ short push run. With a merge-commit merge the commit is new, so no PR run
 matches and the push run tests everything as before. Either way the tagged
 commit has a full green run on it.
 
+What a push changed is measured from the last push run that passed on the same
+branch, not from the push before it. A run that failed, or that the next push
+cancelled, tested nothing for good, so its changes are counted again until a
+run passes. When no such run can be found, everything runs.
+
 Fast-forward merging needs the PR branch to be up to date with its base:
 "Update branch" by rebase first, and that new head gets its own PR run. Making
 fast-forward the repository's default merge style is a repository setting, not
@@ -1249,9 +1254,18 @@ something this workflow changes.
 ### The steps
 
 Releases are tagged from `main`. Pushing a `v*.*.*` tag fires
-`.forgejo/workflows/release.yml`, which extracts that version's section from
-`CHANGELOG.md` and publishes a Forgejo release, so **the changelog entry must
-land before the tag**, or the release body comes out empty.
+`.forgejo/workflows/release.yml`. Its first job, `check`, stops the release
+before anything is published (#1674) when:
+
+- the tag isn't the `APP_VERSION` at that commit, or the version files disagree;
+- CI has no passed push run (or run started by hand) on that exact commit. Wait
+  for it to pass, then re-run the workflow: there's no need to tag again;
+- `CHANGELOG.md` has no section for the version, or an empty one. So **the
+  changelog entry must land before the tag**.
+
+The other jobs then publish a Forgejo release with that section, and the images.
+`:latest` moves only to the newest final release: a patch to an older version
+leaves it alone.
 
 1. **Update the version constants: both of them.**
 

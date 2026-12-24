@@ -26,8 +26,17 @@ try {
   process.exit(1);
 }
 
+// When npm cannot reach the registry it still prints JSON: an `error`, and no
+// `vulnerabilities`. Read as a report that is a clean one, so a broken audit
+// would pass (#1674).
+if (audit?.error || !audit?.vulnerabilities || !audit?.metadata) {
+  const why = audit?.error?.summary || audit?.message || "it holds no report";
+  console.error(`npm audit did not run: ${why}`);
+  process.exit(1);
+}
+
 const offending = [];
-for (const vuln of Object.values(audit.vulnerabilities || {})) {
+for (const vuln of Object.values(audit.vulnerabilities)) {
   for (const via of vuln.via || []) {
     if (typeof via !== "object" || !BLOCKING.has(via.severity)) continue;
     const id = (via.url || "").match(/GHSA-[a-z0-9-]+/i)?.[0] || via.title || "unknown";

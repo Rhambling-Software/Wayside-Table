@@ -10,6 +10,7 @@ owns `app/version.py`; the script itself is repo-level and imported by path.
 """
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,16 @@ def _write_overlay(path: Path, tags: list[str]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _write_playwright(tmp_path: Path, *, image: str, package: str) -> None:
+    (tmp_path / "Dockerfile").write_text(
+        "FROM node:24-alpine AS frontend-dev\n"
+        f"FROM mcr.microsoft.com/playwright:v{image}-noble AS e2e-playwright\n"
+    )
+    (tmp_path / "package.json").write_text(
+        json.dumps({"devDependencies": {"@playwright/test": package}})
+    )
+
+
 @pytest.fixture
 def checker(monkeypatch, tmp_path):
     """The script module, with its file paths redirected at temp fixtures."""
@@ -69,6 +80,9 @@ def checker(monkeypatch, tmp_path):
     # point_at() writes an overlay whose tags agree with the app version, so the
     # constant cases stay about the constants; overlay cases rewrite it.
     monkeypatch.setattr(module, "IMAGES_OVERLAY_FILE", tmp_path / "overlay.yml")
+    monkeypatch.setattr(module, "DOCKERFILE", tmp_path / "Dockerfile")
+    monkeypatch.setattr(module, "PACKAGE_JSON", tmp_path / "package.json")
+    _write_playwright(tmp_path, image="1.2.3", package="1.2.3")
 
     def point_at(*, app, backend_contract, expected_app, bot_contract):
         backend, bot = _write_pair(
@@ -199,6 +213,29 @@ def test_missing_overlay_is_a_failure_not_a_silent_pass(checker, tmp_path, capsy
     (tmp_path / "overlay.yml").unlink()
     assert checker.main() == 1
     assert "overlay.yml not found" in capsys.readouterr().err
+
+
+def test_playwright_image_behind_the_package_fails(checker, tmp_path, capsys):
+    checker.point_at(
+        app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
+    )
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 6)
+    assert checker.main() == 0
+    _write_playwright(tmp_path, image="1.64.1", package="1.65.1")
+    assert checker.main() == 1
+    err = capsys.readouterr().err
+    assert "Playwright 1.64.1" in err
+    assert "@playwright/test 1.65.1" in err
+
+
+def test_a_dockerfile_without_a_playwright_image_fails(checker, tmp_path, capsys):
+    checker.point_at(
+        app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
+    )
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 6)
+    (tmp_path / "Dockerfile").write_text("FROM node:24-alpine\n")
+    assert checker.main() == 1
+    assert "no image found" in capsys.readouterr().err
 
 
 def test_the_real_repo_files_are_in_sync():

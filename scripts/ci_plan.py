@@ -6,8 +6,12 @@ recording-path decisions. Two questions, each answered per job:
 
 1. **Can this change affect the job at all?** Each rule names what the job's
    suite actually reads, measured with grep across the tests (the PR that
-   added this lists the reads). On a pull request the diff is base...head; on
-   a push it is before...after. If the diff cannot be read, every job runs.
+   added this lists the reads). On a pull request the diff is base...head. On
+   a push it is everything since the newest commit of the branch whose own push
+   run was green, not only what this push brought: a job that failed on the
+   last push must run again even if this push does not touch what it reads
+   (#1674). If there is no such commit, or the diff cannot be read, every job
+   runs.
 
 2. **Was this exact commit already tested by its pull request?** On a push
    only. A pull request's run tests the PR's head commit itself (verified:
@@ -34,6 +38,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 
 # A job runs when any changed file matches its `runs` pattern. `backend` is
@@ -41,8 +46,10 @@ import urllib.request
 # nginx config, a few frontend and tools files), so it is skipped only when
 # every changed file is one it provably never reads.
 RUNS = {
-    # vitest reads its own tree and the backend's sheet definitions.
-    "frontend": r"^(webapp/frontend/|webapp/backend/app/sheets/|\.forgejo/)",
+    # vitest reads its own tree, the backend's sheet definitions and the list
+    # of notification kinds (src/shell/AppFrame.test.jsx).
+    "frontend": r"^(webapp/frontend/|webapp/backend/app/sheets/"
+    r"|webapp/backend/app/models/notification\.py$|\.forgejo/)",
     # The bot's tests read bot/ and docs/INTEGRATIONS.md.
     "bot": r"^(bot/|docs/INTEGRATIONS\.md$|\.forgejo/)",
     # The stub eval harness imports the backend.
@@ -53,7 +60,7 @@ RUNS = {
 BACKEND_NEVER_READS = r"^(docs/|changelog\.d/|\.claude/|[^/]+\.md$|LICENSE$|webapp/frontend/(src|public|e2e)/|bot/|tools/)"
 BACKEND_READS_ANYWAY = (
     r"^(webapp/frontend/src/wiki/fillData\.js|webapp/frontend/src/calendar/cases\.json"
-    r"|bot/questboard_bot/api_client\.py|tools/feedback-site/static/fill-data\.js"
+    r"|bot/questboard_bot/api_client\.py|tools/feedback-site/static/(fill-data|names-people)\.js"
     # tests/export/test_import_bounds.py checks the import limits it documents.
     r"|docs/OPERATIONS\.md)$"
 )
@@ -65,28 +72,72 @@ def out(key: str, value: str) -> None:
         f.write(f"{key}={value}\n")
 
 
+def last_green_push() -> str | None:
+    """The newest commit behind HEAD that this branch's push run passed on.
+
+    A green push run answers for everything up to its commit: the jobs it did
+    not run were ruled out by this script against the green run before it.
+    None when there is no such run, or anything cannot be read."""
+    ref = os.environ.get("REF", "")
+    if not ref.startswith("refs/heads/"):
+        return None
+    query = urllib.parse.urlencode(
+        {
+            "event": "push",
+            "status": "success",
+            "workflow_id": "ci.yml",
+            "ref": ref,
+            "limit": 50,
+        }
+    )
+    try:
+        runs = api(f"/actions/runs?{query}").get("workflow_runs") or []
+        green = [
+            r
+            for r in runs
+            if r.get("event") == "push"
+            and r.get("workflow_id") == "ci.yml"
+            and r.get("status") == "success"
+            and re.fullmatch(r"[0-9a-f]{40}", r.get("commit_sha") or "")
+        ]
+    except Exception as exc:  # noqa: BLE001 - not proven, so not used
+        print(f"Could not read this branch's earlier runs ({exc}).")
+        return None
+    for run in sorted(green, key=lambda r: r.get("id", 0), reverse=True):
+        sha = run["commit_sha"]
+        # A run from before a force-push says nothing about this history.
+        if _git("merge-base", "--is-ancestor", sha, "HEAD") is not None:
+            print(f"Last green push run on this branch: {run.get('id')}, {sha}.")
+            return sha
+    return None
+
+
+def _git(*args: str) -> str | None:
+    """git's output, or None when it failed."""
+    try:
+        return subprocess.run(
+            ["git", *args], capture_output=True, text=True, check=True
+        ).stdout
+    except (subprocess.CalledProcessError, OSError):
+        return None
+
+
 def changed_files() -> list[str] | None:
     event = os.environ.get("EVENT", "")
     if event == "pull_request":
         base = os.environ.get("BASE", "")
         rng = f"{base}...HEAD" if base else ""
     elif event == "push":
-        before = os.environ.get("BEFORE", "")
-        rng = "" if not before or set(before) == {"0"} else f"{before}..HEAD"
+        green = last_green_push()
+        rng = f"{green}..HEAD" if green else ""
     else:
         return None
     if not rng:
         return None
-    try:
-        res = subprocess.run(
-            ["git", "diff", "--no-renames", "--name-only", rng],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, OSError):
+    diff = _git("diff", "--no-renames", "--name-only", rng)
+    if diff is None:
         return None
-    files = [f for f in res.stdout.splitlines() if f.strip()]
+    files = [f for f in diff.splitlines() if f.strip()]
     return files or None
 
 
@@ -112,7 +163,7 @@ def _get(url: str, token: str | None) -> dict:
 
 def api(path: str) -> dict:
     """The repository's API, with the job token if it is allowed, else
-    anonymously (the repository is public)."""
+    anonymously (which only answers while the repository is public)."""
     base = f"{os.environ['SERVER_URL']}/api/v1/repos/{os.environ['REPO']}"
     token = os.environ.get("TOKEN") or None
     try:
