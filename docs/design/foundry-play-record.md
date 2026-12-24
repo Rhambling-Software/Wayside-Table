@@ -223,6 +223,9 @@ Mark this moment" (no default key, set in Foundry's Configure Controls), and a
 small button in the chat panel's controls, visible to every user while capture
 is on. Both call `api.bookmark()`, which reaches the holder over the module
 socket with the limits above. Neither needs Foundry's script permission.
+Only the holder says whether capture is on, and a new holder says nothing until
+the server has told it. A press that isn't kept (too soon after the last one, or
+nobody capturing) says so to the person who pressed (#1773).
 
 **The session page.** When the session has events, a "From Foundry" section
 appears, either beside the transcript on a wide screen or below it on a phone:

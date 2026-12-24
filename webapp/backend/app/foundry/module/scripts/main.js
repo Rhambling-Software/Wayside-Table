@@ -282,6 +282,7 @@ function makePlay(log, canSend, send) {
     userName: (id) => game.users.get(id)?.name ?? null,
     currentUser: () => ({ id: game.user.id, name: game.user.name, isGM: game.user.isGM }),
     isGM: (id) => game.users.get(id)?.isGM === true,
+    gmPresent: () => game.users.some((u) => u.isGM && u.active),
     randomId: () => foundry.utils.randomID(),
     onCapture: () => renderBookmarkButton(),
     log,
@@ -294,8 +295,8 @@ let currentPlay = null;
 
 function pressBookmark() {
   if (!currentPlay?.capturing) return;
-  currentPlay.bookmark();
-  ui.notifications?.info(t("QUESTBOARD.Bookmark.Marked"));
+  if (currentPlay.bookmark()) ui.notifications?.info(t("QUESTBOARD.Bookmark.Marked"));
+  else ui.notifications?.warn(t("QUESTBOARD.Bookmark.NotMarked"));
 }
 
 // The button sits in the chat panel's controls for every user while capture is on.

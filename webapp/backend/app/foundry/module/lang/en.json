@@ -38,7 +38,8 @@
       "KeyName": "Quest Board: Mark this moment",
       "KeyHint": "Marks this moment in the session's record in Quest Board. It has no key until you choose one.",
       "ButtonLabel": "Mark this moment",
-      "Marked": "Quest Board marked this moment."
+      "Marked": "Quest Board marked this moment.",
+      "NotMarked": "This moment wasn't marked. Wait a few seconds, then try again."
     },
     "Whisper": {
       "CharacterArrived": "Quest Board added {name} to Foundry. Give its player Owner permission so they can play it.",

@@ -98,7 +98,9 @@ function d20Results(roll) {
  *                         player's character, is left out
  *   userName(id)          a Foundry user's name, or null
  *   currentUser()         { id, name, isGM }
- *   isGM(userId)          whether a Foundry user is a GM (marks each bookmark `by_gm`)
+ *   isGM(userId)          whether a Foundry user is a GM (marks each bookmark `by_gm`,
+ *                         and only a GM's browser can say whether capture is on)
+ *   gmPresent()           optional: whether any GM is in the world now
  *   randomId()            a fresh id for a bookmark
  *   onCapture(on)         optional: capture started or stopped (the holder's, near or far)
  *   log                   { debug }: never given a name, a roll or a line of chat
@@ -109,6 +111,8 @@ export function createPlay(deps) {
     getProperty, nameOf, nameSeen, userName, currentUser, randomId, log,
   } = deps;
   const isGM = (id) => { try { return deps.isGM?.(id) === true; } catch { return false; } };
+
+  const gmPresent = () => { try { return deps.gmPresent?.() !== false; } catch { return false; } };
 
   /** The unseen names that appear, as whole words in any case, in *text*: the
    *  server replaces them in the public form (D366). At most 20. */
@@ -145,12 +149,21 @@ export function createPlay(deps) {
     try { deps.onCapture?.(shown); } catch { /* a UI hook must not stop capture */ }
   }
 
+  // True from taking the link until the server says whether to capture. The
+  // other clients may still believe what the last holder told them.
+  let undecided = false;
+
   /** Capture on or off. The holder tells the other clients when it changes. */
   function setEnabled(value) {
-    if (value === enabled) return;
+    if (value === enabled && !undecided) return;
     enabled = value;
+    undecided = false;
+    remoteOn = false; // this browser holds the link: nobody else is capturing
     try { emit({ type: "capture", on: value }); } catch { /* the channel is only a hint */ }
     announceCapturing();
+  }
+  function ask() {
+    try { emit({ type: "capture?" }); } catch { /* nobody to ask */ }
   }
   let fields = [];
   let offset = null; // server clock minus ours, ms, from the last ping
@@ -379,12 +392,25 @@ export function createPlay(deps) {
       if (isHolder) {
         // Capturing waits for the server's `events`, which follows straight
         // away while a session is being played. If it does not come, whatever
-        // was buffered during an outage belongs to a session that is over.
-        setEnabled(false);
-        staleTimer = setTimeout(() => { staleTimer = null; if (!enabled) drop(); }, STALE_AFTER_MS);
+        // was buffered during an outage belongs to a session that is over, and
+        // the other clients are told that capture is off.
+        enabled = false;
+        undecided = true;
+        staleTimer = setTimeout(() => {
+          staleTimer = null;
+          if (enabled) return;
+          setEnabled(false);
+          drop();
+        }, STALE_AFTER_MS);
       } else {
-        setEnabled(false);
+        // Another browser holds the link, and only that one knows whether
+        // capture is on. So this one says nothing, and asks.
+        const wasHolding = enabled || undecided;
+        enabled = false;
+        undecided = false;
         drop();
+        if (wasHolding) ask();
+        announceCapturing();
       }
     },
 
@@ -440,6 +466,10 @@ export function createPlay(deps) {
      * Mark this moment. The holder records it; any other client hands it to
      * the holder over the module's socket channel, which never trusts the
      * sender's own claim of who it is.
+     *
+     * True when the mark was kept, or handed to a holder that is there to keep
+     * it. False when it was refused: too soon after this person's last one, no
+     * room, or nobody capturing.
      */
     bookmark(label) {
       const text = plainText(label, LABEL_MAX);
@@ -452,24 +482,26 @@ export function createPlay(deps) {
         });
         return true;
       }
+      if (!remoteOn || undecided || !gmPresent()) return false;
+      // The holder has the same limit and can't answer, so it is checked here.
+      if (!admitBookmark(currentUser()?.id)) return false;
       emit({ type: "bookmark", label: text });
-      return false;
+      return true;
     },
 
     /** True while this user can mark a moment: the holder is capturing. */
     get capturing() { return enabled || remoteOn; },
 
     /** Ask the holder, if there is one, whether it is capturing. */
-    ask() {
-      try { emit({ type: "capture?" }); } catch { /* nobody to ask */ }
-    },
+    ask,
 
     /** A payload from the module's socket channel, with the sender's user id. */
     onSocket(payload, senderId) {
       if (payload?.type === "capture") {
         // Only a hint for a button: never trusted for anything else, and the
         // holder's own state is its own.
-        if (!enabled && typeof payload.on === "boolean") {
+        if (!isGM(senderId)) return;
+        if (!enabled && !undecided && typeof payload.on === "boolean") {
           remoteOn = payload.on;
           announceCapturing();
         }
