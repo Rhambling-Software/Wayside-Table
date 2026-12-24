@@ -16,6 +16,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
+from app.retention import AUDIO_DELETION_WARNING_LEAD_DAYS
 from app.services import (
     attendance_service,
     campaign_service,
@@ -79,9 +80,9 @@ _MIC_STILL_FED = timedelta(minutes=30)
 def _archived_so_stays_quiet(campaign: Campaign, task_name: str, subject) -> bool:
     """True when *campaign* is archived, having logged why nothing was sent.
 
-    The five callers are the whole of Quest Board's unprompted outbound traffic
+    The six callers are the whole of Quest Board's unprompted outbound traffic
     (#479) — the reminder poller, the at-risk warning, the three-day vote nudge,
-    the recap email and the attendance post. Everything else resolved through
+    the vote that closes itself (#1592), the recap email and the attendance post. Everything else resolved through
     `get_live_campaign` keeps running on an archived campaign on purpose; see
     `campaign_service.campaign_accepts_outbound` for why that distinction is
     load-bearing rather than fussy.
@@ -513,6 +514,30 @@ def _post_bot_notification(bot_url: str, bot_key: str, payload: dict) -> bool:
     return True
 
 
+def _campaign_is_in_trash(campaign_id: str) -> bool:
+    """For the tasks that carry a campaign's details instead of loading it.
+
+    A campaign that no longer exists, or an id that is not one, is not "in the
+    trash": the caller goes on with what it was given.
+    """
+    import asyncio
+    import uuid as _uuid
+
+    from app.database import task_session
+
+    try:
+        campaign_uuid = _uuid.UUID(campaign_id)
+    except ValueError:
+        return False
+
+    async def _run() -> bool:
+        async with task_session() as db:
+            campaign = await db.get(Campaign, campaign_uuid)
+            return campaign is not None and campaign.deleted_at is not None
+
+    return asyncio.run(_run())
+
+
 @celery_app.task(
     bind=True,
     max_retries=3,
@@ -549,6 +574,15 @@ def send_session_confirmed(
             tzinfo=timezone.utc
         )
         title = session_title or _named_by_number(post_extra)
+
+        # Deleted between the confirmation and this task (#1592). An archived
+        # campaign still announces: a person confirmed this session by hand.
+        if (guild_id or webhook_url) and _campaign_is_in_trash(campaign_id):
+            logger.info(
+                "send_session_confirmed: campaign is in the trash session=%s",
+                session_id,
+            )
+            return
 
         # Published to the bot over Redis when the campaign has a guild_id;
         # otherwise (or on bot delivery failure) falls back to the webhook.
@@ -1900,6 +1934,17 @@ async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None
             )
             return
 
+        # Confirming announces the session, so a campaign in the trash or the
+        # archive keeps its vote open instead (#1592). The GM can still pick a
+        # time by hand once the campaign is back.
+        campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+        if campaign is None or _archived_so_stays_quiet(
+            campaign, "auto_close_voting", session.id
+        ):
+            session.vote_close_task_id = None
+            await db.commit()
+            return
+
         # Times still to come, earliest first: a tie goes to the earliest.
         slots = (
             await db.scalars(
@@ -1934,18 +1979,14 @@ async def _auto_close_voting_async(session_id: str, task_id: str | None) -> None
         if best_slot is None or scores[best_slot.id] == 0:
             # Nobody is free: no time is better than another, so the vote stays
             # open and the GMs are told (D405).
-            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-            if campaign and not _archived_so_stays_quiet(
-                campaign, "auto_close_voting", session.id
-            ):
-                await notification_service.notify_campaign(
-                    db,
-                    kind=NotificationKind.vote_undecided,
-                    campaign_id=session.campaign_id,
-                    subject_type="session",
-                    subject_id=session.id,
-                    gm_only=True,
-                )
+            await notification_service.notify_campaign(
+                db,
+                kind=NotificationKind.vote_undecided,
+                campaign_id=session.campaign_id,
+                subject_type="session",
+                subject_id=session.id,
+                gm_only=True,
+            )
             await db.commit()
             return
 
@@ -3446,7 +3487,7 @@ def process_audio(
                     for wav in wav_files
                 }
 
-                campaign = await campaign_service.get_live_campaign(
+                campaign = await campaign_service.get_campaign_even_in_trash(
                     db, session.campaign_id
                 )
                 campaign_name = campaign.name if campaign else "Quest Board"
@@ -4895,12 +4936,9 @@ async def _purge_trashed_lore_entries_async() -> dict[str, int]:
     import logging
     from datetime import datetime as _dt2, timezone as _tz2
 
-    from sqlalchemy import select as _select
-
     from app.database import task_session
     from app.models.lore_entry import LoreEntry
-    from app.retention import trash_purge_at
-    from app.services import audit_service
+    from app.services import audit_service, trash_service
     from app.services.settings_service import get_trash_retention_days
 
     logger = logging.getLogger(__name__)
@@ -4910,35 +4948,22 @@ async def _purge_trashed_lore_entries_async() -> dict[str, int]:
         retention_days = await get_trash_retention_days(db)
         now = _dt2.now(_tz2.utc)
 
-        trashed = list(
-            (
-                await db.execute(
-                    _select(LoreEntry).where(LoreEntry.deleted_at.is_not(None))
-                )
-            )
-            .scalars()
-            .all()
+        ids, counts["considered"] = await trash_service.due_ids(
+            db, LoreEntry, retention_days, now
         )
-        counts["considered"] = len(trashed)
-        if not trashed:
-            return counts
-
-        # The boundary comes from retention.trash_purge_at, the same function
-        # the UI counts down with, so what a GM is told and what actually
-        # happens cannot drift apart.
-        due = [
-            entry
-            for entry in trashed
-            if (at := trash_purge_at(entry.deleted_at, retention_days)) is not None
-            and at <= now
-        ]
-        if not due:
-            return counts
-
-        for entry in due:
+        due = []
+        for entry_id in ids:
+            entry = await trash_service.lock_if_due(
+                db, LoreEntry, entry_id, retention_days, now
+            )
+            if entry is None:
+                continue
             # Hard delete: the FK cascade takes the version history with it,
             # which is the whole point of having waited.
             await db.delete(entry)
+            due.append(entry)
+        if not due:
+            return counts
         counts["purged"] = len(due)
 
         await audit_service.log_event(
@@ -5051,15 +5076,23 @@ def purge_trashed_campaigns() -> None:
 
 
 async def _purge_trashed_campaigns_async() -> dict[str, int]:
+    """One campaign at a time, each saved before the next (#1588).
+
+    Purging a large campaign takes a while. In one transaction, a campaign
+    restored while an earlier one was going was purged anyway, and one failure
+    undid them all.
+    """
     import logging
     from datetime import datetime as _dt3, timezone as _tz3
 
-    from sqlalchemy import select as _select
-
     from app.database import task_session
     from app.models.campaign import Campaign as _Campaign
-    from app.retention import trash_purge_at
-    from app.services import audit_service, campaign_service
+    from app.services import (
+        audit_service,
+        campaign_service,
+        files_service,
+        trash_service,
+    )
     from app.services.settings_service import get_trash_retention_days
 
     logger = logging.getLogger(__name__)
@@ -5068,166 +5101,66 @@ async def _purge_trashed_campaigns_async() -> dict[str, int]:
     async with task_session() as db:
         retention_days = await get_trash_retention_days(db)
         now = _dt3.now(_tz3.utc)
-
-        trashed = list(
-            (
-                await db.execute(
-                    _select(_Campaign).where(_Campaign.deleted_at.is_not(None))
-                )
-            )
-            .scalars()
-            .all()
+        ids, counts["considered"] = await trash_service.due_ids(
+            db, _Campaign, retention_days, now
         )
-        counts["considered"] = len(trashed)
-        if not trashed:
-            return counts
-
-        # Same boundary function the trash view counts down with, so what a GM
-        # is told and what actually happens cannot drift apart.
-        due = [
-            campaign
-            for campaign in trashed
-            if (at := trash_purge_at(campaign.deleted_at, retention_days)) is not None
-            and at <= now
-        ]
-        if not due:
-            return counts
-
-        # Names first: after the commit below this audit row is the only record
-        # these campaigns — and every session, transcript and wiki entry under
-        # them — ever existed.
-        names = sorted(c.name for c in due)
-        for campaign in due:
-            await campaign_service.purge_campaign(db, campaign)
-        counts["purged"] = len(due)
-
-        await audit_service.log_event(
-            db,
-            event="campaign.trash_purged",
-            description=(
-                f"Permanently deleted {len(due)} campaign"
-                f"{'' if len(due) == 1 else 's'} past the {retention_days}-day "
-                "grace period"
-            ),
-            actor_id=None,
-            context={
-                "purged": len(due),
-                "retention_days": retention_days,
-                "campaign_names": names[:50],
-            },
-        )
-        purged_ids = [c.id for c in due]
         await db.commit()
-        # Files go only after the delete has committed: a purge that failed
-        # must not have lost them. Nothing else removes them (#1075).
-        from app.services import files_service
 
-        for purged_id in purged_ids:
-            files_service.remove_purged_campaign_media(purged_id)
-        logger.info(
-            "purge_trashed_campaigns: purged=%d considered=%d retention_days=%d",
-            counts["purged"],
-            counts["considered"],
-            retention_days,
-        )
-    return counts
-
-
-@celery_app.task(
-    name="app.tasks.reminder_tasks.cleanup_trashed_audio",
-)
-def cleanup_trashed_audio() -> None:
-    """Permanently delete audio files whose grace period has elapsed.
-
-    Runs daily via Celery Beat.  Reads the retention period from
-    app_settings (key: audio_trash_retention_days, default 7).
-    """
-    import asyncio
-
-    asyncio.run(_cleanup_trashed_audio_async())
-
-
-async def _cleanup_trashed_audio_async() -> None:
-    import logging
-    from datetime import datetime, timedelta, timezone
-    from sqlalchemy import select
-
-    from app.database import task_session
-    from app.models.session import AudioProcessingStatus, Session
-    from app.services.audio_path_service import validate_audio_path
-    from app.services.settings_service import get_audio_trash_retention_days
-
-    logger = logging.getLogger(__name__)
-
-    async with task_session() as db:
-        retention_days = await get_audio_trash_retention_days(db)
-        cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
-
-        result = await db.execute(
-            select(Session).where(
-                Session.audio_processing_status == AudioProcessingStatus.trashed,
-                Session.audio_trashed_at < cutoff,
-            )
-        )
-        sessions = result.scalars().all()
-
-        changed = False
-        for session in sessions:
-            if session.audio_file_path:
-                try:
-                    audio_path = validate_audio_path(session.audio_file_path)
-                    if audio_path.is_dir():
-                        import shutil
-
-                        shutil.rmtree(audio_path, ignore_errors=False)
-                    else:
-                        audio_path.unlink(missing_ok=True)
-                    logger.info(
-                        "Deleted trashed audio: session=%s path=%s",
-                        session.id,
-                        session.audio_file_path,
-                    )
-                except ValueError as exc:
-                    logger.error(
-                        "Quarantined invalid audio path for session %s: %s",
-                        session.id,
-                        exc,
-                    )
-                    session.audio_processing_status = AudioProcessingStatus.failed
-                    session.audio_processing_error = (
-                        f"Invalid audio path quarantined: {exc}"
-                    )
-                    session.audio_file_path = None
-                    session.audio_trashed_at = None
-                    session.audio_deletion_warned_at = (
-                        None  # re-warn if it is trashed again (#402)
-                    )
-                    session.audio_trashed_by_id = None
-                    changed = True
+        for campaign_id in ids:
+            try:
+                campaign = await trash_service.lock_if_due(
+                    db, _Campaign, campaign_id, retention_days, now
+                )
+                if campaign is None:
+                    await db.rollback()
                     continue
-                except Exception as exc:
-                    logger.error(
-                        "Failed to delete audio for session %s: %s", session.id, exc
-                    )
-                    continue  # Don't mark approved if file deletion failed
-
-            session.audio_processing_status = AudioProcessingStatus.approved
-            # When it went, for the session page's "Deleted on 12 June" (#730).
-            session.audio_deleted_at = datetime.now(timezone.utc)
-            session.audio_file_path = None
-            session.audio_trashed_at = None
-            session.audio_deletion_warned_at = (
-                None  # re-warn if it is trashed again (#402)
-            )
-            session.audio_trashed_by_id = None
-            changed = True
-
-        if changed:
-            await db.commit()
+                # The name first: after this commit the audit row is the only
+                # record that the campaign, and every session, transcript and
+                # wiki entry under it, ever existed.
+                name = campaign.name
+                await campaign_service.purge_campaign(db, campaign)
+                await audit_service.log_event(
+                    db,
+                    event="campaign.trash_purged",
+                    description=(
+                        "Permanently deleted 1 campaign past the "
+                        f"{retention_days}-day grace period"
+                    ),
+                    actor_id=None,
+                    context={
+                        "purged": 1,
+                        "retention_days": retention_days,
+                        "campaign_names": [name],
+                    },
+                )
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                logger.exception(
+                    "purge_trashed_campaigns: campaign=%s could not be purged; it "
+                    "is tried again on the next run",
+                    campaign_id,
+                )
+                continue
+            counts["purged"] += 1
+            # Files go only after the delete has committed: a purge that failed
+            # must not have lost them. Nothing else removes them (#1075).
+            try:
+                files_service.remove_purged_campaign_media(campaign_id)
+            except Exception:
+                logger.exception(
+                    "purge_trashed_campaigns: files of campaign=%s could not be "
+                    "removed; the orphan sweep takes them",
+                    campaign_id,
+                )
+        if ids:
             logger.info(
-                "cleanup_trashed_audio: permanently deleted %d audio files",
-                len(sessions),
+                "purge_trashed_campaigns: purged=%d considered=%d retention_days=%d",
+                counts["purged"],
+                counts["considered"],
+                retention_days,
             )
+    return counts
 
 
 # ── Configurable retention enforcement (#119) ─────────────────────────────────
@@ -5265,7 +5198,7 @@ async def apply_post_processing_audio_retention(
     approval, ``POST /sessions/{id}/approve`` in ``app.routers.sessions``. This
     function therefore never trashes anything now, under any mode — a
     successfully transcribed recording stays ``ready`` until it is approved,
-    however long that takes, with only the instance cap able to limit it.
+    however long that takes; the instance cap does not limit it (#1590).
     ``retain_days`` was never this function's concern: it always binned on the
     nightly sweep's own schedule, approval or not (see ``retention.
     audio_window_catches``), and #834 does not change that.
@@ -5273,64 +5206,6 @@ async def apply_post_processing_audio_retention(
     Returns ``False``, always.
     """
     return False
-
-
-def _delete_session_audio_dir(session, logger) -> bool:
-    """Delete a session's on-disk audio and reset it to the 'approved' state.
-
-    Returns True iff a delete actually occurred. On a quarantined (out-of-root)
-    path the session is marked 'failed' and its audio metadata cleared, matching
-    the legacy cleanup_trashed_audio behaviour; that is not counted as a delete.
-    A filesystem error is logged and leaves the row untouched so a later run can
-    retry.
-    """
-    import shutil
-
-    from app.models.session import AudioProcessingStatus
-    from app.services.audio_path_service import validate_audio_path
-
-    if not session.audio_file_path:
-        return False
-
-    try:
-        audio_path = validate_audio_path(session.audio_file_path)
-    except ValueError as exc:
-        logger.error(
-            "Quarantined invalid audio path for session %s: %s", session.id, exc
-        )
-        session.audio_processing_status = AudioProcessingStatus.failed
-        session.audio_processing_error = f"Invalid audio path quarantined: {exc}"
-        session.audio_file_path = None
-        session.audio_trashed_at = None
-        session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)
-        session.audio_trashed_by_id = None
-        return False
-
-    try:
-        if audio_path.is_dir():
-            shutil.rmtree(audio_path, ignore_errors=False)
-        else:
-            audio_path.unlink(missing_ok=True)
-    except Exception as exc:
-        logger.error("Failed to delete audio for session %s: %s", session.id, exc)
-        return False
-
-    session.audio_processing_status = AudioProcessingStatus.approved
-    # When it went, for the session page's "Deleted on 12 June" (#730).
-    session.audio_deleted_at = datetime.now(timezone.utc)
-    session.audio_file_path = None
-    session.audio_trashed_at = None
-    session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)
-    session.audio_trashed_by_id = None
-    logger.info("Retention: deleted audio for session=%s", session.id)
-    return True
-
-
-# How much notice a GM gets before a recording is permanently removed (#402).
-# Long enough to survive a weekend and most of a working week, because the
-# scenario this exists for is a GM who is away — a warning that lands after
-# they have already stopped looking is the same as no warning.
-AUDIO_DELETION_WARNING_LEAD_DAYS = 3
 
 
 # How long an unreferenced audio directory must sit before it is removed
@@ -5346,6 +5221,9 @@ AUDIO_ORPHAN_GRACE_DAYS = 7
 )
 def reconcile_audio_directories() -> None:
     """Remove audio directories no session refers to any more (#406).
+
+    Also a recording's leftover takes (#1590): a session whose audio was
+    deleted, with an earlier take of it still on disk.
 
     Neither existing sweep can see these. The backend's retention passes
     iterate database rows, so a directory whose row is gone is invisible to
@@ -5364,14 +5242,14 @@ async def _reconcile_audio_directories_async(
     """Return counts of what was examined and removed. Separated for testing."""
     import logging
     import shutil
-    import uuid as _uuid
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import select
 
     from app.database import task_session
-    from app.models.session import Session
-    from app.services import audit_service
+    from app.models.room_recording import RoomRecordingPart
+    from app.models.session import AudioProcessingStatus, Session
+    from app.services import audio_files, audit_service
     from app.services.audio_path_service import get_audio_root
 
     logger = logging.getLogger(__name__)
@@ -5387,9 +5265,27 @@ async def _reconcile_audio_directories_async(
         return counts
 
     async with task_session() as db:
-        known = {
-            str(sid) for sid in (await db.execute(select(Session.id))).scalars().all()
-        }
+        known = set((await db.execute(select(Session.id))).scalars().all())
+        # Sessions whose audio is gone, and when it went: what is still on disk
+        # from before then is a take the deletion missed (#1590). Not one with
+        # room recording parts, whose directory those rows describe.
+        deleted_at = dict(
+            (
+                await db.execute(
+                    select(Session.id, Session.audio_deleted_at).where(
+                        Session.audio_deleted_at.is_not(None),
+                        Session.audio_file_path.is_(None),
+                        Session.audio_processing_status
+                        == AudioProcessingStatus.approved,
+                        ~select(RoomRecordingPart.id)
+                        .where(RoomRecordingPart.session_id == Session.id)
+                        .exists(),
+                    )
+                )
+            )
+            .tuples()
+            .all()
+        )
 
         # The safety invariant, and the reason this task is written the way it
         # is. "Delete everything not in the database" deletes *everything* the
@@ -5414,28 +5310,29 @@ async def _reconcile_audio_directories_async(
         removed_paths: list[str] = []
 
         for directory in directories:
-            # The directory name is the session id the bot wrote it for. A name
-            # that is not a uuid was not created by this pipeline, so it is not
-            # ours to delete.
-            try:
-                _uuid.UUID(directory.name)
-            except ValueError:
+            # The directory name is the session id the bot wrote it for, with
+            # a suffix for a later take. Any other name was not created by this
+            # pipeline, so it is not ours to delete.
+            session_id = audio_files.session_id_of(directory.name)
+            if session_id is None:
                 logger.info(
                     "reconcile_audio_directories: ignoring non-session directory %s",
                     directory.name,
                 )
                 continue
 
-            if directory.name in known:
+            if session_id in known and session_id not in deleted_at:
                 continue
-
-            counts["orphaned"] += 1
 
             # mtime, not ctime: a directory being written to right now is
             # recent by either measure, but mtime also covers a long recording
             # whose directory was created hours before it finished.
-            mtime = datetime.fromtimestamp(directory.stat().st_mtime, tz=timezone.utc)
-            if mtime > cutoff:
+            written = audio_files.last_written(directory)
+            if session_id in known and written > deleted_at[session_id]:
+                continue  # recorded since: a new recording, not a leftover
+
+            counts["orphaned"] += 1
+            if written > cutoff:
                 counts["too_new"] += 1
                 continue
 
@@ -5453,14 +5350,14 @@ async def _reconcile_audio_directories_async(
             removed_paths.append(directory.name)
 
         if counts["removed"]:
-            # Auditable, as the issue asks. Session ids only — a directory name
-            # is not content, and the rows they named are already gone.
+            # Auditable, as the issue asks. Directory names only, which are
+            # session ids and take numbers, not content.
             await audit_service.log_event(
                 db,
                 event="audio.orphans_reconciled",
                 description=(
-                    f"Removed {counts['removed']} audio directory(ies) with no "
-                    f"session row, unreferenced for more than {grace_days} day(s)"
+                    f"Removed {counts['removed']} audio directory(ies) no "
+                    f"session refers to, unchanged for more than {grace_days} day(s)"
                 ),
                 context={"session_ids": removed_paths},
             )
@@ -5591,24 +5488,21 @@ def warn_before_audio_deletion() -> None:
 async def _warn_before_audio_deletion_async(
     lead_days: int = AUDIO_DELETION_WARNING_LEAD_DAYS,
 ) -> int:
-    """Return the number of warnings sent, one per session. Separated for testing."""
+    """Return the number of warnings sent, one per session. Separated for testing.
+
+    One session at a time, saved before anything is posted (#1589). Nothing is
+    deleted without its warning, so a session that can't be warned about must
+    not stop the others from being warned: it is logged, and tried again
+    tomorrow.
+    """
     import logging
     from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import select
+    from sqlalchemy import and_, or_, select
 
-    from app import retention as retention_rules
     from app.database import task_session
-    from app.models.campaign import Campaign
-    from app.models.notification import NotificationKind
     from app.models.session import AudioProcessingStatus, Session
-    from app.retention import permanent_deletion_at, transcript_permanent_deletion_at
-    from app.services import (
-        audit_service,
-        notification_service,
-        notification_settings_service,
-        settings_service,
-    )
+    from app.services import audit_service, settings_service
     from app.services.bot_pubsub import publish_bot_event_async
 
     logger = logging.getLogger(__name__)
@@ -5619,55 +5513,26 @@ async def _warn_before_audio_deletion_async(
     async with task_session() as db:
         retention_days = await settings_service.get_audio_trash_retention_days(db)
         horizon = datetime.now(timezone.utc) + timedelta(days=lead_days)
-
-        # ── Transcripts in the bin that are about to be destroyed (#680) ──────
-        # Worked out first, so the recordings' loop below can fold a session's
-        # transcript into the warning it is already sending. Only a transcript
-        # the sweep would really destroy: not one whose campaign is in the
-        # trash (the sweep leaves those alone, and a restore brings them back),
-        # not one a run is in flight on, and not one the campaign's window no
-        # longer reaches — the sweep lets that one out of the bin instead, and
-        # "will be deleted soon" about it would be untrue.
-        transcripts_due: dict = {}
-        binned_transcripts = (
+        candidate_ids = (
             (
                 await db.execute(
-                    select(Session).where(
-                        Session.transcript_trashed_at.isnot(None),
-                        Session.transcript.isnot(None),
-                        Session.transcript_deletion_warned_at.is_(None),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for session in binned_transcripts:
-            transcript_deletion_at = transcript_permanent_deletion_at(
-                session, retention_days
-            )
-            if transcript_deletion_at is None or transcript_deletion_at > horizon:
-                continue
-            if retention_rules.in_flight(session):
-                continue
-            owner = await db.get(Campaign, session.campaign_id)
-            if owner is not None and owner.deleted_at is not None:
-                continue
-            policy = await settings_service.get_effective_retention(db, owner)
-            if not retention_rules.transcript_window_elapsed(
-                session, policy, retention_rules.retention_now()
-            ):
-                continue
-            transcripts_due[session.id] = session
-
-        candidates = (
-            (
-                await db.execute(
-                    select(Session).where(
-                        Session.audio_processing_status
-                        == AudioProcessingStatus.trashed,
-                        Session.audio_trashed_at.isnot(None),
-                        Session.audio_deletion_warned_at.is_(None),
+                    select(Session.id).where(
+                        or_(
+                            and_(
+                                Session.audio_processing_status
+                                == AudioProcessingStatus.trashed,
+                                Session.audio_trashed_at.isnot(None),
+                                Session.audio_deletion_warned_at.is_(None),
+                                # With no files there is nothing to keep: the
+                                # sweep only settles the row (#1590).
+                                Session.audio_file_path.isnot(None),
+                            ),
+                            and_(
+                                Session.transcript_trashed_at.isnot(None),
+                                Session.transcript.isnot(None),
+                                Session.transcript_deletion_warned_at.is_(None),
+                            ),
+                        )
                     )
                 )
             )
@@ -5675,108 +5540,42 @@ async def _warn_before_audio_deletion_async(
             .all()
         )
 
-        for session in candidates:
-            deletion_at = permanent_deletion_at(session, retention_days)
-            # Computed by the same helper the countdown uses, so what the GM is
-            # told matches when the sweep actually fires (app/retention.py).
-            if deletion_at is None or deletion_at > horizon:
+        for session_id in candidate_ids:
+            try:
+                async with db.begin_nested():
+                    warned = await _warn_about_session(
+                        db, session_id, retention_days, horizon
+                    )
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                logger.exception(
+                    "warn_before_audio_deletion: session=%s could not be warned "
+                    "about; nothing of it is deleted, and it is tried again on "
+                    "the next run",
+                    session_id,
+                )
                 continue
-
-            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-            # Mark before publishing, not after. A publish that fails is
-            # retried by the stream; a publish that succeeds while the marker
-            # write fails would re-announce tomorrow, and the whole point of
-            # the marker is that this message stays rare enough to be read.
-            session.audio_deletion_warned_at = datetime.now(timezone.utc)
+            if warned is None:
+                continue
             sent += 1
-            recordings_warned += 1
-            # Its transcript is due as well: one warning, naming both (#680).
-            # The bell's sentence reads the two markers, so stamping this one
-            # here is what makes the row below say "recording and transcript".
-            if transcripts_due.pop(session.id, None) is not None:
-                session.transcript_deletion_warned_at = session.audio_deletion_warned_at
-                transcripts_warned += 1
-
-            # The GMs' bell first, delivered by DM or email per their own
-            # settings (D151, #736). With or without Discord.
-            if campaign is not None:
-                await notification_service.notify_campaign(
-                    db,
-                    kind=NotificationKind.audio_deletion_pending,
-                    campaign_id=campaign.id,
-                    subject_type="session",
-                    subject_id=session.id,
-                    gm_only=True,
-                )
-
-            # The channel only when no GM can be told privately (D151): it is
-            # the whole table, and only a GM can keep the recording.
-            if (
-                campaign
-                and campaign.guild_id
-                and campaign.notification_channel_id
-                and not await notification_settings_service.gms_reachable_by_dm(
-                    db, campaign.id
-                )
-            ):
-                try:
-                    await publish_bot_event_async(
-                        {
-                            "event_type": "audio_deletion_pending",
-                            "session_id": str(session.id),
-                            "guild_id": campaign.guild_id,
-                            "channel_id": campaign.notification_channel_id,
-                            "extra": {
-                                **session_facts(session, campaign),
-                                "campaign_name": campaign.name,
-                                "deletion_at": deletion_at.isoformat(),
-                                # The failed case is the one where this audio is
-                                # the only copy of anything, so the bot can say
-                                # so rather than making the GM work it out.
-                                "processing_failed": bool(
-                                    session.audio_processing_error
-                                ),
-                                **session_url_extra(session.id),
-                            },
-                        },
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "warn_before_audio_deletion: notify failed (session=%s): %s",
-                        session.id,
-                        exc,
-                    )
-            else:
-                # No channel post: no Discord routing, or a GM who will get the
-                # DM. The bell row above is the warning either way, and the
-                # marker still moves so this does not repeat tomorrow.
+            recordings_warned += warned.recording
+            transcripts_warned += warned.transcript
+            if warned.channel_event is None:
                 logger.info(
                     "warn_before_audio_deletion: session %s warned in the GMs' "
                     "bell, no channel post",
-                    session.id,
+                    session_id,
                 )
-
-        # ── Transcripts with no recording warned about beside them (#680) ─────
-        # The GMs' bell, and nothing to the channel: the channel post is the
-        # recording's, and nothing new goes to Discord for a transcript.
-        for session in transcripts_due.values():
-            # Marked before notifying, for the recording's reason above.
-            session.transcript_deletion_warned_at = datetime.now(timezone.utc)
-            sent += 1
-            transcripts_warned += 1
-            await notification_service.notify_campaign(
-                db,
-                kind=NotificationKind.audio_deletion_pending,
-                campaign_id=session.campaign_id,
-                subject_type="session",
-                subject_id=session.id,
-                gm_only=True,
-            )
-            logger.info(
-                "warn_before_audio_deletion: session %s's transcript warned in "
-                "the GMs' bell",
-                session.id,
-            )
+                continue
+            try:
+                await publish_bot_event_async(warned.channel_event)
+            except Exception as exc:
+                logger.warning(
+                    "warn_before_audio_deletion: notify failed (session=%s): %s",
+                    session_id,
+                    exc,
+                )
 
         if sent:
             await audit_service.log_event(
@@ -5793,6 +5592,128 @@ async def _warn_before_audio_deletion_async(
     return sent
 
 
+@dataclass(frozen=True)
+class _DeletionWarning:
+    """What one session's warning covered, and its channel post if it has one."""
+
+    recording: bool
+    transcript: bool
+    channel_event: dict | None
+
+
+async def _warn_about_session(
+    db, session_id, retention_days: int, horizon: datetime
+) -> _DeletionWarning | None:
+    """Warn the GMs about one session, or ``None`` when nothing of it is due.
+
+    A recording and a transcript that are both due get one warning that names
+    both (#680): the bell's sentence reads the two markers stamped here.
+    """
+    from app import retention as retention_rules
+    from app.models.notification import NotificationKind
+    from app.models.session import AudioProcessingStatus, Session
+    from app.services import (
+        notification_service,
+        notification_settings_service,
+        settings_service,
+        trash_service,
+    )
+
+    # Locked, so a restore can't land between the check and the marker.
+    session = await trash_service.lock_row(db, Session, session_id)
+    if session is None:
+        return None
+    # Before anything is marked: what a campaign in the trash holds is neither
+    # deleted nor warned about, and the one warning must still be there to send
+    # once it is restored (#1589).
+    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+    if campaign is None:
+        return None
+
+    # Computed by the same helper the countdown uses, so what the GM is told
+    # matches when the sweep actually fires (app/retention.py).
+    audio_at = retention_rules.permanent_deletion_at(session, retention_days)
+    recording = (
+        session.audio_processing_status == AudioProcessingStatus.trashed
+        and bool(session.audio_file_path)
+        and session.audio_deletion_warned_at is None
+        and audio_at is not None
+        and audio_at <= horizon
+    )
+
+    # Only a transcript the sweep would really destroy: not one a run is in
+    # flight on, and not one the campaign's window no longer reaches — the
+    # sweep lets that one out of the bin instead, and "will be deleted soon"
+    # about it would be untrue.
+    transcript_at = retention_rules.transcript_permanent_deletion_at(
+        session, retention_days
+    )
+    transcript = (
+        session.transcript is not None
+        and session.transcript_deletion_warned_at is None
+        and transcript_at is not None
+        and transcript_at <= horizon
+        and not retention_rules.in_flight(session)
+        and retention_rules.transcript_window_elapsed(
+            session,
+            await settings_service.get_effective_retention(db, campaign),
+            retention_rules.retention_now(),
+        )
+    )
+    if not recording and not transcript:
+        return None
+
+    # Saved before anything is published, not after. A publish that fails is
+    # retried by the stream; a publish that succeeds while the marker write
+    # fails would re-announce tomorrow, and the whole point of the marker is
+    # that this message stays rare enough to be read.
+    warned_at = datetime.now(timezone.utc)
+    if recording:
+        session.audio_deletion_warned_at = warned_at
+    if transcript:
+        session.transcript_deletion_warned_at = warned_at
+
+    # The GMs' bell first, delivered by DM or email per their own settings
+    # (D151, #736). With or without Discord.
+    await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.audio_deletion_pending,
+        campaign_id=campaign.id,
+        subject_type="session",
+        subject_id=session.id,
+        gm_only=True,
+    )
+
+    # The channel only for a recording, and only when no GM can be told
+    # privately (D151): it is the whole table, and only a GM can keep it.
+    channel_event = None
+    if (
+        recording
+        and campaign.guild_id
+        and campaign.notification_channel_id
+        and not await notification_settings_service.gms_reachable_by_dm(db, campaign.id)
+    ):
+        # Worked out again: a warning that goes out late moves the date.
+        deletion_at = retention_rules.permanent_deletion_at(session, retention_days)
+        channel_event = {
+            "event_type": "audio_deletion_pending",
+            "session_id": str(session.id),
+            "guild_id": campaign.guild_id,
+            "channel_id": campaign.notification_channel_id,
+            "extra": {
+                **session_facts(session, campaign),
+                "campaign_name": campaign.name,
+                "deletion_at": deletion_at.isoformat(),
+                # The failed case is the one where this audio is the only copy
+                # of anything, so the bot can say so rather than making the GM
+                # work it out.
+                "processing_failed": bool(session.audio_processing_error),
+                **session_url_extra(session.id),
+            },
+        }
+    return _DeletionWarning(recording, transcript, channel_event)
+
+
 @celery_app.task(
     name="app.tasks.reminder_tasks.enforce_retention",
 )
@@ -5801,8 +5722,7 @@ def enforce_retention() -> None:
 
     Runs daily via Celery Beat. Idempotent and state-driven: rows already at
     their terminal state are skipped, so a re-run deletes nothing further and
-    writes no duplicate audit entry. Subsumes the legacy cleanup_trashed_audio
-    grace-period sweep.
+    writes no duplicate audit entry. The only task that deletes trashed audio.
     """
     import asyncio
 
@@ -5812,6 +5732,10 @@ def enforce_retention() -> None:
 # What the nightly retention sweep counts, for its audit entry and its log line.
 _RETENTION_COUNTS = (
     "audio_dirs",
+    # A stored path that is not ours, set aside instead of deleted (#1590).
+    "audio_quarantined",
+    # Trashed with no files to delete, or with no date to count from.
+    "audio_settled",
     "audio_trashed",
     "transcripts_trashed",
     "transcripts_released",
@@ -5821,42 +5745,74 @@ _RETENTION_COUNTS = (
 )
 
 
-async def _sweep_trashed_audio(db, campaign_id, trash_cutoff, logger) -> dict[str, int]:
-    """Pass 1: delete one campaign's trashed recordings whose grace is over."""
+async def _sweep_trashed_audio(db, campaign_id, now, trash_days) -> dict[str, int]:
+    """Pass 1: delete one campaign's trashed recordings whose grace is over.
+
+    Each row is locked and read again just before its files go (#1588), so
+    audio an administrator restored a moment ago is left alone.
+    """
     from sqlalchemy import select
 
+    from app import retention as retention_rules
     from app.models.session import AudioProcessingStatus, Session
+    from app.services import audio_files, trash_service
 
+    counted_as = {
+        audio_files.Deletion.deleted: "audio_dirs",
+        audio_files.Deletion.settled: "audio_settled",
+        audio_files.Deletion.quarantined: "audio_quarantined",
+    }
     done = dict.fromkeys(_RETENTION_COUNTS, 0)
-    trashed = (
+    trashed_ids = (
         (
             await db.execute(
-                select(Session).where(
+                select(Session.id).where(
                     Session.campaign_id == campaign_id,
                     Session.audio_processing_status == AudioProcessingStatus.trashed,
-                    Session.audio_trashed_at < trash_cutoff,
                 )
             )
         )
         .scalars()
         .all()
     )
-    for session in trashed:
-        if _delete_session_audio_dir(session, logger):
-            done["audio_dirs"] += 1
+    for session_id in trashed_ids:
+        session = await trash_service.lock_row(db, Session, session_id)
+        if (
+            session is None
+            or session.audio_processing_status != AudioProcessingStatus.trashed
+        ):
+            continue
+        if session.audio_file_path:
+            if session.audio_trashed_at is None:
+                # No date to count from, so its grace starts tonight. Without
+                # one it would never end (#1590).
+                session.audio_trashed_at = now
+                done["audio_settled"] += 1
+                continue
+            if not retention_rules.audio_deletion_due(session, trash_days, now):
+                continue
+        outcome = await audio_files.delete_trashed(db, session)
+        if outcome in counted_as:
+            done[counted_as[outcome]] += 1
     return done
 
 
 async def _sweep_retention_windows(
-    db, campaign_id, policy, now, trash_cutoff, logger
+    db, campaign_id, policy, now, trash_days, logger
 ) -> dict[str, int]:
-    """Passes 2 to 4: what one campaign's effective *policy* bins and destroys."""
+    """Passes 2 to 4: what one campaign's effective *policy* bins and destroys.
+
+    Each row is locked and asked again before it is changed (#1588): a restore,
+    an approval or a new run may have been saved since it was selected.
+    """
     from sqlalchemy import delete, select
 
     from app import retention as retention_rules
     from app.models.lore_extract_cache import LoreExtractCache
     from app.models.session import AudioProcessingStatus, Session
     from app.models.transcript_segment import TranscriptSegment
+    from app.services import audio_files, trash_service
+    from app.services import room_recording as room_recording_service
 
     done = dict.fromkeys(_RETENTION_COUNTS, 0)
 
@@ -5888,7 +5844,23 @@ async def _sweep_retention_windows(
     # keeps the N-day window as a debug grace, so it can still be
     # reprocessed. retain_indefinitely never bins. Trashed audio is pass
     # 1's (#427); see `retention.audio_window_catches` for why.
-    for session in catch.audio:
+    #
+    # An in-person recording nobody finished is caught here as well (#1590).
+    # It has no path yet, so it is given the one Finish would have: from then
+    # on it is trashed audio like any other, with a warning and a grace.
+    caught_audio = [session.id for session in catch.audio]
+    caught_transcripts = [session.id for session in catch.transcripts]
+    for session_id in caught_audio:
+        session = await trash_service.lock_row(db, Session, session_id)
+        if session is None or not await retention_rules.audio_is_caught(
+            db, session, policy, now
+        ):
+            continue
+        if not session.audio_file_path:
+            session.recording_source = "room"
+            session.audio_file_path = str(
+                room_recording_service.session_dir(session.id)
+            )
         # Trash, do not delete (#427). Every mode reaches deletion via the
         # trash and its grace, so a retention window expiring is never
         # itself destructive — pass 1 removes the bytes once the grace has
@@ -5897,6 +5869,7 @@ async def _sweep_retention_windows(
         # expiring window should give the GM a last chance to notice, not
         # delete the only copy on a Beat tick.
         session.audio_processing_status = AudioProcessingStatus.trashed
+        audio_files.clear_trash_stamps(session)
         session.audio_trashed_at = now
         done["audio_trashed"] += 1
         logger.info(
@@ -5919,16 +5892,16 @@ async def _sweep_retention_windows(
     #   to restore them one by one, and nothing is destroyed under a
     #   policy that says to keep it. Audio has no such rule because audio
     #   reaches its bin by other roads as well (a GM's approval).
-    # - **Destroyed** — the window still reaches it and the grace has
-    #   passed. The same grace as audio's, `audio_trash_retention_days`.
+    # - **Destroyed** — the window still reaches it, the grace has passed and
+    #   its GMs were warned (#1589). The same grace as audio's, `audio_trash_retention_days`.
     #   This is what pass 3 used to do on the first tick: NULL the text
     #   (the FTS tsvector clears with it), delete the structured rows, and
     #   purge the session's LoreExtractCache. Summaries, highlights and
     #   wiki entries are untouched.
-    binned = (
+    binned_ids = (
         (
             await db.execute(
-                select(Session).where(
+                select(Session.id).where(
                     Session.campaign_id == campaign_id,
                     Session.transcript_trashed_at.isnot(None),
                 )
@@ -5937,7 +5910,10 @@ async def _sweep_retention_windows(
         .scalars()
         .all()
     )
-    for session in binned:
+    for session_id in binned_ids:
+        session = await trash_service.lock_row(db, Session, session_id)
+        if session is None or not retention_rules.transcript_in_bin(session):
+            continue
         if retention_rules.in_flight(session):
             continue
         if not retention_rules.transcript_window_elapsed(session, policy, now):
@@ -5953,7 +5929,7 @@ async def _sweep_retention_windows(
                     session.id,
                 )
             continue
-        if session.transcript_trashed_at >= trash_cutoff:
+        if not retention_rules.transcript_deletion_due(session, trash_days, now):
             continue
         session.transcript = None
         session.transcript_trashed_at = None
@@ -5969,22 +5945,10 @@ async def _sweep_retention_windows(
         from app.services import transcript_versions as _transcript_versions
 
         await _transcript_versions.delete_all(db, session.id)
-        # A room recording's voices hold words too (#1541): their clips'
-        # text and the lines a "noise" voice put aside.
-        from app.models.room_recording import (
-            RoomRecordingPart as _RoomRecordingPart,
-            SessionVoice as _SessionVoice,
-        )
-
-        await db.execute(
-            delete(_SessionVoice).where(_SessionVoice.session_id == session.id)
-        )
-        # And the parts' rows: a file's own name can be personal.
-        await db.execute(
-            delete(_RoomRecordingPart).where(
-                _RoomRecordingPart.session_id == session.id
-            )
-        )
+        # A room recording's voices hold words too (#1541): their clips' text
+        # and the lines a "noise" voice put aside. And a file's own name can be
+        # personal.
+        await audio_files.forget_room_rows(db, session.id)
         result = await db.execute(
             delete(LoreExtractCache).where(LoreExtractCache.session_id == session.id)
         )
@@ -6008,7 +5972,12 @@ async def _sweep_retention_windows(
     # transcript under retain_months is therefore N months + the bin's
     # grace. `catch.transcripts` never holds one that is already in the
     # bin, so the grace is stamped once and is not restarted nightly.
-    for session in catch.transcripts:
+    for session_id in caught_transcripts:
+        session = await trash_service.lock_row(db, Session, session_id)
+        if session is None or not retention_rules.transcript_window_catches(
+            session, policy, now
+        ):
+            continue
         session.transcript_trashed_at = now
         session.transcript_deletion_warned_at = None
         done["transcripts_trashed"] += 1
@@ -6030,7 +5999,6 @@ async def _enforce_retention_async() -> None:
     anything else can fail, so a row doesn't go on naming files that are gone.
     """
     import logging
-    from datetime import timedelta
 
     from sqlalchemy import select
 
@@ -6052,7 +6020,6 @@ async def _enforce_retention_async() -> None:
 
     async with task_session() as db:
         trash_days = await get_audio_trash_retention_days(db)
-        trash_cutoff = now - timedelta(days=trash_days)
 
         # A campaign in the trash can still be restored whole (#405), so
         # nothing may delete its audio or its transcripts while it waits. The
@@ -6066,12 +6033,12 @@ async def _enforce_retention_async() -> None:
         await db.commit()
 
         async def expired_files(campaign):
-            return await _sweep_trashed_audio(db, campaign.id, trash_cutoff, logger)
+            return await _sweep_trashed_audio(db, campaign.id, now, trash_days)
 
         async def windows(campaign):
             policy = await get_effective_retention(db, campaign)
             return await _sweep_retention_windows(
-                db, campaign.id, policy, now, trash_cutoff, logger
+                db, campaign.id, policy, now, trash_days, logger
             )
 
         for campaign_id in campaign_ids:
@@ -6115,6 +6082,16 @@ async def _enforce_retention_async() -> None:
             f"{totals['transcripts_cleared']} transcript(s), purged "
             f"{totals['cache_rows']} lore-extract cache row(s)"
         )
+        if totals["audio_quarantined"]:
+            description += (
+                f". {totals['audio_quarantined']} audio path(s) were not valid "
+                "and were set aside"
+            )
+        if totals["audio_settled"]:
+            description += (
+                f". {totals['audio_settled']} trashed recording(s) with no files "
+                "or no date were put right"
+            )
         if failed:
             description += f". {failed} campaign(s) could not be swept"
         await audit_service.log_event(

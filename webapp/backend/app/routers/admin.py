@@ -196,14 +196,25 @@ async def restore_audio(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Restore a trashed audio file — moves it back to 'ready' state.
+    """Take a session's audio back out of the trash, to the state it was in.
 
-    Clears the trashed_at timestamp and trashed_by so the GM sees the
-    Approve button again on their session page.
+    ``ready`` when it was transcribed and ``failed`` when it wasn't, so the
+    window that applies to it goes on applying (#1589). An in-person recording
+    nobody finished goes back to waiting to be finished (#1590).
+
+    **A restore does not change the window.** ``returns_to_bin`` says whether
+    the next nightly sweep will put the audio back in the trash, with a fresh
+    grace, as it does for a restored transcript.
     """
-    from app.services import audit_service
+    from app import retention
+    from app.services import (
+        audio_files,
+        audit_service,
+        settings_service,
+        trash_service,
+    )
 
-    session = await db.get(Session, session_id)
+    session = await trash_service.lock_row(db, Session, session_id)
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -218,21 +229,41 @@ async def restore_audio(
             ),
         )
 
-    session.audio_processing_status = AudioProcessingStatus.ready
-    session.audio_trashed_at = None
-    session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)
-    session.audio_trashed_by_id = None
+    if retention.never_sent(session):
+        session.audio_processing_status = None
+        session.audio_file_path = None
+        session.recording_source = None
+    elif session.audio_processed_at is None and session.transcript is None:
+        session.audio_processing_status = AudioProcessingStatus.failed
+    else:
+        session.audio_processing_status = AudioProcessingStatus.ready
+    audio_files.clear_trash_stamps(session)
+    await db.flush()
+    await db.refresh(session, ["updated_at"])  # the flush expired it
+
+    policy = await settings_service.get_effective_retention(
+        db, await db.get(Campaign, session.campaign_id)
+    )
+    returns_to_bin = await retention.audio_is_caught(
+        db, session, policy, retention.retention_now()
+    )
     await audit_service.log_event(
         db,
         event="admin.audio.restored",
-        description="Trashed audio restored to 'ready' from the admin console",
+        description="Audio restored from the trash in the admin console",
         actor_id=current_user.id,
         target_type="session",
         target_id=str(session_id),
         campaign_id=session.campaign_id,
     )
     await db.commit()
-    return {"detail": "Audio restored to 'ready' state."}
+    detail = "The audio is out of the trash."
+    if returns_to_bin:
+        detail += (
+            " The campaign keeps audio for less time than this, so it goes back "
+            "to the trash tonight."
+        )
+    return {"detail": detail, "returns_to_bin": returns_to_bin}
 
 
 @router.post(

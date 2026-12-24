@@ -123,6 +123,7 @@ from app.services import (
     sheet_service,
     this_week_service,
     timeline_service,
+    trash_service,
     wiki_audience,
     wiki_edit,
     fact_suggestions,
@@ -2346,6 +2347,7 @@ async def undelete_campaign(
     owner can trash a campaign, only the owner takes it back out, and an admin
     can for a campaign whose owner has disappeared.
     """
+    await trash_service.lock_row(db, Campaign, campaign_id)
     campaign = await campaign_service.get_campaign(
         db, campaign_id, include_deleted=True
     )
@@ -7110,6 +7112,7 @@ async def restore_lore_entry(
     One of only two callers that may look at a trashed entry — this and the
     purge. Everything else gets the live set.
     """
+    await trash_service.lock_row(db, LoreEntry, entry_id)
     entry = await lore_service.get_lore_entry(
         db, entry_id, campaign_id, include_deleted=True
     )

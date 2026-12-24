@@ -1,0 +1,1 @@
+- **[webapp] Audio and transcripts are never deleted without the 3-day warning.** That now holds after a campaign is restored, after the trash's days are shortened and after a session is recorded again. A restored recording goes back to the state it was in, and the admin page says so if it will go back to the trash the same night. (#1589)

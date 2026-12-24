@@ -317,26 +317,20 @@ async def purge_trashed(
     A trail stop with neither a marker nor a map left would break
     ``ck_trail_stops_where`` when the FKs set them NULL, so the stops that
     stand on a purged map, or on a marker of one, are deleted first."""
-    from app.retention import trash_purge_at
+    from app.services import trash_service
 
-    def due(row) -> bool:
-        at = trash_purge_at(row.deleted_at, retention_days)
-        return at is not None and at <= now
-
-    atlases = [
-        a
-        for a in (await db.execute(select(Atlas).where(Atlas.deleted_at.is_not(None))))
-        .scalars()
-        .all()
-        if due(a)
-    ]
-    maps = [
-        m
-        for m in (await db.execute(select(Map).where(Map.deleted_at.is_not(None))))
-        .scalars()
-        .all()
-        if due(m)
-    ]
+    # Atlases first, so an atlas and a map inside it are always locked in the
+    # same order.
+    kept: dict[type, list] = {Atlas: [], Map: []}
+    for model, found in kept.items():
+        ids, _ = await trash_service.due_ids(db, model, retention_days, now)
+        for row_id in ids:
+            row = await trash_service.lock_if_due(
+                db, model, row_id, retention_days, now
+            )
+            if row is not None:
+                found.append(row)
+    atlases, maps = kept[Atlas], kept[Map]
     if not atlases and not maps:
         return [], []
 

@@ -394,7 +394,10 @@ WAV, about 115 MB for each hour.
 the session's own directory on the `audio_temp` volume (`<session id>/room/`).
 They follow the same retention, trash and backup rules as a Discord recording:
 see "How retention removes recordings and transcripts" and "What gets backed up
-(and what does not)" below. Erasing a member also deletes a room recording they
+(and what does not)" below. Parts of a recording that nobody finished count
+from the day the last one arrived: they go to the trash when the campaign's
+window for audio runs out. Restoring them puts the session back to waiting for
+its recording to be finished. Erasing a member also deletes a room recording they
 are named in, because one shared track can't lose a single voice.
 
 **The work runs on the worker.** The Celery tasks are
@@ -1795,8 +1798,8 @@ page.
 | Goes to the trash when | its campaign's audio window runs out, or a GM approves it under "Bin it once approved" | its campaign's transcript window runs out (#680) |
 | While it is in the trash | the files stay on the `audio_temp` volume | the words stay in the database, but nobody can read or search them, they are in no export and Quest Board sends them to no model |
 | Who can take it back | an administrator (Admin → Recording & retention) | a GM of the campaign (the session's Review tab) |
-| Warned about | 3 days before it is deleted, to the campaign's GMs | the same, in the same notification when both are due together |
-| Deleted for good | once the trash's grace has passed | once the trash's grace has passed **and** the campaign's window still reaches it |
+| Warned about | 3 days before it is deleted, to the campaign's GMs. Nothing is deleted without that notice, so a shorter grace or a late restore delays the deletion rather than skipping the warning | the same, in the same notification when both are due together |
+| Deleted for good | once the trash's grace has passed. Every take of a session recorded more than once goes together | once the trash's grace has passed **and** the campaign's window still reaches it |
 
 The task takes one campaign at a time and saves each as it finishes. If one
 campaign can't be swept, the others still are: the task logs which one and why,
@@ -1812,9 +1815,12 @@ Three things to know before you change a window or the cap:
   transcript by hand doesn't change the window, so the next night moves it to
   the trash again with a fresh grace.
 - **A campaign in the trash is left alone.** Quest Board moves, releases and
-  deletes nothing of it until the campaign is restored or purged. The trash's
-  clock keeps running meanwhile, so a transcript moved to the trash before the
-  campaign was trashed can be deleted on the first sweep after a late restore.
+  deletes nothing of it until the campaign is restored or purged. That includes
+  the wiki pages and maps in its own trash. The trash's clock keeps running
+  meanwhile, so something moved to the trash before the campaign was trashed can
+  be due as soon as the campaign is restored. A recording or a transcript is
+  still warned about 3 days before it goes; a page or a map is deleted by the
+  next nightly purge.
 - **Erasing a member still reaches a transcript in the trash**, and moves
   neither the retention clock nor the trash's.
 

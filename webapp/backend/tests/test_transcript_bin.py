@@ -235,6 +235,9 @@ async def test_a_binned_transcript_is_destroyed_only_after_the_grace(
         assert session.transcript_trashed_at == start
         assert await _count(db, TranscriptSegment, session) == 2
 
+    # The warning went out on time, so the date is the one the bin gave.
+    session.transcript_deletion_warned_at = start + timedelta(days=GRACE_DAYS - 3)
+    await db.commit()
     clock["now"] = start + timedelta(days=GRACE_DAYS, minutes=1)
     await _enforce_retention_async()
     await db.refresh(session)

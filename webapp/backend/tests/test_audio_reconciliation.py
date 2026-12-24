@@ -38,6 +38,7 @@ def _make_dir(root, name: str, *, age_days: int = 30) -> None:
     old = (datetime.now(timezone.utc) - timedelta(days=age_days)).timestamp()
     import os
 
+    os.utime(d / "123.wav", (old, old))
     os.utime(d, (old, old))
 
 

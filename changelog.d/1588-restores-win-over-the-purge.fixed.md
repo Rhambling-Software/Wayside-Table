@@ -1,0 +1,1 @@
+- **[webapp] Something restored from the trash while the nightly purge runs is kept.** The purge checks each campaign, page, map, recording and transcript again just before it deletes it. (#1588)

@@ -17,7 +17,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.tasks.reminder_tasks import _cleanup_trashed_audio_async
+from app.tasks.reminder_tasks import _enforce_retention_async
 
 
 async def _cleanup(session_id, campaign_id, user_id):
@@ -28,7 +28,7 @@ async def _cleanup(session_id, campaign_id, user_id):
         await db.commit()
 
 
-async def test_cleanup_trashed_audio_quarantines_invalid_paths(engine):
+async def test_the_sweep_quarantines_invalid_paths(engine):
     # `engine` builds the schema. This test writes through `AsyncSessionLocal`,
     # which no fixture sets up, so without it the file only passed when an
     # earlier module had happened to create the tables first.
@@ -62,6 +62,7 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths(engine):
             audio_file_path=str(invalid_path),
             audio_processing_status=AudioProcessingStatus.trashed,
             audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=30),
+            audio_deletion_warned_at=datetime.now(timezone.utc) - timedelta(days=5),
         )
         db.add(session)
         await db.commit()
@@ -70,7 +71,7 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths(engine):
         user_id = gm_user.id
 
     try:
-        await _cleanup_trashed_audio_async()
+        await _enforce_retention_async()
 
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)
@@ -94,7 +95,7 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths(engine):
         await _cleanup(session_id, campaign_id, user_id)
 
 
-async def test_cleanup_trashed_audio_says_when_the_recording_went(engine):
+async def test_the_sweep_says_when_the_recording_went(engine):
     """The trash sweep stamps ``audio_deleted_at`` as it deletes (SESS-3, #730).
 
     The session page says "Deleted on 12 June"; the terminal ``approved``
@@ -130,6 +131,7 @@ async def test_cleanup_trashed_audio_says_when_the_recording_went(engine):
             audio_file_path=str(session_dir),
             audio_processing_status=AudioProcessingStatus.trashed,
             audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=30),
+            audio_deletion_warned_at=datetime.now(timezone.utc) - timedelta(days=5),
         )
         db.add(session)
         await db.commit()
@@ -137,7 +139,7 @@ async def test_cleanup_trashed_audio_says_when_the_recording_went(engine):
 
     before = datetime.now(timezone.utc)
     try:
-        await _cleanup_trashed_audio_async()
+        await _enforce_retention_async()
 
         assert not session_dir.exists()
         async with AsyncSessionLocal() as db:

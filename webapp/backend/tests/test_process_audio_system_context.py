@@ -51,7 +51,7 @@ def seam(monkeypatch, tmp_path):
     answer.
 
     Returns a factory: call it with the ``Campaign`` (or ``None``)
-    ``get_live_campaign`` should resolve to. It returns ``(captured,
+    ``get_campaign_even_in_trash`` should resolve to. It returns ``(captured,
     session_id)`` — ``captured`` fills in as ``process_audio`` runs, and ends
     up holding ``game_system``, whatever ``summarise`` was called with.
     """
@@ -178,7 +178,9 @@ def seam(monkeypatch, tmp_path):
         async def _get_live_campaign(*a, **k):
             return campaign
 
-        monkeypatch.setattr(campaign_service, "get_live_campaign", _get_live_campaign)
+        monkeypatch.setattr(
+            campaign_service, "get_campaign_even_in_trash", _get_live_campaign
+        )
 
         session_id = uuid.uuid4()
         row = types.SimpleNamespace(

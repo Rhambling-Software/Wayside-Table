@@ -255,6 +255,23 @@ describe("AdminRecording", () => {
 
     await user.click(screen.getByRole("button", { name: "Put it back" }));
     await waitFor(() => expect(api.adminRestoreAudio).toHaveBeenCalledWith("s1"));
+    expect(screen.queryByText("Put back for tonight only")).not.toBeInTheDocument();
+  });
+
+  it("says so when the campaign’s window will bin it again tonight", async () => {
+    api.fetchAdminRecordings.mockResolvedValue([
+      RECORDING({ audio_processing_status: "trashed", audio_processing_error: null }),
+    ]);
+    api.adminRestoreAudio.mockResolvedValue({
+      detail: "The audio is out of the trash. It goes back tonight.",
+      returns_to_bin: true,
+    });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Put it back" }));
+
+    const note = (await screen.findByText("Put back for tonight only")).closest(".banner");
+    expect(note).toHaveTextContent("It goes back tonight.");
   });
 
   // #872 (ADMIN-6): "Kept 90 days, as the campaign asks: until 23 November".

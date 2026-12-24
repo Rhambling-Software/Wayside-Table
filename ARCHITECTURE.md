@@ -589,7 +589,7 @@ The summary, review, approval and retention steps that follow are the same for b
 
 ### Keeping the audio
 
-The per-session audio directory is **not** deleted when processing ends, so a GM can process the session again. How long it stays is the retention policy: the instance default, a campaign override and an administrator's cap (`settings_service`, `app/retention.py`). Under the usual `retain_days` mode the clock starts when the audio is first processed (`sessions.audio_processed_at`, #791), whether or not a GM approves the session. `trash_after_approval` waits for approval. Every mode reaches deletion through the audio trash and its grace period (#427), never in one step. `cleanup_trashed_audio` (Celery Beat) deletes audio once its grace period is over.
+The per-session audio directory is **not** deleted when processing ends, so a GM can process the session again. How long it stays is the retention policy: the instance default, a campaign override and an administrator's cap (`settings_service`, `app/retention.py`). Under the usual `retain_days` mode the clock starts when the audio is first processed (`sessions.audio_processed_at`, #791), whether or not a GM approves the session. `trash_after_approval` waits for approval. Every mode reaches deletion through the audio trash and its grace period (#427), never in one step. `enforce_retention` (Celery Beat) deletes audio once its grace period is over and its GMs have been warned.
 
 The bot's startup sweep of `audio_temp` skips any directory it marked as handed off, so it never deletes a recording the backend owns. It also never looks inside `audio_temp/tests/`, where "Test the bot" audio lives until it's transcribed.
 

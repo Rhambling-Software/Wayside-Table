@@ -642,7 +642,13 @@ async def test_a_reimport_is_audited_as_a_reimport(
         assert resp.status_code == 201, resp.text
 
     events = (
-        (await db.execute(select(AuditLog.event).order_by(AuditLog.created_at)))
+        (
+            await db.execute(
+                select(AuditLog.event)
+                .where(AuditLog.event.like("content_pack.%"))
+                .order_by(AuditLog.created_at)
+            )
+        )
         .scalars()
         .all()
     )

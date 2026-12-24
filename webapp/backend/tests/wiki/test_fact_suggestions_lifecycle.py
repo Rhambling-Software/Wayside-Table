@@ -101,6 +101,9 @@ async def test_the_sweep_that_destroys_the_transcript_takes_the_quotes(
     await db.refresh(decided)
     assert decided.quote == "He is dead now"
 
+    # Nothing is destroyed until its warning has gone out (#1589).
+    session.transcript_deletion_warned_at = start + timedelta(days=GRACE_DAYS - 3)
+    await db.flush()
     clock["now"] = start + timedelta(days=GRACE_DAYS, minutes=1)
     await _enforce_retention_async()  # destroyed
     await db.refresh(session)

@@ -339,6 +339,11 @@ async def finish_recording(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     await _lock(db, session)
+    if session.audio_processing_status == AudioProcessingStatus.trashed:
+        raise rr.conflict(
+            "This session's recording is in the trash. Ask an administrator to "
+            "restore it first."
+        )
     if session.audio_processing_status not in (None, AudioProcessingStatus.failed):
         if session.recording_source == "room":
             # Finished already: the first answer was lost on the way (#1728).
@@ -397,6 +402,7 @@ async def discard_recording(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
+    await _lock(db, session)
     if session.audio_processing_status not in (None, AudioProcessingStatus.failed):
         raise rr.conflict("This session's recording has already been sent.")
     if session.transcript_updated_at is not None:

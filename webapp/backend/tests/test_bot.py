@@ -943,6 +943,36 @@ async def test_bot_upload_audio_stamps_audio_received_at_once(
 
 
 @patch("app.tasks.reminder_tasks.process_audio")
+async def test_new_audio_does_not_inherit_the_old_audios_trip_through_the_trash(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    confirmed_session: Session,
+    db: AsyncSession,
+):
+    """Left behind, the warning stamp would have the new recording deleted later
+    with nobody told (#1589)."""
+    campaign.guild_id = "g1"
+    confirmed_session.audio_trashed_at = datetime.now(timezone.utc)
+    confirmed_session.audio_deletion_warned_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{confirmed_session.id}/audio",
+        json={
+            "session_dir": f"{settings.audio_temp_dir}/{confirmed_session.id}",
+            "guild_id": "g1",
+            "channel_id": "c1",
+            "duration_seconds": 60,
+        },
+    )
+
+    assert resp.status_code == 202
+    assert confirmed_session.audio_trashed_at is None
+    assert confirmed_session.audio_deletion_warned_at is None
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
 async def test_bot_upload_audio_refuses_to_replace_an_existing_transcript(
     mock_task,
     bot_client: AsyncClient,

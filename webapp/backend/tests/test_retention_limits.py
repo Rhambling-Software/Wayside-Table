@@ -67,6 +67,7 @@ async def two_campaigns(engine):
                     audio_file_path=str(folder),
                     audio_processing_status=AudioProcessingStatus.trashed,
                     audio_trashed_at=NOW - timedelta(days=60),
+                    audio_deletion_warned_at=NOW - timedelta(days=56),
                 )
             )
             db.add(

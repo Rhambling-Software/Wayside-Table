@@ -404,6 +404,8 @@ async def test_trashed_audio_is_deleted_once_the_grace_has_elapsed(engine):
                 summary="Done.",
                 transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=30),
                 audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=30),
+                audio_deletion_warned_at=datetime.now(timezone.utc)
+                - timedelta(days=26),
             )
             db.add(session)
             await db.commit()
@@ -547,6 +549,7 @@ async def test_retain_days_deletes_unapproved_audio_past_window(engine):
 
             # Stage two: age the trash stamp past the grace and sweep again.
             refreshed.audio_trashed_at = datetime.now(timezone.utc) - timedelta(days=30)
+            refreshed.audio_deletion_warned_at = refreshed.audio_trashed_at
             await db.commit()
 
         await _enforce_retention_async()
@@ -577,6 +580,8 @@ async def _age_the_transcript_bin(session_id, *, days: int) -> None:
         session.transcript_trashed_at = datetime.now(timezone.utc) - timedelta(
             days=days
         )
+        # Nothing is destroyed before its warning has gone out (#1589).
+        session.transcript_deletion_warned_at = session.transcript_trashed_at
         await db.commit()
 
 
@@ -797,6 +802,7 @@ async def test_enforce_retention_is_idempotent(engine):
             refreshed = await db.get(Session, session_id)
             assert refreshed.audio_processing_status == AudioProcessingStatus.trashed
             refreshed.audio_trashed_at = datetime.now(timezone.utc) - timedelta(days=30)
+            refreshed.audio_deletion_warned_at = refreshed.audio_trashed_at
             await db.commit()
 
         await _enforce_retention_async()
@@ -1058,6 +1064,8 @@ async def test_retention_does_not_delete_a_trashed_campaigns_trashed_audio(engin
                 audio_processing_status=AudioProcessingStatus.trashed,
                 # Well past the audio trash grace, so pass 1 would sweep it.
                 audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=90),
+                audio_deletion_warned_at=datetime.now(timezone.utc)
+                - timedelta(days=86),
             )
             db.add(session)
             await db.commit()

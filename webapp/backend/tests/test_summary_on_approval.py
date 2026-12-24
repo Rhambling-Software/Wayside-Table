@@ -129,7 +129,7 @@ def seam(monkeypatch, tmp_path):
     async def _none(*a, **k):
         return None
 
-    monkeypatch.setattr(campaign_service, "get_live_campaign", _campaign)
+    monkeypatch.setattr(campaign_service, "get_campaign_even_in_trash", _campaign)
     monkeypatch.setattr(game_system_service, "resolve_system_prompt_context", _none)
 
     identity = SpeakerIdentity(

@@ -18,9 +18,32 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.session import AudioProcessingStatus, Session
+
+# How much notice a GM gets before a recording is permanently removed (#402).
+# Long enough to survive a weekend and most of a working week, because the
+# scenario this exists for is a GM who is away — a warning that lands after
+# they have already stopped looking is the same as no warning.
+AUDIO_DELETION_WARNING_LEAD_DAYS = 3
+
+
+def _with_notice(due_at: datetime, warned_at: datetime | None) -> datetime:
+    """*due_at*, moved back if its warning went out late (#1589).
+
+    The warning promises :data:`AUDIO_DELETION_WARNING_LEAD_DAYS` days, and the
+    date can come closer than that without anybody being told: an administrator
+    shortens the grace, or the campaign spends the last days in the trash. The
+    promise wins. The warning task runs once a day, so one sent up to a day
+    into its window is on time and moves nothing.
+    """
+    if warned_at is None:
+        return due_at
+    lead = timedelta(days=AUDIO_DELETION_WARNING_LEAD_DAYS)
+    if due_at - warned_at >= lead - timedelta(days=1):
+        return due_at
+    return warned_at + lead
 
 
 def trash_purge_at(deleted_at: datetime | None, retention_days: int) -> datetime | None:
@@ -54,7 +77,23 @@ def permanent_deletion_at(
         return None
     if session.audio_trashed_at is None:
         return None
-    return session.audio_trashed_at + timedelta(days=trash_retention_days)
+    return _with_notice(
+        session.audio_trashed_at + timedelta(days=trash_retention_days),
+        session.audio_deletion_warned_at,
+    )
+
+
+def audio_deletion_due(
+    session: Session, trash_retention_days: int, now: datetime
+) -> bool:
+    """May the sweep delete this session's trashed audio at *now*?
+
+    Its date has passed **and** its GMs were warned (#1589). The warning is a
+    condition, not a courtesy: the sweep and the warning are separate tasks,
+    and whichever ran first used to decide whether anybody was told.
+    """
+    at = permanent_deletion_at(session, trash_retention_days)
+    return at is not None and session.audio_deletion_warned_at is not None and at < now
 
 
 # ── A transcript in the bin (#680) ────────────────────────────────────────────
@@ -99,7 +138,22 @@ def transcript_permanent_deletion_at(
     """
     if session.transcript_trashed_at is None:
         return None
-    return session.transcript_trashed_at + timedelta(days=trash_retention_days)
+    return _with_notice(
+        session.transcript_trashed_at + timedelta(days=trash_retention_days),
+        session.transcript_deletion_warned_at,
+    )
+
+
+def transcript_deletion_due(
+    session: Session, trash_retention_days: int, now: datetime
+) -> bool:
+    """:func:`audio_deletion_due`, for a transcript in the bin."""
+    at = transcript_permanent_deletion_at(session, trash_retention_days)
+    return (
+        at is not None
+        and session.transcript_deletion_warned_at is not None
+        and at < now
+    )
 
 
 # ── What a retention window catches — the sweep and its preview (#778) ─────────
@@ -181,13 +235,18 @@ def audio_retention_anchor(session: Session) -> datetime | None:
     failed, when its audio was first received (``audio_received_at``, #798).
     Both are write-once. ``updated_at`` is the last fallback, for a failed row
     carrying neither (one imported from an older export): it moves on any
-    write to the row, so it is never preferred. ``None`` for anything else —
-    still uploading, say — which no window catches.
+    write to the row, so it is never preferred. ``ready`` without a processing
+    date is a failed run too, restored from the bin before #1589, and used to be
+    kept for ever. ``None`` for anything else — still uploading, say — which no
+    window catches.
     """
     processed_at = first_processed_at(session)
     if processed_at is not None:
         return processed_at
-    if session.audio_processing_status == AudioProcessingStatus.failed:
+    if session.audio_processing_status in (
+        AudioProcessingStatus.failed,
+        AudioProcessingStatus.ready,
+    ):
         if session.audio_received_at is not None:
             return session.audio_received_at
         if session.updated_at is not None:
@@ -207,11 +266,11 @@ def transcribed_successfully(session: Session) -> bool:
     which :func:`audio_window_catches` only catches once
     ``Session.content_approved_at`` is set.
 
-    Both halves are needed. ``ready`` alone is also what an administrator's
-    restore from the bin leaves, and that bin can hold a *failed* run's audio
-    (pass 2 of the sweep bins those after the window) — which was never
-    processed successfully and must stay out of this. A failed or unfinished
-    run (``failed``, ``processing``) is never ``ready``.
+    Both halves are needed. Until #1589 an administrator's restore from the bin
+    left ``ready`` on everything, a *failed* run's audio included, and rows like
+    that still exist: they were never processed successfully and must stay out
+    of this. A failed or unfinished run (``failed``, ``processing``) is never
+    ``ready``.
 
     Keyed on :func:`first_processed_at` since #791. That is not a change of
     meaning: the stamp is only ever set alongside ``transcript_updated_at``
@@ -278,8 +337,9 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     reaches only the backlog approved under another mode, or approved before
     the sweep next ran. A successfully transcribed recording nobody has
     approved yet is **never** caught here, however old it is: "until then the
-    audio stays" is the point of the mode, and the instance cap — not a
-    day count — is the only thing that can still limit it.
+    audio stays" is the point of the mode. The instance cap does not limit it
+    either: the cap ranks this mode as shorter than any number of days, so it
+    leaves the campaign's choice alone (#1590).
 
     A run that only ever *failed* (never ``transcribed_successfully``) is not
     "waiting on approval" — nothing will ever approve it — so it falls through
@@ -343,6 +403,86 @@ def transcript_window_catches(session: Session, policy: dict, now: datetime) -> 
     return transcript_window_elapsed(session, policy, now)
 
 
+def never_sent(session: Session) -> bool:
+    """Is this trashed or restored audio an in-person recording nobody finished?
+
+    The sweep gives such a session a path and a status so that it can go
+    through the trash (#1590), but it was never sent to be transcribed, so out
+    of the trash it goes back to having neither.
+    """
+    return (
+        session.recording_source == "room"
+        and session.audio_received_at is None
+        and session.audio_processed_at is None
+        and session.transcript is None
+    )
+
+
+async def _unfinished_room_recordings(
+    db, *, campaign_id=None, session_id=None
+) -> list[tuple[Session, datetime]]:
+    """In-person recordings that were started and never sent (#1590).
+
+    Parts are uploaded as they are recorded, before the GM presses Finish, and
+    until then the session has no status and no audio path. A closed tab
+    therefore left voices on the server that no window could see. Each comes
+    with when its last part was recorded.
+    """
+    from app.models.room_recording import RoomRecordingPart
+
+    last = (
+        select(
+            RoomRecordingPart.session_id,
+            func.max(
+                func.coalesce(RoomRecordingPart.closed_at, RoomRecordingPart.created_at)
+            ).label("at"),
+        )
+        .group_by(RoomRecordingPart.session_id)
+        .subquery()
+    )
+    query = (
+        select(Session, last.c.at)
+        .join(last, last.c.session_id == Session.id)
+        .where(
+            Session.audio_processing_status.is_(None),
+            Session.audio_file_path.is_(None),
+            Session.transcript.is_(None),
+        )
+    )
+    if campaign_id is not None:
+        query = query.where(Session.campaign_id == campaign_id)
+    if session_id is not None:
+        query = query.where(Session.id == session_id)
+    return [(row[0], row[1]) for row in (await db.execute(query)).all()]
+
+
+def _unfinished_expired(last_part_at: datetime, policy: dict, now: datetime) -> bool:
+    """The same number of days a failed run gets, counted from its last part.
+
+    Nobody will ever approve it, so under ``trash_after_approval`` it is
+    treated as a failed run is.
+    """
+    from app.services.settings_service import AUDIO_RETENTION_RETAIN_INDEFINITELY
+
+    if policy["audio_mode"] == AUDIO_RETENTION_RETAIN_INDEFINITELY:
+        return False
+    return last_part_at + timedelta(days=policy["audio_days"]) < now
+
+
+async def audio_is_caught(db, session: Session, policy: dict, now: datetime) -> bool:
+    """:func:`select_retention_catch`'s audio side, asked of one session.
+
+    For the sweep, which asks again once it holds the row's lock (#1588), and
+    for a restore, which says whether the audio will go straight back.
+    """
+    if audio_window_catches(session, policy, now):
+        return True
+    return any(
+        _unfinished_expired(at, policy, now)
+        for _, at in await _unfinished_room_recordings(db, session_id=session.id)
+    )
+
+
 @dataclass
 class RetentionCatch:
     """The sessions a retention policy reaches, per side."""
@@ -393,6 +533,16 @@ async def select_retention_catch(
         if session.campaign_id in skip_campaign_ids:
             continue
         if audio_window_catches(session, await policy_for(session.campaign_id), now):
+            catch.audio.append(session)
+
+    for session, last_part_at in await _unfinished_room_recordings(
+        db, campaign_id=campaign_id
+    ):
+        if session.campaign_id in skip_campaign_ids:
+            continue
+        if _unfinished_expired(
+            last_part_at, await policy_for(session.campaign_id), now
+        ):
             catch.audio.append(session)
 
     for session in (await db.execute(transcript_query)).scalars().all():

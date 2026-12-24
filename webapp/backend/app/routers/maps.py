@@ -29,13 +29,14 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_campaign_member, require_gm
 from app.database import get_db
 from app.models.map import Atlas, Map, MapMarker
 from app.models.user import User
-from app.services import files_service, map_audience, map_service
+from app.services import files_service, map_audience, map_service, trash_service
 from app.services.audience_service import (
     AudienceError,
     AudienceIn,
@@ -410,6 +411,7 @@ async def restore_atlas(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Take an atlas, with its maps, back out of the bin (GM only)."""
+    await trash_service.lock_row(db, Atlas, atlas_id)
     atlas = await map_service.get_atlas(db, atlas_id, include_deleted=True)
     if atlas is None or atlas.campaign_id != campaign_id:
         raise HTTPException(
@@ -442,6 +444,11 @@ async def restore_map(
 ) -> dict:
     """Take a map back out of the bin (GM only). A map whose atlas is in the
     bin comes back with the atlas, not before."""
+    # Its atlas first, in the purge's own order: that may take the map with it.
+    atlas_id = await db.scalar(select(Map.atlas_id).where(Map.id == map_id))
+    if atlas_id is not None:
+        await trash_service.lock_row(db, Atlas, atlas_id)
+    await trash_service.lock_row(db, Map, map_id)
     m = await map_service.get_map(db, map_id, include_deleted=True)
     if m is None or m.campaign_id != campaign_id:
         raise HTTPException(

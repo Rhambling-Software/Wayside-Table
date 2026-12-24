@@ -1570,6 +1570,7 @@ async def approve_session_content(
     ):
         session.audio_processing_status = AudioProcessingStatus.trashed
         session.audio_trashed_at = datetime.now(timezone.utc)
+        session.audio_deletion_warned_at = None
         session.audio_trashed_by_id = current_user.id
 
     # Snapshot fields needed for the bot notify before commit clears lazy state.
@@ -1855,6 +1856,14 @@ async def restore_transcript(
 
     409 when the transcript is not in the bin.
     """
+    from app.services import trash_service
+
+    # The sweep may be destroying it right now: wait, then look (#1588).
+    if await trash_service.lock_row(db, Session, session_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
+        )
     if not transcript_in_bin(session):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

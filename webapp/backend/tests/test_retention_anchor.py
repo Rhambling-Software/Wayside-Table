@@ -454,7 +454,10 @@ async def test_erasing_a_member_does_not_restart_everyone_elses_clock(
     assert "The water is rising." in session.transcript
     assert "I climb the mast." not in session.transcript
 
-    # Past the bin's grace, the sweep destroys it — text and rows.
+    # Past the bin's grace, and warned about in time, the sweep destroys it —
+    # text and rows.
+    session.transcript_deletion_warned_at = REF + timedelta(days=7 + 4)
+    await db.commit()
     clock["now"] = REF + timedelta(days=7 + 8)
     await _enforce_retention_async()
     await db.refresh(session)

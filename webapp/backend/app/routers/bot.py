@@ -31,6 +31,7 @@ from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.schemas.safety import SAFETY_SUBMISSION_TEXT_MAX, SafetySubmissionSent
 from app.services import (
+    campaign_service,
     reprocess_service,
     attendance_service,
     discord_delivery_service,
@@ -127,6 +128,22 @@ async def _is_member(
     )
 
 
+async def _live_session(db: AsyncSession, session_id: uuid.UUID) -> Session | None:
+    """The session, or None when there is none or its campaign is in the trash.
+
+    The bot has no session cookie, so ``_reject_if_trashed`` never sees it. Every
+    route here that takes a session id reads it through this (#1592), except the
+    two that must not lose what the bot hands them: ``bot_upload_audio`` and
+    ``bot_set_summary_message_id``.
+    """
+    session = await db.get(Session, session_id)
+    if session is None:
+        return None
+    if await campaign_service.get_live_campaign(db, session.campaign_id) is None:
+        return None
+    return session
+
+
 async def _session_for_member(
     db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID
 ) -> Session:
@@ -136,7 +153,7 @@ async def _session_for_member(
     channel can hold people from outside the campaign, so everything the bot
     writes for a person goes through this (#1616).
     """
-    session = await db.get(Session, session_id)
+    session = await _live_session(db, session_id)
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -236,11 +253,14 @@ async def _get_guild_owned_session(
     db: AsyncSession,
     session_id: uuid.UUID,
     guild_id: str,
+    *,
+    even_in_trash: bool = False,
 ) -> Session:
     """Load a session and require its campaign to be bound to *guild_id*.
 
     A session owned by another guild raises the same 404 as a session that does
-    not exist — the caller must not be able to probe for foreign session IDs.
+    not exist — the caller must not be able to probe for foreign session IDs. So
+    does one whose campaign is in the trash, unless *even_in_trash*.
     """
     session = await db.get(Session, session_id)
     if session is None:
@@ -250,7 +270,11 @@ async def _get_guild_owned_session(
         )
 
     campaign = await db.get(Campaign, session.campaign_id)
-    if campaign is None or campaign.guild_id != guild_id:
+    if (
+        campaign is None
+        or campaign.guild_id != guild_id
+        or (campaign.deleted_at is not None and not even_in_trash)
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that session. Check the link and try again.",
@@ -300,9 +324,16 @@ async def bot_upcoming_sessions(
         Session.status == SessionStatus.confirmed,
         Session.confirmed_time >= now,
         Session.confirmed_time <= window_end,
+        Campaign.deleted_at.is_(None),
     )
     total = int(
-        await db.scalar(select(func.count()).select_from(Session).where(*window)) or 0
+        await db.scalar(
+            select(func.count())
+            .select_from(Session)
+            .join(Campaign, Campaign.id == Session.campaign_id)
+            .where(*window)
+        )
+        or 0
     )
     response.headers["X-Total-Count"] = str(total)
 
@@ -343,13 +374,14 @@ async def bot_linked_users(
     rows = await db.execute(
         select(User, PlatformLink)
         .join(CampaignMember, CampaignMember.user_id == User.id)
+        .join(Campaign, Campaign.id == CampaignMember.campaign_id)
         .join(
             PlatformLink,
             (PlatformLink.user_id == User.id)
             & (PlatformLink.platform == PlatformType.discord)
             & (PlatformLink.verified_at.is_not(None)),
         )
-        .where(CampaignMember.campaign_id == campaign_id)
+        .where(CampaignMember.campaign_id == campaign_id, Campaign.deleted_at.is_(None))
     )
     return [
         LinkedUserItem(
@@ -614,7 +646,7 @@ async def bot_withdraw_attendance(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
-    session = await db.get(Session, session_id)
+    session = await _live_session(db, session_id)
     if (
         session is None
         or not attendance_service.rsvp_is_open(session)
@@ -672,7 +704,7 @@ async def bot_session_timeslots(
 
     from app.models.vote import Availability, Vote
 
-    session = await db.get(Session, session_id)
+    session = await _live_session(db, session_id)
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1315,6 +1347,7 @@ async def bot_guild_session_history(
         .join(Campaign, Campaign.id == Session.campaign_id)
         .where(
             Campaign.guild_id == guild_id,
+            Campaign.deleted_at.is_(None),
             Session.status == SessionStatus.completed,
             Session.summary.isnot(None),
             summary_cleared_for_discord_sql(),
@@ -1474,12 +1507,16 @@ async def bot_session_summary(
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
-    if session is None:
+    campaign = (
+        await campaign_service.get_live_campaign(db, session.campaign_id)
+        if session is not None
+        else None
+    )
+    if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that session. Check the link and try again.",
         )
-    campaign = await db.get(Campaign, session.campaign_id)
     return _session_summary_response(session, campaign)
 
 
@@ -1708,9 +1745,15 @@ async def bot_upload_audio(
     The Celery worker transcribes each speaker, merges an attributed transcript,
     and summarises.
     """
+    from app.services import audio_files
     from app.services.audio_path_service import validate_audio_path
 
-    session = await _get_guild_owned_session(db, session_id, data.guild_id)
+    # Taken even when the campaign went to the trash while it was recording. A
+    # refusal would leave the audio on disk with no session pointing at it, where
+    # neither retention nor a restored campaign's GM would find it.
+    session = await _get_guild_owned_session(
+        db, session_id, data.guild_id, even_in_trash=True
+    )
 
     # Path traversal guard at intake — the Celery task re-validates.
     try:
@@ -1752,6 +1795,11 @@ async def bot_upload_audio(
 
     previous = reprocess_service.snapshot(session)
     session.audio_file_path = str(session_dir)
+    # New audio, whatever the old audio's trip through the trash had recorded:
+    # left behind, those stamps would have it deleted unwarned later (#1589).
+    audio_files.clear_trash_stamps(session)
+    if session.recording_source == "room":
+        session.recording_source = None
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
     # Write-once (#798): a failed run's retention clock starts when its audio
@@ -1872,7 +1920,12 @@ async def bot_recording_test_audio(
 
     test = await db.get(RecordingTest, test_id)
     campaign = await db.get(Campaign, test.campaign_id) if test is not None else None
-    if test is None or campaign is None or campaign.guild_id != data.guild_id:
+    if (
+        test is None
+        or campaign is None
+        or campaign.guild_id != data.guild_id
+        or campaign.deleted_at is not None
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that bot test. Check the link and try again.",
@@ -1942,6 +1995,8 @@ async def bot_set_summary_message_id(
     before the upgrade, and the ids already stored are what lets approval
     delete those older drafts.
     """
+    # A plain read, even for a campaign in the trash: the post is already up, and
+    # after a restore this id is the only way to take it down.
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
@@ -2151,7 +2206,7 @@ async def bot_delete_transcript_feedback(
             TranscriptFeedback.user_id == link.user_id,
         )
     )
-    if row is not None:
+    if row is not None and await _live_session(db, session_id) is not None:
         await db.delete(row)
         await db.commit()
     return {"detail": "feedback removed"}
@@ -2181,7 +2236,7 @@ async def bot_create_lore_proposals(
     from app.models.lore_entry import LoreType
     from app.services import lore_service
 
-    session = await db.get(Session, session_id)
+    session = await _live_session(db, session_id)
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -2625,7 +2680,10 @@ async def bot_get_file(
         )
 
     entry = await db.get(LoreEntry, attachment.lore_entry_id)
-    if entry is None:
+    if (
+        entry is None
+        or await campaign_service.get_live_campaign(db, entry.campaign_id) is None
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that. Check the link and try again.",

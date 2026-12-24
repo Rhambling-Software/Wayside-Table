@@ -603,14 +603,19 @@ async def expire_due_offers(db: AsyncSession) -> int:
     """Resolve every open campaign and server offer past its expiry (#1178).
 
     What a GET used to do on read. Idempotent: a resolved offer is no longer
-    open. Commits once at the end; returns how many it resolved.
+    open. Commits once at the end; returns how many it resolved. An offer for a
+    campaign in the trash waits, so nobody is told about a deleted campaign; the
+    first run after a restore resolves it.
     """
     now = _utcnow()
     n = 0
     campaign_offers = await db.scalars(
-        select(CampaignOwnershipOffer).where(
+        select(CampaignOwnershipOffer)
+        .join(Campaign, Campaign.id == CampaignOwnershipOffer.campaign_id)
+        .where(
             CampaignOwnershipOffer.resolved_at.is_(None),
             CampaignOwnershipOffer.expires_at <= now,
+            Campaign.deleted_at.is_(None),
         )
     )
     for offer in list(campaign_offers):

@@ -370,9 +370,8 @@ class Session(Base):
         DateTime(timezone=True), nullable=True
     )
     # When the audio was removed from disk for good (SESS-3, #730): stamped
-    # beside the move to the terminal ``approved`` state by both sweeps that
-    # delete it (``cleanup_trashed_audio`` and the retention sweep's first
-    # pass). The session page says "Deleted on 12 June". NULL for audio deleted
+    # beside the move to the terminal ``approved`` state by the retention
+    # sweep's first pass, the only thing that deletes it. The session page says "Deleted on 12 June". NULL for audio deleted
     # before the column existed — the date was never recorded — and for audio
     # that is still somewhere; it means something only while the status is
     # ``approved``.

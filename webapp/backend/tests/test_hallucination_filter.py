@@ -770,7 +770,7 @@ def build_seam(monkeypatch, tmp_path) -> dict:
     async def _no_campaign(*a, **k):
         return None
 
-    monkeypatch.setattr(campaign_service, "get_live_campaign", _no_campaign)
+    monkeypatch.setattr(campaign_service, "get_campaign_even_in_trash", _no_campaign)
     monkeypatch.setattr(
         game_system_service, "resolve_system_prompt_context", _no_campaign
     )

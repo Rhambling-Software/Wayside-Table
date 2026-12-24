@@ -39,7 +39,12 @@ from app.limiter import limiter
 from app.models.session import Session
 from app.models.session_attendance import RsvpStatus
 from app.models.user import User
-from app.services import attendance_service, email_tokens, notification_settings_service
+from app.services import (
+    attendance_service,
+    campaign_service,
+    email_tokens,
+    notification_settings_service,
+)
 from app.services.email_tokens import CALENDAR_INVITES_WHAT, DIGEST_WHAT
 from app.services.session_label import display_title
 
@@ -207,8 +212,8 @@ async def _answer_context(
     """The user, the session a token names, and what has become of it.
 
     Only a link that cannot be trusted reads as "run out" (404): a bad or old
-    token, a user or session that is gone, a reader no longer in the session's
-    campaign, or a session with no time set. Membership is checked before any
+    token, a user or session that is gone, a campaign in the trash, a reader no
+    longer in the session's campaign, or a session with no time set. Membership is checked before any
     state is revealed, so a lapsed member learns nothing about the session.
     Past that, the session says what it is: ``cancelled``, ``started`` (its
     time has passed) or ``open``."""
@@ -236,7 +241,10 @@ async def _answer_context(
             CampaignMember.user_id == user.id,
         )
     )
-    if member is None:
+    if (
+        member is None
+        or await campaign_service.get_live_campaign(db, session.campaign_id) is None
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=_RUN_OUT_DETAIL
         )

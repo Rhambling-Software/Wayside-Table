@@ -849,8 +849,9 @@ async def purge_campaign(db: AsyncSession, campaign: Campaign) -> None:
     """Permanently delete a campaign and everything cascading from it.
 
     The old `delete_campaign`, kept intact but moved behind the grace period.
-    The caller commits — the purge task batches several of these into one
-    transaction alongside the audit record of what went.
+    The caller commits. The purge task gives each campaign a transaction of its
+    own, with the audit record of what went, so one that cannot be deleted does
+    not hold back the others (#1588).
     """
     await db.delete(campaign)
 
@@ -873,6 +874,19 @@ async def get_live_campaign(
     if campaign is None or campaign.deleted_at is not None:
         return None
     return campaign
+
+
+async def get_campaign_even_in_trash(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+) -> Campaign | None:
+    """The campaign, whether or not it is in the trash (#1592).
+
+    For a recording being transcribed and summarised: the campaign only says
+    what language, system and names to write it with, and a campaign that is
+    restored keeps the result.
+    """
+    return await db.get(Campaign, campaign_id)
 
 
 def campaign_accepts_outbound(campaign: Campaign) -> bool:
@@ -900,8 +914,8 @@ def campaign_accepts_outbound(campaign: Campaign) -> bool:
     by hand — those still say what they were asked to say, because swallowing
     a button press is a worse bug than the one this fixes. What goes quiet is
     everything that fires with nobody in the loop: the reminder poller, the
-    at-risk warning, the three-day vote nudge, the recap email and the
-    end-of-session attendance post.
+    at-risk warning, the three-day vote nudge, the vote that closes itself, the
+    recap email and the end-of-session attendance post.
     """
     return not campaign.is_archived
 

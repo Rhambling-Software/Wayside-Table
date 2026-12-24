@@ -994,6 +994,7 @@ async def test_the_nightly_sweep_clears_a_transcript_the_cap_reaches(engine):
             refreshed.transcript_trashed_at = datetime.now(timezone.utc) - timedelta(
                 days=8
             )
+            refreshed.transcript_deletion_warned_at = refreshed.transcript_trashed_at
             await db.commit()
         await _enforce_retention_async()
 

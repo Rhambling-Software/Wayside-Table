@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
+    _reject_if_trashed,
     get_current_user,
     get_session_for_gm,
     require_campaign_member,
@@ -46,6 +47,7 @@ async def get_series_for_gm(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that series. Check the link and try again.",
         )
+    await _reject_if_trashed(db, series.campaign_id)
     member = await db.scalar(
         select(CampaignMember).where(
             CampaignMember.campaign_id == series.campaign_id,
@@ -80,6 +82,7 @@ async def get_series_for_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that series. Check the link and try again.",
         )
+    await _reject_if_trashed(db, series.campaign_id)
     member = await db.scalar(
         select(CampaignMember).where(
             CampaignMember.campaign_id == series.campaign_id,

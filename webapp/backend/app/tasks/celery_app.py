@@ -260,8 +260,8 @@ celery_app.conf.update(
             "schedule": crontab(hour=4, minute=10),
         },
         "enforce-retention": {
-            # Configurable audio/transcript retention (#119). Subsumes the legacy
-            # cleanup_trashed_audio grace-period sweep; idempotent + state-driven.
+            # Configurable audio/transcript retention (#119), and the only task
+            # that deletes trashed audio. Idempotent and state-driven.
             "task": "app.tasks.reminder_tasks.enforce_retention",
             "schedule": crontab(hour=4, minute=15),
         },

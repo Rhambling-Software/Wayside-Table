@@ -12420,15 +12420,15 @@ The rules are the GM route's (`reprocess_service`). The transcript and summary i
 
 ### `POST /api/admin/sessions/{session_id}/audio/restore`
 
-Restores a session's audio from the trash to `ready`.
+Takes a session's audio out of the trash and puts it back in the state it was in: `ready` if it was transcribed, `failed` if it wasn't, and no status at all for an in-person recording nobody finished.
 
 **Auth:** `require_admin`. No request body.
 
 **Path:** `session_id` (UUID).
 
-It clears the trashed time and who trashed it, so the GM sees the Approve button again.
+It clears the trashed time, who trashed it and the deletion warning. It doesn't change the campaign's window: `returns_to_bin` is `true` when the next nightly sweep will put the audio back in the trash, and `detail` then says so.
 
-**Response `200`:** `{"detail": "Audio restored to 'ready' state."}`
+**Response `200`:** `{"detail": "The audio is out of the trash.", "returns_to_bin": false}`
 
 - `404`: `"Quest Board can't find that session. Check the link and try again."`
 - `409`: `"Quest Board restores only audio that's in the trash. This session's audio is {status}."`

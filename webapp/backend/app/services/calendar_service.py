@@ -331,7 +331,7 @@ async def build_feed_for_user(db: AsyncSession, user_id: uuid.UUID) -> str:
     """Build the full multi-session VCALENDAR feed for a user's subscription.
 
     Includes sessions across every campaign the user is a member of (any
-    role), limited to FEED_STATUSES with a non-null confirmed_time within the
+    role) that is not in the trash, limited to FEED_STATUSES with a non-null confirmed_time within the
     last FEED_WINDOW_DAYS days (see module docstring for why the window
     exists).
     """
@@ -340,8 +340,10 @@ async def build_feed_for_user(db: AsyncSession, user_id: uuid.UUID) -> str:
     result = await db.execute(
         select(Session)
         .join(CampaignMember, CampaignMember.campaign_id == Session.campaign_id)
+        .join(Campaign, Campaign.id == Session.campaign_id)
         .where(
             CampaignMember.user_id == user_id,
+            Campaign.deleted_at.is_(None),
             Session.status.in_(FEED_STATUSES),
             Session.confirmed_time.isnot(None),
             Session.confirmed_time >= window_start,

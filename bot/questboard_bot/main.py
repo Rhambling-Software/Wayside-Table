@@ -847,8 +847,8 @@ def _cleanup_audio_temp(
     POST /audio, it writes a HANDOFF_MARKER file into the session dir — from
     that point the backend owns the directory (process_audio does NOT delete
     it on success; per its own docstring it stays on the volume until a GM
-    approves/trashes the session, with cleanup_trashed_audio handling
-    retention afterwards). A marked directory is skipped here regardless of
+    approves/trashes the session, with the backend's retention
+    sweep handling it afterwards). A marked directory is skipped here regardless of
     age — it may legitimately sit for days awaiting Whisper/Celery or GM
     review, and there is no age at which deleting it would be safe.
 
@@ -866,7 +866,7 @@ def _cleanup_audio_temp(
     runs after on_ready and finishes the handoff the crash interrupted.
 
     MP3 files are intentionally left in place — their lifecycle is managed
-    by the backend (cleanup_trashed_audio Celery Beat task).
+    by the backend (its retention sweep).
     """
     p = Path(audio_temp_dir)
     if not p.exists():

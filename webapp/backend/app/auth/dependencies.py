@@ -99,11 +99,15 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     new route added tomorrow is covered by construction, because it cannot
     authorise itself without passing through here.
 
-    What this does *not* cover, and what therefore filters explicitly instead:
-    the unauthenticated public analytics link, the bot's guild lookup, the
-    invite join (`invite_service.redeem_invite`, #643), and the scheduled tasks (which go through
-    `campaign_service.get_live_campaign`). Those are the four doors that do not
-    open with a session cookie.
+    A route that resolves its campaign from something else (a series, say) has
+    to call this itself.
+
+    What this does *not* cover, and what therefore filters explicitly instead,
+    is every door that does not open with a session cookie: the public analytics
+    link, the bot's routes (`_resolve_guild_campaign` and `_live_session` in
+    `routers/bot.py`), the invite join (`invite_service.redeem_invite`, #643),
+    the calendar feed, the answer link in an email, and the scheduled tasks
+    (which go through `campaign_service.get_live_campaign`).
 
     404 rather than 403: to everything outside the trash view, a deleted
     campaign does not exist. A missing campaign is left alone — that path

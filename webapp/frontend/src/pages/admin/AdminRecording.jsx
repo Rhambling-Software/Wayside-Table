@@ -439,6 +439,8 @@ function RecordingsTable() {
   const load = useAsync(fetchAdminRecordings, { immediate: true });
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
+  // A restore doesn't change the campaign's window, so it may last one night.
+  const [goesBack, setGoesBack] = useState(null);
   const rows = load.status === "done" ? load.result : [];
   const anyProcessing = rows.some((r) => r.audio_processing_status === "processing");
   usePoll(load.retry, 5000, { on: anyProcessing });
@@ -446,8 +448,10 @@ function RecordingsTable() {
   const act = async (fn, sessionId) => {
     setBusyId(sessionId);
     setError(null);
+    setGoesBack(null);
     try {
-      await fn(sessionId);
+      const done = await fn(sessionId);
+      if (done?.returns_to_bin) setGoesBack(done.detail);
       await load.retry();
     } catch (e) {
       setError(e.message);
@@ -459,6 +463,7 @@ function RecordingsTable() {
   return (
     <Section title={<><Icon name="record" /> On disk now</>}>
       {error && <Banner kind="warn" title="It didn’t go">{error}</Banner>}
+      {goesBack && <Banner kind="warn" title="Put back for tonight only">{goesBack}</Banner>}
       {load.failed ? (
         <Banner kind="warn" title="Quest Board couldn’t load the recordings" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (

@@ -56,6 +56,16 @@ TRANSCRIPT_READS = {
     ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async"): (
         "a column in a WHERE: binned transcripts that still have text"
     ),
+    ("tasks/reminder_tasks.py", "_warn_about_session"): (
+        "only whether a binned transcript still has text to warn about"
+    ),
+    # ── What to do with the audio, by whether it was ever written down ───────
+    ("retention.py", "_unfinished_room_recordings"): (
+        "a column in a WHERE: recordings that never produced any text"
+    ),
+    ("retention.py", "never_sent"): "only whether there is any text",
+    ("services/audio_files.py", "delete_trashed"): "only whether there is any text",
+    ("routers/admin.py", "restore_audio"): "only whether there is any text",
     # ── A person's rename must reach a binned transcript too (#1377) ─────────
     ("services/person_rename.py", "rename_person"): (
         "a writer: a real person's old name is rewritten in the stored words, "
