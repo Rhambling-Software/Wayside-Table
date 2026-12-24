@@ -196,6 +196,7 @@ quest-board/
 │   │
 │   ├── frontend/             # React SPA
 │   │   ├── nginx.conf        # Production: serves SPA + proxies /api and /auth
+│   │   ├── nginx-security-headers.conf  # Headers its server block and file locations share
 │   │   ├── vite.config.js
 │   │   └── src/
 │   │       ├── main.jsx      # React entry point

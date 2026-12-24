@@ -164,6 +164,7 @@ RUN apk upgrade --no-cache \
     && rm /etc/nginx/conf.d/default.conf
 
 COPY webapp/frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY webapp/frontend/nginx-security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=frontend-builder /app/dist /usr/share/nginx/html
 
 EXPOSE 80

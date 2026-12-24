@@ -53,6 +53,7 @@ webapp/frontend/
     hooks/          # useAuth, useTheme
     pages/          # One file per route
   nginx.conf        # Production: serves SPA + proxies /api and /auth
+  nginx-security-headers.conf  # Headers shared by its server block and file locations
   # No per-component Dockerfile — see root Dockerfile (frontend-dev / frontend-prod targets)
 
 webapp/postgres/

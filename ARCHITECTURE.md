@@ -624,7 +624,7 @@ Both belong to Table mode and were added in 5.4.0 (In-Person Tables).
 | SSRF | `discord_webhook_url` is parsed as a real URL and checked against a Discord host allowlist when it's saved (campaign and admin settings), and again just before each server-side POST. The scheme must be `https`, the host one of discord.com, discordapp.com, ptb.discord.com or canary.discord.com, and the path `/api/webhooks/` |
 | Rate limiting | slowapi: 10 req/min on `/auth/*`, keyed by remote IP |
 | Security headers (API) | `SecurityHeadersMiddleware`: X-Frame-Options, X-Content-Type-Options, Referrer-Policy, CSP |
-| Security headers (SPA) | Nginx `add_header` directives in `nginx.conf` |
+| Security headers (SPA) | Nginx `add_header` directives in `nginx.conf` and `nginx-security-headers.conf` |
 | Secrets in responses | Global exception handler returns only `{"detail": "Internal server error"}` |
 | SQL injection | SQLAlchemy ORM with parameterized queries |
 | Dependency vulnerabilities | `pip-audit` pre-commit hooks for the backend and bot requirements |

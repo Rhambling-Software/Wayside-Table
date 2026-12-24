@@ -56,6 +56,7 @@ def test_frontend_only_skips_the_backend_and_bot(plan):
         "webapp/frontend/src/wiki/fillData.js",
         "webapp/frontend/src/calendar/cases.json",
         "webapp/frontend/nginx.conf",
+        "webapp/frontend/nginx-security-headers.conf",
         "webapp/frontend/package.json",
         "bot/questboard_bot/api_client.py",
         "tools/feedback-site/static/fill-data.js",
