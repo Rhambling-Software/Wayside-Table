@@ -1527,7 +1527,7 @@ Notes:
 #### Upgrading to 5.5.0
 
 Quest Board is called **Wayside Table** from this release (#1798). An existing
-install updates as usual, and three things need care:
+install updates as usual, and four things need care:
 
 - **Don't rename the directory the checkout is in**, unless you first add
   `COMPOSE_PROJECT_NAME=` with the current project name to `.env`. Compose names
@@ -1542,6 +1542,23 @@ install updates as usual, and three things need care:
 - **The repository moved** to `rbrooks/Wayside-Table`. The old address
   redirects. To update a checkout: `git remote set-url origin
   https://git.rhoving.com/rbrooks/Wayside-Table.git`.
+- **An install from before the database roles were split** may have two tables,
+  `npcs` and `npc_appearances`, that the administrative role still owns. The
+  update then says "Left out the index ix_npc_appearances_session_id" and goes
+  on. Everything works without it. To hand the tables over and add the index,
+  at any time after the update:
+
+  ```bash
+  docker compose exec -T db psql -v ON_ERROR_STOP=1 \
+    -U questboard_admin -d questboard <<'SQL'
+  ALTER TABLE npcs OWNER TO questboard_migrate;
+  ALTER TABLE npc_appearances OWNER TO questboard_migrate;
+  CREATE INDEX IF NOT EXISTS ix_npc_appearances_session_id
+    ON npc_appearances (session_id);
+  SQL
+  ```
+
+  Do this before a later release, whose migrations may need to change them.
 
 Names that only software reads stay as they were, so nothing has to be migrated
 and nobody is signed out: the `QUESTBOARD_*` and `QB_*` settings, the

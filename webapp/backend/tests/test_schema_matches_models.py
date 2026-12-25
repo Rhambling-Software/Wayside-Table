@@ -73,8 +73,10 @@ _REDUNDANT = """
             = string_to_array(i.indclass::text, ' ')"""
 
 
-def _url(name: str) -> str:
+def _url(name: str, role: str | None = None) -> str:
     url = make_url(TEST_DATABASE_URL).set(database=name)
+    if role:
+        url = url.set(username=role, password=role)
     return url.render_as_string(hide_password=False)
 
 
@@ -82,11 +84,11 @@ async def _connect(name: str):
     return await asyncpg.connect(_url(name).replace("+asyncpg", ""))
 
 
-def _alembic(database: str, *args: str) -> None:
+def _alembic(database: str, *args: str, role: str | None = None) -> str:
     env = {
         **os.environ,
-        "DATABASE_URL": _url(database),
-        "DATABASE_MIGRATE_URL": _url(database),
+        "DATABASE_URL": _url(database, role),
+        "DATABASE_MIGRATE_URL": _url(database, role),
     }
     done = subprocess.run(
         [sys.executable, "-m", "alembic", *args],
@@ -97,6 +99,7 @@ def _alembic(database: str, *args: str) -> None:
         timeout=300,
     )
     assert done.returncode == 0, done.stderr[-3000:]
+    return done.stderr
 
 
 async def _described(database: str) -> dict[str, set[str]]:
@@ -161,3 +164,49 @@ async def test_every_migration_can_be_undone_and_done_again(built):
     assert (left["columns"], left["enums"]) == (set(), set())
     _alembic(built.migrated, "upgrade", "head")
     assert await _described(built.migrated) == before
+
+
+def _hand_over_sql(role: str) -> str:
+    """The commands "Upgrading to 5.5.0" gives, for this test's own role."""
+    guide = (_BACKEND.parents[1] / "docs" / "OPERATIONS.md").read_text("utf-8")
+    section = guide.split("#### Upgrading to 5.5.0")[1].split("\n#### ")[0]
+    sql = section.split("<<'SQL'\n")[1].split("\n  SQL\n")[0]
+    assert "questboard_migrate" in sql
+    return sql.replace("questboard_migrate", f'"{role}"')
+
+
+async def test_the_migrations_run_where_another_role_owns_two_tables():
+    """As on an install whose NPC tables are older than its database roles."""
+    own = make_url(TEST_DATABASE_URL).database
+    name, role = f"own_{own}", f"own_role_{own}"
+    index = "ix_npc_appearances_session_id"
+    conn = await _connect(own)
+    try:
+        await conn.execute(f'drop database if exists "{name}" with (force)')
+        await conn.execute(f'drop role if exists "{role}"')
+        await conn.execute(f"create role \"{role}\" login password '{role}'")
+        await conn.execute(f'create database "{name}" owner "{role}"')
+        _alembic(name, "upgrade", "f1643a1b2c3d", role=role)
+        admin = await _connect(name)
+        try:
+            for table in ("npcs", "npc_appearances"):
+                await admin.execute(f"alter table {table} owner to current_user")
+                await admin.execute(f'grant all on {table} to "{role}"')
+
+            said = _alembic(name, "upgrade", "head", role=role)
+            assert f"Left out the index {index}" in said
+            left_out = (await _described(name))["indexes"]
+            assert not any(index in line for line in left_out)
+            _alembic(name, "downgrade", "f1643a1b2c3d", role=role)
+            _alembic(name, "upgrade", "head", role=role)
+
+            await admin.execute(_hand_over_sql(role))
+            added = (await _described(name))["indexes"] - left_out
+            assert [index in line for line in added] == [True]
+            _alembic(name, "downgrade", "f1643a1b2c3d", role=role)
+        finally:
+            await admin.close()
+    finally:
+        await conn.execute(f'drop database if exists "{name}" with (force)')
+        await conn.execute(f'drop role if exists "{role}"')
+        await conn.close()

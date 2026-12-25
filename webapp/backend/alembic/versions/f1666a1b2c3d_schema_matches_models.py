@@ -11,6 +11,12 @@
   player wrote were still there and in every backup, where erasing the
   player's data could not reach them.
 
+**A table another role owns** keeps its indexes as they are. Some older
+installs have ``npcs`` and ``npc_appearances`` from before the database roles
+were split, owned by the administrative role, and only an owner may add an
+index. It only makes a delete quicker, so the update goes on without it;
+"Upgrading to 5.5.0" in ``docs/OPERATIONS.md`` says how to add it.
+
 **Downgrade** puts the indexes and the empty columns back. What the columns
 held is not kept: it is a player's own text from before #330, and the live
 copy is in ``campaign_characters``.
@@ -23,6 +29,8 @@ Create Date: 2026-12-25
 
 from __future__ import annotations
 
+import logging
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
@@ -33,6 +41,8 @@ revision = "f1666a1b2c3d"
 down_revision = "f1643a1b2c3d"
 branch_labels = None
 depends_on = None
+
+log = logging.getLogger("alembic.runtime.migration")
 
 #: (index, table, column), each covered by another index of its table.
 REDUNDANT = (
@@ -89,9 +99,30 @@ OLD_TEXT_COLUMNS = (
 OLD_PAGE_FK = "fk_campaign_members_character_lore_entry_id_lore_entries"
 
 
+def _owned(table: str) -> bool:
+    """Whether the role running this may change the table's indexes."""
+    return bool(
+        op.get_bind().scalar(
+            sa.text(
+                "select pg_has_role(current_user, relowner, 'USAGE') from pg_class "
+                "where relname = :table and relnamespace = 'public'::regnamespace"
+            ),
+            {"table": table},
+        )
+    )
+
+
 def upgrade() -> None:
     for name, table, column in ADDED:
-        op.create_index(name, table, [column])
+        if _owned(table):
+            op.create_index(name, table, [column])
+        else:
+            log.warning(
+                "Left out the index %s: another database role owns %s. See "
+                '"Upgrading to 5.5.0" in docs/OPERATIONS.md.',
+                name,
+                table,
+            )
     for name, table, _column in REDUNDANT:
         op.drop_index(name, table_name=table)
     for column in (*OLD_TEXT_COLUMNS, "character_lore_entry_id"):
@@ -118,4 +149,5 @@ def downgrade() -> None:
     for name, table, column in REDUNDANT:
         op.create_index(name, table, [column])
     for name, table, _column in ADDED:
-        op.drop_index(name, table_name=table)
+        if _owned(table):
+            op.drop_index(name, table_name=table, if_exists=True)
