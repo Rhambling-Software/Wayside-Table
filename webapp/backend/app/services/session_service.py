@@ -1191,6 +1191,24 @@ def upsert_canonical_name(
     return current
 
 
+async def _hold(db: AsyncSession, session: Session) -> None:
+    """Lock the session until the commit and read again what decides its next
+    status, so of two people changing it at once the second sees what the first
+    did (#1643)."""
+    await db.refresh(
+        session,
+        attribute_names=[
+            "status",
+            "scheduling_mode",
+            "confirmed_time",
+            "end_time",
+            "started_at",
+            "vote_closes_at",
+        ],
+        with_for_update=True,
+    )
+
+
 async def cancel_session(
     db: AsyncSession,
     session: Session,
@@ -1204,8 +1222,12 @@ async def cancel_session(
     has one "Why", the latest. The reason goes to the people told — the email
     and the bot's ``session_cancelled`` event (an additive ``reason``).
     """
+    await _hold(db, session)
     if session.status == SessionStatus.cancelled:
         raise ValueError("Session is already cancelled")
+    if session.status == SessionStatus.completed:
+        # Everyone would be told that a game they played is off (#1643).
+        raise ValueError("This session has been played, so it can’t be canceled.")
     reason = (reason or "").strip() or None
     session.vote_closes_at = None
     session.status = SessionStatus.cancelled
@@ -1443,6 +1465,7 @@ async def complete_session(
 
     Also fires the session_completed notification to the bot if applicable.
     """
+    await _hold(db, session)
     if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
         raise ValueError(
             f"Cannot complete a session with status '{session.status.value}'"
@@ -1535,6 +1558,7 @@ async def uncomplete_session(db: AsyncSession, session: Session) -> Session:
     When its time is already up, the clock would complete it again within five
     minutes, so it is marked for the poller to leave alone (#1636).
     """
+    await _hold(db, session)
     if session.status != SessionStatus.completed:
         raise ValueError(
             f"Cannot un-complete a session with status '{session.status.value}'"
@@ -1579,6 +1603,7 @@ async def uncancel_session(
     ``cancelled_by_id`` are left as they were, and ``uncancelled_at`` says the
     cancellation was undone.
     """
+    await _hold(db, session)
     if session.status != SessionStatus.cancelled:
         raise ValueError(
             f"Cannot reinstate a session with status '{session.status.value}'"
@@ -1636,6 +1661,7 @@ async def confirm_session(
 
     ``actor_id`` is the GM confirming by hand; auto-close passes none.
     """
+    await _hold(db, session)
     if session.status != SessionStatus.proposed:
         raise ValueError(
             f"Cannot confirm a session with status '{session.status.value}'"
@@ -1707,6 +1733,7 @@ async def reopen_session_for_voting(
     the non-responder reminder, and the Discord post. Two to five times; the
     router says so in the drawing's words.
     """
+    await _hold(db, session)
     reopenable = session.status in (
         SessionStatus.confirmed,
         SessionStatus.in_progress,
@@ -1729,6 +1756,7 @@ async def reopen_session_for_voting(
     await clear_answers(db, session.id)
     # A fresh vote gets its nudge afresh.
     session.vote_reminder_sent_at = None
+    session.all_voted_notified_at = None
 
     # Clear sent-reminder records so the poller treats this as a fresh session.
     sent = await db.execute(

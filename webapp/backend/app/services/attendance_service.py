@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import ColumnElement, and_, delete, exists, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
@@ -91,19 +92,7 @@ async def upsert_attendance(
     attended: bool,
 ) -> SessionAttendance:
     """Record the GM's word on whether *user_id* turned up."""
-    result = await db.execute(
-        select(SessionAttendance).where(
-            SessionAttendance.session_id == session_id,
-            SessionAttendance.user_id == user_id,
-        )
-    )
-    record = result.scalar_one_or_none()
-    if record is None:
-        record = SessionAttendance(
-            session_id=session_id,
-            user_id=user_id,
-        )
-        db.add(record)
+    record = await _get_or_create_row(db, session_id, user_id)
     record.attended = attended
     record.attended_set_at = datetime.now(timezone.utc)
     await db.commit()
@@ -117,16 +106,22 @@ async def upsert_attendance(
 async def _get_or_create_row(
     db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID
 ) -> SessionAttendance:
-    """Return the (session, user) attendance row, creating it if absent."""
-    record = await db.scalar(
-        select(SessionAttendance).where(
-            SessionAttendance.session_id == session_id,
-            SessionAttendance.user_id == user_id,
-        )
+    """Return the (session, user) attendance row, creating it if absent.
+
+    Two first answers at once (a double tap) make one row, not an error (#1643).
+    """
+    wanted = select(SessionAttendance).where(
+        SessionAttendance.session_id == session_id,
+        SessionAttendance.user_id == user_id,
     )
+    record = await db.scalar(wanted)
     if record is None:
-        record = SessionAttendance(session_id=session_id, user_id=user_id)
-        db.add(record)
+        await db.execute(
+            pg_insert(SessionAttendance)
+            .values(session_id=session_id, user_id=user_id)
+            .on_conflict_do_nothing(constraint="uq_session_attendance_session_user")
+        )
+        record = (await db.scalars(wanted)).one()
     return record
 
 

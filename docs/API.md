@@ -3012,7 +3012,7 @@ Replaces the caller's entire weekly availability set (up to 100 windows).
 }
 ```
 
-- `end_time` must be after `start_time`.
+- An `end_time` before `start_time` is on the next day: `20:00` to `01:00` runs past midnight. The two can't be the same.
 
 **Response `200`:** Updated `WeeklyAvailabilityResponse` (same shape as GET).
 
@@ -3271,7 +3271,7 @@ rows.
 
 ### `DELETE /api/sessions/{session_id}`
 
-Cancels a session (sets status to `cancelled`). Requires GM role. A canceled session is no longer selected by the reminder poller, so no further reminders fire. On bot-connected campaigns, the bot is notified.
+Cancels a session (sets status to `cancelled`). Requires GM role. A canceled session is no longer selected by the reminder poller, so no further reminders fire. A session that has been played is refused with `400`. On bot-connected campaigns, the bot is notified.
 
 **Response `204 No Content`**
 

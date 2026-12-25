@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field, model_validator
 class WeeklyAvailabilityWindow(BaseModel):
     """A single recurring weekly window in the user's own timezone.
 
-    ``weekday`` is 0=Monday .. 6=Sunday (``datetime.weekday()`` semantics).
+    ``weekday`` is 0=Monday .. 6=Sunday (``datetime.weekday()`` semantics). An
+    end before the start is on the next day: 20:00 to 01:00 (#1643).
     """
 
     weekday: int = Field(ge=0, le=6)
@@ -21,8 +22,8 @@ class WeeklyAvailabilityWindow(BaseModel):
 
     @model_validator(mode="after")
     def _validate_range(self) -> "WeeklyAvailabilityWindow":
-        if self.end_time <= self.start_time:
-            raise ValueError("The end time must be after the start time.")
+        if self.end_time == self.start_time:
+            raise ValueError("The start and end times are the same.")
         return self
 
 

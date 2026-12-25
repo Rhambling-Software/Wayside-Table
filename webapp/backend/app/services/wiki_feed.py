@@ -25,7 +25,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -134,14 +134,21 @@ def reader_view(
     )
 
 
-def encode_cursor(at: datetime) -> str:
-    return base64.urlsafe_b64encode(at.isoformat().encode()).decode().rstrip("=")
+def encode_cursor(event: WikiEvent) -> str:
+    """The last event looked at. The next page starts right after it, also
+    between two events of the same moment (#1651)."""
+    raw = f"{event.created_at.isoformat()} {event.id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
-def decode_cursor(cursor: str) -> datetime:
+def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
-        return datetime.fromisoformat(raw)
+        at, event_id = raw.split(" ")
+        when = datetime.fromisoformat(at)
+        if when.tzinfo is None:
+            raise ValueError("no time zone")
+        return when, uuid.UUID(event_id)
     except (ValueError, UnicodeDecodeError) as exc:
         raise ValueError("That cursor isn't one this list gave out.") from exc
 
@@ -195,7 +202,9 @@ async def list_recent(
     if kinds is not None:
         conditions.append(WikiEvent.kind.in_(kinds))
     if cursor is not None:
-        conditions.append(WikiEvent.created_at < decode_cursor(cursor))
+        conditions.append(
+            tuple_(WikiEvent.created_at, WikiEvent.id) < decode_cursor(cursor)
+        )
     if not viewer.is_gm:
         # A trashed page is not theirs to read at all, and neither is news of
         # its deletion.
@@ -226,11 +235,14 @@ async def list_recent(
             versions[v.id] = v
 
     out: list[RecentChange] = []
-    next_cursor: datetime | None = None
+    # Where the next page starts, when there may be one.
+    last: WikiEvent | None = None
+    more = len(rows) == _CANDIDATE_LIMIT
     for event, entry in rows:
         if len(out) >= limit:
-            next_cursor = event.created_at
+            more = True
             break
+        last = event
         if event.kind in ("updated", "renamed") and event.version_id is not None:
             version = versions.get(event.version_id)
             if version is not None:
@@ -258,13 +270,9 @@ async def list_recent(
                 is_gm_only=event.kind == "deleted" or page_audience.kind == "gm",
             )
         )
-    else:
-        # The loop ran to the end of the candidates without filling the page.
-        # If that end was the candidate cap rather than the table's own end,
-        # there may be more beyond it that per-reader filtering hasn't seen
-        # yet, so the next page still has somewhere to continue from.
-        next_cursor = rows[-1][0].created_at if len(rows) == _CANDIDATE_LIMIT else None
-    return out, (encode_cursor(next_cursor) if next_cursor is not None else None)
+    # The candidate limit reached is not the end either: there may be events
+    # past it that this reader can see.
+    return out, (encode_cursor(last) if more and last is not None else None)
 
 
 __all__ = [

@@ -22,12 +22,14 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 from sqlalchemy.orm.attributes import flag_modified
 
+from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry
+from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session, SessionStatus
 from app.models.world_calendar import (
     SOURCE_COPIED,
@@ -457,6 +459,9 @@ async def check_change(
     return check_payload(check(cal.definition if cal else None, new_defn, uses))
 
 
+STALE = "The calendar was changed since you opened it. Reload it and try again."
+
+
 async def save_calendar(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -472,7 +477,21 @@ async def save_calendar(
     ``ValueError`` for a stale revision or a bad ``source``."""
     if source not in SOURCES and source not in engine.PRESET_KEYS:
         raise ValueError(f"unknown calendar source '{source}'")
-    cal = await get_calendar(db, campaign_id)
+    opened = await get_calendar(db, campaign_id)
+    # One save at a time, against the calendar as the one before left it: two
+    # GMs saving at once both passed the revision check (#1651).
+    await db.execute(
+        select(Campaign.id)
+        .where(Campaign.id == campaign_id)
+        .with_for_update(key_share=True)
+    )
+    cal = await db.scalar(
+        select(WorldCalendar)
+        .where(WorldCalendar.campaign_id == campaign_id)
+        .execution_options(populate_existing=True)
+    )
+    if (opened is None) != (cal is None):
+        raise ValueError(STALE)
     if cal is None:
         cal = WorldCalendar(
             id=uuid.uuid4(),
@@ -488,9 +507,7 @@ async def save_calendar(
         return cal
 
     if expected_revision is not None and expected_revision != cal.revision:
-        raise ValueError(
-            "The calendar was changed since you opened it. Reload it and try again."
-        )
+        raise ValueError(STALE)
     old_defn = cal.definition
     uses = await collect_uses(db, campaign_id)
     result = check(old_defn, new_defn, uses)
@@ -576,6 +593,59 @@ async def _rewrite_dates(
         # Not an edit of the page: leave its updated_at where it was.
         flag_modified(entry, "updated_at")
 
+    await _rewrite_version_dates(db, campaign_id, old_defn, new_defn)
+
+
+async def _rewrite_version_dates(
+    db: AsyncSession, campaign_id: uuid.UUID, old_defn: dict, new_defn: dict | None
+) -> None:
+    """The same for the pages' old versions, so restoring one brings back the
+    day it named (#1651).
+
+    An old version never stops a calendar change. A date the new calendar can't
+    hold, or any date when the calendar goes (``new_defn`` None), becomes a
+    named age with the date's words, in its old place.
+    """
+    versions = (
+        await db.execute(
+            select(LoreEntryVersion.id, LoreEntryVersion.timeline_events)
+            .join(LoreEntry, LoreEntry.id == LoreEntryVersion.lore_entry_id)
+            .where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntryVersion.timeline_events.contains([{"world_date": {}}]),
+            )
+        )
+    ).all()
+    for version_id, events in versions:
+        moved = [_moved_event(e, old_defn, new_defn) for e in events]
+        if moved != events:
+            await db.execute(
+                update(LoreEntryVersion)
+                .where(LoreEntryVersion.id == version_id)
+                .values(timeline_events=moved)
+            )
+
+
+def _moved_event(event: Any, old_defn: dict, new_defn: dict | None) -> Any:
+    """One old version's timeline event, with its date in the new calendar."""
+    date = event.get("world_date") if isinstance(event, dict) else None
+    if not isinstance(date, dict):
+        return event
+    if new_defn is not None:
+        try:
+            [d] = engine.remap_dates(old_defn, new_defn, [clean_date(date)])
+            return {**event, "world_date": event_date(new_defn, d)}
+        except (engine.CalendarError, ValueError):
+            pass
+    try:
+        named = {
+            "label": age_label(engine.format_date(old_defn, clean_date(date))),
+            "sort": engine.to_sort(old_defn, clean_date(date)),
+        }
+    except (engine.CalendarError, ValueError):
+        return event
+    return {**{k: v for k, v in event.items() if k != "world_date"}, "named_age": named}
+
 
 async def delete_calendar(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
     """Remove the calendar once no date uses it. Returns False when a date does
@@ -585,6 +655,7 @@ async def delete_calendar(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
         return True
     if await collect_uses(db, campaign_id):
         return False
+    await _rewrite_version_dates(db, campaign_id, cal.definition, None)
     await db.delete(cal)
     await db.flush()
     return True

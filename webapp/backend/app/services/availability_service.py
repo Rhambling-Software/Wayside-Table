@@ -73,9 +73,15 @@ def _weekly_verdict(windows: list[UserWeeklyAvailability], local_dt: datetime) -
     weekday = local_dt.weekday()  # 0=Mon .. 6=Sun
     local_time = local_dt.time()
     for window in windows:
-        if (
-            window.weekday == weekday
-            and window.start_time <= local_time <= window.end_time
+        if window.start_time < window.end_time:
+            if (
+                window.weekday == weekday
+                and window.start_time <= local_time <= window.end_time
+            ):
+                return AVAILABLE
+        # It runs past midnight, into the next day (#1643).
+        elif (window.weekday == weekday and local_time >= window.start_time) or (
+            (window.weekday + 1) % 7 == weekday and local_time <= window.end_time
         ):
             return AVAILABLE
     return UNAVAILABLE

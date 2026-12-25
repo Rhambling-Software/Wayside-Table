@@ -270,9 +270,11 @@ function YouSection({ user, refreshUser }) {
 /** What is wrong with a weekly time, or null (#1681): the server refuses the whole list for one of these. */
 function timeProblem({ start_time: from, end_time: until }) {
   if (!from || !until) return "Enter both times.";
-  if (until.slice(0, 5) > from.slice(0, 5)) return null;
-  return "The end is not after the start. To play past midnight, end this one at 23:59 and add a time from 00:00 the next day.";
+  return until.slice(0, 5) === from.slice(0, 5) ? "The start and end times are the same." : null;
 }
+
+/** Whether a weekly time runs past midnight: 20:00 to 01:00 (#1643). */
+const pastMidnight = ({ start_time: from, end_time: until }) => !!from && !!until && until.slice(0, 5) < from.slice(0, 5);
 
 /**
  * The weekly times, saved as one list that replaces the stored one. So nothing
@@ -365,6 +367,7 @@ function WeeklyTimes() {
                   onChange={(e) => update(idx, "end_time", e.target.value)}
                   {...wrong}
                 />
+                {pastMidnight(w) && <span className="muted">the next day</span>}
                 <span className="grow" />
                 {/* The visible word is the start of the accessible name, or the
                     two disagree and WCAG 2.5.3 is broken. */}

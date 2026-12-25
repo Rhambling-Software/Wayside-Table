@@ -3,7 +3,7 @@
  * lane 8 PR P2, #734).
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import Recent from "./Recent.jsx";
@@ -83,4 +83,41 @@ it("re-queries the server when a filter chip is picked", async () => {
     "campaign-1",
     expect.objectContaining({ filter: "revealed" }),
   );
+});
+
+it("shows older changes when asked, and keeps the ones above (#1651)", async () => {
+  const change = (id, title) => ({ id, kind: "updated", lore_entry_id: id, title, actor_id: "u-dana", created_at: "2026-09-20T00:00:00Z", is_gm_only: false });
+  api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: "player" }]);
+  api.fetchWikiRecent
+    .mockResolvedValueOnce({ items: [change("c1", "Odile Marsh")], next_cursor: "after-c1" })
+    .mockRejectedValueOnce(new Error("Failed to fetch"))
+    .mockResolvedValueOnce({ items: [change("c2", "Kettlebridge")], next_cursor: null });
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <Recent />
+    </MemoryRouter>,
+  );
+
+  await user.click(await screen.findByRole("button", { name: "Show older" }));
+  expect(await screen.findByText(/couldn’t load the older changes/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Show older" }));
+
+  expect(await screen.findByRole("link", { name: "Kettlebridge" })).toBeInTheDocument();
+  expect(api.fetchWikiRecent).toHaveBeenLastCalledWith("campaign-1", { filter: undefined, cursor: "after-c1", limit: 50 });
+  expect(screen.getByRole("link", { name: "Odile Marsh" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("link", { name: "Kettlebridge" })).toHaveFocus());
+});
+
+it("still offers older changes when the reader can see none of the newest (#1651)", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: "player" }]);
+  api.fetchWikiRecent.mockResolvedValue({ items: [], next_cursor: "further" });
+  render(
+    <MemoryRouter>
+      <Recent />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByRole("button", { name: "Show older" })).toBeInTheDocument();
+  expect(screen.queryByText(/Nothing has changed yet/)).not.toBeInTheDocument();
 });

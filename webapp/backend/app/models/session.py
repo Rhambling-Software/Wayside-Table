@@ -246,6 +246,11 @@ class Session(Base):
     vote_reminder_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When the GM was told everyone has voted, once for each vote (#1643).
+    # Starting the vote again clears it.
+    all_voted_notified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # The nudge to people who have not answered "Are you in?" (#1158, D302,
     # D303). ``rsvp_nudged_at`` is when one last went, from the GM's button or
     # the automatic one: the 12-hour limit's clock. ``rsvp_auto_nudged_for`` is

@@ -272,8 +272,10 @@ def _resolve(header: Header, roster: Roster | None) -> tuple[Audience, list[str]
 
 
 def normalise(text: str | None) -> str:
-    """Line endings to ``\\n``. Every comparison here is on normalised text."""
-    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    """Line endings to ``\\n``, and no NUL characters, which some pasted text
+    has and the database refuses (#1651). Every comparison here is on
+    normalised text."""
+    return (text or "").replace("\0", "").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def marker_lead(line: str) -> str:

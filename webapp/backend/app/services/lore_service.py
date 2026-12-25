@@ -992,7 +992,8 @@ async def create_lore_entry_draft(
         created_by=creator_id,
         entry_type=entry_type,
         title=title,
-        body=body,
+        # No NUL characters, which the database refuses (#1651).
+        body=body.replace("\0", ""),
         linked_session_id=linked_session_id,
         pronouns=pronouns,
         sidebar_fields=sidebar_fields or [],

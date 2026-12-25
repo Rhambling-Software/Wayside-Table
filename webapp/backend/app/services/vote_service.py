@@ -4,11 +4,12 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
+from app.models.session import Session
 from app.models.timeslot import TimeSlot
 from app.models.vote import Availability, Vote
 from app.services.session_label import display_title
@@ -145,6 +146,24 @@ async def _enqueue_vote_notification(task, **kwargs) -> None:
         )
 
 
+async def _first_time_all_voted(db: AsyncSession, session_id: uuid.UUID) -> bool:
+    """Whether this vote's "everyone has voted" is still to be sent, and mark it
+    sent. One ``UPDATE``, so two last votes at once send it once. Commits."""
+    marked = await db.scalar(
+        update(Session)
+        .where(Session.id == session_id, Session.all_voted_notified_at.is_(None))
+        # Not an edit of the session.
+        .values(
+            all_voted_notified_at=datetime.now(timezone.utc),
+            updated_at=Session.updated_at,
+        )
+        .returning(Session.id)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return marked is not None
+
+
 async def notify_vote_cast(
     db: AsyncSession,
     session,
@@ -215,9 +234,18 @@ async def notify_vote_cast(
         return
 
     if mode == "all_voted":
+        # People still in the campaign only: a former member's old vote stood
+        # in for a player who hadn't voted yet (#1643).
         voter_count = await db.scalar(
             select(func.count(Vote.user_id.distinct()))
             .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
+            .join(
+                CampaignMember,
+                and_(
+                    CampaignMember.user_id == Vote.user_id,
+                    CampaignMember.campaign_id == session.campaign_id,
+                ),
+            )
             .where(TimeSlot.session_id == session.id)
         )
         member_count = await db.scalar(
@@ -225,7 +253,12 @@ async def notify_vote_cast(
                 CampaignMember.campaign_id == session.campaign_id
             )
         )
-        if voter_count and member_count and voter_count >= member_count:
+        if (
+            voter_count
+            and member_count
+            and voter_count >= member_count
+            and await _first_time_all_voted(db, session.id)
+        ):
             await _enqueue_vote_notification(
                 send_vote_notification,
                 campaign_name=campaign.name,

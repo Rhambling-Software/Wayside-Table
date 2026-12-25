@@ -388,7 +388,10 @@ async def finish_recording(
     ):
         from app.services import session_service
 
-        await session_service.complete_session(db, session)
+        try:
+            await session_service.complete_session(db, session)
+        except ValueError:
+            pass  # Completed or canceled at this moment. The audio still counts.
     await db.commit()
 
     from app.tasks.room_tasks import process_room_audio

@@ -24,6 +24,7 @@ class UserWeeklyAvailability(Base):
 
     ``weekday`` uses ``datetime.weekday()`` semantics (0=Monday .. 6=Sunday).
     ``start_time``/``end_time`` are wall-clock times in the user's own timezone.
+    An ``end_time`` before the ``start_time`` is on the next day (#1643).
     """
 
     __tablename__ = "user_weekly_availability"

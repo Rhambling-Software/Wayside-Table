@@ -23,6 +23,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy.exc import DBAPIError
 
 from app.config import settings
 from app.limiter import limiter
@@ -350,6 +351,26 @@ async def redis_unavailable_handler(request: Request, exc: Exception) -> JSONRes
             "detail": "Quest Board is briefly unavailable. Try again in a moment."
         },
         headers={"Retry-After": "2"},
+    )
+
+
+# ── Text the database can't store ────────────────────────────────────────────
+#: Postgres' codes for a NUL character in a text column and in a JSON one.
+_UNSTORABLE_TEXT = {"22021", "22P05"}
+
+
+@app.exception_handler(DBAPIError)
+async def unstorable_text_handler(request: Request, exc: DBAPIError) -> JSONResponse:
+    """A NUL character, as some text pasted from a PDF has, is the sender's to
+    fix, not a server error (#1651). Anything else is handled as before."""
+    if getattr(exc.orig, "sqlstate", None) not in _UNSTORABLE_TEXT:
+        raise exc
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "The text has a hidden character that Quest Board can’t save. "
+            "Paste it again as plain text."
+        },
     )
 
 

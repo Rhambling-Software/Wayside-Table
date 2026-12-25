@@ -231,6 +231,31 @@ async def _reject_name_alias_collision(
                 )
 
 
+async def _reject_taken_name(
+    db: AsyncSession, character: CampaignCharacter, name: str
+) -> None:
+    """Refuse renaming a character to another player's character's name.
+
+    Wiki text kept for one character is addressed by name, so it would name
+    both, and the next rename could hand it to the other player (#1651).
+    """
+    from app.services import wiki_links
+
+    if wiki_links.key(name) == wiki_links.key(character.name):
+        return
+    names = await db.scalars(
+        select(CampaignCharacter.name).where(
+            CampaignCharacter.campaign_id == character.campaign_id,
+            CampaignCharacter.id != character.id,
+        )
+    )
+    if any(wiki_links.key(n) == wiki_links.key(name) for n in names):
+        raise ValueError(
+            f"Another character in this campaign is already called {name}. "
+            "Add something to tell them apart."
+        )
+
+
 async def list_characters(
     db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID
 ) -> list[CampaignCharacter]:
@@ -361,6 +386,7 @@ async def update_character(
             await _reject_name_alias_collision(
                 db, character.campaign_id, name=cleaned, character_id=character.id
             )
+            await _reject_taken_name(db, character, cleaned)
         character.name = cleaned
         if old_name != cleaned:
             # Blocks written ":::for <old name>" follow the character (lane 8).

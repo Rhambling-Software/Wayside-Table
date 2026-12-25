@@ -733,7 +733,10 @@ async def deactivate_series(
         from app.services import session_service
 
         for s in future:
-            await session_service.cancel_session(db, s, by=by)
+            try:
+                await session_service.cancel_session(db, s, by=by)
+            except ValueError:
+                pass  # Canceled or completed by someone else at this moment.
 
 
 async def detach_session_from_series(db: AsyncSession, session: Session) -> Session:

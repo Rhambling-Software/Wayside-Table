@@ -417,16 +417,29 @@ describe("When you can play, when something fails (#1680, #1681, #1682)", () => 
     expect(when().queryByText(/^Saved/)).toBeNull();
   });
 
-  it("says what is wrong with a time past midnight beside it, without sending it", async () => {
+  it("saves a time that runs past midnight, and says it ends the next day (#1643)", async () => {
+    const LATE = { weekday: 5, start_time: "20:00:00", end_time: "01:00:00" };
+    api.replaceMyAvailability.mockClear();
+    api.replaceMyAvailability.mockResolvedValue({ windows: [LATE] });
+    api.fetchMyAvailability.mockResolvedValue({ windows: [FRIDAY, LATE] });
+    const user = userEvent.setup();
+    await open();
+    expect(when().getAllByText("the next day")).toHaveLength(1);
+    await user.click(when().getByRole("button", { name: "Save times" }));
+
+    expect(api.replaceMyAvailability).toHaveBeenCalledWith([FRIDAY, LATE]);
+  });
+
+  it("says a time that starts and ends at the same time is wrong, without sending it", async () => {
     api.replaceMyAvailability.mockClear();
     api.fetchMyAvailability.mockResolvedValue({
-      windows: [{ weekday: 5, start_time: "20:00:00", end_time: "01:00:00" }],
+      windows: [{ weekday: 5, start_time: "20:00:00", end_time: "20:00:00" }],
     });
     const user = userEvent.setup();
     await open();
     await user.click(when().getByRole("button", { name: "Save times" }));
 
-    expect(when().getByLabelText("Until, time 1")).toHaveAccessibleDescription(/end this one at 23:59/);
+    expect(when().getByLabelText("Until, time 1")).toHaveAccessibleDescription(/are the same/);
     expect(api.replaceMyAvailability).not.toHaveBeenCalled();
   });
 

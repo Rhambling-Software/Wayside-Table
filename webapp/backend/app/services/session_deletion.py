@@ -99,6 +99,7 @@ def _row_reason(session: Session) -> str | None:
         "summary_recompose_status",
         "summary_discord_message_id",
         "vote_reminder_sent_at",
+        "all_voted_notified_at",
         "auto_complete_skipped_at",
     ):
         if getattr(session, name) is not None:

@@ -71,7 +71,9 @@ _FOOTNOTE = re.compile(r"^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*)$")
 INLINE_CODE = re.compile(r"(`+)[^`\n]*?\1")
 URL = re.compile(r"^https?://[^\s<>\"']+$", re.IGNORECASE)
 TYPED = re.compile(r"^(thread|post|rule|session):([0-9a-fA-F-]{32,36})(?:@(\S+))?$")
-TIME = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{1,2})$|^(\d+)$")
+TIME = re.compile(r"^(?:(\d{1,9}):)?(\d{1,2}):(\d{1,2})$|^(\d{1,18})$")
+#: The most ``lore_references.at_seconds`` holds.
+MAX_SECONDS = 2**31 - 1
 #: The trailing "(kind)" D72 adds: the bare name of "Kettlebridge (town)".
 QUALIFIED = re.compile(r"^(.*\S)\s*\([^()]*\)\s*$")
 
@@ -120,9 +122,12 @@ def _seconds(value: str | None) -> int | None:
     if not m:
         return None
     if m.group(4) is not None:
-        return int(m.group(4))
-    hours = int(m.group(1) or 0)
-    return hours * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        seconds = int(m.group(4))
+    else:
+        hours = int(m.group(1) or 0)
+        seconds = hours * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+    # No recording is that long, and the column can't hold it (#1651).
+    return seconds if seconds <= MAX_SECONDS else None
 
 
 def parse_target(raw: str) -> tuple[str, str | None, uuid.UUID | None, int | None]:
@@ -982,7 +987,8 @@ async def rename_character_in_blocks(
 
     Only when the old name was theirs alone — a name two characters shared
     reached neither, and must not start reaching one — and the new name can
-    be written in a block. Returns the pages changed; the caller commits.
+    be written in a block and is nobody else's, or the other player could read
+    them after the next rename (#1651). Returns the pages changed; the caller commits.
     """
     from app.models.campaign_character import CampaignCharacter
 
@@ -996,7 +1002,7 @@ async def rename_character_in_blocks(
             )
         )
     ).scalars()
-    if any(key(n) == key(old_name) for n in others):
+    if any(key(n) in (key(old_name), key(new_name)) for n in others):
         return 0
     entries = (
         (
