@@ -499,11 +499,14 @@ async def test_the_hourly_sweep_fails_a_map_whose_check_was_lost(
         atlas_id=atlas.id,
         name="Uploaded",
         tiles_status="cutting",
-        image_path="campaigns/x/maps/y/original.png",
+        image_path=f"campaigns/{world.campaign.id}/maps/y/original.png",
         created_at=datetime.now(timezone.utc) - timedelta(hours=9),
     )
     db.add(uploaded)
     await db.flush()
+    picture = files_service.absolute_path(world.campaign.id, uploaded.image_path)
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(_png((40, 40)))
 
     counts = await reminder_tasks._unstick_lost_tasks_async()
     assert counts.get("map") == 1

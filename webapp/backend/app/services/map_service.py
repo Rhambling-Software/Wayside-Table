@@ -240,6 +240,7 @@ async def update_map(
     scale_label: str | None = None,
     audience: Audience | None = None,
     parent_marker_id: uuid.UUID | None = None,
+    picture_refusal_seen: bool = False,
 ) -> Map:
     """Change the *fields* named (so that an explicit ``None`` clears
     ``scale_label`` or ``parent_marker_id``). A new parent marker has to be
@@ -262,6 +263,8 @@ async def update_map(
                     "A map can't open from a marker on itself or on a map inside it."
                 )
         map_.parent_marker_id = parent_marker_id
+    if picture_refusal_seen and map_.tiles_status == "ready":
+        map_.tiles_failure_reason = None
     await db.flush()
     return map_
 
@@ -413,7 +416,7 @@ async def upload_map_image(db: AsyncSession, map_: Map, upload) -> Map:
     map_.tiles_failure_reason = None
     await db.commit()
 
-    from app.tasks.map_tiles import restore_imported_map, uploaded_words
+    from app.tasks.map_tiles import refuse_upload, restore_imported_map
 
     try:
         await enqueue(restore_imported_map, str(map_.id))
@@ -422,11 +425,7 @@ async def upload_map_image(db: AsyncSession, map_: Map, upload) -> Map:
         files_service.uploaded_map_path(map_.campaign_id, map_.id).unlink(
             missing_ok=True
         )
-        map_.tiles_status = "failed"
-        map_.tiles_failure_reason = uploaded_words(
-            "The server couldn't start checking that picture.",
-            had_picture=map_.image_path is not None,
-        )
+        refuse_upload(map_, "The server couldn't start checking that picture.")
         await db.commit()
     return map_
 

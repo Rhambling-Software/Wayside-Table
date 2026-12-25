@@ -10185,6 +10185,8 @@ async def _unstick_lost_tasks_async(
         from app.models.map import Map
         from app.tasks.map_tiles import (
             clear_stuck_upload,
+            cut_map_tiles,
+            cut_was_lost,
             drop_stale_import_walks,
             fail_lost_imported_map,
             picture_still_waiting,
@@ -10212,6 +10214,17 @@ async def _unstick_lost_tasks_async(
                 released += 1
             elif clear_stuck_upload(stuck_map):
                 released += 1
+            elif cut_was_lost(stuck_map, cutoff):
+                # Cutting again is harmless if the first is somehow at work:
+                # they take turns, and the second writes the same tiles.
+                try:
+                    await enqueue(cut_map_tiles, str(stuck_map.id))
+                    released += 1
+                except Exception:  # noqa: BLE001 — the next sweep asks again
+                    logger.warning(
+                        "unstick_lost_tasks: could not queue the tiles of map %s",
+                        stuck_map.id,
+                    )
         for stalled in stalled_import_walks(cutoff):
             try:
                 await enqueue(restore_imported_maps, stalled)

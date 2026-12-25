@@ -7208,7 +7208,7 @@ Poll `GET /api/campaigns/{campaign_id}/maps/{map_id}` until `tiles_status` is no
 
 - `image_version` is a short string that changes when the picture does, and `null` while there is none. `parent_marker_id` is `null` for a reader who can't see that marker.
 - `has_image` turns `true`, with `width` and `height`, as soon as the picture has passed; `tiles_status` turns `ready` when its tiles are cut. `GET …/maps/{map_id}/image` is `404` until the picture has passed.
-- If the picture doesn't pass, `tiles_status` is `failed` and `tiles_failure_reason` says why, in a sentence for the GM: the pixel sentence above, `That picture couldn't be read as an image.`, `This image is damaged or incomplete, so it could not be read.`, `The server couldn't finish checking that picture.` (the check ended its worker; it isn't tried again) or `The server couldn't start checking that picture.` (the task couldn't be queued; this one is in the upload's own `200`). Each is followed by what the map has now: `The map has no picture. Add its picture again.` or `The map keeps the picture it had.`
+- If the picture doesn't pass, `tiles_status` is `failed` and `tiles_failure_reason` says why, in a sentence for the GM: the pixel sentence above, `That picture couldn't be read as an image.`, `This image is damaged or incomplete, so it could not be read.`, `The server couldn't finish checking that picture.` (the check ended its worker; it isn't tried again) or `The server couldn't start checking that picture.` (the task couldn't be queued; this one is in the upload's own `200`). Each is followed by what the map has now: `The map has no picture. Add its picture again.` or `The map keeps the picture it had.` In the second case, with the old picture's tiles whole, `tiles_status` goes back to `ready` and the map is still served in tiles; `tiles_failure_reason` stays until the GM sends `PATCH` with `picture_refusal_seen: true`, or another picture.
 - **A map that already had a picture keeps it, and keeps serving it and its size, until the new one has passed.** Only then are the old picture and the tiles cut from it removed. If the new one fails, nothing of the old one is touched.
 - A second upload before the first has been checked takes its place; so does an upload over a picture that came in an import and is still waiting.
 
@@ -11282,7 +11282,7 @@ A `file`:
 }
 ```
 
-`added_by`, `page` and `map` are `null` when there's none. `used_on` lists the pages and discussions that show or point at the file. `reason` is `not_in_text`, `page_deleted` or `no_record` for a file that isn't in use, and `null` otherwise. A file on a deleted page is still in use while another page or a discussion points at it. `preview` carries `thumbnail_url` for `image`, `text_url` for `text`, and `pages` for `pdf`.
+`added_by`, `page` and `map` are `null` when there's none. `used_on` lists the pages and discussions that show or point at the file. `reason` is `not_in_text`, `page_deleted`, `map_deleted` (the map or its atlas is in the trash) or `no_record` for a file that isn't in use, and `null` otherwise. A file on a deleted page is still in use while another page or a discussion points at it. `preview` carries `thumbnail_url` for `image`, `text_url` for `text`, and `pages` for `pdf`.
 
 ---
 

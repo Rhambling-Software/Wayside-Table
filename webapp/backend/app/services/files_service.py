@@ -452,6 +452,20 @@ def drop_replaced_map_image(
         if other.name != keep:
             other.unlink(missing_ok=True)
     shutil.rmtree(directory / "tiles", ignore_errors=True)
+    drop_small_copies(campaign_id, f"m-{map_id}")
+
+
+def drop_small_copies(campaign_id: uuid.UUID, fid: str) -> None:
+    """Remove the Files page's small copies of one file (``stored_files``
+    names them by its id there: ``m-`` a map, ``p-`` a page's picture), which
+    are kept apart from the file itself (#1702). Never raises."""
+    private = Path(settings.media_root) / _PRIVATE_ROOT
+    directory = private / "campaigns" / str(campaign_id) / "thumbs"
+    try:
+        for copy in directory.glob(f"{fid}-*"):
+            copy.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def map_picture_size(path: Path) -> tuple[int, int]:
@@ -590,6 +604,26 @@ def remove_map_files(campaign_id: uuid.UUID, map_id: uuid.UUID) -> None:
     import shutil
 
     shutil.rmtree(_private_map_dir(campaign_id, map_id), ignore_errors=True)
+    drop_small_copies(campaign_id, f"m-{map_id}")
+
+
+def remove_map_cuts(campaign_id: uuid.UUID, map_id: uuid.UUID) -> None:
+    """Remove a map's tiles and thumbnail, and nothing else in its directory:
+    a new picture may be waiting there. Never raises."""
+    import shutil
+
+    shutil.rmtree(map_tile_dir(campaign_id, map_id), ignore_errors=True)
+    try:
+        map_thumb_path(campaign_id, map_id).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def map_tiles_whole(campaign_id: uuid.UUID, map_id: uuid.UUID) -> bool:
+    """Whether every tile of a map's picture is there: ``levels.json`` is the
+    last thing a cut writes beside them, and goes with them when the picture
+    is replaced."""
+    return (map_tile_dir(campaign_id, map_id) / "levels.json").is_file()
 
 
 def map_tile_dir(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:

@@ -1140,3 +1140,19 @@ describe("the canvas's props", () => {
     expect(drawn.props.opensMap).toBe(first);
   });
 });
+
+it("a new picture that was refused says so once read, and the map stays in tiles (#1702)", async () => {
+  world({ gm: true });
+  const reason = "That picture couldn't be read as an image. The map keeps the picture it had.";
+  api.fetchMaps.mockResolvedValue([{ ...COAST, tiles_status: "ready", tiles_failure_reason: reason }, TOWN]);
+  renderPage();
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("The new picture couldn’t be used")).toBeInTheDocument();
+  expect(within(alert).getByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText(/It still shows, more slowly/)).toBeNull();
+  api.updateMap.mockResolvedValue({ ...COAST });
+  api.fetchMaps.mockResolvedValue([COAST, TOWN]);
+  await userEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
+  expect(api.updateMap).toHaveBeenCalledWith(expect.anything(), COAST.id, { picture_refusal_seen: true });
+  await waitFor(() => expect(screen.queryByText("The new picture couldn’t be used")).toBeNull());
+});

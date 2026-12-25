@@ -49,7 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreAttachment, LoreEntry, LoreType
-from app.models.map import Map
+from app.models.map import Atlas, Map
 from app.models.user import User
 from app.services import discussion_service, files_service, image_service
 
@@ -286,20 +286,16 @@ async def gather(db: AsyncSession, campaign_id: uuid.UUID) -> list[StoredFile]:
         .all()
     )
     map_rows = (
-        (
-            await db.execute(
-                select(Map).where(
-                    Map.campaign_id == campaign_id, Map.image_path.is_not(None)
-                )
-            )
+        await db.execute(
+            select(Map, Atlas.deleted_at)
+            .join(Atlas, Atlas.id == Map.atlas_id)
+            .where(Map.campaign_id == campaign_id, Map.image_path.is_not(None))
         )
-        .scalars()
-        .all()
-    )
+    ).all()
 
     user_ids = {a.created_by for a, _e in attachment_rows if a.created_by}
     user_ids |= {e.image_added_by_id for e in picture_rows if e.image_added_by_id}
-    user_ids |= {m.created_by for m in map_rows if m.created_by}
+    user_ids |= {m.created_by for m, _gone in map_rows if m.created_by}
     names = await _names(db, user_ids)
 
     recorded: set[str] = set()
@@ -366,7 +362,9 @@ async def gather(db: AsyncSession, campaign_id: uuid.UUID) -> list[StoredFile]:
             )
         )
 
-    for m in map_rows:
+    for m, atlas_deleted_at in map_rows:
+        # A map in the trash, by itself or with its atlas.
+        binned = m.deleted_at is not None or atlas_deleted_at is not None
         out.append(
             StoredFile(
                 fid=file_id(SOURCE_MAP, m.id),
@@ -381,6 +379,8 @@ async def gather(db: AsyncSession, campaign_id: uuid.UUID) -> list[StoredFile]:
                 added_at=m.created_at,
                 map_id=m.id,
                 map_name=m.name,
+                in_use=not binned,
+                reason="map_deleted" if binned else None,
                 thumb_ready=m.tiles_status == "ready",
                 width=m.width,
                 height=m.height,

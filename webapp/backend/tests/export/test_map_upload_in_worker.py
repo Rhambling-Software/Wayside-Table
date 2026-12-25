@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import io
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -418,12 +419,43 @@ async def test_a_new_picture_that_fails_leaves_the_old_one(
     assert result["status"] == "failed"
     await db.refresh(m)
     assert (m.image_path, m.width, m.height) == (old_path, 300, 280)
-    assert m.tiles_status == "failed"
+    # Its tiles are as whole as they were, so it is still served in them.
+    assert m.tiles_status == "ready"
     assert m.tiles_failure_reason == (
         "This image is damaged or incomplete, so it could not be read. "
         "The map keeps the picture it had."
     )
     assert _names(media_root, world, m) == before
+    url = f"{_base(world)}/maps/{m.id}"
+    assert (await api("priya", "GET", f"{url}/tiles/0/0/0")).status_code == 200
+    assert (await api("priya", "GET", f"{url}/thumb")).status_code == 200
+    # The GM has read it.
+    r = await api("dana", "PATCH", url, json={"picture_refusal_seen": True})
+    assert r.status_code == 200, r.text
+    assert (r.json()["tiles_status"], r.json()["tiles_failure_reason"]) == (
+        "ready",
+        None,
+    )
+
+
+async def test_a_refused_picture_leaves_a_map_without_tiles_failed(
+    api, world, db, media_root, queued, worker
+):
+    m = await _with_picture(api, world, db, worker, _png((300, 280)))
+    files_service.remove_map_cuts(world.campaign.id, m.id)
+    whole = _jpeg()
+    await _upload(api, world, m, whole[: len(whole) // 2])
+    assert (await worker(str(m.id)))["status"] == "failed"
+    await db.refresh(m)
+    assert m.tiles_status == "failed"
+    # And that is not something to wave away.
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_base(world)}/maps/{m.id}",
+        json={"picture_refusal_seen": True},
+    )
+    assert r.json()["tiles_failure_reason"]
 
 
 async def test_a_second_upload_before_the_first_is_checked_is_the_one_checked(
@@ -644,3 +676,169 @@ async def test_a_cancelled_upload_removes_the_file_it_left(
     with pytest.raises(__import__("asyncio").CancelledError):
         await map_service.upload_map_image(db, m, upload)
     assert not _waiting(world, m).exists()
+
+
+async def test_a_picture_removed_while_it_is_cut_leaves_nothing(
+    api, world, db, media_root, queued, worker, monkeypatch
+):
+    from app.tasks import map_tiles
+
+    m = await _with_picture(api, world, db, worker, _png((300, 280)))
+    map_id = str(m.id)
+
+    async def gone(db_, *a):
+        # What Files → Remove commits while the task is at work.
+        m.image_path = None
+        m.tiles_status = "none"
+        await db.commit()
+        return await real(db_, *a)
+
+    real = map_tiles._still_its_picture
+    monkeypatch.setattr(map_tiles, "_still_its_picture", gone)
+    out = await map_tiles._cut_map_tiles_async(map_id)
+    assert out["status"] == "replaced"
+    m = await db.get(Map, uuid.UUID(map_id), populate_existing=True)
+    assert (m.tiles_status, m.tiles_failure_reason) == ("none", None)
+    assert not files_service.map_tile_dir(world.campaign.id, m.id).exists()
+    assert not files_service.map_thumb_path(world.campaign.id, m.id).exists()
+
+
+async def test_a_cut_that_fails_after_its_picture_went_says_nothing_on_the_map(
+    api, world, db, media_root, queued, worker, monkeypatch
+):
+    """The files went from under it: that is not a picture that can't be read."""
+    from app.tasks import map_tiles
+
+    m = await _with_picture(api, world, db, worker, _png((300, 280)))
+    map_id = str(m.id)
+    real = map_tiles._still_its_picture
+
+    async def gone(db_, *a):
+        m = await db_.get(Map, uuid.UUID(map_id), populate_existing=True)
+        m.image_path = None
+        m.tiles_status = "none"
+        await db_.commit()
+        return await real(db_, *a)
+
+    def broken(*_a):
+        raise OSError("gone")
+
+    async def kept():
+        """The test's own rows are in the transaction a real one would undo."""
+
+    monkeypatch.setattr(db, "rollback", kept)
+    monkeypatch.setattr(map_tiles, "_still_its_picture", gone)
+    monkeypatch.setattr(map_tiles, "write_thumbnail", broken)
+    assert (await map_tiles._cut_map_tiles_async(map_id))["status"] == "failed"
+    m = await db.get(Map, uuid.UUID(map_id), populate_existing=True)
+    assert (m.tiles_status, m.tiles_failure_reason) == ("none", None)
+    assert not files_service.map_tile_dir(world.campaign.id, m.id).exists()
+
+
+async def test_a_map_purged_while_it_is_cut_leaves_no_folder(
+    api, world, db, media_root, queued, worker, monkeypatch
+):
+    from app.tasks import map_tiles
+
+    m = await _with_picture(api, world, db, worker, _png((300, 280)))
+    map_id, folder = str(m.id), _map_dir(media_root, world, m)
+    real = map_tiles._still_its_picture
+
+    async def gone(db_, *a):
+        await db.delete(m)
+        await db.commit()
+        return await real(db_, *a)
+
+    monkeypatch.setattr(map_tiles, "_still_its_picture", gone)
+    out = await map_tiles._cut_map_tiles_async(map_id)
+    assert out["status"] == "replaced"
+    assert not folder.exists()
+
+
+async def test_the_sweep_cuts_again_a_map_whose_cut_was_lost(
+    api, world, db, media_root, queued, worker, same_task_session, monkeypatch
+):
+    import os
+
+    from app.tasks import map_tiles
+
+    long_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    m = await _a_map(db, world, created_at=long_ago)
+    await _upload(api, world, m, _png((300, 280)))
+    assert (await worker(str(m.id)))["status"] == "ready"
+    await db.refresh(m)
+    m.tiles_status = "cutting"
+    await db.flush()
+    picture = files_service.absolute_path(world.campaign.id, m.image_path)
+    os.utime(picture, (long_ago.timestamp(), long_ago.timestamp()))
+    now = datetime.now(timezone.utc)
+    assert map_tiles.cut_was_lost(m, now)
+    m.tiles_status = "ready"
+    assert not map_tiles.cut_was_lost(m, now)
+    m.tiles_status = "cutting"
+    asked = []
+
+    async def ask(task, *args):
+        asked.append((task.name, *args))
+
+    monkeypatch.setattr("app.enqueue.enqueue", ask)
+    counts = await reminder_tasks._unstick_lost_tasks_async()
+    assert counts.get("map") == 1
+    assert (map_tiles.cut_map_tiles.name, str(m.id)) in asked
+
+
+async def test_the_sweep_does_not_call_a_map_with_no_tiles_ready(
+    api, world, db, media_root, queued, worker
+):
+    from app.tasks import map_tiles
+
+    m = await _with_picture(api, world, db, worker, _png((300, 280)))
+    files_service.remove_map_cuts(world.campaign.id, m.id)
+    await _upload(api, world, m, _png((64, 48)))
+    assert map_tiles.clear_stuck_upload(m) is True
+    assert m.tiles_status == "failed"
+    assert m.tiles_failure_reason.endswith("The map keeps the picture it had.")
+
+
+async def test_files_small_copy_goes_with_the_map_and_a_binned_one_is_unused(
+    api, world, db, media_root, queued, worker
+):
+    from app.services import stored_files
+
+    m = await _with_picture(api, world, db, worker, _png((300, 280)))
+
+    async def listed():
+        rows = await stored_files.gather(db, world.campaign.id)
+        return next(f for f in rows if f.map_id == m.id)
+
+    f = await listed()
+    assert (f.in_use, f.reason) == (True, None)
+    assert await stored_files.thumbnail_relative(f)
+    copies = stored_files._thumb_dir(world.campaign.id)
+    assert list(copies.glob("m-*"))
+    atlas = await db.get(Atlas, m.atlas_id)
+    for row in (m, atlas):
+        row.deleted_at = datetime.now(timezone.utc)
+        await db.flush()
+        f = await listed()
+        assert (f.in_use, f.reason) == (False, "map_deleted")
+        row.deleted_at = None
+        await db.flush()
+    files_service.remove_map_files(world.campaign.id, m.id)
+    assert not list(copies.glob("m-*"))
+
+
+async def test_a_new_picture_or_a_removed_page_picture_drops_the_small_copy(media_root):
+    from app.services import stored_files
+
+    campaign, one, two = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    copies = stored_files._thumb_dir(campaign)
+    copies.mkdir(parents=True)
+    for name in (f"m-{one}-1.jpg", f"m-{two}-1.jpg", f"p-{one}-1.jpg"):
+        (copies / name).write_bytes(b"x")
+    files_service.drop_replaced_map_image(campaign, one, "a/original.png")
+    assert sorted(p.name for p in copies.iterdir()) == sorted(
+        [f"m-{two}-1.jpg", f"p-{one}-1.jpg"]
+    )
+    files_service.drop_small_copies(campaign, f"p-{one}")
+    assert [p.name for p in copies.iterdir()] == [f"m-{two}-1.jpg"]

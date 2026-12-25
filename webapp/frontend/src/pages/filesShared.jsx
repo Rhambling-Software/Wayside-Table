@@ -47,6 +47,7 @@ export function fileTitle(f) {
 
 const WHY_UNUSED = {
   page_deleted: "Its page was deleted",
+  map_deleted: "Its map was deleted",
   not_in_text: "No page uses it",
   no_record: "Nothing on a page records it",
 };

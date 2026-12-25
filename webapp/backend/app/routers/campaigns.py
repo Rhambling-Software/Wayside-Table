@@ -7323,6 +7323,7 @@ async def delete_lore_image(
     await db.commit()
     # Only now: a commit that fails must not have cost the page its picture.
     delete_image(campaign_id, entry_id)
+    files_service.drop_small_copies(campaign_id, f"p-{entry_id}")
 
 
 # ── Attachments and private files (lane 8 PR 5, #734, §3.8, W7) ────────────

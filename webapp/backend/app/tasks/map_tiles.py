@@ -332,6 +332,32 @@ def cut_map_tiles(self, map_id: str) -> dict:
     return _one_map(self, map_id, _cut_map_tiles_async)
 
 
+async def _still_its_picture(db, map_id: str, campaign_id: uuid.UUID, picture: str):
+    """The map, locked, while *picture* is still the one it has. ``None`` when
+    it was removed, replaced or purged while its tiles were being cut: what
+    was cut from it is deleted, and the row says what it was made to say
+    since (#1702). Removing a picture commits first and deletes its files
+    after, so whichever of the two comes second clears the disk."""
+    from sqlalchemy import select
+
+    from app.models.map import Map
+    from app.services import files_service
+
+    m = await db.scalar(
+        select(Map)
+        .where(Map.id == uuid.UUID(map_id))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if m is not None and m.image_path == picture:
+        return m
+    if m is None:
+        files_service.remove_map_files(campaign_id, uuid.UUID(map_id))
+    else:
+        files_service.remove_map_cuts(campaign_id, m.id)
+    return None  # the task ends here, and its session lets the row go
+
+
 async def _cut_map_tiles_async(map_id: str) -> dict:
     from app.models.map import Map
     from app.services import files_service
@@ -347,6 +373,7 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
             await db.commit()
             return {"status": "failed", "map_id": map_id}
 
+        campaign_id, picture = m.campaign_id, m.image_path
         try:
             from PIL import Image
 
@@ -364,13 +391,16 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                 tiles_written += write_lower_levels(tile_dir, img)
                 write_thumbnail(m.campaign_id, m.id, make_thumbnail(img))
 
+            m = await _still_its_picture(db, map_id, campaign_id, picture)
+            if m is None:
+                return {"status": "replaced", "map_id": map_id}
             m.tiles_status = "ready"
             m.tiles_failure_reason = None
             await db.commit()
             return {"status": "ready", "map_id": map_id, "tiles": tiles_written}
         except Exception as exc:  # noqa: BLE001 — any cutting failure, told plainly
             await db.rollback()
-            m = await db.get(Map, uuid.UUID(map_id))
+            m = await _still_its_picture(db, map_id, campaign_id, picture)
             if m is not None:
                 m.tiles_status = "failed"
                 m.tiles_failure_reason = failure_words(exc)
@@ -977,6 +1007,18 @@ def uploaded_words(why: str, *, had_picture: bool) -> str:
     return f"{why} The map has no picture. Add its picture again."
 
 
+def refuse_upload(m, why: str) -> None:
+    """Say on the map that an uploaded picture was not used. The picture it
+    had is as good as it was: with its tiles whole it stays "ready", and is
+    still served in tiles (#1702)."""
+    from app.services import files_service
+
+    had_picture = m.image_path is not None
+    whole = had_picture and files_service.map_tiles_whole(m.campaign_id, m.id)
+    m.tiles_status = "ready" if whole else "failed"
+    m.tiles_failure_reason = uploaded_words(why, had_picture=had_picture)
+
+
 def _mtime(path) -> float:
     try:
         return path.stat().st_mtime
@@ -1003,14 +1045,12 @@ async def _check_uploaded_picture(db, m, waiting, checking) -> dict | None:
     from app.services import files_service
 
     map_id = str(m.id)
-    had_picture = m.image_path is not None
 
     async def failed(why: str, log: str) -> dict:
         # Only the file that was checked: one uploaded since is waiting for
         # a task of its own.
         checking.unlink(missing_ok=True)
-        m.tiles_status = "failed"
-        m.tiles_failure_reason = uploaded_words(why, had_picture=had_picture)
+        refuse_upload(m, why)
         await db.commit()
         logger.warning("restore_imported_map %s: upload failed: %s", map_id, log)
         return {"status": "failed", "map_id": map_id, "error": log}
@@ -1135,6 +1175,23 @@ def clear_stuck_upload(m) -> bool:
             path.unlink(missing_ok=True)
             found = True
     if found:
-        m.tiles_status = "ready"
-        m.tiles_failure_reason = None
+        # "ready" only with its tiles there: its first cut may have failed.
+        whole = files_service.map_tiles_whole(m.campaign_id, m.id)
+        m.tiles_status = "ready" if whole else "failed"
+        m.tiles_failure_reason = (
+            None if whole else uploaded_words(UPLOADED_CHECK_DIED, had_picture=True)
+        )
     return found
+
+
+def cut_was_lost(m, since) -> bool:
+    """Whether a map with a picture has been "cutting" since before *since*:
+    its task was lost with the picture already in, and nothing else would
+    ever say so (#1702). By the picture's own time, as a map has no other:
+    the cut starts the moment the picture is in."""
+    from app.services import files_service
+
+    if m.tiles_status != "cutting" or not m.image_path:
+        return False
+    picture = files_service.absolute_path(m.campaign_id, m.image_path)
+    return _mtime(picture) < since.timestamp()

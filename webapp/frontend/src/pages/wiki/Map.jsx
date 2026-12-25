@@ -75,8 +75,10 @@ import {
   fetchTrail,
   revealMarker,
   undoRevealMarker,
+  updateMap,
   updateMarker,
 } from "../../api/maps.js";
+import { whyNot } from "../../utils/plainError.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchParties } from "../../api/parties.js";
 import { fetchSessions } from "../../api/sessions.js";
@@ -664,6 +666,12 @@ export default function MapPage() {
     return () => clearInterval(t);
   }, [campaignId, current, run]);
 
+  // The GM has read why a new picture was refused; the map kept its old one.
+  const dismissal = useAsync(async (mapId) => {
+    await updateMap(campaignId, mapId, { picture_refusal_seen: true });
+    run();
+  });
+
   const onMap = useMemo(() => (current && world ? world.markersBy[current.id] ?? [] : []), [current, world]);
   const shown = useMemo(() => onMap.filter((m) => !off.includes(m.kind)), [onMap, off]);
 
@@ -1031,6 +1039,23 @@ export default function MapPage() {
         />
       )}
       {current.tiles_status === "cutting" && <Busy>Cutting {current.name} into tiles, so it pans smoothly on a phone…</Busy>}
+      {current.tiles_status === "ready" && current.tiles_failure_reason && gm && (
+        <Banner
+          kind="warn"
+          title="The new picture couldn’t be used"
+          actions={
+            <>
+              <Button onClick={() => setDialog({ kind: "picture", map: current })}>Try another picture</Button>
+              <Button variant="ghost" busy={dismissal.busy} onClick={() => dismissal.run(current.id)}>
+                Dismiss
+              </Button>
+            </>
+          }
+        >
+          {current.tiles_failure_reason}
+          {dismissal.failed && <InlineError>{whyNot(dismissal.error, "dismiss this")}</InlineError>}
+        </Banner>
+      )}
       {current.tiles_status === "failed" && gm && (
         <Banner
           kind="warn"

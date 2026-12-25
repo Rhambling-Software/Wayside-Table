@@ -83,6 +83,9 @@ class MapPatch(BaseModel):
     scale_label: str | None = Field(default=None, max_length=200)
     audience: AudienceIn | None = None
     parent_marker_id: uuid.UUID | None = None
+    #: The GM has read why a new picture was refused, and the map is on the
+    #: picture it had: ``tiles_failure_reason`` is cleared (#1702).
+    picture_refusal_seen: bool = False
 
 
 class MapIn(BaseModel):
@@ -580,6 +583,7 @@ async def update_map(
             scale_label=body.scale_label,
             audience=audience,
             parent_marker_id=body.parent_marker_id,
+            picture_refusal_seen=body.picture_refusal_seen,
         )
     except MapError as exc:
         _raise(exc)

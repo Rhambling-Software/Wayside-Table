@@ -1214,6 +1214,19 @@ async def test_removing_a_page_picture_clears_the_page(api, world, db, png):
     assert world.article.image_url is None and world.article.image_added_by_id is None
 
 
+async def test_removing_a_page_picture_from_the_page_drops_its_small_copy(
+    api, world, png, media_root
+):
+    url = f"{_camp(world)}/lore/{world.article.id}/image"
+    await api("dana", "POST", url, files={"file": ("p.png", png, "image/png")})
+    thumbs = media_root / "private" / "campaigns" / str(world.campaign.id) / "thumbs"
+    thumbs.mkdir(parents=True, exist_ok=True)
+    copy = thumbs / f"p-{world.article.id}-1.jpg"
+    copy.write_bytes(b"x")
+    assert (await api("dana", "DELETE", url)).status_code == 204
+    assert not copy.exists()
+
+
 async def test_removing_a_maps_image_leaves_the_map(api, world, db, media_root):
     atlas = Atlas(campaign_id=world.campaign.id, name="Coast", audience_kind="table")
     db.add(atlas)
