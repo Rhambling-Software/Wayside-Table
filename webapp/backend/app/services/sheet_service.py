@@ -87,7 +87,7 @@ from app.services.audience_service import (
 )
 from app.services.sheet_projection import Reader, Visibility
 from app.sheets import legacy
-from app.sheets.evaluator import CompiledDefinition, evaluate
+from app.sheets.evaluator import CompiledDefinition, evaluate, glob_match
 from app.sheets.validator import row_columns
 
 logger = logging.getLogger(__name__)
@@ -1910,11 +1910,27 @@ def level_held(ctx: Ctx) -> str | None:
     return path if path in ctx.fields else None
 
 
+def _typed_modifiers_of(ctx: Ctx, held: str, entries: Any) -> set[str]:
+    """The modifiers typed on a sheet's own rows that reach *held*."""
+    selectors = (ctx.fields.get(held) or {}).get("selectors") or []
+    reached = [held, *(s for s in selectors if isinstance(s, str))]
+    found = set()
+    for row in entries or []:
+        for spec in (row.get("overrides") or {}).get("modifiers") or []:
+            target = spec.get("target") if isinstance(spec, Mapping) else None
+            if isinstance(target, str) and any(
+                glob_match(tuple(target.split(".")), path) for path in reached
+            ):
+                found.add(json.dumps([row.get("id"), spec], sort_keys=True))
+    return found
+
+
 async def _hold_level(db: AsyncSession, change: Change) -> None:
     """Refuse a change that raises a level this reader can't type, whichever
     way it does: a row may carry a modifier of the level, and an old version
     may be from a higher one (D415). Down is allowed: a level taken early is
-    put back that way."""
+    put back that way. A modifier of the level is refused whatever it does
+    now, as its ``when`` may come true later, at the table."""
     ctx, sheet = change.ctx, change.ctx.sheet
     held = level_held(ctx)
     if held is None:
@@ -1931,6 +1947,10 @@ async def _hold_level(db: AsyncSession, change: Change) -> None:
         "entries": change.entries,
         "overrides": change.overrides,
     }
+    if _typed_modifiers_of(ctx, held, then["entries"]) - _typed_modifiers_of(
+        ctx, held, now["entries"]
+    ):
+        raise SheetError(LEVEL_HELD, 403)
     before, after = await level(now), await level(then)
     if after != before and not (
         sheet_values._number(after) and sheet_values._number(before) and after < before

@@ -361,8 +361,18 @@ async def test_no_other_way_round_raises_a_held_level(api, world, db):
     url = f"{_base(world)}/sheets/{sheet['id']}"
     r = await api("priya", "POST", f"{url}/entries", json=add)
     assert r.status_code in (403, 422), r.text
-    # An ordinary row is theirs to add.
+    # Nor one that waits for something to happen at the table, or that names
+    # the level only by a pattern.
+    for mod in (
+        {"target": "level", "value": "3", "when": "hp.current < 5"},
+        {"target": "*", "value": "3", "when": "false"},
+    ):
+        later = {**add, "overrides": {"modifiers": [mod]}}
+        r = await _patch(api, "priya", world, sheet, entries={"add": [later]})
+        assert r.status_code == 403, r.text
+    # A row with a modifier of something else is theirs to add.
     add = {"field": "inventory", "kind": "item", "name": "Rope"}
+    add["overrides"] = {"modifiers": [{"target": "hp.max", "value": "1"}]}
     r = await _patch(api, "priya", world, sheet, entries={"add": [add]})
     assert r.status_code == 200, r.text
     sheet = r.json()
