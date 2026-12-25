@@ -707,18 +707,6 @@ class SheetPlan:
         return f"{d.get('name') or d.get('key') or d['system']}, version {d['version']}"
 
 
-def _parse(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        at = datetime.fromisoformat(value.rstrip("Z"))
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
-        return at.astimezone(timezone.utc)
-    except (ValueError, OverflowError):
-        return None
-
-
 def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -963,8 +951,8 @@ def plan(raw: Any, page: str) -> SheetPlan | None:
         # as integers. One that is not a counter starts again.
         version=version if _counter(version) and version >= 1 else 1,
         resources_rev=rev if _counter(rev) else 0,
-        created_at=_parse(sheet.get("created_at")),
-        updated_at=_parse(sheet.get("updated_at")),
+        created_at=J.parse_time(sheet.get("created_at")),
+        updated_at=J.parse_time(sheet.get("updated_at")),
     )
 
 

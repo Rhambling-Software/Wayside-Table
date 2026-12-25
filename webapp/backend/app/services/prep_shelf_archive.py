@@ -119,6 +119,7 @@ from app.models.shelf_reveal import (
 )
 from app.schemas.prep import WANT_MAX, PrepPlanIn
 from app.schemas.scene import SCENE_NAME_MAX, clean_scene_name
+from app.services import archive_json as J
 from app.services import (
     archive_bin,
     import_bounds,
@@ -136,16 +137,6 @@ KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
 
 def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt is not None else None
-
-
-def _parse(value) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        dt = datetime.fromisoformat(value.rstrip("Z"))
-    except ValueError:
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _dict(value) -> dict:
@@ -717,7 +708,9 @@ async def import_sections(
 
     def made(raw: dict, index: int) -> datetime:
         """When a row was made; without one, the file's order."""
-        return _parse(raw.get("created_at")) or now + timedelta(microseconds=index)
+        return J.parse_time(raw.get("created_at")) or now + timedelta(
+            microseconds=index
+        )
 
     # ── Story arcs ────────────────────────────────────────────────────────
     arc_by_key: dict[str, CampaignArc] = {}
@@ -837,7 +830,7 @@ async def import_sections(
             continue
         scene = scene_by_key.get(_key(raw.get("scene_key")))
         pin = pin_by_key.get(_key(raw.get("pin_key")))
-        removed = _parse(raw.get("removed_at"))
+        removed = J.parse_time(raw.get("removed_at"))
         rule_id, snapshot = rule_of(
             raw,
             raw["card_kind"],
@@ -859,7 +852,7 @@ async def import_sections(
             scene_id=scene.id if scene else None,
             player_text=_text(raw.get("player_text")),
             pin_id=pin.id if pin else None,
-            notes_harvested_at=_parse(raw.get("notes_harvested_at")),
+            notes_harvested_at=J.parse_time(raw.get("notes_harvested_at")),
             # Anything in ``removed_at`` that isn't a time still means "off
             # the shelf": the card must not come back on it.
             removed_at=removed or (now if raw.get("removed_at") else None),
@@ -918,8 +911,8 @@ async def import_sections(
                 if target in targets
             ],
             revealed_by=importing_user_id,
-            revealed_at=_parse(raw.get("revealed_at")) or now,
-            revoked_at=(_parse(raw.get("taken_back_at")) or now)
+            revealed_at=J.parse_time(raw.get("revealed_at")) or now,
+            revoked_at=(J.parse_time(raw.get("taken_back_at")) or now)
             if taken_back
             else None,
         )
@@ -950,11 +943,13 @@ async def import_sections(
                 session_id=session.id,
                 want=want[:WANT_MAX] if want else None,
                 plan=plan,
-                plan_drafted_at=_parse(raw.get("plan_drafted_at")) if plan else None,
-                inputs_changed_at=_parse(raw.get("inputs_changed_at")),
+                plan_drafted_at=J.parse_time(raw.get("plan_drafted_at"))
+                if plan
+                else None,
+                inputs_changed_at=J.parse_time(raw.get("inputs_changed_at")),
                 version=version if has_sheet and version >= 0 else 1,
                 updated_by=importing_user_id,
-                updated_at=_parse(raw.get("updated_at")) or now,
+                updated_at=J.parse_time(raw.get("updated_at")) or now,
             )
         )
 

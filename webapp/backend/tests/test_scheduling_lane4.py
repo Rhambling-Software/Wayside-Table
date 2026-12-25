@@ -217,7 +217,7 @@ async def test_a_move_keeps_who_attended(
     s = await _confirmed(db, accord, gm_user, when, "A Civil Matter")
     await _answer(db, s, player_user, RsvpStatus.no, attended=True)
 
-    await session_service.update_session(
+    await session_service.update_session_with_plan(
         db, s, SessionUpdate(reschedule_time=when + timedelta(hours=2))
     )
 
@@ -287,7 +287,7 @@ async def test_changing_a_pencilled_in_time_through_its_slots_clears_too(
     s = await _pencilled(db, accord, gm_user, when)
     await _answer(db, s, player_user, RsvpStatus.maybe)
 
-    await session_service.update_session(
+    await session_service.update_session_with_plan(
         db, s, SessionUpdate(proposed_times=[when + timedelta(days=1)])
     )
 
@@ -308,7 +308,7 @@ async def test_needs_you_asks_again_after_a_move(
 
     assert asks(await attention_service.get_attention_items(db, player_user.id)) == []
 
-    await session_service.update_session(
+    await session_service.update_session_with_plan(
         db, s, SessionUpdate(reschedule_time=when + timedelta(days=1))
     )
 
@@ -560,7 +560,7 @@ async def test_the_hourly_run_does_not_refill_a_date_the_walk_vacated(
         m + timedelta(days=14),
     )
 
-    await session_service.update_session(
+    await session_service.update_session_with_plan(
         db, first, SessionUpdate(reschedule_time=_wall(m + timedelta(days=17)))
     )
     assert second.series_occurrence_date == m + timedelta(days=28)

@@ -54,6 +54,7 @@ from app.services.settings_service import (
     get_retention_defaults,
 )
 from app.tasks.reminder_tasks import _enforce_retention_async
+from tests.retention_defaults import set_audio_retention, set_transcript_retention
 
 TRASH = AUDIO_RETENTION_TRASH_AFTER_APPROVAL
 DAYS = AUDIO_RETENTION_RETAIN_DAYS
@@ -217,8 +218,8 @@ async def test_an_instance_with_no_cap_reads_as_no_cap(db):
 
 async def test_setting_a_cap_adds_keys_to_the_existing_blob(db):
     """New keys inside the two JSON rows — nothing to migrate."""
-    await settings_service.set_audio_retention_policy(db, TRASH, 7, DAYS, 30)
-    await settings_service.set_transcript_retention_policy(db, MONTHS, 3, MONTHS, 12)
+    await set_audio_retention(db, TRASH, 7, DAYS, 30)
+    await set_transcript_retention(db, MONTHS, 3, MONTHS, 12)
 
     assert await settings_service.get_setting(db, KEY_AUDIO_RETENTION_POLICY) == {
         "mode": TRASH,
@@ -240,7 +241,7 @@ async def test_setting_a_cap_adds_keys_to_the_existing_blob(db):
 
 async def test_writing_without_a_cap_leaves_the_blob_two_keys(db):
     """An instance that never sets one keeps the row it has today, exactly."""
-    await settings_service.set_audio_retention_policy(db, DAYS, 30)
+    await set_audio_retention(db, DAYS, 30)
     assert await settings_service.get_setting(db, KEY_AUDIO_RETENTION_POLICY) == {
         "mode": DAYS,
         "days": 30,
@@ -285,21 +286,19 @@ async def test_a_day_capped_cap_with_no_number_reads_as_no_cap(db):
 
 async def test_a_default_above_its_own_cap_is_refused_naming_both(db):
     with pytest.raises(ValueError) as exc:
-        await settings_service.set_audio_retention_policy(db, FOREVER, 7, DAYS, 30)
+        await set_audio_retention(db, FOREVER, 7, DAYS, 30)
     message = str(exc.value)
     assert "for good" in message
     assert "30 days" in message
 
     with pytest.raises(ValueError) as t_exc:
-        await settings_service.set_transcript_retention_policy(
-            db, MONTHS, 24, MONTHS, 6
-        )
+        await set_transcript_retention(db, MONTHS, 24, MONTHS, 6)
     assert "24 months" in str(t_exc.value)
     assert "6 months" in str(t_exc.value)
 
 
 async def test_a_default_at_its_own_cap_is_allowed(db):
-    await settings_service.set_audio_retention_policy(db, DAYS, 30, DAYS, 30)
+    await set_audio_retention(db, DAYS, 30, DAYS, 30)
     policy = await get_retention_defaults(db)
     assert (policy.audio_mode, policy.audio_days) == (DAYS, 30)
     assert (policy.max_audio_mode, policy.max_audio_days) == (DAYS, 30)
@@ -308,16 +307,16 @@ async def test_a_default_at_its_own_cap_is_allowed(db):
 async def test_a_cap_number_with_no_cap_mode_is_refused(db):
     """A number on its own does not say what it caps."""
     with pytest.raises(ValueError):
-        await settings_service.set_audio_retention_policy(db, TRASH, 7, None, 30)
+        await set_audio_retention(db, TRASH, 7, None, 30)
     with pytest.raises(ValueError):
-        await settings_service.set_transcript_retention_policy(db, MONTHS, 3, None, 6)
+        await set_transcript_retention(db, MONTHS, 3, None, 6)
 
 
 async def test_omitting_the_cap_keeps_the_configured_one(db):
     """The Admin form that predates D24 sends four fields, and must not clear it."""
-    await settings_service.set_audio_retention_policy(db, TRASH, 7, DAYS, 30)
+    await set_audio_retention(db, TRASH, 7, DAYS, 30)
 
-    await settings_service.set_audio_retention_policy(db, DAYS, 14)
+    await set_audio_retention(db, DAYS, 14)
 
     policy = await get_retention_defaults(db)
     assert (policy.audio_mode, policy.audio_days) == (DAYS, 14)
@@ -325,7 +324,7 @@ async def test_omitting_the_cap_keeps_the_configured_one(db):
 
     # …and the old client is still held to it.
     with pytest.raises(ValueError):
-        await settings_service.set_audio_retention_policy(db, DAYS, 90)
+        await set_audio_retention(db, DAYS, 90)
 
 
 async def test_neither_side_is_written_when_the_other_is_refused(db):
@@ -451,7 +450,7 @@ async def test_admin_put_is_still_admin_only(gm_client: AsyncClient):
 
 
 async def _cap_audio_at_30_days(db):
-    await settings_service.set_audio_retention_policy(db, TRASH, 7, DAYS, 30)
+    await set_audio_retention(db, TRASH, 7, DAYS, 30)
 
 
 async def test_patch_refuses_an_over_cap_override_and_names_the_cap(
@@ -510,7 +509,7 @@ async def test_patch_accepts_the_cap_itself_and_anything_under_it(
 async def test_patch_refuses_an_over_cap_transcript_override(
     db, gm_client: AsyncClient, campaign: Campaign
 ):
-    await settings_service.set_transcript_retention_policy(db, MONTHS, 3, MONTHS, 6)
+    await set_transcript_retention(db, MONTHS, 3, MONTHS, 6)
 
     resp = await gm_client.patch(
         f"/api/campaigns/{campaign.id}",
@@ -635,7 +634,7 @@ async def test_campaign_response_carries_the_cap(
     db, gm_client: AsyncClient, campaign: Campaign
 ):
     await _cap_audio_at_30_days(db)
-    await settings_service.set_transcript_retention_policy(db, MONTHS, 3, MONTHS, 12)
+    await set_transcript_retention(db, MONTHS, 3, MONTHS, 12)
 
     body = (await gm_client.get(f"/api/campaigns/{campaign.id}")).json()
 
@@ -706,8 +705,8 @@ async def test_an_under_cap_campaign_is_untouched(db):
 
 async def test_with_no_cap_nothing_changes_at_all(db):
     """The promise that makes this safe to ship: an absent cap is no cap."""
-    await settings_service.set_audio_retention_policy(db, TRASH, 7)
-    await settings_service.set_transcript_retention_policy(db, MONTHS, 3)
+    await set_audio_retention(db, TRASH, 7)
+    await set_transcript_retention(db, MONTHS, 3)
     greedy = Campaign(
         name="Greedy",
         audio_retention_mode=FOREVER,
@@ -760,7 +759,7 @@ async def test_an_orphaned_session_is_capped_as_well(db):
 
 
 async def test_the_transcript_side_clamps_the_same_way(db):
-    await settings_service.set_transcript_retention_policy(db, MONTHS, 3, MONTHS, 6)
+    await set_transcript_retention(db, MONTHS, 3, MONTHS, 6)
     over = Campaign(
         name="Wordy",
         transcript_retention_mode=T_FOREVER,

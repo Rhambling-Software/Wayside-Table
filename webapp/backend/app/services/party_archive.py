@@ -71,18 +71,6 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt is not None else None
 
 
-def _parse(value) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        at = datetime.fromisoformat(value.rstrip("Z"))
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
-        return at.astimezone(timezone.utc)
-    except (ValueError, OverflowError):
-        return None
-
-
 # ── Export ───────────────────────────────────────────────────────────────────
 
 
@@ -226,13 +214,13 @@ def plan(raw) -> list[PartyPlan]:
                     page_key=page_key,
                     role=role if role in MEMBER_ROLES else "member",
                     joined_session_key=J.key(m.get("joined_session_key")),
-                    joined_at=_parse(m.get("joined_at")),
+                    joined_at=J.parse_time(m.get("joined_at")),
                     joined_reason=joined_reason
                     if joined_reason in JOIN_REASONS
                     else "joined",
                     left=left,
                     left_session_key=J.key(m.get("left_session_key")),
-                    left_at=_parse(m.get("left_at")),
+                    left_at=J.parse_time(m.get("left_at")),
                     left_reason=(
                         left_reason if left_reason in LEAVE_REASONS else "left"
                     )

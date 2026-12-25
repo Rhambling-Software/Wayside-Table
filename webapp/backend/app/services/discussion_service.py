@@ -197,30 +197,6 @@ async def _people_rows(
     )
 
 
-def _thread_audience(
-    thread: DiscussionThread, people: list[DiscussionAudiencePerson]
-) -> Audience:
-    return aud.audience_of(
-        thread.audience_kind,
-        thread.audience_user_id,
-        [p for p in people if p.thread_id == thread.id],
-        party_id=thread.audience_party_id,
-    )
-
-
-def _post_audience(
-    post: DiscussionPost, people: list[DiscussionAudiencePerson]
-) -> Audience | None:
-    if post.audience_kind is None:
-        return None
-    return aud.audience_of(
-        post.audience_kind,
-        post.audience_user_id,
-        [p for p in people if p.post_id == post.id],
-        party_id=post.audience_party_id,
-    )
-
-
 async def _campaign_live(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
     deleted_at = await db.scalar(
         select(Campaign.deleted_at).where(Campaign.id == campaign_id)
@@ -249,7 +225,9 @@ async def load_thread(
         raise _not_found()
     roster = await aud.load_roster(db, thread.campaign_id)
     viewer = roster.viewer(user_id)
-    audience = _thread_audience(thread, await _people_rows(db, thread_ids=[thread.id]))
+    audience = telling.thread_audience(
+        thread, await _people_rows(db, thread_ids=[thread.id])
+    )
     if not viewer.can_see(audience):
         raise _not_found()
     if thread.deleted_at is not None and not viewer.is_gm:
@@ -273,7 +251,8 @@ async def load_post(
     except DiscussionError:
         raise _not_found(POST_NOT_FOUND) from None
     if not ctx.viewer.can_see(
-        ctx.audience, _post_audience(post, await _people_rows(db, post_ids=[post.id]))
+        ctx.audience,
+        telling.post_audience(post, await _people_rows(db, post_ids=[post.id])),
     ):
         raise _not_found(POST_NOT_FOUND)
     return ctx, post
@@ -572,9 +551,9 @@ async def thread_view(db: AsyncSession, ctx: ThreadContext) -> dict:
     opening_id = posts[0].id if posts else None
     people = await _post_people(db, posts)
     visible = [
-        (p, _post_audience(p, people))
+        (p, telling.post_audience(p, people))
         for p in posts
-        if viewer.can_see(ctx.audience, _post_audience(p, people))
+        if viewer.can_see(ctx.audience, telling.post_audience(p, people))
     ]
     user_ids = {thread.started_by, thread.locked_by, thread.verdict_by}
     for p, _ in visible:
@@ -753,7 +732,7 @@ async def post_view(db: AsyncSession, ctx: ThreadContext, post: DiscussionPost) 
     )
     return _post_view(
         post,
-        _post_audience(post, people),
+        telling.post_audience(post, people),
         ctx,
         names,
         opening_id=opening_id,
@@ -1022,7 +1001,7 @@ async def list_threads(
             thread,
             ctx_roster=roster,
             viewer=viewer,
-            audience=_thread_audience(thread, people),
+            audience=telling.thread_audience(thread, people),
             names=names,
             things=things,
             reply_count=max(seen_count - 1, 0),
@@ -1581,7 +1560,7 @@ async def make_canon(
         raise DiscussionError(409, "This is canon already.")
 
     people = await _people_rows(db, post_ids=[post.id])
-    default_audience = _post_audience(post, people) or ctx.audience
+    default_audience = telling.post_audience(post, people) or ctx.audience
     if payload.audience is not None:
         try:
             audience = aud.from_wire(

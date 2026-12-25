@@ -32,8 +32,8 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.services import settings_service
 from app.tasks.reminder_tasks import _enforce_retention_async
+from tests.retention_defaults import set_audio_retention, set_transcript_retention
 
 REF = datetime(2020, 6, 15, 12, 0, tzinfo=timezone.utc)
 
@@ -355,7 +355,7 @@ async def test_binning_on_approval_takes_every_approved_recording_at_once(
     processed 100 days ago are past it; the 2-day-old one is not. Nor is a
     restored failed run, which is ``ready`` but was never transcribed.
     """
-    await settings_service.set_audio_retention_policy(db, "trash_after_approval", 30)
+    await set_audio_retention(db, "trash_after_approval", 30)
     rows = await _seed_sessions(db, campaign, gm_user)
     rows["recent"].content_approved_at = REF - timedelta(days=1)
     await db.flush()
@@ -374,7 +374,7 @@ async def test_left_out_is_the_instances(
     db, gm_client: AsyncClient, campaign: Campaign, gm_user: User, pinned
 ):
     """A missing field is "the instance's", as a null is on the campaign row."""
-    await settings_service.set_transcript_retention_policy(db, "retain_months", 6)
+    await set_transcript_retention(db, "retain_months", 6)
     rows = await _seed_sessions(db, campaign, gm_user)
 
     body = (
@@ -435,9 +435,7 @@ async def test_it_writes_nothing(
 async def test_an_over_cap_pair_gets_the_patchs_own_refusal(
     db, gm_client: AsyncClient, campaign: Campaign
 ):
-    await settings_service.set_audio_retention_policy(
-        db, "trash_after_approval", 7, "retain_days", 30
-    )
+    await set_audio_retention(db, "trash_after_approval", 7, "retain_days", 30)
     over = {"audio_retention_mode": "retain_days", "audio_retention_days": 90}
 
     preview = await gm_client.get(
@@ -470,9 +468,7 @@ async def test_a_stored_over_cap_pair_left_as_it_is_is_refused_by_neither(
     """
     campaign.audio_retention_mode = "retain_indefinitely"
     await db.flush()
-    await settings_service.set_audio_retention_policy(
-        db, "trash_after_approval", 7, "retain_days", 30
-    )
+    await set_audio_retention(db, "trash_after_approval", 7, "retain_days", 30)
 
     preview = await gm_client.get(
         f"/api/campaigns/{campaign.id}/retention-preview",
@@ -495,9 +491,7 @@ async def test_a_stored_over_cap_pair_left_as_it_is_is_refused_by_neither(
 async def test_an_over_cap_transcript_pair_is_refused_the_same_way(
     db, gm_client: AsyncClient, campaign: Campaign
 ):
-    await settings_service.set_transcript_retention_policy(
-        db, "retain_months", 3, "retain_months", 6
-    )
+    await set_transcript_retention(db, "retain_months", 3, "retain_months", 6)
 
     preview = await gm_client.get(
         f"/api/campaigns/{campaign.id}/retention-preview",
@@ -522,9 +516,7 @@ async def test_the_cap_narrows_a_pair_it_allows_exactly_as_the_sweep_does(
     un-narrowed 90-day one. The recordings nobody approved go on the
     instance's own 30 days (D414).
     """
-    await settings_service.set_audio_retention_policy(
-        db, "trash_after_approval", 7, "retain_days", 30
-    )
+    await set_audio_retention(db, "trash_after_approval", 7, "retain_days", 30)
     rows = await _seed_sessions(db, campaign, gm_user)
     rows["recent"].content_approved_at = REF - timedelta(days=1)
     await db.flush()
@@ -617,13 +609,13 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
     pair,
     capped,
 ):
-    await settings_service.set_audio_retention_policy(
+    await set_audio_retention(
         db,
         "trash_after_approval",
         20,
         *(("retain_days", 45) if capped else ()),
     )
-    await settings_service.set_transcript_retention_policy(
+    await set_transcript_retention(
         db,
         "retain_months",
         6,

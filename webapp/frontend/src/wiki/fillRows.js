@@ -39,16 +39,6 @@ export function emptied(row) {
   return { ...rest, value: "" };
 }
 
-/** A row holds a value the writer or Quest Board gave: a roll never goes over it. */
-export function isFilled(row) {
-  return has(row.value) && !row._fill;
-}
-
-/** The suggested rows with nothing in them (the ones a die can fill). */
-export function isEmptySuggestion(row) {
-  return Boolean(row._sugg) && !has(row.value);
-}
-
 /** What the editor has, by label, for `filled` in a roll (rolled values count: they feed `dependsOn`). */
 export function filledMap(rows) {
   const out = {};

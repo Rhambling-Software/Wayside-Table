@@ -48,6 +48,7 @@ from app.models.discussion import (
 )
 from app.models.user import User
 from app.services import archive_bin
+from app.services import archive_json as J
 
 #: Audiences an import keeps as they are; any other becomes GMs only.
 KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
@@ -55,16 +56,6 @@ KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
 
 def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt is not None else None
-
-
-def _parse(value) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        dt = datetime.fromisoformat(value.rstrip("Z"))
-    except ValueError:
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 async def export_threads(
@@ -328,7 +319,7 @@ async def import_threads(
         about = raw.get("about") if isinstance(raw.get("about"), dict) else {}
         session = session_by_key.get(str(about.get("session_key")))
         entry = lore_by_key.get(str(about.get("lore_key")))
-        created = _parse(raw.get("created_at")) or now
+        created = J.parse_time(raw.get("created_at")) or now
         verdict = raw.get("verdict") if raw.get("kind") == "rumour" else None
         thread = DiscussionThread(
             id=uuid.uuid4(),
@@ -340,12 +331,14 @@ async def import_threads(
             lore_entry_id=entry.id if entry else None,
             audience_kind=_narrowed((raw.get("audience") or {}).get("kind")),
             verdict=verdict if verdict in VERDICTS else None,
-            verdict_at=_parse(raw.get("verdict_at")) if verdict in VERDICTS else None,
-            locked_at=(_parse(raw.get("locked_at")) or now)
+            verdict_at=J.parse_time(raw.get("verdict_at"))
+            if verdict in VERDICTS
+            else None,
+            locked_at=(J.parse_time(raw.get("locked_at")) or now)
             if raw.get("locked")
             else None,
             created_at=created,
-            last_post_at=_parse(raw.get("last_post_at")) or created,
+            last_post_at=J.parse_time(raw.get("last_post_at")) or created,
         )
         db.add(thread)
         if (old := old_id(raw)) is not None:
@@ -365,13 +358,13 @@ async def import_threads(
                 audience_kind=_narrowed(kind) if kind and i else None,
                 # Either mark hides it: a file that says when a post was
                 # hidden and forgets ``hidden`` must not show it (#990).
-                hidden_at=(_parse(p.get("hidden_at")) or now)
+                hidden_at=(J.parse_time(p.get("hidden_at")) or now)
                 if p.get("hidden") or p.get("hidden_at")
                 else None,
-                edited_at=_parse(p.get("edited_at")),
+                edited_at=J.parse_time(p.get("edited_at")),
                 canon_lore_entry_id=canon.id if canon else None,
-                canon_at=(_parse(p.get("canon_at")) or now) if canon else None,
-                created_at=_parse(p.get("created_at")) or created,
+                canon_at=(J.parse_time(p.get("canon_at")) or now) if canon else None,
+                created_at=J.parse_time(p.get("created_at")) or created,
             )
             made.append(post)
             if (old := old_id(p)) is not None:

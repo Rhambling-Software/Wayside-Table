@@ -288,11 +288,6 @@ export function describeDice(expr) {
   return `each ${numberWord(Number(m[1])).toLowerCase()} d${m[2]} keeping the best ${numberWord(Number(m[3])).toLowerCase()}`;
 }
 
-/** Where to carry on: the first step not done (the last when all are). */
-export function firstOpen(steps, doneOf) {
-  return (steps.find((s) => !doneOf(s)) ?? steps[steps.length - 1])?.id ?? null;
-}
-
 /* ── The standard array, tapped or dragged ────────────────────────────────── */
 
 /** The numbers not placed yet: the array less what the slots hold (each value once per use). */

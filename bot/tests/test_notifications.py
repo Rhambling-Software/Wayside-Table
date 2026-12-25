@@ -12,6 +12,7 @@ from questboard_bot.cogs.notifications import (
     ChannelFailure,
     NotificationsCog,
 )
+from tests.embeds import link_in, tone_of
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -106,7 +107,7 @@ async def test_the_test_says_who_sent_it_and_for_which_campaign(cog, channel):
     assert embed.description == (
         "Dana sent this test. Posts for The Amberwake Accord will arrive here."
     )
-    assert faces.link_in(embed) is None
+    assert link_in(embed) is None
 
 
 # ── _handle_cancelled ─────────────────────────────────────────────────────────
@@ -139,7 +140,7 @@ async def test_a_cancellation_says_who_and_why(cog, channel):
     assert embed.title == "Cancelled: Session 14 · Dragon Fight"
     assert embed.description.startswith("Dana canceled Session 14")
     assert "“Half of us are ill. Next week instead.”" in embed.description
-    assert faces.tone_of(embed) == "muted"
+    assert tone_of(embed) == "muted"
 
 
 # ── _handle_session_at_risk ───────────────────────────────────────────────────
@@ -550,7 +551,7 @@ async def test_the_approved_post_carries_the_summary_and_who_approved_it(cog, ch
     assert embed.title == "The summary · Session 14 · The Amberwake Accord"
     assert embed.description == "Ossian Vale signed the accord."
     assert embed.footer.text.startswith("Approved by Dana.")
-    assert faces.tone_of(embed) == "good"
+    assert tone_of(embed) == "good"
 
 
 # ── _handle_proposed ──────────────────────────────────────────────────────────
@@ -634,7 +635,7 @@ async def test_handle_vote_update_posts_embed(cog, channel, bot, session_timeslo
     # EX-037: one line per time, the yes count in bold, and no link (drawn so).
     assert embed.fields[0].name == "🇦"
     assert embed.fields[0].value.endswith("· **2** · 1 maybe")
-    assert faces.link_in(embed) is None
+    assert link_in(embed) is None
 
 
 async def test_handle_vote_update_api_error_silently_exits(cog, channel, bot):

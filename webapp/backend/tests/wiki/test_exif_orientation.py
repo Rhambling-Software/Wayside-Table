@@ -651,7 +651,6 @@ def test_the_header_tells_the_size_the_picture_will_have(orientation):
     for fmt in ("JPEG", "PNG", "WEBP"):
         photo = _file(Image.new("RGB", (400, 300)), fmt, _exif(orientation))
         assert image_service.read_header(io.BytesIO(photo))[:2] == want
-        assert files_service.header_pixels(io.BytesIO(photo))[:2] == want
 
 
 def test_a_refusal_tells_the_size_the_picture_would_have():

@@ -194,9 +194,11 @@ _EOL = re.compile(r"(\r\n|\r|\n)")
 #: the second is not searched either (it is no prose): the work stays linear.
 _BODY_SCAN_CAP = 500_000
 _PARAGRAPH_SCAN_CAP = 20_000
-_URL_CAP = 500
+
+
 _CODE_CAP = 2000
-_LINK_CAP = 300
+
+
 _NOT_A_LINK_TITLE = re.compile(r"[\[\]|#\n\r]")
 
 

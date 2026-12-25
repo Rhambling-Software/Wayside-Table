@@ -9,6 +9,7 @@ import pytest
 
 from questboard_bot import faces
 from questboard_bot.cogs.notifications import NotificationsCog
+from tests.embeds import link_in
 
 CAMPAIGN_ID = "11111111-2222-3333-4444-555555555555"
 CHANNEL_ID = "999888777666555444"
@@ -100,7 +101,7 @@ async def test_a_url_is_offered_alongside_the_attachment(cog, bot, channel):
     )
 
     embed = channel.send.call_args.kwargs["embed"]
-    assert faces.link_in(embed) == "[Open in Quest Board](https://quest.example/wiki/abc)"
+    assert link_in(embed) == "[Open in Quest Board](https://quest.example/wiki/abc)"
 
 
 async def test_the_bot_reports_the_channel_message_id_back(cog, bot, channel):

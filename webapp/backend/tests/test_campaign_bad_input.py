@@ -82,7 +82,6 @@ async def test_a_number_no_column_holds_is_refused(gm_client, campaign, path, bo
     [
         ("loot", {"name": "Rope"}, [{"name": None}, {"qty": None}, {"qty": BIG}]),
         ("milestones", {"title": "The bell rang"}, [{"title": None}]),
-        ("npcs", {"name": "Aldous Pellow"}, [{"name": None}]),
         ("planning/arcs", {"title": "The boats"}, [{"sort_order": BIG}]),
     ],
 )

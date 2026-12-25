@@ -548,14 +548,6 @@ def _raise_for_transport_error(
     raise RuntimeError(f"{label} returned {resp.status_code}: {resp.text[:200]}")
 
 
-def _is_ollama_url(url: str) -> bool:
-    """Return True if *url* looks like an Ollama endpoint.
-
-    Ollama's default port is 11434 and its hostname often contains 'ollama'.
-    """
-    return ":11434" in url or "ollama" in url.lower()
-
-
 def _reject_if_truncated(
     *,
     truncated: bool,
@@ -849,7 +841,7 @@ async def generate_structured_text(
 
     Pass *json_schema* to constrain the response to a shape rather than merely
     asking for "some JSON". Every provider here supports it, and each spells it
-    differently — see :func:`_apply_json_schema`. It is worth passing wherever
+    differently — see :meth:`app.providers.llm.LlmProvider.apply_schema`. It is worth passing wherever
     the shape is known: on llama.cpp and Ollama the schema becomes a decoding
     grammar, so a small local model *cannot* emit malformed JSON, which is the
     difference between a 3B model being usable for this and not. Callers
@@ -954,69 +946,6 @@ async def generate_structured_text(
             provider_slots.LLM_WAIT_CEILING_SECONDS if wait_for_slot else 0.0
         ),
     )
-
-
-def _apply_json_schema(body: dict, provider: str, schema: dict | None) -> None:
-    """Attach *schema* to *body* in the shape *provider* expects, in place.
-
-    Four providers, four spellings — including two that look alike and are not:
-    llama.cpp puts the schema directly under ``response_format`` while OpenAI
-    nests it one level deeper under a ``json_schema`` key. Getting that wrong
-    fails only at runtime, against a backend the developer may not have, which
-    is the same shape of bug as the Anthropic prefill this replaced. Keeping all
-    four in one place is the point.
-
-    A ``None`` schema leaves *body* alone: the caller has already set whatever
-    "just give me JSON" mode the provider offers.
-    """
-    if not schema:
-        return
-    if provider == "anthropic":
-        # Only json_schema exists here — there is no free-form JSON mode — and
-        # every object in the schema must set additionalProperties: false.
-        body["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
-    elif provider == "openai":
-        body["response_format"] = {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "quest_board_response",
-                "schema": schema,
-                "strict": True,
-            },
-        }
-    elif provider == "llamacpp":
-        # BOTH spellings, deliberately (#281).
-        #
-        # llama.cpp's own README documents the flat form — the schema directly
-        # under response_format — and #339 shipped only that on the strength of
-        # it. Tested against a real endpoint, the flat form is **silently
-        # ignored**: an impossible schema returns 200 instead of erroring, and
-        # an adversarial prompt walks straight through it and returns prose.
-        # Every json_schema call in production was doing nothing at all.
-        #
-        # The OpenAI-nested form is enforced on that same endpoint: the same
-        # adversarial prompt comes back schema-conformant, and an impossible
-        # schema 400s with a grammar-compilation error. The difference is that
-        # "llama.cpp" in the wild is often a router or proxy in front of
-        # llama.cpp that implements the OpenAI contract and not the native one.
-        #
-        # A self-hoster's endpoint could be either, and we cannot ask. Sending
-        # both costs a duplicated schema in the request body and is harmless on
-        # every server tested — each reads the key it knows and ignores the
-        # other. Guessing one and being wrong costs the guarantee entirely,
-        # silently, which is what happened here.
-        body["response_format"] = {
-            "type": "json_schema",
-            "schema": schema,
-            "json_schema": {
-                "name": "quest_board_response",
-                "schema": schema,
-                "strict": True,
-            },
-        }
-    elif provider == "ollama":
-        # `format` takes the schema object itself, in place of the string "json".
-        body["format"] = schema
 
 
 async def _structured_ollama(

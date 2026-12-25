@@ -453,11 +453,6 @@ async def verified_discord_link(
     )
 
 
-async def discord_dm_reachable(db: AsyncSession, user_id: uuid.UUID) -> bool:
-    """Whether a Discord DM could reach *user_id*: a verified link, or not."""
-    return (await verified_discord_link(db, user_id)) is not None
-
-
 async def channel_availability(
     db: AsyncSession, user: User | None = None
 ) -> list[dict]:
@@ -650,14 +645,6 @@ async def digest(db: AsyncSession, user: User) -> dict[str, bool] | None:
 
 
 # ── Mutes ─────────────────────────────────────────────────────────────────────
-
-
-async def muted_campaign_ids(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
-    """Campaigns this user has muted."""
-    rows = await db.execute(
-        select(CampaignMute.campaign_id).where(CampaignMute.user_id == user_id)
-    )
-    return set(rows.scalars().all())
 
 
 async def filter_unmuted(

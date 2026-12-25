@@ -25,6 +25,7 @@ from app.models.reference_entry import ReferenceEntry
 from app.reference.adapters.open5e import SRD_2024_NOTICE
 from app.services import game_system_service
 from tests.content_pack_support import AFFIRMED, upload_files
+from tests.stat_values import validate_stats_values
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = REPO_ROOT / "scripts" / "content"
@@ -576,9 +577,7 @@ async def test_pf2e_creature_stats_validate_against_the_pf2e_schema(
     assert creatures
     for creature in creatures:
         assert creature["stats"]["system"] == "pf2e"
-        game_system_service.validate_stats_values(
-            definition, "creature", creature["stats"]["values"]
-        )
+        validate_stats_values(definition, "creature", creature["stats"]["values"])
 
 
 def test_pf2e_starter_fails_cleanly_when_no_packs_are_present(

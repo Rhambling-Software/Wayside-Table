@@ -34,7 +34,6 @@ from app.sheets.importers import (
     EntryDraft,
     ImportRefused,
     ImportResult,
-    Report,
 )
 
 #: The largest build JSON and PDF taken, in bytes.
@@ -1023,7 +1022,3 @@ def _rest_sheet(m, fields, result, used: set[str]) -> None:
     for why, keys in grouped.items():
         shown = ", ".join(keys[:3]) + (" …" if len(keys) > 3 else "")
         result.report.skipped(shown, f"{len(keys)} fields", why)
-
-
-def empty_report() -> Report:
-    return Report()

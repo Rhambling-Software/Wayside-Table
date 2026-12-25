@@ -8,7 +8,6 @@ page's **sheet**; ``stats`` in the response is the sheet's projection, whose
 
 import uuid
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +16,6 @@ from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
 from app.services import game_system_service
-from app.services.game_system_service import validate_stats_values
 
 
 # ── Schema seeding / self-heal ──────────────────────────────────────────────
@@ -91,66 +89,6 @@ async def test_lore_entry_version_stats_nullable():
     # No FK enforcement issue: lore_entry_id points at a non-existent row, so
     # just assert the model allows stats=None at the Python level.
     assert version.stats is None
-
-
-# ── validate_stats_values (unit) ────────────────────────────────────────────
-
-
-@pytest.fixture
-def dnd5e_definition() -> dict:
-    return game_system_service.load_builtin_schemas()["dnd5e"]["definition"]
-
-
-def test_validate_stats_values_accepts_conforming_npc(dnd5e_definition: dict):
-    validate_stats_values(
-        dnd5e_definition,
-        "npc",
-        {
-            "armor_class": 15,
-            "hit_points": 45,
-            "strength": 18,
-            "size": "Medium",
-            "creature_type": "Humanoid",
-            "speed": "30 ft.",
-            "challenge_rating": "3",
-        },
-    )
-
-
-def test_validate_stats_values_rejects_wrong_type(dnd5e_definition: dict):
-    with pytest.raises(ValueError):
-        validate_stats_values(dnd5e_definition, "npc", {"armor_class": "high"})
-
-
-def test_validate_stats_values_rejects_bool_for_int(dnd5e_definition: dict):
-    # bool is a subclass of int in Python but must not satisfy an int field.
-    with pytest.raises(ValueError):
-        validate_stats_values(dnd5e_definition, "npc", {"armor_class": True})
-
-
-def test_validate_stats_values_rejects_out_of_range_int(dnd5e_definition: dict):
-    with pytest.raises(ValueError):
-        validate_stats_values(dnd5e_definition, "npc", {"strength": 99})
-
-
-def test_validate_stats_values_rejects_unknown_enum_choice(dnd5e_definition: dict):
-    with pytest.raises(ValueError):
-        validate_stats_values(dnd5e_definition, "npc", {"size": "Colossal"})
-
-
-def test_validate_stats_values_rejects_unknown_field(dnd5e_definition: dict):
-    with pytest.raises(ValueError):
-        validate_stats_values(dnd5e_definition, "npc", {"mana": 10})
-
-
-def test_validate_stats_values_rejects_unknown_entry_type(dnd5e_definition: dict):
-    with pytest.raises(ValueError):
-        validate_stats_values(dnd5e_definition, "settlement", {"armor_class": 15})
-
-
-def test_validate_stats_values_allows_partial(dnd5e_definition: dict):
-    # Missing fields are fine; only armor_class supplied.
-    validate_stats_values(dnd5e_definition, "npc", {"armor_class": 15})
 
 
 # ── Lore CRUD: the stat block is the sheet's (lane 11 PR 13) ────────────────

@@ -120,14 +120,6 @@ def store_activated(world: FoundryWorld, active: dict, now: datetime) -> None:
 # ── What the GM's page reads ────────────────────────────────────────────────
 
 
-async def _world(db: AsyncSession, campaign_id: uuid.UUID) -> FoundryWorld | None:
-    return (
-        await db.execute(
-            select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
-        )
-    ).scalar_one_or_none()
-
-
 async def _live_scenes(db: AsyncSession, campaign_id: uuid.UUID) -> list[Scene]:
     return list(
         (
@@ -146,7 +138,7 @@ async def connected_world(
     """The campaign's world when it is open right now (a holder is connected)
     and has reported its maps; otherwise None. D36: with None, nothing about
     maps is offered."""
-    world = await _world(db, campaign_id)
+    world = await foundry_push.world_of(db, campaign_id)
     if world is None or world.scenes is None:
         return None
     if not await foundry_push.holder_connected(redis, campaign_id):

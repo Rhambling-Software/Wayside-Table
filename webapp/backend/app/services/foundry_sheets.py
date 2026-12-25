@@ -868,10 +868,6 @@ def _from_foundry(entry: LoreEntry, world: Any) -> bool:
     )
 
 
-def _is_picture(payload: Any) -> bool:
-    return isinstance(payload, dict) and "picture" in payload
-
-
 def _is_hero_reset(row: Any) -> bool:
     """The session-start hero point reset (D209): the one ``set_play`` tied to a
     session, queued at ``PLAY_INDEX`` with a ``session_id``. Only it may go

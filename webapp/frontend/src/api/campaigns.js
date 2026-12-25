@@ -141,8 +141,6 @@ export const deleteCampaign = (id, confirmName) =>
     method: "DELETE",
   });
 
-export const listCampaignTrash = () => request(`${BASE}/trash/mine`);
-
 // `/undelete`, not `/restore` — the latter already means un-archive.
 export const undeleteCampaign = (id) =>
   request(`${BASE}/${id}/undelete`, { method: "POST" });
@@ -168,22 +166,10 @@ export const assignUnlinkedMember = (campaignId, unlinkedMemberId, userId) =>
 export const searchNonMembers = (campaignId, q, options = {}) =>
   request(`${BASE}/${campaignId}/members/search?q=${encodeURIComponent(q)}`, options);
 
-export const searchSessionMemory = (campaignId, q, { includeTranscripts = false } = {}) => {
-  const params = new URLSearchParams({ q });
-  if (includeTranscripts) params.set("include_transcripts", "true");
-  return request(`${BASE}/${campaignId}/search?${params.toString()}`);
-};
-
 export const addMember = (campaignId, userId) =>
   request(`${BASE}/${campaignId}/members`, {
     method: "POST",
     body: JSON.stringify({ user_id: userId }),
-  });
-
-export const updateMember = (campaignId, userId, data) =>
-  request(`${BASE}/${campaignId}/members/${userId}`, {
-    method: "PATCH",
-    body: JSON.stringify(data),
   });
 
 export const removeMember = (campaignId, userId) =>
@@ -277,9 +263,6 @@ export const eraseMemberRecordings = (campaignId, memberUserId) =>
     method: "POST",
   });
 
-export const fetchNextSession = (campaignId, options = {}) =>
-  request(`${BASE}/${campaignId}/next-session`, options);
-
 /**
  * This week, in one read (CAMP-1, #729).
  *
@@ -326,9 +309,6 @@ export const fetchThisWeek = (campaignId, options = {}) =>
 export const fetchCampaignLive = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/live`, { ...options, cache: false });
 
-export const fetchCampaignNotes = (campaignId, options = {}) =>
-  request(`${BASE}/${campaignId}/my-notes`, options);
-
 // Session title suggestions (#23)
 
 /**
@@ -350,9 +330,6 @@ export const regenerateSessionTitleSuggestions = (campaignId, options = {}) =>
   });
 
 // Milestones
-
-export const fetchMilestones = (campaignId, options = {}) =>
-  request(`${BASE}/${campaignId}/milestones`, options);
 
 export const createMilestone = (campaignId, data) =>
   request(`${BASE}/${campaignId}/milestones`, {
@@ -599,9 +576,6 @@ export const replaceLoreOwners = (campaignId, entryId, data) =>
     body: JSON.stringify(data),
   });
 
-export const regenerateLoreSummary = (campaignId, entryId) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}/regenerate-summary`, { method: "POST" });
-
 /**
  * Recent changes (IS-051, D60): `GET /{id}/wiki/recent`, one feed filtered
  * per reader — the top of it is WIKI-1's "Recently revealed or updated"
@@ -828,13 +802,6 @@ export const deleteLoreImage = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/image`, { method: "DELETE" });
 
 // Lore relationships
-
-export const fetchRelationships = (campaignId, { entryId } = {}) => {
-  const params = new URLSearchParams();
-  if (entryId) params.set("entry_id", entryId);
-  const qs = params.toString();
-  return request(`${BASE}/${campaignId}/lore/relationships${qs ? `?${qs}` : ""}`);
-};
 
 export const fetchRelationshipProposals = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/relationships/proposals`, options);

@@ -81,7 +81,9 @@ async def _audience_rows(
     return list(rows.scalars().all())
 
 
-def _thread_audience(thread: DiscussionThread, people) -> Audience:
+def thread_audience(thread: DiscussionThread, people) -> Audience:
+    """Who may see *thread*. The one copy of this and :func:`post_audience`:
+    who is told must be who can read it."""
     return aud.audience_of(
         thread.audience_kind,
         thread.audience_user_id,
@@ -90,7 +92,8 @@ def _thread_audience(thread: DiscussionThread, people) -> Audience:
     )
 
 
-def _post_audience(post: DiscussionPost, people) -> Audience | None:
+def post_audience(post: DiscussionPost, people) -> Audience | None:
+    """Who may see *post* within its thread; None when it is the thread's."""
     if post.audience_kind is None:
         return None
     return aud.audience_of(
@@ -293,8 +296,8 @@ async def bell_lines(
             continue
         roster = rosters[thread.campaign_id]
         viewer = roster.viewer(reader.id)
-        audience = _thread_audience(thread, people)
-        audiences = [audience, _post_audience(post, people) if post else None]
+        audience = thread_audience(thread, people)
+        audiences = [audience, post_audience(post, people) if post else None]
         if (n.subject_type == SUBJECT_POST and post is None) or not viewer.can_see(
             *audiences
         ):

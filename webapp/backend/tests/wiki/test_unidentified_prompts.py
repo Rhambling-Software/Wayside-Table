@@ -332,18 +332,3 @@ async def test_an_identified_page_matches_on_its_true_title_as_before(api, world
         lore_service._find_existing_lore_match(entries, LoreType.artifact, KNOWN)
         is None
     )
-    assert lore_service._entry_entity_keys(by_id[ring["id"]]) == {
-        lore_service._normalise_entity_key(TRUE)
-    }
-
-
-async def test_the_matching_keys_of_an_unidentified_page_include_the_partys_name(
-    api, world, db
-):
-    ring = await _unidentified_ring(api, world)
-    entries = await lore_service.list_lore_entries(db, world.campaign.id)
-    page = next(e for e in entries if str(e.id) == ring["id"])
-    assert lore_service._entry_entity_keys(page) == {
-        lore_service._normalise_entity_key(TRUE),
-        lore_service._normalise_entity_key(KNOWN),
-    }

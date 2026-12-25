@@ -28,7 +28,7 @@ import pytest
 
 from app.providers.llm import SchemaEnforcement
 from app.services import llm_service
-from app.services.llm_service import _apply_json_schema, _check_usage
+from app.services.llm_service import _check_usage
 from tests.conformance.stubs import llm_response_body
 
 _SCHEMA = {
@@ -71,14 +71,10 @@ def test_capabilities_are_well_formed(llm_case):
     assert caps.concurrency_limit is None or caps.concurrency_limit > 0
 
 
-def test_the_schema_spelling_matches_the_transport(llm_case):
-    """A provider claiming ENFORCED must spell the schema the way the transport does.
-
-    ``_apply_json_schema`` is the spelling that was learned against real
-    endpoints; the provider object is what new code will call. They have to
-    agree, and the failure mode if they do not is invisible — a 200 with an
-    unconstrained answer.
-    """
+def test_a_provider_that_enforces_schemas_spells_one(llm_case):
+    """A provider claiming ENFORCED must put the schema in the request. Leaving
+    it out is invisible: a 200 with an unconstrained answer. How each one spells
+    it is pinned in ``test_provider_contracts``."""
     provider = llm_case.provider()
     if not provider.capabilities.enforces_schema:
         pytest.skip("adapter does not claim to enforce schemas")
@@ -86,11 +82,7 @@ def test_the_schema_spelling_matches_the_transport(llm_case):
     from_provider: dict = {}
     provider.apply_schema(from_provider, _SCHEMA)
 
-    from_transport: dict = {}
-    _apply_json_schema(from_transport, provider.capabilities.name, _SCHEMA)
-
-    assert from_provider, "a provider claiming ENFORCED spelled no schema at all"
-    assert from_provider == from_transport
+    assert repr(_SCHEMA) in repr(from_provider)
 
 
 def test_a_none_schema_leaves_the_body_alone(llm_case):

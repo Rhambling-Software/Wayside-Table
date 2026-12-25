@@ -96,7 +96,7 @@ To page through a list, request successive `offset` values (`0`, `limit`,
 `2 × limit`, …) until `offset + items_returned >= X-Total-Count`.
 
 **Paginated endpoints:** `GET /api/campaigns/{id}/sessions`,
-`GET /api/campaigns/{id}/members`, `GET /api/campaigns/{id}/npcs`,
+`GET /api/campaigns/{id}/members`,
 `GET /api/campaigns/{id}/lore`, `GET /api/campaigns/{id}/lore/proposals`,
 `GET /api/campaigns/{id}/planning/arcs`,
 `GET /api/sessions/{id}/votes`, and `GET /api/bot/sessions/upcoming`.
@@ -2170,59 +2170,6 @@ Lists the campaign's quote board: every approved quote across its sessions, newe
 ```
 
 The `X-Total-Count` header carries the total. `is_best` is `true` for the session's line of the night, and `false` for every quote of a session whose vote is still open.
-
----
-
-### `PATCH /api/campaigns/{campaign_id}/npcs/{npc_id}`
-
-Updates an NPC in the tracker.
-
-**Auth:** `require_gm`.
-
-**Request body:** any subset of the fields below. A field left out stays as it is.
-```json
-{
-  "name": "string",
-  "description": "string | null",
-  "tags": ["string"],
-  "session_ids": ["uuid"]
-}
-```
-
-`name` is 1 to 200 characters. A `null` for `tags` clears them. `session_ids` replaces the NPC's list of sessions it appeared in; ids that aren't sessions of this campaign are dropped.
-
-**Response `200`:**
-```json
-{
-  "id": "uuid",
-  "campaign_id": "uuid",
-  "name": "string",
-  "pronouns": "string | null",
-  "description": "string | null",
-  "tags": ["string"],
-  "created_by": "uuid | null",
-  "created_at": "datetime",
-  "updated_at": "datetime",
-  "appearance_count": 0,
-  "session_ids": ["uuid"]
-}
-```
-
-**Errors:**
-- `404`: `"Quest Board can't find that NPC. Check the link and try again."`
-
----
-
-### `DELETE /api/campaigns/{campaign_id}/npcs/{npc_id}`
-
-Deletes an NPC from the tracker.
-
-**Auth:** `require_gm`.
-
-**Response `204`:** no body.
-
-**Errors:**
-- `404`: `"Quest Board can't find that NPC. Check the link and try again."`
 
 ---
 

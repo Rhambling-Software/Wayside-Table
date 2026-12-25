@@ -219,11 +219,6 @@ _HANDLED_MEM_MAX = 2048  # cap the in-memory fallback set
 # Every post's colour, title and link now come from one place: faces.py (lane
 # 10, EXT-2). The per-handler colours that lived here are gone with it.
 
-# Transcript accuracy reactions, seeded on the pre-D96 draft summary post.
-# Nothing seeds them since D96 (the check lives in Quest Board); the voting cog
-# still reads them on drafts posted before the upgrade.
-_FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
-
 
 # ── Delivery failure vocabulary (#369) ────────────────────────────────────────
 #

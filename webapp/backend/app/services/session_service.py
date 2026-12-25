@@ -888,22 +888,6 @@ async def _apply_move(
         await _put_at(db, move.session, move.to_time, move.to_end)
 
 
-async def update_session(
-    db: AsyncSession,
-    session: Session,
-    data: SessionUpdate,
-    *,
-    actor_id: uuid.UUID | None = None,
-) -> Session:
-    """Apply only the provided fields to the session (partial update).
-
-    See ``update_session_with_plan``, which this wraps for callers that do not
-    need to know what a move did to the sessions after it.
-    """
-    updated, _ = await update_session_with_plan(db, session, data, actor_id=actor_id)
-    return updated
-
-
 async def update_session_with_plan(
     db: AsyncSession,
     session: Session,

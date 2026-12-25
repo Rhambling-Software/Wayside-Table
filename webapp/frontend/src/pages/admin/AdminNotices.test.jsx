@@ -12,7 +12,6 @@ const noticesApi = vi.hoisted(() => ({
   fetchNoticeContact: vi.fn(),
   saveNoticeContact: vi.fn(),
   fetchNotices: vi.fn(),
-  fetchNotice: vi.fn(),
   createNotice: vi.fn(),
   updateNotice: vi.fn(),
   actOnNotice: vi.fn(),

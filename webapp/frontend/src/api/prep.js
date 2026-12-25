@@ -53,9 +53,6 @@ export const insertPrepItem = (sessionId, body) =>
 export const keepForLater = (campaignId, body) =>
   post(`/api/campaigns/${campaignId}/prep/later`, body);
 
-export const fetchLater = (campaignId) =>
-  request(`/api/campaigns/${campaignId}/prep/later`, { cache: false });
-
 /** "Move to Session 14's sheet": only something kept For later moves. */
 export const moveToSheet = (itemId, sessionId) =>
   request(`/api/prep-items/${itemId}`, {

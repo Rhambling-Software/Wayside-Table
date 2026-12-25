@@ -58,11 +58,7 @@ from pypdf.errors import PdfReadError
 from app.config import settings
 from app.services import image_service
 
-#: What an attachment may be (mirrors ``app.models.lore_entry.ATTACHMENT_KINDS``).
-_MIME_TO_KIND = {
-    "application/pdf": "pdf",
-    "text/plain": "text",
-}
+
 _PDF_EXTENSION = ".pdf"
 _TEXT_EXTENSION = ".txt"
 
@@ -309,22 +305,6 @@ class MapTooLarge(AttachmentError):
     """A picture with more pixels, over all its frames, than this server
     checks (``image_service.ImageTooLarge``, as an attachment's error): a
     map's, a page's picture or an image attachment."""
-
-
-def header_pixels(source) -> tuple[int, int, int]:
-    """``(width, height, frames)`` of the picture in *source* (a path or a
-    file object), from its header alone: ``image_service.read_header``, with
-    this module's errors. :class:`MapTooLarge` for one Pillow itself will not
-    open for size; :class:`AttachmentError` for one whose header cannot be
-    read.
-    """
-    try:
-        width, height, frames, _format, _mode = image_service.read_header(source)
-    except image_service.ImageTooLarge as exc:
-        raise MapTooLarge(str(exc)) from exc
-    except image_service.ImageError as exc:
-        raise AttachmentError(str(exc)) from exc
-    return width, height, frames
 
 
 def check_imported_image(data: bytes) -> None:

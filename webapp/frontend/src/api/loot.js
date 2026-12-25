@@ -106,9 +106,6 @@ export const restoreGold = (campaignId, goldId, options = {}) =>
 
 // ── Totals ────────────────────────────────────────────────────────────────
 
-export const fetchLedgerTotals = (campaignId, options = {}) =>
-  request(`${campaignBase(campaignId)}/loot-totals`, options);
-
 // ── Session-scoped reads (read-only — session detail page) ────────────────
 
 export const fetchSessionLoot = (sessionId, options = {}) =>

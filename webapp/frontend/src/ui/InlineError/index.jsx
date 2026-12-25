@@ -9,9 +9,6 @@
  * `onRetry` puts the next action in the sentence, as a `.linkish` button —
  * "Try again", or whatever `retryLabel` says. The sentence itself should say
  * what failed; "Something went wrong" is not one of these.
- *
- * (`src/components/InlineError.jsx` is the old Tailwind one, still used by the
- * pages that have not been rebuilt. This is its replacement, not its wrapper.)
  */
 
 import { cx } from "../cx.js";

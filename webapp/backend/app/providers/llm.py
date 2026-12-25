@@ -51,10 +51,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
-# Degradation codes, mirroring the ASR side. Strings for the same reason: they
-# reach the front end (#358) and stored provenance.
-DEGRADED_SCHEMA_UNENFORCED = "schema_not_enforced"
-DEGRADED_WINDOW_UNDECLARED = "context_window_undeclared"
 
 # The window assumed when nobody declares one.
 #

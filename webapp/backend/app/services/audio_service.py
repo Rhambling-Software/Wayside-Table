@@ -41,7 +41,6 @@ import httpx
 
 from app.config import (
     BASE_ASR_TIMEOUT_SECONDS,
-    BASE_LLM_PROSE_TIMEOUT_SECONDS,
     ai_timeouts,
 )
 from app.providers.asr import audio_duration_seconds, transcribe_to_completion
@@ -89,8 +88,7 @@ UNREADABLE_WAV = (OSError, wave.Error, EOFError)
 
 # The GPU-profile baselines. What is actually used is ``ai_timeouts()``,
 # resolved per call, so the CPU profile can multiply them (#353). Kept as names
-# because they are still the numbers to reason about, and because
-# ``_PROSE_TIMEOUT`` is imported elsewhere.
+# because they are still the numbers to reason about.
 _TRANSCRIBE_TIMEOUT = BASE_ASR_TIMEOUT_SECONDS  # 10 minutes on a GPU
 _FFMPEG_TIMEOUT = 600.0  # 10 minutes — silencedetect scans the whole track
 
@@ -108,7 +106,7 @@ _VAD_PADDING_MS = 300
 # (#348). Roughly -60 dBFS: comfortably under any real utterance, comfortably
 # over the dither and comfort noise a silent Discord client emits.
 _SILENT_TRACK_PEAK = 32
-_PROSE_TIMEOUT = BASE_LLM_PROSE_TIMEOUT_SECONDS  # 10 minutes on a GPU
+
 
 # Output cap for prose generations. Well above what a 3-6 paragraph summary
 # needs (400-900 tokens), but bounded — the previous 1024 clipped occasionally

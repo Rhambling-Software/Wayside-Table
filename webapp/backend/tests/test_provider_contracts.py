@@ -12,7 +12,6 @@ are structural rather than behavioural, and are tested as such:
   silently (#358 renders the declaration).
 
 The schema-spelling tests deliberately pin the new provider objects to the
-*existing* ``_apply_json_schema``, which was learned the hard way against real
 endpoints (#281). If someone simplifies one of the four spellings, these fail
 before a self-hoster discovers it.
 """
@@ -47,7 +46,6 @@ from app.providers.llm import (
     SchemaEnforcement,
     Usage,
 )
-from app.services.llm_service import _apply_json_schema
 
 _SCHEMA = {
     "type": "object",
@@ -393,29 +391,42 @@ def test_needs_chunking_follows_the_declared_limits():
     assert timed.needs_chunking is True
 
 
-# ── LLM schema spellings, pinned to the proven implementation ────────────────
+# ── LLM schema spellings ─────────────────────────────────────────────────────
+
+
+def _nested(name: str) -> dict:
+    """OpenAI's form: the schema one level down, under a name."""
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": name, "schema": _SCHEMA, "strict": True},
+    }
 
 
 @pytest.mark.parametrize(
-    "provider,legacy_name",
+    "provider,spelled",
     [
-        (AnthropicProvider(), "anthropic"),
-        (OpenAiProvider(), "openai"),
-        (OllamaProvider(), "ollama"),
-        (LlamaCppProvider(), "llamacpp"),
+        (
+            AnthropicProvider(),
+            {"output_config": {"format": {"type": "json_schema", "schema": _SCHEMA}}},
+        ),
+        (OpenAiProvider(), {"response_format": _nested("quest_board_response")}),
+        (OllamaProvider(), {"format": _SCHEMA}),
+        (
+            LlamaCppProvider(),
+            {
+                "response_format": {
+                    **_nested("quest_board_response"),
+                    "schema": _SCHEMA,
+                }
+            },
+        ),
     ],
 )
-def test_provider_schema_spelling_matches_the_existing_implementation(
-    provider, legacy_name
-):
+def test_each_provider_spells_a_schema_its_own_way(provider, spelled):
     """The four spellings were learned against real endpoints; pin them."""
-    new_body: dict = {}
-    provider.apply_schema(new_body, _SCHEMA)
-
-    legacy_body: dict = {}
-    _apply_json_schema(legacy_body, legacy_name, _SCHEMA)
-
-    assert new_body == legacy_body
+    body: dict = {}
+    provider.apply_schema(body, _SCHEMA)
+    assert body == spelled
 
 
 def test_llamacpp_still_sends_both_schema_spellings():

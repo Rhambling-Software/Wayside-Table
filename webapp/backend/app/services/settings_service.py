@@ -252,7 +252,7 @@ TRANSCRIPT_RETENTION_MODES = frozenset(
 # There is exactly **one comparator per side** and every caller goes through
 # it: the read clamp in :func:`get_effective_retention`, the campaign write
 # check in ``campaign_service.update_campaign``, and the admin write check in
-# :func:`set_audio_retention_policy` / :func:`set_transcript_retention_policy`.
+# :func:`set_retention_defaults`.
 # Three open-coded copies of an ordering is how two of them end up disagreeing,
 # and the one that matters is the copy the nightly sweep reads — a clamp that
 # holds in the form and not in the sweep is worse than none, because it looks
@@ -1834,45 +1834,6 @@ async def _transcript_retention_value(
         if cap_months is not None:
             value["max_months"] = cap_months
     return value
-
-
-async def set_audio_retention_policy(
-    db: AsyncSession,
-    mode: str,
-    days: int,
-    max_mode: str | None = None,
-    max_days: int | None = None,
-) -> None:
-    """Persist the instance-default audio retention policy, and its cap (D24).
-
-    The legacy ``delete_after_processing`` and ``trash_after_processing``
-    spellings are accepted and stored under the canonical name, so an older
-    client (or a saved Admin form) cannot write an old value back after #427 or
-    #834 renamed it.
-
-    Raises :class:`ValueError` if the default would outlive the cap — named on
-    both sides, rather than quietly adjusting one of them to fit the other.
-    """
-    await set_setting(
-        db,
-        KEY_AUDIO_RETENTION_POLICY,
-        await _audio_retention_value(db, mode, days, max_mode, max_days),
-    )
-
-
-async def set_transcript_retention_policy(
-    db: AsyncSession,
-    mode: str,
-    months: int,
-    max_mode: str | None = None,
-    max_months: int | None = None,
-) -> None:
-    """Persist the instance-default transcript retention policy, and its cap."""
-    await set_setting(
-        db,
-        KEY_TRANSCRIPT_RETENTION_POLICY,
-        await _transcript_retention_value(db, mode, months, max_mode, max_months),
-    )
 
 
 async def set_retention_defaults(

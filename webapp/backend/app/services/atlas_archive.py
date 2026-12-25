@@ -484,7 +484,7 @@ def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
             name=_name(row.get("name"), NAME_MAX, "An atlas's name"),
             audience_kind=narrowed(row.get("audience")),
             root_map_key=J.key(row.get("root_map_key")),
-            created_at=files_archive.parse_time(row.get("created_at")),
+            created_at=J.parse_time(row.get("created_at")),
         )
         for row in J.rows(section.get("atlases"), f"{what}: atlases")
     ]
@@ -516,7 +516,7 @@ def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
                 ),
                 audience_kind=narrowed(row.get("audience")),
                 parent_marker_key=J.key(row.get("parent_marker_key")),
-                created_at=files_archive.parse_time(row.get("created_at")),
+                created_at=J.parse_time(row.get("created_at")),
                 image_asset=image_asset,
                 image_left_out=image_left_out,
             )
@@ -550,11 +550,11 @@ def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
                 # A marker that comes back as the GMs' was never revealed,
                 # whatever the file says.
                 revealed_at=(
-                    files_archive.parse_time(row.get("revealed_at"))
+                    J.parse_time(row.get("revealed_at"))
                     if audience_kind != AUDIENCE_GM
                     else None
                 ),
-                created_at=files_archive.parse_time(row.get("created_at")),
+                created_at=J.parse_time(row.get("created_at")),
             )
         )
 
@@ -588,7 +588,7 @@ def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
                 x=_opt_place(row.get("x"), "A trail stop's position"),
                 y=_opt_place(row.get("y"), "A trail stop's position"),
                 days_on_road=days,
-                created_at=files_archive.parse_time(row.get("created_at")),
+                created_at=J.parse_time(row.get("created_at")),
                 after_session_key=J.key(row.get("after_session_key")),
                 position=_stop_position(row.get("position")),
                 jumped=row.get("jumped") is True,

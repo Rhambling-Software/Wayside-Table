@@ -75,7 +75,7 @@ _ATTEND_NO = "❌"
 _ATTEND_MAYBE = "❔"
 _ATTENDANCE_EMOJIS = (_ATTEND_YES, _ATTEND_NO, _ATTEND_MAYBE)
 
-# Must match _FEEDBACK_EMOJIS in notifications.py.
+# The accuracy check on a draft summary posted before D96. Nothing posts one now.
 _FEEDBACK_EMOJI_TO_RATING: dict[str, str] = {
     "👍": "accurate",
     "⚠️": "issues",

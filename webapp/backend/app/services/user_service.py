@@ -38,16 +38,6 @@ async def update_user(
     return user
 
 
-async def get_user_count(db: AsyncSession) -> int:
-    """Return the total number of registered (non-system) users."""
-    from sqlalchemy import func, select
-
-    result = await db.scalar(
-        select(func.count()).select_from(User).where(User.is_system.is_(False))
-    )
-    return result or 0
-
-
 async def get_all_users(db: AsyncSession) -> list[User]:
     """Return all real users ordered by creation date (admin view).
 

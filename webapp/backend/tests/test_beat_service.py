@@ -1338,19 +1338,19 @@ def test_anchors_point_at_the_first_cited_line():
     """A GM checking the summary jumps to where it was actually said, and the
     anchor is built from a citation the validator already confirmed — so it
     cannot point at a line nobody spoke."""
-    from app.services.beat_service import render_summary_anchors
+    from app.services.beat_service import render_summary_anchors_with_people
 
     [result] = validate_beats(
         [_beat(evidence=["00:00:25", "00:01:05"])], TRANSCRIPT, IDENTITIES
     )
 
-    assert render_summary_anchors([result]) == [
-        ("00:00:25", "Kira disarmed the rune trap")
+    assert render_summary_anchors_with_people([result]) == [
+        ("00:00:25", "Kira disarmed the rune trap", ("Kira",))
     ]
 
 
 def test_anchors_are_chronological():
-    from app.services.beat_service import render_summary_anchors
+    from app.services.beat_service import render_summary_anchors_with_people
 
     results = validate_beats(
         [
@@ -1367,7 +1367,10 @@ def test_anchors_are_chronological():
         IDENTITIES,
     )
 
-    assert [t for t, _ in render_summary_anchors(results)] == ["00:00:25", "00:03:15"]
+    assert [t for t, *_ in render_summary_anchors_with_people(results)] == [
+        "00:00:25",
+        "00:03:15",
+    ]
 
 
 def test_an_unverified_beat_gets_no_anchor():
@@ -1375,7 +1378,7 @@ def test_an_unverified_beat_gets_no_anchor():
     event the validator rejected spends their trust on the one claim already
     known to be unsupported — those stay visible, with reasons, on the runs API.
     """
-    from app.services.beat_service import render_summary_anchors
+    from app.services.beat_service import render_summary_anchors_with_people
 
     results = validate_beats(
         [_beat(evidence=["00:00:25"]), _beat(actors=["Bryn"], evidence=["00:00:25"])],
@@ -1384,7 +1387,7 @@ def test_an_unverified_beat_gets_no_anchor():
     )
 
     assert len([r for r in results if not r.ok]) == 1
-    assert len(render_summary_anchors(results)) == 1
+    assert len(render_summary_anchors_with_people(results)) == 1
 
 
 # ── Beats gathered across passes reach compose in order (#566) ────────────────

@@ -1132,53 +1132,6 @@ async def _find_shared_campaigns(
     ]
 
 
-async def _find_shared_campaign(
-    db: AsyncSession, searcher_id: uuid.UUID, candidate_id: uuid.UUID
-) -> SharedCampaignRef | None:
-    """The campaign to report as the searcher's link to *candidate_id* (D56).
-
-    "Sharing a campaign" means both hold a `CampaignMember` row for it right
-    now — the model keeps no record of a campaign either of them has left, so
-    every match this finds is one both are still in. An **archived** campaign
-    still counts (you did play together); a **soft-deleted** one does not,
-    matching #405 everywhere else. With every match already "currently in",
-    the tie-break reduces to the most recently created.
-
-    `is_one_shot` and `is_archived` are here because they are what the page's
-    sentence turns on, and the drawing makes that explicit: a one-shot reads
-    *"Played with you in 'Low Tide', a one-shot"* and a running campaign reads
-    *"Plays in 'The Bramble Court', with you"*. Past tense or present, in
-    other words — and an archived campaign is finished too, however it was
-    set up. Deliberately **not** a "currently a member" flag: there is no
-    history table, so such a field could never be false, and a field that
-    cannot be false invites somebody to branch on it.
-    """
-    searcher_campaign_ids = select(CampaignMember.campaign_id).where(
-        CampaignMember.user_id == searcher_id
-    )
-    candidate_campaign_ids = select(CampaignMember.campaign_id).where(
-        CampaignMember.user_id == candidate_id
-    )
-    campaign = await db.scalar(
-        select(Campaign)
-        .where(
-            Campaign.id.in_(searcher_campaign_ids),
-            Campaign.id.in_(candidate_campaign_ids),
-            Campaign.deleted_at.is_(None),
-        )
-        .order_by(Campaign.created_at.desc())
-        .limit(1)
-    )
-    if campaign is None:
-        return None
-    return SharedCampaignRef(
-        id=campaign.id,
-        name=campaign.name,
-        is_one_shot=campaign.is_one_shot,
-        is_archived=campaign.is_archived,
-    )
-
-
 async def search_non_members(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -1196,7 +1149,7 @@ async def search_non_members(
       account on the instance; `played_with` narrows to accounts sharing at
       least one **current** campaign with the searcher, in any role, so a GM
       cannot use this to enumerate strangers on a hosted instance.
-    * the **relationship** on each result — see `_find_shared_campaign`.
+    * the **relationship** on each result — see `_find_shared_campaigns`.
     """
     from sqlalchemy import not_, or_
 
@@ -1227,7 +1180,7 @@ async def search_non_members(
             .where(
                 CampaignMember.user_id == searcher_id,
                 # Archived counts; trashed does not (#405) — see
-                # _find_shared_campaign for the same rule on the same table.
+                # _find_shared_campaigns for the same rule on the same table.
                 Campaign.deleted_at.is_(None),
             )
         )

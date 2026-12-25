@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.foundry.text import clean_text
 from app.models.foundry import FoundrySessionClock, FoundryWorld
 from app.models.session import Session, SessionStatus
+from app.services import foundry_push
 
 logger = logging.getLogger(__name__)
 
@@ -69,14 +70,6 @@ def validate_clock(data: Any) -> tuple[int, str | None] | None:
         clean_text(label).strip()[:LABEL_MAX] if isinstance(label, str) else ""
     ) or None
     return world_time, cleaned
-
-
-async def _world(db: AsyncSession, campaign_id: uuid.UUID) -> FoundryWorld | None:
-    return (
-        await db.execute(
-            select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
-        )
-    ).scalar_one_or_none()
 
 
 async def _row(
@@ -129,7 +122,7 @@ async def on_play_changed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     world time the last report left: as the start of the session in progress,
     and as the end of one that has just stopped. Commits. Callers wrap it: it
     must never fail the session's own change."""
-    world = await _world(db, campaign_id)
+    world = await foundry_push.world_of(db, campaign_id)
     if world is None or world.world_time is None:
         return
     playing = await playing_session(db, campaign_id)
@@ -193,7 +186,7 @@ async def date_label_for(db: AsyncSession, session: Session) -> str | None:
     """The campaign's latest Foundry date, for the one session it belongs on:
     the session being played, or the last one played. None everywhere else, with
     no world paired, and when the world has no date to read."""
-    world = await _world(db, session.campaign_id)
+    world = await foundry_push.world_of(db, session.campaign_id)
     if world is None or not world.date_label:
         return None
     latest = await latest_played(db, session.campaign_id)
@@ -232,7 +225,7 @@ async def span_offer(db: AsyncSession, session: Session) -> dict | None:
     already says, or a "Keep" on it."""
     if session.status != SessionStatus.completed:
         return None
-    if await _world(db, session.campaign_id) is None:
+    if await foundry_push.world_of(db, session.campaign_id) is None:
         return None
     row = (
         await db.execute(

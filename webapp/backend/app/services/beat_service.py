@@ -1363,42 +1363,20 @@ def render_event_log(validations: list[BeatValidation]) -> list[EventLogEntry]:
     return entries
 
 
-def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str, str]]:
-    """Timestamp anchors from a summary back into the transcript (#334).
-
-    Returns ``(timestamp, what happened)`` pairs in chronological order, one per
-    *verified* beat, where the timestamp is the beat's first cited line — the
-    place in the transcript a GM would jump to in order to check the summary
-    against what was actually said.
-
-    A projection of :func:`render_event_log` rather than its own walk over the
-    beats (#568). Both answer "which beats, in what order, anchored where", and
-    answering it twice is how the anchor a GM is sent to and the row they read in
-    the event log come to disagree — the same argument ``in_time_order`` settles
-    for chronology.
-
-    Built in code, never asked of the model. The compose prompt explicitly
-    forbids mentioning time ranges, because a model writing its own citations is
-    the thing this milestone replaced; these come from beats that have already
-    been checked against the transcript, so an anchor cannot point at a line that
-    was never spoken.
-
-    Unverified beats are excluded. An anchor is an invitation to go and look, and
-    sending a GM to a timestamp for an event the validator rejected would spend
-    their trust on the one claim we already know not to make. Those are still
-    visible with their reasons through the summarisation-runs API.
-    """
-    return [(entry.timestamp, entry.summary) for entry in render_event_log(validations)]
-
-
 def render_summary_anchors_with_people(
     validations: list[BeatValidation],
 ) -> list[tuple[str, str, tuple[str, ...]]]:
-    """:func:`render_summary_anchors` with who each event involved (#1190).
+    """Timestamp anchors from a summary back into the transcript (#334).
 
-    The same projection of the same log, so the two cannot disagree about which
-    events anchor or in what order; the third item is the event's people as it
-    stands, which on a GM-corrected event is the GM's list.
+    ``(timestamp, what happened, who was in it)`` in chronological order, one
+    per *verified* beat. The timestamp is the beat's first cited line: where a
+    GM would go to check the summary against what was said. The people (#1190)
+    are the event's as it stands, which on a GM-corrected event is the GM's list.
+
+    A projection of :func:`render_event_log`, not a second walk over the beats
+    (#568), so the anchor a GM is sent to and the row they read cannot disagree.
+    Built in code, never asked of the model, and only from beats the validator
+    passed: an anchor is an invitation to go and look.
     """
     return [
         (entry.timestamp, entry.summary, tuple(entry.actors))

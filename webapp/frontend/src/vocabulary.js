@@ -37,8 +37,6 @@ export const SESSIONS = "Sessions";
 export const PREP = "Prep";
 /** The campaign wiki. Never "lore", never "storyline". */
 export const WIKI = "Wiki";
-/** The wiki's front page. "Wiki" plus a position word, not a second name. */
-export const WIKI_HOME = "Wiki home";
 /** The wiki's front page in the Contents, where it is also the search (SH-2). */
 export const WIKI_FRONT = "Front page & search";
 /** Plot threads, player-visible or not. Never "loose ends" or "open loops". */
@@ -69,8 +67,6 @@ export const THE_GROUPS = "Groups";
 export const THINGS = "Things";
 export const EVENTS = "Events";
 export const LORE_GROUP = "Lore";
-/** "Browse by group" (WIKI-1, WIKI-2). */
-export const BROWSE_BY_GROUP = "Browse by group";
 
 // ── The redesign's destinations (brief §5) ────────────────────────────────────
 //
@@ -91,8 +87,6 @@ export const YOUR_CAMPAIGNS = "Your campaigns";
 export const NEW_CAMPAIGN = "New campaign";
 /** Joining someone else's, in place on Home (D46, HOME-3). */
 export const JOIN_A_CAMPAIGN = "Join a campaign";
-/** The navigation itself: a rail on a desktop, a sheet on a phone (D21). */
-export const CONTENTS = "Contents";
 /** A campaign's landing page (Design A). Lane 3 builds it. */
 export const THIS_WEEK = "This week";
 /** The narrative record (D47): the story in chapters, and the timeline. */
@@ -101,14 +95,8 @@ export const STORYLINE = "Storyline";
 export const THE_STORY = "The story";
 /** Storyline's dated view of what happened when. */
 export const THE_TIMELINE = "The timeline";
-/** One session's summary (D47). What used to be a "journal entry". */
-export const RECAP = "Recap";
-/** The GM's own writing about a session. Never "the journal" (D47). */
-export const SESSION_NOTES = "Session notes";
 /** Campaign-wide GM work, as against per-session Prep (D41, PREP-4). */
 export const PLANNING = "Planning";
-/** The improv aids reached for mid-session (D44). Formerly "At the table". */
-export const IMPROV = "Improv";
 /** The prep sheet's outline of the session (D38). Folds in the old Beat Planner. */
 export const BEATS = "Beats";
 /** What the `session_prep` tool writes into the prep sheet (D39). */
@@ -127,8 +115,6 @@ export const TABLE_MODE = "Table mode";
 export const SWEEP_THE_SHELF = "Sweep the shelf";
 /** The forum (D59). Lane 7 builds it. */
 export const DISCUSSIONS = "Discussions";
-/** One conversation in Discussions (D59). */
-export const THREAD = "Thread";
 /** The discussion tab on an article or a session (D59). */
 export const TALK = "Talk";
 /** The safety registry (D2). Never "lines and veils" as a heading. */
@@ -146,12 +132,6 @@ export const SETTINGS = "Settings";
 export const FRONT_DOOR = "The front page";
 /** The way in. Never "Login" or "Log in" to a person. */
 export const SIGN_IN = "Sign in";
-/** The way out. */
-export const SIGN_OUT = "Sign out";
-/** Admin's settings for the public pages (D63). */
-export const ABOUT_THIS_SERVER = "About this server";
-/** Hosted prices, as an admin sees them (D49). */
-export const PLANS_AND_ENTITLEMENTS = "Plans & entitlements";
 /** Hosted prices, as an owner sees their own (D71). */
 export const PLAN_AND_BILLING = "Plan & billing";
 
@@ -183,8 +163,6 @@ export const LICENCES_AND_NOTICES = "Licenses & notices";
 
 // ── The sheet (lane 11; `character-sheets-spec.md`) ───────────────────────────
 
-/** A character's numbers, as a document of its own (D73). */
-export const THE_SHEET = "The sheet";
 /** From a page to its sheet, and back (D202: a sheet belongs to its page). */
 export const OPEN_THE_SHEET = "Open the sheet";
 export const OPEN_THE_PAGE = "Open the page";
@@ -201,10 +179,6 @@ export const THE_BLOCK = "The block";
 export const SHEET_DEFINITIONS = "Sheet definitions";
 export const ADD_TO_A_SHEET = "Add to a sheet";
 export const SAVE_WITH_A_BLOCK = "Save as a page, with a block";
-/** What tells the app a system's sheet — data in a content pack (D76). */
-export const DEFINITION = "A definition";
-/** What a system with no definition gets (D76). */
-export const GENERIC_SHEET = "The generic sheet";
 /** Growing a character, one level at a time (D78). */
 export const LEVEL_UP = "Level up";
 /** The preview shown before a level applies (D78). */
@@ -235,7 +209,6 @@ export const SET_BY_THE_GM = "set by the GM or Level up";
 export const VERSIONS = "Versions";
 export const PUT_BACK = "Put back";
 export const MAKE_A_SHEET = "Make a sheet";
-export const SEE_WHAT_CHANGED = "See what changed";
 
 /** Update to version n (#958, D83, IS-423): offered to the GM, never forced. */
 export const updateToVersion = (n) => `Update to version ${n}`;
@@ -247,10 +220,8 @@ export const updatedToVersion = (n) => `Updated to version ${n}`;
 /** The hot half and the loaded content (lane 11 PR 11; IS-409 to IS-414, IS-459, IS-460). */
 export const ADD_FROM_THE_LOADED_CONTENT = "Add from the loaded content";
 export const ADD_TO_THE_SHEET = "Add to the sheet";
-export const NO_LONGER_LOADED = "no longer in the loaded content";
 export const REST = "Rest…";
 export const CAST = "Cast";
-export const REFOCUS = "Refocus";
 export const ADD_A_CONDITION = "Add a condition";
 export const EXPENDED = "expended";
 
@@ -273,8 +244,6 @@ export const MAKE_A_BLOCK = "Make a block…";
 export const MAKE_THE_BLOCK = "Make the block";
 export const GM_ONLY_UNTIL_SHOWN = "GMs only until shown";
 export const THE_PARTY_MAY_SEE = "the party may see";
-export const PLAYER_SIDE = "Player side";
-export const GM_SIDE = "GM side";
 
 /** Converting a sheet saved for another game (#958; IS-424, D5). */
 export const convertTitle = (from) => `This sheet is for ${from}`;
@@ -337,12 +306,6 @@ export const TOOL_LABELS = {
   beats: BEATS,
   threads: QUESTS,
 };
-
-/**
- * The label for a tool id, falling back to the id itself. A tool added to the
- * backend before this map knows about it should read oddly, not disappear.
- */
-export const toolLabel = (toolId) => TOOL_LABELS[toolId] ?? toolId;
 
 // ── A session's short name (#760, D86) ────────────────────────────────────────
 

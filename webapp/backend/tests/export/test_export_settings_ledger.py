@@ -19,6 +19,7 @@ from app.models.party import Party
 from app.models.session import Session
 from app.services import campaign_service, settings_service
 from tests.export.test_export_bin import _export, _import, _zip
+from tests.retention_defaults import set_transcript_retention
 
 pytestmark = pytest.mark.filterwarnings("ignore:Duplicate name")
 
@@ -201,9 +202,7 @@ async def test_the_ledger_keeps_its_dates_its_parties_and_its_holders(api, world
 async def test_a_transcript_kept_forever_is_still_kept_after_an_import(api, world, db):
     """The campaign's own retention rule was left behind, so the instance's
     applied, and an old transcript was due for deletion the next night."""
-    await settings_service.set_transcript_retention_policy(
-        db, "retain_months", 12, "retain_indefinitely", 12
-    )
+    await set_transcript_retention(db, "retain_months", 12, "retain_indefinitely", 12)
     now = datetime.now(timezone.utc)
     world.campaign.transcript_retention_mode = "retain_indefinitely"
     world.played.transcript = "[00:00] Priya: we do not sell it"

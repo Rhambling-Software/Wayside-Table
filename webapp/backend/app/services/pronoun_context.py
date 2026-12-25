@@ -67,9 +67,7 @@ MAX_WORLD = 40
 #: and no longer than this.
 MAX_NAME_CHARS = 80
 MAX_PRONOUN_CHARS = 60
-#: A parsed five-form set is never cut: five forms of MAX_FORM_CHARS and four
-#: slashes (#1378).
-MAX_PARSED_PRONOUN_CHARS = 5 * MAX_FORM_CHARS + 4
+
 
 #: Pages read before the "is it named in the text" filter. A safety valve, not
 #: a ranking.

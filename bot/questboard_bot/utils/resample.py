@@ -119,7 +119,3 @@ class Downsampler:
             return b""
         return np.clip(np.rint(picked), -32768, 32767).astype("<i2").tobytes()
 
-
-def silence_frame_bytes(milliseconds: float) -> int:
-    """Bytes of 16 kHz mono silence covering *milliseconds*."""
-    return int(OUTPUT_RATE * milliseconds / 1000.0) * 2

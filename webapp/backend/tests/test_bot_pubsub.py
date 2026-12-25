@@ -16,7 +16,6 @@ from app.services.bot_pubsub import (
     BOT_EVENTS_STREAM,
     RECORDING_LAST_ACTIVE_TTL_SECONDS,
     RECORDING_STATUS_TTL_SECONDS,
-    campaign_url_for,
     get_cached_recording_status,
     get_last_active_recording,
     publish_bot_event,
@@ -117,14 +116,12 @@ def test_send_session_cancelled_publishes_to_stream():
 def test_session_and_campaign_urls_are_built_from_app_url():
     with patch.object(settings, "app_url", "https://qb.example.com/"):
         assert session_url_for("s1") == "https://qb.example.com/sessions/s1"
-        assert campaign_url_for("c1") == "https://qb.example.com/campaigns/c1"
 
 
 def test_url_helpers_return_none_when_app_url_is_unset():
     """Never invent a URL: an embed can only carry an absolute one."""
     with patch.object(settings, "app_url", ""):
         assert session_url_for("s1") is None
-        assert campaign_url_for("c1") is None
         assert session_url_extra("s1") == {}
 
 

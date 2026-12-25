@@ -26,7 +26,7 @@ from app.reference.adapters import ADAPTERS, detect, foundry, get_adapter
 from app.reference.adapters.base import AdapterError, NormalizedRecord, PackMeta
 from app.reference.adapters.foundry import FoundryAdapter
 from app.services import game_system_service
-from app.services.game_system_service import validate_stats_values
+from tests.stat_values import validate_stats_values
 
 FIXTURES = Path(__file__).parent / "fixtures" / "reference" / "foundry"
 PF2E_PACK = FIXTURES / "pf2e-invented-pack"

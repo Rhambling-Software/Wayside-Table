@@ -75,18 +75,10 @@ def text_to_html(text: str) -> str:
     )
 
 
-async def _world(db: AsyncSession, campaign_id: uuid.UUID) -> FoundryWorld | None:
-    return (
-        await db.execute(
-            select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
-        )
-    ).scalar_one_or_none()
-
-
 async def _open_world(
     db: AsyncSession, redis, campaign_id: uuid.UUID
 ) -> FoundryWorld | None:
-    world = await _world(db, campaign_id)
+    world = await foundry_push.world_of(db, campaign_id)
     if world is None or not await foundry_push.holder_connected(redis, campaign_id):
         return None
     return world
@@ -290,7 +282,7 @@ async def take_back_reveal(
     as an ordinary command, because hiding is the one that must land."""
     if REVEAL_TARGET_FOUNDRY not in (reveal.targets or []):
         return False
-    world = await _world(db, campaign_id)
+    world = await foundry_push.world_of(db, campaign_id)
     if world is None:
         return False
     shows = (

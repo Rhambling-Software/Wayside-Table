@@ -19,6 +19,7 @@ from app.models.session import (
 )
 from app.models.user import User
 from app.services import settings_service
+from tests.retention_defaults import set_audio_retention
 
 
 # ── Auth enforcement ───────────────────────────────────────────────────────────
@@ -849,7 +850,7 @@ async def test_recordings_expiry_campaigns_own_days(
 async def test_recordings_expiry_the_instances_days(
     admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
-    await settings_service.set_audio_retention_policy(db, "retain_days", 30)
+    await set_audio_retention(db, "retain_days", 30)
     campaign.audio_retention_mode = None
     campaign.audio_retention_days = None
     s = await _recording(db, campaign, gm_user)
@@ -862,9 +863,7 @@ async def test_recordings_expiry_the_instances_days(
 async def test_recordings_expiry_is_capped_by_the_instance(
     admin_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
-    await settings_service.set_audio_retention_policy(
-        db, "retain_days", 30, "retain_days", 60
-    )
+    await set_audio_retention(db, "retain_days", 30, "retain_days", 60)
     campaign.audio_retention_mode = "retain_days"
     campaign.audio_retention_days = 365  # written before the cap existed
     s = await _recording(db, campaign, gm_user)
@@ -909,9 +908,7 @@ async def test_recordings_expiry_is_the_limit_when_nobody_approves(
     """The instance's limit reaches a recording waiting for approval (D414)."""
     from datetime import timedelta
 
-    await settings_service.set_audio_retention_policy(
-        db, "trash_after_approval", 7, "retain_days", 60
-    )
+    await set_audio_retention(db, "trash_after_approval", 7, "retain_days", 60)
     campaign.audio_retention_mode = "trash_after_approval"
     waiting = await _recording(db, campaign, gm_user)
 

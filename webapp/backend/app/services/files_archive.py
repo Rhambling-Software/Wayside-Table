@@ -45,7 +45,7 @@ import json
 import uuid
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -96,22 +96,10 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt is not None else None
 
 
-def parse_time(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        at = datetime.fromisoformat(value.rstrip("Z"))
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
-        return at.astimezone(timezone.utc)
-    except (ValueError, OverflowError):
-        return None
-
-
 def made_at(value: Any, now: datetime, index: int) -> datetime:
     """When a row was made: the file's time, never later than now; without
     one, the file's order."""
-    at = parse_time(value)
+    at = J.parse_time(value)
     if at is None or at > now:
         return now + timedelta(microseconds=index)
     return at
@@ -452,7 +440,7 @@ def plan_attachments(raw: Any, page: str, tally: Tally) -> list[AttachmentPlan]:
             AttachmentPlan(
                 asset=asset,
                 size=_size(row.get("bytes")),
-                created_at=parse_time(row.get("created_at")),
+                created_at=J.parse_time(row.get("created_at")),
                 left_out=reason,
             )
         )

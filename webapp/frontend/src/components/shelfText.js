@@ -5,10 +5,6 @@
 
 import { generationPreviewText } from "./generationPreview.js";
 
-export function cardTitle(card) {
-  return card.snapshot?.title || "Untitled";
-}
-
 export function cardText(card) {
   const s = card.snapshot || {};
   if (s.kind === "lore") return s.summary || "";

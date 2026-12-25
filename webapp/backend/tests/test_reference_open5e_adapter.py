@@ -32,6 +32,7 @@ from app.reference.adapters.open5e import (
     licence_for_document,
 )
 from app.services import game_system_service
+from tests.stat_values import validate_stats_values
 
 FIXTURES = Path(__file__).parent / "fixtures" / "reference" / "open5e"
 
@@ -447,12 +448,8 @@ async def test_creature_stats_validate_against_the_dnd5e_schema(db: AsyncSession
 
     for creature in creatures:
         assert creature.stats is not None, creature.slug
-        game_system_service.validate_stats_values(
-            definition, "creature", creature.stats["values"]
-        )
-        game_system_service.validate_stats_values(
-            definition, "npc", creature.stats["values"]
-        )
+        validate_stats_values(definition, "creature", creature.stats["values"])
+        validate_stats_values(definition, "npc", creature.stats["values"])
 
 
 # ── malformed input ───────────────────────────────────────────────────────────

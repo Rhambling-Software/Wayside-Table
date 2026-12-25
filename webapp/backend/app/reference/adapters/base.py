@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Protocol
 
+from app.reference import sanitize
+
 KINDS = (
     "creature",
     "spell",
@@ -145,3 +147,33 @@ class Adapter(Protocol):
         """Parse the file at `path` (a single file or a zip). Raise AdapterError with a
         message a person can act on. Records are yielded lazily; the pipeline enforces
         limits, sanitises, validates stats and de-duplicates slugs."""
+
+
+def clean_markdown(value: object) -> str:
+    """Source text → safe Markdown, through the pipeline's own sanitiser.
+
+    ``sanitize_markdown`` and not ``sanitize.to_markdown``: the latter is only
+    the markdownify half, so on its own it would run a converter over
+    unsanitised HTML — the exact hole ``nh3.clean`` is there to close — and
+    would mangle the plain prose that most source text is.
+
+    An adapter cleans each fragment it builds a body from. The pipeline
+    sanitises the finished body again on the way to the database, which is
+    then a no-op instead of an HTML converter running over Markdown the
+    adapter wrote.
+    """
+    if value is None:
+        return ""
+    return sanitize.sanitize_markdown(value if isinstance(value, str) else str(value))
+
+
+def clean_line(value: object) -> str:
+    """*value* as one line of safe plain text — names, keywords, short scalars.
+
+    At most 200 characters, the cap that comes with ``sanitize_summary``: a
+    long list of senses or languages arrives elided. That is the right trade
+    for a facet; the complete text is still in ``extra``.
+    """
+    if value is None:
+        return ""
+    return sanitize.sanitize_summary(value if isinstance(value, str) else str(value))

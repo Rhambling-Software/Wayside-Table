@@ -39,9 +39,6 @@ export const fetchNotices = ({ status, limit = 200 } = {}, options = {}) => {
   return request(`${BASE}?${params.toString()}`, { ...options, cache: false, errorMessage: "The notices would not load" });
 };
 
-export const fetchNotice = (noticeId, options = {}) =>
-  request(`${BASE}/${noticeId}`, { ...options, cache: false, errorMessage: "This notice could not be loaded" });
-
 export const createNotice = (data) =>
   request(BASE, {
     method: "POST",

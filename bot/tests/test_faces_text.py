@@ -29,6 +29,7 @@ import discord
 import pytest
 
 from questboard_bot import faces
+from tests.embeds import link_in
 
 URL = "https://questboard.example.com/sessions/abc"
 AT = "2026-10-13T18:00:00+00:00"
@@ -96,8 +97,6 @@ ROWS: dict[str, Row] = {
     "damaged_audio_sentence": _helper("names pass through plain_name; tested in test_capture_health"),
     "reminder_lead": _helper("fixed words"),
     "face": _helper("the shape; its link goes through safe_url, tested below"),
-    "tone_of": _helper("reads a colour"),
-    "link_in": _helper("reads the link field"),
     "session_heading": _helper(
         "the number and the session's title, for an EMBED TITLE only (#1184, rule 5); tested below"
     ),
@@ -457,14 +456,14 @@ def test_safe_url_holds_the_apps_host_when_it_is_known():
 
 def test_a_link_that_fails_leaves_the_field_off_and_the_post_on():
     embed = faces.confirmed(_extra(session_url="https://questboard.example.com/a b"))
-    assert faces.link_in(embed) is None
+    assert link_in(embed) is None
     assert embed.title.startswith("On:")
 
 
 def test_the_nudge_and_the_embeds_share_the_validator():
     bad = "https://questboard.example.com/a)(b"
     assert "Answer here" not in faces.rsvp_nudge(_extra(session_url=bad))
-    assert faces.link_in(faces.confirmed(_extra(session_url=bad))) is None
+    assert link_in(faces.confirmed(_extra(session_url=bad))) is None
 
 
 # ── the vote reminder (rule 1) ───────────────────────────────────────────────

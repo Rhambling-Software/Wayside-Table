@@ -1809,7 +1809,7 @@ def _parse_next_beat_output(raw: str) -> dict:
 #
 # Strict-mode shaped: every object closed and every property required, using
 # only type/properties/required/additionalProperties/items/enum, which every
-# provider here accepts (see ``llm_service._apply_json_schema``).
+# provider here accepts (see ``LlmProvider.apply_schema``).
 
 
 def _obj(**properties: dict) -> dict:

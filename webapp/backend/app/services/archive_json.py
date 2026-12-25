@@ -23,6 +23,7 @@ worse, at the first read afterwards:
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any
 
 #: A definition is at most this deep (``app.sheets.validator``); nothing a
@@ -33,6 +34,20 @@ MAX_DEPTH = 64
 class Refused(Exception):
     """A part of the file that cannot be imported. The message is the one the
     person importing reads."""
+
+
+def parse_time(value: Any) -> datetime | None:
+    """A time as an export writes it, in UTC; None for anything else. One
+    with no zone is UTC, and one that UTC cannot hold is no time."""
+    if not isinstance(value, str):
+        return None
+    try:
+        at = datetime.fromisoformat(value.rstrip("Z"))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        return at.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
 
 
 def check(value: Any, what: str) -> None:

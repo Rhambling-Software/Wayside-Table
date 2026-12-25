@@ -168,21 +168,6 @@ async def list_quests_for_viewer(
     return [_page(r, viewer) for r in rows]
 
 
-async def list_open_quests(db: AsyncSession, campaign_id: uuid.UUID) -> list[QuestPage]:
-    """Every open (rumoured or active) quest, the GM's own view — for the
-    shelf's open loops (a GM-only board; §3.9 of the survey). Carries no
-    body: the shelf never showed a quest's notes, only its title and status."""
-    rows = await db.execute(
-        _base_query()
-        .where(
-            LoreEntry.campaign_id == campaign_id,
-            QuestDetails.status.in_(OPEN_STATUSES),
-        )
-        .order_by(LoreEntry.updated_at.desc())
-    )
-    return [_page(r, wiki_text.GM_VIEWER) for r in rows]
-
-
 async def list_open_quest_titles(
     db: AsyncSession, campaign_id: uuid.UUID, *, limit: int = 5
 ) -> list[str]:

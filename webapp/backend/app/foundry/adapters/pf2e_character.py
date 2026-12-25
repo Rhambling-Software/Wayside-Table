@@ -198,15 +198,6 @@ def source_id(item: Mapping[str, Any]) -> str | None:
     return tail if re.fullmatch(r"[A-Za-z0-9]{1,64}", tail) else None
 
 
-def source_pack(item: Mapping[str, Any]) -> str | None:
-    """``pf2e.feats-srd`` from ``Compendium.pf2e.feats-srd.Item.<id>``."""
-    src = _get(item, "_stats.compendiumSource") or _get(item, "flags.core.sourceId")
-    if not isinstance(src, str) or not src.startswith("Compendium."):
-        return None
-    pack = src[len("Compendium.") :].split(".Item.", 1)[0]
-    return pack if re.fullmatch(r"[a-z0-9_-]+\.[a-z0-9_-]+", pack, re.I) else None
-
-
 def row_key(kind: str, item: Mapping[str, Any]) -> str:
     """What a row is, across a send and a read: its compendium id, else its
     slug, else its normalised name."""
@@ -756,18 +747,6 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
 
 # ── The documents Quest Board sends ──────────────────────────────────────────
 
-#: The paths an ``update_character`` document may carry; the module enforces
-#: the same list and refuses anything else.
-UPDATE_PATHS = (
-    "name",
-    "system.details.level.value",
-    "system.details.keyability.value",
-    "system.details.languages.value",
-    "system.traits.size.value",
-    "system.build.attributes.manual",
-)
-UPDATE_PREFIXES = ("system.abilities.", "system.skills.")
-
 
 def _set(doc: dict, path: str, value: Any) -> None:
     keys = path.split(".")
@@ -1161,33 +1140,3 @@ def watch_request() -> dict[str, Any]:
         "item_paths": PLAY_ITEM_PATHS,
         "item_types": PLAY_ITEM_TYPES_WATCHED,
     }
-
-
-class Pf2eCharacter:
-    """The adapter-facing facade: ``base.FoundryAdapter`` looks for these."""
-
-    system_key = SYSTEM_KEY
-    project_build = staticmethod(project_build)
-    build_hash = staticmethod(build_hash)
-    diff_lines = staticmethod(diff_lines)
-    play_state = staticmethod(play_state)
-    character_payload = staticmethod(character_payload)
-    hero_reset_command = staticmethod(hero_reset_command)
-    sheet_projection = staticmethod(sheet_projection)
-    compendium_for_item = staticmethod(compendium_for_item)
-
-    @staticmethod
-    def build_request() -> dict[str, Any]:
-        return {
-            "paths": ACTOR_PATHS,
-            "item_paths": ITEM_PATHS,
-            "item_types": ITEM_TYPES,
-        }
-
-    @staticmethod
-    def watch_request() -> dict[str, Any]:
-        return {
-            "paths": PLAY_ACTOR_PATHS,
-            "item_paths": PLAY_ITEM_PATHS,
-            "item_types": PLAY_ITEM_TYPES_WATCHED,
-        }

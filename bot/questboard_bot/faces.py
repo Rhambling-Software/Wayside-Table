@@ -461,23 +461,6 @@ def face(
     return embed
 
 
-def tone_of(embed: discord.Embed) -> str | None:
-    """Which tone an embed wears, for tests and the preview's index."""
-    value = embed.colour.value if embed.colour is not None else None
-    for name, colour in TONES.items():
-        if colour == value:
-            return name
-    return None
-
-
-def link_in(embed: discord.Embed) -> str | None:
-    """The one link an embed carries, or None."""
-    for field in embed.fields:
-        if field.name == LINK_FIELD_NAME:
-            return str(field.value)
-    return None
-
-
 # ── A session, from proposed to played ────────────────────────────────────────
 
 POLL_FOOTER = (

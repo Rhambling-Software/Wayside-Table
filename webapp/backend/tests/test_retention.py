@@ -48,13 +48,12 @@ from app.services.settings_service import (
     TRANSCRIPT_RETENTION_RETAIN_MONTHS,
     get_effective_retention,
     get_retention_defaults,
-    set_audio_retention_policy,
-    set_transcript_retention_policy,
 )
 from app.tasks.reminder_tasks import (
     _enforce_retention_async,
     apply_post_processing_audio_retention,
 )
+from tests.retention_defaults import set_audio_retention, set_transcript_retention
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -845,8 +844,8 @@ async def test_enforce_retention_is_idempotent(engine):
 
 async def test_get_effective_retention_override_and_inherit(db):
     # Instance defaults.
-    await set_audio_retention_policy(db, AUDIO_RETENTION_RETAIN_DAYS, 5)
-    await set_transcript_retention_policy(db, TRANSCRIPT_RETENTION_RETAIN_MONTHS, 3)
+    await set_audio_retention(db, AUDIO_RETENTION_RETAIN_DAYS, 5)
+    await set_transcript_retention(db, TRANSCRIPT_RETENTION_RETAIN_MONTHS, 3)
 
     # Campaign that overrides some fields and leaves others null (= inherit).
     override = Campaign(
@@ -880,8 +879,8 @@ async def test_get_effective_retention_override_and_inherit(db):
 
 
 async def test_settings_retention_roundtrip(db):
-    await set_audio_retention_policy(db, AUDIO_RETENTION_RETAIN_DAYS, 14)
-    await set_transcript_retention_policy(db, TRANSCRIPT_RETENTION_RETAIN_MONTHS, 8)
+    await set_audio_retention(db, AUDIO_RETENTION_RETAIN_DAYS, 14)
+    await set_transcript_retention(db, TRANSCRIPT_RETENTION_RETAIN_MONTHS, 8)
     policy = await get_retention_defaults(db)
     assert policy.audio_mode == AUDIO_RETENTION_RETAIN_DAYS
     assert policy.audio_days == 14

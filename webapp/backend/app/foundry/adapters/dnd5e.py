@@ -147,7 +147,6 @@ CREATURE_TYPES = frozenset(
     }
 )
 
-SENSE_KEYS = ("darkvision", "blindsight", "tremorsense", "truesight")
 
 #: The languages dnd5e 6.x keys (its standard and exotic lists). Anything else
 #: goes to the free-text field.

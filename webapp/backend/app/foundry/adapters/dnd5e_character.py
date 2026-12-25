@@ -68,7 +68,8 @@ SKILLS: dict[str, str] = {
     "stealth": "ste",
     "survival": "sur",
 }
-SKILL_KEYS = {v: k for k, v in SKILLS.items()}
+
+
 #: The sheet's proficiency rank ⇄ dnd5e's multiplier.
 PROFS = {"none": 0, "proficient": 1, "expertise": 2}
 PROF_NAMES = {0: "none", 1: "proficient", 2: "expertise"}

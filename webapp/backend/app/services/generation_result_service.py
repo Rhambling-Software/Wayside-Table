@@ -189,16 +189,6 @@ async def list_results(
     return list(rows)
 
 
-async def delete_result(db: AsyncSession, result_id: uuid.UUID) -> bool:
-    """Delete a result row. Returns True if a row was deleted, False if absent."""
-    result = await db.get(GenerationResult, result_id)
-    if result is None:
-        return False
-    await db.delete(result)
-    await db.commit()
-    return True
-
-
 #: How long a run no sheet keeps stays in History (D39), and how long a
 #: deleted one waits for its undo.
 RETENTION_DAYS = 30

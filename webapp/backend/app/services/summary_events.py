@@ -1,7 +1,7 @@
 """Single fan-out point for "a session's summary is now available or changed".
 
 Replaces three previously-independent enqueue sites (process_audio's success
-path, session_service.update_session's ``"summary" in updates`` branch, and
+path, update_session_with_plan's ``"summary" in updates`` branch, and
 the canonical-names endpoint's summary-refresh path) that each fired a subset
 of the same downstream tasks without knowing about each other.
 

@@ -563,14 +563,6 @@ class SessionResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class LoreProposalGenerationResponse(BaseModel):
-    detail: str
-    count: int
-    new_count: int = 0
-    updated_count: int = 0
-    skipped_existing: int = 0
-
-
 class NameGenerationRequest(BaseModel):
     """A set of names for a sheet (#1257): a kind of page, a style, how many.
 

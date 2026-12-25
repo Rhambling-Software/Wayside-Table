@@ -138,6 +138,13 @@ class Readiness:
         return {"campaign": self.system_key, "world": self.world.system_id}
 
 
+async def world_of(db: AsyncSession, campaign_id: uuid.UUID) -> FoundryWorld | None:
+    """The Foundry world a campaign is paired with, if any."""
+    return await db.scalar(
+        select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
+    )
+
+
 async def readiness(db: AsyncSession, campaign_id: uuid.UUID) -> Readiness:
     campaign = await db.get(Campaign, campaign_id)
     world = (

@@ -32,7 +32,7 @@ from app.services.beat_service import (
     render_beats_for_compose,
     render_event_log,
     render_missing_beats_reminder,
-    render_summary_anchors,
+    render_summary_anchors_with_people,
     select_beats_for_compose,
     unrepresented_beats,
 )
@@ -809,7 +809,7 @@ def test_a_row_carries_the_time_the_kind_the_actors_and_the_sentence():
 
 
 def test_the_anchors_and_the_log_can_never_disagree():
-    """``render_summary_anchors`` is a projection of the log, not a second walk.
+    """``render_summary_anchors_with_people`` is a projection of the log, not a second walk.
 
     Two implementations of "which beats, anchored where" is how a GM comes to be
     sent to one timestamp by the anchor and a different one by the log row beside
@@ -817,8 +817,9 @@ def test_the_anchors_and_the_log_can_never_disagree():
     """
     validations = [_validation(t=300), _validation(t=25, problems=("nope",))]
 
-    assert render_summary_anchors(validations) == [
-        (entry.timestamp, entry.summary) for entry in render_event_log(validations)
+    assert render_summary_anchors_with_people(validations) == [
+        (entry.timestamp, entry.summary, tuple(entry.actors))
+        for entry in render_event_log(validations)
     ]
 
 

@@ -34,7 +34,6 @@ logger = logging.getLogger(__name__)
 #: the one that knows the token.
 _WHY_NOTIFICATION = "Sent by Quest Board because something you asked about changed."
 _WHY_RECAP = "Sent by Quest Board because you're on a session's attendance list."
-_WHY_INVITE = "Sent by Quest Board so your calendar matches this session."
 
 
 def _stop_html(stop_url: str | None, plain: str) -> str:

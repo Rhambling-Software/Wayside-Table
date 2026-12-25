@@ -65,7 +65,6 @@ _CR = {
     "¼": "1/4",
     "½": "1/2",
 }
-_NUMERIC_TYPES = ("int", "modifier", "dots", "number", "quantity", "percentile")
 
 
 def is_envelope(stats: Any) -> bool:

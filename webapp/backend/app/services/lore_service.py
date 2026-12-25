@@ -112,16 +112,6 @@ def _entry_table_key(entry: LoreEntry) -> str | None:
     return _normalise_entity_key(wiki_audience.table_title(entry)) or None
 
 
-def _entry_entity_keys(entry: LoreEntry) -> set[str]:
-    """Every name a proposal may call this page by: its own names, and for
-    an unidentified item the table's name for it as well (#993)."""
-    keys = _entry_name_keys(entry)
-    table_key = _entry_table_key(entry)
-    if table_key:
-        keys.add(table_key)
-    return keys
-
-
 def title_to_write(target: LoreEntry, proposed_title: str | None) -> str:
     """The title an approved proposal writes to *target* (#993).
 
@@ -380,13 +370,6 @@ def chunk_text(
 # doubling the chunk count the way repeating whole *chunks* worth of segments
 # would.
 _CHUNK_OVERLAP_SEGMENTS = 2
-
-
-def _format_segment_timestamp(seconds: float) -> str:
-    total = int(seconds or 0)
-    h, remainder = divmod(total, 3600)
-    m, s = divmod(remainder, 60)
-    return f"{h:02d}:{m:02d}:{s:02d}"
 
 
 def _render_segment_line(
@@ -1121,18 +1104,6 @@ async def get_lore_entry(
     return await db.scalar(query)
 
 
-async def list_session_appearances(
-    db: AsyncSession, entry_id: uuid.UUID
-) -> list[uuid.UUID]:
-    """Return session IDs for a lore entry's appearances."""
-    result = await db.execute(
-        select(LoreSessionAppearance.session_id).where(
-            LoreSessionAppearance.lore_entry_id == entry_id
-        )
-    )
-    return list(result.scalars().all())
-
-
 async def set_session_appearances(
     db: AsyncSession, entry_id: uuid.UUID, session_ids: list[uuid.UUID]
 ) -> None:
@@ -1144,34 +1115,6 @@ async def set_session_appearances(
     )
     for sid in session_ids:
         db.add(LoreSessionAppearance(lore_entry_id=entry_id, session_id=sid))
-    await db.commit()
-
-
-async def add_session_appearance(
-    db: AsyncSession, entry_id: uuid.UUID, session_id: uuid.UUID
-) -> None:
-    """Add a single session appearance (idempotent)."""
-    existing = await db.scalar(
-        select(LoreSessionAppearance).where(
-            LoreSessionAppearance.lore_entry_id == entry_id,
-            LoreSessionAppearance.session_id == session_id,
-        )
-    )
-    if existing is None:
-        db.add(LoreSessionAppearance(lore_entry_id=entry_id, session_id=session_id))
-        await db.commit()
-
-
-async def remove_session_appearance(
-    db: AsyncSession, entry_id: uuid.UUID, session_id: uuid.UUID
-) -> None:
-    """Remove a single session appearance."""
-    await db.execute(
-        delete(LoreSessionAppearance).where(
-            LoreSessionAppearance.lore_entry_id == entry_id,
-            LoreSessionAppearance.session_id == session_id,
-        )
-    )
     await db.commit()
 
 

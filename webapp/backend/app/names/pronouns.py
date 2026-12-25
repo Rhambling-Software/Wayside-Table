@@ -243,8 +243,3 @@ def reading_for(pronouns: PronounSet, rng: random.Random) -> str:
     if pronouns == HE_THEY:
         return MASCULINE if x < 0.5 else EITHER
     return EITHER if x < 0.5 else ANY
-
-
-#: Family words by family kind: (feminine word, masculine word, neutral word).
-def word_for(family: str, she: str, he: str, neutral: str) -> str:
-    return {"she": she, "he": he}.get(family, neutral)

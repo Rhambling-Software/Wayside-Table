@@ -91,7 +91,7 @@ async def test_rescheduled_session_delivers_each_reminder_offset_once(
 
     with patch("app.tasks.reminder_tasks.send_session_confirmed") as mock_confirmed:
         mock_confirmed.delay = lambda *a, **kw: None
-        await session_service.update_session(
+        await session_service.update_session_with_plan(
             db,
             session,
             SessionUpdate(reschedule_time=now + timedelta(minutes=60, seconds=10)),

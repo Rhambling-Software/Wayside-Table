@@ -106,11 +106,6 @@ const FREE_TEXT = "";
 /**
  * The game, from the registry or typed.
  *
- * Rebuilt on `Select` and `Field` from `components/GameSystemSelect.jsx`,
- * which is still the old Tailwind control and is still used by
- * `CampaignDetail.jsx` — lane 3 replaces that page and takes the old file with
- * it.
- *
  * Three states worth the code: the registry still loading (a disabled select
  * that says so), an instance with no registry at all (a name only, and the
  * form says why), and a registry pick, which earns the "Rules linked" line —

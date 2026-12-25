@@ -33,13 +33,9 @@ from app.models.shelf_reveal import (
     ShelfRevealAudiencePerson,
 )
 from app.services import files_service, image_service, wiki_audience
-from app.services.audience_service import Audience, PeopleTable, Viewer, audience_of
+from app.services.audience_service import Audience, Viewer, audience_of
 
 logger = logging.getLogger(__name__)
-
-#: For a future list-query reader (a "who has this been shown to" board that
-#: wants one query rather than N): ``sql_can_see(..., people=_REVEAL_PEOPLE)``.
-_REVEAL_PEOPLE = PeopleTable(model=ShelfRevealAudiencePerson, owner="reveal_id")
 
 
 class HandoutError(ValueError):

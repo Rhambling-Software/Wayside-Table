@@ -84,7 +84,6 @@ async def test_mark_helpers_return_none_for_missing_row(
 ):
     assert await svc.mark_ready(db, uuid.uuid4(), output={}) is None
     assert await svc.mark_failed(db, uuid.uuid4(), error="x") is None
-    assert await svc.delete_result(db, uuid.uuid4()) is False
 
 
 # ── List / filter endpoint ────────────────────────────────────────────────────

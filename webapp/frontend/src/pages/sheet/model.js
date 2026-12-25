@@ -14,9 +14,6 @@ import { compileDefinition, evaluateInContext, truthy } from "../../sheets/index
 
 export const MINUS = "−";
 
-export const isEmpty = (v) =>
-  v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
-
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** "+12" and "−1": a check's bonus, with the sign it is always read with. */

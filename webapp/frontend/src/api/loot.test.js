@@ -14,7 +14,6 @@ import {
   deleteLoot,
   deleteXp,
   fetchGold,
-  fetchLedgerTotals,
   fetchLoot,
   fetchSessionGold,
   fetchSessionLoot,
@@ -158,13 +157,6 @@ describe("loot API client", () => {
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/gold/gold-1/restore", {
       method: "POST",
     });
-  });
-
-  // ── Totals ────────────────────────────────────────────────────────────
-
-  it("fetches ledger totals", () => {
-    fetchLedgerTotals("campaign-1");
-    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot-totals", {});
   });
 
   // ── Session-scoped reads ──────────────────────────────────────────────

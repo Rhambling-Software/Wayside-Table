@@ -26,6 +26,7 @@ from questboard_bot.face_fixtures import (
     without_links,
 )
 from questboard_bot.preview import choose, heading, post_all
+from tests.embeds import link_in, tone_of
 
 NOW = datetime(2026, 9, 21, 12, 0, tzinfo=timezone.utc)
 SESSION_AT = int(datetime(2026, 9, 24, 19, 0, tzinfo=timezone.utc).timestamp())
@@ -146,14 +147,14 @@ def test_each_face(by_key, key):
     specimen = by_key[key]
     embed = specimen.post().embed
 
-    assert faces.tone_of(embed) == tone
+    assert tone_of(embed) == tone
     assert embed.title == title
     assert [f.name for f in embed.fields if f.name != faces.LINK_FIELD_NAME] == field_names
     assert (embed.footer.text if embed.footer else None) == footer
     # One link, and only on the faces drawn with one. Home's when the post
     # asks for a star and a wish, since that is where they are answered.
     expected = f"[Open in Quest Board]({HOME_URL})" if key == "played-ask" else LINK
-    assert faces.link_in(embed) == (expected if specimen.linked else None)
+    assert link_in(embed) == (expected if specimen.linked else None)
     if key in DESCRIPTIONS:
         assert embed.description == DESCRIPTIONS[key]
 
@@ -164,7 +165,7 @@ def test_each_face_stands_without_a_public_address(by_key, key):
     specimen = by_key[key]
     bare = specimen.render(without_links(specimen.extra)).embed
     full = specimen.post().embed
-    assert faces.link_in(bare) is None
+    assert link_in(bare) is None
     assert "](" not in (bare.description or "")
     assert bare.title == full.title
     assert [f.name for f in bare.fields] == [
@@ -232,7 +233,7 @@ def test_played_asks_for_a_star_and_a_wish_after_what_it_says_of_the_summary():
     first, second = embed.description.split("\n\n")
     assert first == "1 hour. The summary follows once the GM has approved it."
     assert second.startswith("**What went well, and what would you change?** Write 1 line each for Dana Whitlock.")
-    assert faces.link_in(embed) == f"[Open in Quest Board]({HOME_URL})"
+    assert link_in(embed) == f"[Open in Quest Board]({HOME_URL})"
 
 
 def test_no_ask_without_somewhere_to_answer_it():
@@ -243,7 +244,7 @@ def test_no_ask_without_somewhere_to_answer_it():
             None,
         )
         assert embed.description is None, url
-        assert faces.link_in(embed) == LINK, url
+        assert link_in(embed) == LINK, url
 
 
 def test_the_ask_names_no_one_when_the_campaign_has_no_gm():
@@ -270,7 +271,7 @@ def test_a_handout_says_why_nothing_is_attached_and_still_links_last():
     embed = faces.handout({"title": "A torn letter", "url": SESSION_URL}, note=note)
     assert embed.title == "📎 A torn letter"
     assert embed.description.startswith(note)
-    assert faces.link_in(embed) == LINK
+    assert link_in(embed) == LINK
 
 
 def test_a_handout_with_no_title_is_still_a_handout():

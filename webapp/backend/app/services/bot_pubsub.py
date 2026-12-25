@@ -157,19 +157,6 @@ def session_url_for(session_id) -> str | None:
     return app_url_for(f"/sessions/{session_id}")
 
 
-def campaign_url_for(campaign_id) -> str | None:
-    """Deep link to a campaign's page, or ``None`` if it cannot be built.
-
-    No backend event is campaign-scoped today — every one of them names a
-    session — so this has no caller yet. It is here as the counterpart to
-    :func:`session_url_for` so the first campaign-level event does not have to
-    re-derive the URL shape, and so both shapes are asserted by one test.
-    """
-    if not campaign_id:
-        return None
-    return app_url_for(f"/campaigns/{campaign_id}")
-
-
 def session_url_extra(session_id) -> dict[str, str]:
     """``{"session_url": ...}`` to splat into an event's ``extra``, or ``{}``.
 

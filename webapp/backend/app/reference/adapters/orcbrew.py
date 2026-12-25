@@ -33,12 +33,13 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Iterator
 
-from app.reference import sanitize
 from app.reference.adapters.base import (
     AdapterError,
     Licence,
     NormalizedRecord,
     PackMeta,
+    clean_line,
+    clean_markdown,
 )
 from app.reference.slugs import slugify
 
@@ -50,37 +51,9 @@ except ImportError:  # pragma: no cover
     edn_format = None
 
 
-def _markdown(value: object) -> str:
-    """Source text → safe Markdown, through the pipeline's own sanitiser.
-
-    ``.orcbrew`` descriptions are plain prose in the ordinary case, but they are
-    free text a homebrew author typed, so they are cleaned like anything else.
-
-    ``sanitize_markdown`` and not ``sanitize.to_markdown``: the latter is only
-    the markdownify half, so on its own it would run a converter over
-    unsanitised HTML — the exact hole ``nh3.clean`` is there to close — and
-    would mangle the plain prose that a description usually is.
-    """
-    if value is None:
-        return ""
-    return sanitize.sanitize_markdown(value if isinstance(value, str) else str(value))
-
-
-def _plain(value: object) -> str:
-    """*value* as one line of safe plain text — names, keywords, short scalars.
-
-    Note the 200-character cap that comes with ``sanitize_summary``: a long
-    ``:senses`` or ``:languages`` line arrives elided. That is the right trade
-    for a facet; the complete text is still in ``extra``.
-    """
-    if value is None:
-        return ""
-    return sanitize.sanitize_summary(value if isinstance(value, str) else str(value))
-
-
 def _summary(value: object) -> str:
     """A record summary: one line of plain text, at most 200 characters."""
-    return _plain(value)
+    return clean_line(value)
 
 
 _KIND_BY_TYPE: dict[str, str] = {
@@ -321,7 +294,7 @@ def _text(value: Any) -> str | None:
     if isinstance(value, dict):
         parts = [f"{k} {v}" for k, v in ((k, _text(v)) for k, v in value.items()) if v]
         return ", ".join(parts) or None
-    return _plain(value) or None
+    return clean_line(value) or None
 
 
 def _titled(value: Any) -> str | None:
@@ -354,9 +327,9 @@ def _paragraph(value: Any) -> str:
         name = value.get("name")
         body = _paragraph(value.get("description") or value.get("text") or "")
         if name and body:
-            return f"**{_plain(name)}.** {body}"
-        return body or (f"**{_plain(name)}.**" if name else "")
-    return _markdown(value)
+            return f"**{clean_line(name)}.** {body}"
+        return body or (f"**{clean_line(name)}.**" if name else "")
+    return clean_markdown(value)
 
 
 def _named_entries(value: Any) -> list[str]:
@@ -368,13 +341,13 @@ def _named_entries(value: Any) -> list[str]:
     if value is None:
         return []
     if isinstance(value, str):
-        text = _markdown(value)
+        text = clean_markdown(value)
         return [text] if text else []
     if isinstance(value, dict):
         # `{:description "…" :actions [...]}` — the legendary-actions shape.
         if "actions" in value or ("description" in value and "name" not in value):
             blocks = []
-            lead = _markdown(value.get("description"))
+            lead = clean_markdown(value.get("description"))
             if lead:
                 blocks.append(lead)
             blocks.extend(_named_entries(value.get("actions")))
@@ -382,7 +355,7 @@ def _named_entries(value: Any) -> list[str]:
         return [b for b in (_paragraph(value),) if b]
     if isinstance(value, list):
         return [b for b in (_paragraph(item) for item in value) if b]
-    text = _markdown(value)
+    text = clean_markdown(value)
     return [text] if text else []
 
 
@@ -484,7 +457,7 @@ class OrcbrewAdapter:
         for source, types in _sources(data):
             for value in types.values():
                 for entity in self._entities(value):
-                    label = _plain(entity.get("option-pack")) or source
+                    label = clean_line(entity.get("option-pack")) or source
                     if label:
                         packs[label] += 1
         name = packs.most_common(1)[0][0] if packs else path.stem
@@ -586,7 +559,9 @@ class OrcbrewAdapter:
         warnings: list[str],
     ) -> NormalizedRecord:
         context = f"{type_name}/{entity_id}"
-        name = _plain(entity.get("name")) or (_titled(entity_id) or entity_id).title()
+        name = (
+            clean_line(entity.get("name")) or (_titled(entity_id) or entity_id).title()
+        )
 
         if kind == "creature":
             mapped = self._map_monster(entity, context, warnings)
@@ -682,7 +657,7 @@ class OrcbrewAdapter:
         values = {k: v for k, v in values.items() if v is not None}
 
         blocks: list[str] = []
-        lead = _markdown(entity.get("description"))
+        lead = clean_markdown(entity.get("description"))
         if lead:
             blocks.append(lead)
         details = [
@@ -753,7 +728,7 @@ class OrcbrewAdapter:
     @staticmethod
     def _components(value: Any) -> str | None:
         if isinstance(value, str):
-            return _plain(value) or None
+            return clean_line(value) or None
         if not isinstance(value, dict):
             return _text(value)
         parts = []
@@ -763,7 +738,7 @@ class OrcbrewAdapter:
             parts.append("S")
         material = value.get("material")
         if material:
-            note = _plain(material) if isinstance(material, str) else ""
+            note = clean_line(material) if isinstance(material, str) else ""
             parts.append(f"M ({note})" if note else "M")
         return ", ".join(parts) or None
 

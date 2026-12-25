@@ -85,9 +85,6 @@ export const fetchHome = (options = {}) => request("/api/me/home", options);
 // capability ("may this instance do X"), never a secret, an endpoint URL, or a
 // value only an operator should see.
 
-export const fetchInstanceSettings = (options = {}) =>
-  request("/api/settings/instance", options);
-
 // ── Admin: bot settings ────────────────────────────────────────────────────────
 
 export const fetchBotSettings = () =>
@@ -155,11 +152,6 @@ export const runAiPreflight = () =>
 
 export const fetchAiPreflight = () =>
   request("/api/admin/ai/preflight");
-
-export const fetchCampaignAiUsage = (campaignId, days = 30) =>
-  request(
-    `/api/admin/ai/usage/campaigns/${campaignId}?days=${encodeURIComponent(days)}`,
-  );
 
 /**
  * Probe the LLM (admin only). With `typed`, probes exactly what is in the

@@ -15,6 +15,7 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.services import settings_service
+from tests.retention_defaults import set_audio_retention
 
 # ── GET /public/site ─────────────────────────────────────────────────────────
 
@@ -189,9 +190,7 @@ async def test_retention_follows_a_changed_setting(
 ):
     """The whole point of IS-387: the page reads settings live, so it cannot
     lie the day they change."""
-    await settings_service.set_audio_retention_policy(
-        db, settings_service.AUDIO_RETENTION_RETAIN_DAYS, 30
-    )
+    await set_audio_retention(db, settings_service.AUDIO_RETENTION_RETAIN_DAYS, 30)
 
     body = (await anon_client.get("/public/policies")).json()
 
@@ -214,7 +213,7 @@ async def test_retention_carries_the_cap_so_the_page_can_say_nobody_keeps_more(
     assert unset["max_audio_days"] is None
     assert unset["max_transcript_mode"] == "retain_indefinitely"
 
-    await settings_service.set_audio_retention_policy(
+    await set_audio_retention(
         db,
         settings_service.AUDIO_RETENTION_RETAIN_DAYS,
         30,

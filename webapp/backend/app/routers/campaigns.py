@@ -110,7 +110,6 @@ from app.services import (
     milestone_service,
     notification_service,
     notification_settings_service,
-    npc_service,
     ownership_service,
     picture_import,
     planning_service,
@@ -688,37 +687,6 @@ class MilestoneResponse(BaseModel):
     icon: str | None = None
     generated: bool = False
     source_npc_id: uuid.UUID | None = None
-    model_config = {"from_attributes": True}
-
-
-class NPCCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    description: str | None = None
-    tags: list[str] = Field(default_factory=list)
-    session_ids: list[uuid.UUID] = Field(default_factory=list)
-
-
-class NPCUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
-    tags: list[str] | None = None
-    session_ids: list[uuid.UUID] | None = None
-
-    _given = never_null("name")
-
-
-class NPCResponse(BaseModel):
-    id: uuid.UUID
-    campaign_id: uuid.UUID
-    name: str
-    pronouns: str | None
-    description: str | None
-    tags: list[str]
-    created_by: uuid.UUID | None
-    created_at: datetime
-    updated_at: datetime
-    appearance_count: int
-    session_ids: list[uuid.UUID]
     model_config = {"from_attributes": True}
 
 
@@ -4209,116 +4177,6 @@ async def get_this_week(
 
 
 # ── NPC tracker ───────────────────────────────────────────────────────────────
-
-
-def _npc_response(npc) -> NPCResponse:
-    return NPCResponse(
-        id=npc.id,
-        campaign_id=npc.campaign_id,
-        name=npc.name,
-        pronouns=npc.pronouns,
-        description=npc.description,
-        tags=npc.tags or [],
-        created_by=npc.created_by,
-        created_at=npc.created_at,
-        updated_at=npc.updated_at,
-        appearance_count=len(npc.appearances),
-        session_ids=[a.session_id for a in npc.appearances],
-    )
-
-
-@router.get("/{campaign_id}/npcs", response_model=list[NPCResponse])
-async def list_npcs(
-    campaign_id: uuid.UUID,
-    response: Response,
-    page: Pagination = Depends(pagination),
-    _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[NPCResponse]:
-    """Return NPCs for a campaign, ordered by name (any member, paginated)."""
-    total = await npc_service.count_npcs(db, campaign_id)
-    response.headers["X-Total-Count"] = str(total)
-    npcs = await npc_service.list_npcs(
-        db, campaign_id, limit=page.limit, offset=page.offset
-    )
-    return [_npc_response(n) for n in npcs]
-
-
-@router.post(
-    "/{campaign_id}/npcs",
-    response_model=NPCResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_npc(
-    campaign_id: uuid.UUID,
-    data: NPCCreate,
-    current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> NPCResponse:
-    """Create a new NPC (GM only)."""
-    name = data.name.strip()
-    if not name:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Enter a name.",
-        )
-    npc = await npc_service.create_npc(
-        db,
-        campaign_id=campaign_id,
-        creator_id=current_user.id,
-        name=name,
-        description=data.description,
-        tags=data.tags,
-        session_ids=data.session_ids or [],
-    )
-    return _npc_response(npc)
-
-
-@router.patch("/{campaign_id}/npcs/{npc_id}", response_model=NPCResponse)
-async def update_npc(
-    campaign_id: uuid.UUID,
-    npc_id: uuid.UUID,
-    data: NPCUpdate,
-    _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> NPCResponse:
-    """Update an NPC (GM only)."""
-    from app.models.npc import NPC
-    from sqlalchemy import select as sel
-
-    npc = await db.scalar(
-        sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id)
-    )
-    if npc is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that NPC. Check the link and try again.",
-        )
-    updates = data.model_dump(exclude_unset=True)
-    npc = await npc_service.update_npc(db, npc, campaign_id, updates)
-    return _npc_response(npc)
-
-
-@router.delete("/{campaign_id}/npcs/{npc_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_npc(
-    campaign_id: uuid.UUID,
-    npc_id: uuid.UUID,
-    _: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> None:
-    """Delete an NPC (GM only)."""
-    from app.models.npc import NPC
-    from sqlalchemy import select as sel
-
-    npc = await db.scalar(
-        sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id)
-    )
-    if npc is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that NPC. Check the link and try again.",
-        )
-    await npc_service.delete_npc(db, npc)
 
 
 # ── Lore entries ───────────────────────────────────────────────────────────────

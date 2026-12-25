@@ -55,26 +55,6 @@ export const deleteArc = (campaignId, arcId) =>
 
 // ── Beat notes ────────────────────────────────────────────────────────────────
 
-// The read half of the pair (#303), GM-only and campaign-scoped exactly like
-// the PATCH below. `cache: false` is load-bearing, not cosmetic: the shared
-// client caches GETs for 15s, and every caller here is reading the *current*
-// value in order to compose a full-replace write from it. A cached body would
-// reintroduce the bug this endpoint exists to close — composing an append
-// against notes that have since moved on. Same reasoning as `fetchWorkbenchResult`.
-export const fetchBeatNotes = (campaignId, sessionId) =>
-  request(`/api/campaigns/${campaignId}/planning/sessions/${sessionId}/beat-notes`, {
-    cache: false,
-  });
-
-// expectedUpdatedAt is optional (#403) — the session version the caller last
-// loaded. Omitted, the write proceeds unconditionally (JSON.stringify drops
-// an undefined value); the response is `{ beat_notes, updated_at }`.
-export const updateBeatNotes = (campaignId, sessionId, beat_notes, expectedUpdatedAt) =>
-  request(`/api/campaigns/${campaignId}/planning/sessions/${sessionId}/beat-notes`, {
-    method: "PATCH",
-    body: JSON.stringify({ beat_notes, expected_updated_at: expectedUpdatedAt }),
-  });
-
 // ── Quests as pages (lane 8 PR 4, #734) ──────────────────────────────────────
 //
 // A quest is a wiki page of kind `quest` now, not a `plot_threads` row: its
