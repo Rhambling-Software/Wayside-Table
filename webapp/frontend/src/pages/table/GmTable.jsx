@@ -46,7 +46,7 @@ import {
 import { createScene, deleteScene, fetchScenes, restoreScene } from "../../api/scenes.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
-import { fetchSessionScreens, showLinesOnScreen, takeLinesDown } from "../../api/screens.js";
+import { endBreak, fetchSessionScreens, showLinesOnScreen, startBreak, takeLinesDown } from "../../api/screens.js";
 import { fetchGameSystemSchema } from "../../api/gameSystems.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { Board } from "./Board.jsx";
@@ -73,9 +73,9 @@ import { GmPhone } from "./GmPhone.jsx";
 import { TableHotContext } from "./CardHot.jsx";
 import { RevealByField } from "../sheet/RevealByField.jsx";
 import { isBlock } from "../sheet/Block.jsx";
-import { RecordButton } from "./RecordButton.jsx";
+import { RecordButton, STOP_WORDS } from "./RecordButton.jsx";
 import { usePhone } from "./usePhone.js";
-import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
+import { RECORDABLE, hereLine, useRecording, useRecordingActions } from "../session/recording.js";
 import { RecWord } from "../session/RecWord.jsx";
 import { useMicRecording } from "../session/useMicRecording.js";
 import { useRecorderStatus } from "../session/recorderContext.js";
@@ -119,7 +119,18 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const recorder = useRecorderStatus();
   const micHere = recorder.sessionId === sessionId;
   const micOn = micOpen || (micHere && recorder.status === "recording");
-  const recActions = useRecordingActions(sessionId, { onChanged: onSessionChanged });
+  const [onBreak, setOnBreak] = useState(Boolean(session.break_started_at));
+  const [breakBusy, setBreakBusy] = useState(false);
+  // Recording again ends the break: the server says so to the screen (#1555).
+  const [wasLive, setWasLive] = useState(rec.isLive);
+  if (rec.isLive !== wasLive) {
+    setWasLive(rec.isLive);
+    if (rec.isLive) setOnBreak(false);
+  }
+  const recActions = useRecordingActions(sessionId, {
+    onChanged: onSessionChanged,
+    onPaused: () => setOnBreak(true),
+  });
 
   /* ── What the page knows ─────────────────────────────────────────────── */
 
@@ -902,8 +913,35 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   };
   const paired = screens.length > 0;
 
-  const recordButton = (props) => (
-    <RecordButton rec={rec} session={session} campaign={campaign} actions={recActions} {...props} />
+  // A break with nothing recording (#1555): only the paired screen says it.
+  const toggleBreak = async () => {
+    setBreakBusy(true);
+    try {
+      if (onBreak) await endBreak(sessionId);
+      else await startBreak(sessionId);
+      setOnBreak(!onBreak);
+    } catch {
+      setNotice({
+        kind: "warn",
+        title: onBreak ? "Quest Board couldn’t end the break" : "Quest Board couldn’t pause the table",
+        text: "The shared screen hasn’t changed. Try again.",
+      });
+    }
+    setBreakBusy(false);
+  };
+  const breakOffered = paired && !rec.isLive && RECORDABLE.has(session.status);
+
+  const recordButton = ({ size = "sm", block = false } = {}) => (
+    <>
+      {!(micOn && !rec.isLive) && (
+        <RecordButton rec={rec} session={session} campaign={campaign} actions={recActions} size={size} block={block} />
+      )}
+      {breakOffered && (
+        <Button size={size} block={block} busy={breakBusy} onClick={toggleBreak}>
+          {onBreak ? STOP_WORDS.resume : STOP_WORDS.pause}
+        </Button>
+      )}
+    </>
   );
 
   const bar = (
@@ -913,7 +951,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       name={name}
       sub={hereLine(rec.here)}
       status={<RecWord rec={rec} mic={micOn} />}
-      record={micOn && !rec.isLive ? null : recordButton()}
+      record={recordButton()}
       routed={routed}
       onFind={find}
       onSweep={() => setDialog({ kind: "sweep" })}

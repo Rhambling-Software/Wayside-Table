@@ -1316,6 +1316,13 @@ function safetyScreen() {
     <p class="ss__line">To stop a scene, tap the X card on the table or say &ldquo;cut&rdquo;.</p>
   </div></div>`;
 }
+function pausedScreen() {
+  return `<div class="ss"><div class="ss__inner">
+    <p class="ss__where">The Amberwake Accord &middot; Session 14</p>
+    <h1 class="ss__title">Paused for a break</h1>
+    <p class="ss__line">The GM starts the game again when everyone is back.</p>
+  </div></div>`;
+}
 function stopSetting() {
   return `<div class="panelbed panelbed--pad"><div class="stack-2">
     <label class="form__lab" for="stopw">Stopping a scene without a device</label>
@@ -1357,6 +1364,7 @@ SECTIONS.push(`<section class="screen" id="safetyroom">
     way to stop a scene without a device, which the GM writes on Table rules &amp; safety (SF1, SF2).</p>
   <div class="grid grid--pair">
     ${shot('Lines and veils on the shared screen', 'Put up from the GM&rsquo;s table bar, at the start of a session or any time.', safetyScreen())}
+    ${shot('Paused for a break', 'While the GM has the table on a break. Something the GM shows during it takes the screen.', pausedScreen())}
     ${shot('The table&rsquo;s own words', 'On Table rules &amp; safety. Empty until the GM writes it.', stopSetting())}
   </div>
 </section>`);

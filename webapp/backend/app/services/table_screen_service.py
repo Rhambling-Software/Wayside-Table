@@ -39,6 +39,9 @@ WRONG_CODE = (
 SCREEN_GONE = "This screen is not paired any more."
 NO_SCREEN = "No screen is paired with this session."
 WRONG_STATUS = "A screen can be paired once the session is confirmed."
+NOT_ON = "You can only pause a session that is confirmed or being played."
+#: A session the table is at, or about to be.
+ON = (SessionStatus.confirmed, SessionStatus.in_progress)
 
 
 class ScreenError(Exception):
@@ -127,7 +130,7 @@ async def live_code(db: AsyncSession, screen: TableScreen, now: datetime) -> Non
 
 
 async def pair(db: AsyncSession, session: Session, raw_code: str, user_id: uuid.UUID):
-    if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
+    if session.status not in ON:
         raise ScreenError(409, WRONG_STATUS)
     now = datetime.now(timezone.utc)
     code = normalise_code(raw_code)
@@ -233,6 +236,17 @@ async def showing(db: AsyncSession, session_id: uuid.UUID) -> ShelfReveal | None
     )
     newest = rows.scalar_one_or_none()
     return None if newest is None or newest.revoked_at is not None else newest
+
+
+def paused(session: Session, reveal: ShelfReveal | None) -> bool:
+    """Whether the screen says the table is paused (#1555): while the break is
+    the newest thing the GM did there. A card or the lines and veils put up
+    during a break are shown, as the GM asked for them."""
+    since = session.break_started_at
+    if since is None or session.status not in ON:
+        return False
+    later = [session.screen_lines_shown_at, reveal.revealed_at if reveal else None]
+    return not any(at is not None and at > since for at in later)
 
 
 async def sweep(db: AsyncSession, now: datetime) -> dict[str, int]:

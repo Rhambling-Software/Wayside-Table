@@ -579,6 +579,10 @@ class Session(Base):
     screen_lines_shown_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When the GM paused the session for a break (#1555). NULL once it is over.
+    break_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821

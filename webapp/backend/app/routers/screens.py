@@ -101,6 +101,7 @@ async def screen_me(
     reveal = await svc.showing(db, session.id)
     turns = turns_service.screen_view(await turns_service.get_fight(db, session.id))
     lines = None
+    paused = svc.paused(session, reveal)
     if session.screen_lines_shown_at is not None:
         # Only what a player already reads on Table rules & safety (D401).
         entries = await safety_service.list_entries(db, campaign.id)
@@ -123,6 +124,7 @@ async def screen_me(
         },
         "turns": turns,
         "lines": lines,
+        "paused": paused,
     }
 
 
@@ -174,6 +176,30 @@ async def take_lines_down(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     session.screen_lines_shown_at = None
+    await db.flush()
+    return Response(status_code=204)
+
+
+@router.post("/sessions/{session_id}/break")
+async def start_break(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The table is on a break (#1555): the shared screen says so. It ends when
+    the GM ends it, or when recording starts again."""
+    if session.status not in svc.ON:
+        raise HTTPException(status_code=409, detail=svc.NOT_ON)
+    session.break_started_at = datetime.now(timezone.utc)
+    await db.flush()
+    return {"break_started_at": session.break_started_at}
+
+
+@router.delete("/sessions/{session_id}/break", status_code=204)
+async def end_break(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    session.break_started_at = None
     await db.flush()
     return Response(status_code=204)
 

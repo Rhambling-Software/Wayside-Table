@@ -191,9 +191,11 @@ export default function SharedScreen() {
     };
   }, []);
 
-  const showing = view?.paired ? view.showing : null;
-  const lines = view?.paired ? view.lines : null;
-  const turns = view?.paired ? view.turns : null;
+  const showing = view?.paired && !view.paused ? view.showing : null;
+  // The table is on a break (#1555): instead of whatever was up before it.
+  const paused = Boolean(view?.paired && view.paused);
+  const lines = view?.paired && !paused ? view.lines : null;
+  const turns = view?.paired && !paused ? view.turns : null;
   // A reveal is showing and a fight runs: the turn goes in a strip under it.
   const strip = Boolean(turns) && Boolean(showing) && !lines;
   const code = view && !view.paired ? formatCode(view.code) : "";
@@ -219,7 +221,7 @@ export default function SharedScreen() {
       fit = Math.round((fit - 0.05) * 100) / 100;
       body.style.setProperty("--fit", String(fit));
     }
-  }, [showing?.id, showing?.title, showing?.player_text, lost, size, lines, turns, strip]);
+  }, [showing?.id, showing?.title, showing?.player_text, lost, size, lines, turns, strip, paused]);
 
   return (
     <main className="ssp" ref={frame}>
@@ -250,7 +252,12 @@ export default function SharedScreen() {
           <>
             <p className="ss__where">{[view.campaign_name, view.session_title].filter(Boolean).join(" · ")}</p>
             <div aria-live="polite" className="ss__show">
-              {showing ? (
+              {paused ? (
+                <>
+                  <h1 className="ss__title">Paused for a break</h1>
+                  <p className="ss__line">The GM starts the game again when everyone is back.</p>
+                </>
+              ) : showing ? (
                 <>
                   <span className="ss__kind">{KIND_WORDS[showing.kind] ?? "Shown"}</span>
                   <h1 className="ss__title">{showing.title}</h1>

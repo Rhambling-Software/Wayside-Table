@@ -159,6 +159,15 @@ describe("turns and lines on the screen (#1553, #1555)", () => {
     expect(screen.queryByText(/Ossian Vale/)).not.toBeInTheDocument();
   });
 
+  it("a break takes the place of everything that was up (#1555)", async () => {
+    const { container } = await show({ paused: true, lines: LINES, turns: TURNS, showing: SHOWING });
+    expect(screen.getByRole("heading", { name: "Paused for a break" })).toBeInTheDocument();
+    expect(screen.getByText("The GM starts the game again when everyone is back.")).toBeInTheDocument();
+    expect(screen.queryByText("Surveyor’s Warrant")).not.toBeInTheDocument();
+    expect(screen.queryByText("Harm to children")).not.toBeInTheDocument();
+    expect(container.querySelector(".ss__strip")).toBeNull();
+  });
+
   it("says None under an empty column", async () => {
     await show({ lines: { lines: [], veils: ["Torture"] } });
     expect(screen.getByText("None.")).toBeInTheDocument();

@@ -1,0 +1,1 @@
+- **[webapp] The shared screen says when the table is on a break.** **Pause for a break** in Table mode now also puts "Paused for a break" on the paired screen, until the GM ends the break, starts recording again, or shows something. With a screen paired, the GM can pause without recording. (#1555)

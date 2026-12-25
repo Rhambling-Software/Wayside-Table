@@ -12,7 +12,7 @@ from app.models.session import Session, SchedulingMode, SessionStatus
 from app.models.shelf_reveal import REVEAL_TARGETS, ShelfReveal
 from app.models.table_screen import TableScreen
 from app.models.user import User
-from app.services import shelf_service
+from app.services import session_service, shelf_service
 from app.services.audience_service import load_roster
 from app.services import table_screen_service as svc
 from tests.test_shelf_reveal import _lore_card
@@ -275,6 +275,7 @@ async def test_me_after_pairing_shows_nothing_then_the_newest_screen_reveal(
         "showing": None,
         "turns": None,
         "lines": None,
+        "paused": False,
     }
 
     resp = await _reveal(
@@ -530,3 +531,84 @@ async def test_a_screen_of_a_trashed_campaign_is_401(
     campaign.deleted_at = datetime.now(timezone.utc)
     await db.flush()
     assert (await gm_client.get("/api/screens/me", headers=headers)).status_code == 401
+
+
+# ── A break (#1555) ──────────────────────────────────────────────────────────
+
+
+async def test_a_break_shows_until_the_gm_ends_it_or_shows_something(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    _, headers, _ = await _paired(gm_client, confirmed_session)
+    base = f"/api/sessions/{confirmed_session.id}"
+    await _reveal(gm_client, confirmed_session, campaign, db, gm_user, ["screen"])
+
+    async def paused() -> bool:
+        me = await gm_client.get("/api/screens/me", headers=headers)
+        return me.json()["paused"]
+
+    assert await paused() is False
+    started = await gm_client.post(f"{base}/break")
+    assert started.status_code == 200, started.text
+    assert started.json()["break_started_at"]
+    assert await paused() is True
+
+    # What the GM shows during the break is shown.
+    assert (await gm_client.post(f"{base}/screens/lines")).status_code == 200
+    assert await paused() is False
+    await gm_client.delete(f"{base}/screens/lines")
+    assert await paused() is True
+    # A reveal is stamped with its transaction's start, and a test is all one
+    # transaction: the break is put before it.
+    confirmed_session.break_started_at -= timedelta(hours=1)
+    first = await db.scalar(select(ShelfReveal))
+    first.revealed_at -= timedelta(hours=2)
+    await db.flush()
+    assert await paused() is True
+    await _reveal(gm_client, confirmed_session, campaign, db, gm_user, ["screen"])
+    assert await paused() is False
+
+    await gm_client.post(f"{base}/break")
+    assert await paused() is True
+    assert (await gm_client.delete(f"{base}/break")).status_code == 204
+    assert await paused() is False
+    # Ending no break is not an error.
+    assert (await gm_client.delete(f"{base}/break")).status_code == 204
+
+
+async def test_recording_again_ends_the_break(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    await gm_client.post(f"/api/sessions/{confirmed_session.id}/break")
+    await db.refresh(confirmed_session)
+    assert confirmed_session.break_started_at is not None
+    await session_service.start_by_recording(db, confirmed_session.id)
+    await db.refresh(confirmed_session)
+    assert confirmed_session.break_started_at is None
+
+
+async def test_a_played_session_is_not_paused(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    _, headers, _ = await _paired(gm_client, confirmed_session)
+    base = f"/api/sessions/{confirmed_session.id}/break"
+    await gm_client.post(base)
+    confirmed_session.status = SessionStatus.completed
+    await db.flush()
+    me = await gm_client.get("/api/screens/me", headers=headers)
+    assert me.json()["paused"] is False
+    refused = await gm_client.post(base)
+    assert refused.status_code == 409
+    assert refused.json() == {"detail": svc.NOT_ON}
+
+
+async def test_only_the_gm_starts_or_ends_a_break(
+    player_client: AsyncClient, confirmed_session: Session, campaign_with_player
+):
+    base = f"/api/sessions/{confirmed_session.id}/break"
+    assert (await player_client.post(base)).status_code == 403
+    assert (await player_client.delete(base)).status_code == 403

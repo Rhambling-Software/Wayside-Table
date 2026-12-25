@@ -47,3 +47,11 @@ export const showLinesOnScreen = (sessionId) =>
 /** Take them down again. */
 export const takeLinesDown = (sessionId) =>
   request(`/api/sessions/${sessionId}/screens/lines`, { method: "DELETE" });
+
+// ── A break (#1555) ──────────────────────────────────────────────────────────
+
+/** The table is on a break: the paired screens say so. */
+export const startBreak = (sessionId) => request(`/api/sessions/${sessionId}/break`, { method: "POST" });
+
+/** The break is over. */
+export const endBreak = (sessionId) => request(`/api/sessions/${sessionId}/break`, { method: "DELETE" });

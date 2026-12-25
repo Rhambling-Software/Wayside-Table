@@ -87,3 +87,20 @@ Each new `// CHECK:` Foundry API use is listed in the module.
 - The GM's table bar: **Show lines and veils** / **Take them down**, only
   while a screen is paired.
 - No "stop a scene without a device" field (D400).
+
+## A break on the shared screen (#1555)
+
+- `sessions.break_started_at` TIMESTAMPTZ NULL (`f1555a1b2c3d`).
+- `POST /api/sessions/{id}/break` (GM) starts one, `DELETE` ends it. 409
+  unless the session is confirmed or being played. Starting the recording, from
+  Quest Board or with `/record start`, ends it too.
+- `GET /api/screens/me` gains `paused: true | false`. It is true while the
+  break is the newest thing the GM did: a card, or the lines and veils, put up
+  during a break is shown, because the GM asked for it.
+- The screen says **Paused for a break**, "The GM starts the game again when
+  everyone is back."
+- The GM's table bar and phone face: **Pause for a break** beside "Stop and end
+  the session" while recording (it stops the recording, as before). With nothing
+  recording it is there only while a screen is paired. On a break it is **End
+  the break**.
+- Nobody else needs a device: a player says "can we stop?" and the GM presses it.

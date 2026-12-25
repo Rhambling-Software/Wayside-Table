@@ -467,6 +467,7 @@ async def build_session_response(
         recorded_seconds=session.recorded_seconds,
         recording_source=session.recording_source,
         screen_lines_shown_at=session.screen_lines_shown_at,
+        break_started_at=session.break_started_at,
         voices_named_at=session.voices_named_at,
         audio_deleted_at=session.audio_deleted_at,
         started_at=session.started_at,
@@ -1419,6 +1420,13 @@ async def start_by_recording(
         )
         # "fetch": a Session already loaded in this unit of work (the request's
         # own, from ``get_session_for_gm``) is brought up to date too.
+        .execution_options(synchronize_session="fetch")
+    )
+    # Recording again is the end of a break (#1555).
+    await db.execute(
+        update(Session)
+        .where(Session.id == session_id, Session.break_started_at.is_not(None))
+        .values(break_started_at=None)
         .execution_options(synchronize_session="fetch")
     )
     await db.commit()

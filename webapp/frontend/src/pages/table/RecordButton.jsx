@@ -14,7 +14,8 @@
  *   recorder has answered once (the bar says "Status unknown" beside it).
  * - While this session is being recorded there are two ways to stop (TB1):
  *   "Stop and end the session" marks it played, as the session page's Stop
- *   does by default (SE-040); "Pause for a break" only stops the recording.
+ *   does by default (SE-040); "Pause for a break" stops the recording and
+ *   says so on the shared screen (#1555).
  */
 
 import { Button, Icon } from "../../ui/index.js";
@@ -30,7 +31,7 @@ export function startHeld({ rec, session, campaign }) {
 }
 
 /** Wording part "af" (proposed): the two ways to stop at the table. */
-export const STOP_WORDS = { end: "Stop and end the session", pause: "Pause for a break" };
+export const STOP_WORDS = { end: "Stop and end the session", pause: "Pause for a break", resume: "End the break" };
 
 export function RecordButton({ rec, session, campaign, actions, size = "sm", block = false }) {
   const opens = opensAt(session, campaign);
@@ -56,7 +57,7 @@ export function RecordButton({ rec, session, campaign, actions, size = "sm", blo
           block={block}
           variant="ghost"
           disabled={actions.busy === "stop"}
-          onClick={() => actions.stop()}
+          onClick={() => actions.stop({ pause: true })}
         >
           {STOP_WORDS.pause}
         </Button>

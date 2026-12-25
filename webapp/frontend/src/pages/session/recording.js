@@ -26,6 +26,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { completeSession, startRecording, stopRecording } from "../../api/sessions.js";
+import { startBreak } from "../../api/screens.js";
 import { subscribeRecording } from "./recordingStream.js";
 import { slotName, slotTime } from "./sessionText.js";
 
@@ -261,14 +262,17 @@ export function stopProblem(e) {
 /**
  * Start and Stop, and what went wrong with either. `onChanged` is told when
  * the session has moved on under it: a start makes it in progress (D116), and
- * a stop that ends the session marks it played.
+ * a stop that ends the session marks it played. `onPaused` is told when a stop
+ * for a break has also told the shared screen (#1555).
  */
-export function useRecordingActions(sessionId, { onChanged } = {}) {
+export function useRecordingActions(sessionId, { onChanged, onPaused } = {}) {
   const [busy, setBusy] = useState(null);
   const [problem, setProblem] = useState(null);
   const changedRef = useRef(onChanged);
+  const pausedRef = useRef(onPaused);
   useEffect(() => {
     changedRef.current = onChanged;
+    pausedRef.current = onPaused;
   });
 
   const start = useCallback(async () => {
@@ -303,16 +307,24 @@ export function useRecordingActions(sessionId, { onChanged } = {}) {
   }, [sessionId]);
 
   const stop = useCallback(
-    async ({ end = false } = {}) => {
+    async ({ end = false, pause = false } = {}) => {
       setBusy("stop");
       setProblem(null);
       try {
         await stopRecording(sessionId);
       } catch (e) {
         const p = stopProblem(e);
-        setProblem({ ...p, retry: p.retry ? (end ? "stop-end" : "stop") : null });
+        setProblem({ ...p, retry: p.retry ? (end ? "stop-end" : pause ? "stop-pause" : "stop") : null });
         setBusy(null);
         return;
+      }
+      if (pause) {
+        // Only the shared screen hears of this, so a failure stops nothing: the
+        // table bar still offers the break.
+        await startBreak(sessionId).then(
+          () => pausedRef.current?.(),
+          () => {},
+        );
       }
       if (end) {
         try {
@@ -339,6 +351,7 @@ export function useRecordingActions(sessionId, { onChanged } = {}) {
     if (what === "start") start();
     else if (what === "stop") stop();
     else if (what === "stop-end") stop({ end: true });
+    else if (what === "stop-pause") stop({ pause: true });
     else if (what === "finish") finish();
   }, [problem, start, stop, finish]);
 

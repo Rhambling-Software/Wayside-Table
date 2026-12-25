@@ -59,6 +59,8 @@ vi.mock("../../api/screens.js", () => ({
   unpairScreen: vi.fn(),
   showLinesOnScreen: vi.fn(),
   takeLinesDown: vi.fn(),
+  startBreak: vi.fn(() => Promise.resolve({})),
+  endBreak: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock("../../api/turns.js", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -1510,6 +1512,8 @@ describe("the recording in the bar", () => {
     await userEvent.click(within(bar()).getByRole("button", { name: "Pause for a break" }));
     await waitFor(() => expect(sessionsApi.stopRecording).toHaveBeenCalledWith("s-14"));
     expect(sessionsApi.completeSession).not.toHaveBeenCalled();
+    // The shared screen says so (#1555).
+    await waitFor(() => expect(screensApi.startBreak).toHaveBeenCalledWith("s-14"));
   });
 
   it("warns when nobody could be told the recording had started (D171)", async () => {
@@ -1956,6 +1960,59 @@ describe("the turns button and the lines button", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Show lines and veils/ }));
     expect(await screen.findByText("Quest Board couldn’t show the lines and veils")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Show lines and veils/ })).toBeInTheDocument();
+  });
+
+  it("offers a break with nothing recording only while a screen is paired (#1555)", async () => {
+    renderBoard();
+    await loaded();
+    expect(screen.queryByRole("button", { name: "Pause for a break" })).not.toBeInTheDocument();
+  });
+
+  it("starts a break and ends it (#1555)", async () => {
+    screensApi.fetchSessionScreens.mockImplementation(() => Promise.resolve(PAIRED));
+    screensApi.startBreak.mockClear();
+    renderBoard();
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Pause for a break" }));
+    expect(screensApi.startBreak).toHaveBeenCalledWith("s-14");
+    await userEvent.click(await screen.findByRole("button", { name: "End the break" }));
+    expect(screensApi.endBreak).toHaveBeenCalledWith("s-14");
+    expect(await screen.findByRole("button", { name: "Pause for a break" })).toBeInTheDocument();
+  });
+
+  it("recording again ends the break (#1555)", async () => {
+    let hear;
+    global.EventSource = class {
+      addEventListener(_name, fn) {
+        hear = (live) => act(() => fn({ data: JSON.stringify(live) }));
+      }
+      close() {}
+    };
+    try {
+      screensApi.fetchSessionScreens.mockImplementation(() => Promise.resolve(PAIRED));
+      sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, break_started_at: "2026-12-20T21:02:00Z" });
+      renderBoard();
+      await loaded();
+      expect(await screen.findByRole("button", { name: "End the break" })).toBeInTheDocument();
+      await waitFor(() => expect(hear).toBeTruthy());
+      hear({ active: true, session_id: "s-14", elapsed_seconds: 5, speakers: [] });
+      expect(await screen.findByRole("button", { name: /Stop and end the session/ })).toBeInTheDocument();
+      hear({ active: false });
+      expect(await screen.findByRole("button", { name: "Pause for a break" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "End the break" })).not.toBeInTheDocument();
+    } finally {
+      delete global.EventSource;
+    }
+  });
+
+  it("says so when the break couldn't start (#1555)", async () => {
+    screensApi.fetchSessionScreens.mockImplementation(() => Promise.resolve(PAIRED));
+    screensApi.startBreak.mockRejectedValueOnce(new ApiError("No.", 500));
+    renderBoard();
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Pause for a break" }));
+    expect(await screen.findByText("Quest Board couldn’t pause the table")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause for a break" })).toBeInTheDocument();
   });
 
   it("has both on the phone face", async () => {

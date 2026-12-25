@@ -464,6 +464,8 @@ class SessionResponse(BaseModel):
     recording_source: str | None = None
     # When the GM put the lines and veils on the shared screen (#1555); None while down.
     screen_lines_shown_at: datetime | None = None
+    # When the GM paused for a break (#1555); null when there is none.
+    break_started_at: datetime | None = None
     # When the GM named the voices of a room recording and the summary was
     # asked for (#1541, D394). Null until then, and for Discord recordings.
     voices_named_at: datetime | None = None

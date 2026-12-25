@@ -9354,11 +9354,12 @@ What this screen shows now. Requires the `X-Screen-Token` header. It also marks 
     "revealed_at": "datetime"
   },
   "turns": { "round": 1, "current": "string | null", "next": ["string"] },
-  "lines": { "lines": ["string"], "veils": ["string"] }
+  "lines": { "lines": ["string"], "veils": ["string"] },
+  "paused": false
 }
 ```
 
-`showing` is the newest thing shown to the screen, or `null`. `turns` is `null` when no fight is running. It holds names only, and leaves out hidden creatures. `next` has at most 5 names. `lines` is `null` until the GM puts lines and veils up.
+`showing` is the newest thing shown to the screen, or `null`. `turns` is `null` when no fight is running. It holds names only, and leaves out hidden creatures. `next` has at most 5 names. `lines` is `null` until the GM puts lines and veils up. `paused` is `true` while the table is on a break and the GM has shown nothing since it began.
 
 ---
 
@@ -9427,6 +9428,27 @@ Puts the campaign's lines and veils on the paired screens. Requires GM role. Onl
 Takes the lines and veils down. Requires GM role.
 
 **Response `204`.**
+
+---
+
+### `POST /api/sessions/{session_id}/break`
+
+Starts a break: the paired screens say the table is paused. Requires GM role. Starting the recording ends the break.
+
+**Response `200`:**
+```json
+{ "break_started_at": "datetime" }
+```
+
+`409` with `"You can only pause a session that is confirmed or being played."` for any other session.
+
+---
+
+### `DELETE /api/sessions/{session_id}/break`
+
+Ends the break. Requires GM role.
+
+**Response `204`**, also when there is no break.
 
 ---
 
