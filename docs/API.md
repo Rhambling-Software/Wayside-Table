@@ -461,12 +461,12 @@ campaigns the caller belongs to; nothing here is GM-only. The trash is listed to
 every member who was in a trashed campaign, not only to its owner (a player
 whose campaign vanished is owed the name of the person who can bring it back)
 and `can_restore` is true only for the owner, which
-[`POST /api/campaigns/{id}/undelete`](#post-apicampaignscampaign_idundelete)
+[`POST /api/campaigns/{id}/undelete`](#archive-un-archive-and-the-trash)
 enforces again.
 
 `campaigns` holds the active ones only: an archived campaign is in `archived`
 and none of its sessions is looked at (#479). `can_unarchive` is the owner's,
-matching [`POST /api/campaigns/{id}/restore`](#post-apicampaignscampaign_idrestore),
+matching [`POST /api/campaigns/{id}/restore`](#archive-un-archive-and-the-trash),
 so the fold draws Un-archive only where it can work rather than where it would
 answer `403`. An instance admin may also un-archive and isn't counted here.
 
@@ -5718,10 +5718,11 @@ thread.
 **Request body:** `{ "verdict": "confirmed | denied | null" }`. A GM, on a
 rumor. The quest itself is never changed. **Response `200`:** the thread.
 
-### `POST /api/discussions/{thread_id}/lock` · `/unlock`
+### `POST /api/discussions/{thread_id}/lock` · `POST /api/discussions/{thread_id}/unlock`
 
 A GM. A locked thread can still be read; nobody posts or edits in it.
-**Response `200`:** the thread.
+**Response `200`:** the thread. **`403`** `"Only a GM locks or unlocks a thread."`
+**`404`** a thread the caller can't see.
 
 ### `DELETE /api/discussions/{thread_id}` · `POST /api/discussions/{thread_id}/restore`
 
@@ -5741,9 +5742,11 @@ otherwise. **Response `200`:** `{ "following": true }`.
 `200`:** `Post`. **`403`** anyone else, or the writer of a hidden post;
 **`409`** the thread is locked.
 
-### `POST /api/discussion-posts/{post_id}/hide` · `/unhide`
+### `POST /api/discussion-posts/{post_id}/hide` · `POST /api/discussion-posts/{post_id}/unhide`
 
-A GM. **Response `200`:** `Post`.
+A GM. Showing a post again doesn't mark it as the answer again. **Response
+`200`:** `Post`. **`403`** `"Only a GM hides a post."` **`404`** a post the
+caller can't see.
 
 ### `DELETE /api/discussion-posts/{post_id}`
 
@@ -5768,35 +5771,6 @@ with the same audience (IS-148), which is the wiki lane's, so until then it is a
 marked answer or a confirmed rumor, a missing title or heading, or an article
 that isn't a live one of this campaign; **`409`** when it is canon already;
 **`403`** a player.
-
-### `POST /api/discussion-posts/{post_id}/unhide`
-
-Shows a hidden post again. Showing it again doesn't mark it as the answer again.
-
-**Auth:** `get_current_user`, then a GM of the campaign.
-
-**Response `200`:** `Post`.
-
-**Errors:**
-- `403`: `"Only a GM hides a post."`
-- `404`: `"Post not found"` (also for a post the caller can't see)
-
----
-
-### `POST /api/discussions/{thread_id}/unlock`
-
-Unlocks a thread, so people can post in it again.
-
-**Auth:** `get_current_user`, then a GM of the campaign.
-
-**Response `200`:** the thread.
-
-**Errors:**
-- `403`: `"Only a GM locks or unlocks a thread."`
-- `404`: `"Thread not found"` (also for a thread the caller can't see)
-
----
-
 
 ---
 
@@ -8678,7 +8652,7 @@ Lists recent changes to the wiki, newest first, filtered for the caller. A reade
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `filter` | string | No | Only changes of this kind |
+| `filter` | string | No | `all` (the default), `revealed`, `new`, `updated` (also renamed and merged) or `deleted` (nothing, for a player) |
 | `cursor` | string | No | The `next_cursor` of the previous page (max 200 chars) |
 | `limit` | integer | No | 1 to 50, default 50 |
 
@@ -14978,3 +14952,102 @@ things stand now (someone else changed it, it's already done, it's in the
 trash) is a `409`. New code doesn't answer `400`. About half the older routes
 do, for the same thing a `422` means here. Clients show `detail` either way, so
 those change only when the code around them does.
+
+---
+
+## Routes without a section of their own
+
+Each of these is described with its feature above, or does only what its line says. A test (`tests/test_api_doc_routes.py`) keeps this document complete: a new route needs a section or a row here.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `POST /api/admin/sessions/{session_id}/audio/retry` | Admin | `202`. Queues a failed recording for processing again. |
+| `GET /api/admin/settings/bot/ping` | Admin | Whether the bot answers at its configured address. |
+| `GET /api/bot/guilds/{guild_id}/next-session` | Bot | The server's next confirmed session, or `404`. |
+| `GET /api/bot/sessions/{session_id}/summary` | Bot | The summary, once a GM has approved it for Discord, and the table note. |
+| `POST /api/bot/sessions/{session_id}/notes` | Bot | `201`. Adds a line to a Discord user's own note (`/note`). |
+| `PUT /api/bot/sessions/{session_id}/transcript-feedback` | Bot | Saves a member's rating of a summary's accuracy. |
+| `POST /api/bot/sessions/{session_id}/lore-proposals` | Bot | `201`. Saves wiki suggestions read from a transcript. |
+| `POST /api/bot/safety/submissions` | Bot | `201`. Sends a private concern to the campaign's GMs (`/concern`). |
+| `GET /api/game-systems` | Signed in | The game systems, each with the optional rules of its character sheet. |
+| `POST /api/campaigns/{campaign_id}/archive-suggestion/dismiss` | GM | `204`. Answers a one-shot's "archive it?" suggestion, which doesn't come back. |
+| `POST /api/campaigns/{campaign_id}/clone` | GM | `202`. Starts a new campaign from this one. |
+| `GET /api/campaigns/{campaign_id}/search` | Member | Searches session summaries, and transcripts for a GM. |
+| `GET /api/campaigns/{campaign_id}/stored-files/{file_id}/content` | GM | A stored file at full size. |
+| `POST /api/campaigns/{campaign_id}/members` | GM or owner | `201`. Adds a user as a player. |
+| `POST /api/campaigns/{campaign_id}/unlinked-members/{unlinked_member_id}/assign` | GM | `201`. Gives an imported member to a real account. |
+| `GET /api/campaigns/{campaign_id}/members/{user_id}/characters` | Member | The characters a member plays. |
+| `POST /api/campaigns/{campaign_id}/members/{user_id}/characters` | GM or that member | `201`. Adds a character. |
+| `PATCH /api/campaigns/{campaign_id}/members/{user_id}/characters/{character_id}` | GM or that member | Changes a character. |
+| `DELETE /api/campaigns/{campaign_id}/members/{user_id}/characters/{character_id}` | GM or that member | `204`. Deletes a character. If it was the active one, another takes its place. |
+| `POST /api/campaigns/{campaign_id}/members/{user_id}/characters/{character_id}/activate` | GM or that member | Makes a character the active one. |
+| `PUT /api/campaigns/{campaign_id}/characters/{character_id}/foundry` | GM | Links a character to a Foundry actor, or unlinks it. |
+| `POST /api/campaigns/{campaign_id}/foundry/suggestions/{suggestion_id}/accept` | GM | Adds what Foundry shows to the party ledger. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}` | Who may read the page | One wiki page, with its relationships and sessions. |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/restore` | GM | Takes a page out of the trash. |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/versions/{version_id}/restore` | Who may edit the page | Puts back an earlier version of a page. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/owners` | GM | The players who own a character's page. |
+| `PUT /api/campaigns/{campaign_id}/lore/{entry_id}/owners` | GM | Replaces the players who own a character's page. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/notes` | Who may read the page | Your own private note on a page. |
+| `PUT /api/campaigns/{campaign_id}/lore/{entry_id}/notes` | Who may read the page | Saves your own private note on a page. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/notes/{user_id}` | GM | A member's private note on a page. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/image` | Who may read the page | The page's picture. `404` when there is none, or the page isn't yours to read. |
+| `DELETE /api/campaigns/{campaign_id}/lore/{entry_id}/image` | Who may edit the page | `204`. Removes the page's picture. |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image/from-url` | GM | Fetches a picture from a web address for the page. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/attachments` | Who may read the page | The page's attachments, without their contents. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/draft` | GM | The page's current draft, or `404`. |
+| `POST /api/campaigns/{campaign_id}/lore/relationships/{relationship_id}/approve` | GM | Approves a suggested relationship. |
+| `POST /api/campaigns/{campaign_id}/wiki/fill/roll` | Member | Rolls one suggested fact, or the rest of the page. Saves nothing. |
+| `POST /api/campaigns/{campaign_id}/wiki/fill/company` | Member | Drafts a business and its people. Saves nothing. |
+| `POST /api/campaigns/{campaign_id}/wiki/fill/save` | Member | `201`. Saves a drafted page and the pages it points at. `409` when a name is taken. |
+| `GET /api/campaigns/{campaign_id}/handouts` | Member | The handouts you have been shown, grouped by session. |
+| `POST /api/campaigns/{campaign_id}/reveals/{reveal_id}/revoke` | GM | Takes a shown handout back. |
+| `GET /api/campaigns/{campaign_id}/names/styles` | GM | The name styles for a kind of page. |
+| `POST /api/campaigns/{campaign_id}/names/describe` | GM | One line about a name, written by the campaign's AI. |
+| `POST /api/sessions/{session_id}/name-options/generate` | GM | A set of names for a prep sheet. |
+| `GET /api/campaigns/{campaign_id}/planning/arcs` | GM | The arcs, in order. |
+| `POST /api/campaigns/{campaign_id}/planning/arcs` | GM | `201`. Adds an arc. |
+| `PATCH /api/campaigns/{campaign_id}/planning/arcs/{arc_id}` | GM | Changes an arc. |
+| `DELETE /api/campaigns/{campaign_id}/planning/arcs/{arc_id}` | GM | `204`. Deletes an arc. It can be restored. |
+| `GET /api/campaigns/{campaign_id}/planning/sessions/{session_id}/beat-notes` | GM | A session's beat notes, and the token that shows they changed. |
+| `PATCH /api/campaigns/{campaign_id}/planning/sessions/{session_id}/beat-notes` | GM | Saves a session's beat notes. |
+| `POST /api/campaigns/{campaign_id}/workbench/{tool_id}/generate` | GM | Runs a GM tool. |
+| `POST /api/campaigns/{campaign_id}/workbench/history/{result_id}/restore` | GM | Restores a deleted result, within a day. |
+| `POST /api/prep-items/{item_id}/unpin` | GM | Unpins a prep item. |
+| `POST /api/sessions/{session_id}/prep/pins/{pin_id}/pin-again` | GM | Pins it again. |
+| `POST /api/sessions/{session_id}/prep/pins/{pin_id}/shelf` | GM | Puts a carried pin on the shelf. |
+| `POST /api/campaigns/{campaign_id}/loot/{loot_id}/restore` | Who may remove it | Restores a removed loot line. |
+| `POST /api/campaigns/{campaign_id}/xp/{xp_id}/restore` | GM | Restores a removed XP award. |
+| `POST /api/campaigns/{campaign_id}/gold/{gold_id}/restore` | Who may remove it | Restores a removed gold movement. |
+| `POST /api/campaigns/{campaign_id}/parties/{party_id}/members` | GM | `201`. Puts someone in a party, or moves them from another. |
+| `PATCH /api/campaigns/{campaign_id}/parties/{party_id}/members/{member_id}` | GM | Corrects a member's role, joined session or note. |
+| `POST /api/campaigns/{campaign_id}/reputation/{change_id}/restore` | GM | Restores a removed change of standing. |
+| `POST /api/campaigns/{campaign_id}/downtime/{entry_id}/approve` | GM | Approves a downtime entry. |
+| `POST /api/campaigns/{campaign_id}/downtime/{entry_id}/restore` | Who may change it | Restores a removed downtime entry. |
+| `GET /api/campaigns/{campaign_id}/atlases/{atlas_id}/maps` | Member | An atlas's maps that you may see. |
+| `POST /api/campaigns/{campaign_id}/atlases/{atlas_id}/maps` | GM | `201`. Adds a map to an atlas. |
+| `POST /api/campaigns/{campaign_id}/atlases/{atlas_id}/restore` | GM | Takes an atlas and its maps out of the trash. |
+| `GET /api/campaigns/{campaign_id}/maps/{map_id}` | Who may see the map | One map. |
+| `PATCH /api/campaigns/{campaign_id}/maps/{map_id}` | GM | Changes a map's name, scale label, audience or the marker it opens from. |
+| `DELETE /api/campaigns/{campaign_id}/maps/{map_id}` | GM | `204`. Moves a map to the trash. |
+| `POST /api/campaigns/{campaign_id}/maps/{map_id}/restore` | GM | Takes a map out of the trash. A map whose atlas is in the trash comes back with the atlas. |
+| `GET /api/campaigns/{campaign_id}/maps/{map_id}/image` | Who may see the map | The map's original picture. |
+| `POST /api/campaigns/{campaign_id}/markers/{marker_id}/reveal` | GM | Shows a hidden marker to an audience. |
+| `POST /api/campaigns/{campaign_id}/characters/import/pathbuilder/pdf` | Member | A new character from Pathbuilder's sheet PDF. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/sheet` | Who may read the page | The page's character sheet. |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/sheet` | GM or the character's player | Makes the page's sheet. |
+| `GET /api/campaigns/{campaign_id}/lore/{entry_id}/sheet/convert` | GM or the character's player | Whether the sheet can be converted to the campaign's system. |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/sheet/convert/draft` | GM or the character's player | Asks the campaign's AI to draft the conversion. Saves nothing. |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/sheet/convert/apply` | GM or the character's player | Converts the sheet to the accepted draft. |
+| `DELETE /api/campaigns/{campaign_id}/sheets/{sheet_id}` | GM or the character's player | Discards a character that is still being started. `409` for any other. |
+| `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-up/apply` | GM or the character's player | Takes the next level. |
+| `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/rest` | GM or the character's player | Takes a rest, or previews one. |
+| `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/versions` | Who may read the sheet | The sheet's earlier versions. |
+| `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/versions/{version_id}/restore` | GM or the character's player | Puts back an earlier version. |
+| `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/export` | Who may read the sheet | The sheet as Quest Board JSON, with only what you may read. |
+| `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/reveal` | GM | What the party can read of a creature's sheet. |
+| `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/reveal` | GM | Shows parts of a creature's sheet to the party. |
+| `POST /api/sessions/{session_id}/approve` | GM | Approves the session's transcript and summary. |
+| `POST /api/sessions/{session_id}/transcript-versions/{version_id}/put-back` | GM | Puts back an earlier version of the transcript. |
+| `GET /api/sessions/{session_id}/record/stream` | GM | Live recording updates, as server-sent events. |
+| `DELETE /api/sessions/{session_id}/room-recording/parts/{seq}` | GM | `204`. Deletes one part of a room recording. |

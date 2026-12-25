@@ -573,9 +573,8 @@ The router needs no change if the schema change covers it.
 
 ### 5. Frontend
 
-- Add a color input to the create/edit forms in `CampaignDetail.jsx` and `Dashboard.jsx`.
-- Add `color` to the `createForm` initial state.
-- Pass `color: createForm.color || null` in the API call body.
+- Add a color input to the create/edit forms in `CampaignSettingsGeneral.jsx` and `NewCampaign.jsx`.
+- Add `color` to the form's first state, and send it with the other fields.
 
 ---
 

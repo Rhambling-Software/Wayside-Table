@@ -1787,7 +1787,7 @@ docker compose exec backend alembic upgrade head
 ### What gets backed up (and what does not)
 
 - **Database**: `pg_dump` custom-format dumps (`questboard_*.dump`) in the
-  `backups` volume, written by the scheduled `run_scheduled_backup` task and
+  `./backups` directory, written by the scheduled `run_scheduled_backup` task and
   `make backup-now`. This is the authoritative record. Retention applies to the
   scheduled dumps only; `make backup-now`'s `questboard_manual_*.dump` files are
   yours and are never pruned, so delete old ones yourself.
@@ -1831,9 +1831,8 @@ discards it, a member's words are erased, the bot clears an empty session folder
 when it starts, or the nightly `reconcile_audio_directories` task finds a folder
 that no session claims. `enforce_retention`
 never removes anything on the night a window runs out. Both go to the trash
-first, with the same grace: **Admin → Recording & retention → The bin keeps audio
-for** (`audio_trash_retention_days`, never less than 7). That label still says
-"bin" in the app. A room recording (see "Recording a table in one room") sits in
+first, with the same grace: **Admin → Recording & retention → The trash keeps
+audio for** (`audio_trash_retention_days`, never less than 7). A room recording (see "Recording a table in one room") sits in
 the same session directory as a Discord recording and follows every rule on this
 page.
 
@@ -1987,7 +1986,7 @@ repository root, with `db` running:
 
 ### Off-host backup copies
 
-The `backups` volume lives on the **same host and disk** as `postgres18_data`, so
+The `./backups` directory is on the **same host and disk** as `postgres18_data`, so
 a single disk/host failure loses the database *and* every backup of it.
 
 #### Built in: ship with rclone (recommended)
@@ -3699,7 +3698,7 @@ so the container stays up rather than restart-looping.
 
 ### Recording start fails because the GM isn't in voice
 
-- the GM who runs `/record start` must already be connected to the target voice channel
+- join the voice channel first, then run `/record start`: the bot records the channel you're in
 
 ### A room recording fails, or never reaches a transcript
 

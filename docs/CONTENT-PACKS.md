@@ -1,7 +1,9 @@
 # Content packs
 
-Quest Board ships no game content of its own: no monsters, no spells, no
-rules. It has an importer instead. You load content **you** hold, in a format
+Quest Board ships no monsters, no spells and no rulebook. The one exception is
+its built-in character sheets: their fields, sums and short rule texts come
+from open material (for D&D 5e, the SRD 5.2.1 under CC-BY-4.0), and each
+sheet carries its own license notice. For everything else it has an importer. You load content **you** hold, in a format
 you already have it in. Quest Board records where it came from, shows the
 license notice it carries, searches it locally, and exports only what may be
 exported.

@@ -11,7 +11,7 @@ A Discord bot that acts as the Discord-facing layer for Quest Board:
 - Sends rich interactive notifications to Discord when session events fire
 - Handles emoji reaction voting, writing votes back to Quest Board
 - Manages Discord account linking (`/link`, `/unlink`)
-- Records voice sessions, mixes audio, and uploads to the backend for transcription
+- Records voice sessions, one track per speaker, and hands them to the backend for transcription
 - Provides slash commands: `/next`, `/recap`, `/note`, `/ask`
 
 The bot is a **thin Discord I/O layer**. Business logic, transcription, and
@@ -35,7 +35,7 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
 - aiohttp — HTTP server for incoming calls from Quest Board
 - httpx — async HTTP client for outgoing Quest Board API calls
 - Pydantic Settings v2 — configuration
-- FFmpeg — MP3 mixdown, and resampling legacy 48 kHz capture tracks left by a
+- FFmpeg — resampling legacy 48 kHz capture tracks left by a
   pre-#176 build (`utils/audio.py`). No longer on the normal recording path:
   the sink emits 16 kHz mono itself (`utils/resample.py`)
 
@@ -62,7 +62,7 @@ bot/                          ← bot/ subdirectory in monorepo
 │   ├── services/             Discord-side helpers (the voice link, recording status,
 │   │                         Redis bus); all AI/ML work is in the backend
 │   └── utils/
-│       └── audio.py          FFmpeg WAV→MP3 mixer (stays here — Discord-side work)
+│       └── audio.py          WAV headers for the tracks, and FFmpeg for legacy ones
 ├── requirements.txt
 └── requirements-dev.txt
 # No per-component Dockerfile — see root Dockerfile (bot-dev / bot-prod targets)
@@ -76,10 +76,14 @@ The bot exposes an aiohttp server (default port 8080) for calls from Quest Board
 |--------|------|---------|
 | GET | `/health` | Liveness check |
 | POST | `/notify` | Session event notifications from Celery tasks |
+| GET | `/identity` | The bot's Discord name and application id |
+| POST | `/test-channel` | A test post in a campaign's channel |
 | GET | `/record/status` | Active recording state for a guild |
+| POST | `/record/start`, `/record/stop`, `/record/test` | Start, stop, and "Test the bot" |
+| GET | `/discord/guilds`, `/discord/channels` | The servers and channels the bot can post in |
 
-All non-GET endpoints validate `X-Bot-Key` header with `secrets.compare_digest`.
-The planned `/record/status` endpoint will also require `X-Bot-Key`.
+Every endpoint except `/health` checks the `X-Bot-Key` header with
+`secrets.compare_digest`.
 
 ## Recording pipeline
 

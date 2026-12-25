@@ -10,7 +10,7 @@
 #
 #   docker compose -f docker-compose.yml -f docs/examples/docker-compose.cpu-llm.yml up -d
 #
-# Then, in Admin → AI models → Summaries:
+# Then, in Admin → AI models → Summaries, recaps and drafts:
 #
 #   Endpoint URL    http://llamacpp:8080
 #   Provider        llamacpp
@@ -22,8 +22,8 @@
 #
 #   QB_AI_PROFILE=cpu
 #
-# then restart the backend and worker. Admin → AI models → "Hardware
-# profile" → Run preflight will tell you what to expect on your own hardware.
+# then restart the backend and worker. Admin → AI usage & speed → Measure it
+# tells you what to expect on your own hardware.
 #
 # ── Why the service is called "llamacpp" ─────────────────────────────────────
 #
@@ -43,7 +43,7 @@
 #
 # The window is the part that is easy to get wrong. It has to be small because
 # prompt processing is what a CPU is worst at, and it has to be *declared* to
-# match: `--ctx-size 8192` here and `Context tokens 8192` in Bot Settings. Set
+# match: `--ctx-size 8192` here and `Context tokens 8192` in Admin → AI models. Set
 # the second larger than the first and llama.cpp silently discards the front of
 # an over-long prompt — taking the campaign context and the speaker legend with
 # it — and summarises the tail of a session as though it were the whole thing.

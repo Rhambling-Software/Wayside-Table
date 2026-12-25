@@ -63,7 +63,7 @@ gathers the fragments into `CHANGELOG.md` at release time.
 | Redis DB 0 | Sessions, OIDC state, linking tokens (`discord_link:<token>`) |
 | Redis DB 1 | Celery broker |
 | Redis DB 2 | Celery result backend |
-| `audio_temp` volume | Bot writes MP3s here; backend worker reads them for transcription |
+| `audio_temp` volume | Bot writes one WAV per speaker here; backend worker reads them for transcription |
 
 Never use Redis DB 1 or 2 directly — those belong to Celery.
 
@@ -73,7 +73,7 @@ Docker Compose stack. Configure their URLs in Admin → AI models.
 ## Cross-component authentication
 
 Backend → Bot and Bot → Backend both use `X-Bot-Key: <BOT_API_KEY>`.
-- Backend validates with the `require_bot_auth` FastAPI dependency (`webapp/app/auth/dependencies.py`)
+- Backend validates with the `require_bot_auth` FastAPI dependency (`webapp/backend/app/auth/dependencies.py`)
 - Bot validates with `secrets.compare_digest` in its HTTP request handler
 
 `BOT_API_KEY` is in `.env` and must be set identically for both components.
