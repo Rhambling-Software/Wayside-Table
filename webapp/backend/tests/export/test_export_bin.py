@@ -75,7 +75,7 @@ from app.models.shelf_pin import ShelfPin
 from app.models.shelf_reveal import ShelfReveal
 from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
-from app.routers import campaigns as campaigns_router
+from app.routers import campaign_export
 from app.services.archive_zip import Archive
 from app.services import (
     archive_bin,
@@ -1761,7 +1761,7 @@ async def test_an_older_file_has_no_bin_and_imports_as_it_always_did(api, world,
 
 async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
     newest = max(int(v) for v in import_service.SUPPORTED_SCHEMA_VERSIONS)
-    assert str(newest) == campaigns_router.EXPORT_SCHEMA_VERSION
+    assert str(newest) == campaign_export.EXPORT_SCHEMA_VERSION
     response = import_answer(
         await api(
             "dana",
@@ -2303,7 +2303,7 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
         "one restores it, with the time it was binned so the bin's days do "
         "not start again. It is in data.json's wiki_bin and in nothing a "
         "person reads, and the row is inserted with deleted_at already set.",
-        campaigns_router.build_campaign_export,
+        campaign_export.build_campaign_export,
         live="LoreEntry.deleted_at.is_(None)",
         binned="LoreEntry.deleted_at.is_not(None)",
         mark='"deleted_at": _iso(e.deleted_at)',
@@ -2316,13 +2316,13 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
     "atlases": Filtered(atlas_archive.export_atlas, "Atlas.deleted_at.is_(None)"),
     "maps": Filtered(atlas_archive.export_atlas, "Map.deleted_at.is_(None)"),
     "loot_entries": Filtered(
-        campaigns_router.build_campaign_export, "LootEntry.deleted_at.is_(None)"
+        campaign_export.build_campaign_export, "LootEntry.deleted_at.is_(None)"
     ),
     "xp_awards": Filtered(
-        campaigns_router.build_campaign_export, "XpAward.deleted_at.is_(None)"
+        campaign_export.build_campaign_export, "XpAward.deleted_at.is_(None)"
     ),
     "gold_ledger_entries": Filtered(
-        campaigns_router.build_campaign_export, "GoldLedgerEntry.deleted_at.is_(None)"
+        campaign_export.build_campaign_export, "GoldLedgerEntry.deleted_at.is_(None)"
     ),
     "safety_entries": Filtered(
         safety_service.list_entries, "SafetyEntry.removed_at.is_(None)"
@@ -2393,7 +2393,7 @@ class FieldLeftOut:
 #: cannot say it: the row itself is not deleted and does travel.
 FIELD_BINS: dict[tuple[str, str], FieldLeftOut | NotExported] = {
     ("sessions", "transcript_trashed_at"): FieldLeftOut(
-        campaigns_router.build_campaign_export,
+        campaign_export.build_campaign_export,
         '"transcript": readable_transcript(s)',
         "A transcript in the bin is left out of its session, in data.json and "
         "in the session's Markdown file; the session and its summary travel, "
@@ -2442,7 +2442,7 @@ def test_every_binned_field_says_what_the_export_does_with_it():
 
 #: Every function a campaign's export is written in.
 EXPORT_SOURCES = (
-    campaigns_router.build_campaign_export,
+    campaign_export.build_campaign_export,
     discussion_archive.export_threads,
     prep_shelf_archive.live_arcs,
     prep_shelf_archive.export_sections,

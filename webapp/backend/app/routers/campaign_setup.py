@@ -176,7 +176,7 @@ async def save_setup_file(
     campaign = await db.get(Campaign, campaign_id)
     # Imported late: the export is the campaigns router's, and this one is
     # mounted beside it.
-    from app.routers.campaigns import build_campaign_export
+    from app.routers.campaign_export import build_campaign_export
 
     spool, size, filename = await build_campaign_export(db, campaign_id, options)
     try:

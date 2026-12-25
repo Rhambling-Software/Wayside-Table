@@ -253,8 +253,8 @@ def test_no_export_reads_the_mark(column):
     back unmarked. (A campaign's export carries no sheet at all.)"""
     import inspect
 
-    from app.routers import campaigns as campaigns_router
+    from app.routers import campaign_export
     from app.services import sheet_service
 
     assert column not in inspect.getsource(sheet_service.export)
-    assert column not in inspect.getsource(campaigns_router.export_campaign)
+    assert column not in inspect.getsource(campaign_export.export_campaign)

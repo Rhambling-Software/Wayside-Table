@@ -19,7 +19,7 @@ APP = Path(__file__).resolve().parents[2] / "app"
 ALLOWED = {
     "models/__init__.py",
     "models/lore_personal_note.py",
-    "routers/campaigns.py",
+    "routers/lore.py",
     "services/wiki_notes.py",
     "services/account_deletion_service.py",
     # A merge (IS-060) repoints a writer's note from the trashed page onto the

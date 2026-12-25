@@ -38,7 +38,11 @@ from app.routers import (
     auth,
     bot,
     calendar,
+    campaign_ai,
+    campaign_export,
+    campaign_members,
     campaign_setup,
+    campaign_story,
     handout_print,
     campaigns,
     content_notices,
@@ -48,6 +52,11 @@ from app.routers import (
     foundry,
     game_systems,
     invites,
+    ledger,
+    lore,
+    lore_drafts,
+    lore_files,
+    lore_links,
     maps,
     notifications,
     parties,
@@ -73,6 +82,8 @@ from app.routers import (
     timeslots,
     users,
     votes,
+    wiki_tools,
+    workbench,
     world_calendar,
 )
 
@@ -227,7 +238,24 @@ app.include_router(notifications.router, prefix="/api", tags=["notifications"])
 # Plan & billing (#642 phase 1). Every instance today answers
 # `{"hosted": false}`, and the frame hides the whole surface on that.
 app.include_router(plan.router, prefix="/api", tags=["plan"])
-app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"])
+# One feature in a dozen files (#1669). Routes are matched in this order, so
+# ``lore`` is last: its ``/lore/{entry_id}`` would take ``/lore/relationships``
+# or ``/lore/proposals`` for the id of a page.
+for part in (
+    campaigns,
+    campaign_members,
+    campaign_story,
+    campaign_export,
+    campaign_ai,
+    workbench,
+    ledger,
+    lore_links,
+    wiki_tools,
+    lore_drafts,
+    lore_files,
+    lore,
+):
+    app.include_router(part.router, prefix="/api/campaigns", tags=["campaigns"])
 # Starting a campaign from another one: the setup overview, the setup file and
 # the clone job (#125). GMs of the source only.
 app.include_router(

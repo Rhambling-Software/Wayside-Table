@@ -754,7 +754,7 @@ async def _build_setup_upload(job_id: str, job) -> bool:
     words and nothing is left behind."""
     import shutil
 
-    from app.routers.campaigns import build_campaign_export
+    from app.routers.campaign_export import build_campaign_export
     from app.services import archive_zip
 
     jid = uuid.UUID(job_id)

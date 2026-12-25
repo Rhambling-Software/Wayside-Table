@@ -15,7 +15,8 @@ from app.models.audit_log import AuditLog
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.user import User
-from app.routers.campaigns import _conflict, _page_reader
+from app.routers.lore import _conflict
+from app.routers.lore_common import _page_reader
 from app.services import lore_service, wiki_edit, wiki_settings_service
 from app.services.audience_service import Audience
 from tests.import_answer import import_answer

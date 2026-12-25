@@ -34,10 +34,10 @@ PAGE_TEXT_RAW = {
     ("services/wiki_audience.py", "render", "entry"): "the renderer",
     ("services/wiki_audience.py", "table_text", "entry"): "the table's view",
     ("services/wiki_audience.py", "gm_text", "entry"): "the :::gm blocks only",
-    ("routers/campaigns.py", "_legacy_view", "entry"): "rendered for the reader",
-    ("routers/campaigns.py", "list_lore_versions", "v"): "rendered for the reader",
+    ("routers/lore_common.py", "_legacy_view", "entry"): "rendered for the reader",
+    ("routers/lore.py", "list_lore_versions", "v"): "rendered for the reader",
     ("services/draft_service.py", "_table_view", "entry"): "the table's view",
-    ("routers/campaigns.py", "get_lore_section", "entry"): "rendered for the reader",
+    ("routers/lore.py", "get_lore_section", "entry"): "rendered for the reader",
     ("services/wiki_feed.py", "reader_view", "page"): "rendered for the reader",
     ("services/shelf_service.py", "_lore_snapshot", "entry"): "the table's view",
     ("services/lore_service.py", "enqueue_lore_entry_summary", "entry"): (
@@ -50,15 +50,15 @@ PAGE_TEXT_RAW = {
         "the table's view, for the model"
     ),
     # The writer's side: the stored text is merged or rewritten whole.
-    ("routers/campaigns.py", "update_lore_entry", "entry"): "merge_edit",
+    ("routers/lore.py", "update_lore_entry", "entry"): "merge_edit",
     ("services/lore_service.py", "update_lore_entry", "entry"): (
         "the version snapshot, and the old page's notes boxes"
     ),
     ("services/lore_service.py", "restore_lore_version", "version"): "a restore",
-    ("routers/campaigns.py", "restore_lore_version", "version"): (
+    ("routers/lore.py", "restore_lore_version", "version"): (
         "merge_edit (a player's own restore, headline 3)"
     ),
-    ("routers/campaigns.py", "restore_lore_version", "entry"): "merge_edit",
+    ("routers/lore.py", "restore_lore_version", "entry"): "merge_edit",
     ("services/lore_service.py", "approve_lore_proposal", "target"): (
         "merge_edit (the model gets the table's view)"
     ),
@@ -79,7 +79,7 @@ PAGE_TEXT_RAW = {
     ("services/wiki_links.py", "rename_party_in_blocks", "entry"): (
         "rewrites the :::party lines that name a renamed party (lane 8 PR 3)"
     ),
-    ("routers/campaigns.py", "_rewrite_links_to", "page"): (
+    ("routers/lore.py", "_rewrite_links_to", "page"): (
         "IS-037: a link's name rewritten in place, blocks and all"
     ),
     ("services/discussion_service.py", "make_canon", "entry"): (
@@ -90,10 +90,10 @@ PAGE_TEXT_RAW = {
         "appends to the GM block"
     ),
     # The GM's own: an export, and Prep's context (#687 lane 6).
-    ("routers/campaigns.py", "build_campaign_export", "e"): "the GM's export",
+    ("routers/campaign_export.py", "build_campaign_export", "e"): "the GM's export",
     # ``_write_export_entries`` is the part of ``build_campaign_export`` that writes
     # the zip's files, on a thread (#991 part 2): the same reads, the same route.
-    ("routers/campaigns.py", "_write_export_entries", "entry"): "the GM's export",
+    ("routers/campaign_export.py", "_write_export_entries", "entry"): "the GM's export",
     ("services/generation_service.py", "lore_context", "entry"): (
         "the GM's Prep: a GM reads every block"
     ),
@@ -134,20 +134,20 @@ PAGE_TEXT_RAW = {
 NOT_A_PAGE = {
     ("routers/bot.py", "bot_recording_started", "refusal"),
     ("routers/sessions.py", "session_record_start", "refusal"),
-    ("routers/campaigns.py", "_lore_response", "split"),
-    ("routers/campaigns.py", "list_lore_versions", "split"),
-    ("routers/campaigns.py", "update_lore_entry", "split"),
-    ("routers/campaigns.py", "create_lore_entry", "data"),
+    ("routers/lore_common.py", "_lore_response", "split"),
+    ("routers/lore.py", "list_lore_versions", "split"),
+    ("routers/lore.py", "update_lore_entry", "split"),
+    ("routers/lore.py", "create_lore_entry", "data"),
     # Fill it in (#1328): a draft's own text (the engine's dataclass and the
     # save's request), never a stored page's.
     ("fill/engine.py", "to_wire", "self"),
     ("services/fill_service.py", "save", "d"),
     ("services/fill_service.py", "save", "p"),
-    ("routers/campaigns.py", "build_campaign_export", "storyline"),
-    ("routers/campaigns.py", "patch_storyline", "body"),
+    ("routers/campaign_export.py", "build_campaign_export", "storyline"),
+    ("routers/campaign_story.py", "patch_storyline", "body"),
     # The campaign's storyline, read to find the pages its links name (#1135).
-    ("routers/campaigns.py", "get_storyline", "storyline"),
-    ("routers/campaigns.py", "patch_storyline", "storyline"),
+    ("routers/campaign_story.py", "get_storyline", "storyline"),
+    ("routers/campaign_story.py", "patch_storyline", "storyline"),
     ("routers/discussions.py", "edit_discussion_post", "payload"),
     ("services/discussion_archive.py", "export_threads", "p"),
     ("services/discussion_service.py", "_post_view", "post"),
@@ -167,11 +167,11 @@ NOT_A_PAGE = {
     ("tasks/wiki_tasks.py", "_update_campaign_storyline_async", "storyline"),
     ("tasks/wiki_tasks.py", "run_lore_entry_draft_generation", "proposal"),
     # A personal note's own body (IS-105), not a wiki page's.
-    ("routers/campaigns.py", "_note_out", "note"),
+    ("routers/lore.py", "_note_out", "note"),
     # A person's own note on a page, moved with the page when two are merged.
     ("services/wiki_merge.py", "merge_pages", "note"),
     ("services/wiki_merge.py", "merge_pages", "ours"),
-    ("routers/campaigns.py", "set_lore_personal_note", "data"),
+    ("routers/lore.py", "set_lore_personal_note", "data"),
 }
 
 

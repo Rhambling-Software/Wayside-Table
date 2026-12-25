@@ -82,7 +82,7 @@ PAGE_TITLES = {
         "the column, handed to title_for with its row for the viewer",
     ),
     # The page a save just made, named in its answer: the writer's own words.
-    ("routers/campaigns.py", "fill_save", "e"): (
+    ("routers/wiki_tools.py", "fill_save", "e"): (
         1,
         "the writer's side: the title the writer just saved, in her own answer",
     ),
@@ -167,11 +167,11 @@ PAGE_TITLES = {
         1,
         "a BotQuest, named by sql_table_title",
     ),
-    ("routers/campaigns.py", "_quest_page_response", "q"): (
+    ("routers/lore.py", "_quest_page_response", "q"): (
         1,
         "a QuestPage, named by title_for in quest_service._page",
     ),
-    ("routers/campaigns.py", "get_wiki_recent", "c"): (
+    ("routers/wiki_tools.py", "get_wiki_recent", "c"): (
         1,
         "a wiki_feed change, named by title_for",
     ),
@@ -263,16 +263,16 @@ PAGE_TITLES = {
         1,
         "a name clash: an unidentified item is never one for a player",
     ),
-    ("routers/campaigns.py", "_settle_name", "other"): (
+    ("routers/lore_common.py", "_settle_name", "other"): (
         4,
         "title_clash's page: a GM's, or one that isn't unidentified",
     ),
-    ("routers/campaigns.py", "_settle_name", "taken"): (
+    ("routers/lore_common.py", "_settle_name", "taken"): (
         1,
         "title_clash's page: a GM's, or one that isn't unidentified",
     ),
     # The writer's side: the stored title is kept, moved or written back.
-    ("routers/campaigns.py", "update_lore_entry", "entry"): (
+    ("routers/lore.py", "update_lore_entry", "entry"): (
         7,
         "a save: a player can't send a title for an unidentified item (#912), "
         "and a suggestion's draft is the GMs'",
@@ -357,32 +357,35 @@ PAGE_TITLES = {
         "History: an old title, for a GM or when it is a name the reader can "
         "see; else title_for",
     ),
-    ("routers/campaigns.py", "list_unlinked_members", "assignment.lore_entry"): (
+    ("routers/campaign_members.py", "list_unlinked_members", "assignment.lore_entry"): (
         1,
         "require_gm",
     ),
-    ("routers/campaigns.py", "list_unlinked_members", "owner.lore_entry"): (
+    ("routers/campaign_members.py", "list_unlinked_members", "owner.lore_entry"): (
         1,
         "require_gm (a sort key)",
     ),
-    ("routers/campaigns.py", "list_lore_suggestions", "entry"): (1, "require_gm"),
-    ("routers/campaigns.py", "list_lore_trash", "e"): (1, "require_gm"),
-    ("routers/campaigns.py", "list_convert_stats_queue", "LoreEntry"): (
+    ("routers/wiki_tools.py", "list_lore_suggestions", "entry"): (1, "require_gm"),
+    ("routers/lore.py", "list_lore_trash", "e"): (1, "require_gm"),
+    ("routers/lore_drafts.py", "list_convert_stats_queue", "LoreEntry"): (
         1,
         "require_gm",
     ),
-    ("routers/campaigns.py", "list_convert_stats_queue", "e"): (1, "require_gm"),
-    ("routers/campaigns.py", "build_campaign_export", "LoreEntry"): (
+    ("routers/lore_drafts.py", "list_convert_stats_queue", "e"): (1, "require_gm"),
+    ("routers/campaign_export.py", "build_campaign_export", "LoreEntry"): (
         1,
         "the GM's export (player_title travels beside it)",
     ),
-    ("routers/campaigns.py", "build_campaign_export", "e"): (
+    ("routers/campaign_export.py", "build_campaign_export", "e"): (
         1,
         "the GM's export (player_title travels beside it)",
     ),
     # ``_write_export_entries`` is the part of ``build_campaign_export`` that writes
     # the zip's files, on a thread (#991 part 2): the same reads, the same route.
-    ("routers/campaigns.py", "_write_export_entries", "entry"): (2, "the GM's export"),
+    ("routers/campaign_export.py", "_write_export_entries", "entry"): (
+        2,
+        "the GM's export",
+    ),
     # The setup dialog's list of pages (#125): GM only (`require_gm`), the true
     # titles, as the GM's own export has them.
     ("services/setup_archive.py", "page_picks", "LoreEntry"): (
@@ -444,7 +447,7 @@ PAGE_TITLES = {
         1,
         "the Files page is GM-only (require_gm)",
     ),
-    ("routers/campaigns.py", "bring_wiki_pictures_in", "done.page"): (
+    ("routers/wiki_tools.py", "bring_wiki_pictures_in", "done.page"): (
         1,
         "Bring it in (#1181) is GM-only (require_gm)",
     ),
@@ -461,11 +464,11 @@ PAGE_TITLES = {
         1,
         "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
     ),
-    ("routers/campaigns.py", "link_wiki_mention", "done.mentioner"): (
+    ("routers/wiki_tools.py", "link_wiki_mention", "done.mentioner"): (
         1,
         "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
     ),
-    ("routers/campaigns.py", "link_wiki_mention", "done.target"): (
+    ("routers/wiki_tools.py", "link_wiki_mention", "done.target"): (
         1,
         "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
     ),
@@ -486,9 +489,9 @@ PAGE_TITLES = {
         "Wiki health is GM-only",
     ),
     # The audit log, which only an instance admin reads (require_admin).
-    ("routers/campaigns.py", "delete_lore_entry", "entry"): (1, "the audit log"),
-    ("routers/campaigns.py", "restore_lore_entry", "entry"): (1, "the audit log"),
-    ("routers/campaigns.py", "restore_lore_version", "entry"): (1, "the audit log"),
+    ("routers/lore.py", "delete_lore_entry", "entry"): (1, "the audit log"),
+    ("routers/lore.py", "restore_lore_entry", "entry"): (1, "the audit log"),
+    ("routers/lore.py", "restore_lore_version", "entry"): (1, "the audit log"),
     ("tasks/cleanup_tasks.py", "_purge_trashed_lore_entries_async", "e"): (
         1,
         "the audit log: the only record a purged page existed",
@@ -535,12 +538,12 @@ NOT_A_PAGE = {
     ("routers/bot.py", "bot_guild_recordable_sessions", "s"),
     ("routers/bot.py", "bot_guild_session_history", "s"),
     ("routers/bot.py", "bot_guild_session_list", "s"),
-    ("routers/campaigns.py", "_lore_response", "s"),  # a section's heading
-    ("routers/campaigns.py", "_normalise_timeline_events", "event"),
+    ("routers/lore_common.py", "_lore_response", "s"),  # a section's heading
+    ("routers/lore_common.py", "_normalise_timeline_events", "event"),
     ("routers/campaigns.py", "_preview_session", "session"),
-    ("routers/campaigns.py", "_settle_name", "choice"),  # the writer's own words
-    ("routers/campaigns.py", "create_arc", "data"),
-    ("routers/campaigns.py", "create_lore_entry", "data"),  # the request's
+    ("routers/lore_common.py", "_settle_name", "choice"),  # the writer's own words
+    ("routers/campaign_story.py", "create_arc", "data"),
+    ("routers/lore.py", "create_lore_entry", "data"),  # the request's
     # Fill it in (#1328): a draft's own title, in the engine's dataclasses and
     # the save's request, and the editor's title sent as roll context.
     ("fill/engine.py", "roll_company", "p"),
@@ -551,21 +554,21 @@ NOT_A_PAGE = {
     ("services/fill_service.py", "roll", "data.context"),
     ("services/fill_service.py", "save", "d"),
     ("services/fill_service.py", "save", "p"),
-    ("routers/campaigns.py", "create_milestone", "data"),
-    ("routers/campaigns.py", "create_quest_page", "data"),  # the request's
-    ("routers/campaigns.py", "build_campaign_export", "m"),
-    ("routers/campaigns.py", "build_campaign_export", "s"),
-    ("routers/campaigns.py", "_write_export_entries", "m"),
-    ("routers/campaigns.py", "_write_export_entries", "s"),
-    ("routers/campaigns.py", "_write_export_entries", "sessions[idx]"),
+    ("routers/campaign_story.py", "create_milestone", "data"),
+    ("routers/lore.py", "create_quest_page", "data"),  # the request's
+    ("routers/campaign_export.py", "build_campaign_export", "m"),
+    ("routers/campaign_export.py", "build_campaign_export", "s"),
+    ("routers/campaign_export.py", "_write_export_entries", "m"),
+    ("routers/campaign_export.py", "_write_export_entries", "s"),
+    ("routers/campaign_export.py", "_write_export_entries", "sessions[idx]"),
     ("routers/campaigns.py", "get_campaign_live", "session"),
-    ("routers/campaigns.py", "list_my_handouts", "getattr(s)"),  # a session
-    ("routers/campaigns.py", "get_lore_entry", "s"),  # a session
-    ("routers/campaigns.py", "get_lore_section", "found[0]"),  # a heading
-    ("routers/campaigns.py", "list_campaign_quotes", "sess"),  # a session (#1191)
+    ("routers/lore_files.py", "list_my_handouts", "getattr(s)"),  # a session
+    ("routers/lore.py", "get_lore_entry", "s"),  # a session
+    ("routers/lore.py", "get_lore_section", "found[0]"),  # a heading
+    ("routers/campaign_story.py", "list_campaign_quotes", "sess"),  # a session (#1191)
     ("routers/campaigns.py", "search_session_memory", "Session"),
     ("routers/campaigns.py", "search_session_memory", "row"),
-    ("routers/campaigns.py", "update_arc", "data"),
+    ("routers/campaign_story.py", "update_arc", "data"),
     ("routers/content_packs.py", "make_reference_entry_ours", "body"),  # the request's
     ("routers/search.py", "_sessions", "Session"),
     ("routers/search.py", "_sessions", "session"),

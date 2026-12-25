@@ -17,7 +17,7 @@ from sqlalchemy import select
 from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.models.world_calendar import WorldCalendar
-from app.routers import campaigns as campaigns_router
+from app.routers import campaign_export
 from app.services import import_service
 from app.services import world_calendar as engine
 from tests.export.test_export_bin import _export, _import, _ok, _zip
@@ -76,7 +76,7 @@ async def _dated_campaign(api, world):
 
 
 def test_the_export_is_schema_21_and_an_import_reads_it():
-    assert campaigns_router.EXPORT_SCHEMA_VERSION == "21"
+    assert campaign_export.EXPORT_SCHEMA_VERSION == "21"
     assert "21" in import_service.SUPPORTED_SCHEMA_VERSIONS
     assert "20" in import_service.SUPPORTED_SCHEMA_VERSIONS
     assert import_service.WORLD_CALENDAR_SINCE == 21

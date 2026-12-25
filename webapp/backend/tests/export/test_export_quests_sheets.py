@@ -1212,7 +1212,7 @@ async def test_a_quest_as_long_as_its_form_allows_comes_in(api, world, db):
 
 def test_the_quest_limits_are_the_forms():
     """The import's limits and the quest form's are one set of numbers."""
-    from app.routers.campaigns import QuestDetailsUpdate, QuestObjectiveIn
+    from app.routers.lore import QuestDetailsUpdate, QuestObjectiveIn
 
     def most(model, name):
         [limit] = [
