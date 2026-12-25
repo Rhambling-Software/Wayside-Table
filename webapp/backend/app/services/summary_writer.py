@@ -930,12 +930,12 @@ async def _summarise_from_beats(
     for result in validations:
         if not result.ok:
             # Flagged, not silently dropped — a real event with a bad citation
-            # would otherwise vanish with nothing to show for it.
+            # would otherwise vanish with nothing to show for it. What it says
+            # is on the run's record: a session's content isn't logged.
             log.info(
-                "Unverified beat [%s]: %s (%s)",
+                "Unverified beat [%s]: %d problem(s)",
                 result.beat.range_label,
-                result.beat.summary,
-                "; ".join(result.problems),
+                len(result.problems),
             )
 
     if not valid:
@@ -1265,7 +1265,7 @@ async def recover_dropped_events(
         log.warning(
             "Summary does not represent %d verified event(s): %s",
             len(still_missing),
-            "; ".join(f"[{b.range_label}] {b.summary[:60]}" for b in still_missing),
+            "; ".join(f"[{b.range_label}]" for b in still_missing),
         )
     return retry
 

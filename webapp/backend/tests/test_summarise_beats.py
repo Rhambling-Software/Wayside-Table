@@ -444,6 +444,34 @@ async def test_critic_logs_nothing_when_every_name_is_grounded(wired, caplog):
     assert not any("no verified beat accounts for" in m for m in caplog.messages)
 
 
+async def test_what_an_event_says_is_never_logged(wired, monkeypatch, caplog):
+    """An event that failed its check, and one the summary still leaves out."""
+    left_out = {
+        "t_start": "00:02:00",
+        "t_end": "00:02:00",
+        "actors": ["GM"],
+        "type": "discovery",
+        "summary": "A flooded crypt yawns below",
+        "evidence": ["00:02:00"],
+    }
+    wired["beats"] = [GOOD_BEAT, left_out, BAD_BEAT]
+    drafts = iter(["Nothing of note happened.", wired["summary"]])
+
+    async def dispatch(*args, **kwargs):
+        return next(drafts)
+
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", dispatch)
+
+    with caplog.at_level("DEBUG"):
+        await _run()
+
+    logged = "\n".join(caplog.messages)
+    assert "Unverified beat [" in logged
+    assert "does not represent 1 verified" in logged
+    for said in ("dragon", "crypt", "rune trap"):
+        assert said not in logged
+
+
 async def test_the_critic_never_logs_the_summary_text_itself(wired, caplog):
     """This module's invariant is that neither the transcript nor the summary is
     ever written to logs, and a flagged sentence is a fragment of the summary.
