@@ -47,9 +47,11 @@ webapp/frontend/e2e/playwright-report
 webapp/backend/demo
 
 # Local environment and secrets — must never be baked into an image
-.env
-.env.*
-!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+# Database dumps (#414): never sent to the builder.
+backups
 
 # Editor / OS noise
 .vscode

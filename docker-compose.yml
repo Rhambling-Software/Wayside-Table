@@ -41,6 +41,15 @@
 # Refs Rhoving/iac-repo#279, #84, #296 (the playbook check that catches drift
 # on the running containers, whichever way the value got there).
 
+# What .env holds for other containers. The app signs in to the database through
+# DATABASE_URL and DATABASE_MIGRATE_URL, and to Discord through the bot, so it is
+# not handed these (#1677).
+x-not-the-apps: &not-the-apps
+  POSTGRES_PASSWORD: ""
+  POSTGRES_APP_PASSWORD: ""
+  POSTGRES_MIGRATE_PASSWORD: ""
+  DISCORD_BOT_TOKEN: ""
+
 services:
   # One-shot hard stop for an upgrade that has not been run (#1245).
   #
@@ -88,11 +97,14 @@ services:
 
   db:
     image: postgres:18-alpine
-    env_file: .env
+    # Only what the image and init.sh read, not the whole of .env (#1677). A
+    # name with no value is taken from .env.
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_APP_PASSWORD:
+      POSTGRES_MIGRATE_PASSWORD:
     volumes:
       # The 18 image's data directory is /var/lib/postgresql/18/docker, so the
       # volume is mounted one level up. A new volume: see pg-upgrade-guard.
@@ -147,6 +159,7 @@ services:
       dockerfile: Dockerfile
       target: backend-prod
     env_file: .env
+    environment: *not-the-apps
     depends_on:
       db:
         condition: service_healthy
@@ -191,6 +204,7 @@ services:
       dockerfile: Dockerfile
       target: backend-prod
     env_file: .env
+    environment: *not-the-apps
     volumes:
       - audio_temp:/tmp/questboard-audio
       # Bind mount, not a named volume (#414): backups belong somewhere the
@@ -224,6 +238,7 @@ services:
       dockerfile: Dockerfile
       target: backend-prod
     env_file: .env
+    environment: *not-the-apps
     volumes:
       - audio_temp:/tmp/questboard-audio
       # Bind mount, not a named volume (#414): backups belong somewhere the
@@ -270,6 +285,7 @@ services:
       dockerfile: Dockerfile
       target: backend-prod
     env_file: .env
+    environment: *not-the-apps
     volumes:
       - audio_temp:/tmp/questboard-audio
     depends_on:
@@ -296,7 +312,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: frontend-prod
-    env_file: .env
+    # No environment: nginx reads none of it, and this is the container the
+    # outside world talks to (#1677).
     volumes:
       - media:/app/media:ro
     ports:
@@ -320,8 +337,18 @@ services:
       context: .
       dockerfile: Dockerfile
       target: bot-prod
-    env_file: .env
+    # Every setting in questboard_bot/config.py, and nothing else from .env
+    # (#1677). A name with no value is taken from .env, and left unset when it
+    # is not there.
     environment:
+      DISCORD_BOT_TOKEN:
+      BOT_API_KEY:
+      QUESTBOARD_API_URL:
+      QUESTBOARD_PUBLIC_URL:
+      HTTP_PORT:
+      REDIS_URL:
+      AUDIO_TEMP_DIR:
+      MAX_RECORDING_HOURS:
       # Bot defaults to loopback-only; override so the backend container can
       # reach it over the compose network (no ports are published to the host).
       HTTP_HOST: "0.0.0.0"

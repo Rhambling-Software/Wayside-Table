@@ -41,6 +41,7 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC_DIR = Path(__file__).parent / "static"
@@ -164,6 +165,53 @@ CSP = (
 )
 
 
+# The largest document a page can send is a names one: 3,000 votes and a note
+# for each style, well under this.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
+
+class BodyLimit:
+    """Refuse a body over the limit before anything parses or stores it.
+
+    It counts what arrives rather than trusting Content-Length, which a sender
+    can leave out. Added before the middlewares below, so its answer carries
+    the same security headers as every other one.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD"):
+            await self.app(scope, receive, send)
+            return
+        body = bytearray()
+        more = True
+        while more:
+            message = await receive()
+            if message["type"] != "http.request":
+                return  # the sender went away part-way
+            body += message.get("body", b"")
+            if len(body) > MAX_BODY_BYTES:
+                refusal = JSONResponse({"detail": "That is too much to save"}, status_code=413)
+                await refusal(scope, receive, send)
+                return
+            more = message.get("more_body", False)
+        whole: Message | None = {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        async def replay() -> Message:
+            nonlocal whole
+            if whole is not None:
+                message, whole = whole, None
+                return message
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(BodyLimit)
+
+
 # A trailing slash must not bounce the reader out of the site. The app is
 # served behind a proxy that strips /feedback before the request arrives, so
 # Starlette's own slash redirect builds its Location from the stripped path and
@@ -196,10 +244,15 @@ async def security_headers(request: Request, call_next):
 
 # ── keys ─────────────────────────────────────────────────────────────────────
 
+def _same_key(given: str, expected: str) -> bool:
+    # As bytes: compare_digest raises on text with a character outside ASCII.
+    return secrets.compare_digest(given.encode("utf-8"), expected.encode("utf-8"))
+
+
 def _check(key: str | None, expected: str, what: str) -> None:
     if not expected:
         raise HTTPException(503, f"{what} key is not configured on the server")
-    if not key or not secrets.compare_digest(key, expected):
+    if not key or not _same_key(key, expected):
         raise HTTPException(403, f"{what} key is missing or wrong")
 
 
@@ -211,7 +264,7 @@ def require_share(key: str | None) -> str:
     for known, known_label in SHARE_KEYS.items():
         # Compare against every key rather than stopping at the first match, so
         # the time taken says nothing about which key a guess was near.
-        if key and secrets.compare_digest(key, known):
+        if key and _same_key(key, known):
             label = known_label
     if label is None:
         raise HTTPException(403, "Share key is missing or wrong")
@@ -240,6 +293,10 @@ def rate_limit(request: Request) -> None:
 
 # ── the response document ────────────────────────────────────────────────────
 
+# More questions than any round asks.
+MAX_TEXTS = 40
+
+
 class ResponseDoc(BaseModel):
     audience: str
     name: str = Field(min_length=1, max_length=80)
@@ -251,7 +308,7 @@ class ResponseDoc(BaseModel):
     # round-one documents, which never had it; the write endpoint enforces
     # it is set for audience "round2".
     choice: str | None = None
-    updatedAt: str | None = None
+    updatedAt: str | None = Field(default=None, max_length=40)
     version: int = 2
     # Which link saved this response ("group", "external", …). The server sets
     # it from the matching share key on every write and overwrites anything the
@@ -277,6 +334,8 @@ class ResponseDoc(BaseModel):
     @field_validator("comments", "answers")
     @classmethod
     def _texts(cls, v: dict[str, str]) -> dict[str, str]:
+        if len(v) > MAX_TEXTS:
+            raise ValueError("too many answers")
         out = {}
         for k, s in v.items():
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", k):
@@ -841,6 +900,18 @@ async def read_all(
     return JSONResponse([{**d, "source": d.get("source") or LEGACY_SOURCE} for d in _load_all()])
 
 
+def _cells(row: list) -> list:
+    """A row for a CSV, with no answer in it that a spreadsheet would run.
+
+    A cell beginning with one of these is a formula to Excel and its kin, and
+    the answers are typed by whoever holds the link. The apostrophe makes it text.
+    """
+    return [
+        "'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r")) else v
+        for v in row
+    ]
+
+
 @app.get("/api/export.csv")
 async def export_csv(
     x_admin_key: str | None = Header(default=None), key: str | None = Query(default=None)
@@ -861,12 +932,12 @@ async def export_csv(
         if d.get("audience") in (NAMES_AUDIENCE, COMPANIES_AUDIENCE):
             continue
         r, c, a = d.get("ratings", {}), d.get("comments", {}), d.get("answers", {})
-        w.writerow([d.get("audience"), d.get("name"), d.get("receivedAt"),
+        w.writerow(_cells([d.get("audience"), d.get("name"), d.get("receivedAt"),
                     *[r.get(k, "") for k in CONCEPTS], " ".join(d.get("top", [])),
                     *[c.get(k, "") for k in CONCEPTS], a.get("q1", ""), a.get("q2", ""), a.get("q3", ""), a.get("q4", ""),
                     d.get("choice") or "", *[r.get(k, "") for k in ROUND2_RATINGS],
                     c.get("a", ""), c.get("b", ""), a.get("change", ""), a.get("wiki", ""),
-                    d.get("source") or LEGACY_SOURCE])
+                    d.get("source") or LEGACY_SOURCE]))
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": "attachment; filename=quest-board-feedback.csv"})
 
@@ -887,7 +958,7 @@ async def export_companies_csv(
         # In the page's own order, so rows from different raters line up.
         for trade in COMPANY_TRADES:
             if trade in marks or notes.get(trade):
-                w.writerow([d.get("name"), d.get("source") or LEGACY_SOURCE, trade,
-                            marks.get(trade, ""), notes.get(trade, ""), d.get("receivedAt")])
+                w.writerow(_cells([d.get("name"), d.get("source") or LEGACY_SOURCE, trade,
+                                   marks.get(trade, ""), notes.get(trade, ""), d.get("receivedAt")]))
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": "attachment; filename=quest-board-companies.csv"})

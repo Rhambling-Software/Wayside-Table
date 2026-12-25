@@ -10,8 +10,9 @@
 #
 # ── What it changes ───────────────────────────────────────────────────────────
 #
-# 1. **Its own environment.** Every service's `env_file` is replaced (`!override`,
-#    not appended) with `.env.e2e`, so the stack is not merely un-dependent on a
+# 1. **Its own environment.** Wherever a service has an `env_file` it is
+#    replaced (`!override`, not appended) with `.env.e2e`, so the stack is not
+#    merely un-dependent on a
 #    developer's `.env` — it cannot read one. `--env-file .env.e2e` on the
 #    command line is what supplies Compose's *interpolation* of the base file;
 #    the two are different mechanisms and both are needed.
@@ -72,7 +73,6 @@ services:
       context: .
       dockerfile: Dockerfile
       target: e2e-db
-    env_file: !override [.env.e2e]
     volumes: !override
       - postgres18_data:/var/lib/postgresql
 
@@ -124,7 +124,6 @@ services:
         condition: service_started
 
   frontend:
-    env_file: !override [.env.e2e]
     # Published on FRONTEND_HTTP_PORT (8099 in .env.e2e) so a person can watch
     # the stack in a real browser. The suite does not use it.
     healthcheck:

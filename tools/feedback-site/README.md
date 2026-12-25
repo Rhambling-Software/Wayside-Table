@@ -178,8 +178,13 @@ The container listens on 8000 and publishes `FEEDBACK_PORT` (18090 by
 default) on the host. Put it behind the usual reverse proxy with TLS; on this
 project's infrastructure that is one entry in `caddy-ansible`'s site list
 pointing a hostname at `<docker host>:18090`. The app sends a strict
-Content-Security-Policy (self plus Google Fonts) and `X-Forwarded-*` headers
-are honoured for the rate limit.
+Content-Security-Policy (self plus Google Fonts).
+
+Saves are limited to 60 a minute for each address. Set `FORWARDED_ALLOW_IPS` in
+`.env` to the reverse proxy's address, as this container sees it, so each
+visitor counts separately. Without it the headers are ignored and everyone
+behind the proxy shares one count. Never set it to `*`: anyone who can reach the
+port could then choose the address they are counted under.
 
 ## The prototype area
 

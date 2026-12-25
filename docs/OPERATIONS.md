@@ -2193,9 +2193,9 @@ that release's images. It never names `:latest`.
 COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml
 ```
 
-Editing `.env` recreates **every** service on the next `docker compose up -d`,
-`db` and `redis` included, because they all use `env_file: .env`. Do it once,
-at a moment when a short restart is fine. A self-hoster who builds from source
+Editing `.env` recreates the app's own services (`backend`, `worker`, `beat`)
+on the next `docker compose up -d`, and `bot` or `db` when a value they use
+changed. Do it once, at a moment when a short restart is fine. A self-hoster who builds from source
 sets nothing, and nothing changes for them.
 
 **Update** to a release:
