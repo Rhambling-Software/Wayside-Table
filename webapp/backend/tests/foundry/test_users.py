@@ -837,9 +837,11 @@ async def test_a_whisper_naming_a_hidden_creature_reads_redacted_to_its_parties(
 # ── Members who leave ────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("how", ["removed", "left"])
 async def test_removing_a_member_clears_their_foundry_links(
-    db, campaign, gm_user, player_user
+    db, campaign, gm_user, player_user, how
 ):
+    """Leaving must drop the link and whisper access as removal does (#1586)."""
     from app.services import campaign_service
 
     world = await linked_player(db, campaign, gm_user, player_user)
@@ -851,7 +853,12 @@ async def test_removing_a_member_clears_their_foundry_links(
         {"v": f'["{player_user.id}"]'},
     )
     await db.flush()
-    await campaign_service.remove_member(db, campaign.id, player_user.id, gm_user.id)
+    if how == "removed":
+        await campaign_service.remove_member(
+            db, campaign.id, player_user.id, gm_user.id
+        )
+    else:
+        await campaign_service.leave_campaign(db, campaign.id, player_user.id)
     row = (await users_in(db))["FP"]
     assert (row.member_user_id, row.link_source, row.whisper_access) == (
         None,

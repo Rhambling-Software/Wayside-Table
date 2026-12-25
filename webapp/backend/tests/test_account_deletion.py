@@ -10,25 +10,34 @@ one connection and no orphaned FK can hide behind a separate transaction.
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select
 
 from app.models.audit_log import AuditLog
 from app.models.campaign import CampaignMember, MemberRole
+from app.models.discussion import DiscussionPost, DiscussionThread
 from app.models.lore_entry import (
     LoreEntry,
     LoreEntryOwner,
     LoreEntryOwnerRole,
+    LoreRelationship,
     LoreType,
 )
-from app.models.loot import LootEntry
+from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
+from app.models.lore_entry_version import LoreEntryVersion
+from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
 from app.models.milestone import Milestone
+from app.models.npc import NPC
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
+from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.session_note import NOTE_MINE, NOTE_TABLE, SessionNote
+from app.models.session_series import SeriesCadence, SessionSeries
+from app.models.session_summary_version import SessionSummaryVersion
 from app.models.timeslot import TimeSlot
 from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
 from app.models.user import TOMBSTONE_USER_ID, User
@@ -530,3 +539,169 @@ async def test_admin_delete_owner_409(admin_client, db, campaign, gm_user):
     assert resp.status_code == 409
     assert resp.json()["campaigns"] == [{"id": str(campaign.id), "name": campaign.name}]
     assert await db.get(User, gm_user.id) is not None
+
+
+async def test_the_deletion_is_committed(db, gm_user, player_user, monkeypatch):
+    """The test session only flushes, so a lost commit would go unseen (#1586)."""
+    user_id = player_user.id
+    gone_at_commit = []
+
+    async def commit():
+        await db.flush()
+        gone_at_commit.append(
+            await db.scalar(select(User.id).where(User.id == user_id)) is None
+        )
+
+    monkeypatch.setattr(db, "commit", commit)
+
+    await account_deletion_service.delete_user_account(
+        db, player_user, actor_id=user_id
+    )
+
+    assert gone_at_commit == [True]
+
+
+async def test_every_authorship_column_passes_to_the_tombstone(
+    db, campaign_with_player, gm_user, player_user
+):
+    """A missed column shows no author, blocks the deletion, or hands their gold
+    to the party fund (#1586)."""
+    campaign, uid = campaign_with_player, player_user.id
+    session = Session(
+        campaign_id=campaign.id,
+        title="Trashed",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_trashed_by_id=uid,
+    )
+    entry, other = (
+        LoreEntry(
+            campaign_id=campaign.id, entry_type=LoreType.npc, title=title, body=""
+        )
+        for title in ("The Gate", "The Key")
+    )
+    entry.created_by = uid
+    db.add_all([session, entry, other])
+    await db.flush()
+    thread = DiscussionThread(
+        campaign_id=campaign.id,
+        kind="rumour",
+        title="A thread",
+        audience_kind="table",
+        locked_at=datetime.now(timezone.utc),
+        locked_by=uid,
+        verdict="confirmed",
+        verdict_by=uid,
+        verdict_at=datetime.now(timezone.utc),
+    )
+    db.add(thread)
+    await db.flush()
+    authored = [
+        (session, "audio_trashed_by_id"),
+        (entry, "created_by"),
+        (thread, "locked_by"),
+        (thread, "verdict_by"),
+    ]
+    post = DiscussionPost(
+        thread_id=thread.id,
+        body="A post",
+        edited_by=uid,
+        hidden_by=uid,
+        canon_by=uid,
+    )
+    rows = [
+        (post, "edited_by", "hidden_by", "canon_by"),
+        (
+            LoreRelationship(
+                campaign_id=campaign.id,
+                from_entry_id=entry.id,
+                to_entry_id=other.id,
+                relation_label="opens",
+                created_by=uid,
+            ),
+            "created_by",
+        ),
+        (
+            LoreEntryVersion(
+                lore_entry_id=entry.id,
+                entry_type="npc",
+                title="The Gate",
+                body="",
+                edited_by=uid,
+            ),
+            "edited_by",
+        ),
+        (
+            SessionSummaryVersion(
+                session_id=session.id, source="gm_edit", text="S", created_by=uid
+            ),
+            "created_by",
+        ),
+        (
+            LoreEntryDraft(
+                lore_entry_id=entry.id,
+                status=LoreDraftStatus.ready,
+                mode=LoreDraftMode.rephrase,
+                current_title="The Gate",
+                requested_by=uid,
+            ),
+            "requested_by",
+        ),
+        (NPC(campaign_id=campaign.id, name="Keeper", created_by=uid), "created_by"),
+        (
+            SessionHighlight(
+                session_id=session.id,
+                campaign_id=campaign.id,
+                kind=HighlightKind.moment,
+                text="M",
+                edited_by_id=uid,
+            ),
+            "edited_by_id",
+        ),
+        (
+            SessionSeries(
+                campaign_id=campaign.id,
+                cadence=SeriesCadence.weekly,
+                weekday=2,
+                time_of_day=time(19, 0),
+                start_date=date(2026, 1, 7),
+                default_duration_minutes=180,
+                created_by=uid,
+            ),
+            "created_by",
+        ),
+        (
+            XpAward(
+                campaign_id=campaign.id,
+                amount=10,
+                scope=XpAwardScope.member,
+                member_user_id=uid,
+                created_by_id=uid,
+            ),
+            "member_user_id",
+            "created_by_id",
+        ),
+        (
+            GoldLedgerEntry(
+                campaign_id=campaign.id,
+                amount=Decimal(5),
+                member_user_id=uid,
+                created_by_id=uid,
+            ),
+            "member_user_id",
+            "created_by_id",
+        ),
+    ]
+    db.add_all([row[0] for row in rows])
+    await db.flush()
+    authored += [(row, column) for row, *columns in rows for column in columns]
+
+    await account_deletion_service.delete_user_account(db, player_user, actor_id=uid)
+
+    left = {}
+    for row, column in authored:
+        await db.refresh(row, [column])
+        left[f"{type(row).__name__}.{column}"] = getattr(row, column)
+    assert len(left) == 18
+    assert left == dict.fromkeys(left, TOMBSTONE_USER_ID)

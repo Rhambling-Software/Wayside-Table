@@ -509,6 +509,20 @@ async def test_erase_endpoint_non_gm_member_forbidden(
     mock_delay.assert_not_called()
 
 
+async def test_erase_endpoint_gm_of_another_campaign_forbidden(
+    gm_client, db, campaign, player_user
+):
+    """Running one campaign gives no power over the people in another (#1586)."""
+    data = await _seed(db)
+    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+        resp = await gm_client.post(
+            f"/api/campaigns/{data['campaign'].id}"
+            f"/members/{data['member'].id}/erase-recordings",
+        )
+    assert resp.status_code == 403
+    mock_delay.assert_not_called()
+
+
 async def test_erase_endpoint_unknown_member_404(gm_client, campaign):
     with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await gm_client.post(

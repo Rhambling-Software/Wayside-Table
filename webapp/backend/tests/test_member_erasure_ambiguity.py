@@ -23,7 +23,11 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.tasks.reminder_tasks import _ambiguous_labels, run_member_erasure
+from app.tasks.reminder_tasks import (
+    _ambiguous_labels,
+    erasure_name_hash,
+    run_member_erasure,
+)
 
 SHARED_NAME = "Alex"
 
@@ -397,3 +401,28 @@ async def test_an_ambiguous_label_learned_from_the_rows_is_still_withheld(db):
         "the ambiguous label came back via the owner rows and deleted a quote "
         "that might belong to the staying member"
     )
+
+
+async def test_the_erasure_note_does_not_name_the_other_alex(db):
+    """A hash of the shared name would leave the other Alex out of a rerun (#1586)."""
+    campaign, leaver, _stayer, session = await _seed_two_alexes(
+        db, leaver_character="Thoradin"
+    )
+    db.add(
+        TranscriptSegment(
+            session_id=session.id,
+            seq=0,
+            track_owner_id=str(leaver.id),
+            speaker_label="Thoradin",
+            start_seconds=0.0,
+            end_seconds=1.0,
+            text="Spoken in character.",
+        )
+    )
+    await db.flush()
+
+    await run_member_erasure(db, campaign.id, leaver.id)
+
+    hashes = session.erasure_notes[-1]["speaker_name_hashes"]
+    assert erasure_name_hash("Thoradin") in hashes
+    assert erasure_name_hash(SHARED_NAME) not in hashes

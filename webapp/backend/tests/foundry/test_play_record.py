@@ -740,11 +740,13 @@ async def seeded_erasure(db):
     from app.services.audio_service import render_transcript_from_rows
 
     session.transcript = render_transcript_from_rows(await _rows(db, session.id))
-    for sid, kind, actor, doc, text, data_ in [
-        ("m1", "chat", "Thoradin", "act1", "my secret", {"text": "my secret"}),
-        ("m2", "chat", "Thoradin", "act1", None, None),
-        ("m3", "chat", "Npc", "act2", "gm text", {"text": "gm text"}),
-        ("m4", "roll", "Thoradin", None, None, {"total": 17}),
+    # m4 is stamped as ingest stamps a real roll, so only its kind keeps it (#1586).
+    member_id = data["member"].id
+    for sid, kind, actor, doc, author, text, data_ in [
+        ("m1", "chat", "Thoradin", "act1", None, "my secret", {"text": "my secret"}),
+        ("m2", "chat", "Thoradin", "act1", None, None, None),
+        ("m3", "chat", "Npc", "act2", None, "gm text", {"text": "gm text"}),
+        ("m4", "roll", "Thoradin", "act1", member_id, None, {"total": 17}),
     ]:
         db.add(
             FoundryEvent(
@@ -756,6 +758,8 @@ async def seeded_erasure(db):
                 audience="public" if sid != "m2" else "gm",
                 actor_name=actor,
                 actor_document_id=doc,
+                author_member_id=author,
+                author_user_id="FROLL" if author else None,
                 summary=f"{actor}: {text}" if text else f"{actor} rolled 17",
                 data=data_ or {},
             )
