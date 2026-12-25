@@ -655,6 +655,43 @@ describe("Sessions · loading the rest", () => {
     expect(screen.getByText("The Coast Road")).toBeInTheDocument();
   });
 
+  it("reads the list again from the start when it grew in between, so no row is missed or doubled (#1733)", async () => {
+    const user = userEvent.setup();
+    setup({ items: ALL, total: 14 });
+    const more = await screen.findByRole("button", { name: "Load more (6 of 14)" });
+
+    const NEW = s({ id: "s-18", number: 18, title: "Made Meanwhile", status: "confirmed", confirmed_time: "2026-10-05T01:00:00Z" });
+    sessionsApi.fetchSessionsPage.mockResolvedValueOnce({ items: [CANCELLED], total: 15 }).mockResolvedValueOnce({ items: [NEW, ...ALL], total: 15 });
+    await user.click(more);
+
+    expect(await screen.findByText("Made Meanwhile")).toBeInTheDocument();
+    expect(sessionsApi.fetchSessionsPage).toHaveBeenLastCalledWith("campaign-1", { limit: 56 });
+    expect(tab("Canceled")).toHaveTextContent("1");
+  });
+
+  it("draws a row that came back on both pages once", async () => {
+    const user = userEvent.setup();
+    setup({ items: ALL, total: 14 });
+    const more = await screen.findByRole("button", { name: "Load more (6 of 14)" });
+    sessionsApi.fetchSessionsPage.mockResolvedValue({
+      items: [PLAYED, s({ id: "s-1", number: 1, title: "Nobody’s Bridge", status: "completed" })],
+      total: 14,
+    });
+    await user.click(more);
+    await waitFor(() => expect(tab("Played")).toHaveTextContent("2"));
+  });
+
+  it("reads the rows again once a series is stopped (#1733)", async () => {
+    const user = userEvent.setup();
+    setup({ series: [SERIES], made: [] });
+    seriesApi.deactivateSeries.mockResolvedValue(null);
+    await user.click(await screen.findByRole("button", { name: "Manage the series" }));
+    await user.click(screen.getByRole("button", { name: "Stop the series…" }));
+    sessionsApi.fetchSessionsPage.mockResolvedValue({ items: [PLAYED], total: 1 });
+    await user.click(screen.getByRole("button", { name: "Stop the series" }));
+    await waitFor(() => expect(tab("Upcoming")).toHaveTextContent("0"));
+  });
+
   it("does not offer it when the list is all of them", async () => {
     setup();
 

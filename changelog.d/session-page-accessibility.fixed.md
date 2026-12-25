@@ -1,0 +1,1 @@
+- **[webapp] Better keyboard and screen reader use on sessions and at the table** (#1735). The keyboard stays where you were working when an editor closes, a turn is removed or a card is swept. Errors and saved answers are read out, a player hears what has just been shown to the table, and the scene buttons are named for what they do.

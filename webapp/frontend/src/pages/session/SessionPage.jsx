@@ -584,10 +584,35 @@ export default function SessionPage({ tab = "read" }) {
     routed,
   };
 
+  // On every tab of the session: Change and what did not save are in the head,
+  // which each of them draws (#1733).
+  const failure = failed && (
+    <Banner
+      kind="warn"
+      className="sess__failed"
+      title={failed.title}
+      actions={
+        <Button
+          size="sm"
+          busy={Boolean(busy)}
+          onClick={() => act(failed.again.what, failed.again.fail, failed.again.run)}
+        >
+          Try again
+        </Button>
+      }
+    >
+      {failed.body}
+    </Banner>
+  );
+  const storyDates = asking === "story" && (
+    <StoryDates session={session} onClose={() => setAsking(null)} onSaved={load} />
+  );
+
   // Talk (SESS-6): the head, the tabs, and the threads about this session.
   if (talking) {
     return (
       <Doc className="qb qb-sess sess-talk">
+        {failure}
         <SessionHead
           session={session}
           chip={CHIPS[view]}
@@ -601,6 +626,7 @@ export default function SessionPage({ tab = "read" }) {
           noun="session"
           routed={routed}
         />
+        {storyDates}
       </Doc>
     );
   }
@@ -610,31 +636,16 @@ export default function SessionPage({ tab = "read" }) {
   if (reviewing) {
     return (
       <Doc className="qb qb-sess sess-review">
+        {failure}
         <ReviewView key={session.id} {...shared} tabs={tabsFor("review")} />
+        {storyDates}
       </Doc>
     );
   }
 
   return (
     <Doc className="qb qb-sess">
-      {failed && (
-        <Banner
-          kind="warn"
-          className="sess__failed"
-          title={failed.title}
-          actions={
-            <Button
-              size="sm"
-              busy={Boolean(busy)}
-              onClick={() => act(failed.again.what, failed.again.fail, failed.again.run)}
-            >
-              Try again
-            </Button>
-          }
-        >
-          {failed.body}
-        </Banner>
-      )}
+      {failure}
 
       {view === "vote" && <VoteView {...shared} />}
       {view === "pencilled" && <PencilledView {...shared} />}
@@ -660,7 +671,7 @@ export default function SessionPage({ tab = "read" }) {
         </div>
       )}
 
-      {asking === "story" && <StoryDates session={session} onClose={() => setAsking(null)} onSaved={load} />}
+      {storyDates}
       {asking === "edit" && (
         <EditDetails
           open

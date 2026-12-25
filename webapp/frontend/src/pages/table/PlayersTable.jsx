@@ -241,6 +241,18 @@ export function PlayersTable({ session, name, live, routed, title }) {
     <TableBar className="tm__bar--players" sessionId={sessionId} name={name} sub={sub} status={status} routed={routed} />
   );
 
+  // What has been shown since this page opened, for a reader who can't see it
+  // arrive: the newest one, by its title (#1735).
+  const [heard, setHeard] = useState({ id: null, seen: null, said: "" });
+  if (reveals && (heard.id !== sessionId || reveals.some((r) => !heard.seen.has(r.id)))) {
+    const fresh = heard.id === sessionId ? reveals.filter((r) => !heard.seen.has(r.id)) : [];
+    setHeard({
+      id: sessionId,
+      seen: new Set([...(heard.id === sessionId ? heard.seen : []), ...reveals.map((r) => r.id)]),
+      said: fresh.length ? `Shown to the table: ${fresh.map((r) => r.title).join(", ")}` : "",
+    });
+  }
+
   let list;
   if (reveals === null && !shown.error) {
     list = <Busy>Loading…</Busy>;
@@ -288,6 +300,9 @@ export function PlayersTable({ session, name, live, routed, title }) {
             <h2 id="ontable-head">Shown to the table</h2>
             {reveals && <span className="faint">{reveals.length} shown</span>}
           </div>
+          <p className="sr-only" role="status">
+            {heard.said}
+          </p>
           {list}
         </section>
         <FlagConcern

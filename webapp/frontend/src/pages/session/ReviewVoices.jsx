@@ -56,7 +56,6 @@ function VoiceCard({ voice, voices, members, options, playing, onPlay, onPick, c
                 size="sm"
                 variant="ghost"
                 aria-label={`${on ? "Stop" : "Play"} Voice ${voice.number} at ${at}`}
-                aria-pressed={on}
                 onClick={() => onPlay(voice.number, i)}
               >
                 {on ? "Stop" : "Play"}

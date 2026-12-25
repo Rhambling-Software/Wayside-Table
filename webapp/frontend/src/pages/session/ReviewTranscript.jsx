@@ -14,7 +14,8 @@
  * draft is the page's (`draft`), which is what arms the leave guard (D22).
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { focusIfLost, focusSoon } from "../../utils/focusSoon.js";
 import { Banner, Button, FormActions, Textarea, jumpTo, useAsync } from "../../ui/index.js";
 import { updateSession } from "../../api/sessions.js";
 import { lineAt, memberFor, transcriptLines } from "./review.js";
@@ -59,9 +60,14 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
   // A save; on a 409 the draft stays, and "Save mine anyway" saves it over
   // what is there now, with the token read again.
   const from = useEditToken(session.transcript ?? "", session.updated_at);
+  // Opening and closing the editor swaps what was pressed for something else:
+  // the keyboard goes with it (#1735).
+  const textId = useId();
+  const editId = `${textId}-edit`;
   const save = useAsync(async (token) => {
     await updateSession(session.id, { transcript: draft, expected_updated_at: token });
     setDraft(null);
+    focusIfLost(editId);
     await onSaved?.();
     return true;
   });
@@ -93,6 +99,7 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
           <>
             <Textarea
               className="tx__edit"
+              id={textId}
               label="The transcript"
               rows={14}
               value={draft}
@@ -133,6 +140,7 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
                 onClick={() => {
                   save.reset();
                   setDraft(null);
+                  focusIfLost(editId);
                 }}
               >
                 Cancel
@@ -212,9 +220,11 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
               <div className="row-wrap sess-rev__acts">
                 <Button
                   variant="ghost"
+                  id={editId}
                   onClick={() => {
                     from.begin();
                     setDraft(text);
+                    focusSoon(textId);
                   }}
                 >
                   Edit the transcript

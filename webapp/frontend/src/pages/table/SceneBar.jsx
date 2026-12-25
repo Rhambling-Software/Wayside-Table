@@ -53,8 +53,7 @@ export function SceneBar({ scenes, cards, active, onPick, onManage }) {
     <button
       key={key ?? "everything"}
       type="button"
-      role="tab"
-      aria-selected={active === key}
+      aria-pressed={active === key}
       className={cx("sb__chip", empty && "sb__chip--empty")}
       onClick={() => onPick(key)}
     >
@@ -70,7 +69,7 @@ export function SceneBar({ scenes, cards, active, onPick, onManage }) {
   return (
     <div className="sb">
       {scenes.length > 0 && (
-        <div className="sb__chips" role="tablist" aria-label="Scenes">
+        <div className="sb__chips" role="group" aria-label="Scenes">
           {chip(EVERYTHING, "Everything", cards.length)}
           {scenes.map((s) => {
             const n = counts.get(s.id);

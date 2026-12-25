@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner, Button, Icon, Modal } from "../../ui/index.js";
-import { createScene, updateScene } from "../../api/scenes.js";
+import { createScene, fetchScenes, updateScene } from "../../api/scenes.js";
 import { fetchFoundryMaps, pairSceneMap, unpairSceneMap } from "../../api/sceneMaps.js";
 import { SceneMapChooser } from "./SceneMapChooser.jsx";
 
@@ -261,6 +261,7 @@ function NewSceneRow({ onMake, onCancel }) {
 
 export function ScenesPanel({
   campaignId,
+  sessionId,
   scenes,
   counts,
   setScenes,
@@ -379,8 +380,14 @@ export function ScenesPanel({
     try {
       await Promise.all(changed.map((s) => updateScene(campaignId, s.id, { sort: s.sort })));
     } catch {
-      setScenes(before);
-      setMoveError(`Quest Board couldn’t move ${scene.name}. The order is as it was. Try again.`);
+      // Some of them may have been saved, so the order is read, not assumed.
+      const now = await fetchScenes(campaignId, { sessionId }).catch(() => null);
+      setScenes(Array.isArray(now) ? now : before);
+      setMoveError(
+        Array.isArray(now)
+          ? `Quest Board couldn’t finish moving ${scene.name}. This is the order now. Try again.`
+          : `Quest Board couldn’t move ${scene.name}. Reload the page to see the order it has now.`,
+      );
     }
   };
 

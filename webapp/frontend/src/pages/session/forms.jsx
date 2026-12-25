@@ -537,7 +537,7 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
         </Button>
       )}
       {tooFew && (
-        <p className="form__err">
+        <p className="form__err" role="alert">
           <Icon name="warning" /> <b>Offer at least 2 times.</b> 1 time isn’t a vote. To set a time,
           move the session instead.
         </p>

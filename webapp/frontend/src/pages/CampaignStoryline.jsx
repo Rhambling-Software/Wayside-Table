@@ -521,7 +521,7 @@ function StoryPart({
           />
           {save.failed && (
             <Banner kind="warn" title="Quest Board couldn’t save the story">
-              Something went wrong on our side. What you wrote is still here — save again.
+              {whyItFailed(save.error, "What you wrote is still here — save again.")}
             </Banner>
           )}
           <FormActions>
@@ -776,16 +776,23 @@ function fieldsFrom(entry) {
   };
 }
 
-/** Those fields, as the server takes them. */
-function toBody(fields) {
-  return {
+/** Those fields, as the server takes them. `entry` is the milestone being
+ * changed: a day left as it was is not sent, so its hour, and with it its
+ * place among that day's lines, stays (#1725). */
+function toBody(fields, entry = null) {
+  const body = {
     title: fields.title.trim(),
     description: fields.description.trim() || null,
     session_id: fields.session_id || null,
-    milestone_date: dateInstant(fields.date),
     icon: fields.icon || null,
   };
+  if (!entry || fields.date !== dateValue(entry.at)) body.milestone_date = dateInstant(fields.date);
+  return body;
 }
+
+/** Why a save failed: the server's reason when it refused, else that it is ours. */
+const whyItFailed = (error, next) =>
+  `${error?.status >= 400 && error.status < 500 ? error.message : "Something went wrong on our side."} ${next}`;
 
 function MilestoneForm({ fields, setFields, sessions, busy, submitLabel, onSubmit, onCancel }) {
   const markId = useId();
@@ -888,7 +895,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
   });
 
   const edit = useAsync(async (milestoneId) => {
-    await updateMilestone(campaignId, milestoneId, toBody(fields));
+    await updateMilestone(campaignId, milestoneId, toBody(fields, entries.find((e) => e.id === milestoneId)));
     await reload();
     setEditingId(null);
     toRow(milestoneId);
@@ -944,7 +951,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
                 <div className="list__main">
                   {edit.failed && (
                     <Banner kind="warn" title="Quest Board couldn’t save the milestone">
-                      Something went wrong on our side. What you typed is still here — save again.
+                      {whyItFailed(edit.error, "What you typed is still here — save again.")}
                     </Banner>
                   )}
                   <MilestoneForm
@@ -1037,7 +1044,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
         <Card className="qb-tl__add">
           {add.failed && (
             <Banner kind="warn" title="Quest Board couldn’t add the milestone">
-              Something went wrong on our side. What you typed is still here — add it again.
+              {whyItFailed(add.error, "What you typed is still here — add it again.")}
             </Banner>
           )}
           <MilestoneForm

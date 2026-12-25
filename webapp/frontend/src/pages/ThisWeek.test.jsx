@@ -549,6 +549,25 @@ describe("This week · answering", () => {
     release({});
   });
 
+  it("keeps the page while it is read again, and says when it could not be (#1733)", async () => {
+    const user = userEvent.setup();
+    asPriya();
+    renderPage();
+    const maybe = await screen.findByRole("button", { name: "Maybe" });
+    let fail;
+    campaignsApi.fetchThisWeek.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+    await user.click(maybe);
+    await waitFor(() => expect(fail).toBeTruthy());
+    expect(screen.queryByText("Loading this week…")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Maybe" })).toBe(maybe);
+    fail(new Error("network down"));
+    expect(await screen.findByText("Quest Board couldn’t read this page again")).toBeInTheDocument();
+
+    campaignsApi.fetchThisWeek.mockResolvedValue(week());
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("Quest Board couldn’t read this page again")).not.toBeInTheDocument());
+  });
+
   it("says it did not save, and leaves the answer the server still has", async () => {
     const user = userEvent.setup();
     asPriya();
@@ -995,6 +1014,14 @@ describe("This week · an archived campaign", () => {
     expect(await screen.findByText("This campaign is archived")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Restore campaign" }));
     expect(campaignsApi.restoreCampaign).toHaveBeenCalledWith("campaign-1");
+  });
+
+  it("says so when it could not be restored (#1733)", async () => {
+    const user = userEvent.setup();
+    campaignsApi.restoreCampaign.mockRejectedValue(new Error("network down"));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Restore campaign" }));
+    expect(await screen.findByText(/Quest Board couldn’t restore it\. Nothing has changed\./)).toBeInTheDocument();
   });
 
   it("names who can undo it, for everybody who cannot", async () => {

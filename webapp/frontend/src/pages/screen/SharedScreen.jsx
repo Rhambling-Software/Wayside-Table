@@ -23,6 +23,7 @@ export const TOKEN_KEY = "qb.screen.token";
 export const UNPAIRED_POLL_MS = 5000;
 export const PAIRED_POLL_MS = 3000;
 export const LOST_AFTER_MS = 30000;
+export const ANSWER_WITHIN_MS = 10000;
 
 function readToken() {
   try {
@@ -70,6 +71,18 @@ function ListColumn({ title, items }) {
   );
 }
 
+/** `ask(signal)`, given up on when no answer comes: a request that hangs after
+ * a change of Wi-Fi would otherwise hold up every poll after it (#1733). */
+async function answered(ask) {
+  const giveUp = new AbortController();
+  const t = setTimeout(() => giveUp.abort(), ANSWER_WITHIN_MS);
+  try {
+    return await ask(giveUp.signal);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 export default function SharedScreen() {
   const [view, setView] = useState(null); // the last good answer
   const [lost, setLost] = useState(false);
@@ -96,7 +109,7 @@ export default function SharedScreen() {
     };
 
     const make = async () => {
-      const made = await createScreen();
+      const made = await answered(createScreen);
       if (!alive.current) return;
       token.current = made.token;
       writeToken(made.token);
@@ -114,7 +127,7 @@ export default function SharedScreen() {
           await make();
         } else {
           try {
-            const me = await fetchScreenMe(token.current);
+            const me = await answered((signal) => fetchScreenMe(token.current, signal));
             if (!alive.current) return;
             pairedRef.current = Boolean(me.paired);
             lastGood.current = Date.now();

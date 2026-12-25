@@ -80,7 +80,7 @@ export default function ReviewStory({ session, onSaved }) {
               </Button>
             )}
           </span>
-          {failed && <span className="form__err">That did not save. Try again.</span>}
+          {failed && <span className="form__err" role="alert">That did not save. Try again.</span>}
         </div>
         {other && <StoryDates session={session} suggest={span} onClose={() => setOther(false)} onSaved={onSaved} />}
       </>
@@ -109,7 +109,7 @@ export default function ReviewStory({ session, onSaved }) {
             {def ? "Pick another day…" : "Pick the day…"}
           </Button>
         </span>
-        {save.failed && <span className="form__err">That did not save. Try again.</span>}
+        {save.failed && <span className="form__err" role="alert">That did not save. Try again.</span>}
       </div>
       {other && <StoryDates session={session} onClose={() => setOther(false)} onSaved={onSaved} />}
     </>

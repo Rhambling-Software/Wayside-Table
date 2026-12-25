@@ -483,6 +483,13 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     [sessionId],
   );
 
+  // What a write changed, and only that: two answers can arrive the other way
+  // round, and the rest of the older one is out of date (#1733).
+  const took = (updated, keys) =>
+    setCards((prev) =>
+      prev.map((c) => (c.id === updated.id ? { ...c, ...Object.fromEntries(keys.map((k) => [k, updated[k]])) } : c)),
+    );
+
   // Each card's own notes, in the order this page saved them, and the save
   // still on its way. Typing can start again before a save lands, from text the
   // page then replaces itself, and that is not somebody else's change.
@@ -510,7 +517,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
         tonight_notes_was: saved.at(-1),
       });
       notesSaved.current.set(card.id, [...saved, notes]);
-      setCards((prev) => prev.map((c) => (c.id === card.id ? { ...updated, position: c.position } : c)));
+      took(updated, ["tonight_notes"]);
     } catch (e) {
       const theirs = e?.status === 409 ? e.body?.card : null;
       if (!theirs) {
@@ -534,7 +541,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     setPinBusyId(card.id);
     try {
       const updated = card.pinned ? await unpinShelfCard(sessionId, card.id) : await pinShelfCard(sessionId, card.id);
-      setCards((prev) => prev.map((c) => (c.id === card.id ? { ...updated, position: c.position } : c)));
+      took(updated, ["pinned", "pin_origin_session_id"]);
     } catch {
       failed(`Quest Board couldn’t ${card.pinned ? "unpin" : "pin"} ${displayTitle(card)}`, () => togglePin(card));
     } finally {
@@ -545,7 +552,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const file = async (card, sceneId) => {
     try {
       const updated = await updateShelfCard(sessionId, card.id, { scene_id: sceneId });
-      setCards((prev) => prev.map((c) => (c.id === card.id ? { ...updated, position: c.position } : c)));
+      took(updated, ["scene_id"]);
     } catch {
       failed(`Quest Board couldn’t file ${displayTitle(card)}`, () => file(card, sceneId));
     }
@@ -1267,6 +1274,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       {dialog?.kind === "scenes" && (
         <ScenesPanel
           campaignId={campaignId}
+          sessionId={sessionId}
           scenes={scenes}
           counts={counts}
           setScenes={setScenes}

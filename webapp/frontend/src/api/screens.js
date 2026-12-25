@@ -17,8 +17,8 @@ const asScreen = (token, options = {}) => ({
 });
 
 /** Make a screen: `{screen_id, token, code, code_expires_at}`. */
-export const createScreen = () =>
-  request("/api/screens", { method: "POST", auth: false, handleUnauthorized: false });
+export const createScreen = (signal) =>
+  request("/api/screens", { method: "POST", auth: false, handleUnauthorized: false, signal });
 
 /** What the screen shows now: `{paired: false, code, code_expires_at}` or `{paired: true, ...}`. */
 export const fetchScreenMe = (token, signal) =>

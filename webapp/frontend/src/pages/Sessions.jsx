@@ -69,6 +69,8 @@ import "./Sessions.css";
 
 /** How many rows a read brings back. "Load more" asks for the next lot. */
 const PAGE = 50;
+/** The most the server answers with at once. */
+const MOST = 200;
 
 const UPCOMING = new Set(["proposed", "confirmed", "in_progress"]);
 
@@ -312,7 +314,7 @@ function MergeNotes({ source, targets, onClose, onDone }) {
         ))}
       </Select>
       {move.failed ? (
-        <p className="form__err">
+        <p className="form__err" role="alert">
           <Icon name="warning" /> Quest Board couldn’t move the notes. Nothing changed. Try again.
         </p>
       ) : (
@@ -413,11 +415,33 @@ export default function Sessions() {
     [navigate],
   );
 
+  /* The rows on screen, read again from the start: a series that was moved or
+     stopped has changed them, and a list that grew or shrank between two pages
+     can't be continued from where it was (#1733). */
+  const reread = async (many) => {
+    const page = await fetchSessionsPage(id, { limit: Math.min(Math.max(many, PAGE), MOST) });
+    setRows(Array.isArray(page?.items) ? page.items : []);
+    setTotal(Number(page?.total) || 0);
+  };
+  const seriesState = {
+    ...series,
+    reload: async () => {
+      const rules = await series.reload();
+      // Unreadable: the whole list is asked for again, and says so if it can't.
+      await reread(rows.length).catch(() => runList(id));
+      return rules;
+    },
+  };
+
   const isGm = mine.status === "done" && mine.result?.my_role === "gm";
 
   const more = useAsync(async () => {
     const page = await fetchSessionsPage(id, { limit: PAGE, offset: rows.length });
-    setRows((prev) => [...prev, ...(Array.isArray(page?.items) ? page.items : [])]);
+    if (Number(page?.total) !== total && rows.length + PAGE <= MOST) return reread(rows.length + PAGE);
+    setRows((prev) => {
+      const have = new Set(prev.map((s) => s.id));
+      return [...prev, ...(Array.isArray(page?.items) ? page.items : []).filter((s) => !have.has(s.id))];
+    });
     setTotal(Number(page?.total) || 0);
   });
 
@@ -541,7 +565,7 @@ export default function Sessions() {
                 marked, until the last session it made is past. */}
             {active === "upcoming" && isGm && (
               <SeriesManager
-                state={series}
+                state={seriesState}
                 timezone={campaign.result?.timezone ?? null}
                 openId={seriesParam}
               />

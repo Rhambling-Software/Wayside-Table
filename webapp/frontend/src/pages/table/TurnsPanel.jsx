@@ -17,10 +17,11 @@
  * the save, and the same edit is made again on the fight as it is now.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { Banner, Busy, Button, Field, Icon, Modal } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { endFight, fetchTurns, nextTurn, saveFight, startFight } from "../../api/turns.js";
+import { rowPlace } from "../../utils/focusSoon.js";
 import { displayTitle } from "./cardKinds.js";
 import "./TurnsPanel.css";
 
@@ -52,6 +53,7 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [ending, setEnding] = useState(false);
+  const addId = useId();
 
   const newest = useRef(null); // the fight as the server last sent it
   const chain = useRef(Promise.resolve());
@@ -160,7 +162,10 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
     }
   };
 
-  const remove = (entry) => edit((f) => without(f, entry.id));
+  const remove = async (entry, button) => {
+    const moveOn = rowPlace(button, addId);
+    if (await edit((f) => without(f, entry.id))) moveOn();
+  };
 
   const confirmEnd = async () => {
     await run(() => endFight(sessionId));
@@ -245,7 +250,7 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
                         variant="ghost"
                         className="tt__btn"
                         aria-pressed={e.hidden}
-                        aria-label={`${e.hidden ? "Hidden from the screen" : "Shown on the screen"}: ${e.name}`}
+                        aria-label={`Hidden from the screen: ${e.name}`}
                         disabled={busy}
                         onClick={() => change(e.id, { hidden: !e.hidden })}
                       >
@@ -259,7 +264,8 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
                       className="tt__btn"
                       aria-label={`Remove ${e.name}`}
                       disabled={busy}
-                      onClick={() => remove(e)}
+                      data-rowact="remove"
+                      onClick={(ev) => remove(e, ev.currentTarget)}
                     >
                       Remove
                     </Button>
@@ -272,7 +278,7 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
         {!foundry && (
           <>
             <div className="row-wrap">
-              <Button className="tt__btn" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
+              <Button id={addId} className="tt__btn" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
                 <Icon name="add" /> Add from the shelf
               </Button>
               <Button className="tt__btn" variant="ghost" aria-expanded={naming} onClick={() => setNaming((v) => !v)}>

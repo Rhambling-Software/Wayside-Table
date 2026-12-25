@@ -48,11 +48,20 @@ afterEach(() => {
 
 describe("EmailAnswer", () => {
   it("says a bad or expired link has run out", async () => {
-    emailApi.describeAnswer.mockRejectedValue(new Error("gone"));
+    emailApi.describeAnswer.mockRejectedValue(Object.assign(new Error("gone"), { status: 404 }));
     renderAt("/email/answer?t=bad");
 
     expect(await screen.findByText("This link has run out")).toBeInTheDocument();
     expect(screen.getByText("Answer in Quest Board instead.")).toBeInTheDocument();
+  });
+
+  it("never calls a good link run out because the server did not answer (#1733)", async () => {
+    emailApi.describeAnswer.mockRejectedValueOnce(new Error("network down")).mockResolvedValue(lookup());
+    renderAt("/email/answer?t=good");
+    expect(await screen.findByText("Quest Board couldn’t load this page.")).toBeInTheDocument();
+    expect(screen.queryByText("This link has run out")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Are you in for Session 14?" })).toBeInTheDocument();
   });
 
   it("opens with the email's own answer chosen, and records it on Confirm", async () => {

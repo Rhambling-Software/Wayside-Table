@@ -26,7 +26,8 @@
  * the transcript at that line (D104).
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useId } from "react";
+import { focusIfLost } from "../../utils/focusSoon.js";
 import { Banner, Busy, Button, Icon, Menu, MenuGroup, MenuItem } from "../../ui/index.js";
 import { clockOf } from "./read.js";
 import EventPeople from "./EventPeople.jsx";
@@ -175,6 +176,14 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
       : null;
   const change = (c) => work.save(row, withChange(pending, c));
   const [menu, setMenu] = useState(false);
+  // An editor that closes takes the focus with it: back to what opened it, or
+  // to what the row offers now (#1735).
+  const lineId = useId();
+  const rewordId = `${lineId}-reword`;
+  const toWords = () =>
+    focusIfLost(
+      () => document.getElementById(rewordId) ?? document.getElementById(lineId)?.querySelector(".evx__acts button"),
+    );
 
   // What More offers: the kind, and emphasis — never for a table note, which
   // is not narrated, and not twice over one already saved.
@@ -205,7 +214,7 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
     .join(" ");
 
   return (
-    <li className={cls}>
+    <li className={cls} id={lineId}>
       <span className="evx__t">{clockOf(row.t) ?? row.t}</span>
       <span className={`evx__who${people.length ? "" : " faint"}`}>
         {people.length ? people.join(", ") : chosenNobody ? NO_ONE : "Unclear"}
@@ -226,7 +235,10 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
             actors={work.editing.actors}
             setActors={(actors) => work.setEditing({ ...work.editing, actors })}
             busy={busy}
-            onCancel={() => work.setEditing(null)}
+            onCancel={() => {
+              work.setEditing(null);
+              toWords();
+            }}
             onSave={() => {
               const text = work.editing.text.trim();
               const changed = !sameNames(work.editing.actors, row.actors);
@@ -238,7 +250,10 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
                   rewrite: text === row.what && !changed ? undefined : text,
                   actors: text === row.what && !changed ? undefined : changed ? work.editing.actors : undefined,
                 }),
-                { done: () => work.setEditing(null) },
+                { done: () => {
+                  work.setEditing((now) => (now?.key === row.key ? null : now));
+                  toWords();
+                } },
               );
             }}
           />
@@ -287,9 +302,17 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
             row={row}
             kinds={STORY_KINDS.filter((k) => k !== row.kind)}
             busy={busy}
-            onCancel={() => work.setPicking(null)}
+            onCancel={() => {
+              work.setPicking(null);
+              toWords();
+            }}
             onApply={(kind) =>
-              work.save(row, withChange(pending, { relabel: kind }), { done: () => work.setPicking(null) })
+              work.save(row, withChange(pending, { relabel: kind }), {
+                done: () => {
+                  work.setPicking((now) => (now?.key === row.key ? null : now));
+                  toWords();
+                },
+              })
             }
           />
         )}
@@ -339,7 +362,9 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
                     size="sm"
                     variant="ghost"
                     busy={busy}
+                    id={rewordId}
                     aria-label={`Reword the event at ${at}`}
+                    why={work.typing ? "Save or cancel the event you are rewording first." : undefined}
                     onClick={() => work.setEditing({ key: row.key, text: row.what, actors: row.actors })}
                   >
                     Reword
@@ -430,7 +455,7 @@ export default function ReviewEvents({ sessionId, log, run, pending, blocked, ca
     }
   };
 
-  const work = { editing, setEditing, picking, setPicking, saving, errors, save };
+  const work = { editing, typing, setEditing, picking, setPicking, saving, errors, save };
 
   if (log.status === "failed") {
     return (

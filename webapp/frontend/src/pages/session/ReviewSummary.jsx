@@ -21,6 +21,8 @@
  * accessible description.
  */
 
+import { useId } from "react";
+import { focusIfLost, focusSoon } from "../../utils/focusSoon.js";
 import { Banner, Busy, Button, FormActions, Textarea, useAsync } from "../../ui/index.js";
 import { updateSession } from "../../api/sessions.js";
 import { ApprovalFailed } from "./ReviewRecording.jsx";
@@ -134,9 +136,14 @@ export default function ReviewSummary({
   const editing = draft != null;
 
   const from = useEditToken(session.summary ?? "", session.updated_at);
+  // Opening and closing the editor swaps what was pressed for something else:
+  // the keyboard goes with it (#1735).
+  const textId = useId();
+  const editId = `${textId}-edit`;
   const save = useAsync(async (token) => {
     await updateSession(session.id, { summary: draft, expected_updated_at: token });
     setDraft(null);
+    focusIfLost(editId);
     await onChanged?.();
     return true;
   });
@@ -170,6 +177,7 @@ export default function ReviewSummary({
       {editing ? (
         <>
           <Textarea
+            id={textId}
             label="The summary"
             rows={10}
             value={draft}
@@ -211,6 +219,7 @@ export default function ReviewSummary({
               onClick={() => {
                 save.reset();
                 setDraft(null);
+                focusIfLost(editId);
               }}
             >
               Cancel
@@ -240,10 +249,12 @@ export default function ReviewSummary({
       {!editing && !working && (
         <div className={`row-wrap sess-rev__acts${running ? " sess-rev__acts--held" : ""}`}>
           <Button
+            id={editId}
             why={busyWhy}
             onClick={() => {
               from.begin();
               setDraft(session.summary ?? "");
+              focusSoon(textId);
             }}
           >
             {text ? "Edit it yourself" : "Write it yourself"}

@@ -111,6 +111,15 @@ describe("the turns panel", () => {
     expect(api.saveFight.mock.calls[0][1].entries.map((e) => e.id)).toEqual(["ossian", "wren"]);
   });
 
+  it("moves the keyboard to the next row's Remove, and keeps the toggle's name fixed (#1735)", async () => {
+    await open(FIGHT);
+    const wren = screen.getByRole("button", { name: "Remove Wren Halloway" });
+    api.saveFight.mockResolvedValue({ ...FIGHT, entries: [FIGHT.entries[0], { ...FIGHT.entries[2], hidden: false }] });
+    await userEvent.click(wren);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Blackfen adder" })).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Hidden from the screen: Blackfen adder" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("adds a shelf card as a creature, and a bare name", async () => {
     await open(FIGHT);
     api.saveFight.mockResolvedValue(FIGHT);

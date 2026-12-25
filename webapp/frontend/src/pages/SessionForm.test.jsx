@@ -178,6 +178,21 @@ describe("the session form · a page of its own", () => {
     expect(await screen.findByRole("heading", { name: "A new session" })).toBeInTheDocument();
   });
 
+  it("tries again with the read that failed, whichever it was (#1733)", async () => {
+    const user = userEvent.setup();
+    campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
+    campaignsApi.fetchCampaigns.mockRejectedValue(new Error("network down"));
+    render(
+      <MemoryRouter>
+        <SessionForm />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Quest Board couldn’t load this page.")).toBeInTheDocument();
+    campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: "gm" }]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "A new session" })).toBeInTheDocument();
+  });
+
   // D65: putting a session up is GM-gated on the server, so a player who
   // followed a link is told whose page it is rather than filling in a form
   // that will be refused.

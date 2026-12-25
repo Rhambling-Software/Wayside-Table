@@ -92,7 +92,7 @@ export default function RemindUnanswered({
       >
         <Icon name="vote" /> {busy ? "Reminding…" : "Remind who hasn’t answered"}
       </Button>
-      {said && <p className="faint">{said}</p>}
+      <div role="status">{said && <p className="faint">{said}</p>}</div>
       {failure && (
         <p className="faint" role="alert">
           {failure}

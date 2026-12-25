@@ -323,6 +323,21 @@ describe("the board's cards", () => {
     );
   });
 
+  it("changes only the pin, whatever else an answer that crossed another says (#1733)", async () => {
+    let pinned;
+    shelfApi.pinShelfCard.mockReturnValue(new Promise((r) => (pinned = r)));
+    shelfApi.updateShelfCard.mockResolvedValue({ ...ODILE, scene_id: "sc-ferry" });
+    renderBoard();
+    await loaded();
+    await userEvent.click(within(cardNamed("Odile Marsh")).getByRole("button", { name: /^Pin/ }));
+    await userEvent.click(within(cardNamed("Odile Marsh")).getByRole("button", { name: "More" }));
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitemradio", { name: "Sallow Reach ferry" }));
+    expect(await screen.findByRole("button", { name: "Sallow Reach ferry 2" })).toBeInTheDocument();
+    await act(async () => pinned({ ...ODILE, pinned: true }));
+    expect(within(cardNamed("Odile Marsh")).getByRole("button", { name: /Pinned/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sallow Reach ferry 2" })).toBeInTheDocument();
+  });
+
   it("says a pin that failed did not happen, with Try again", async () => {
     shelfApi.pinShelfCard.mockRejectedValueOnce(new ApiError("Boom", 500));
     renderBoard();
@@ -374,7 +389,7 @@ describe("a card's menu", () => {
     await waitFor(() =>
       expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "c-adder", { scene_id: "sc-yard" }),
     );
-    expect(await screen.findByRole("tab", { name: /The assay yard/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /The assay yard/ })).toBeInTheDocument();
   });
 
   it("files into the scene that has the name when it is taken", async () => {
@@ -565,18 +580,18 @@ describe("the scene bar", () => {
   it("lists the campaign's scenes with tonight's counts, an empty one included", async () => {
     renderBoard();
     await loaded();
-    const bar = screen.getByRole("tablist", { name: "Scenes" });
-    expect(within(bar).getByRole("tab", { name: "Everything 3" })).toHaveAttribute("aria-selected", "true");
-    expect(within(bar).getByRole("tab", { name: "The coast road 1" })).toBeInTheDocument();
-    expect(within(bar).getByRole("tab", { name: "Kettlebridge empty" })).toBeInTheDocument();
-    expect(within(bar).getByRole("tab", { name: "Unfiled 1" })).toBeInTheDocument();
+    const bar = screen.getByRole("group", { name: "Scenes" });
+    expect(within(bar).getByRole("button", { name: "Everything 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(bar).getByRole("button", { name: "The coast road 1" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Kettlebridge empty" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Unfiled 1" })).toBeInTheDocument();
   });
 
   it("fades the others in place and never moves a card (IS-320)", async () => {
     renderBoard();
     await loaded();
     const before = cardNamed("Odile Marsh").style.left;
-    await userEvent.click(screen.getByRole("tab", { name: /Sallow Reach ferry/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Sallow Reach ferry/ }));
     // Out of the reading order, still on the board where it was.
     expect(screen.queryByRole("article", { name: /Odile Marsh/ })).not.toBeInTheDocument();
     const hidden = document.querySelector("[data-card-id='c-odile']");
@@ -588,7 +603,7 @@ describe("the scene bar", () => {
   it("says an empty scene is empty, with Add a card to it", async () => {
     renderBoard();
     await loaded();
-    await userEvent.click(screen.getByRole("tab", { name: /Kettlebridge/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Kettlebridge/ }));
     expect(screen.getByText("Nothing in Kettlebridge yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Add a card to it/ })).toBeInTheDocument();
   });
@@ -596,7 +611,7 @@ describe("the scene bar", () => {
   it("has no chips until the campaign has a scene, but Scenes… is there to make one", async () => {
     renderBoard({ scenes: [] });
     await loaded();
-    expect(screen.queryByRole("tablist", { name: "Scenes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Scenes" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Scenes…" })).toBeInTheDocument();
   });
 });
@@ -628,7 +643,7 @@ describe("the scenes panel", () => {
     await userEvent.type(field, "Kettlebridge assay yard{Enter}");
     expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-kettle", { name: "Kettlebridge assay yard" });
     await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
-    expect(await screen.findByRole("tab", { name: "Kettlebridge assay yard empty" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Kettlebridge assay yard empty" })).toBeInTheDocument();
   });
 
   it("says a taken name is taken, in the server's words, and keeps what was typed", async () => {
@@ -652,7 +667,7 @@ describe("the scenes panel", () => {
     expect(scenesApi.createScene).toHaveBeenCalledWith("camp-1", { name: "The assay yard" });
     expect(await within(panel).findByRole("textbox", { name: "Scene name: The assay yard" })).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("tab", { name: "The assay yard empty" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "The assay yard empty" })).toBeInTheDocument();
   });
 
   it("reorders them, numbering the list afresh and saving only what moved", async () => {
@@ -663,7 +678,7 @@ describe("the scenes panel", () => {
     await waitFor(() => expect(scenesApi.updateScene).toHaveBeenCalledTimes(2));
     expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-ferry", { sort: 0 });
     expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-road", { sort: 1 });
-    const tabs = within(screen.getByRole("tablist", { hidden: true })).getAllByRole("tab", { hidden: true });
+    const tabs = within(screen.getByRole("group", { name: "Scenes", hidden: true })).getAllByRole("button", { hidden: true });
     expect(tabs.map((t) => t.textContent)).toEqual([
       "Everything 3",
       "Sallow Reach ferry 1",
@@ -677,7 +692,7 @@ describe("the scenes panel", () => {
     scenesApi.updateScene.mockRejectedValue(new ApiError("Boom", 500));
     const panel = await openPanel();
     await userEvent.click(within(panel).getByRole("button", { name: "Move The coast road down" }));
-    expect(await within(panel).findByText(/Quest Board couldn’t move The coast road/)).toBeInTheDocument();
+    expect(await within(panel).findByText(/couldn’t finish moving The coast road/)).toBeInTheDocument();
     const names = within(panel)
       .getAllByRole("textbox")
       .map((f) => f.value);
@@ -696,14 +711,14 @@ describe("the scenes panel", () => {
     // Its Delete has gone with it: focus is on the way back, not lost.
     await waitFor(() => expect(within(panel).getByRole("button", { name: "Undo" })).toHaveFocus());
     // The card is where it was, now Unfiled.
-    expect(screen.getByRole("tab", { name: "Unfiled 2", hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unfiled 2", hidden: true })).toBeInTheDocument();
 
     await userEvent.click(within(panel).getByRole("button", { name: "Undo" }));
     expect(scenesApi.restoreScene).toHaveBeenCalledWith("camp-1", "sc-ferry");
     const back = await within(panel).findByRole("textbox", { name: "Scene name: Sallow Reach ferry" });
     await waitFor(() => expect(back).toHaveFocus());
     expect(within(panel).queryByText("Sallow Reach ferry is deleted")).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Sallow Reach ferry 1", hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sallow Reach ferry 1", hidden: true })).toBeInTheDocument();
   });
 
   it("keeps the delete's Undo on the page once the panel is closed", async () => {
@@ -720,12 +735,12 @@ describe("the scenes panel", () => {
     scenesApi.deleteScene.mockResolvedValue({ ...SCENES[0], deleted_at: "2026-09-26T00:00:00Z" });
     renderBoard();
     await loaded();
-    await userEvent.click(screen.getByRole("tab", { name: /The coast road/ }));
+    await userEvent.click(screen.getByRole("button", { name: /The coast road/ }));
     await userEvent.click(screen.getByRole("button", { name: "Scenes…" }));
     const panel = screen.getByRole("dialog", { name: "Scenes in this campaign" });
     await userEvent.click(within(panel).getByRole("button", { name: "Delete The coast road" }));
     await within(panel).findByText("The coast road is deleted");
-    expect(screen.getByRole("tab", { name: "Unfiled 2", hidden: true })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Unfiled 2", hidden: true })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("says a delete that failed did not happen, with Try again", async () => {
@@ -767,26 +782,26 @@ describe("a scene and its Foundry map", () => {
   it("marks a paired scene's chip, and only that one", async () => {
     renderBoard({ scenes: PAIRED });
     await loaded();
-    const road = screen.getByRole("tab", { name: /The coast road/ });
+    const road = screen.getByRole("button", { name: /The coast road/ });
     expect(within(road).getByTitle("Paired with a Foundry map")).toBeInTheDocument();
-    expect(within(screen.getByRole("tab", { name: /Sallow Reach ferry/ })).queryByTitle("Paired with a Foundry map")).toBeNull();
+    expect(within(screen.getByRole("button", { name: /Sallow Reach ferry/ })).queryByTitle("Paired with a Foundry map")).toBeNull();
   });
 
   it("shows a paired scene's map to the GM when its chip is picked, and says nothing", async () => {
     renderBoard({ scenes: PAIRED });
     await loaded();
-    await userEvent.click(screen.getByRole("tab", { name: /The coast road/ }));
+    await userEvent.click(screen.getByRole("button", { name: /The coast road/ }));
     expect(mapsApi.viewSceneInFoundry).toHaveBeenCalledWith("s-14", "sc-road");
-    expect(screen.getByRole("tab", { name: /The coast road/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /The coast road/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("asks Foundry for nothing when an unpaired scene, Everything or Unfiled is picked", async () => {
     renderBoard({ scenes: PAIRED });
     await loaded();
-    await userEvent.click(screen.getByRole("tab", { name: /Sallow Reach ferry/ }));
-    await userEvent.click(screen.getByRole("tab", { name: /Unfiled/ }));
-    await userEvent.click(screen.getByRole("tab", { name: /Everything/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Sallow Reach ferry/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Unfiled/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Everything/ }));
     expect(mapsApi.viewSceneInFoundry).not.toHaveBeenCalled();
   });
 
@@ -794,8 +809,8 @@ describe("a scene and its Foundry map", () => {
     mapsApi.viewSceneInFoundry.mockRejectedValue(new ApiError("Boom", 500));
     renderBoard({ scenes: PAIRED });
     await loaded();
-    await userEvent.click(screen.getByRole("tab", { name: /The coast road/ }));
-    expect(screen.getByRole("tab", { name: /The coast road/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByRole("button", { name: /The coast road/ }));
+    expect(screen.getByRole("button", { name: /The coast road/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -809,7 +824,7 @@ describe("a scene and its Foundry map", () => {
       "Foundry is showing the players Coast road — fog",
     );
     expect(screen.getByText("That map is paired with The coast road.")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Everything/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /Everything/ })).toHaveAttribute("aria-pressed", "true");
     expect(mapsApi.viewSceneInFoundry).not.toHaveBeenCalled();
   });
 
@@ -820,7 +835,7 @@ describe("a scene and its Foundry map", () => {
     renderBoard({ scenes: PAIRED });
     await loaded();
     await userEvent.click(await screen.findByRole("button", { name: "Show The coast road" }));
-    expect(screen.getByRole("tab", { name: /The coast road/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /The coast road/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
     // The players are already there: nothing is asked of Foundry.
     expect(mapsApi.viewSceneInFoundry).not.toHaveBeenCalled();
@@ -833,7 +848,7 @@ describe("a scene and its Foundry map", () => {
     await loaded();
     await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Everything/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /Everything/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("does not offer the scene the table is already showing", async () => {
@@ -1096,7 +1111,7 @@ describe("Add a card", () => {
     );
     renderBoard();
     await loaded();
-    await userEvent.click(screen.getByRole("tab", { name: /Kettlebridge/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Kettlebridge/ }));
     await userEvent.click(screen.getByRole("button", { name: /Add a card to it/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Write a note" }));
     const dialog = screen.getByRole("dialog", { name: "Write a note" });
@@ -1120,7 +1135,7 @@ describe("Add a card", () => {
     );
     renderBoard();
     await loaded();
-    await userEvent.click(screen.getByRole("tab", { name: /Kettlebridge/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Kettlebridge/ }));
     await userEvent.keyboard("{Control>}k{/Control}");
     await userEvent.type(await screen.findByRole("combobox", { name: "Find" }), "heron");
     await userEvent.click(await screen.findByRole("option", { name: /The grey heron/ }));

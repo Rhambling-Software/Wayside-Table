@@ -231,13 +231,13 @@ test.describe("J4 a live session", () => {
     const stage = page.getByRole("region", { name: "The stage" });
 
     // ── A scene: the board filters, and an empty one says so (D126) ──────
-    const scenes = page.getByRole("tablist", { name: "Scenes" });
-    await activate(project, scenes.getByRole("tab", { name: new RegExp(`^${SCENE}`) }));
-    await expect(scenes.getByRole("tab", { name: new RegExp(`^${SCENE}`) })).toHaveAttribute("aria-selected", "true");
+    const scenes = page.getByRole("group", { name: "Scenes" });
+    await activate(project, scenes.getByRole("button", { name: new RegExp(`^${SCENE}`) }));
+    await expect(scenes.getByRole("button", { name: new RegExp(`^${SCENE}`) })).toHaveAttribute("aria-pressed", "true");
     await expect(board.getByRole("article")).toHaveCount(2);
     await expect(board.getByRole("article", { name: RULE.name })).toHaveCount(0);
 
-    await activate(project, scenes.getByRole("tab", { name: new RegExp(`^${EMPTY_SCENE}`) }));
+    await activate(project, scenes.getByRole("button", { name: new RegExp(`^${EMPTY_SCENE}`) }));
     await expect(page.getByText(`Nothing in ${EMPTY_SCENE} yet.`, { exact: true })).toBeVisible();
 
     // The campaign's scenes, where they are made and kept.
@@ -249,7 +249,7 @@ test.describe("J4 a live session", () => {
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
 
-    await activate(project, scenes.getByRole("tab", { name: /^Everything/ }));
+    await activate(project, scenes.getByRole("button", { name: /^Everything/ }));
     await expect(board.getByRole("article")).toHaveCount(3);
 
     // ── The stage: a number, the arrows, Escape (D117) ───────────────────

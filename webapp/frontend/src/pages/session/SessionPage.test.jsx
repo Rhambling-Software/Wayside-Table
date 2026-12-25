@@ -512,6 +512,15 @@ describe("In the story (#126)", () => {
     expect(await screen.findByRole("button", { name: "Change when it was in the story" })).toBeInTheDocument();
   });
 
+  it.each(["review", "talk"])("opens from Change on the %s tab too (#1733)", async (where) => {
+    asGm();
+    calendarApi.fetchCalendar.mockResolvedValue({ definition: HARPTOS, revision: 1, today: null });
+    sessionsApi.fetchSession.mockResolvedValue(playedSession({ ...dated, my_role: "gm" }));
+    renderPage(`/sessions/s-13/${where}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Change when it was in the story" }));
+    expect(await screen.findByRole("dialog", { name: "In the story" })).toBeInTheDocument();
+  });
+
   it("points the GM at the calendar's settings when there is none", async () => {
     asGm();
     sessionsApi.fetchSession.mockResolvedValue(voteSession({ my_role: "gm", world_calendar: false }));

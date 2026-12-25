@@ -138,9 +138,16 @@ export default function PencilledView({
               saving={answer.busy ? asking : null}
               onPick={say}
             />
-            {answer.busy ? (
-              <p className="form__hint">Saving…</p>
-            ) : answer.failed ? (
+            <div role="status">
+              {answer.busy ? (
+                <p className="form__hint">Saving…</p>
+              ) : pick && !answer.failed ? (
+                <p className="form__hint">
+                  <Icon name="good" /> Answer saved. {gmName || "The GM"} sees it before deciding.
+                </p>
+              ) : null}
+            </div>
+            {answer.failed && (
               <Banner
                 kind="warn"
                 className="sess__said"
@@ -153,11 +160,7 @@ export default function PencilledView({
               >
                 It still says what it said before.
               </Banner>
-            ) : pick ? (
-              <p className="form__hint">
-                <Icon name="good" /> Answer saved. {gmName || "The GM"} sees it before deciding.
-              </p>
-            ) : null}
+            )}
           </>
         )}
 

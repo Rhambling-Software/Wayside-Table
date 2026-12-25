@@ -57,3 +57,11 @@ it.each([
     expected_updated_at: token,
   });
 });
+
+it("takes the keyboard into the editor and back out of it (#1735)", async () => {
+  render(<Harness session={SESSION} />);
+  await userEvent.click(screen.getByRole("button", { name: "Edit it yourself" }));
+  await waitFor(() => expect(screen.getByLabelText("The summary")).toHaveFocus());
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Edit it yourself" })).toHaveFocus());
+});

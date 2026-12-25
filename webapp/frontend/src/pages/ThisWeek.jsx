@@ -549,7 +549,9 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
       name: "this campaign is archived",
       title: "This campaign is archived",
       desc: canRestore
-        ? "No one can schedule sessions, and Quest Board has stopped sending reminders. Quest Board keeps everything, and it stays readable."
+        ? restore.failed
+          ? "Quest Board couldn’t restore it. Nothing has changed. Try again."
+          : "No one can schedule sessions, and Quest Board has stopped sending reminders. Quest Board keeps everything, and it stays readable."
         : `No one can schedule sessions, and Quest Board has stopped sending reminders. Only ${campaign.owner?.display_name ?? "its owner"} or an instance administrator can restore it.`,
       actions: canRestore ? (
         <Button size="sm" busy={restore.busy} onClick={() => restore.run()}>
@@ -601,8 +603,10 @@ export default function ThisWeek() {
   const { user } = useAuth();
   const now = useMinute();
 
-  const week = useAsync(fetchThisWeek);
-  const camp = useAsync(fetchCampaign);
+  // Kept while they are read again: an answer that has just been saved must not
+  // take the page, and the button under the keyboard, away (#1733).
+  const week = useAsync(async (cid) => ({ cid, data: await fetchThisWeek(cid) }), { keep: true });
+  const camp = useAsync(async (cid) => ({ cid, data: await fetchCampaign(cid) }), { keep: true });
   // Secondary: a failure here draws no banner and says nothing (only
   // `offer.result` is read, never its error). It must never cost the reader
   // the page, and the offer is still in the bell.
@@ -658,8 +662,8 @@ export default function ThisWeek() {
     [navigate],
   );
 
-  const data = week.status === "done" ? week.result : null;
-  const campaign = camp.status === "done" ? camp.result : null;
+  const data = week.result?.cid === id ? week.result.data : null;
+  const campaign = camp.result?.cid === id ? camp.result.data : null;
   const session = data?.session ?? null;
   const roster = data?.roster ?? [];
   const gm = data?.gm ?? null;
@@ -688,7 +692,7 @@ export default function ThisWeek() {
 
   const loading = week.status === "idle" || week.busy || camp.status === "idle" || camp.busy;
 
-  if (loading && !data) {
+  if (loading && !(data && campaign)) {
     return (
       <Doc full className="qb qb-week" label={THIS_WEEK}>
         <Busy>Loading this week…</Busy>
@@ -696,7 +700,7 @@ export default function ThisWeek() {
     );
   }
 
-  if (week.failed || camp.failed || !campaign) {
+  if (!data || !campaign) {
     return (
       <Doc full className="qb qb-week" label={THIS_WEEK}>
         <h1>This week</h1>
@@ -715,6 +719,7 @@ export default function ThisWeek() {
     );
   }
 
+  const stale = week.failed || camp.failed;
   const banners = campaignBanners({
     campaign,
     canRestore: Boolean(campaign.is_owner) || Boolean(user?.is_admin),
@@ -724,6 +729,20 @@ export default function ThisWeek() {
     routed,
     answer: { busy: offerBusy, error: offerError, run: answerOffer },
   });
+  if (stale) {
+    banners.unshift({
+      id: "stale",
+      kind: "warn",
+      name: "this page may be out of date",
+      title: "Quest Board couldn’t read this page again",
+      desc: "What you changed is saved. What is below may be out of date.",
+      actions: (
+        <Button size="sm" onClick={() => { runWeek(id); runCamp(id); }}>
+          Try again
+        </Button>
+      ),
+    });
+  }
   const gmName = roster.find((r) => r.role === "gm")?.display_name ?? null;
   const about = (
     <AboutCampaign campaign={campaign} gmName={gmName} members={roster.length} />

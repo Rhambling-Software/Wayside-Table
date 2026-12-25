@@ -507,7 +507,11 @@ export default function SessionForm({ editing = false }) {
             <>
               <Button
                 variant="primary"
-                onClick={() => (editing ? runSession(id) : runCampaign(campaignId))}
+                onClick={() => {
+                  if (session.failed) runSession(id);
+                  if (campaign.failed) runCampaign(campaignId);
+                  if (mine.failed) runMine(campaignId);
+                }}
               >
                 Try again
               </Button>

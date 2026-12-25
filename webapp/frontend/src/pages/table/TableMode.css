@@ -343,7 +343,7 @@
   border: 1px solid var(--table-rule);
   border-radius: 999px;
 }
-.tm .sb__chip[aria-selected="true"] {
+.tm .sb__chip[aria-pressed="true"] {
   color: var(--table-ink);
   border-color: var(--accent);
   background: rgba(111, 158, 230, 0.16);

@@ -206,7 +206,8 @@ typed by hand stays as it is (#1610).
   Voice N, in order, answered as `{segments: [{seq, start, text, assignment,
   user_id}]}`, `start` in seconds on the recording's clock. The transcript's
   text has no segment numbers, so the frontend matches a line to a segment by
-  its time (`floor(start)` against the line's `[H:MM:SS]`). It includes lines
+  its time (`floor(start)` against the line's `[H:MM:SS]`) and its words; the time
+  alone counts only where one line has that second (#1733). It includes lines
   already named, so a line can be named again. Needed only for a voice assigned
   `several`.
 - **`PATCH …/transcript-segments/{seq}`** with `assignment: null` puts a line back

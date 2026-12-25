@@ -1116,6 +1116,20 @@ describe("the events", () => {
     });
   });
 
+  it("holds the other events' Reword while one is being typed, and gives the keyboard back (#1733, #1735)", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    const reword = await within(events).findByRole("button", { name: "Reword the event at 0:38:12" });
+    const other = () => within(events).getAllByRole("button", { name: /^Reword the event/ }).find((b) => !b.getAttribute("aria-label").endsWith("0:38:12"));
+    expect(other()).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(reword);
+    await userEvent.type(within(events).getByRole("textbox"), " Twice.");
+    expect(other()).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(within(events).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(within(events).getByRole("button", { name: "Reword the event at 0:38:12" })).toHaveFocus());
+    expect(other()).not.toHaveAttribute("aria-disabled", "true");
+  });
+
   it("cancels a rewording with Escape, saving nothing (SE-155)", async () => {
     renderReview();
     const events = await section("The events it was built from");

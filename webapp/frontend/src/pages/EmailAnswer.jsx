@@ -83,6 +83,22 @@ export default function EmailAnswer() {
     );
   }
 
+  // Only the server's "no such link" is a link that has run out (#1733).
+  if (load.failed && load.error?.status !== 404) {
+    return (
+      <PublicPage head={TITLE}>
+        <Stop
+          voice="Quest Board couldn’t load this page."
+          plain="Your link is fine. Try again in a moment."
+          actions={
+            <Button variant="primary" onClick={load.retry}>
+              Try again
+            </Button>
+          }
+        />
+      </PublicPage>
+    );
+  }
   if (load.failed) {
     return (
       <PublicPage head={TITLE}>

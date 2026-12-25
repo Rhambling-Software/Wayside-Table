@@ -816,6 +816,50 @@ describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
     expect(screen.getByLabelText("Milestone")).toHaveValue("They reach Kettlebridge");
   });
 
+  it("says the server's own reason when it refuses (#1725)", async () => {
+    asGm();
+    api.updateMilestone.mockRejectedValue(Object.assign(new Error("That session is in another campaign."), { status: 422 }));
+    renderPage();
+    const row = (await screen.findByText("The split key turns up")).closest("li");
+    await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/That session is in another campaign\. What you typed is still here/)).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
+  });
+
+  it("sends the day only when it was changed, so a rename leaves its place alone (#1725)", async () => {
+    asGm();
+    renderPage();
+    const edit = async () => {
+      const row = (await screen.findByText("The split key turns up")).closest("li");
+      await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    };
+    await edit();
+    await userEvent.type(screen.getByLabelText("Milestone"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(1));
+    expect(api.updateMilestone.mock.calls[0][2]).not.toHaveProperty("milestone_date");
+
+    await edit();
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-09-20" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateMilestone).toHaveBeenCalledTimes(2));
+    expect(api.updateMilestone.mock.calls[1][2].milestone_date).toBe(dateInstant("2026-09-20"));
+  });
+
+  it("stores a day at noon where the GM is, so it is that day everywhere (#1725)", () => {
+    const was = process.env.TZ;
+    try {
+      process.env.TZ = "America/Los_Angeles";
+      expect(dateInstant("2026-06-15")).toBe("2026-06-15T19:00:00.000Z");
+      process.env.TZ = "Asia/Tokyo";
+      expect(dateInstant("2026-06-15")).toBe("2026-06-15T03:00:00.000Z");
+    } finally {
+      if (was === undefined) delete process.env.TZ;
+      else process.env.TZ = was;
+    }
+  });
+
   it("edits one in its own line, with the fields it was made from", async () => {
     const user = userEvent.setup();
     asGm();

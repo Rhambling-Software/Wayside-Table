@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import SharedScreen, { TOKEN_KEY, PAIRED_POLL_MS, UNPAIRED_POLL_MS } from "./SharedScreen.jsx";
+import SharedScreen, { ANSWER_WITHIN_MS, TOKEN_KEY, PAIRED_POLL_MS, UNPAIRED_POLL_MS } from "./SharedScreen.jsx";
 import * as api from "../../api/screens.js";
 import { ApiError } from "../../api/client.js";
 
@@ -37,13 +37,26 @@ describe("the shared screen", () => {
     api.fetchScreenMe.mockResolvedValueOnce(UNPAIRED).mockResolvedValue(PAIRED);
     render(<SharedScreen />);
     await flush();
-    expect(api.fetchScreenMe).toHaveBeenCalledWith("tok-1");
+    expect(api.fetchScreenMe).toHaveBeenCalledWith("tok-1", expect.any(AbortSignal));
     expect(api.createScreen).not.toHaveBeenCalled();
     await advance(UNPAIRED_POLL_MS);
     expect(api.fetchScreenMe).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Nothing shown yet.")).toBeInTheDocument();
     await advance(PAIRED_POLL_MS);
     expect(api.fetchScreenMe).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up on an answer that never comes, and asks again (#1733)", async () => {
+    localStorage.setItem(TOKEN_KEY, "tok-1");
+    api.fetchScreenMe
+      .mockImplementationOnce(
+        (_token, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
+      )
+      .mockResolvedValue(PAIRED);
+    render(<SharedScreen />);
+    await advance(ANSWER_WITHIN_MS + UNPAIRED_POLL_MS);
+    expect(api.fetchScreenMe).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Nothing shown yet.")).toBeInTheDocument();
   });
 
   it("starts again with a new screen on a 401", async () => {

@@ -23,10 +23,11 @@
  * On a phone the rows stack and the buttons wrap as whole buttons (D34).
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Banner, Button, Icon, Modal } from "../../ui/index.js";
 import { deleteShelfCard, pinShelfCard, promoteShelfCard, restoreShelfCard } from "../../api/shelf.js";
 import { sessionLabel } from "../../vocabulary.js";
+import { focusIfLost } from "../../utils/focusSoon.js";
 import { displayTitle, kindOf } from "./cardKinds.js";
 
 const OVER = new Set(["completed", "cancelled"]);
@@ -59,7 +60,22 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
   const patch = (id, change) => setStatus((prev) => ({ ...prev, [id]: { ...prev[id], ...change } }));
   const carriedTo = next ? sessionLabel(next) : "the next session";
 
+  // A card's buttons go once it is dealt with: the keyboard stays on its row,
+  // on the first thing there is to press, or on the row and what it now says.
+  const uid = useId();
+  const rowId = (id) => `${uid}-${id}`;
+  const stay = (id) =>
+    focusIfLost(() => {
+      const row = document.getElementById(rowId(id));
+      return row?.querySelector("a[href], button:not([disabled])") ?? row;
+    });
+
   const run = async (card, what) => {
+    await act(card, what);
+    stay(card.id);
+  };
+
+  const act = async (card, what) => {
     patch(card.id, { busy: what, error: null, entryId: null });
     setPageError(null);
     try {
@@ -193,7 +209,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
                 );
               }
               return (
-                <li key={card.id} className="sw__row">
+                <li key={card.id} id={rowId(card.id)} tabIndex={-1} className="sw__row">
                   <div className="sw__main">
                     <b>{title}</b>
                     <span className="faint">{kindOf(card)}</span>
