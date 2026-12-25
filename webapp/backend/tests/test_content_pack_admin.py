@@ -82,7 +82,14 @@ async def test_disabling_and_removing_are_audited(admin_client: AsyncClient, db)
     await admin_client.delete(f"/api/admin/content-packs/{pack.id}")
 
     events = (
-        (await db.execute(select(AuditLog.event).order_by(AuditLog.created_at)))
+        (
+            await db.execute(
+                # Other tests' tasks commit audit rows of their own.
+                select(AuditLog.event)
+                .where(AuditLog.event.startswith("content_pack."))
+                .order_by(AuditLog.created_at)
+            )
+        )
         .scalars()
         .all()
     )
