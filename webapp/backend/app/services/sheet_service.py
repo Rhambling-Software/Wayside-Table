@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections import Counter
 import logging
 import uuid
 from collections.abc import Awaitable, Mapping
@@ -1910,18 +1911,19 @@ def level_held(ctx: Ctx) -> str | None:
     return path if path in ctx.fields else None
 
 
-def _typed_modifiers_of(ctx: Ctx, held: str, entries: Any) -> set[str]:
-    """The modifiers typed on a sheet's own rows that reach *held*."""
+def _typed_modifiers_of(ctx: Ctx, held: str, entries: Any) -> Counter[str]:
+    """The modifiers typed on a sheet's own rows that reach *held*, counted:
+    the same one twice on a row counts twice."""
     selectors = (ctx.fields.get(held) or {}).get("selectors") or []
     reached = [held, *(s for s in selectors if isinstance(s, str))]
-    found = set()
+    found: Counter[str] = Counter()
     for row in entries or []:
         for spec in (row.get("overrides") or {}).get("modifiers") or []:
             target = spec.get("target") if isinstance(spec, Mapping) else None
             if isinstance(target, str) and any(
                 glob_match(tuple(target.split(".")), path) for path in reached
             ):
-                found.add(json.dumps([row.get("id"), spec], sort_keys=True))
+                found[json.dumps([row.get("id"), spec], sort_keys=True)] += 1
     return found
 
 

@@ -370,6 +370,18 @@ async def test_no_other_way_round_raises_a_held_level(api, world, db):
         later = {**add, "overrides": {"modifiers": [mod]}}
         r = await _patch(api, "priya", world, sheet, entries={"add": [later]})
         assert r.status_code == 403, r.text
+    # The GM's own on a row stays, and is not theirs to double.
+    one = {"target": "level", "value": "1", "when": "false"}
+    given = {**add, "overrides": {"modifiers": [one]}}
+    r = await _patch(api, "dana", world, sheet, entries={"add": [given]})
+    assert r.status_code == 200, r.text
+    sheet = await _read(api, "priya", world, sheet)
+    crown = next(e for e in sheet["entries"] if e["name"] == "Crown")
+    for mods, status in (([one, one], 403), ([one], 200)):
+        change = {"id": crown["id"], "overrides": {"modifiers": mods}}
+        r = await _patch(api, "priya", world, sheet, entries={"update": [change]})
+        assert r.status_code == status, r.text
+    sheet = r.json()
     # A row with a modifier of something else is theirs to add.
     add = {"field": "inventory", "kind": "item", "name": "Rope"}
     add["overrides"] = {"modifiers": [{"target": "hp.max", "value": "1"}]}
