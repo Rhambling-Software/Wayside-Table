@@ -28,6 +28,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.notification import Notification
 from app.models.session import SchedulingMode, Session, SessionStatus
@@ -112,6 +113,10 @@ class _Committed:
 
     async def remove(self) -> None:
         async with self._factory() as db:
+            # Nothing takes these with it, and other tests count every one.
+            await db.execute(
+                delete(AuditLog).where(AuditLog.campaign_id.in_(self.campaign_ids))
+            )
             # The campaign first: it takes its sessions, their markers and the
             # notifications with it, and its owner cannot go while it stands.
             if self.campaign_ids:
