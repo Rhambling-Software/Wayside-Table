@@ -991,6 +991,20 @@ describe("the events", () => {
     await waitFor(() => expect(screen.queryByText("1 change waiting to be applied")).not.toBeInTheDocument());
   });
 
+  it("saves one correction at a time, so an older answer can't undo a newer one (#1734)", async () => {
+    let fail;
+    sessionsApi.savePendingCorrections.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    renderReview();
+    const events = await section("The events it was built from");
+    const strikes = await within(events).findAllByRole("button", { name: /^Strike the event/ });
+    await userEvent.click(strikes[0]);
+    await userEvent.click(strikes[1]);
+    expect(sessionsApi.savePendingCorrections).toHaveBeenCalledTimes(1);
+    // The second goes once the first has answered, even with a refusal.
+    await act(async () => fail(new ApiError("Boom", 500)));
+    await waitFor(() => expect(sessionsApi.savePendingCorrections).toHaveBeenCalledTimes(2));
+  });
+
   it("rewords one in up to 500 characters, and keeps what it said behind “Corrected by you”", async () => {
     renderReview();
     const events = await section("The events it was built from");

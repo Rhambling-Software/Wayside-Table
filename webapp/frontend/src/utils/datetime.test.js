@@ -88,6 +88,15 @@ describe("zonedNaiveToUtcIso — DST-correct conversion", () => {
     );
   });
 
+  it.each([
+    ["America/Chicago", "2026-03-08T03:30", "2026-03-08T08:30:00.000Z"],
+    ["America/Chicago", "2026-03-08T04:00", "2026-03-08T09:00:00.000Z"],
+    ["America/Chicago", "2026-11-01T03:00", "2026-11-01T09:00:00.000Z"],
+    ["Pacific/Auckland", "2026-09-26T19:00", "2026-09-26T07:00:00.000Z"],
+  ])("is exact within hours of a clock change: %s %s (#1734, #1763)", (zone, naive, iso) => {
+    expect(zonedNaiveToUtcIso(naive, zone)).toBe(iso);
+  });
+
   it("returns '' for empty input", () => {
     expect(zonedNaiveToUtcIso("", "America/Chicago")).toBe("");
     expect(zonedNaiveToUtcIso(null, "America/Chicago")).toBe("");

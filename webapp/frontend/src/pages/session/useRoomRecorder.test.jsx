@@ -4,7 +4,7 @@
  * it keeps recording, and Stop sends what is left before it finishes.
  */
 
-import { act, render, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client.js";
 import * as api from "../../api/roomRecording.js";
@@ -55,7 +55,7 @@ beforeEach(() => {
   recorder = null;
   localStorage.clear();
   Object.assign(track, { muted: false, onmute: null, onunmute: null });
-  track.stop.mockClear(); // the last test's page lets go after its mocks are cleared
+  track.stop.mockClear();
   vi.useFakeTimers();
   vi.stubGlobal("MediaRecorder", FakeRecorder);
   Object.defineProperty(globalThis.navigator, "mediaDevices", {
@@ -70,6 +70,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Unmounting stops the recorder, which closes its part: that call must not reach the next test's mocks (#1730).
+  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -96,12 +98,65 @@ describe("useRoomRecorder", () => {
     expect(hook.result.current.status).toBe("recording");
   });
 
-  it("closes a part an earlier page left open before it opens a new one", async () => {
-    api.fetchRoomRecording.mockResolvedValue({ open_seq: 1, total_seconds: 4360, chunk_bytes: 100, parts: [{ seq: 1 }] });
-    api.createRoomPart.mockResolvedValue({ seq: 2 });
+  it("closes a part an earlier page left open before it opens a new one (#1730)", async () => {
+    api.fetchRoomRecording.mockResolvedValue({ open_seq: 7, total_seconds: 4360, chunk_bytes: 100, parts: [{ seq: 7 }] });
+    api.createRoomPart.mockResolvedValue({ seq: 8 });
     await started();
+    expect(api.closeRoomPart).toHaveBeenCalledWith("s-1", 7);
+    expect(api.closeRoomPart.mock.invocationCallOrder[0]).toBeLessThan(api.createRoomPart.mock.invocationCallOrder[0]);
+  });
+
+  it("counts the time and what is saved on from the earlier parts, on Record the rest (#1730)", async () => {
+    api.fetchRoomRecording.mockResolvedValue({ open_seq: null, total_seconds: 4360, chunk_bytes: 100, parts: [{ seq: 1 }] });
+    const hook = await started();
+    expect(hook.result.current.elapsed).toBe(4360);
+    expect(hook.result.current.sentSeconds).toBe(4360);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(hook.result.current.elapsed).toBe(4370);
+  });
+
+  it.each([
+    ["the microphone's track ends", () => track.onended()],
+    ["the device stops the recorder", () => recorder.stop()],
+  ])("saves what it has when %s, without finishing the recording (#1730)", async (_, lose) => {
+    const hook = await started();
+    recorder.final = new Blob([new Uint8Array(8)]);
+    await act(async () => {
+      lose();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(recorder.state).toBe("inactive");
+    expect(api.putRoomPart).toHaveBeenCalledTimes(1);
     expect(api.closeRoomPart).toHaveBeenCalledWith("s-1", 1);
-    expect(api.createRoomPart).toHaveBeenCalled();
+    expect(api.finishRoomRecording).not.toHaveBeenCalled();
+    expect(hook.result.current.status).toBe("idle");
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it("forgets an earlier refusal on Stop, and sends and finishes (#1730)", async () => {
+    const hook = await started();
+    api.putRoomPart.mockRejectedValueOnce(new ApiError("This recording is too large.", 413, {}));
+    await act(async () => {
+      recorder.emit(10);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(hook.result.current.problem).toBeTruthy();
+    await act(async () => {
+      hook.result.current.stop();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.putRoomPart).toHaveBeenCalledTimes(2);
+    expect(api.finishRoomRecording).toHaveBeenCalled();
+    expect(hook.result.current.problem).toBeNull();
+    expect(hook.result.current.status).toBe("done");
+  });
+
+  it("switches the microphone off when the page is left (#1730)", async () => {
+    const hook = await started();
+    expect(track.stop).not.toHaveBeenCalled();
+    hook.unmount();
+    expect(track.stop).toHaveBeenCalled();
+    expect(recorder.state).toBe("inactive");
   });
 
   it("sends the pieces strictly in order, each at its offset", async () => {

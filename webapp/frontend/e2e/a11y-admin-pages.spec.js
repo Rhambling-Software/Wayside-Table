@@ -10,6 +10,7 @@ const PAGES = [
   "campaigns",
   "recording",
   "files",
+  "backup",
   "packs",
   "notices",
   "ai",

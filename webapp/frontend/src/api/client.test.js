@@ -26,9 +26,15 @@ function jsonResponse(body, { status = 200, headers = {} } = {}) {
   };
 }
 
-/** A fetch mock that resolves after `ms`, so we can interleave/abort. */
+/** A fetch mock that resolves after `ms`, so we can interleave/abort. Like fetch, it rejects if aborted first. */
 function deferredFetch(body, ms) {
-  return () => new Promise((resolve) => setTimeout(() => resolve(jsonResponse(body)), ms));
+  return (url, init) =>
+    new Promise((resolve, reject) => {
+      setTimeout(() => resolve(jsonResponse(body)), ms);
+      init?.signal?.addEventListener("abort", () =>
+        reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+      );
+    });
 }
 
 beforeEach(() => {
@@ -179,6 +185,7 @@ describe("abort", () => {
 
     controller.abort();
 
+    expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(false);
     expect((await a.catch((e) => e)).name).toBe("AbortError");
     await expect(b).resolves.toEqual({ v: 1 });
     expect(global.fetch).toHaveBeenCalledTimes(1);

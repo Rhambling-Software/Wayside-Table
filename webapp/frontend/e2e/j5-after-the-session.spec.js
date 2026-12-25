@@ -504,7 +504,11 @@ test.describe("J5 after the session", () => {
 
     suggested = await review.isVisible();
     if (!suggested) {
-      // An earlier evening already put what this one heard into the wiki.
+      // An earlier evening already put what this one heard into the wiki. Say so
+      // for certain: a run that suggests nothing at all looks the same (#1763).
+      const { entry_type, title } = recording.wiki_suggestion;
+      const pages = await api(page, "GET", `/api/campaigns/${campaignId}/lore?entry_type=${entry_type}`);
+      expect(pages.some((e) => e.title === title && !e.proposed_by_bot)).toBe(true);
       await page.goto(`/campaigns/${campaignId}/wiki/proposals`);
       await expect(page.getByRole("heading", { level: 1, name: /^Suggested wiki updates/ })).toBeVisible();
       await expect(proposalRow(page, recording.wiki_update.title)).toHaveCount(0);

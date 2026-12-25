@@ -101,6 +101,24 @@ describe("useAsync", () => {
     expect(result.current.result).toBe("second");
   });
 
+  it("keeps a newer success when an older run fails after it (#1763)", async () => {
+    let rejectFirst;
+    const { result } = renderHook(() =>
+      useAsync((x) => (x === 1 ? new Promise((_, reject) => (rejectFirst = reject)) : Promise.resolve("second"))),
+    );
+    act(() => {
+      result.current.run(1);
+    });
+    await act(async () => {
+      await result.current.run(2);
+    });
+    await act(async () => {
+      rejectFirst(new Error("late"));
+      await tick();
+    });
+    expect(result.current).toMatchObject({ status: "done", result: "second", error: null });
+  });
+
   it("hands an overtaken answer back to nobody, so a caller can't draw it either (#941)", async () => {
     let resolveFirst;
     const { result } = renderHook(() =>

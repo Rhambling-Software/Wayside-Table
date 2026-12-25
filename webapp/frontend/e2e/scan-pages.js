@@ -31,6 +31,9 @@ export async function scan(page, axe, path) {
     `${path} drew a title`,
   ).toBeVisible();
   await page.waitForLoadState("networkidle").catch(() => {});
+  // The Not found and failed-load pages have a main and a title too (#1763).
+  await expect(page.getByText("There is no such place on the map."), `${path} is not a page`).toHaveCount(0);
+  await expect(page.getByText(/Quest Board couldn’t load/), `${path} did not load`).toHaveCount(0);
   await axe();
 }
 

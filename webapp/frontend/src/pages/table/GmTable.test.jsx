@@ -2084,6 +2084,16 @@ describe("a change made elsewhere while the table is open (#1659)", () => {
     await waitFor(() => expect(notesBox()).toHaveValue("ab"));
   });
 
+  it("a refresh leaves a card where it is on this board (#1734)", async () => {
+    renderBoard({ cards: [ODILE] });
+    const odile = await loaded();
+    expect(odile.style.left).toBe("1rem");
+    shelfApi.fetchShelf.mockResolvedValue([{ ...ODILE, position: { ...ODILE.position, x: 160 } }]);
+    await refocus();
+    await act(async () => {});
+    expect(cardNamed("Odile Marsh").style.left).toBe("1rem");
+  });
+
   it("a refresh asked for before a change here does not undo it", async () => {
     renderBoard({ cards: [page(44, "Ours")] });
     const box = await openNotes();
