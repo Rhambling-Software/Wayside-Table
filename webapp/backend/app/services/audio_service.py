@@ -45,17 +45,19 @@ from app.config import (
 )
 from app.providers.asr import audio_duration_seconds, transcribe_to_completion
 from app.providers.errors import ProviderInputTooLargeError, ProviderRateLimitError
-from app.providers.llm import LLMConfig, LlmProvider
+from app.providers.llm import LLMConfig
 from app.providers.registry import (
     llm_provider_for,
-    openai_model_fields,
-    openai_output_cap,
     resolve_asr_provider,
-    resolve_llm_provider,
 )
-from app.services import beat_service, play_evidence, pronoun_context, provider_slots
-from app.services.guarded_http import AddressRefused, ai_client
-from app.services.provider_slots import raise_for_rate_limit
+from app.services import (
+    beat_service,
+    llm_transport,
+    play_evidence,
+    pronoun_context,
+    provider_slots,
+)
+from app.services.guarded_http import AddressRefused
 from app.services.transcription_losses import TranscriptionLosses
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
@@ -3491,33 +3493,28 @@ async def _dispatch_prose(
     )
 
     async def _send() -> str:
-        if name == "anthropic":
-            return await _summarise_anthropic(
-                prompt,
-                target,
-                system_prompt=system_prompt,
-                record=record,
-            )
-        if name == "openai":
-            return await _summarise_openai(
-                prompt,
-                target,
-                system_prompt=system_prompt,
-                record=record,
-            )
-        if name == "ollama":
-            return await _summarise_ollama(
-                prompt,
-                target,
-                system_prompt=system_prompt,
-                record=record,
-            )
-        return await _summarise_llamacpp(
+        reply = await llm_transport.send(
             prompt,
             target,
-            system_prompt=system_prompt,
-            record=record,
+            provider=provider,
+            timeout=ai_timeouts().prose_seconds,
+            system=system_prompt,
+            max_tokens=_PROSE_MAX_TOKENS,
+            # A reasoning model on llama.cpp spends thinking tokens out of the
+            # slot the prompt is in too, and then returns clipped prose as the
+            # session summary (#338).
+            think=False if name == "llamacpp" else None,
         )
+        usage = _check_usage(
+            provider=provider,
+            payload=reply.payload,
+            prompt=prompt,
+            json_mode=False,
+            target=target,
+        )
+        if usage.truncated and record is not None:
+            record.truncated = True
+        return reply.text
 
     # The other half of the pair with ``generate_structured_text`` (#356): these
     # two functions are where every LLM path in the product resolves its
@@ -6562,259 +6559,6 @@ async def generate_session_titles(
     return unique
 
 
-def _mark_truncated(record: "SummarisationRecord | None") -> None:
-    """Record that a prose call in this run was cut off at the output cap.
-
-    A tiny helper rather than four copies of the same ``if record is not None``,
-    because the flag is only worth having if *every* prose path sets it — a
-    provider that quietly forgets to is indistinguishable from a run that was
-    never truncated, which is the state #338 exists to end.
-    """
-    if record is not None:
-        record.truncated = True
-
-
-def _prose_usage(
-    *,
-    provider_name: str,
-    target: LLMConfig,
-    payload: dict,
-    prompt: str,
-    record: "SummarisationRecord | None",
-) -> None:
-    """Run the shared response checks for one ``_summarise_*`` transport.
-
-    These four functions each open-coded ``_reject_if_truncated`` plus (on two
-    of them) ``_warn_if_prompt_truncated``, with the provider spelled as a
-    display string. That is the arrangement #338 and #351 both had to repair,
-    once per provider, because a fix applied to one near-duplicate transport is
-    not applied to the other three — and it left the *largest* LLM calls in the
-    product, the session summaries themselves, outside the one funnel every
-    other transport goes through.
-
-    So they come through ``_check_usage`` like everything else. Behaviour is
-    unchanged for truncation: the same two checks run, in the same order, on the
-    same fields — the provider parses them now instead of a hand-written
-    ``payload.get`` per transport. What it adds is that a summarisation call is
-    finally *counted* for cost telemetry (#357), which is the one LLM call every
-    session makes and by far the largest.
-
-    The adapter is pinned to the transport rather than resolved from the config:
-    ``_summarise_ollama`` speaks Ollama whatever the endpoint URL looks like, so
-    its response must be read with Ollama's usage spelling. Mirrors the fallback
-    in the matching ``_structured_*`` function.
-    """
-    usage = _check_usage(
-        provider=resolve_llm_provider(
-            target.endpoint_url,
-            provider=provider_name,
-            model=target.model,
-            context_tokens=target.context_tokens,
-        ),
-        payload=payload,
-        prompt=prompt,
-        json_mode=False,
-        target=target,
-    )
-    if usage.truncated:
-        _mark_truncated(record)
-
-
-async def _summarise_ollama(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-    record: "SummarisationRecord | None" = None,
-) -> str:
-    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
-    body = {
-        "model": target.model or "llama3",
-        "system": system_prompt,
-        "prompt": prompt,
-        "stream": False,
-        # Previously absent, so this path took whatever Ollama's default
-        # num_predict happens to be on the operator's version — and, with no
-        # truncation check below either, a clipped summary was returned with
-        # nothing recording it anywhere (#338). The same bound the other three
-        # prose paths use; a 3-6 paragraph summary needs 400-900 tokens.
-        "options": {"num_predict": int(max_tokens)},
-    }
-    # See _structured_ollama: unset, Ollama silently truncates to a 2-4k
-    # default, which on this path means summarising a fraction of a session and
-    # presenting it as the whole (#337). Unconditional for the reason given
-    # there — an undeclared window resolves to the conservative default rather
-    # than switching the protection off.
-    #
-    # Merged, not assigned: `options` already carries num_predict above, and a
-    # plain assignment would drop it. That is the same mistake
-    # test_ollama_greedy_decoding_does_not_clobber_num_ctx pins down on the
-    # structured path.
-    body["options"] = {
-        **body["options"],
-        "num_ctx": resolve_window(target.context_tokens),
-    }
-    async with ai_client(
-        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(url, json=body)
-    raise_for_rate_limit(resp, provider="ollama")
-    if resp.status_code != 200:
-        raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    # This path checked nothing at all before #338 — the other three prose
-    # providers rejected/flagged a response cut off at the output cap and Ollama
-    # simply returned it. On a self-hosted-first product that was the provider
-    # most likely to be doing it.
-    _prose_usage(
-        provider_name="ollama",
-        target=target,
-        payload=data,
-        prompt=prompt,
-        record=record,
-    )
-    return _reply_text(data.get("response"))
-
-
-async def _summarise_llamacpp(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-    record: "SummarisationRecord | None" = None,
-) -> str:
-    if not target.model:
-        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
-    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
-    body = {
-        "model": target.model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ],
-        # Previously unset, so generation was unbounded within the slot — and on
-        # this deployment the slot is shared with the prompt (#338).
-        "max_tokens": max_tokens,
-        # A reasoning model spends thinking tokens out of that same slot. The
-        # v3.10 fix set this only for json_mode calls, so the prose paths — the
-        # ones with the largest prompts — still let the model think until the
-        # ceiling and then return clipped prose as the session summary.
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
-    async with ai_client(
-        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="llamacpp")
-    if resp.status_code != 200:
-        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise RuntimeError("llama.cpp returned no choices")
-    content = choices[0].get("message", {}).get("content") or ""
-    finish_reason = choices[0].get("finish_reason", "unknown")
-    log.info(
-        "llama.cpp response: finish_reason=%s content_len=%d",
-        finish_reason,
-        len(content),
-    )
-    _prose_usage(
-        provider_name="llamacpp",
-        target=target,
-        payload=data,
-        prompt=prompt,
-        record=record,
-    )
-    return content.strip()
-
-
-async def _summarise_anthropic(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-    record: "SummarisationRecord | None" = None,
-) -> str:
-    headers = {
-        "x-api-key": target.api_key,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    }
-    body = {
-        "model": target.model or "claude-haiku-4-5-20251001",
-        # Was a flat 1024 with no check on stop_reason. A 3-6 paragraph summary
-        # is 400-900 tokens, so this clipped occasionally and silently (#338).
-        "max_tokens": max_tokens,
-        "system": system_prompt,
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    async with ai_client(
-        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="anthropic")
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
-        )
-    data = resp.json()
-    _prose_usage(
-        provider_name="anthropic",
-        target=target,
-        payload=data,
-        prompt=prompt,
-        record=record,
-    )
-    content = data.get("content", [])
-    return "".join(
-        block.get("text", "") for block in content if block.get("type") == "text"
-    ).strip()
-
-
-async def _summarise_openai(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-    record: "SummarisationRecord | None" = None,
-) -> str:
-    headers = {"Authorization": f"Bearer {target.api_key}"}
-    body = {
-        **openai_model_fields(target.model),
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ],
-        # Was a flat 1024 with no finish_reason check (#338).
-        **openai_output_cap(target.endpoint_url, max_tokens),
-    }
-    async with ai_client(
-        timeout=ai_timeouts().prose_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="openai")
-    if resp.status_code != 200:
-        raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise RuntimeError("OpenAI returned no choices")
-    _prose_usage(
-        provider_name="openai",
-        target=target,
-        payload=data,
-        prompt=prompt,
-        record=record,
-    )
-    return _reply_text((choices[0].get("message") or {}).get("content"))
-
-
 # ── Campaign Q&A ──────────────────────────────────────────────────────────────
 
 
@@ -6939,13 +6683,22 @@ async def answer_question(
     name = provider.capabilities.name
 
     async def _send() -> tuple[str, bool]:
-        if name == "anthropic":
-            return await _qa_anthropic(prompt, target, provider=provider)
-        if name == "openai":
-            return await _qa_openai(prompt, target, provider=provider)
-        if name == "ollama":
-            return await _qa_ollama(prompt, target, provider=provider)
-        return await _qa_llamacpp(prompt, target, provider=provider)
+        reply = await llm_transport.send(
+            prompt,
+            target,
+            provider=provider,
+            timeout=ai_timeouts().llm_seconds,
+            system=_QA_SYSTEM_PROMPT,
+            max_tokens=_PROSE_MAX_TOKENS,
+        )
+        usage = _check_usage(
+            provider=provider,
+            payload=reply.payload,
+            prompt=prompt,
+            json_mode=False,
+            target=target,
+        )
+        return reply.text, usage.truncated
 
     # A slot, but no wait (#356). /ask is somebody typing in Discord and
     # watching for a reply; fifteen minutes of silence while a summarisation
@@ -6967,194 +6720,6 @@ async def answer_question(
     )
 
     return QaAnswer(text=answer, truncated=truncated)
-
-
-# Every ``_qa_*`` below returns ``(text, truncated)`` and runs its response
-# through ``_check_usage``, which is the same helper the structured paths use.
-# That is the point: these four transports are near-duplicates, and the way this
-# bug happened was one of them getting a fix the other three did not. Sharing
-# the *checks* means they cannot drift apart again even while the transports
-# stay separate. All four now take the same ``target`` object (#484); folding
-# the four bodies into one is still outstanding.
-
-
-async def _qa_ollama(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    provider: LlmProvider,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-) -> tuple[str, bool]:
-    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
-    body = {
-        "model": target.model or "llama3",
-        "system": _QA_SYSTEM_PROMPT,
-        "prompt": prompt,
-        "stream": False,
-        # This function sent no ``options`` dict whatsoever (#426), so Ollama
-        # applied its own defaults: the prompt was cut to a 2-4k window and the
-        # answer to whatever num_predict the operator's build ships. A GM asking
-        # about ten sessions got an answer to a fraction of the question, with
-        # no error and nothing in the logs.
-        #
-        # Merged in one literal rather than assigned twice — the structured path
-        # has a test (test_ollama_greedy_decoding_does_not_clobber_num_ctx)
-        # because a plain reassignment silently dropped one of these once.
-        "options": {
-            # The provider's declared window — the target's own when it declares
-            # one, the class default when it does not, and the same number
-            # ``preflight_prompt`` budgeted against in ``answer_question``.
-            "num_ctx": provider.capabilities.context_tokens,
-            "num_predict": int(max_tokens),
-        },
-    }
-    async with ai_client(
-        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(url, json=body)
-    raise_for_rate_limit(resp, provider="ollama")
-    if resp.status_code != 200:
-        raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    usage = _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=False,
-        target=target,
-    )
-    return _reply_text(data.get("response")), usage.truncated
-
-
-async def _qa_llamacpp(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    provider: LlmProvider,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-) -> tuple[str, bool]:
-    if not target.model:
-        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
-    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
-    body = {
-        "model": target.model,
-        "messages": [
-            {"role": "system", "content": _QA_SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
-        ],
-        # Was absent entirely, so the cap was the server's — unknowable from
-        # here and not the same on two deployments.
-        "max_tokens": max_tokens,
-    }
-    async with ai_client(
-        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="llamacpp")
-    if resp.status_code != 200:
-        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise RuntimeError("llama.cpp returned no choices")
-    usage = _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=False,
-        target=target,
-    )
-    return _reply_text(
-        (choices[0].get("message") or {}).get("content")
-    ), usage.truncated
-
-
-async def _qa_anthropic(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    provider: LlmProvider,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-) -> tuple[str, bool]:
-    headers = {
-        "x-api-key": target.api_key,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    }
-    body = {
-        "model": target.model or "claude-haiku-4-5-20251001",
-        # Was a flat 1024, which is small for a prose answer drawn from ten
-        # sessions and a wiki slice — and with no truncation check below, the
-        # cut was invisible. #338 named this function in scope and did not
-        # reach it.
-        "max_tokens": max_tokens,
-        "system": _QA_SYSTEM_PROMPT,
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    async with ai_client(
-        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="anthropic")
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
-        )
-    data = resp.json()
-    usage = _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=False,
-        target=target,
-    )
-    content = data.get("content", [])
-    text = "".join(
-        block.get("text", "") for block in content if block.get("type") == "text"
-    ).strip()
-    return text, usage.truncated
-
-
-async def _qa_openai(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    provider: LlmProvider,
-    max_tokens: int = _PROSE_MAX_TOKENS,
-) -> tuple[str, bool]:
-    headers = {"Authorization": f"Bearer {target.api_key}"}
-    body = {
-        **openai_model_fields(target.model),
-        "messages": [
-            {"role": "system", "content": _QA_SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
-        ],
-        # Was a flat 1024, as on the Anthropic path, and unchecked for the same
-        # reason.
-        **openai_output_cap(target.endpoint_url, max_tokens),
-    }
-    async with ai_client(
-        timeout=ai_timeouts().llm_seconds, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="openai")
-    if resp.status_code != 200:
-        raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise RuntimeError("OpenAI returned no choices")
-    usage = _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=False,
-        target=target,
-    )
-    return _reply_text(
-        (choices[0].get("message") or {}).get("content")
-    ), usage.truncated
 
 
 # ── Connection tests ───────────────────────────────────────────────────────────
@@ -7195,13 +6760,19 @@ async def test_llm(target: LLMConfig) -> str:
     name = llm.capabilities.name
 
     async def _send() -> str:
-        if name == "anthropic":
-            return await _test_llm_anthropic(prompt, target)
-        if name == "openai":
-            return await _test_llm_openai(prompt, target)
-        if name == "ollama":
-            return await _test_llm_ollama(prompt, target)
-        return await _test_llm_llamacpp(prompt, target)
+        reply = await llm_transport.send(
+            prompt,
+            target,
+            provider=llm,
+            timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
+            max_tokens=_TEST_LLM_MAX_TOKENS,
+            think=False,
+            # A probe is a few words long: no window to declare.
+            declare_window=False,
+        )
+        if not reply.text and reply.reasoned:
+            return _TEST_LLM_REASONING_ONLY_REPLY
+        return reply.text
 
     # Slotted like everything else, and like /ask it does not wait (#356). The
     # button probes what generation would really do, and generation now goes
@@ -7220,129 +6791,3 @@ async def test_llm(target: LLMConfig) -> str:
         ttl=provider_slots.call_lease_ttl(ai_timeouts().scaled(_TEST_LLM_TIMEOUT)),
         wait_seconds=0.0,
     )
-
-
-async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
-    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
-    body = {
-        "model": target.model or "llama3",
-        "prompt": prompt,
-        "stream": False,
-        # Mirrors the json_mode guard in _structured_ollama: without this a
-        # reasoning model spends the probe's whole budget in the separate
-        # "thinking" field and "response" comes back empty. Ignored by models
-        # that don't support it.
-        "think": False,
-        "options": {"num_predict": _TEST_LLM_MAX_TOKENS},
-    }
-    async with ai_client(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
-        campaign_address=target.campaign_address,
-    ) as client:
-        resp = await client.post(url, json=body)
-    raise_for_rate_limit(resp, provider="ollama")
-    if resp.status_code != 200:
-        raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    text = _reply_text(data.get("response"))
-    if not text and data.get("thinking"):
-        return _TEST_LLM_REASONING_ONLY_REPLY
-    return text
-
-
-async def _test_llm_llamacpp(prompt: str, target: LLMConfig) -> str:
-    if not target.model:
-        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
-    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
-    body = {
-        "model": target.model,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": _TEST_LLM_MAX_TOKENS,
-        # Same fix as _structured_llamacpp's json_mode path (v3.10, #232):
-        # without it a reasoning model burns the whole probe budget on hidden
-        # reasoning_content before emitting a visible character.
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
-    async with ai_client(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
-        campaign_address=target.campaign_address,
-    ) as client:
-        resp = await client.post(url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="llamacpp")
-    if resp.status_code != 200:
-        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
-    if not choices:
-        raise RuntimeError("llama.cpp returned no choices")
-    message = choices[0].get("message", {})
-    content = (message.get("content") or "").strip()
-    if not content and message.get("reasoning_content"):
-        # Backends that don't honour enable_thinking still burn the budget on
-        # hidden reasoning — the endpoint answered, it just has nothing
-        # visible to show for this probe.
-        return _TEST_LLM_REASONING_ONLY_REPLY
-    return content
-
-
-async def _test_llm_anthropic(prompt: str, target: LLMConfig) -> str:
-    headers = {
-        "x-api-key": target.api_key,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    }
-    body = {
-        "model": target.model or "claude-haiku-4-5-20251001",
-        # Same budget as the other three probes for consistency (#232). No
-        # thinking toggle to send here: extended thinking on the Messages API
-        # is opt-in via a "thinking" block this call never sends, so there is
-        # no hidden reasoning to starve the reply.
-        "max_tokens": _TEST_LLM_MAX_TOKENS,
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    async with ai_client(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
-        campaign_address=target.campaign_address,
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="anthropic")
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
-        )
-    content = resp.json().get("content", [])
-    return "".join(
-        block.get("text", "") for block in content if block.get("type") == "text"
-    ).strip()
-
-
-async def _test_llm_openai(prompt: str, target: LLMConfig) -> str:
-    headers = {"Authorization": f"Bearer {target.api_key}"}
-    body = {
-        **openai_model_fields(target.model),
-        "messages": [{"role": "user", "content": prompt}],
-        **openai_output_cap(target.endpoint_url, _TEST_LLM_MAX_TOKENS),
-    }
-    async with ai_client(
-        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT),
-        campaign_address=target.campaign_address,
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="openai")
-    if resp.status_code != 200:
-        raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    data = resp.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise RuntimeError("OpenAI returned no choices")
-    content = (choices[0]["message"].get("content") or "").strip()
-    if not content:
-        # o-series reasoning models bill hidden reasoning tokens but never
-        # return the text itself — usage is the only signal that the probe
-        # reached a live model rather than an empty endpoint.
-        reasoning_tokens = (
-            (data.get("usage") or {}).get("completion_tokens_details") or {}
-        ).get("reasoning_tokens")
-        if reasoning_tokens:
-            return _TEST_LLM_REASONING_ONLY_REPLY
-    return content

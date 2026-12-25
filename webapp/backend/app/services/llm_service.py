@@ -38,8 +38,6 @@ import json
 import logging
 import re
 
-import httpx
-
 from app.config import BASE_LLM_TIMEOUT_SECONDS, ai_timeouts
 from app.providers.llm import (
     DEFAULT_CONTEXT_TOKENS as _PROVIDER_DEFAULT_CONTEXT_TOKENS,
@@ -49,14 +47,13 @@ from app.providers.llm import (
 )
 from app.providers.registry import (
     llm_provider_for,
-    openai_model_fields,
-    openai_output_cap,
-    resolve_llm_provider,
 )
-from app.providers.errors import ProviderError
-from app.services import provider_slots
-from app.services.guarded_http import ai_client
-from app.services.provider_slots import raise_for_rate_limit
+from app.services import llm_transport, provider_slots
+from app.services.llm_transport import (  # noqa: F401 - re-exported
+    ContextWindowExceededError,
+    _CHARS_PER_TOKEN,
+    estimate_tokens,
+)
 from app.services.usage_meter import record_llm_call
 
 log = logging.getLogger(__name__)
@@ -114,62 +111,6 @@ class ReplyCutShort(RuntimeError):
 # ── A prompt the endpoint itself rejected as too large (#613, #614) ──────────
 
 
-class ContextWindowExceededError(RuntimeError):
-    """The endpoint refused the request because the prompt overran its context.
-
-    Raised where a transport's non-200 response body parses as llama.cpp's
-    ``exceed_context_size_error`` shape::
-
-        {"error":{"code":400,"message":"...","type":"exceed_context_size_error",
-          "n_prompt_tokens":43382,"n_ctx":40960}}
-
-    which is the server's own, measured token count — a real tokenizer, not
-    the char-count estimate this module uses everywhere else. The gap between
-    the two is the whole reason this exists: a real merged-transcript prompt
-    that :func:`estimate_tokens` sized at 27174 tokens was counted by llama.cpp
-    at 43382 against a 40960-token window, a 1.6x under-count, because every
-    line of a diarized transcript carries a ``[01:12:47] Name (label): ``
-    stamp plus short disfluent fragments that this estimator's constant was
-    never tuned against.
-
-    A ``RuntimeError`` subclass, deliberately, for the same reason
-    :class:`OutputBudgetExhausted` is one: every caller that already writes
-    ``except Exception`` or ``except RuntimeError`` around a
-    ``generate_structured_text`` call keeps working completely unchanged if it
-    ignores this type, and a caller that *can* recover — the three windowing
-    callers this shipped with (#614) — catches the type instead of matching
-    English prose in a message an operator is free to reword.
-
-    *n_ctx* and *n_prompt_tokens* are the endpoint's own numbers, verbatim from
-    the error body. *estimated_tokens* is what :func:`estimate_tokens` said
-    about the prompt actually sent (prompt + system prompt), captured here
-    because it is the other half of the ratio a caller needs to calibrate
-    against this endpoint — see :func:`record_context_ratio`. *provider* is the
-    normalised provider name (``"ollama"``, ``"llamacpp"``), not the
-    human-readable label each transport's message text uses.
-
-    Deliberately does **not** carry the endpoint URL: a caller that wants to
-    calibrate against it already has ``target.endpoint_url`` in scope, and
-    duplicating it here would just be one more thing that could disagree with
-    the config the caller is about to retry against.
-    """
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        n_ctx: int,
-        n_prompt_tokens: int,
-        estimated_tokens: int,
-        provider: str = "",
-    ) -> None:
-        super().__init__(message)
-        self.n_ctx = n_ctx
-        self.n_prompt_tokens = n_prompt_tokens
-        self.estimated_tokens = estimated_tokens
-        self.provider = provider
-
-
 # ── Prompt budgeting (#331, #336) ─────────────────────────────────────────────
 #
 # Nothing here estimated prompt size before sending, and nothing checked
@@ -178,12 +119,6 @@ class ContextWindowExceededError(RuntimeError):
 # side of the same problem, and the more dangerous one — an over-long prompt can
 # be silently front-truncated, taking the system prompt and speaker legend with
 # it and summarising the tail of a session as though it were the whole thing.
-
-# Characters per token. A rough average for English prose with this tokenizer
-# family; deliberately on the low side so the estimate errs toward "too big".
-# Real counting needs a provider tokenizer, which the provider abstraction
-# (#351) will expose — this is good enough to decide whether to chunk.
-_CHARS_PER_TOKEN = 3.4
 
 # Fraction of the window a single prompt may occupy. The remainder is for
 # generation, which on a self-hosted slot shares the same budget as the prompt —
@@ -205,18 +140,6 @@ def resolve_window(context_tokens: int | None) -> int:
     except (TypeError, ValueError):
         window = 0
     return window if window > 0 else DEFAULT_CONTEXT_TOKENS
-
-
-def estimate_tokens(text: str) -> int:
-    """Approximate the token count of *text*.
-
-    An estimate, not a measurement. It exists to answer "must this be chunked?",
-    where being roughly right and slightly pessimistic beats being exact and
-    expensive.
-    """
-    if not text:
-        return 0
-    return int(len(text) / _CHARS_PER_TOKEN) + 1
 
 
 def chars_for_token_budget(tokens: int) -> int:
@@ -464,93 +387,6 @@ def sample_evenly(text: str | None, limit: int, blocks: int = 8) -> str:
 # is a full json.loads of the (already small) response, so this only exists to
 # keep a pathological response from turning into quadratic work.
 _MAX_JSON_REPAIR_ATTEMPTS = 200
-
-
-def _parse_context_exceeded_error(body_text: str) -> tuple[int, int] | None:
-    """Return ``(n_ctx, n_prompt_tokens)`` when *body_text* is llama.cpp's
-    ``exceed_context_size_error``, else ``None``.
-
-    The shape being matched, verbatim from a real rejection (#613)::
-
-        {"error":{"code":400,"message":"...","type":"exceed_context_size_error",
-          "n_prompt_tokens":43382,"n_ctx":40960}}
-
-    Deliberately defensive at every step — a malformed body, a body that is
-    valid JSON but not an object, an ``error`` that is not an object, a
-    ``type`` that is not this one, or ``n_ctx``/``n_prompt_tokens`` that are
-    missing or not coercible to ``int`` all return ``None`` rather than raise.
-    A 400 of any other shape must still become the plain, unchanged
-    ``RuntimeError`` every caller already catches — see
-    :func:`_raise_for_transport_error`, which is the only caller of this
-    function and treats ``None`` exactly that way.
-    """
-    try:
-        payload = json.loads(body_text)
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(payload, dict):
-        return None
-    error = payload.get("error")
-    if not isinstance(error, dict):
-        return None
-    if error.get("type") != "exceed_context_size_error":
-        return None
-    try:
-        n_ctx = int(error.get("n_ctx"))
-        n_prompt_tokens = int(error.get("n_prompt_tokens"))
-    except (TypeError, ValueError):
-        return None
-    return n_ctx, n_prompt_tokens
-
-
-def _raise_for_transport_error(
-    resp: httpx.Response,
-    *,
-    label: str,
-    provider: str,
-    prompt: str,
-    system_prompt: str,
-) -> None:
-    """Raise for a non-200 *resp*: :class:`ContextWindowExceededError` when the
-    body says the prompt overran the endpoint's context window, else the same
-    plain ``RuntimeError`` every transport has always raised. A no-op when
-    *resp* is a 200.
-
-    *label* is the exact word each transport's message has always used
-    ("Ollama", "llama.cpp") — kept separate from *provider* (the normalised
-    ``capabilities.name``, e.g. ``"ollama"``, carried on the raised exception)
-    so the generic-shaped-400 message is unchanged, character for character
-    (#614: a reworded message is exactly the kind of drive-by "improvement"
-    that would silently break a test — or an operator's grep — matching the
-    old one for no functional gain).
-
-    Parses the **untruncated** ``resp.text``. Every call site's own
-    ``resp.text[:200]`` truncation, kept below for the generic message, exists
-    only for a human reading a log line; the ``exceed_context_size_error``
-    body only just fits inside 200 characters, so truncating before parsing
-    would silently disable recognising the one payload this function exists
-    to recognise.
-    """
-    if resp.status_code == 200:
-        return
-    parsed = _parse_context_exceeded_error(resp.text)
-    if parsed is not None:
-        n_ctx, n_prompt_tokens = parsed
-        estimated = estimate_tokens(prompt) + estimate_tokens(system_prompt)
-        raise ContextWindowExceededError(
-            f"{label} returned {resp.status_code}: the prompt "
-            f"({n_prompt_tokens} tokens, counted by the endpoint) exceeds its "
-            f"{n_ctx}-token context window (estimated {estimated} tokens here).",
-            n_ctx=n_ctx,
-            n_prompt_tokens=n_prompt_tokens,
-            estimated_tokens=estimated,
-            provider=provider,
-        )
-    raise ProviderError(
-        f"{label} returned {resp.status_code}: {resp.text[:200]}",
-        provider=provider,
-        status_code=resp.status_code,
-    )
 
 
 def _reject_if_truncated(
@@ -806,6 +642,50 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
 )
 
 
+def _raise_for_no_text(
+    reply: llm_transport.Reply,
+    *,
+    provider: LlmProvider,
+    target: LLMConfig,
+    cap: int | None,
+) -> None:
+    """llama.cpp answered a structured call with nothing to read. Always raises."""
+    log.warning(
+        "llama.cpp returned empty content (finish_reason=%r, usage=%r)",
+        reply.finish_reason,
+        reply.payload.get("usage"),
+    )
+    if reply.finish_reason != "length":
+        raise RuntimeError(
+            f"LLM returned an empty response (finish_reason={reply.finish_reason!r}). "
+            "The prompt may be too long or the model may not support json_object mode."
+        )
+    # The server ran the request to the output cap and never got to visible
+    # text. For a reasoning model that almost always means the whole budget went
+    # on hidden reasoning: thinking is asked to be off, but not every model
+    # honours that. Typed (#507) so a caller that can retry with a larger budget
+    # can tell this from every other failure.
+    #
+    # Counted before the raise, also #507: the answer is missing but the tokens
+    # are not, and the hardware preflight derives its generation rate from
+    # them. Not through ``_check_usage``, whose checks are about whether
+    # returned content can be trusted.
+    record_llm_call(
+        provider.read_usage(reply.payload),
+        provider=provider.capabilities.name,
+        model=target.model or "",
+    )
+    raise OutputBudgetExhausted(
+        "LLM hit its output token limit (max_tokens) before producing "
+        "any visible text (finish_reason='length'). If this is a "
+        "reasoning model, it likely spent the whole budget on hidden "
+        "reasoning. Turn thinking off at the endpoint, or raise "
+        "max_tokens in Admin → AI models.",
+        provider=provider.capabilities.name,
+        max_tokens=cap,
+    )
+
+
 async def generate_structured_text(
     prompt: str,
     target: LLMConfig,
@@ -887,52 +767,28 @@ async def generate_structured_text(
     )
 
     async def _send() -> str:
-        if name == "anthropic":
-            return await _structured_anthropic(
-                prompt,
-                target,
-                system_prompt=system_prompt,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
-                timeout=timeout,
-                json_schema=json_schema,
-                provider=llm,
-                whole=whole,
-            )
-        if name == "openai":
-            return await _structured_openai(
-                prompt,
-                target,
-                system_prompt=system_prompt,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
-                timeout=timeout,
-                json_schema=json_schema,
-                provider=llm,
-                whole=whole,
-            )
-        if name == "ollama":
-            return await _structured_ollama(
-                prompt,
-                target,
-                system_prompt=system_prompt,
-                json_mode=json_mode,
-                timeout=timeout,
-                json_schema=json_schema,
-                provider=llm,
-                whole=whole,
-            )
-        return await _structured_llamacpp(
+        reply = await llm_transport.send(
             prompt,
             target,
-            system_prompt=system_prompt,
-            max_tokens=max_tokens,
-            json_mode=json_mode,
-            timeout=timeout,
-            json_schema=json_schema,
             provider=llm,
+            timeout=timeout,
+            system=system_prompt,
+            # Ollama has never been given this cap on the structured path.
+            max_tokens=None if name == "ollama" else max_tokens,
+            json_mode=json_mode,
+            json_schema=json_schema,
+        )
+        if name == "llamacpp" and not reply.text:
+            _raise_for_no_text(reply, provider=llm, target=target, cap=max_tokens)
+        _check_usage(
+            provider=llm,
+            payload=reply.payload,
+            prompt=prompt,
+            json_mode=json_mode,
+            target=target,
             whole=whole,
         )
+        return reply.text
 
     # One place, covering every structured path (#356). The alternative — a cap
     # at each of the eighteen call sites — is the shape of bug this module was
@@ -951,398 +807,6 @@ async def generate_structured_text(
             provider_slots.LLM_WAIT_CEILING_SECONDS if wait_for_slot else 0.0
         ),
     )
-
-
-async def _structured_ollama(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str,
-    json_mode: bool = True,
-    timeout: float | None = None,
-    json_schema: dict | None = None,
-    provider: LlmProvider | None = None,
-    whole: bool = False,
-) -> str:
-    if timeout is None:
-        timeout = ai_timeouts().llm_seconds
-    provider = provider or resolve_llm_provider(
-        target.endpoint_url,
-        provider="ollama",
-        model=target.model,
-        context_tokens=target.context_tokens,
-    )
-    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
-    body = {
-        "model": target.model or "llama3",
-        "system": system_prompt,
-        "prompt": prompt,
-        "stream": False,
-    }
-    # Ollama's default context is 2048-4096 tokens and it **silently truncates**
-    # anything longer — no error, no warning, a plausible-looking answer built
-    # from a fraction of the input. `num_ctx` was never set anywhere in this
-    # repository, so every Ollama deployment had been summarising roughly 2-3%
-    # of a session while presenting it as the whole thing (#337). Ollama is the
-    # most likely local backend a self-hoster reaches for, which makes this the
-    # quietest failure in the product.
-    #
-    # Unconditional, not `if context_tokens:`. That guard was the bug's second
-    # half: it made the protection opt-in, and seventeen of eighteen call sites
-    # did not opt in. An undeclared window now resolves to the conservative
-    # default (see DEFAULT_CONTEXT_TOKENS) — which is still eight times what
-    # Ollama would have applied on its own, and the same value the summarise
-    # path, the largest prompt in the product, has been sending all along.
-    body["options"] = {
-        **body.get("options", {}),
-        "num_ctx": provider.capabilities.context_tokens,
-    }
-    if json_mode:
-        body["format"] = "json"
-        # Ollama's analogue of the llama.cpp chat_template_kwargs switch below
-        # (#232) — without it a reasoning model spends its whole budget in the
-        # separate "thinking" field and "response" comes back empty. Scoped to
-        # json_mode for the same reason: structured output never benefits from
-        # reasoning tokens, so turning it off is always safe here, whereas
-        # prose generation may genuinely want them (see _structured_llamacpp).
-        body["think"] = False
-        # Greedy decoding, as on the llama.cpp path (#423) and for the same
-        # reason: extraction against a fixed schema has one right answer, and
-        # sampling variety can only move away from it.
-        #
-        # Honesty about verification: the llama.cpp change was measured against
-        # real hardware, this one was not — no Ollama instance was reachable.
-        # It goes in anyway because self-hosted is a first-class target and
-        # leaving Ollama with an 8x variance bug is worse than the small risk
-        # here; ``options`` is already the shape this function uses for num_ctx
-        # above, so it is a proven envelope, not a guess at one. Worth probing
-        # on a real Ollama alongside the ``format: <schema>`` question.
-        body["options"] = {**body.get("options", {}), "temperature": 0}
-        provider.apply_schema(body, json_schema)
-    async with ai_client(
-        timeout=timeout, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(url, json=body)
-    raise_for_rate_limit(resp, provider="ollama")
-    _raise_for_transport_error(
-        resp,
-        label="Ollama",
-        provider="ollama",
-        prompt=prompt,
-        system_prompt=system_prompt,
-    )
-    data = resp.json()
-    _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=json_mode,
-        target=target,
-        whole=whole,
-    )
-    return (data.get("response") or "").strip()
-
-
-async def _structured_llamacpp(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str,
-    max_tokens: int | None,
-    json_mode: bool = True,
-    timeout: float | None = None,
-    json_schema: dict | None = None,
-    provider: LlmProvider | None = None,
-    whole: bool = False,
-) -> str:
-    if timeout is None:
-        timeout = ai_timeouts().llm_seconds
-    provider = provider or resolve_llm_provider(
-        target.endpoint_url,
-        provider="llamacpp",
-        model=target.model,
-        context_tokens=target.context_tokens,
-    )
-    if not target.model:
-        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
-    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
-    body = {
-        "model": target.model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ],
-    }
-    if json_mode:
-        body["response_format"] = {"type": "json_object"}
-        # Reasoning models (e.g. Qwen3 served via llama.cpp) otherwise spend the
-        # entire max_tokens budget on hidden reasoning_content before emitting a
-        # single character of JSON, yielding an empty/truncated response. Both
-        # llama.cpp and vLLM forward chat_template_kwargs into the chat template,
-        # which turns the think block off for models that honour it and is
-        # silently ignored by those that don't. Structured output never benefits
-        # from reasoning tokens, so disabling it is always safe under json_mode.
-        #
-        # Deliberately NOT sent for prose (json_mode=False, #232): prose flows
-        # pass max_tokens=None precisely so a reasoning model can spend tokens
-        # thinking before it writes, on the theory that the reasoning improves
-        # narrative quality — turning it off there would be a quality
-        # trade-off this module has no basis to make on the operator's behalf.
-        body["chat_template_kwargs"] = {"enable_thinking": False}
-        # Greedy decoding, for the same reason and with the same boundary as
-        # enable_thinking above (#423). llama.cpp's default sampling is tuned
-        # for creative writing, and we were sending none of our own — so every
-        # structured extraction ran at that default. Extraction against a fixed
-        # schema has nothing to gain from sampling diversity: there is one right
-        # answer in the transcript and variety can only move away from it.
-        #
-        # Measured, not assumed. Against the dev llama.cpp server, three
-        # identical beat-extraction requests returned three different bodies;
-        # with temperature 0, five identical requests returned five identical
-        # bodies. End to end that showed up as summary coverage varying 8x run
-        # to run on one real session — a GM could get 1 of 11 events or 8 of 11
-        # from the same recording, with nothing reporting that anything was
-        # wrong. ``top_k: 1`` was also tried and is redundant: temperature 0 is
-        # already greedy here, and it produced a byte-identical response.
-        #
-        # Not sent for prose (json_mode=False), matching #232's reasoning: for
-        # narrative the operator may well want the variety, and that is not a
-        # trade-off this module should make on their behalf.
-        body["temperature"] = 0
-        # Replaces the json_object mode above: llama.cpp compiles the schema
-        # into a GBNF grammar, so a malformed response becomes impossible
-        # rather than merely discouraged.
-        provider.apply_schema(body, json_schema)
-    if max_tokens is not None:
-        body["max_tokens"] = max_tokens
-    async with ai_client(
-        timeout=timeout, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="llamacpp")
-    _raise_for_transport_error(
-        resp,
-        label="llama.cpp",
-        provider="llamacpp",
-        prompt=prompt,
-        system_prompt=system_prompt,
-    )
-    data = resp.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise RuntimeError("llama.cpp returned no choices")
-    choice = choices[0]
-    content = choice.get("message", {}).get("content") or ""
-    if not content.strip():
-        finish_reason = choice.get("finish_reason")
-        log.warning(
-            "llama.cpp returned empty content (finish_reason=%r, usage=%r)",
-            finish_reason,
-            data.get("usage"),
-        )
-        if finish_reason == "length":
-            # Distinct from the generic case below: the server did not refuse
-            # or misbehave, it ran the request to the output cap and simply
-            # never got to visible text. For a reasoning model that almost
-            # always means the whole budget went on hidden reasoning_content —
-            # under json_mode this call already asks the endpoint to disable
-            # thinking (chat_template_kwargs above), but not every model
-            # honours that, so the operator still needs to be told what to try.
-            #
-            # Typed (#507) so a caller that can retry with a larger budget can
-            # tell this apart from every other RuntimeError this transport
-            # raises, without reading the sentence below.
-            #
-            # Metered before the raise, also #507. The answer is missing but
-            # the *tokens are not*: the model decoded a full budget's worth,
-            # took real wall clock doing it, and on a self-hosted slot occupied
-            # the GPU for all of it. The hardware preflight derives its
-            # generation rate from exactly that — completion tokens over
-            # elapsed time — so throwing the usage away with the exception is
-            # what left the bundled reasoning stack unmeasurable. Every other
-            # transport reaches ``_check_usage`` on this path and records it;
-            # this one is the only one that raises first.
-            #
-            # Recorded directly rather than through ``_check_usage`` on
-            # purpose: that helper's checks are about whether the returned
-            # content can be trusted, and under ``json_mode`` it raises its own
-            # error for them. There is no content here to trust — only a
-            # measurement to keep.
-            record_llm_call(
-                provider.read_usage(data),
-                provider=provider.capabilities.name,
-                model=target.model or "",
-            )
-            raise OutputBudgetExhausted(
-                "LLM hit its output token limit (max_tokens) before producing "
-                "any visible text (finish_reason='length'). If this is a "
-                "reasoning model, it likely spent the whole budget on hidden "
-                "reasoning — disable thinking at the endpoint, or raise "
-                "max_tokens in Admin → AI models.",
-                provider=provider.capabilities.name,
-                max_tokens=max_tokens,
-            )
-        raise RuntimeError(
-            f"LLM returned an empty response (finish_reason={finish_reason!r}). "
-            "The prompt may be too long or the model may not support json_object mode."
-        )
-    _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=json_mode,
-        target=target,
-        whole=whole,
-    )
-    return content.strip()
-
-
-async def _structured_anthropic(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str,
-    max_tokens: int | None,
-    json_mode: bool = True,
-    timeout: float | None = None,
-    json_schema: dict | None = None,
-    provider: LlmProvider | None = None,
-    whole: bool = False,
-) -> str:
-    if timeout is None:
-        timeout = ai_timeouts().llm_seconds
-    provider = provider or resolve_llm_provider(
-        target.endpoint_url,
-        provider="anthropic",
-        model=target.model,
-        context_tokens=target.context_tokens,
-    )
-    headers = {
-        "x-api-key": target.api_key,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    }
-    body = {
-        "model": target.model or "claude-haiku-4-5-20251001",
-        # Anthropic requires max_tokens; treat None as "no caller-imposed cap"
-        # by using a high value that's unlikely to clip wiki-scale prose.
-        "max_tokens": max_tokens if max_tokens is not None else 16384,
-        "system": system_prompt,
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    if json_mode:
-        # No temperature here either, for the same reason as the OpenAI path
-        # (#423): extended thinking requires temperature 1 and rejects anything
-        # else, so sending 0 would break exactly the models a GM is most likely
-        # to pick for this. Deferred to v4.2.0's capability flags.
-        #
-        # JSON output used to be steered by prefilling the assistant turn with
-        # "{". That was removed from Claude 4.6 onward and now returns a 400, so
-        # configuring any current model broke every structured feature in the
-        # product at once — with an error that reads like a Quest Board bug
-        # (#339). The pinned default still accepted it, which is what kept this
-        # latent. Callers that declare a shape get it enforced; the rest fall
-        # back to the system prompt plus the tolerant parser, same as any other
-        # provider without a schema.
-        provider.apply_schema(body, json_schema)
-    async with ai_client(
-        timeout=timeout, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="anthropic")
-    if resp.status_code != 200:
-        raise ProviderError(
-            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}",
-            provider="anthropic",
-            status_code=resp.status_code,
-        )
-    data = resp.json()
-    content = data.get("content", [])
-    text = "".join(
-        block.get("text", "") for block in content if block.get("type") == "text"
-    ).strip()
-    _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=json_mode,
-        target=target,
-        whole=whole,
-    )
-    # No longer re-attaches a leading "{" — nothing is prefilled any more, so the
-    # model's own response is already the complete object.
-    return text
-
-
-async def _structured_openai(
-    prompt: str,
-    target: LLMConfig,
-    *,
-    system_prompt: str,
-    max_tokens: int | None,
-    json_mode: bool = True,
-    timeout: float | None = None,
-    json_schema: dict | None = None,
-    provider: LlmProvider | None = None,
-    whole: bool = False,
-) -> str:
-    if timeout is None:
-        timeout = ai_timeouts().llm_seconds
-    provider = provider or resolve_llm_provider(
-        target.endpoint_url,
-        provider="openai",
-        model=target.model,
-        context_tokens=target.context_tokens,
-    )
-    headers = {"Authorization": f"Bearer {target.api_key}"}
-    body: dict = {
-        **openai_model_fields(target.model),
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ],
-    }
-    if max_tokens is not None:
-        body.update(openai_output_cap(target.endpoint_url, max_tokens))
-    if json_mode:
-        body["response_format"] = {"type": "json_object"}
-        # No temperature here, unlike the self-hosted paths (#423). Not an
-        # oversight: the o-series reasoning models reject any temperature other
-        # than the default with a 400, so sending 0 would break every hosted
-        # user who has configured one — trading an intermittent quality problem
-        # for a total outage. #339 was exactly that shape of mistake, from
-        # trusting a documented request field without putting it against the
-        # real endpoint, and there is no OpenAI key here to check with.
-        # Belongs with v4.2.0's capability flags, which is where "can this
-        # provider take a temperature" is supposed to be answerable.
-        provider.apply_schema(body, json_schema)
-    async with ai_client(
-        timeout=timeout, campaign_address=target.campaign_address
-    ) as client:
-        resp = await client.post(target.endpoint_url, headers=headers, json=body)
-    raise_for_rate_limit(resp, provider="openai")
-    if resp.status_code != 200:
-        raise ProviderError(
-            f"OpenAI API returned {resp.status_code}: {resp.text[:200]}",
-            provider="openai",
-            status_code=resp.status_code,
-        )
-    data = resp.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise RuntimeError("OpenAI returned no choices")
-    _check_usage(
-        provider=provider,
-        payload=data,
-        prompt=prompt,
-        json_mode=json_mode,
-        target=target,
-        whole=whole,
-    )
-    # Null when the model refuses or answers with something other than text; an
-    # empty reply, which every caller already handles, not a crash.
-    return (choices[0].get("message", {}).get("content") or "").strip()
 
 
 def _scan_json_structure(

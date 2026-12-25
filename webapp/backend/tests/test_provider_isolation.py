@@ -51,26 +51,15 @@ stays a decision rather than an accident.
 
 ## What this test does not catch
 
-Stated here rather than discovered later. Two vendor couplings outside
-``app/providers/`` survive this scan today, both real and neither a hostname:
+Stated here rather than discovered later. One vendor coupling outside
+``app/providers/`` survives this scan, and it is not a hostname:
+``app/services/llm_transport.py`` holds one request per vendor (#1669), with
+each one's headers and its default model. The address comes from configuration,
+so no hostname appears and the scan is blind to it. It is in one place on
+purpose: a vendor's request anywhere else is a mistake, and
+``test_only_one_module_talks_to_a_text_provider`` says so.
 
-1. ``app/services/audio_service.py`` still carries the **per-vendor HTTP
-   transports** — ``_summarise_anthropic`` (``:4721``) sends ``x-api-key`` and
-   ``anthropic-version``; ``_summarise_openai`` (``:4763``) sends a Bearer
-   header — plus the Q&A pair (``_qa_anthropic`` ``:5039``, ``_qa_openai``
-   ``:5083``) and the connection-test pair (``_test_llm_anthropic`` ``:5244``,
-   ``_test_llm_openai`` ``:5272``). ``app/providers/llm.py`` declares
-   capabilities and spells schemas; it does not own the socket. The URL comes
-   from configuration, so no hostname appears, and the scan is blind to it.
-2. Those same six functions default the model to
-   ``claude-haiku-4-5-20251001`` or ``gpt-4o-mini`` when the operator names
-   none (``:4735``, ``:4773``, ``:5052``, ``:5092``, ``:5251``, ``:5275``).
-
-Both are closed by moving the transports behind the adapter contract, which is a
-code change with its own issue, not a wider ban here. Widening the banned list
-to catch them would only produce a red test that no one may fix this week.
-
-A third, smaller blind spot: a hostname assembled from pieces
+A second, smaller blind spot: a hostname assembled from pieces
 (``"api." + "openai.com"``, or a name built at runtime) is not reassembled by
 any text scan, and is pinned as a known ``False`` in
 :func:`test_the_scan_reads_code_and_ignores_prose`.
@@ -228,6 +217,20 @@ def test_no_vendor_sdk_import_outside_the_adapters() -> None:
         "Vendor SDKs must stay inside app/providers/ (and preferably nowhere: "
         "every adapter here speaks HTTP through httpx). Found:\n  " + "\n  ".join(leaks)
     )
+
+
+def test_only_one_module_talks_to_a_text_provider() -> None:
+    """Summaries, questions, structured answers and the connection test each had
+    their own copy of every vendor's request (#1669). A fix to one copy was
+    regularly missing from the other three."""
+    marks = ("/api/generate", "/v1/chat/completions", "anthropic-version")
+    found = {
+        _relative(path)
+        for path in _scanned_files()
+        for _, text in _code_tokens(path.read_text(encoding="utf-8"))
+        if any(mark in text for mark in marks)
+    }
+    assert found == {"app/services/llm_transport.py"}
 
 
 def test_the_scan_actually_reads_the_tree() -> None:

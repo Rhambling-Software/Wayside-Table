@@ -230,30 +230,33 @@ async def test_a_lore_proposal_that_is_not_text_loses_only_itself(monkeypatch):
 _NULL_CHOICE = {"choices": [{"message": {"content": None}, "finish_reason": "stop"}]}
 
 
+@pytest.mark.parametrize("call", ["summary", "question", "test"])
 @pytest.mark.parametrize(
-    "call, provider, payload",
+    "provider, payload",
     [
-        ("_summarise_ollama", "ollama", {"response": None}),
-        ("_summarise_openai", "openai", _NULL_CHOICE),
-        ("_qa_ollama", "ollama", {"response": None}),
-        ("_qa_llamacpp", "llamacpp", _NULL_CHOICE),
-        ("_qa_openai", "openai", _NULL_CHOICE),
-        ("_test_llm_ollama", "ollama", {"response": None}),
+        ("ollama", {"response": None}),
+        ("llamacpp", _NULL_CHOICE),
+        ("openai", _NULL_CHOICE),
+        ("anthropic", {"content": []}),
     ],
 )
 async def test_an_answer_with_no_text_is_an_empty_one(call, provider, payload):
     async def _post(self, url, **kwargs):
         return httpx.Response(200, json=payload)
 
+    target = _llm(provider)
     with patch.object(httpx.AsyncClient, "post", _post):
-        target = _llm(provider)
-        extra = (
-            {"provider": audio_service.llm_provider_for(target)}
-            if call.startswith("_qa")
-            else {}
-        )
-        answer = await getattr(audio_service, call)("prompt", target, **extra)
-    assert (answer[0] if isinstance(answer, tuple) else answer) == ""
+        if call == "summary":
+            answer = await audio_service._dispatch_prose(
+                "prompt", target=target, system_prompt="system"
+            )
+        elif call == "question":
+            answer = (
+                await audio_service.answer_question("prompt", [], "Campaign", target)
+            ).text
+        else:
+            answer = await audio_service.test_llm(target)
+    assert answer == ""
 
 
 # ── A bare .aac file ─────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@ switch on the llama.cpp / OpenAI-compatible path.
 """
 
 import inspect
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -76,6 +76,7 @@ def _capturing_post(captured: dict, payload: dict):
     async def _post(self, url, **kwargs):
         captured["url"] = url
         captured["json"] = kwargs.get("json")
+        captured["headers"] = kwargs.get("headers") or {}
         return httpx.Response(200, json=payload)
 
     return _post
@@ -822,20 +823,15 @@ async def _openai_probe(target):
 
 
 async def _openai_summary(target):
-    from app.services.audio_service import _summarise_openai
+    from app.services.audio_service import _dispatch_prose
 
-    await _summarise_openai("sum it up", target)
+    await _dispatch_prose("sum it up", target=target, system_prompt="system")
 
 
 async def _openai_question(target):
-    from app.providers.registry import resolve_llm_provider
-    from app.services.audio_service import _qa_openai
+    from app.services.audio_service import answer_question
 
-    await _qa_openai(
-        "who?",
-        target,
-        provider=resolve_llm_provider(target.endpoint_url, provider="openai"),
-    )
+    await answer_question("who?", [], "Campaign", target)
 
 
 async def _openai_structured(target):
@@ -1437,38 +1433,36 @@ async def test_an_explicitly_configured_provider_overrides_the_url(caplog):
 # llama.cpp transport — with the Anthropic key in a Bearer header rather than
 # x-api-key, against an endpoint that does not speak that contract.
 #
-# The assertions are on which coroutine was awaited, because "which transport"
-# is precisely the thing that was wrong; a body-shape assertion would pass on a
-# transport that merely happened to look similar.
+# The assertions are on the address and the key's header, which are what the
+# wrong transport got wrong.
 
 
-async def test_the_prose_summary_honours_an_explicit_provider(monkeypatch):
+async def test_the_prose_summary_honours_an_explicit_provider():
     """A pinned provider must beat the URL, on the path that carries the
     largest prompts in the product."""
     from app.services import audio_service
 
-    anthropic = AsyncMock(return_value="a summary")
-    llamacpp = AsyncMock(return_value="the wrong transport answered")
-    monkeypatch.setattr(audio_service, "_summarise_anthropic", anthropic)
-    monkeypatch.setattr(audio_service, "_summarise_llamacpp", llamacpp)
+    captured: dict = {}
+    payload = _usage_payload("anthropic", prompt_tokens=900)
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await audio_service._dispatch_prose(
+            "summarise this session",
+            target=_target(
+                _GATEWAY_URL,
+                api_key="sk-test",
+                model="claude-haiku-4-5",
+                provider="anthropic",
+            ),
+            system_prompt="you are a campaign scribe",
+        )
 
-    out = await audio_service._dispatch_prose(
-        "summarise this session",
-        target=_target(
-            _GATEWAY_URL,
-            api_key="sk-test",
-            model="claude-haiku-4-5",
-            provider="anthropic",
-        ),
-        system_prompt="you are a campaign scribe",
-    )
-
-    assert out == "a summary"
-    anthropic.assert_awaited_once()
-    llamacpp.assert_not_awaited()
+    assert out == '{"ok": true}'
+    assert captured["url"] == _GATEWAY_URL
+    assert captured["headers"]["x-api-key"] == "sk-test"
+    assert "Authorization" not in captured["headers"]
 
 
-async def test_the_admin_connection_test_honours_an_explicit_provider(monkeypatch):
+async def test_the_admin_connection_test_honours_an_explicit_provider():
     """The probe is only worth anything if it probes what generation will use.
 
     Reporting a healthy connection through a transport nothing else in the
@@ -1476,40 +1470,37 @@ async def test_the_admin_connection_test_honours_an_explicit_provider(monkeypatc
     """
     from app.services import audio_service
 
-    anthropic = AsyncMock(return_value="OK")
-    llamacpp = AsyncMock(return_value="the wrong transport answered")
-    monkeypatch.setattr(audio_service, "_test_llm_anthropic", anthropic)
-    monkeypatch.setattr(audio_service, "_test_llm_llamacpp", llamacpp)
-
-    out = await audio_service.test_llm(
-        _target(
-            _GATEWAY_URL,
-            api_key="sk-test",
-            model="claude-haiku-4-5",
-            provider="anthropic",
+    captured: dict = {}
+    payload = _usage_payload("anthropic", prompt_tokens=900)
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await audio_service.test_llm(
+            _target(
+                _GATEWAY_URL,
+                api_key="sk-test",
+                model="claude-haiku-4-5",
+                provider="anthropic",
+            )
         )
-    )
 
-    assert out == "OK"
-    anthropic.assert_awaited_once()
-    llamacpp.assert_not_awaited()
+    assert out == '{"ok": true}'
+    assert captured["url"] == _GATEWAY_URL
+    assert captured["headers"]["x-api-key"] == "sk-test"
+    assert "Authorization" not in captured["headers"]
 
 
-async def test_an_unset_provider_still_falls_back_to_the_url_guess(monkeypatch):
+async def test_an_unset_provider_still_falls_back_to_the_url_guess():
     """The sniff is a migration path with a visible exit, not a dead branch —
     a deployment that has configured nothing must keep working."""
     from app.services import audio_service
 
-    anthropic = AsyncMock(return_value="a summary")
-    llamacpp = AsyncMock(return_value="a summary")
-    monkeypatch.setattr(audio_service, "_summarise_anthropic", anthropic)
-    monkeypatch.setattr(audio_service, "_summarise_llamacpp", llamacpp)
+    captured: dict = {}
+    payload = _usage_payload("llamacpp", prompt_tokens=900)
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await audio_service._dispatch_prose(
+            "summarise this session",
+            target=_target(_GATEWAY_URL, model="qwen3.5"),
+            system_prompt="you are a campaign scribe",
+        )
 
-    await audio_service._dispatch_prose(
-        "summarise this session",
-        target=_target(_GATEWAY_URL, model="qwen3.5"),
-        system_prompt="you are a campaign scribe",
-    )
-
-    llamacpp.assert_awaited_once()
-    anthropic.assert_not_awaited()
+    assert captured["url"].endswith("/v1/chat/completions")
+    assert "x-api-key" not in captured["headers"]
