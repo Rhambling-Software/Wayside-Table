@@ -129,11 +129,14 @@ _WHITESPACE_RUN = re.compile(r"\s+")
 # whose end is not found is made harmless all the same.
 _ALT = r"((?:[^\[\]\n]|\[[^\[\]\n]*\])*)"
 _MD_EMPTY_IMAGE = re.compile(rf"!\[{_ALT}\]\(\s*\)")
+#: How far an address is read. Each picture that is never finished costs this
+#: much, and a longer address is still turned into a link (#1738).
+_ADDRESS_MAX = 1024
 _MD_INLINE_IMAGE = re.compile(
-    rf"!\[{_ALT}\]\((?:\s*([^)\s]{{1,4096}}+)\s+\"[^\"\n]{{0,300}}\"\s*\))?"
+    rf"!\[{_ALT}\]\((?:\s*([^)\s]{{1,{_ADDRESS_MAX}}}+)\s+\"[^\"\n]{{0,300}}\"\s*\))?"
 )
 _IMAGE_PASSES = 5
-_MD_IMAGE_TARGET = re.compile(r"\s*([^)\s]{0,4096})")
+_MD_IMAGE_TARGET = re.compile(rf"\s*([^)\s]{{0,{_ADDRESS_MAX}}})")
 _MD_REFERENCE_IMAGE = re.compile(r"!(\[[^\[\]\n]*\]\[[^\[\]\n]*\])")
 
 # An opening or closing tag of a kind that has to be closed. The ones HTML

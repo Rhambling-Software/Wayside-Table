@@ -14,7 +14,8 @@ from app.reference import sanitize
 from app.reference.adapters import foundry
 from app.reference.sanitize import sanitize_body, sanitize_markdown, sanitize_trait
 
-#: Far above what any of these takes (well under a second), and far below what
+#: Of the processor's time, not the clock's, so a busy machine doesn't count.
+#: Well above what any of these takes (under two seconds), and far below what
 #: they took when a step went over the text once for every bracket in it.
 SECONDS = 5.0
 
@@ -24,16 +25,16 @@ SECONDS = 5.0
     ["[[", "@A[", "<", "![", "[a](", "[a]:", "<a href=", "`", "\n ", "<div>", "![a]("],
 )
 def test_repeated_openers_cost_no_more_than_their_length(piece):
-    started = time.perf_counter()
+    started = time.process_time()
     sanitize_body(piece * 20_000)
-    assert time.perf_counter() - started < SECONDS
+    assert time.process_time() - started < SECONDS
 
 
 @pytest.mark.parametrize("piece", ["@UUID[", "[[", "@Check[x", "@A[b]{"])
 def test_foundry_enrichers_cost_no_more_than_their_length(piece):
-    started = time.perf_counter()
+    started = time.process_time()
     foundry._strip_enrichers(piece * 20_000)
-    assert time.perf_counter() - started < SECONDS
+    assert time.process_time() - started < SECONDS
 
 
 def test_text_far_over_the_limit_is_cut_before_it_is_read():
@@ -89,3 +90,10 @@ def test_a_picture_that_never_ends_is_no_picture():
 
 def test_a_picture_of_nothing_leaves_its_words():
     assert sanitize_markdown("A ![wren]() sings") == "A wren sings"
+
+
+def test_a_picture_with_a_very_long_address_is_still_a_link():
+    address = "https://t.example/" + "a" * 5000
+    for title in ("", ' "a title"'):
+        out = sanitize_markdown(f"![wren]({address}{title})")
+        assert out.startswith("[wren](https://t.example/") and "![" not in out
