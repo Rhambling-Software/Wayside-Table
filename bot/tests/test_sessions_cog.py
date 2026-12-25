@@ -106,6 +106,40 @@ async def test_quests_reports_an_ambiguous_campaign(cog, bot, interaction):
     assert "campaign:" in msg
 
 
+async def test_quests_with_long_names_still_fit_and_say_how_many(cog, bot, interaction):
+    quest = MagicMock(title="Q" * 300, player_summary="S" * 5000)
+    bot.api.get_guild_quests = AsyncMock(return_value=[quest] * 26)
+    await cog.quests(interaction)
+    embed = interaction.followup.send.call_args.kwargs["embed"]
+    assert len(embed) <= 6000
+    assert all(len(f.name) <= 256 for f in embed.fields)
+    assert embed.footer.text == f"Showing {len(embed.fields)} of 26 active quests."
+
+
+async def test_quests_that_all_fit_say_nothing_about_how_many(cog, bot, interaction):
+    quest = MagicMock(title="The boats", player_summary="Count them.")
+    bot.api.get_guild_quests = AsyncMock(return_value=[quest])
+    await cog.quests(interaction)
+    assert interaction.followup.send.call_args.kwargs["embed"].footer.text is None
+
+
+async def test_a_private_answer_takes_the_public_wait_away_first(cog, bot, interaction):
+    """The first followup is as public as the defer it replaces (#843)."""
+    order = []
+    interaction.delete_original_response = AsyncMock(
+        side_effect=lambda: order.append("deleted")
+    )
+    interaction.followup.send = AsyncMock(side_effect=lambda *a, **k: order.append(k))
+    bot.api.get_guild_quests = AsyncMock(return_value=[])
+    await cog.quests(interaction)
+    assert order == ["deleted", {"ephemeral": True}]
+
+    gone = discord.HTTPException(MagicMock(status=404), "gone")
+    interaction.delete_original_response.side_effect = gone
+    await cog.quests(interaction)
+    assert order[-1] == {"ephemeral": True}
+
+
 # ── campaign_autocomplete (O9, #736) ───────────────────────────────────────────
 
 

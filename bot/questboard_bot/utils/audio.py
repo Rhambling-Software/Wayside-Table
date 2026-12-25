@@ -90,13 +90,20 @@ async def wrap_raw_as_wav(
     The 4 GB RIFF ceiling that forced these files headerless in the first place
     (#321) is no longer in reach: 16 kHz mono is 32 kB/s, so the six-hour cap
     lands at 0.69 GB where 48 kHz stereo reached 4.15 GB.
+
+    Copied on a worker thread: hours of audio take seconds, and the bot answers
+    nobody while its event loop waits (#1629).
     """
-    with open(input_path, "rb") as src, wave.open(str(output_path), "wb") as dst:
-        dst.setnchannels(channels)
-        dst.setsampwidth(2)
-        dst.setframerate(rate)
-        while chunk := src.read(1 << 20):
-            dst.writeframesraw(chunk)
+
+    def copy() -> None:
+        with open(input_path, "rb") as src, wave.open(str(output_path), "wb") as dst:
+            dst.setnchannels(channels)
+            dst.setsampwidth(2)
+            dst.setframerate(rate)
+            while chunk := src.read(1 << 20):
+                dst.writeframesraw(chunk)
+
+    await asyncio.to_thread(copy)
 
 
 async def convert_to_whisper_wav(

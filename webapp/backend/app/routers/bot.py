@@ -721,7 +721,7 @@ async def bot_session_timeslots(
     slots_result = await db.execute(
         select(TimeSlot)
         .where(TimeSlot.session_id == session_id)
-        .order_by(TimeSlot.created_at)
+        .order_by(*session_service.slot_order())
     )
     slots = slots_result.scalars().all()
 

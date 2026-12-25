@@ -40,6 +40,7 @@ from datetime import timezone
 from pathlib import Path
 
 import discord
+import numpy as np
 from discord import app_commands
 from discord.ext import commands
 from discord.ext import voice_recv
@@ -170,6 +171,20 @@ def update_recording_manifest(session_dir: Path, **fields) -> None:
         log.warning("Could not update recording manifest in %s: %s", session_dir, exc)
 
 
+def mark_handed_off(session_dir: Path, session_id) -> None:
+    """Mark the directory as the backend's, so the sweep never touches it.
+
+    Never raises: the backend has the audio by now, and an error here must not
+    be told to the table as a recording that wasn't sent. Without the marker it
+    is offered again at the next start, which the backend answers without
+    starting over (#1608).
+    """
+    try:
+        (session_dir / HANDOFF_MARKER).write_text(str(session_id))
+    except OSError as exc:
+        log.error("Could not mark %s as handed off: %s", session_dir, exc)
+
+
 def read_speakers_map(session_dir: Path) -> dict[str, str]:
     """Names already attributed in *session_dir*, or {} if there are none yet."""
     try:
@@ -274,6 +289,27 @@ def min_speech_bytes(path: Path) -> int:
     if bps is None:
         return RecordingCog.MIN_SPEECH_BYTES
     return bps // 2
+
+
+def holds_speech(path: Path) -> bool:
+    """Whether *path* holds at least :func:`min_speech_bytes` of real audio.
+
+    Not its size: a track is padded with silence up to the last packet, so
+    somebody whose microphone never worked can have hours of nothing. The
+    padding is exact zeros, so what counts is each 20 ms with anything in it.
+    """
+    enough = min_speech_bytes(path)
+    frame = (raw_bytes_per_second(path) or RecordingCog.MIN_SPEECH_BYTES * 2) // 50
+    heard = 0
+    with open(path, "rb") as track:
+        while chunk := track.read(frame * 5000):
+            if chunk.count(0) != len(chunk):
+                samples = np.frombuffer(chunk, dtype=np.uint8)
+                starts = np.arange(0, len(samples), frame)
+                heard += frame * int(np.count_nonzero(np.add.reduceat(samples != 0, starts)))
+            if heard >= enough:
+                return True
+    return False
 
 
 async def finalise_raw_track(raw_track: Path, out_wav: Path) -> None:
@@ -1124,6 +1160,17 @@ class PerUserPCMSink(voice_recv.AudioSink):
 # ── /record start session picker ──────────────────────────────────────────────
 
 
+async def _leave(vc) -> None:
+    """Leave a voice channel joined for a recording that never began: sitting
+    there would refuse the next start."""
+    if vc is None:
+        return
+    try:
+        await vc.disconnect(force=True)
+    except Exception as exc:
+        log.warning("Could not leave voice after a failed start: %s", exc)
+
+
 def _session_choice_label(item) -> str:
     """"Session 14 · Tuesday's Heist — 12 Mar 2026" (EX-011), inside 100 chars.
 
@@ -1388,6 +1435,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         # Reserve the guild slot before any awaits so a concurrent /record start
         # from the same guild fails the guard above rather than racing through.
         self._starting.add(guild.id)
+        vc = None
         try:
             # Deferred before the lookup rather than after it: Discord gives an
             # interaction three seconds to be acknowledged and the call below
@@ -1560,6 +1608,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             rec.feed = feed
             rec.chime = chime_on is not False
             self._active[guild.id] = rec
+            vc = None  # the recording's to leave from here on
             await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
             self._watch_keys(rec)
@@ -1599,8 +1648,19 @@ class RecordingCog(commands.Cog, name="Recording"):
                 "Recording started: session=%s guild=%s voice_channel=%s announced_in=%s",
                 session_id, guild.id, voice_channel.name, announced_in,
             )
+        except Exception:
+            if vc is None:
+                raise
+            # In voice, and nothing is capturing. The deferred command still
+            # needs an answer.
+            log.exception("Could not start recording session %s", session_id)
+            await self._tell_privately(
+                interaction,
+                "Something went wrong, and I'm not recording. Try `/record start` again.",
+            )
         finally:
             self._starting.discard(guild.id)
+            await _leave(vc)
 
     # ── API-triggered start/stop (called from the webapp via aiohttp handler) ───
 
@@ -1640,6 +1700,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             raise RuntimeError(self._busy_sentence(guild.id))
 
         self._starting.add(guild.id)
+        vc = None
         try:
             # None when the campaign has no channel, and 0 from a backend
             # older than #839, which sent "0" for none: nothing to look up.
@@ -1740,6 +1801,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             rec.feed = feed
             rec.chime = chime_on is not False
             self._active[guild.id] = rec
+            vc = None  # the recording's to leave from here on
             await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
             self._watch_keys(rec)
@@ -1761,6 +1823,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             return {"voice_channel": voice_channel.name, "announced_in": announced_in}
         finally:
             self._starting.discard(guild.id)
+            await _leave(vc)
 
     # ── Test the bot (D124, #824) ─────────────────────────────────────────────
 
@@ -1848,10 +1911,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 feed = voice_link.listen(vc, sink)
             except Exception:
                 # Nothing is capturing; do not leave the bot sitting in voice.
-                try:
-                    await vc.disconnect(force=True)
-                except Exception:
-                    pass
+                await _leave(vc)
                 raise
 
             rec = _RecordingSession(
@@ -2093,7 +2153,10 @@ class RecordingCog(commands.Cog, name="Recording"):
         # _stop_recording posts, and the GM's acknowledgement does not need to
         # be a second copy of it.
         await interaction.response.defer(ephemeral=True)
-        rec = self._active[guild.id]
+        rec = self._active.get(guild.id)
+        if rec is None:  # somebody else's stop got here first
+            await interaction.followup.send(STOPPING_RECEIPT, ephemeral=True)
+            return
         if rec.test_id is not None:
             # A test (D124): its closing line goes where it was announced, and
             # what was captured so far is still transcribed.
@@ -2766,7 +2829,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # touches it, however long it sits waiting on Whisper/Celery or
                 # GM review. Leading-dot name — ignored by process_audio's
                 # session_dir.glob("*.wav") and speakers.json reads.
-                (session_dir / HANDOFF_MARKER).write_text(str(rec.session_id))
+                mark_handed_off(session_dir, rec.session_id)
                 update_recording_manifest(
                     session_dir, handed_off=True, last_error=None
                 )
@@ -3227,10 +3290,10 @@ async def _recover_one_recording(
     silent_user_ids: list[str] = []
     for user_id_str, raw_track in tracks:
         try:
-            raw_bytes = raw_track.stat().st_size
+            heard = await asyncio.to_thread(holds_speech, raw_track)
         except OSError:
             continue
-        if raw_bytes < min_speech_bytes(raw_track):
+        if not heard:
             silent_user_ids.append(user_id_str)
         else:
             audible.append((user_id_str, raw_track))
@@ -3265,6 +3328,11 @@ async def _recover_one_recording(
             session_id,
         )
         return False
+
+    # When the recording began, if a stop got far enough to write it down.
+    # Without it the Foundry play record can't be lined up with the audio.
+    t0 = prior.get("t0_utc")
+    t0_utc = t0 if isinstance(t0, (int, float)) else None
 
     session_dir.mkdir(parents=True, exist_ok=True)
     write_recording_manifest(
@@ -3305,6 +3373,7 @@ async def _recover_one_recording(
         session_dir,
         duration_seconds=duration_s,
         uncaptured_member_ids=sorted(silent_user_ids),
+        t0_utc=t0_utc,
         retry=True,
         last_error=None,
     )
@@ -3317,6 +3386,7 @@ async def _recover_one_recording(
             channel_id=channel_id,
             duration_seconds=duration_s,
             uncaptured_member_ids=sorted(silent_user_ids),
+            t0_utc=t0_utc,
         )
     except AudioAlreadySubmittedError:
         # The session was transcribed some other way. Keep the take, stop
@@ -3336,7 +3406,7 @@ async def _recover_one_recording(
         )
         return False
 
-    (session_dir / HANDOFF_MARKER).write_text(session_id)
+    mark_handed_off(session_dir, session_id)
     update_recording_manifest(session_dir, handed_off=True, last_error=None)
     # Only now: a raw track deleted before its handoff succeeded would leave
     # the WAV as the sole copy, converted from something already gone.

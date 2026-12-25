@@ -2163,3 +2163,49 @@ async def test_a_forgotten_recording_stops_itself(
     await stop()
 
     cog._stop_recording.assert_awaited_once_with(guild_id, channel)
+
+
+# ── A start or a stop that goes wrong (#1629) ────────────────────────────────
+
+
+async def test_a_start_that_fails_after_joining_leaves_voice(cog, bot, mock_voice_client, tmp_path):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice, channel = _voice_channel(mock_voice_client), _campaign_channel()
+    _server(bot, voice, channel)
+    with patch(
+        "questboard_bot.cogs.recording.voice_link.listen", side_effect=OSError("disk")
+    ), pytest.raises(OSError):
+        await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
+    mock_voice_client.disconnect.assert_awaited_once_with(force=True)
+    assert GUILD_ID not in cog._active and GUILD_ID not in cog._starting
+
+
+async def test_a_command_that_fails_after_joining_leaves_voice_and_says_so(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    voice = member_in_voice.user.voice.channel
+    voice.connect = AsyncMock(return_value=mock_voice_client)
+    with patch("questboard_bot.cogs.recording.voice_link.listen", side_effect=OSError("disk")):
+        await cog.record_start(member_in_voice, SESSION_ID_STR)
+    mock_voice_client.disconnect.assert_awaited_once_with(force=True)
+    said = member_in_voice.followup.send.call_args
+    assert "not recording" in said.args[0] and said.kwargs["ephemeral"] is True
+    assert member_in_voice.guild.id not in cog._active
+
+
+async def test_two_stops_at_once_both_get_an_answer(cog, interaction):
+    from questboard_bot.cogs.recording import STOPPING_RECEIPT
+
+    cog._active[interaction.guild.id] = MagicMock(test_id=None)
+    # The other stop finishes while this one is being acknowledged.
+    interaction.response.defer.side_effect = lambda **k: cog._active.clear()
+    await cog.record_stop(interaction)
+    interaction.followup.send.assert_awaited_once_with(STOPPING_RECEIPT, ephemeral=True)
+
+
+def test_a_marker_that_cannot_be_written_is_not_an_error(tmp_path, caplog):
+    from questboard_bot.cogs.recording import mark_handed_off
+
+    mark_handed_off(tmp_path / "gone", SESSION_UUID)
+    assert "Could not mark" in caplog.text

@@ -114,6 +114,25 @@ async def test_link_cancels_previous_pending_task(cog, bot, interaction):
     existing_task.cancel.assert_called_once()
 
 
+async def test_a_third_link_still_finds_the_second_ones_poller(cog, bot, interaction):
+    """The first poller's end must not forget the second's (#1629)."""
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+    interaction.user = user
+    tasks = []
+    for _ in range(3):
+        await cog.link(interaction)
+        tasks.append(cog._pending[USER_ID])
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+    assert [t.done() for t in tasks] == [True, True, False]
+    assert cog._pending == {USER_ID: tasks[2]}
+    tasks[2].cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert cog._pending == {}
+
+
 # ── _poll_link_status ─────────────────────────────────────────────────────────
 
 

@@ -1488,6 +1488,17 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         return lambda: discord.File(io.BytesIO(data), filename=filename)
 
+    def _handout_attachment(
+        self, fetched: tuple[bytes, str] | None
+    ) -> tuple[Callable[[], discord.File] | None, str | None]:
+        """What attaches the file, or the line that says why there is none."""
+        if fetched is None:
+            return None, "This handout is no longer available."
+        make_file = self._handout_discord_file(*fetched)
+        if make_file is None:
+            return None, "This file is too large to attach. Read it in Quest Board."
+        return make_file, None
+
     async def _handle_handout_shown(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
@@ -1506,17 +1517,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             # The dispatcher records it against the campaign.
             raise RuntimeError(f"Could not fetch handout file {file_id!r}")
 
-        make_file = None
-        note = None
-        if fetched is not None:
-            make_file = self._handout_discord_file(*fetched)
-            if make_file is None:
-                note = (
-                    "This file is too large to attach. Read it in "
-                    "Quest Board."
-                )
-        else:
-            note = "This handout is no longer available."
+        make_file, note = self._handout_attachment(fetched)
         embed = faces.handout(extra, note=note)
 
         message = await _post(channel, embed=embed, make_file=make_file)
@@ -1557,9 +1558,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         if fetched == "failed":
             return False
 
-        note = "This handout is no longer available." if fetched is None else None
+        make_file, note = self._handout_attachment(fetched)
         embed = faces.handout(extra, note=note)
-        make_file = None if fetched is None else self._handout_discord_file(*fetched)
         reveal_id = extra.get("reveal_id")
 
         ok = True

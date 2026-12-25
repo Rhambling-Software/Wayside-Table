@@ -133,6 +133,18 @@ async def test_a_chosen_audience_is_dmed_not_posted_to_the_channel(
     assert person.send.call_args.kwargs["file"].filename == "letter.pdf"
 
 
+async def test_a_dm_says_when_the_file_is_too_large(cog, bot):
+    person = MagicMock()
+    person.send = AsyncMock()
+    bot.get_user.return_value = person
+    bot.api.get_file = AsyncMock(return_value=(b"x" * (9 * 1024 * 1024), "map.pdf"))
+
+    await cog.on_bot_notify(_dm_payload(["222333444555666777"]))
+
+    kwargs = person.send.call_args.kwargs
+    assert "file" not in kwargs and "too large" in kwargs["embed"].description
+
+
 async def test_every_named_person_is_dmed(cog, bot):
     people = {}
 

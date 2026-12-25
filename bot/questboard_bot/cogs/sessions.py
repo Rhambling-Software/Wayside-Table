@@ -129,6 +129,19 @@ def _source_footer(sources: list[dict]) -> str:
     return f"From Sessions {', '.join(numbers[:-1])} and {numbers[-1]}."
 
 
+async def _privately(interaction: discord.Interaction, message: str) -> None:
+    """Answer only the person who asked, after a public defer.
+
+    Discord makes the first followup as public as the defer was, whatever its
+    own flag says (#843). With the public "thinking…" gone, the flag holds.
+    """
+    try:
+        await interaction.delete_original_response()
+    except discord.HTTPException as exc:
+        log.debug("Could not take back a deferred answer: %s", exc)
+    await interaction.followup.send(message, ephemeral=True)
+
+
 class SessionsCog(commands.Cog, name="Sessions"):
     """Slash commands for browsing session info and campaign history."""
 
@@ -163,20 +176,18 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 str(interaction.guild.id), channel_id=channel_id, campaign_id=campaign
             )
         except AmbiguousCampaignError:
-            await interaction.followup.send(AMBIGUOUS_CAMPAIGN, ephemeral=True)
+            await _privately(interaction, AMBIGUOUS_CAMPAIGN)
             return
         except Exception as exc:
             log.warning("Failed to fetch next session for guild %s: %s", interaction.guild.id, exc)
-            await interaction.followup.send(
-                user_message_for(exc), ephemeral=True
-            )
+            await _privately(interaction, user_message_for(exc))
             return
 
         if session is None:
             notice = await campaign_setup_notice(self.bot, interaction.guild)
-            await interaction.followup.send(
+            await _privately(
+                interaction,
                 notice or "No upcoming sessions are scheduled for this server.",
-                ephemeral=True,
             )
             return
 
@@ -241,22 +252,19 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 str(interaction.guild.id), channel_id=channel_id, campaign_id=campaign
             )
         except AmbiguousCampaignError:
-            await interaction.followup.send(AMBIGUOUS_CAMPAIGN, ephemeral=True)
+            await _privately(interaction, AMBIGUOUS_CAMPAIGN)
             return
         except Exception as exc:
             log.warning(
                 "Failed to fetch quests for guild %s: %s", interaction.guild.id, exc
             )
-            await interaction.followup.send(
-                user_message_for(exc), ephemeral=True
-            )
+            await _privately(interaction, user_message_for(exc))
             return
 
         if not quests:
             notice = await campaign_setup_notice(self.bot, interaction.guild)
-            await interaction.followup.send(
-                notice or "📜 This server has no active quests.",
-                ephemeral=True,
+            await _privately(
+                interaction, notice or "📜 This server has no active quests."
             )
             return
 
@@ -265,20 +273,23 @@ class SessionsCog(commands.Cog, name="Sessions"):
             color=_COLOR_QUEST,
         )
         # Discord caps an embed at 25 fields; keep headroom and note any overflow.
-        shown = quests[:24]
-        for quest in shown:
+        for quest in quests[:24]:
             summary = quest.player_summary or "*No description provided.*"
             embed.add_field(
                 name=f"⚔️ {quest.title}",
                 value=summary,
                 inline=False,
             )
-        if len(quests) > len(shown):
-            embed.set_footer(
-                text=f"Showing {len(shown)} of {len(quests)} active quests."
-            )
+        # In place while the embed is fitted, so the real one can't overflow it.
+        embed.set_footer(text=f"Showing {len(quests)} of {len(quests)} active quests.")
+        fit_embed(embed)
+        shown = len(embed.fields)
+        if shown < len(quests):
+            embed.set_footer(text=f"Showing {shown} of {len(quests)} active quests.")
+        else:
+            embed.remove_footer()
 
-        await interaction.followup.send(embed=fit_embed(embed))
+        await interaction.followup.send(embed=embed)
 
     # ── /recap ────────────────────────────────────────────────────────────────
 
@@ -333,9 +344,9 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 session = await self.bot.api.get_session_summary(session_uuid)
             else:
                 if interaction.guild is None:
-                    await interaction.followup.send(
+                    await _privately(
+                        interaction,
                         "Use this command in a server, or give a session ID.",
-                        ephemeral=True,
                     )
                     return
                 channel_id = (
@@ -348,9 +359,9 @@ class SessionsCog(commands.Cog, name="Sessions"):
                     campaign_id=campaign,
                 )
         except AmbiguousCampaignError:
-            await interaction.followup.send(
+            await _privately(
+                interaction,
                 f"Which campaign? Use `/recap {number} campaign:`. It fills in as you type.",
-                ephemeral=True,
             )
             return
         except Exception as exc:
@@ -358,12 +369,12 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 "Failed to fetch session summary for %s: %s",
                 session_id or number, exc,
             )
-            await interaction.followup.send(
+            await _privately(
+                interaction,
                 user_message_for(
                     exc,
                     "I couldn't get that session. Check the session ID and try again.",
                 ),
-                ephemeral=True,
             )
             return
 
@@ -374,17 +385,17 @@ class SessionsCog(commands.Cog, name="Sessions"):
         awaiting_approval = session.summary_status == "awaiting_approval"
 
         if not has_summary and not has_notes and awaiting_approval:
-            await interaction.followup.send(
+            await _privately(
+                interaction,
                 "This session's summary is waiting for the GM's approval.",
-                ephemeral=True,
             )
             return
 
         if not has_summary and not has_notes:
-            await interaction.followup.send(
+            await _privately(
+                interaction,
                 "No transcript or table notes yet for this session.\n"
                 "Use `/record start` during a session to get a summary.",
-                ephemeral=True,
             )
             return
 

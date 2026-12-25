@@ -17,6 +17,10 @@ import discord
 _MAX_TOTAL = 6000
 _MAX_DESCRIPTION = 4096
 _MAX_FIELD_VALUE = 1024
+_MAX_NAME = 256  # a title, an author and a field's name
+_MAX_FOOTER = 2048
+# A field cut shorter than this says nothing worth its line.
+_MIN_FIELD_VALUE = 60
 _ELLIPSIS = "…"
 
 
@@ -45,20 +49,36 @@ def fit_embed(
 ) -> discord.Embed:
     """Mutate *embed* in place so it fits Discord's size limits, and return it.
 
-    Enforces the individual description and field-value caps first, then — if
-    the combined total is still over *max_total* — truncates the description
-    further. The description is the compressible part; fields are short and
-    carry structured information, so they are left alone once each is under
-    its own limit.
+    Enforces the individual caps first, then, if the combined total is still
+    over *max_total*, truncates the description. If that isn't enough the
+    longest field values are shortened to one common length, and only when that
+    would leave them next to nothing are fields dropped from the end: compare
+    ``len(embed.fields)`` before and after to say how many are shown.
     """
+    if embed.title and len(embed.title) > _MAX_NAME:
+        embed.title = _truncate(embed.title, _MAX_NAME)
+    if embed.author and embed.author.name and len(embed.author.name) > _MAX_NAME:
+        embed.set_author(
+            name=_truncate(embed.author.name, _MAX_NAME),
+            url=embed.author.url,
+            icon_url=embed.author.icon_url,
+        )
+    if embed.footer and embed.footer.text and len(embed.footer.text) > _MAX_FOOTER:
+        embed.set_footer(
+            text=_truncate(embed.footer.text, _MAX_FOOTER),
+            icon_url=embed.footer.icon_url,
+        )
     if embed.description and len(embed.description) > description_limit:
         embed.description = _truncate(embed.description, description_limit)
 
     for i, field in enumerate(embed.fields):
-        value = str(field.value)
-        if len(value) > field_value_limit:
+        name, value = str(field.name), str(field.value)
+        if len(name) > _MAX_NAME or len(value) > field_value_limit:
             embed.set_field_at(
-                i, name=field.name, value=_truncate(value, field_value_limit), inline=field.inline
+                i,
+                name=_truncate(name, _MAX_NAME),
+                value=_truncate(value, field_value_limit),
+                inline=field.inline,
             )
 
     overage = _embed_total_length(embed) - max_total
@@ -66,7 +86,29 @@ def fit_embed(
         new_limit = max(0, len(embed.description) - overage)
         embed.description = _truncate(embed.description, new_limit)
 
+    _shorten_fields(embed, max_total)
     return embed
+
+
+def _shorten_fields(embed: discord.Embed, max_total: int) -> None:
+    """Bring *embed* under *max_total* by its field values, longest first."""
+    while embed.fields and _embed_total_length(embed) > max_total:
+        lengths = [len(str(f.value)) for f in embed.fields]
+        room = max_total - (_embed_total_length(embed) - sum(lengths))
+        # The longest a value may be for all of them to fit.
+        limit = max(lengths)
+        while limit > 0 and sum(min(n, limit) for n in lengths) > room:
+            limit -= 1
+        if limit < min(_MIN_FIELD_VALUE, max(lengths)):
+            embed.remove_field(len(embed.fields) - 1)
+            continue
+        for i, field in enumerate(embed.fields):
+            embed.set_field_at(
+                i,
+                name=field.name,
+                value=_truncate(str(field.value), limit),
+                inline=field.inline,
+            )
 
 
 def _truncate(text: str, limit: int) -> str:

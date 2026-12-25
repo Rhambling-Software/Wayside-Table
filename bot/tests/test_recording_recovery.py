@@ -22,9 +22,11 @@ from questboard_bot.cogs.recording import (
     PerUserPCMSink,
     RecordingCog,
     group_raw_tracks,
+    holds_speech,
     raw_duration_seconds,
     read_recording_manifest,
     recover_interrupted_recordings,
+    update_recording_manifest,
 )
 
 SESSION_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
@@ -237,6 +239,42 @@ async def test_silent_tracks_are_reported_as_present_not_as_speakers(tmp_path):
     speakers = json.loads((tmp_path / SESSION_ID / "speakers.json").read_text())
     assert list(speakers) == ["111"]
     assert api.posts[0]["uncaptured_member_ids"] == ["222"]
+
+
+async def test_a_track_that_is_only_padding_is_reported_as_silent(tmp_path):
+    """A dead microphone's file is as long as everyone's: its size is no sign
+    that anybody was heard (#1629)."""
+    _raw(tmp_path, "111", 60)
+    silent = tmp_path / f"{SESSION_ID}_222_raw{PerUserPCMSink.RAW_SUFFIX}"
+    padding = b"\x00" * (60 * PerUserPCMSink.BYTES_PER_SECOND)
+    silent.write_bytes(padding + b"\x01\x02" * 320)
+    api = _Api()
+
+    await recover_interrupted_recordings(_Bot(api), str(tmp_path))
+
+    speakers = json.loads((tmp_path / SESSION_ID / "speakers.json").read_text())
+    assert list(speakers) == ["111"]
+    assert api.posts[0]["uncaptured_member_ids"] == ["222"]
+
+
+def test_speech_is_counted_wherever_in_the_track_it_is(tmp_path):
+    second = PerUserPCMSink.BYTES_PER_SECOND
+    track = tmp_path / f"{SESSION_ID}_222_raw{PerUserPCMSink.RAW_SUFFIX}"
+    # 20 ms with one sample above zero is 20 ms somebody was heard in.
+    frame = b"\x00" * (second // 50 - 2) + b"\x05\x00"
+    for frames, heard in ((25, True), (24, False)):
+        track.write_bytes(b"\x00" * (200 * second) + frame * frames + b"\x00" * second)
+        assert holds_speech(track) is heard
+
+
+async def test_recovery_sends_when_the_recording_began_if_it_is_known(tmp_path):
+    session_dir = _half_finished(tmp_path)
+    _raw(tmp_path, "222", 60)
+    update_recording_manifest(session_dir, t0_utc=1_760_000_000.5)
+    api = _Api()
+    await recover_interrupted_recordings(_Bot(api), str(tmp_path))
+    assert api.posts[0]["t0_utc"] == 1_760_000_000.5
+    assert read_recording_manifest(session_dir)["t0_utc"] == 1_760_000_000.5
 
 
 # ── Finishing what a failed stop started (#520) ───────────────────────────────

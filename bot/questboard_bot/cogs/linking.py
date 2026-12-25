@@ -136,7 +136,13 @@ class LinkingCog(commands.Cog, name="Linking"):
             name=f"link-poll-{user.id}",
         )
         self._pending[user.id] = task
-        task.add_done_callback(lambda _: self._pending.pop(user.id, None))
+
+        def forget(done: asyncio.Task) -> None:
+            # A later /link may have put its own task here already.
+            if self._pending.get(user.id) is done:
+                del self._pending[user.id]
+
+        task.add_done_callback(forget)
 
     async def _poll_link_status(
         self, user: discord.User, token: str, channel=None

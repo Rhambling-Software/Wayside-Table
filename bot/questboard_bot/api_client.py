@@ -9,9 +9,11 @@ Nginx proxies /api to the FastAPI backend; use the root URL, not /api directly.
 All bot endpoints are mounted at /api/bot/ in Quest Board.
 """
 
+import re
 import uuid
 from datetime import datetime
 from typing import Literal
+from urllib.parse import unquote
 
 import httpx
 from pydantic import BaseModel
@@ -377,6 +379,24 @@ class BotSettingsResponse(BaseModel):
 
 
 # ── Client ────────────────────────────────────────────────────────────────────
+
+
+# An answer can wait for a slow model on the server, and a deferred command may
+# be answered for 15 minutes. The other calls keep the client's 30 seconds.
+ASK_TIMEOUT = httpx.Timeout(600.0, connect=10.0)
+
+
+def _filename_of(disposition: str) -> str | None:
+    """The name in a Content-Disposition header. One that isn't plain ASCII is
+    sent only as ``filename*=utf-8''…`` (RFC 5987)."""
+    encoded = re.search(r"filename\*\s*=\s*([\w-]+)'[^']*'([^;\s]+)", disposition, re.I)
+    if encoded:
+        try:
+            return unquote(encoded[2], encoding=encoded[1]) or None
+        except LookupError:  # a charset Python doesn't know
+            pass
+    plain = re.search(r'filename\s*=\s*(?:"([^"]*)"|([^;\s]+))', disposition, re.I)
+    return (plain[1] or plain[2]) if plain else None
 
 
 class QuestBoardClient:
@@ -754,6 +774,7 @@ class QuestBoardClient:
         resp = await self._http.post(
             f"/api/bot/guilds/{guild_id}/sessions/ask",
             json=body,
+            timeout=ASK_TIMEOUT,
         )
         if resp.status_code == 409:
             raise AmbiguousCampaignError(resp, _detail_of(resp))
@@ -927,11 +948,8 @@ class QuestBoardClient:
         if resp.status_code == 404:
             return None
         _raise_for_status(resp)
-        filename = "handout"
         disposition = resp.headers.get("content-disposition", "")
-        if "filename=" in disposition:
-            filename = disposition.split("filename=", 1)[1].strip('"; ')
-        return resp.content, filename
+        return resp.content, _filename_of(disposition) or "handout"
 
     async def post_session_note(
         self, session_id: uuid.UUID, discord_user_id: str, note: str

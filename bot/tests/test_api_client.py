@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from questboard_bot.api_client import (
+    ASK_TIMEOUT,
     BotMeta,
     BotSettingsResponse,
     LinkStatusResponse,
@@ -357,7 +358,10 @@ async def test_ask_question(client, http):
     http.post.assert_called_once_with(
         "/api/bot/guilds/guild-1/sessions/ask",
         json={"question": "What happened last session?"},
+        timeout=ASK_TIMEOUT,
     )
+    # Longer than the other calls: the answer waits for a language model.
+    assert ASK_TIMEOUT.read > 300
     assert result["answer"] == "Yes."
     assert result["sessions_searched"] == 3
 
@@ -507,6 +511,23 @@ async def test_get_file_returns_bytes_and_filename(client, http):
     result = await client.get_file(FILE_UUID)
     http.get.assert_called_once_with(f"/api/bot/files/{FILE_UUID}")
     assert result == (b"%PDF-1.4 ...", "letter.pdf")
+
+
+@pytest.mark.parametrize(
+    ("header", "name"),
+    [
+        ("attachment; filename*=utf-8''L%C3%A4rm%20%26%20Rauch.pdf", "Lärm & Rauch.pdf"),
+        ("attachment; filename=\"x.pdf\"; filename*=UTF-8''%E5%9C%B0.png", "地.png"),
+        ("attachment; filename=plain.pdf; size=3", "plain.pdf"),
+        ("attachment; filename=\"a; b.pdf\"", "a; b.pdf"),
+        ("attachment; filename=\"x.pdf\"; filename*=nonsense''%FF.pdf", "x.pdf"),
+        ("attachment", "handout"),
+    ],
+)
+async def test_get_file_reads_the_name_however_it_is_sent(client, http, header, name):
+    http.get.return_value = _file_resp(200, b"x")
+    http.get.return_value.headers = {"content-disposition": header}
+    assert await client.get_file(FILE_UUID) == (b"x", name)
 
 
 async def test_get_file_without_a_content_disposition_falls_back(client, http):
