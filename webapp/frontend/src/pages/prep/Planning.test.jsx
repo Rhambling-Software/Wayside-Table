@@ -259,6 +259,27 @@ describe("Story arcs (IS-351)", () => {
     expect(planningApi.updateArc).toHaveBeenLastCalledWith("c-1", "a2", { title: "The half key", status: "active", notes: null });
   });
 
+  it("doesn't write over an arc somebody else changed, and loads theirs when asked (#1633)", async () => {
+    const at = (n) => `2026-09-26T11:20:0${n}Z`;
+    const arcs = (title, n) => ({ ...PLANNING, arcs: [{ id: "a2", title, status: "planned", notes: null, sort_order: 1, updated_at: at(n) }] });
+    planningApi.fetchPlanning.mockResolvedValueOnce(arcs("The split key", 1)).mockResolvedValue(arcs("The whole key", 2));
+    planningApi.updateArc.mockRejectedValueOnce(new ApiError("Someone changed this", 409)).mockResolvedValue({});
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit The split key" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Notes" }), "Mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(planningApi.updateArc.mock.lastCall[2]).toMatchObject({ notes: "Mine", expected_updated_at: at(1) });
+    expect(await screen.findByText("Someone else changed this arc while you were editing")).toBeInTheDocument();
+    expect(screen.queryByText("Quest Board couldn’t save the arc")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Mine");
+
+    await userEvent.click(screen.getByRole("button", { name: "Load their changes" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("The whole key"));
+    expect(screen.queryByText("Someone else changed this arc while you were editing")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(planningApi.updateArc.mock.lastCall[2]).toMatchObject({ title: "The whole key", expected_updated_at: at(2) });
+  });
+
   it("deletes with no question, and Undo restores it (PR-019)", async () => {
     planningApi.deleteArc.mockResolvedValue(null);
     planningApi.restoreArc.mockResolvedValue({});

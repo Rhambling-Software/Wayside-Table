@@ -181,6 +181,7 @@ async def test_channel_test_reports_the_bots_real_answer(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
     """The old button reported success on *publishing* — the lie in #369."""
+    campaign.notification_channel_id = "123456789012345678"
     db.add(
         AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
     )
@@ -206,6 +207,7 @@ async def test_channel_test_reports_the_bots_real_answer(
 async def test_a_failing_channel_test_raises_the_banner(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
+    campaign.notification_channel_id = "123456789012345678"
     db.add(
         AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
     )
@@ -247,8 +249,66 @@ async def test_a_non_numeric_channel_id_never_reaches_the_bot(
 
     assert resp.json()["ok"] is False
     bot.post.assert_not_called()
+    # Only typed in the form, so it says nothing about the saved channel.
+    await db.refresh(campaign)
+    assert campaign.discord_delivery_status is None
+
+
+async def test_a_saved_channel_that_is_no_id_raises_the_banner(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    campaign.notification_channel_id = "#general"
+    await db.flush()
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/discord-test", json={"target": "channel"}
+    )
+    assert resp.json()["ok"] is False
     await db.refresh(campaign)
     assert campaign.discord_delivery_status["reason"] == "invalid_id"
+
+
+@pytest.mark.parametrize("answer", [{"ok": True}, {"ok": False, "reason": "forbidden"}])
+async def test_testing_another_channel_leaves_the_saved_ones_state(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, answer
+):
+    """A GM tries a channel before saving it (#1633)."""
+    before = {"state": "failing", "channel_id": "222222222222222222"}
+    campaign.notification_channel_id = "222222222222222222"
+    campaign.discord_delivery_status = before
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+    with patch("httpx.AsyncClient", return_value=_mock_bot(answer)):
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/discord-test",
+            json={"target": "channel", "channel_id": "333333333333333333"},
+        )
+    assert resp.json()["ok"] is answer["ok"]
+    await db.refresh(campaign)
+    assert campaign.discord_delivery_status == before
+
+
+@pytest.mark.parametrize(
+    ("body", "kept"),
+    [
+        ({"notification_channel_id": "333333333333333333"}, False),
+        ({"guild_id": "444444444444444444"}, False),
+        ({"notification_channel_id": "222222222222222222"}, True),
+        ({"description": "The harbour years."}, True),
+    ],
+)
+async def test_changing_the_channel_forgets_what_the_old_one_did(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, body, kept
+):
+    campaign.guild_id = "111111111111111111"
+    campaign.notification_channel_id = "222222222222222222"
+    campaign.discord_delivery_status = {"state": "failing"}
+    await db.flush()
+    resp = await gm_client.patch(f"/api/campaigns/{campaign.id}", json=body)
+    assert resp.status_code == 200
+    await db.refresh(campaign)
+    assert (campaign.discord_delivery_status is not None) is kept
 
 
 async def test_an_older_bot_says_so_rather_than_blaming_the_channel(

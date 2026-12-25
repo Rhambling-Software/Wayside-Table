@@ -12,6 +12,8 @@
  *   server keeps a deleted arc until the undo is no longer offered.
  * - **A change that fails says so against the arcs**, and what was typed stays
  *   (PR-054).
+ * - **An arc somebody else changed meanwhile isn't written over** (#1633):
+ *   what was typed stays until their version is asked for.
  * - **Suggest arcs** is the arc suggester, with each suggestion to Accept.
  */
 
@@ -19,6 +21,7 @@ import { useId, useState } from "react";
 import { Banner, Button, Icon, Section } from "../../../ui/index.js";
 import { createArc, deleteArc, reorderArcs, restoreArc, updateArc } from "../../../api/planning.js";
 import { whyNot } from "../../../utils/plainError.js";
+import { useEditToken } from "../../session/useEditToken.js";
 import { ArcSuggester } from "../tools/ArcsQuests.jsx";
 
 export const ARC_STATUS = [
@@ -28,7 +31,12 @@ export const ARC_STATUS = [
 ];
 const statusWord = (s) => ARC_STATUS.find((x) => x.value === s)?.label ?? s;
 
+const contentOf = (arc) => JSON.stringify([arc?.title, arc?.status, arc?.notes ?? ""]);
+
 function ArcForm({ arc, busy, onSave, onCancel, onDelete }) {
+  // The page reads the arcs again while this is open: saved against the
+  // version whose words these boxes started from.
+  const { token } = useEditToken(contentOf(arc), arc?.updated_at);
   const [title, setTitle] = useState(arc?.title ?? "");
   const [status, setStatus] = useState(arc?.status ?? "planned");
   const [notes, setNotes] = useState(arc?.notes ?? "");
@@ -41,7 +49,7 @@ function ArcForm({ arc, busy, onSave, onCancel, onDelete }) {
       return;
     }
     setError(null);
-    onSave({ title: title.trim(), status, notes: notes.trim() || null });
+    onSave({ title: title.trim(), status, notes: notes.trim() || null, ...(arc ? { expected_updated_at: token } : {}) });
   };
   return (
     <form className="arcform" onSubmit={save}>
@@ -101,19 +109,28 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [failed, setFailed] = useState(null); // { again, error }
+  const [clash, setClash] = useState(false); // somebody else changed the arc being edited
+  const [reads, setReads] = useState(0); // a new form for each time theirs is loaded
   const [said, setSaid] = useState("");
   const [suggesting, setSuggesting] = useState(false);
 
   const arcs = order ? order.map((id) => given.find((a) => a.id === id)).filter(Boolean) : given;
 
+  const edit = (which) => {
+    setEditing(which);
+    setClash(false);
+  };
+
   const attempt = async (fn) => {
     setBusy(true);
     setFailed(null);
+    setClash(false);
     try {
       await fn();
       return true;
     } catch (error) {
-      setFailed({ again: () => attempt(fn), error });
+      if (error?.status === 409) setClash(true);
+      else setFailed({ again: () => attempt(fn), error });
       return false;
     } finally {
       setBusy(false);
@@ -140,13 +157,19 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
     requestAnimationFrame(() => document.getElementById(`arc-grip-${arc.id}`)?.focus());
   };
 
+  const loadTheirs = async () => {
+    await onChanged();
+    setReads((n) => n + 1);
+    setClash(false);
+  };
+
   const remove = async (arc) => {
     const ok = await attempt(async () => {
       await deleteArc(campaignId, arc.id);
       await onChanged();
     });
     if (ok) {
-      setEditing(null);
+      edit(null);
       setNotice({
         title: `Deleted “${arc.title}”`,
         body: "Its notes went with it.",
@@ -168,7 +191,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
         <Button size="sm" variant="ghost" aria-pressed={suggesting} onClick={() => setSuggesting((s) => !s)}>
           Suggest arcs
         </Button>
-        <Button size="sm" onClick={() => setEditing("new")}>
+        <Button size="sm" onClick={() => edit("new")}>
           <Icon name="add" /> Add an arc
         </Button>
       </span>
@@ -220,13 +243,13 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
         <div className="arcnew">
           <ArcForm
             busy={busy}
-            onCancel={() => setEditing(null)}
+            onCancel={() => edit(null)}
             onSave={async (fields) => {
               const ok = await attempt(async () => {
                 await createArc(campaignId, fields);
                 await onChanged();
               });
-              if (ok) setEditing(null);
+              if (ok) edit(null);
             }}
           />
         </div>
@@ -236,17 +259,32 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
           {arcs.map((arc, i) =>
             editing === arc.id ? (
               <li key={arc.id} className="arcs__editing">
+                {clash && (
+                  <Banner
+                    kind="warn"
+                    className="prep__notice"
+                    title="Someone else changed this arc while you were editing"
+                    actions={
+                      <Button size="sm" onClick={loadTheirs}>
+                        Load their changes
+                      </Button>
+                    }
+                  >
+                    Your edits are unsaved. Loading theirs replaces them.
+                  </Banner>
+                )}
                 <ArcForm
+                  key={reads}
                   arc={arc}
                   busy={busy}
-                  onCancel={() => setEditing(null)}
+                  onCancel={() => edit(null)}
                   onDelete={() => remove(arc)}
                   onSave={async (fields) => {
                     const ok = await attempt(async () => {
                       await updateArc(campaignId, arc.id, fields);
                       await onChanged();
                     });
-                    if (ok) setEditing(null);
+                    if (ok) edit(null);
                   }}
                 />
               </li>
@@ -285,7 +323,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
                   >
                     Down
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(arc.id)} aria-label={`Edit ${arc.title}`}>
+                  <Button size="sm" variant="ghost" onClick={() => edit(arc.id)} aria-label={`Edit ${arc.title}`}>
                     Edit
                   </Button>
                 </span>

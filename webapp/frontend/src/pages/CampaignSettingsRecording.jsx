@@ -101,7 +101,7 @@ import {
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import TestTheBot from "./recording-test/TestTheBot.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
-import { landSave } from "../utils/landSave.js";
+import { changedFields, landSave } from "../utils/landSave.js";
 import { plainError, whyNot } from "../utils/plainError.js";
 import { MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS } from "../utils/retentionLimits.js";
 import { readNumber } from "../utils/readNumber.js";
@@ -1440,24 +1440,24 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   );
   const refusal = refusalOf(preview.current);
 
-  const body = () => ({
-    recap_email_enabled: form.recapEmail,
-    recap_in_reminder: form.previously,
-    players_can_add_loot: form.loot,
-    attendance_autofill: form.attendance,
-    transcription_language: form.language || null,
-    highlights_max_quotes: form.quotes === "" ? 0 : Number(form.quotes),
-    highlights_in_discord: form.quoteInDiscord,
-    recording_start_window_minutes: Number(form.startWindow),
-    recording_chime: form.chime,
-    ...retentionChanges(retentionProposal(start), retentionProposal(form)),
+  const bodyOf = (from) => ({
+    recap_email_enabled: from.recapEmail,
+    recap_in_reminder: from.previously,
+    players_can_add_loot: from.loot,
+    attendance_autofill: from.attendance,
+    transcription_language: from.language || null,
+    highlights_max_quotes: from.quotes === "" ? 0 : Number(from.quotes),
+    highlights_in_discord: from.quoteInDiscord,
+    recording_start_window_minutes: Number(from.startWindow),
+    recording_chime: from.chime,
+    ...retentionChanges(retentionProposal(start), retentionProposal(from)),
   });
   const windowError = startWindowError(form.startWindow);
   // Said once Save has been pressed, not while the field is half-typed.
   const [showWindowError, setShowWindowError] = useState(false);
 
   const save = useAsync(async () => {
-    const updated = await updateCampaign(campaignId, body());
+    const updated = await updateCampaign(campaignId, changedFields(bodyOf(start), bodyOf(form)));
     const next = seed(updated);
     setStart(next);
     setForm((now) => landSave(now, form, next));

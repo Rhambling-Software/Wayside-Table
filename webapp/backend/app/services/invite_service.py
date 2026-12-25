@@ -37,6 +37,7 @@ from app.models.campaign_invite import (
     InviteRedemption,
 )
 from app.models.user import User
+from app.services import member_lock
 
 #: The one answer for every invite that does not open anything. Shared by the
 #: preview, the Join box and the sign-up gate so none of them can drift into
@@ -165,6 +166,8 @@ async def redeem_invite(db: AsyncSession, code: str, user: User) -> Redemption:
     if not _campaign_accepts_joins(campaign):
         raise InviteRefused()
 
+    # The invite's own lock doesn't hold off a second, different invite.
+    await member_lock.lock(db, campaign.id, user.id)
     is_member = await db.scalar(
         select(CampaignMember.user_id).where(
             CampaignMember.campaign_id == campaign.id,
@@ -369,7 +372,9 @@ async def approve_join_request(
     ``actor_id`` is whoever pressed Approve, and is only used to keep them out
     of the "someone joined" notification they just caused (#655).
     """
-    existing = await db.get(CampaignMember, (request.campaign_id, request.user_id))
+    campaign_id, user_id = request.campaign_id, request.user_id
+    await member_lock.lock(db, campaign_id, user_id)
+    existing = await db.get(CampaignMember, (campaign_id, user_id))
     if existing is None:
         db.add(
             CampaignMember(
@@ -388,7 +393,8 @@ async def approve_join_request(
         await notification_service.notify_member_joined(
             db, request.campaign_id, request.user_id, actor_id=actor_id
         )
-    await db.delete(request)
+    # By its person, not by the row: another GM may have just answered it.
+    await clear_join_request(db, campaign_id, user_id)
     await db.flush()
 
 

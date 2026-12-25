@@ -33,6 +33,7 @@ from sqlalchemy.orm import selectinload
 from app.models.campaign import CampaignMember
 from app.models.campaign_character import CampaignCharacter, SessionCharacterOverride
 from app.models.lore_entry import LoreEntry
+from app.services import member_lock
 
 
 #: Most misspellings one character may be listed under (#579).
@@ -437,6 +438,16 @@ async def set_active(
     partial unique index rejects two active rows, and Postgres checks it per
     statement, not at commit.
     """
+    await member_lock.lock(db, campaign_id, user_id)
+    # Read again now that nobody else is changing them.
+    await db.execute(
+        select(CampaignCharacter)
+        .where(
+            CampaignCharacter.campaign_id == campaign_id,
+            CampaignCharacter.user_id == user_id,
+        )
+        .execution_options(populate_existing=True)
+    )
     characters = await list_characters(db, campaign_id, user_id)
     target = next((c for c in characters if c.id == character_id), None)
     if target is None:

@@ -33,6 +33,7 @@ from app.schemas.campaign import (
 )
 from app.names.pronouns import PronounMix, parse_mix
 from app.services import (
+    member_lock,
     campaign_character_service,
     game_system_service,
     settings_service,
@@ -792,6 +793,13 @@ async def update_campaign(
 
         await line_of_the_night.close_unopened_votes(db, campaign.id)
 
+    if any(
+        key in fields and fields[key] != getattr(campaign, key)
+        for key in ("guild_id", "notification_channel_id")
+    ):
+        # What it says is about the channel the campaign had.
+        campaign.discord_delivery_status = None
+
     for field, value in fields.items():
         setattr(campaign, field, value)
     await db.commit()
@@ -1022,6 +1030,7 @@ async def add_member(
     ``actor_id`` is whoever did the adding; it only keeps them out of the
     "someone joined" notification their own click produced (#655).
     """
+    await member_lock.lock(db, campaign_id, user_id)
     existing = await db.execute(
         select(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -1394,6 +1403,7 @@ async def assign_unlinked_member(
     from app.models.unlinked_member import UnlinkedMember
     from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 
+    await member_lock.lock(db, campaign_id, user_id)
     existing = await db.scalar(
         select(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,

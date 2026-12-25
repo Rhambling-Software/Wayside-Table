@@ -48,7 +48,7 @@ import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
 import { fetchConvertStatsQueue, startLoreDraft, updateCampaign } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
-import { landSave } from "../utils/landSave.js";
+import { changedFields, landSave } from "../utils/landSave.js";
 import { whyNot } from "../utils/plainError.js";
 import { ENTRY_TYPE_LABELS } from "../entryTypes.js";
 import { LEVELS_BY_MILESTONE, LEVELS_BY_XP } from "../vocabulary.js";
@@ -583,32 +583,35 @@ function GeneralForm({ campaignId, campaign }) {
 
   const set = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
 
-  const save = useAsync(async () => {
-    const minutes = remindersToMinutes(form.reminders);
-    const quorum = parseInt(form.quorum, 10);
-    const hours = parseInt(form.voteHours, 10);
-    const updated = await updateCampaign(campaignId, {
-      name: form.name.trim(),
+  const bodyOf = (from) => {
+    const quorum = parseInt(from.quorum, 10);
+    const hours = parseInt(from.voteHours, 10);
+    return {
+      name: from.name.trim(),
       // Linking a registry system leaves nothing for the free-text column to
       // say — the resolved name comes from the link — and leaving it behind is
       // how a "Linked" mark ends up beside stale text nobody can see to fix.
-      game_system: form.systemId ? null : form.freeText.trim() || null,
-      game_system_id: form.systemId || null,
-      description: form.description.trim() || null,
-      timezone: form.timezone || null,
-      reminder_offsets_minutes: minutes,
-      rsvp_nudge_minutes: nudgeToMinutes(form.nudge),
+      game_system: from.systemId ? null : from.freeText.trim() || null,
+      game_system_id: from.systemId || null,
+      description: from.description.trim() || null,
+      timezone: from.timezone || null,
+      reminder_offsets_minutes: remindersToMinutes(from.reminders),
+      rsvp_nudge_minutes: nudgeToMinutes(from.nudge),
       quorum_min_players: quorum > 0 ? quorum : null,
       vote_auto_close_hours: hours > 0 ? hours : null,
-      advancement: form.advancement,
+      advancement: from.advancement,
       // Sent only for a 5e campaign; any other system has no use for it.
-      ...(is5e ? { dnd5e_rules: form.dnd5eRules } : {}),
+      ...(is5e ? { dnd5e_rules: from.dnd5eRules } : {}),
       // Only the selected system's own options are sent.
       ...(sheetOptions.length
-        ? { sheet_options: Object.fromEntries(sheetOptions.map((o) => [o.key, form.sheetOptions[o.key] ?? o.default ?? false])) }
+        ? { sheet_options: Object.fromEntries(sheetOptions.map((o) => [o.key, from.sheetOptions[o.key] ?? o.default ?? false])) }
         : {}),
-      line_of_the_night_mode: form.lineOfTheNight,
-    });
+      line_of_the_night_mode: from.lineOfTheNight,
+    };
+  };
+
+  const save = useAsync(async () => {
+    const updated = await updateCampaign(campaignId, changedFields(bodyOf(start), bodyOf(form)));
     // What the server made of it is what the form now holds, so the next
     // "unsaved" is measured against what was actually stored. A field changed
     // while this was on its way keeps what was typed (#1682).

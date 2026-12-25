@@ -1206,6 +1206,11 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 }
 ```
 
+A setting that always has a value, such as `name` or `recording_chime`, can be
+left out but not sent as `null` (`422`). Changing `guild_id` or
+`notification_channel_id` clears the Discord delivery status, which was about
+the old channel.
+
 `voice_channel_id` (D159, #736) is the campaign's Discord voice channel, a
 numeric snowflake like `notification_channel_id` (anything else is `422`;
 `null` clears it). It comes back on `CampaignResponse` to GMs only, like the
@@ -2123,7 +2128,7 @@ Tests one half of a campaign's Discord setup, the notification channel or the we
 
 `guild_id` and `channel_id` are at most 30 characters, `webhook_url` at most 500. A field left out falls back to the value stored on the campaign, so a GM can test an edit before saving it.
 
-**Response `200`:** `{ "ok": true }` when the test message was sent, otherwise `{ "ok": false, "error": "string" }`. A failed test is still a `200`. For `channel`, the result is also saved as the campaign's Discord delivery status, except when the bot can't be reached.
+**Response `200`:** `{ "ok": true }` when the test message was sent, otherwise `{ "ok": false, "error": "string" }`. A failed test is still a `200`. For `channel`, the result is also saved as the campaign's Discord delivery status when the channel tested is the campaign's saved one, except when the bot can't be reached.
 
 Messages in `error`:
 
@@ -6443,7 +6448,10 @@ cards back when they are next read. **Response `200`:** `PlanningPin`.
   a new arc goes after every arc, deleted ones included, so an Undo never lands
   on top of it. **`201`:** `Arc`.
 - `PATCH /api/campaigns/{campaign_id}/planning/arcs/{arc_id}`:
-`{title?, status?, notes?, sort_order?}`. **`404`** a deleted arc.
+`{title?, status?, notes?, sort_order?, expected_updated_at?}`. `notes: null`
+  clears them. Send the arc's `updated_at` as `expected_updated_at` to get a
+  **`409`** instead of writing over someone else's change; moving an arc doesn't
+  count as one. **`404`** a deleted arc.
 - `DELETE /api/campaigns/{campaign_id}/planning/arcs/{arc_id}`: **a soft delete**
   (IS-351: undone from a banner, not confirmed first, PR-019). Deleting again
   changes nothing. **`204`**.
@@ -8555,7 +8563,7 @@ Drafts a stat block for a person or creature page with the campaign's language m
 
 ### `GET /api/campaigns/{campaign_id}/wiki/convert-stats/queue`
 
-Lists the NPC and creature pages that can go through the stat conversion. A page is listed when the campaign's game system has a stat block for it and the page has no stats and no sheet yet. A bot suggestion isn't listed.
+Lists the NPC and creature pages that can go through the stat conversion. A page is listed when the campaign's game system has a stat block for it and the page has no stats and no sheet yet. A bot suggestion or a page in the bin isn't listed.
 
 **Auth:** `require_gm`.
 

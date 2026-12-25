@@ -21,6 +21,7 @@ import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.campaign import Campaign
 from app.models.campaign_arc import CampaignArc
@@ -387,6 +388,9 @@ async def reorder_arcs(
     rest = [arc for arc in live if arc.id not in known]
     for position, arc in enumerate([*named, *rest], start=1):
         arc.sort_order = position
+        # Moving an arc is no change to its words, so the version somebody
+        # editing it holds stays good. Named in the write, or onupdate moves it.
+        flag_modified(arc, "updated_at")
     await db.commit()
     return await live_arcs(db, campaign_id)
 

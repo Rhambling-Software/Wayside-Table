@@ -85,6 +85,7 @@ from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.checks import INT_MAX, never_null
 from app.schemas.world_calendar import WorldDate
 from app.schemas.planning import ArcOrderBody
 from app.schemas.session import CampaignNoteEntry, SessionListItem
@@ -663,6 +664,7 @@ class MilestoneUpdate(BaseModel):
     milestone_date: datetime | None = None
     icon: str | None = Field(default=None, max_length=100)
 
+    _given = never_null("title")
     _check_icon = field_validator("icon")(_validate_milestone_icon)
 
 
@@ -693,6 +695,8 @@ class NPCUpdate(BaseModel):
     description: str | None = None
     tags: list[str] | None = None
     session_ids: list[uuid.UUID] | None = None
+
+    _given = never_null("name")
 
 
 class NPCResponse(BaseModel):
@@ -1900,9 +1904,11 @@ async def campaign_discord_test(
     about, since a bad channel ID fails well after that point. The bot resolves
     the channel and posts before answering, so "sent" means sent.
 
-    A channel result is also written to ``discord_delivery_status``: a passing
-    test is the cheapest way to clear a stale warning, and a failing one puts the
-    banner up immediately rather than waiting for the next real notification.
+    The result for the campaign's saved channel is also written to
+    ``discord_delivery_status``: a passing test is the cheapest way to clear a
+    stale warning, and a failing one puts the banner up immediately rather than
+    waiting for the next real notification. A channel that is only typed in the
+    form says nothing about where the campaign's posts go.
     """
     import httpx
 
@@ -1950,21 +1956,21 @@ async def campaign_discord_test(
     guild_id = (data.guild_id or campaign.guild_id or "").strip()
     if not channel_id:
         return {"ok": False, "error": "No notification channel ID to test."}
+
+    async def record(**outcome) -> None:
+        if channel_id != (campaign.notification_channel_id or "").strip():
+            return
+        await discord_delivery_service.record_delivery_status(
+            db, campaign_id, channel_id=channel_id, event_type="test", **outcome
+        )
+
     if not channel_id.isdigit():
         message = (
             "That notification channel ID isn't a Discord channel ID — it must "
             "be digits only. Turn on Developer Mode in Discord, then right-click "
             "the channel and choose Copy Channel ID."
         )
-        await discord_delivery_service.record_delivery_status(
-            db,
-            campaign_id,
-            state="failing",
-            reason="invalid_id",
-            channel_id=channel_id,
-            event_type="test",
-            message=message,
-        )
+        await record(state="failing", reason="invalid_id", message=message)
         return {"ok": False, "error": message}
 
     bot_url = await settings_service.get_bot_url(db)
@@ -2015,26 +2021,14 @@ async def campaign_discord_test(
         return {"ok": False, "error": "The bot returned an unreadable response."}
 
     if body.get("ok"):
-        await discord_delivery_service.record_delivery_status(
-            db,
-            campaign_id,
+        await record(
             state="ok",
-            channel_id=channel_id,
-            event_type="test",
             message="A test message was posted to this channel successfully.",
         )
         return {"ok": True}
 
     message = str(body.get("message") or "The bot could not post to that channel.")
-    await discord_delivery_service.record_delivery_status(
-        db,
-        campaign_id,
-        state="failing",
-        reason=body.get("reason"),
-        channel_id=channel_id,
-        event_type="test",
-        message=message,
-    )
+    await record(state="failing", reason=body.get("reason"), message=message)
     return {"ok": False, "error": message}
 
 
@@ -3064,6 +3058,12 @@ async def add_member(
     name is the same decision as approving their request, and an owner who can
     do one but not the other would only be sent round to the invite link.
     """
+    person = await db.get(User, body.user_id)
+    if person is None or person.is_system:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that person. Search for them again.",
+        )
     try:
         await campaign_service.add_member(
             db, campaign_id, body.user_id, actor_id=current_user.id
@@ -5902,6 +5902,8 @@ class QuestDetailsUpdate(BaseModel):
     ended_session_id: uuid.UUID | None = None
     objectives: list[QuestObjectiveIn] | None = Field(default=None, max_length=50)
 
+    _given = never_null("main")
+
 
 async def _quest_details_out(db, campaign_id, entry, details, reader) -> dict:
     viewer = reader.viewer
@@ -8020,7 +8022,7 @@ async def list_convert_stats_queue(
     An entry is eligible when: the campaign's creature sheet definition names
     draft fields (lane 11 PR 7: a linked system with a stat block of its own),
     and the entry has no block yet — no ``stats`` and no sheet (not already
-    converted). Pending bot proposals are excluded. Returns a light list
+    converted). Pending bot proposals and pages in the bin are excluded. Returns a light list
     (id, title, entry_type) ordered by title. Returns [] when there is nothing
     to convert into.
     """
@@ -8040,6 +8042,7 @@ async def list_convert_stats_queue(
             LoreEntry.entry_type.in_([LoreType(t) for t in covered]),
             LoreEntry.stats.is_(None),
             LoreEntry.proposed_by_bot.is_(False),
+            LoreEntry.deleted_at.is_(None),
             ~sel(CharacterSheet.id)
             .where(CharacterSheet.lore_entry_id == LoreEntry.id)
             .exists(),
@@ -10343,7 +10346,9 @@ class ArcUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     status: str | None = Field(default=None)
     notes: str | None = Field(default=None)
-    sort_order: int | None = Field(default=None)
+    sort_order: int | None = Field(default=None, ge=-INT_MAX, le=INT_MAX)
+    # The version the editor loaded (#1633), as for a session's beat notes.
+    expected_updated_at: datetime | None = None
 
 
 class ArcResponse(BaseModel):
@@ -10467,6 +10472,7 @@ async def update_arc(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that arc. Check the link and try again.",
         )
+    require_unmodified_since(arc.updated_at, data.expected_updated_at, what="story arc")
     if data.title is not None:
         arc.title = data.title
     if data.status is not None:
@@ -10477,7 +10483,7 @@ async def update_arc(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Quest Board doesn't recognize the status “{data.status}”.",
             )
-    if data.notes is not None:
+    if "notes" in data.model_fields_set:  # null clears them
         arc.notes = data.notes
     if data.sort_order is not None:
         arc.sort_order = data.sort_order

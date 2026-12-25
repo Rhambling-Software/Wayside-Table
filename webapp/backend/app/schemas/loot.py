@@ -16,6 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.loot import XpAwardScope
+from app.schemas.checks import INT_MAX, never_null
 
 
 class HolderIn(BaseModel):
@@ -61,7 +62,7 @@ class PageRef(BaseModel):
 
 class LootCreate(BaseModel):
     name: str = Field(min_length=1, max_length=300)
-    qty: int = Field(default=1, ge=1)
+    qty: int = Field(default=1, ge=1, le=INT_MAX)
     est_value: str | None = Field(default=None, max_length=100)
     currency: str | None = Field(default=None, max_length=30)
     holder_user_id: uuid.UUID | None = None  # legacy; NULL = party pool
@@ -76,7 +77,7 @@ class LootUpdate(BaseModel):
     """All fields optional; unset fields are left unchanged."""
 
     name: str | None = Field(default=None, min_length=1, max_length=300)
-    qty: int | None = Field(default=None, ge=1)
+    qty: int | None = Field(default=None, ge=1, le=INT_MAX)
     est_value: str | None = Field(default=None, max_length=100)
     currency: str | None = Field(default=None, max_length=30)
     notes: str | None = Field(default=None, max_length=5000)
@@ -84,6 +85,8 @@ class LootUpdate(BaseModel):
     party_id: uuid.UUID | None = None
     lore_entry_id: uuid.UUID | None = None
     """IS-119: the item's page, once it is notable (null unlinks it)."""
+
+    _given = never_null("name", "qty")
 
 
 class LootTransfer(BaseModel):
@@ -131,7 +134,7 @@ class LootResponse(BaseModel):
 
 
 class XpCreate(BaseModel):
-    amount: int
+    amount: int = Field(ge=-INT_MAX, le=INT_MAX)
     scope: XpAwardScope
     member_user_id: uuid.UUID | None = None  # legacy
     character_id: uuid.UUID | None = None

@@ -13,6 +13,7 @@ The LLM is mocked at ``audio_service.generate_structured_text`` (same seam the
 """
 
 import json
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -79,6 +80,7 @@ async def _make_npc(
     sidebar_fields: list[dict] | None = None,
     stats: dict | None = None,
     proposed_by_bot: bool = False,
+    deleted_at: datetime | None = None,
 ) -> LoreEntry:
     entry = LoreEntry(
         campaign_id=campaign.id,
@@ -88,6 +90,7 @@ async def _make_npc(
         sidebar_fields=list(sidebar_fields) if sidebar_fields is not None else [],
         stats=stats,
         proposed_by_bot=proposed_by_bot,
+        deleted_at=deleted_at,
     )
     db.add(entry)
     await db.flush()
@@ -397,6 +400,10 @@ async def test_convert_stats_queue_lists_only_eligible_unconverted(
     await _make_npc(db, dnd5e_campaign, title="Town", entry_type=LoreType.settlement)
     # Not eligible: pending bot proposal.
     await _make_npc(db, dnd5e_campaign, title="Proposal", proposed_by_bot=True)
+    # Not eligible: in the bin, where it can't be converted (#1633).
+    await _make_npc(
+        db, dnd5e_campaign, title="Binned", deleted_at=datetime.now(timezone.utc)
+    )
 
     resp = await gm_client.get(
         f"/api/campaigns/{dnd5e_campaign.id}/wiki/convert-stats/queue"

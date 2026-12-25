@@ -423,7 +423,7 @@ describe("Recording · after a session", () => {
     ).toBeInTheDocument();
   });
 
-  it("sends what the form holds, and nothing another section owns", async () => {
+  it("sends what was changed, and nothing another section owns", async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -433,12 +433,8 @@ describe("Recording · after a session", () => {
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     const [, body] = api.updateCampaign.mock.calls[0];
-    expect(body).toMatchObject({
-      recap_email_enabled: false,
-      attendance_autofill: "auto_apply",
-      transcription_language: "en",
-      highlights_max_quotes: 8,
-    });
+    // Only what was changed: another GM may have saved the rest meanwhile (#1633).
+    expect(body).toEqual({ recap_email_enabled: false, attendance_autofill: "auto_apply" });
     expect(Object.keys(body)).not.toContain("discord_webhook_url");
     // Not shown any more (D98), so not re-sent either: whatever it holds stays.
     expect(Object.keys(body)).not.toContain("journal_entry_enabled");

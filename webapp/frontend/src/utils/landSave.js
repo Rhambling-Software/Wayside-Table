@@ -22,5 +22,14 @@ export function landSave(now, sent, saved) {
   return next;
 }
 
+/**
+ * What a save has to send: the fields of `body` that differ from `saved`, the
+ * request the form would have made as it was loaded. Sending the rest as well
+ * would put back whatever another GM changed since (#1633).
+ */
+export function changedFields(saved, body) {
+  return Object.fromEntries(Object.entries(body).filter(([key, value]) => !same(value, saved[key])));
+}
+
 /** The same for a value with no fields of its own, such as a list saved whole. */
 export const landWhole = (now, sent, saved) => (same(now, sent) ? saved : now);

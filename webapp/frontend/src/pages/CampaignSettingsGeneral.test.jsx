@@ -385,20 +385,8 @@ describe("General · saving (CA-075)", () => {
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     const [id, body] = api.updateCampaign.mock.calls[0];
     expect(id).toBe(CAMPAIGN);
-    expect(body).toEqual({
-      name: "The Amberwake Accord, second season",
-      game_system: null,
-      game_system_id: PF2E.id,
-      description: campaign().description,
-      timezone: "America/Chicago",
-      // Largest first, as the server stores them.
-      reminder_offsets_minutes: [4320, 120],
-      quorum_min_players: 4,
-      vote_auto_close_hours: 48,
-      advancement: "xp",
-      line_of_the_night_mode: "gm",
-      rsvp_nudge_minutes: null,
-    });
+    // Only what was changed: another GM may have saved the rest meanwhile (#1633).
+    expect(body).toEqual({ name: "The Amberwake Accord, second season", vote_auto_close_hours: 48 });
     // Discord, retention and the rest of the campaign are other sections'.
     expect(Object.keys(body)).not.toContain("discord_webhook_url");
     expect(Object.keys(body)).not.toContain("transcript_retention_mode");

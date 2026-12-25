@@ -1,9 +1,15 @@
 import re
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from app.models.campaign import (
     RECORDING_START_WINDOW_DEFAULT_MINUTES,
@@ -11,6 +17,7 @@ from app.models.campaign import (
     AttendanceAutofillMode,
     MemberRole,
 )
+from app.schemas.checks import INT_MAX, never_null
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.settings_service import (
     AUDIO_RETENTION_MODES,
@@ -137,8 +144,17 @@ class OneShotSpec(BaseModel):
     when_text: str | None = Field(default=None, max_length=200)
 
 
+def _named(value: str) -> str:
+    if not value.strip():
+        raise ValueError("Give the campaign a name.")
+    return value.strip()
+
+
+CampaignName = Annotated[str, Field(max_length=200), AfterValidator(_named)]
+
+
 class CampaignCreate(BaseModel):
-    name: str = Field(max_length=200)
+    name: CampaignName
     game_system: str | None = Field(default=None, max_length=100)
     game_system_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=5000)
@@ -148,7 +164,7 @@ class CampaignCreate(BaseModel):
     timezone: str | None = Field(default=None, max_length=100)
     reminder_offsets_minutes: list[int] | None = None
     vote_notification_mode: str | None = None
-    vote_auto_close_hours: int | None = None
+    vote_auto_close_hours: int | None = Field(default=None, ge=1, le=INT_MAX)
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
@@ -222,7 +238,7 @@ class CampaignCreate(BaseModel):
 
 
 class CampaignUpdate(BaseModel):
-    name: str | None = Field(default=None, max_length=200)
+    name: CampaignName | None = None
     game_system: str | None = Field(default=None, max_length=100)
     game_system_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=5000)
@@ -234,8 +250,8 @@ class CampaignUpdate(BaseModel):
     timezone: str | None = Field(default=None, max_length=100)
     reminder_offsets_minutes: list[int] | None = None
     vote_notification_mode: str | None = None
-    vote_auto_close_hours: int | None = None
-    quorum_min_players: int | None = Field(default=None, ge=1)
+    vote_auto_close_hours: int | None = Field(default=None, ge=1, le=INT_MAX)
+    quorum_min_players: int | None = Field(default=None, ge=1, le=INT_MAX)
     # D303 (#1158): minutes before a confirmed session the automatic "who has
     # not answered" nudge goes. Null turns it off, so absent leaves it alone
     # (``exclude_unset``) and an explicit null is a choice.
@@ -275,6 +291,18 @@ class CampaignUpdate(BaseModel):
     # leaves it alone; null is refused (the column has no "unset").
     recording_start_window_minutes: int | None = Field(
         default=None, ge=0, le=RECORDING_START_WINDOW_MAX_MINUTES
+    )
+
+    _given = never_null(
+        "name",
+        "recap_email_enabled",
+        "journal_entry_enabled",
+        "players_can_add_loot",
+        "highlights_max_quotes",
+        "highlights_in_discord",
+        "attendance_autofill",
+        "recording_chime",
+        "recap_in_reminder",
     )
 
     @field_validator("recording_start_window_minutes")
