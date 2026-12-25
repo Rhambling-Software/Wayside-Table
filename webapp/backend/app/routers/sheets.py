@@ -232,6 +232,7 @@ async def _import_answer(
     replace: bool = False,
     for_user_id: uuid.UUID | None = None,
     character_id: uuid.UUID | None = None,
+    request_id: uuid.UUID | None = None,
 ):
     try:
         try:
@@ -246,6 +247,7 @@ async def _import_answer(
                 replace=replace,
                 for_user_id=for_user_id,
                 character_id=character_id,
+                request_id=request_id,
             )
         except SheetChanged as exc:
             ctx = await sheet_service.open_page_sheet(db, campaign_id, entry_id, user)
@@ -388,6 +390,7 @@ async def import_pathbuilder_character_json(
     commit: bool = Query(default=False),
     for_user_id: uuid.UUID | None = Query(default=None),
     character_id: uuid.UUID | None = Query(default=None),
+    request_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
@@ -407,6 +410,7 @@ async def import_pathbuilder_character_json(
         commit=commit,
         for_user_id=for_user_id,
         character_id=character_id,
+        request_id=request_id,
     )
 
 
@@ -418,6 +422,7 @@ async def import_pathbuilder_character_pdf(
     commit: bool = Query(default=False),
     for_user_id: uuid.UUID | None = Query(default=None),
     character_id: uuid.UUID | None = Query(default=None),
+    request_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
@@ -435,6 +440,7 @@ async def import_pathbuilder_character_pdf(
         commit=commit,
         for_user_id=for_user_id,
         character_id=character_id,
+        request_id=request_id,
     )
 
 

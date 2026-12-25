@@ -115,7 +115,7 @@ export default function History() {
     } catch (e) {
       setNotice({
         kind: "warn",
-        title: e?.status === 409 ? "It is in a sheet" : "That didn’t work",
+        title: "That didn’t work",
         body: plainError(e, `${whyNot(e, "do that")} Nothing changed.`),
       });
     } finally {

@@ -36,6 +36,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
+from app.models.campaign_character import CampaignCharacter
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.content_pack import utcnow
 from app.models.reference_entry import ReferenceEntry
@@ -565,6 +566,7 @@ async def run(
     character_id: uuid.UUID | None = None,
     source: str = SOURCE,
     baseline: Mapping[str, set[tuple[str, str]]] | None = None,
+    request_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Preview (or, with *commit*, make or update) the page's sheet from
     *read*, which takes the pack's ``imports.pathbuilder`` map and answers an
@@ -574,19 +576,25 @@ async def run(
     makes its page, links it to *for_user_id* (or the caller) or to the
     named *character_id* that has no page yet, and makes the sheet, all in
     the caller's one transaction. The rules for who may are Start a
-    character's (``sheet_creation.who_for``).
+    character's (``sheet_creation.who_for``). The same *request_id* again
+    answers with the character the first made (#1753).
 
     Refusals are :class:`SheetError` (the router answers ``{"detail"}``)."""
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(user.id)
     new_for: tuple[uuid.UUID, uuid.UUID | None] | None = None
+    made: CharacterSheet | None = None
     if entry_id is None:
         if not viewer.is_member:
             raise SheetError("You are not a member of this campaign", 403)
         for_user, character = await sheet_creation.who_for(
             db, campaign_id, roster, viewer, user, for_user_id, character_id
         )
-        if character is not None and character.lore_entry_id is not None:
+        if commit:
+            made = await sheet_creation.made_by_request(
+                db, campaign_id, user, request_id, "active"
+            )
+        if made is None and character is not None and character.lore_entry_id:
             raise SheetError(HAS_A_PAGE, 409)
         new_for = (for_user, character.id if character is not None else None)
         # Not added to the session: it stands in for the page until the
@@ -793,7 +801,18 @@ async def run(
     )
     kind = "foundry" if source == foundry.SOURCE else "import"
     body = {"data": dict(change.data), "entries": items}
-    if new_for is not None:
+    if made is not None:
+        ctx = await sheet_service.open_sheet(db, campaign_id, made.id, user)
+        out["character_id"] = await db.scalar(
+            select(CampaignCharacter.id).where(
+                CampaignCharacter.campaign_id == campaign_id,
+                CampaignCharacter.lore_entry_id == made.lore_entry_id,
+            )
+        )
+        out["lore_entry_id"] = made.lore_entry_id
+        out["sheet"] = await sheet_service.sheet_out(db, ctx)
+        out["sheet_id"] = str(made.id)
+    elif new_for is not None:
         name = (
             str(result.source_ref.get("name") or change.data.get("name") or "").strip()
             or "New character"
@@ -814,7 +833,10 @@ async def run(
                 page.id,
                 user,
                 body,
-                source_ref=change.source_ref,
+                source_ref={
+                    **change.source_ref,
+                    **({"request_id": str(request_id)} if request_id else {}),
+                },
                 version_kind=kind,
                 version_summary=summary,
             )

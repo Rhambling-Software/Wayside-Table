@@ -319,6 +319,24 @@ describe("RevealByField (IS-420, D206)", () => {
     expect(takeSheetBack).toHaveBeenCalledWith("camp1", "sheet-odile");
   });
 
+  it("tells the page about a take-back that worked when the showing after it did not (#1753)", async () => {
+    fetchSheetReveal.mockResolvedValue(REVEAL);
+    takeSheetBack.mockReset().mockResolvedValue({ shown_groups: ["identity"], revoked: [] });
+    showSheetToTable.mockReset().mockRejectedValueOnce(new Error("network down")).mockResolvedValue({ shown_groups: [], reveal_id: null });
+    const user = userEvent.setup();
+    const { onDone, onClose } = renderDialog();
+    await user.click(await screen.findByRole("checkbox", { name: "Perception and senses" }));
+    await user.click(screen.getByRole("checkbox", { name: "Strikes: names only" }));
+    await user.click(screen.getByRole("button", { name: "Show it" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("What you unticked is taken back, but nothing new was shown.");
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    // Again: only what is left to do.
+    await user.click(screen.getByRole("button", { name: "Show it" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(takeSheetBack).toHaveBeenCalledTimes(1);
+  });
+
   it("says what the server refused, and keeps the dialog", async () => {
     fetchSheetReveal.mockResolvedValue(REVEAL);
     const refused = Object.assign(new Error("Some of that can't be shown."), {

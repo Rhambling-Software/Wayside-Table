@@ -276,6 +276,13 @@ describe("sheet definitions", () => {
 
 /* ── Browse (ADMIN-11b, #1241) ────────────────────────────────────────────── */
 
+it("says a pack removed here goes from every campaign (#1753)", async () => {
+  packsApi.listPacks.mockResolvedValue([PLAYER_CORE]);
+  renderPage();
+  await userEvent.click(within(await screen.findByTestId("pack-row")).getByRole("button", { name: "Remove" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("go from every campaign’s look-ups and from the table.");
+});
+
 describe("Browse", () => {
   it("is a link on each pack, active or switched off, to that pack's records", async () => {
     packsApi.listPacks.mockResolvedValue([PLAYER_CORE, { ...PLAYER_CORE, id: "p-off", name: "Old pack", status: "disabled" }]);

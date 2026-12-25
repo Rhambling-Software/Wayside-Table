@@ -80,6 +80,7 @@ import {
 import { makeEd } from "./ed.js";
 import { capitalise, makeModel, rowName } from "./model.js";
 import { useSheetEditor } from "./useSheetEditor.js";
+import { newId } from "../../utils/newId.js";
 import "./Sheet.css";
 
 const shell = "qb charsheet sc";
@@ -98,7 +99,10 @@ export function NewCharacter() {
     if (search.get("name")) out.name = search.get("name");
     return out;
   }, [search]);
-  const start = useAsync(() => startCharacter(campaignId, body));
+  // One id for every try: a repeat after a lost answer carries on the character
+  // the first one made, rather than starting another (#1753).
+  const [requestId] = useState(newId);
+  const start = useAsync(() => startCharacter(campaignId, { ...body, request_id: requestId }));
   const { run, retry } = start;
   const go = useCallback(
     (found) => {
@@ -650,6 +654,7 @@ function StartCharacterPage() {
         <SaveState
           blank
           state={editor.state.refusal ? "failed" : save}
+          note={editor.state.refusal ? "Not saved. That part of the sheet is the GM’s to change." : undefined}
           at={editor.state.savedAt ?? undefined}
           onRetry={editor.retry}
         />

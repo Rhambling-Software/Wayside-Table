@@ -98,11 +98,12 @@ export function currentOf(raw, max) {
 /**
  * The page's hand on the hot half: `apply(ops)`, `rest(key, body)`, `busy`
  * while a write is in flight, and the last `error` (the text of a refusal).
- * `onHot(answer)` lays each answer over the sheet. Polls while `enabled`.
+ * `onHot(answer)` lays each answer over the sheet. Polls while `enabled`, until
+ * the sheet is gone or no longer this reader's (`onGone`).
  */
 const isLockRefusal = (e) => e?.status === 403 && /locked by the GM/i.test(e?.message ?? "");
 
-export function useHotHalf({ campaignId, sheetId, rev, onHot, onRefused, enabled = true }) {
+export function useHotHalf({ campaignId, sheetId, rev, onHot, onRefused, onGone, enabled = true }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const revRef = useRef(rev);
@@ -151,8 +152,13 @@ export function useHotHalf({ campaignId, sheetId, rev, onHot, onRefused, enabled
       try {
         const answer = await fetchSheetResources(campaignId, sheetId, { sinceRev: revRef.current });
         if (!stopped && answer) onHot(answer);
-      } catch {
-        // A 304 is "nothing moved"; anything else, the next tick asks again.
+      } catch (e) {
+        // A 304 is "nothing moved". Not theirs to read any more, or gone: the
+        // page is told, and nothing asks again (#1753). Anything else, the
+        // next tick asks again.
+        if (stopped || (e?.status !== 403 && e?.status !== 404)) return;
+        stop();
+        onGone?.();
       }
     };
     const timer = setInterval(tick, POLL_MS);
@@ -160,12 +166,13 @@ export function useHotHalf({ campaignId, sheetId, rev, onHot, onRefused, enabled
       if (document.visibilityState === "visible") tick();
     };
     document.addEventListener("visibilitychange", onVisible);
-    return () => {
+    const stop = () => {
       stopped = true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [enabled, campaignId, sheetId, onHot]);
+    return stop;
+  }, [enabled, campaignId, sheetId, onHot, onGone]);
 
   return { apply, rest, busy, error, clearError: () => setError(null) };
 }

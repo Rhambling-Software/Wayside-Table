@@ -25,6 +25,7 @@ import { markOfBool, markOfRank, profPathOf, termsText } from "./Compact.jsx";
 import { LockedChip } from "./EditFields.jsx";
 import { fieldOf, figure, preparedCaster, preparedSlot, spellRank, words } from "./Fields.jsx";
 import { rowName } from "./model.js";
+import { WikiText } from "../../wiki/WikiText.jsx";
 import { focusIfLost } from "../../utils/focusSoon.js";
 
 export const PAPER_STYLES = new Set([
@@ -167,7 +168,8 @@ function Shield({ model, items, title, hot }) {
   const shield = shields[0] ?? null;
   const on = shield ? Boolean(shield.fields?.equipped) : false;
   const bonusItem = rest.find((it) => it.path.endsWith(".shield"));
-  const canToggle = Boolean(hot && shield && shield.id != null);
+  const locked = Boolean(hot?.isLocked?.("inventory"));
+  const canToggle = Boolean(hot && !locked && shield && shield.id != null);
   const toggle = () => press(hot, { path: "inventory", row: String(shield.id), column: "equipped", op: "set", value: !on });
   return (
     <div className="pp-shield">
@@ -190,6 +192,7 @@ function Shield({ model, items, title, hot }) {
           ) : (
             <span className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={on ? "Shield equipped" : "No shield equipped"} />
           )}
+          {locked && shield && <LockedChip />}
         </div>
       )}
     </div>
@@ -390,8 +393,9 @@ function Ability({ model, items }) {
               <li key={it.path} className={cx("pp-row", save && i === 0 && (mod || score) && "pp-row--save")}>
                 <span
                   className={cx("pp-ring", prof && prof.level >= 1 && "pp-ring--on", prof && prof.level >= 2 && "pp-ring--two")}
-                  role="img"
-                  aria-label={prof ? prof.name : "Not proficient"}
+                  role={prof ? "img" : undefined}
+                  aria-label={prof ? prof.name : undefined}
+                  aria-hidden={prof ? undefined : true}
                 />
                 <span className="pp-sv">{textOf(model, it.path) || "—"}</span>
                 <span className="pp-row__n">{labelOf(model, it)}</span>
@@ -413,10 +417,10 @@ function Ruled({ model, items }) {
           const text = model.sheet.prose?.[spec.wiki_section];
           if (!text && items.length < 2) return null;
           return (
-            <p key={it.path} className="pp-ruled__p">
+            <div key={it.path} className="pp-ruled__p">
               {items.length > 1 ? <b>{labelOf(model, it)}. </b> : null}
-              {text}
-            </p>
+              {text ? <WikiText text={text} resolveLink={() => null} /> : null}
+            </div>
           );
         }
         const t = textOf(model, it.path);
@@ -487,9 +491,17 @@ function Checks({ model, items }) {
 export function PaperTrack({ model, path, hot }) {
   const spec = model.spec(path);
   const value = model.value(path) ?? 0;
+  const locked = Boolean(hot?.isLocked?.(path));
   return (
     <span className="pp-track">
-      <Track value={value} size={spec.size} label={spec.label} onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined} />
+      <Track
+        value={value}
+        size={spec.size}
+        label={spec.label}
+        disabled={locked}
+        onChange={hot ? (n) => press(hot, { path, op: "set", value: n }) : undefined}
+      />
+      {locked && <LockedChip />}
     </span>
   );
 }
@@ -549,31 +561,35 @@ function Slots({ model, items, hot }) {
             <span>Total</span>
             <span>Expended</span>
           </div>
-          {col.map((r) => (
-            <div key={r.path} className="pp-slots__row">
-              <span className="pp-lb">{r.label}</span>
-              <span className="pp-sv">{r.max || ""}</span>
-              <span className="pp-slots__dias">
-                {Array.from({ length: r.max }, (_, i) => {
-                  const on = i < r.spent;
-                  if (!hot) return <span key={i} className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={on ? "spent" : "unspent"} />;
-                  // Pressing the next unspent slot spends it; pressing the last spent one gives it back.
-                  const next = on ? i : i + 1;
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      className={cx("pp-dia", on && "pp-dia--on")}
-                      aria-pressed={on}
-                      aria-label={`${r.label} slot ${i + 1}`}
-                      aria-disabled={hot.busy || undefined}
-                      onClick={() => press(hot, { path: r.path, op: "set", value: r.max - next })}
-                    />
-                  );
-                })}
-              </span>
-            </div>
-          ))}
+          {col.map((r) => {
+            const locked = Boolean(hot?.isLocked?.(r.path));
+            return (
+              <div key={r.path} className="pp-slots__row">
+                <span className="pp-lb">{r.label}</span>
+                <span className="pp-sv">{r.max || ""}</span>
+                <span className="pp-slots__dias">
+                  {Array.from({ length: r.max }, (_, i) => {
+                    const on = i < r.spent;
+                    if (!hot || locked) return <span key={i} className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={on ? "spent" : "unspent"} />;
+                    // Pressing the next unspent slot spends it; pressing the last spent one gives it back.
+                    const next = on ? i : i + 1;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        className={cx("pp-dia", on && "pp-dia--on")}
+                        aria-pressed={on}
+                        aria-label={`${r.label} slot ${i + 1}`}
+                        aria-disabled={hot.busy || undefined}
+                        onClick={() => press(hot, { path: r.path, op: "set", value: r.max - next })}
+                      />
+                    );
+                  })}
+                  {locked && <LockedChip />}
+                </span>
+              </div>
+            );
+          })}
         </div>
       ))}
     </div>
@@ -709,9 +725,11 @@ function Attune({ model }) {
   const max = model.value("attunement.max");
   const n = typeof max === "number" && max > 0 ? max : 3;
   const attuned = model.entriesOf("inventory").filter((r) => r.fields?.attuned === true);
+  // One attuned past the limit still has its line: the sheet says what is so.
+  const lines = Math.max(n, attuned.length);
   return (
     <div className="pp-attune">
-      {Array.from({ length: n }, (_, i) => {
+      {Array.from({ length: lines }, (_, i) => {
         const r = attuned[i];
         return (
           <div key={i} className="pp-attune__line">
@@ -727,17 +745,19 @@ function Attune({ model }) {
 /**
  * The 2014 spell page: a block per level (0 for cantrips, then 1 to 9), each
  * with its slots' total and a diamond per slot spent, and its spells with
- * their prepared circle. Levels run down three columns, as on the sheet.
+ * their prepared circle. Levels run down three columns, as on the sheet. A
+ * spell whose level isn't known is under "No level", after the rest.
  */
 function Levels({ model, items, hot }) {
   const byLevel = new Map(Array.from({ length: 10 }, (_, i) => [i, []]));
+  const noLevel = [];
   const slots = new Map();
   for (const it of items) {
     const spec = model.spec(it.path);
     if (spec?.type === "entries") {
       for (const r of model.entriesOf(it.path)) {
-        const lvl = it.path === "cantrips" ? 0 : (spellRank(r) ?? 1);
-        if (byLevel.has(lvl)) byLevel.get(lvl).push(r);
+        const lvl = it.path === "cantrips" ? 0 : spellRank(r);
+        (byLevel.get(lvl) ?? noLevel).push(r);
       }
     } else if (spec?.type === "resource") {
       const m = /\.(\d+)$/.exec(it.path);
@@ -748,9 +768,19 @@ function Levels({ model, items, hot }) {
       slots.set(Number(m[1]), { path: it.path, max: typeof max === "number" ? max : 0, spent: typeof max === "number" && typeof current === "number" ? max - current : 0 });
     }
   }
+  const spellRow = (r, circle) => {
+    const prepared = r.fields?.prepared === true;
+    return (
+      <li key={r.id ?? rowName(r)}>
+        {circle && <span className={cx("pp-ring", prepared && "pp-ring--on")} role="img" aria-label={prepared ? "prepared" : "not prepared"} />}
+        {rowName(r)}
+      </li>
+    );
+  };
   const block = (lvl) => {
     const spells = byLevel.get(lvl);
     const slot = slots.get(lvl);
+    const locked = Boolean(slot && hot?.isLocked?.(slot.path));
     return (
       <div key={lvl} className="pp-lvl">
         <div className="pp-lvl__head">
@@ -766,7 +796,7 @@ function Levels({ model, items, hot }) {
               <span className="pp-lvl__exp">
                 {Array.from({ length: slot?.max ?? 0 }, (_, i) => {
                   const on = i < slot.spent;
-                  if (!hot) return <span key={i} className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={on ? "spent" : "unspent"} />;
+                  if (!hot || locked) return <span key={i} className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={on ? "spent" : "unspent"} />;
                   const next = on ? i : i + 1;
                   return (
                     <button
@@ -780,20 +810,13 @@ function Levels({ model, items, hot }) {
                     />
                   );
                 })}
+                {locked && <LockedChip />}
               </span>
             </>
           )}
         </div>
         <ul className="pp-lvl__list">
-          {spells.map((r) => {
-            const prepared = r.fields?.prepared === true;
-            return (
-              <li key={r.id ?? rowName(r)}>
-                {lvl > 0 && <span className={cx("pp-ring", prepared && "pp-ring--on")} role="img" aria-label={prepared ? "prepared" : "not prepared"} />}
-                {rowName(r)}
-              </li>
-            );
-          })}
+          {spells.map((r) => spellRow(r, lvl > 0))}
           <li className="pp-lvl__blank" aria-hidden="true" />
         </ul>
       </div>
@@ -807,6 +830,14 @@ function Levels({ model, items, hot }) {
       {cols.map((c, i) => (
         <div key={i} className="pp-levels__col">
           {c.map(block)}
+          {i === cols.length - 1 && noLevel.length > 0 && (
+            <div className="pp-lvl">
+              <div className="pp-lvl__head">
+                <span className="pp-lvl__cantrips">No level</span>
+              </div>
+              <ul className="pp-lvl__list">{noLevel.map((r) => spellRow(r, true))}</ul>
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -827,7 +858,7 @@ export function paperBody(ctx, group, atoms, style) {
     case "oval":
       return <Oval model={model} items={items} />;
     case "shield":
-      return <Shield model={model} items={items} title={group.title} hot={ctx.hot} />;
+      return <Shield model={model} items={items} title={group.title} hot={ctx.linked ? null : ctx.hot} />;
     case "pool": {
       const pools = items.filter((it) => model.spec(it.path)?.type === "resource");
       const tracks = items.filter((it) => model.spec(it.path)?.type === "track");
@@ -836,7 +867,7 @@ export function paperBody(ctx, group, atoms, style) {
           {pools.length > 0 && <Pool model={model} items={pools} hot={ctx.hot} linked={ctx.linked} />}
           {tracks.map((it) => (
             <div key={it.path} className="pp-trackrow">
-              <PaperTrack model={model} path={it.path} hot={ctx.hot} />
+              <PaperTrack model={model} path={it.path} hot={ctx.linked ? null : ctx.hot} />
               <span className="pp-lb">{labelOf(model, it)}</span>
             </div>
           ))}

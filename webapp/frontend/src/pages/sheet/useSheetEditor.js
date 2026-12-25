@@ -29,6 +29,13 @@ const canSave = (s) => Boolean(s.server) && s.save !== "saving" && s.save !== "c
 
 const isLockRefusal = (error) => error?.status === 403 && /locked by the GM/i.test(error.message ?? "");
 
+/** The server names a row by its place in the save (`entries.update[0].qty`); the page knows it by its id. */
+const rowProblem = (problem, body) => {
+  const at = /^entries\.(update|remove)\[(\d+)\](?:\.fields)?(.*)$/.exec(String(problem?.path ?? ""));
+  const row = at && body.entries?.[at[1]]?.[Number(at[2])];
+  return row ? { ...problem, path: `entries.${row.id ?? row}${at[3]}` } : problem;
+};
+
 export function useSheetEditor({ campaignId, entryId, result, enabled = true, reread = null }) {
   const incoming = result?.sheet ?? null;
   const definition = result?.definition ?? null;
@@ -81,7 +88,7 @@ export function useSheetEditor({ campaignId, entryId, result, enabled = true, re
         sheetId,
         retryable: !refused,
         message: refused ? error.message : null,
-        problems: Array.isArray(error?.body?.errors) ? error.body.errors : [],
+        problems: Array.isArray(error?.body?.errors) ? error.body.errors.map((p) => rowProblem(p, body)) : [],
       });
     }
   }, [campaignId, refetch, dispatch]);

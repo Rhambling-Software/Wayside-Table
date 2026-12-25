@@ -1067,6 +1067,25 @@ async def test_confirming_makes_the_page_the_character_and_the_sheet(api, world,
     assert r.status_code == 200 and r.json()["entry"]["sheet"]["can_edit"] is True
 
 
+async def test_the_same_import_again_answers_with_the_character_it_made(api, world, db):
+    """An answer that was lost is asked for again (#1753), for a character with
+    no page yet as well: the first request gave it one."""
+    await _world(db, world)
+    wren = world.characters["Wren Halloway"]
+    tail = f"?commit=1&character_id={wren.id}&request_id={uuid.uuid4()}"
+    before = len(await _pages_titled(db, world, "Skell Eton"))
+    first = await _post_new(api, "marcus", tail)
+    again = await _post_new(api, "marcus", tail)
+    assert first.status_code == again.status_code == 200, again.text
+    for key in ("sheet_id", "lore_entry_id", "character_id"):
+        assert again.json()[key] == first.json()[key] is not None
+    assert again.json()["committed"] is True
+    assert len(await _pages_titled(db, world, "Skell Eton")) == before + 1
+    # A new request is a new import: the character has its page now.
+    r = await _post_new(api, "marcus", f"?commit=1&character_id={wren.id}")
+    assert r.status_code == 409
+
+
 async def test_a_gm_makes_one_for_a_player(api, world, db):
     await _world(db, world)
     r = await _post_new(api, "dana", f"?commit=1&for_user_id={world.id('tomas')}")

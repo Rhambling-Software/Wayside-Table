@@ -446,6 +446,7 @@ export default function SheetPage() {
     rev: editor.sheet?.resources_rev ?? 0,
     onHot: editor.hot,
     onRefused: editor.hotRefused,
+    onGone: runEntry,
     enabled: Boolean(editor.sheet),
   });
   const addFrom = useCallback((field) => setAdding({ field }), [setAdding]);
@@ -882,6 +883,8 @@ export default function SheetPage() {
           </Banner>
         )}
         {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
+        {/* A save refused for something that is no field's own says why here (#1753). */}
+        {!editor.state.refusal && save === "failed" && editor.state.message && <InlineError>{editor.state.message}</InlineError>}
         {levelOffer.failed && (
           <InlineError>
             {levelOffer.error?.message || "That didn’t go through. Try again."}{" "}

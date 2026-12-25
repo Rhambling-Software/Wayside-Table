@@ -3,7 +3,7 @@
  * mocked: pathbuilder2e.com (the browser's own fetch) and Quest Board's routes.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../api/client.js";
 import { ImportPathbuilder } from "./ImportPathbuilder.jsx";
@@ -417,6 +417,30 @@ describe("a new character (#1388)", () => {
       commit: true,
       forUserId: "u-7",
       characterId: null,
+      requestId: expect.any(String),
     });
+  });
+
+  it("saves again under the same id when the answer was lost, so one character is made (#1753)", async () => {
+    api.importPathbuilderCharacterJson.mockResolvedValue(preview({ new_page: true }));
+    const { onImported } = setup({ entryId: null, newFor: {} });
+    await paste();
+    await screen.findByRole("button", { name: "Import" });
+    api.importPathbuilderCharacterJson.mockRejectedValueOnce(new Error("network down"));
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(onImported).toHaveBeenCalled());
+    const [lost, again] = api.importPathbuilderCharacterJson.mock.calls.slice(-2).map((c) => c[2].requestId);
+    expect(again).toBe(lost);
+    expect(lost).toBeTruthy();
+  });
+
+  it("says so when the file can't be read (#1753)", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("tab", { name: "Paste or file" }));
+    const file = new File(["{}"], "wren.json", { type: "application/json" });
+    file.text = () => Promise.reject(new Error("gone"));
+    fireEvent.change(document.querySelector("input[type=file]"), { target: { files: [file] } });
+    expect(await screen.findByText(/couldn’t read that file/)).toBeInTheDocument();
   });
 });

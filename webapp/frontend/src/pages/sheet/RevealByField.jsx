@@ -87,16 +87,31 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
   const save = async () => {
     setBusy("show");
     setProblem(null);
+    let tookBack = false;
     try {
       let answer = null;
-      if (toHide.length) answer = await takeSheetBack(campaignId, sheetId, toHide);
+      if (toHide.length) {
+        answer = await takeSheetBack(campaignId, sheetId, toHide);
+        tookBack = toShow.length > 0;
+      }
       if (toShow.length) answer = await showSheetToTable(campaignId, sheetId, { groups: toShow, targets });
       setBusy(null);
       onDone?.(answer);
       onClose();
     } catch (e) {
       setBusy(null);
-      setProblem(problemText(e));
+      if (!tookBack) {
+        setProblem(problemText(e));
+        return;
+      }
+      // Half of it is done: the page hears of that half, and what is left here
+      // is only what still has to be shown (#1753).
+      setGot((g) => ({
+        ...g,
+        data: { ...g.data, groups: g.data.groups.map((x) => (toHide.includes(x.id) ? { ...x, shown: false } : x)) },
+      }));
+      onDone?.();
+      setProblem(`What you unticked is taken back, but nothing new was shown. ${problemText(e)}`);
     }
   };
 
@@ -131,7 +146,9 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
       stickyFoot
       footnote={
         load.state === "done"
-          ? playing
+          ? !toShow.length && toHide.length
+            ? "What you unticked goes from the party’s side of the page."
+            : playing
             ? "It is shown on the page from now on, and at the table now."
             : "No session is being played, so it is shown on the page from now on."
           : undefined

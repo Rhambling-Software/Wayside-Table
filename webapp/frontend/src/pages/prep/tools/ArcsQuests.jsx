@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useId, useState } from "react";
-import { Button } from "../../../ui/index.js";
+import { Button, InlineError } from "../../../ui/index.js";
 import { createArc, createQuestPage, fetchArcs, fetchQuestPages } from "../../../api/planning.js";
 import { NextBeat } from "./NextBeat.jsx";
 import { RunState, TextField } from "./bits.jsx";
@@ -24,18 +24,20 @@ const QUEST_WORDS = { rumored: "Rumored", active: "Active" };
 /** The open arcs, for the drawer and its count ("2 open"). */
 export function useOpen(campaignId, what) {
   const [rows, setRows] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const read = what === "arcs" ? fetchArcs : fetchQuestPages;
     read(campaignId)
-      .then((d) =>
+      .then((d) => {
         setRows(
           list(d).filter((r) => (what === "arcs" ? r.status !== "concluded" : r.status === "rumored" || r.status === "active")),
-        ),
-      )
-      .catch(() => setRows([]));
+        );
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
   }, [campaignId, what, tick]);
-  return { rows, reload: () => setTick((n) => n + 1) };
+  return { rows, failed, reload: () => setTick((n) => n + 1) };
 }
 
 function Suggestion({ arc, onAccepted }) {
@@ -110,8 +112,13 @@ export function ArcsDrawer({ open, reopen, onBeat }) {
   const run = reopen?.tool_id === "arc_suggester" ? reopen : null;
   return (
     <>
+      {open.failed && (
+        <InlineError onRetry={open.reload}>
+          Quest Board couldn’t load the arcs.{open.rows ? " The list may be out of date." : ""}
+        </InlineError>
+      )}
       {open.rows == null ? (
-        <p className="muted">Loading the arcs…</p>
+        !open.failed && <p className="muted">Loading the arcs…</p>
       ) : open.rows.length ? (
         <ul className="drawer__rows">
           {open.rows.map((a) => (
@@ -158,8 +165,13 @@ export function QuestsDrawer({ open }) {
   };
   return (
     <>
+      {open.failed && (
+        <InlineError onRetry={open.reload}>
+          Quest Board couldn’t load the quests.{open.rows ? " The list may be out of date." : ""}
+        </InlineError>
+      )}
       {open.rows == null ? (
-        <p className="muted">Loading the quests…</p>
+        !open.failed && <p className="muted">Loading the quests…</p>
       ) : open.rows.length ? (
         <ul className="drawer__rows">
           {open.rows.map((q) => (

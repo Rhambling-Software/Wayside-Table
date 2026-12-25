@@ -348,12 +348,13 @@ export const importPathbuilderJson = (campaignId, entryId, { json, code = null }
     ...options,
   });
 
-const newCharacterQuery = ({ commit = false, forUserId = null, characterId = null, code = null } = {}) => {
+const newCharacterQuery = ({ commit = false, forUserId = null, characterId = null, requestId = null, code = null } = {}) => {
   const q = new URLSearchParams();
   if (code) q.set("code", code);
   if (commit) q.set("commit", "1");
   if (forUserId) q.set("for_user_id", forUserId);
   if (characterId) q.set("character_id", characterId);
+  if (requestId) q.set("request_id", requestId);
   const text = q.toString();
   return text ? `?${text}` : "";
 };

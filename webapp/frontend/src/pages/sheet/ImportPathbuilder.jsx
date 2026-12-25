@@ -26,6 +26,7 @@ import {
   importPathbuilderPdf,
 } from "../../api/sheets.js";
 import { cleanCode, fetchBuild, pathbuilderUrl } from "./pathbuilder.js";
+import { newId } from "../../utils/newId.js";
 import "./ImportPathbuilder.css";
 
 export const IMPORT_FROM_PATHBUILDER = "Import from Pathbuilder";
@@ -59,6 +60,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
     const body = src.kind === "pdf" ? { file: src.file, code: src.code } : { json: src.json, code: src.code };
     if (isNew) {
       const who = { forUserId: newFor?.forUserId ?? null, characterId: newFor?.characterId ?? null };
+      if (opts?.commit) who.requestId = requestId.current;
       const call = src.kind === "pdf" ? importPathbuilderCharacterPdf : importPathbuilderCharacterJson;
       return call(campaignId, body, { ...opts, ...who });
     }
@@ -83,6 +85,9 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
   const problemRef = useRef(null);
   const fallbackRef = useRef(null);
   const aborter = useRef(null);
+  // One id for each build read: saving it again after a lost answer finds the
+  // character the first try made, rather than making another (#1753).
+  const requestId = useRef(null);
 
   useEffect(() => () => aborter.current?.abort(), []);
   // The preview's heading takes focus when it arrives; a problem or the fallback, when they appear.
@@ -104,6 +109,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
   /** Ask the server what the build would do. `src` is what to send; nothing is saved. */
   const previewFrom = async (src) => {
     const answer = await send(src);
+    if (src !== source) requestId.current = newId();
     setSource(src);
     setPreview(answer);
     setConfirmed(false);
@@ -162,7 +168,12 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
       setFile(f);
       return;
     }
-    if (f) setText(await f.text());
+    if (!f) return;
+    try {
+      setText(await f.text());
+    } catch {
+      fail("Quest Board couldn’t read that file. Choose it again, or paste its text.");
+    }
   };
 
   const save = async () => {

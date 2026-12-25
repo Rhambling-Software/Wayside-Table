@@ -830,6 +830,8 @@ describe("targets and the hit points' pips", () => {
 
 /* ── What the table changed, while the page is open ───────────────────────── */
 
+const HOT = () => {};
+
 describe("the poll", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -849,6 +851,26 @@ describe("the poll", () => {
       vi.advanceTimersByTime(POLL_MS);
     });
     expect(onHot).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([403, 404])("stops asking after a %i, and tells the page (#1753)", async (status) => {
+    vi.useFakeTimers();
+    const onGone = vi.fn();
+    sheets.fetchSheetResources.mockReset().mockRejectedValue(Object.assign(new Error("no"), { status }));
+    renderHook(() => useHotHalf({ campaignId: "campaign-1", sheetId: "s-1", rev: 6, onHot: HOT, onGone }));
+    await act(async () => vi.advanceTimersByTimeAsync(POLL_MS * 4));
+    expect(sheets.fetchSheetResources).toHaveBeenCalledTimes(1);
+    expect(onGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on asking after an answer that only failed to come", async () => {
+    vi.useFakeTimers();
+    const onGone = vi.fn();
+    sheets.fetchSheetResources.mockReset().mockRejectedValue(new Error("network down"));
+    renderHook(() => useHotHalf({ campaignId: "campaign-1", sheetId: "s-1", rev: 6, onHot: HOT, onGone }));
+    await act(async () => vi.advanceTimersByTimeAsync(POLL_MS * 3));
+    expect(sheets.fetchSheetResources).toHaveBeenCalledTimes(3);
+    expect(onGone).not.toHaveBeenCalled();
   });
 
   it("merges the hot half and hot rows, and drops an answer older than the one shown", () => {

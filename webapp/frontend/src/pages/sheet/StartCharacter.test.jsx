@@ -863,7 +863,7 @@ describe("starting one", () => {
     expect(screen.getByText("Starting a character…")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 1, name: "Attributes" })).toBeInTheDocument();
     expect(sheets.startCharacter).toHaveBeenCalledTimes(1);
-    expect(sheets.startCharacter).toHaveBeenCalledWith("campaign-1", {});
+    expect(sheets.startCharacter).toHaveBeenCalledWith("campaign-1", { request_id: expect.any(String) });
   });
 
   it("starts one for a player, when a GM asks, and names the character or the page it is for", async () => {
@@ -872,7 +872,18 @@ describe("starting one", () => {
     sheets.startCharacter.mockResolvedValue({ sheet: built.sheet, steps: [] });
     open("/campaigns/campaign-1/characters/new?for=u-marcus&character=ch-1&name=Wren");
     await screen.findByRole("heading", { level: 1, name: "Attributes" });
-    expect(sheets.startCharacter).toHaveBeenCalledWith("campaign-1", { for_user_id: "u-marcus", character_id: "ch-1", name: "Wren" });
+    expect(sheets.startCharacter).toHaveBeenCalledWith("campaign-1", { for_user_id: "u-marcus", character_id: "ch-1", name: "Wren", request_id: expect.any(String) });
+  });
+
+  it("asks again under the same id, so a lost answer makes one character (#1753)", async () => {
+    const built = pf2e({ data: PF2E_READY, at: 4 });
+    serve(built);
+    sheets.startCharacter.mockReset().mockRejectedValueOnce(new Error("network down")).mockResolvedValue({ sheet: built.sheet, steps: [] });
+    open("/campaigns/campaign-1/characters/new");
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByRole("heading", { level: 1, name: "Attributes" });
+    const [first, second] = sheets.startCharacter.mock.calls.map((c) => c[1].request_id);
+    expect(second).toBe(first);
   });
 
   it("says when it could not start one, and tries again", async () => {

@@ -131,8 +131,8 @@ export default function RulesLibrary() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const ctrl = new AbortController();
-    Promise.all([fetchRulesLibrary({ signal: ctrl.signal }), listPacks({ scope: "instance" }).catch(() => [])])
-      .then(([data, packs]) => setLib({ status: "done", systems: data?.systems ?? [], packs: packs ?? [] }))
+    Promise.all([fetchRulesLibrary({ signal: ctrl.signal }), listPacks({ scope: "instance" }).catch(() => null)])
+      .then(([data, packs]) => setLib({ status: "done", systems: data?.systems ?? [], packs: packs ?? [], packsFailed: packs === null }))
       .catch((err) => {
         if (err?.name !== "AbortError") setLib({ status: "failed", systems: [], packs: [] });
       });
@@ -288,6 +288,11 @@ export default function RulesLibrary() {
           </>
         )}
         <PackLicences packs={licence} />
+        {lib.packsFailed && (
+          <InlineError onRetry={() => setAttempt((n) => n + 1)}>
+            Quest Board couldn’t load the packs’ licenses, so they aren’t shown here.
+          </InlineError>
+        )}
         <UseInCampaign entry={useIt} system={system} onClose={() => setUseIt(null)} />
       </>
     );

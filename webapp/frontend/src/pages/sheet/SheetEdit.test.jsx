@@ -15,6 +15,7 @@ import { editorReducer, initialEditor, saveBody } from "./editState.js";
 import { liveSheet } from "./live.js";
 import { groupSpecs } from "./locks.js";
 import { MEMBER, buildSheet } from "./sheetFixtures.js";
+import { EntriesEditor } from "./EntriesEditor.jsx";
 import { useSheetEditor } from "./useSheetEditor.js";
 
 const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn(), fetchCampaigns: vi.fn() }));
@@ -267,6 +268,25 @@ describe("autosave (D40)", () => {
     expect(sheets.patchSheet).toHaveBeenCalledTimes(1);
   });
 
+  it("never keeps the first digits of a number that turns out too big (#1753)", async () => {
+    serve({ with: ossian() });
+    await edit();
+    type(level(), 2);
+    type(level(), 25);
+    expect(level()).toHaveValue(25);
+    expect(screen.getByText("Is at most 20.")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(sheets.patchSheet).not.toHaveBeenCalled();
+  });
+
+  it("says why a save was refused when no field has it (#1753)", async () => {
+    serve({ with: ossian() });
+    sheets.patchSheet.mockRejectedValue(Object.assign(new Error("You can't edit this sheet."), { status: 403 }));
+    await edit();
+    type(level(), 7);
+    expect(await screen.findByText("You can't edit this sheet.", undefined, WAIT)).toBeInTheDocument();
+  });
+
   it("says a number is out of the definition's range before it is saved, and does not send it", async () => {
     serve({ with: ossian() });
     await edit();
@@ -329,6 +349,27 @@ describe("a refused row", () => {
     act(() => result.current.editEntry(row.id, "qty", 7));
     await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(2), WAIT);
     expect(sheets.patchSheet.mock.calls[1][2].entries.update).toEqual([{ id: row.id, fields: { qty: 7 } }]);
+  });
+});
+
+describe("a refused row's own words (#1753)", () => {
+  it("are said beside the row, by its column's name", async () => {
+    const loaded = ossian();
+    const row = loaded.sheet.entries[0];
+    sheets.patchSheet.mockRejectedValue(
+      Object.assign(new Error("Some of that doesn't fit the sheet."), { status: 422, body: { errors: [{ path: "entries.update[0].fields.qty", message: "is a number" }] } }),
+    );
+    const { result } = renderHook(() => useSheetEditor({ campaignId: "campaign-1", entryId: "entry-1", result: loaded }), {
+      wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
+    });
+    act(() => result.current.editEntry(row.id, "qty", 999));
+    await waitFor(() => expect(result.current.state.save).toBe("failed"), WAIT);
+    expect(result.current.state.problems).toEqual([{ path: `entries.${row.id}.qty`, message: "is a number" }]);
+
+    const definition = { entries: { item: { row: { qty: { type: "int", label: "How many" } } } }, fields: { inventory: {} } };
+    const model = { definition, spec: () => ({ label: "Inventory" }), entriesOf: () => [{ id: "r-1", kind: "item", name: "Rope", fields: { qty: 1 } }] };
+    render(<EntriesEditor model={model} path="inventory" ed={{ isLocked: () => false, canLock: false, problems: [{ path: "entries.r-1.qty", message: "is a number" }] }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Quantity is a number.");
   });
 });
 

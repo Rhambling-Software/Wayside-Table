@@ -127,6 +127,15 @@ describe("the systems", () => {
     expect(screen.queryByText(/CC BY 4.0/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Licenses & notices" })).toBeInTheDocument();
   });
+
+  it("says so when the licenses couldn't be read, and keeps the rules (#1753)", async () => {
+    packsApi.listPacks.mockRejectedValueOnce(new Error("network down"));
+    renderPage();
+    expect(await screen.findByText(/couldn’t load the packs’ licenses/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Spells/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/used under the ORC licence/)).toBeInTheDocument();
+  });
 });
 
 describe("the GM-only note", () => {

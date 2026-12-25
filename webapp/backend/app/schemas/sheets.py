@@ -176,6 +176,9 @@ class CreationStart(BaseModel):
     for_user_id: uuid.UUID | None = None
     name: str | None = Field(default=None, max_length=200)
     lore_entry_id: uuid.UUID | None = None
+    #: The page's own id for this request: the same one again, after an answer
+    #: that was lost, carries on what the first made (#1753).
+    request_id: uuid.UUID | None = None
 
 
 class RollIn(BaseModel):

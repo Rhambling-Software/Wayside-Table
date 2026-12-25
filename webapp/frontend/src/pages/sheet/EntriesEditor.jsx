@@ -18,6 +18,7 @@ import { LockButton, LockedChip, ValueControl } from "./EditFields.jsx";
 import { GoneChip, goneText } from "./Fields.jsx";
 import { hotColumns } from "./hot.js";
 import { capitalise, rowName } from "./model.js";
+import { problemsFor } from "./editState.js";
 
 const INPUTS = new Set(["int", "number", "enum", "bool", "quantity", "modifier"]);
 
@@ -48,6 +49,13 @@ export function EntriesEditor({ model, path, ed }) {
         <ul className="cs__rowsedit cs__entriesedit">
           {rows.map((r) => {
             const name = rowName(r);
+            const columns = rowInputs(model.definition, path, r.kind ?? r.entry?.kind);
+            const titleOf = (key, col) => (key === "qty" ? "Quantity" : (col?.label ?? capitalise(key)));
+            const problems = problemsFor(ed.problems ?? [], `entries.${r.id}`).map((p) => {
+              const key = p.path.slice(`entries.${r.id}.`.length);
+              const col = columns.find(([k]) => k === key)?.[1];
+              return `${col ? titleOf(key, col) : name} ${p.message}.`;
+            });
             return (
               <li key={r.id} className={r.gone ? "gone" : undefined}>
                 <div className="cs__cell cs__entryname">
@@ -61,8 +69,8 @@ export function EntriesEditor({ model, path, ed }) {
                   )}
                   {!r.gone && r.ref?.pack_name && <span className="from"> {r.ref.pack_name}</span>}
                 </div>
-                {rowInputs(model.definition, path, r.kind ?? r.entry?.kind).map(([key, col]) => {
-                  const title = key === "qty" ? "Quantity" : (col.label ?? capitalise(key));
+                {columns.map(([key, col]) => {
+                  const title = titleOf(key, col);
                   return (
                     <div key={key} className="cs__cell">
                       <span className="cs__cellt" aria-hidden="true">
@@ -96,6 +104,12 @@ export function EntriesEditor({ model, path, ed }) {
                     <Icon name="close" />
                     <span aria-hidden="true">Remove</span>
                   </button>
+                )}
+                {problems.length > 0 && (
+                  <p className="form__err cs__err" role="alert">
+                    <Icon name="warning" />
+                    <span>{problems.join(" ")}</span>
+                  </p>
                 )}
               </li>
             );

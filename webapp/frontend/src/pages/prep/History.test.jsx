@@ -142,7 +142,7 @@ describe("Generation history (PREP-3)", () => {
     );
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Delete: Four rumours about the Tidewatch" }));
-    expect(await screen.findByText("It is in a sheet")).toBeInTheDocument();
+    expect(await screen.findByText("That didn’t work")).toBeInTheDocument();
     expect(screen.getByText("This run is kept by a sheet: remove it from the sheet instead.")).toBeInTheDocument();
   });
 

@@ -302,6 +302,26 @@ describe("Story arcs (IS-351)", () => {
     expect(planningApi.createArc).toHaveBeenCalledWith("c-1", { title: "The paper money", status: "planned", notes: null });
   });
 
+  it("closes the form when a second try saves the new arc, so it is not saved twice (#1753)", async () => {
+    planningApi.createArc.mockRejectedValueOnce(new Error("network down")).mockResolvedValue({});
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: /Add an arc/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "The paper money");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument());
+    expect(planningApi.createArc).toHaveBeenCalledTimes(2);
+  });
+
+  it("names what it couldn’t do, with the server's own reason (#1753)", async () => {
+    planningApi.reorderArcs.mockRejectedValue(new ApiError("Those are not this campaign's arcs.", 422));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Move The Tidewatch ledger down" }));
+    expect(await screen.findByText("Quest Board couldn’t move “The Tidewatch ledger”")).toBeInTheDocument();
+    expect(screen.getByText(/Those are not this campaign's arcs\./)).toBeInTheDocument();
+    expect(screen.queryByText(/still here/)).not.toBeInTheDocument();
+  });
+
   it("ties a missing title to its box (#1754)", async () => {
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: /Add an arc/ }));

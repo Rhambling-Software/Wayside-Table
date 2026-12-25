@@ -2569,6 +2569,18 @@ imported from its JSON.
 
 ---
 
+### `POST /api/campaigns/{campaign_id}/characters/import/pathbuilder`
+
+Makes a **new character** from Pathbuilder's build JSON (#1388): the same body and preview as the page's import. `commit=1` makes the page, the character and the sheet together. Requires campaign membership. `POST .../characters/import/pathbuilder/pdf` does the same from the filled-in PDF.
+
+**Query:** `commit`; `for_user_id` (a GM's choice; the caller otherwise); `character_id` (a character with no page yet); `request_id` (uuid, the client's own id for this import: sent again after a lost answer, it answers with the character the first request made).
+
+**Response `200`:** the page import's answer, with `new_page: true` and, once committed, `lore_entry_id` and `character_id`.
+
+**Error responses:** as the page's import, and `409` when the named character already has a page.
+
+---
+
 ### `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/upgrade?to=N`
 
 **Update to version n** (#958, D83): what the definition's migrations would do
@@ -4075,6 +4087,7 @@ Lists the gold entries recorded for this session.
   "created_by_id": "uuid | null",
   "created_at": "datetime",
   "character_id": "uuid | null",
+  "character_name": "string | null",
   "party_id": "uuid | null",
   "deleted_at": "datetime | null"
 }
@@ -4493,6 +4506,7 @@ Lists the XP awards recorded for this session.
   "created_by_id": "uuid | null",
   "created_at": "datetime",
   "character_id": "uuid | null",
+  "character_name": "string | null",
   "party_id": "uuid | null",
   "deleted_at": "datetime | null"
 }
@@ -7031,7 +7045,9 @@ them). `Staff` is one fact per person.
 - Limits: 12 new pages (counting the editor's own new page), 40 facts per page, the
   existing title (200) and value (300) lengths; the text goes through the wiki's text
   checks (a player can't write a `:::gm` block or a non-public fact: `403`/`422`).
-  The request sets no audience: new pages are for everyone at the table (D166).
+  The new pages are for everyone at the table (D166).
+- A fact takes `visibility`, or an `audience` (a party, chosen people) as `PATCH …/lore/{entry_id}`
+  takes one, by the same rules.
 - **D72:** every title is checked before anything is written (the same name a page the
   reader can see has, ignoring case and spacing, or two titles in the save alike). `409`:
   `{ "detail": "…", "clashes": [ { "key": "p1", "title": "Hask Pennick", "existing_id": "uuid | null" } ] }`
@@ -9662,6 +9678,7 @@ Lists the gold entries. An amount above 0 is a credit and below 0 is a debit.
     "created_by_id": "uuid | null",
     "created_at": "datetime",
     "character_id": "uuid | null",
+    "character_name": "string | null",
     "party_id": "uuid | null",
     "deleted_at": "datetime | null"
   }
@@ -9967,6 +9984,7 @@ Lists the XP awards.
     "created_by_id": "uuid | null",
     "created_at": "datetime",
     "character_id": "uuid | null",
+    "character_name": "string | null",
     "party_id": "uuid | null",
     "deleted_at": "datetime | null"
   }
@@ -10754,13 +10772,14 @@ Starts a character. Its page is made when the character is finished. Requires ca
   "character_id": "uuid | null",
   "for_user_id": "uuid | null",
   "name": "string | null (up to 200)",
-  "lore_entry_id": "uuid | null"
+  "lore_entry_id": "uuid | null",
+  "request_id": "uuid | null"
 }
 ```
 
-`character_id` starts the sheet for a character already in the campaign. `lore_entry_id` starts it on a character's page that has an empty sheet.
+`character_id` starts the sheet for a character already in the campaign. `lore_entry_id` starts it on a character's page that has an empty sheet. `request_id` is the client's own id for this request: sent again after a lost answer, it carries on the character the first request started.
 
-**Response `201`:** `{ "sheet": <sheet>, "steps": [{ "id", "label", "fields", "choose", "done", "blocking" }] }`. The status is `200` with the same body when the page already had a character being started, and the request carries that on.
+**Response `201`:** `{ "sheet": <sheet>, "steps": [{ "id", "label", "fields", "choose", "done", "blocking" }] }`. The status is `200` with the same body when the page already had a character being started, or the `request_id` had already started one, and the request carries that on.
 
 - `403`: `"You are not a member of this campaign"`, `"Only a GM can start a character for someone else."`, `"That character isn't theirs."`, or `"Only a GM or the character's player can start this character."`
 - `404`: `"Character not found."` or `"Lore entry not found"`

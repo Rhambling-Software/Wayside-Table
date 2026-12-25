@@ -190,6 +190,18 @@ describe("the margin (PR-010)", () => {
     expect(drawerButton("Improv")).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("says the arcs didn't load, rather than that none are open, and tries again (#1753)", async () => {
+    planningApi.fetchArcs.mockRejectedValueOnce(new Error("network down"));
+    renderAt();
+    const drawer = await openDrawer("Story arcs");
+    expect(await within(drawer).findByText(/couldn’t load the arcs/)).toBeInTheDocument();
+    expect(within(drawer).queryByText("No arcs are open.")).not.toBeInTheDocument();
+    expect(drawerButton("Story arcs")).toHaveTextContent("Not loaded");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Try again" }));
+    expect(await within(drawer).findByText("The Tidewatch ledger")).toBeInTheDocument();
+    expect(within(drawer).queryByText(/couldn’t load the arcs/)).not.toBeInTheDocument();
+  });
+
   it("opens the drawer an old link asked for (PR-013)", async () => {
     renderAt("/sessions/s-14/prep?tool=rumor");
     await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });

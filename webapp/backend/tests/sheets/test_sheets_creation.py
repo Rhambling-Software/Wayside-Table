@@ -803,3 +803,17 @@ def test_a_2014_character_page_has_the_2014_sheet_sections_and_a_2024_one_does_n
     for section in ("Personality traits", "Ideals", "Bonds", "Flaws", "Treasure"):
         assert f"## {section}\n" in old
     assert old.index("## Personality traits") < old.index("## Notes")
+
+
+async def test_the_same_request_again_carries_on_the_character_it_made(api, world, db):
+    """An answer that was lost is asked for again, and must not start a second
+    character (#1753)."""
+    await _system(db, world, "dnd5e")
+    ask = str(uuid.uuid4())
+    first = await _start(api, "marcus", name="Wren", request_id=ask)
+    again = await _start(api, "marcus", status=200, name="Wren", request_id=ask)
+    assert again["sheet"]["id"] == first["sheet"]["id"]
+    # Another request, and the same id from somebody else, are their own.
+    other = await _start(api, "marcus", name="Wren", request_id=str(uuid.uuid4()))
+    theirs = await _start(api, "tomas", name="Bastian", request_id=ask)
+    assert len({first["sheet"]["id"], other["sheet"]["id"], theirs["sheet"]["id"]}) == 3

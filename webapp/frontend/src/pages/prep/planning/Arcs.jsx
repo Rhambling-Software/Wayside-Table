@@ -108,7 +108,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
   const [editing, setEditing] = useState(null); // arc id | "new"
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
-  const [failed, setFailed] = useState(null); // { again, error }
+  const [failed, setFailed] = useState(null); // { again, error, what }
   const [clash, setClash] = useState(false); // somebody else changed the arc being edited
   const [reads, setReads] = useState(0); // a new form for each time theirs is loaded
   const [said, setSaid] = useState("");
@@ -121,17 +121,18 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
     setClash(false);
   };
 
-  const attempt = async (fn) => {
+  /* `what` finishes "Quest Board couldn’t …"; `after` is what follows once it
+     has worked, at the first try or at a later one (#1753). */
+  const attempt = async (what, fn, after) => {
     setBusy(true);
     setFailed(null);
     setClash(false);
     try {
       await fn();
-      return true;
+      after?.();
     } catch (error) {
       if (error?.status === 409) setClash(true);
-      else setFailed({ again: () => attempt(fn), error });
-      return false;
+      else setFailed({ again: () => attempt(what, fn, after), error, what });
     } finally {
       setBusy(false);
     }
@@ -146,7 +147,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
     ids.splice(to, 0, arc.id);
     setOrder(ids);
     setSaid(`${arc.title} moved to ${to + 1} of ${ids.length}.`);
-    await attempt(async () => {
+    await attempt(`move “${arc.title}”`, async () => {
       await reorderArcs(campaignId, ids);
       await onChanged();
     });
@@ -164,24 +165,28 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
   };
 
   const remove = async (arc) => {
-    const ok = await attempt(async () => {
-      await deleteArc(campaignId, arc.id);
-      await onChanged();
-    });
-    if (ok) {
+    const gone = () => {
       edit(null);
       setNotice({
         title: `Deleted “${arc.title}”`,
         body: "Its notes went with it.",
         undo: async () => {
           setNotice(null);
-          await attempt(async () => {
+          await attempt(`put “${arc.title}” back`, async () => {
             await restoreArc(campaignId, arc.id);
             await onChanged();
           });
         },
       });
-    }
+    };
+    await attempt(
+      `delete “${arc.title}”`,
+      async () => {
+        await deleteArc(campaignId, arc.id);
+        await onChanged();
+      },
+      gone,
+    );
   };
 
   const head = (
@@ -207,14 +212,14 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
         <Banner
           kind="warn"
           className="prep__notice"
-          title="Quest Board couldn’t save the arc"
+          title={`Quest Board couldn’t ${failed.what}`}
           actions={
             <Button size="sm" onClick={failed.again}>
               Try again
             </Button>
           }
         >
-          {whyNot(failed.error, "save it")} What you changed is still here.
+          {whyNot(failed.error, failed.what)}{editing ? " What you typed is still here." : ""}
         </Banner>
       )}
       {notice && (
@@ -245,11 +250,14 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
             busy={busy}
             onCancel={() => edit(null)}
             onSave={async (fields) => {
-              const ok = await attempt(async () => {
-                await createArc(campaignId, fields);
-                await onChanged();
-              });
-              if (ok) edit(null);
+              await attempt(
+                "save the arc",
+                async () => {
+                  await createArc(campaignId, fields);
+                  await onChanged();
+                },
+                () => edit(null),
+              );
             }}
           />
         </div>
@@ -280,11 +288,14 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
                   onCancel={() => edit(null)}
                   onDelete={() => remove(arc)}
                   onSave={async (fields) => {
-                    const ok = await attempt(async () => {
-                      await updateArc(campaignId, arc.id, fields);
-                      await onChanged();
-                    });
-                    if (ok) edit(null);
+                    await attempt(
+                      "save the arc",
+                      async () => {
+                        await updateArc(campaignId, arc.id, fields);
+                        await onChanged();
+                      },
+                      () => edit(null),
+                    );
                   }}
                 />
               </li>

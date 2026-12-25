@@ -93,11 +93,16 @@ function NumberInput({ id, value, onChange, spec, label, readOnly, describedBy, 
   const [local, setLocal] = useState(null);
   const ref = useRef(null);
   const typed = useRef(undefined);
+  // The value before this typing: what the draft goes back to when a number
+  // that was fine so far ("2") turns out not to be ("25"), so that its first
+  // digits are never what is saved (#1753).
+  const before = useRef(value ?? null);
   const msgId = useId();
   useEffect(() => {
     const mine = typed.current;
     if (mine !== undefined && (value ?? null) === mine) return;
     typed.current = undefined;
+    before.current = value ?? null;
     setText(fmt(value));
     setLocal(null);
   }, [value]);
@@ -118,6 +123,9 @@ function NumberInput({ id, value, onChange, spec, label, readOnly, describedBy, 
         aria-label={label}
         aria-describedby={shown}
         aria-invalid={invalid || local ? true : undefined}
+        onFocus={() => {
+          if (!local) before.current = value ?? null;
+        }}
         onChange={(e) => {
           const t = e.target.value;
           setText(t);
@@ -134,6 +142,9 @@ function NumberInput({ id, value, onChange, spec, label, readOnly, describedBy, 
           if (!wrong) {
             typed.current = n;
             onChange(n);
+          } else if ((value ?? null) !== before.current) {
+            typed.current = before.current;
+            onChange(before.current);
           }
         }}
         onBlur={() => {

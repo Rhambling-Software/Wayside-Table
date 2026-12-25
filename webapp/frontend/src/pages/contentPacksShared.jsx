@@ -472,7 +472,7 @@ export function Loaded({ campaignId, admin, systemName, names, list, reload, ext
         <p>
           {removing?.status === "importing"
             ? "It comes out of the list, with anything it has read so far."
-            : `Its ${plural(records, "record")} go from this campaign’s look-ups and from the table. This cannot be undone.`}
+            : `Its ${plural(records, "record")} go from ${campaignId ? "this" : "every"} campaign’s look-ups and from the table. This cannot be undone.`}
         </p>
         {remove.failed && <InlineError>It was not removed. Nothing changed; try again.</InlineError>}
       </Modal>

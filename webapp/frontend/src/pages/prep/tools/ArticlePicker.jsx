@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useId, useState } from "react";
-import { Icon } from "../../../ui/index.js";
+import { Icon, InlineError } from "../../../ui/index.js";
 import { fetchLoreEntries } from "../../../api/campaigns.js";
 import { ENTRY_TYPE_PLURAL_LABELS } from "../../../entryTypes.js";
 import "./ArticlePicker.css";
@@ -26,6 +26,7 @@ const groupOf = (t) => ENTRY_TYPE_PLURAL_LABELS[t] || "Other";
 export function ArticlePicker({ campaignId, label, value, onChange, multiple = false, entryType = null }) {
   const [q, setQ] = useState("");
   const [answer, setAnswer] = useState({ key: null, items: [] });
+  const [tries, setTries] = useState(0);
   const id = useId();
   const chosen = multiple ? (value ?? []) : value ? [value] : [];
   const query = q.trim();
@@ -38,14 +39,14 @@ export function ArticlePicker({ campaignId, label, value, onChange, multiple = f
       fetchLoreEntries(campaignId, { search: query, entryType }, { signal: ctrl.signal, cache: false })
         .then((rows) => setAnswer({ key, items: Array.isArray(rows) ? rows.slice(0, 12) : [] }))
         .catch((e) => {
-          if (e?.name !== "AbortError") setAnswer({ key, items: [] });
+          if (e?.name !== "AbortError") setAnswer({ key, items: [], failed: true });
         });
     }, DEBOUNCE);
     return () => {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [campaignId, key, query, entryType]);
+  }, [campaignId, key, query, entryType, tries]);
 
   const answered = key != null && answer.key === key;
   const results = answered ? answer.items.filter((r) => !chosen.some((c) => c.id === r.id)) : [];
@@ -98,7 +99,17 @@ export function ArticlePicker({ campaignId, label, value, onChange, multiple = f
           <span>Searching…</span>
         </p>
       )}
-      {answered && results.length === 0 && (
+      {answered && answer.failed && (
+        <InlineError
+          onRetry={() => {
+            setAnswer({ key: null, items: [] });
+            setTries((n) => n + 1);
+          }}
+        >
+          The search didn’t answer.
+        </InlineError>
+      )}
+      {answered && !answer.failed && results.length === 0 && (
         <p className="muted pick__state" role="status">
           No article matches. The Wiki drawer can start one.
         </p>

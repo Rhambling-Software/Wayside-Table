@@ -52,7 +52,7 @@ function useArticleCount(campaignId) {
   return n;
 }
 
-const openCount = (rows) => (rows == null ? "…" : `${rows.length} open`);
+const openCount = ({ rows, failed }) => (rows ? `${rows.length} open` : failed ? "Not loaded" : "…");
 
 export function Margin({ tools, onTools, onBeat, inSheet = false }) {
   const { campaignId } = usePrepTools();
@@ -62,8 +62,8 @@ export function Margin({ tools, onTools, onBeat, inSheet = false }) {
   const base = useId();
 
   const counts = {
-    arcs: openCount(arcs.rows),
-    quests: openCount(quests.rows),
+    arcs: openCount(arcs),
+    quests: openCount(quests),
     npcs: "Instant NPC, voice cues",
     names: `${NAME_KINDS} kinds`,
     improv: "Read-aloud, tables, loot, rumors",

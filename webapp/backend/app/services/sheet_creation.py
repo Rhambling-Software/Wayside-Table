@@ -40,7 +40,7 @@ from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
@@ -529,6 +529,33 @@ async def who_for(
     return for_user, character
 
 
+async def made_by_request(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user: User,
+    request_id: uuid.UUID | str | None,
+    status: str,
+) -> CharacterSheet | None:
+    """The character *user* already made with *request_id*, if it is still
+    *status*. A page asks again when an answer was lost, and must not get a
+    second character for it (#1753). Two at once take turns, so the later one
+    sees what the first made."""
+    if request_id is None:
+        return None
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"sheet-request:{user.id}:{request_id}"},
+    )
+    return await db.scalar(
+        select(CharacterSheet).where(
+            CharacterSheet.campaign_id == campaign_id,
+            CharacterSheet.created_by == user.id,
+            CharacterSheet.status == status,
+            CharacterSheet.source_ref["request_id"].astext == str(request_id),
+        )
+    )
+
+
 async def start(
     db: AsyncSession, campaign_id: uuid.UUID, user: User, body: Mapping[str, Any]
 ) -> tuple[dict, bool]:
@@ -539,6 +566,11 @@ async def start(
     viewer = roster.viewer(user.id)
     if not viewer.is_member:
         raise S.SheetError("You are not a member of this campaign", 403)
+    request_id = body.get("request_id")
+    again = await made_by_request(db, campaign_id, user, request_id, "creating")
+    if again is not None:
+        ctx = await S.open_sheet(db, campaign_id, again.id, user)
+        return await _answer(db, ctx), False
     for_user, character = await who_for(
         db,
         campaign_id,
@@ -623,7 +655,8 @@ async def start(
                 "methods": {},
                 "boosts": {},
                 "picked": {},
-            }
+            },
+            **({"request_id": str(request_id)} if request_id else {}),
         },
         version=1,
         resources_rev=0,

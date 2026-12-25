@@ -191,3 +191,77 @@ describe("a prepared caster's slots are its prepared spells (#1514)", () => {
     expect(hot.apply).not.toHaveBeenCalled();
   });
 });
+
+describe("what the GM locked, and what Foundry owns (#1753)", () => {
+  const lockedHot = (...paths) => ({ ...hotStub(), isLocked: (p) => paths.includes(p) });
+  const saves = [{ title: "Death Saves", style: "pool", blocks: [{ field: "death_saves.successes" }] }];
+  const armor = [{ title: "Armor Class", style: "shield", blocks: [{ field: "ac" }, { field: "ac.shield", label: "Shield" }] }];
+  const levels = [{ title: "Spells", style: "levels", blocks: [{ field: "spells" }, { field: "spell_slots.1" }] }];
+  const withSlots = (sheet) => {
+    sheet.values["spell_slots.1.max"] = 2;
+    sheet.absent = sheet.absent.filter((p) => p !== "spells" && !p.startsWith("spell_slots.1"));
+    sheet.resources = { ...sheet.resources, "spell_slots.1": { current: 1 } };
+  };
+
+  it("death saves can be pressed, until they are locked", async () => {
+    const hot = hotStub();
+    draw(saves, { hot });
+    await userEvent.click(within(box("Death Saves")).getAllByRole("button")[0]);
+    expect(hot.apply).toHaveBeenCalledWith([{ path: "death_saves.successes", op: "set", value: 1 }]);
+  });
+
+  it("locked death saves say so and send nothing", async () => {
+    const hot = lockedHot("death_saves.successes");
+    draw(saves, { hot });
+    const first = within(box("Death Saves")).getAllByRole("button")[0];
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    expect(within(box("Death Saves")).getByText("locked by the GM")).toBeInTheDocument();
+    await userEvent.click(first);
+    expect(hot.apply).not.toHaveBeenCalled();
+  });
+
+  it("a locked shield and locked slots are pictures", () => {
+    draw(armor, { hot: lockedHot("inventory") });
+    expect(within(box("Armor Class")).queryByRole("button", { name: /equipped/ })).toBeNull();
+    draw(levels, { hot: lockedHot("spell_slots.1"), tweak: withSlots });
+    expect(within(box("Spells")).queryByRole("button", { name: /slot/ })).toBeNull();
+    expect(within(box("Spells")).getAllByRole("img", { name: /spent/ })).toHaveLength(2);
+  });
+
+  it("neither is there to press on a character linked to Foundry", () => {
+    draw([...saves, ...armor], { hot: hotStub(), linked: true });
+    expect(within(box("Death Saves")).queryByRole("button")).toBeNull();
+    expect(within(box("Armor Class")).queryByRole("button", { name: /equipped/ })).toBeNull();
+  });
+});
+
+describe("nothing left out or printed raw (#1753)", () => {
+  it("gives an item attuned past the limit its own line", () => {
+    draw([{ title: "Attunement", style: "attune", blocks: [{ field: "inventory" }] }], {
+      tweak: (sheet) => {
+        const row = sheet.entries.find((e) => e.field === "inventory");
+        for (let i = 0; i < 4; i += 1) sheet.entries.push({ ...row, id: `att-${i}`, name: `Charm ${i}`, fields: { ...row.fields, attuned: true } });
+      },
+    });
+    for (let i = 0; i < 4; i += 1) expect(within(box("Attunement")).getByText(`Charm ${i}`)).toBeInTheDocument();
+  });
+
+  it("files a spell whose level isn't known under No level", () => {
+    draw([{ title: "Spells", style: "levels", blocks: [{ field: "spells" }] }], {
+      tweak: (sheet) => {
+        sheet.absent = sheet.absent.filter((p) => p !== "spells");
+        sheet.entries.push({ id: "sp-x", field: "spells", kind: "spell", name: "Fog of Kettlebridge", fields: {} });
+      },
+    });
+    const at = within(box("Spells")).getByText("Fog of Kettlebridge").closest(".pp-lvl");
+    expect(at).toHaveTextContent("No level");
+  });
+
+  it("draws the page's own words as the page does, links and bold included", () => {
+    draw([{ title: "Backstory", style: "ruled", blocks: [{ field: "backstory" }] }], {
+      tweak: (sheet) => { sheet.prose = { Backstory: "Raised in [[Kettlebridge]], **twice**." }; },
+    });
+    expect(box("Backstory")).toHaveTextContent("Raised in Kettlebridge, twice.");
+    expect(within(box("Backstory")).getByText("twice").tagName).toBe("STRONG");
+  });
+});
