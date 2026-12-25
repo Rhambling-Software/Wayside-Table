@@ -36,7 +36,7 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.user import User
 from app.services import audit_service, campaign_service
-from app.tasks.reminder_tasks import _purge_trashed_campaigns_async
+from app.tasks.cleanup_tasks import _purge_trashed_campaigns_async
 from tests.test_retention_cap import _cleanup, _seed_campaign
 
 # `same_task_session` (patches `app.database.task_session`) is shared via

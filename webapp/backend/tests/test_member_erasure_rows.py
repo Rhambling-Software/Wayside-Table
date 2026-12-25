@@ -29,7 +29,7 @@ from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
 from app.services.audio_service import render_transcript_from_rows
-from app.tasks.reminder_tasks import run_member_erasure
+from app.tasks.erasure_tasks import run_member_erasure
 
 _TARGET_DISCORD = "rows-target-111"
 _OTHER_DISCORD = "rows-other-222"

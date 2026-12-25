@@ -30,10 +30,10 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.services import lore_service
 
-_TASK = "app.tasks.reminder_tasks.propose_lore_relationships"
+_TASK = "app.tasks.wiki_tasks.propose_lore_relationships"
 # approve_lore_proposal also enqueues the entry-summary task (#285); left
 # unmocked it attempts a real broker connection and stalls the suite.
-_SUMMARY_TASK = "app.tasks.reminder_tasks.generate_lore_entry_summary"
+_SUMMARY_TASK = "app.tasks.wiki_tasks.generate_lore_entry_summary"
 
 
 class _FakeRedis:
@@ -250,12 +250,12 @@ def test_pipeline_does_not_fire_relationship_proposals():
     still proposed_by_bot=True and therefore invisible to the task."""
     import inspect
 
-    from app.tasks import reminder_tasks
+    from app.tasks import wiki_tasks
 
-    src = inspect.getsource(reminder_tasks.generate_lore_proposals)
+    src = inspect.getsource(wiki_tasks.generate_lore_proposals)
     assert "propose_lore_relationships.delay" not in src
 
-    consolidate = inspect.getsource(reminder_tasks.lore_consolidate_proposals)
+    consolidate = inspect.getsource(wiki_tasks.lore_consolidate_proposals)
     assert "propose_lore_relationships.delay" not in consolidate
 
 

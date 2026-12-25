@@ -61,9 +61,9 @@ def quiet():
     """Every hand-off a cancellation would make, captured so a test can assert
     that a deletion made none of them."""
     with (
-        patch("app.tasks.reminder_tasks.send_session_cancelled") as cancelled,
-        patch("app.tasks.reminder_tasks.send_session_confirmed") as confirmed,
-        patch("app.tasks.reminder_tasks.send_session_proposed") as proposed,
+        patch("app.tasks.announcement_tasks.send_session_cancelled") as cancelled,
+        patch("app.tasks.announcement_tasks.send_session_confirmed") as confirmed,
+        patch("app.tasks.announcement_tasks.send_session_proposed") as proposed,
         patch("app.services.bot_pubsub.publish_bot_event_async") as bot_event,
     ):
         yield cancelled, confirmed, proposed, bot_event
@@ -547,9 +547,9 @@ async def test_the_calendar_feed_names_an_untitled_session(db, table, gm_user):
 
 
 async def test_the_bot_is_sent_session_n_for_an_untitled_session(db, table, gm_user):
-    from app.tasks import reminder_tasks
+    from app.tasks import announcement_tasks
 
-    assert reminder_tasks._named_by_number({"number": 16}) == "Session 16"
+    assert announcement_tasks._named_by_number({"number": 16}) == "Session 16"
     s = await _session(db, table, gm_user, title=None)
     assert display_title(s) == f"Session {s.number}"
 

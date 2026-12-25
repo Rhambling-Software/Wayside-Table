@@ -28,7 +28,7 @@ from app.services import (
 )
 from app.services.language_service import ALIGNABLE_LANGUAGES
 from app.services.person_rename import rename_in_prose
-from app.tasks import reminder_tasks
+from app.tasks import wiki_tasks
 
 CFG = LLMConfig(
     endpoint_url="http://llm.invalid",
@@ -83,7 +83,7 @@ async def test_a_draft_that_is_ready_is_not_written_again(db, campaign, gm_user,
     draft = await _draft(db, campaign, gm_user, status=LoreDraftStatus.ready)
     draft.current_body = "The GM's own words."
     with _model():
-        await reminder_tasks.run_lore_entry_draft_generation(db, draft.id)
+        await wiki_tasks.run_lore_entry_draft_generation(db, draft.id)
     await db.refresh(draft)
     assert draft.current_body == "The GM's own words."
 
@@ -104,7 +104,7 @@ async def test_a_round_that_ends_after_the_next_began_is_dropped(
         )
 
     with _model(then=_asked_again):
-        await reminder_tasks.run_lore_entry_draft_generation(db, draft.id)
+        await wiki_tasks.run_lore_entry_draft_generation(db, draft.id)
     undone.assert_awaited_once()
 
 
@@ -122,7 +122,7 @@ async def test_a_draft_finished_by_another_delivery_is_left_alone(
         await db.flush()
 
     with _model(then=_the_twin_finished, fails=fails):
-        await reminder_tasks.run_lore_entry_draft_generation(db, draft.id)
+        await wiki_tasks.run_lore_entry_draft_generation(db, draft.id)
 
     undone.assert_awaited_once()
     db.expire(draft)
@@ -136,16 +136,14 @@ async def test_a_round_that_fails_leaves_the_draft_it_had(db, campaign, gm_user,
     draft.current_body = "Good text."
     sent = []
     with patch(
-        "app.tasks.reminder_tasks.generate_lore_entry_draft.delay",
+        "app.tasks.wiki_tasks.generate_lore_entry_draft.delay",
         lambda *args, **kwargs: sent.append((args, kwargs)),
     ):
         await draft_service.iterate_draft(db, draft, comments="shorter")
     assert sent == [((str(draft.id),), {"had_text": True})]
 
     with _model(fails=True):
-        await reminder_tasks.run_lore_entry_draft_generation(
-            db, draft.id, had_text=True
-        )
+        await wiki_tasks.run_lore_entry_draft_generation(db, draft.id, had_text=True)
     assert draft.status == LoreDraftStatus.ready
     assert (draft.current_body, draft.last_error) == ("Good text.", "the model is down")
 
@@ -153,7 +151,7 @@ async def test_a_round_that_fails_leaves_the_draft_it_had(db, campaign, gm_user,
 async def test_a_first_round_that_fails_is_a_failure(db, campaign, gm_user, llm):
     draft = await _draft(db, campaign, gm_user)
     with _model(fails=True):
-        await reminder_tasks.run_lore_entry_draft_generation(db, draft.id)
+        await wiki_tasks.run_lore_entry_draft_generation(db, draft.id)
     assert draft.status == LoreDraftStatus.failed
 
 
@@ -169,7 +167,7 @@ async def _run(db, campaign, tool="rumor", **kw):
 async def test_a_result_that_is_ready_is_not_made_again(db, campaign, llm):
     row = await _run(db, campaign, status="ready", output={"rumors": ["kept"]})
     with patch.object(generation_service, "run_tool", AsyncMock()) as ran:
-        await reminder_tasks.run_workbench_generation_core(db, row.id)
+        await wiki_tasks.run_workbench_generation_core(db, row.id)
     ran.assert_not_awaited()
 
 
@@ -244,7 +242,7 @@ async def test_a_run_nothing_will_take_is_failed_at_once(
     def _down(*args):
         raise ConnectionError("no broker")
 
-    monkeypatch.setattr(reminder_tasks.run_workbench_generation, "delay", _down)
+    monkeypatch.setattr(wiki_tasks.run_workbench_generation, "delay", _down)
     resp = await gm_client.post(
         f"/api/campaigns/{campaign.id}/workbench/arc_suggester/generate", json={}
     )
@@ -336,11 +334,11 @@ async def _session(db, campaign, gm_user, status):
 )
 async def test_a_run_knows_when_it_was_cleared(db, campaign, gm_user, status, cleared):
     session = await _session(db, campaign, gm_user, status)
-    assert await reminder_tasks._lore_run_cleared(db, str(session.id)) is cleared
+    assert await wiki_tasks._lore_run_cleared(db, str(session.id)) is cleared
 
 
 async def test_a_run_whose_session_is_gone_stops(db):
-    assert await reminder_tasks._lore_run_cleared(db, str(uuid.uuid4())) is True
+    assert await wiki_tasks._lore_run_cleared(db, str(uuid.uuid4())) is True
 
 
 # ── A fact, a language, a name ───────────────────────────────────────────────

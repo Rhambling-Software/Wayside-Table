@@ -741,7 +741,7 @@ async def test_process_audios_resolution_pair_picks_up_the_override(db, campaign
     # side started being *discovered* rather than declared, and an un-awaited
     # coroutine is never None — the assertion would pass on any implementation
     # at all, including one that raised the moment it ran.
-    from app.tasks.reminder_tasks import _resolve_capability_gaps
+    from app.tasks.recording_tasks import _resolve_capability_gaps
 
     assert await _resolve_capability_gaps(whisper_cfg, llm_cfg) is not None
 

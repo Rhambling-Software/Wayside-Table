@@ -36,7 +36,7 @@ async def test_a_lost_enqueue_does_not_leave_the_session_looking_busy(
     await db.commit()
 
     with patch(
-        "app.tasks.reminder_tasks.generate_lore_proposals.delay",
+        "app.tasks.wiki_tasks.generate_lore_proposals.delay",
         side_effect=_BrokerDown("Redis unreachable"),
     ):
         r = await gm_client.post(
@@ -65,7 +65,7 @@ async def test_the_failed_state_is_immediately_retryable(
     await db.commit()
 
     with patch(
-        "app.tasks.reminder_tasks.generate_lore_proposals.delay",
+        "app.tasks.wiki_tasks.generate_lore_proposals.delay",
         side_effect=_BrokerDown("Redis unreachable"),
     ):
         await gm_client.post(
@@ -74,7 +74,7 @@ async def test_the_failed_state_is_immediately_retryable(
 
     queued = []
     with patch(
-        "app.tasks.reminder_tasks.generate_lore_proposals.delay",
+        "app.tasks.wiki_tasks.generate_lore_proposals.delay",
         side_effect=lambda *a: queued.append(a),
     ):
         r = await gm_client.post(
@@ -92,7 +92,7 @@ async def test_a_successful_enqueue_is_unaffected(gm_client, db, confirmed_sessi
 
     queued = []
     with patch(
-        "app.tasks.reminder_tasks.generate_lore_proposals.delay",
+        "app.tasks.wiki_tasks.generate_lore_proposals.delay",
         side_effect=lambda *a: queued.append(a),
     ):
         r = await gm_client.post(
@@ -124,7 +124,7 @@ def test_the_fan_out_reports_which_enqueues_failed():
         raise _BrokerDown("Redis unreachable")
 
     with patch(
-        "app.tasks.reminder_tasks.clear_wiki_suggestions.delay", side_effect=_explode
+        "app.tasks.wiki_tasks.clear_wiki_suggestions.delay", side_effect=_explode
     ):
         failed = on_session_summary_available("s", "c", first_time=False)
 
@@ -135,9 +135,9 @@ def test_the_fan_out_reports_nothing_when_every_enqueue_lands():
     from app.services.summary_events import on_session_summary_available
 
     with (
-        patch("app.tasks.reminder_tasks.update_campaign_storyline.delay"),
-        patch("app.tasks.reminder_tasks.generate_journal_entry.delay"),
-        patch("app.tasks.reminder_tasks.generate_session_title_suggestions.delay"),
+        patch("app.tasks.wiki_tasks.update_campaign_storyline.delay"),
+        patch("app.tasks.wiki_tasks.generate_journal_entry.delay"),
+        patch("app.tasks.wiki_tasks.generate_session_title_suggestions.delay"),
     ):
         failed = on_session_summary_available("s", "c", first_time=True)
 
@@ -160,15 +160,15 @@ def test_one_broker_hiccup_still_does_not_block_the_other_enqueues():
 
     with (
         patch(
-            "app.tasks.reminder_tasks.update_campaign_storyline.delay",
+            "app.tasks.wiki_tasks.update_campaign_storyline.delay",
             side_effect=_explode,
         ),
         patch(
-            "app.tasks.reminder_tasks.generate_journal_entry.delay",
+            "app.tasks.wiki_tasks.generate_journal_entry.delay",
             side_effect=lambda *a: landed.append("journal"),
         ),
         patch(
-            "app.tasks.reminder_tasks.generate_session_title_suggestions.delay",
+            "app.tasks.wiki_tasks.generate_session_title_suggestions.delay",
             side_effect=lambda *a: landed.append("titles"),
         ),
     ):

@@ -68,21 +68,21 @@ def _count_asr(monkeypatch) -> list:
 @pytest.fixture
 def seam(monkeypatch, tmp_path):
     s = build_seam(monkeypatch, tmp_path)
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     s["notices"] = []
 
     async def _notice(db, session):
         s["notices"].append(session.audio_processing_status)
 
-    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _notice)
+    monkeypatch.setattr(recording_tasks, "_notify_gms_processing_failed", _notice)
     s["session"].audio_processing_status = PROCESSING
     s["dir"] = tmp_path / "session"
     return s
 
 
 def _run(seam, **kwargs):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 300, **kwargs)
 
@@ -129,7 +129,7 @@ def test_a_failed_summary_keeps_the_transcript(seam, monkeypatch):
 def test_a_database_error_is_not_quoted_to_the_gms():
     from sqlalchemy.exc import DataError
 
-    from app.tasks.reminder_tasks import failure_message
+    from app.tasks.recording_tasks import failure_message
 
     exc = DataError("UPDATE sessions", {"t": "Kira: a secret"}, Exception("bad"))
     assert "secret" in str(exc)
@@ -144,7 +144,7 @@ def test_a_database_error_is_not_quoted_to_the_gms():
 def worker(engine, monkeypatch, tmp_path):
     """The seam's fakes for ASR and the LLM, over sessions a worker opens."""
     seam = build_seam(monkeypatch, tmp_path)
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     @asynccontextmanager
     async def _task_session():
@@ -156,14 +156,14 @@ def worker(engine, monkeypatch, tmp_path):
 
     monkeypatch.setattr("app.database.task_session", _task_session)
     monkeypatch.setattr(
-        reminder_tasks, "_persist_summarisation_run", AsyncMock(return_value=None)
+        recording_tasks, "_persist_summarisation_run", AsyncMock(return_value=None)
     )
     notices: list = []
 
     async def _notice(db, session):
         notices.append(session.audio_processing_status)
 
-    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _notice)
+    monkeypatch.setattr(recording_tasks, "_notify_gms_processing_failed", _notice)
     ids: dict = {}
 
     async def _make():
@@ -228,7 +228,7 @@ def worker(engine, monkeypatch, tmp_path):
 @pytest.mark.parametrize("how", ["connection", "statement"])
 def test_a_database_error_still_marks_the_session_failed(worker, monkeypatch, how):
     from app.services import audio_service
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     async def _break(*a, **k):
         db = worker["db"]
@@ -253,7 +253,7 @@ def test_a_database_error_still_marks_the_session_failed(worker, monkeypatch, ho
 
 def test_an_llm_blip_does_not_transcribe_again_or_cry_failure(worker, monkeypatch):
     from app.services import audio_service
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     runs = _count_asr(monkeypatch)
     monkeypatch.setattr(
@@ -266,7 +266,7 @@ def test_an_llm_blip_does_not_transcribe_again_or_cry_failure(worker, monkeypatc
 
 def test_a_retry_keeps_the_edit_a_gm_made_meanwhile(worker, monkeypatch):
     from app.services import audio_service
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     runs = _count_asr(monkeypatch)
     tries: list = []
@@ -298,8 +298,8 @@ def test_a_summary_written_on_a_retry_still_says_what_was_lost(
 ):
     """The transcription is not done again, so what it found is read back (#1794)."""
     from app.services import audio_service
-    from app.tasks import reminder_tasks
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks import recording_tasks
+    from app.tasks.recording_tasks import process_audio
 
     runs = _count_asr(monkeypatch)
     counted = audio_service.transcribe_with_optional_vad
@@ -325,7 +325,7 @@ def test_a_summary_written_on_a_retry_still_says_what_was_lost(
     async def _persist(db, session, *, record, identities, model):
         kept.append(record)
 
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
     assert len(runs) == 1
     assert worker["read"]().audio_processing_status == READY
@@ -372,7 +372,7 @@ def test_a_finished_run_delivered_twice_does_not_write_its_summary_again(
     worker, monkeypatch
 ):
     from app.services import audio_service
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     _count_asr(monkeypatch)
     summary = AsyncMock(return_value="the summary")
@@ -575,10 +575,10 @@ async def test_a_handoff_with_the_queue_down_leaves_try_again(
 async def test_an_edit_does_not_postpone_the_stuck_sweep(
     db, campaign, gm_user, audio_root, same_task_session, monkeypatch
 ):
-    from app.tasks import reminder_tasks
+    from app.tasks import cleanup_tasks
 
     notice = AsyncMock()
-    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", notice)
+    monkeypatch.setattr(cleanup_tasks, "_notify_gms_processing_failed", notice)
     # updated_at is now, as if someone had just changed the title.
     session = await _session(
         db,
@@ -588,7 +588,7 @@ async def test_an_edit_does_not_postpone_the_stuck_sweep(
         audio_processing_status=PROCESSING,
         audio_processing_started_at=datetime.now(timezone.utc) - timedelta(hours=30),
     )
-    await reminder_tasks._unstick_lost_tasks_async()
+    await cleanup_tasks._unstick_lost_tasks_async()
     await db.refresh(session)
     assert session.audio_processing_status == FAILED
     notice.assert_awaited_once()
@@ -597,7 +597,7 @@ async def test_an_edit_does_not_postpone_the_stuck_sweep(
 async def test_a_late_queue_timeout_leaves_a_finished_session_alone(
     db, campaign, gm_user, audio_root, same_task_session
 ):
-    from app.tasks.reminder_tasks import _record_audio_queue_timeout
+    from app.tasks.recording_tasks import _record_audio_queue_timeout
 
     session = await _session(
         db, campaign, gm_user, audio_root, audio_processing_status=READY

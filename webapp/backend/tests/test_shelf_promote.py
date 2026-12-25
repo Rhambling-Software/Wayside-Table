@@ -28,7 +28,7 @@ from app.models.shelf_card import SHELF_CARD_KIND_LORE, ShelfCard
 from app.models.user import User
 from app.services import draft_service, shelf_service
 from app.services import generation_result_service as results_svc
-from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 from app.providers.llm import LLMConfig
 
 _FAKE_LLM = LLMConfig(

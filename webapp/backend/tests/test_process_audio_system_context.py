@@ -67,7 +67,7 @@ def seam(monkeypatch, tmp_path):
         usage_service,
     )
     from app.services.settings_service import WhisperConfig
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     install_fake_redis(monkeypatch)
 
@@ -129,9 +129,9 @@ def seam(monkeypatch, tmp_path):
     async def _empty_dict(*a, **k):
         return {}
 
-    monkeypatch.setattr(reminder_tasks, "resolve_asr_vocabulary", _empty_vocabulary)
-    monkeypatch.setattr(reminder_tasks, "resolve_person_names", _empty_frozenset)
-    monkeypatch.setattr(reminder_tasks, "resolve_character_aliases", _empty_dict)
+    monkeypatch.setattr(recording_tasks, "resolve_asr_vocabulary", _empty_vocabulary)
+    monkeypatch.setattr(recording_tasks, "resolve_person_names", _empty_frozenset)
+    monkeypatch.setattr(recording_tasks, "resolve_character_aliases", _empty_dict)
 
     async def _transcribe(tracks, *a, **k):
         return (
@@ -152,13 +152,13 @@ def seam(monkeypatch, tmp_path):
         pass
 
     monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
-    monkeypatch.setattr(reminder_tasks, "apply_post_processing_audio_retention", _noop)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "apply_post_processing_audio_retention", _noop)
     monkeypatch.setattr(
         summary_events, "on_session_summary_available", lambda *a, **k: []
     )
     monkeypatch.setattr(post_session_tasks, "record_fanout", _noop)
-    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _noop)
+    monkeypatch.setattr(recording_tasks, "_notify_gms_processing_failed", _noop)
 
     async def _usage(db, *, status, **kwargs):
         return None
@@ -225,7 +225,7 @@ def test_free_form_campaign_game_system_reaches_summarise(seam):
     """A free-form (unlinked) campaign's raw ``game_system`` string arrives at
     ``summarise`` unchanged — ``resolve_system_prompt_context``'s
     byte-identical branch, run for real."""
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     campaign = Campaign(
         id=uuid.uuid4(),
@@ -245,7 +245,7 @@ def test_linked_registry_campaign_prompt_hint_reaches_summarise(seam):
     ``prompt_hint``, not the raw free-text column — the resolver's other
     branch, also run for real, with ``game_system_ref`` set directly so its
     loaded-relationship check passes without a database."""
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     dnd5e = game_system_service.BUILTIN_SYSTEMS["dnd5e"]
     campaign = Campaign(

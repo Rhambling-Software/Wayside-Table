@@ -877,11 +877,11 @@ def _configs(whisper=True, llm=True):
             AsyncMock(return_value=llm_cfg if llm else None),
         ),
         patch(
-            "app.tasks.reminder_tasks.resolve_asr_vocabulary",
+            "app.tasks.recording_tasks.resolve_asr_vocabulary",
             AsyncMock(return_value=()),
         ),
         patch(
-            "app.tasks.reminder_tasks.resolve_person_names",
+            "app.tasks.recording_tasks.resolve_person_names",
             AsyncMock(return_value=frozenset()),
         ),
     )
@@ -1152,7 +1152,7 @@ async def test_the_celery_task_runs_on_a_task_session(
     audio_root: Path,
     same_task_session,
 ):
-    from app.tasks.reminder_tasks import process_recording_test
+    from app.tasks.recording_tasks import process_recording_test
 
     test = await _test(db, campaign, gm_user, status="transcribing")
     _handed_over(audio_root, test, {"d-dana": "Dana"})

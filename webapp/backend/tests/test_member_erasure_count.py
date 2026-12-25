@@ -32,7 +32,7 @@ from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
 from app.services.audio_service import render_transcript_from_rows
-from app.tasks.reminder_tasks import run_member_erasure
+from app.tasks.erasure_tasks import run_member_erasure
 
 ADE_DISCORD = "count-ade-111"
 OTHER_DISCORD = "count-other-222"

@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.session import SchedulingMode, Session, SessionStatus
-from app.tasks.reminder_tasks import _update_campaign_storyline_async
+from app.tasks.wiki_tasks import _update_campaign_storyline_async
 from app.providers.llm import LLMConfig
 
 # `same_task_session` (patches `app.database.task_session`) is shared via
@@ -229,7 +229,7 @@ async def test_the_add_a_chapter_button_asks_for_an_append(
     gm_client, db, campaign, gm_user
 ):
     session = await _played(db, campaign, gm_user, 1, "The Ledger", "A crate.")
-    with patch("app.tasks.reminder_tasks.update_campaign_storyline.delay") as queued:
+    with patch("app.tasks.wiki_tasks.update_campaign_storyline.delay") as queued:
         r = await gm_client.post(f"/api/campaigns/{campaign.id}/storyline/append")
     assert r.status_code == 202
     queued.assert_called_once_with(str(session.id), append=True)

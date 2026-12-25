@@ -13,7 +13,7 @@ from app.models.timeslot import TimeSlot
 from app.schemas.session import SessionCreate
 from app.services import session_service
 
-TASKS = "app.tasks.reminder_tasks"
+TASKS = "app.tasks.announcement_tasks"
 SOON = datetime.now(timezone.utc) + timedelta(days=5)
 
 

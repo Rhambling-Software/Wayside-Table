@@ -43,7 +43,7 @@ from celery.exceptions import Retry
 
 from app.models.map import Atlas, Map
 from app.services import files_service
-from app.tasks import map_tiles, reminder_tasks
+from app.tasks import cleanup_tasks, map_tiles
 from tests.export.test_export_files_bounds import _archive
 from tests.export.test_export_files_maps import (
     _file,
@@ -765,7 +765,7 @@ async def test_the_sweep_leaves_a_map_alone_while_its_walk_is_alive(
     state_path = map_tiles.import_walk_state_path(new_id)
     assert map_tiles.import_walk_alive(new_id, long_ago + timedelta(hours=1))
 
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts.get("map") == 0
     for m in maps.values():
         await db.refresh(m)
@@ -774,7 +774,7 @@ async def test_the_sweep_leaves_a_map_alone_while_its_walk_is_alive(
 
     # The walk is gone: nothing has touched its state for nine hours.
     os.utime(state_path, (long_ago.timestamp(), long_ago.timestamp()))
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts.get("map") == 2
     for m in maps.values():
         await db.refresh(m)
@@ -803,12 +803,12 @@ async def test_the_sweep_queues_a_walk_again_when_it_has_gone_quiet(
     walks.clear()
 
     # Just now: it is alive, and is let be.
-    await reminder_tasks._unstick_lost_tasks_async()
+    await cleanup_tasks._unstick_lost_tasks_async()
     assert walks == []
 
     quiet = time.time() - map_tiles.WALK_STALLED_SECONDS - 60
     os.utime(state_path, (quiet, quiet))
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert walks == [str(new_id)] and counts.get("map") == 0
     await db.refresh(maps["Map 0"])
     assert maps["Map 0"].tiles_status == "cutting" and state_path.is_file()

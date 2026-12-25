@@ -44,8 +44,8 @@ from app.services.beat_service import (
     BeatValidation,
 )
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity, format_legend
-from app.tasks import reminder_tasks
-from app.tasks.reminder_tasks import _persist_summarisation_run
+from app.tasks import recording_tasks
+from app.tasks.recording_tasks import _persist_summarisation_run
 from tests.conformance.stubs import LlmFake, install_transport
 
 IDENTITIES = [
@@ -206,7 +206,7 @@ def fanout(monkeypatch):
 def queued(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        reminder_tasks.recompose_session_summary,
+        recording_tasks.recompose_session_summary,
         "delay",
         lambda *args: calls.append(args),
     )
@@ -568,7 +568,7 @@ async def test_the_celery_task_runs_the_job(
     requested_at = summary_recompose_service.mark_pending(confirmed_session)
     await db.commit()
 
-    await reminder_tasks._recompose_session_summary_async(
+    await recording_tasks._recompose_session_summary_async(
         str(confirmed_session.id),
         str(run.id),
         _corrections(run),
@@ -831,7 +831,7 @@ async def test_a_broker_that_will_not_take_the_job_is_a_503_and_a_failed_status(
     def _refuse(*args):
         raise ConnectionError("broker down")
 
-    monkeypatch.setattr(reminder_tasks.recompose_session_summary, "delay", _refuse)
+    monkeypatch.setattr(recording_tasks.recompose_session_summary, "delay", _refuse)
     run = await _seed(db, confirmed_session, _three_events())
 
     r = await gm_client.post(_url(confirmed_session, run), json={"corrections": []})

@@ -23,7 +23,7 @@ from app.models.lore_entry import LoreAttachment, LoreEntry, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
 from app.routers.bot import ask_lore_context
 from app.services import files_service, image_service, lore_service, settings_service
-from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
+from app.tasks.cleanup_tasks import _purge_trashed_lore_entries_async
 
 # `same_task_session` (patches `app.database.task_session`) is shared via
 # conftest.py — see #457.

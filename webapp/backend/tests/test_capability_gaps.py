@@ -44,7 +44,7 @@ from app.services.capability_service import (
     derive_capability_gaps,
     summarisation_chunks,
 )
-from app.tasks.reminder_tasks import _persist_summarisation_run
+from app.tasks.recording_tasks import _persist_summarisation_run
 
 # A window large enough that a representative session fits in one prompt, so a
 # test about some other gap does not also trip the chunking one.

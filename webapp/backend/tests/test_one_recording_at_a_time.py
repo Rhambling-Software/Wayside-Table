@@ -214,7 +214,7 @@ def _writes_while_transcribing(monkeypatch, seam, text):
 
 
 def _process(seam, **kw):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 300, **kw)
 

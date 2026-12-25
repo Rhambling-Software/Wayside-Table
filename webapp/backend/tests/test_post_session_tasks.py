@@ -234,7 +234,7 @@ async def test_the_fanout_key_map_covers_every_task_the_fanout_fires(db: AsyncSe
 async def test_the_storyline_rebuild_records_running_then_succeeded(
     db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
-    from app.tasks.reminder_tasks import _update_campaign_storyline_async
+    from app.tasks.wiki_tasks import _update_campaign_storyline_async
 
     s = await _summarised_session(db, campaign, gm_user)
 
@@ -251,7 +251,7 @@ async def test_the_storyline_rebuild_records_skipped_when_hand_edited(
     """#400 leaves a hand-written storyline alone. That is a decision, not a
     failure, and the checklist has to say which."""
     from app.models.campaign_storyline import CampaignStoryline
-    from app.tasks.reminder_tasks import _update_campaign_storyline_async
+    from app.tasks.wiki_tasks import _update_campaign_storyline_async
 
     s = await _summarised_session(db, campaign, gm_user)
     db.add(
@@ -279,10 +279,7 @@ async def test_a_queued_journal_entry_does_nothing_and_records_nothing(
     """A message already on the broker when the upgrade lands must not crash,
     write a note, or claim a status: the task is a no-op."""
     from app.models.session_note import SessionNote
-    from app.tasks.reminder_tasks import (
-        backfill_journal_entries,
-        generate_journal_entry,
-    )
+    from app.tasks.wiki_tasks import backfill_journal_entries, generate_journal_entry
 
     campaign.journal_entry_enabled = True
     s = await _summarised_session(db, campaign, gm_user)
@@ -314,7 +311,7 @@ async def test_title_suggestions_record_against_the_session_that_triggered_them(
 ):
     """The task generates for a *campaign*, but a GM looks for "did this run?"
     on the session whose summary set it off."""
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     s = await _summarised_session(db, campaign, gm_user)
 
@@ -336,7 +333,7 @@ async def test_title_suggestions_record_against_the_session_that_triggered_them(
 async def test_title_suggestions_record_failed_when_generation_fails(
     db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session, llm_cfg
 ):
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     s = await _summarised_session(db, campaign, gm_user)
 
@@ -360,7 +357,7 @@ async def test_a_manual_title_regeneration_records_nothing(
 ):
     """No session triggered it, so there is no session to report against — and
     stamping the last-summarised session would be a lie about provenance."""
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     s = await _summarised_session(db, campaign, gm_user)
 

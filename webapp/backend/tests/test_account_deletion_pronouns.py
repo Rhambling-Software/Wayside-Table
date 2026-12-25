@@ -34,7 +34,7 @@ from app.services import (
     session_beat_service,
 )
 from app.services.speaker_service import SpeakerIdentity
-from app.tasks.reminder_tasks import _persist_summarisation_run
+from app.tasks.recording_tasks import _persist_summarisation_run
 from tests.test_account_deletion import _seed_member_contributions
 
 #: Nobody's real pronouns, so a hit is this test's own row.

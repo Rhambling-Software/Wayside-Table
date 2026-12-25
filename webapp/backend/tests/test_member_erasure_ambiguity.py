@@ -23,7 +23,7 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.tasks.reminder_tasks import (
+from app.tasks.erasure_tasks import (
     _ambiguous_labels,
     erasure_name_hash,
     run_member_erasure,

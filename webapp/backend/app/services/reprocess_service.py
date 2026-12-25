@@ -173,7 +173,7 @@ async def _process_audio_job(
 ):
     """The ``process_audio`` publish for *session*, ready for :func:`publish`."""
     from app.models.campaign import Campaign
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     campaign = await db.get(Campaign, session.campaign_id)
     guild_id = (campaign.guild_id or "") if campaign else ""
@@ -251,7 +251,7 @@ async def retry(
     before the commit, for the admin route's audit entry.
     """
     from app.services.audio_path_service import validate_audio_path
-    from app.tasks.reminder_tasks import transcript_saved_by_run
+    from app.tasks.recording_tasks import transcript_saved_by_run
 
     if session.audio_processing_status != AudioProcessingStatus.failed:
         raise HTTPException(

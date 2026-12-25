@@ -167,7 +167,7 @@ async def test_worker_statblock_stages_gm_rows_and_appends_markdown(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(
         db, campaign, body="A sneaky goblin.", entry_type=LoreType.npc
@@ -209,7 +209,7 @@ async def test_patch_can_flip_staged_row_visibility(
 ):
     """The GM can toggle a staged stat-row's player-visibility in review (PATCH)."""
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign, body="A goblin.", entry_type=LoreType.npc)
     with patch("app.services.draft_service._enqueue_llm_task"):
@@ -251,7 +251,7 @@ async def test_worker_expand_backstory_sets_full_body(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(
         db, campaign, body="Original prose.", entry_type=LoreType.npc
@@ -279,7 +279,7 @@ async def test_worker_statblock_failure_marks_failed(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign, entry_type=LoreType.npc)
     with patch("app.services.draft_service._enqueue_llm_task"):
@@ -306,7 +306,7 @@ async def test_worker_statblock_fails_when_llm_unconfigured(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign, entry_type=LoreType.npc)
     with patch("app.services.draft_service._enqueue_llm_task"):
@@ -332,7 +332,7 @@ async def test_approve_statblock_appends_rows_preserving_existing(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(
         db,

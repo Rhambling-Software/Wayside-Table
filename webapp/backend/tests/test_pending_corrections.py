@@ -22,7 +22,7 @@ from sqlalchemy import select
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.session_pending_correction import SessionPendingCorrection
 from app.services import session_beat_service, summary_recompose_service
-from app.tasks import reminder_tasks
+from app.tasks import recording_tasks
 from tests.conformance.stubs import LlmFake, install_transport
 from tests.test_summary_recompose import (
     CORRECTED,
@@ -82,7 +82,7 @@ def fanout(monkeypatch):
 def queued(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        reminder_tasks.recompose_session_summary,
+        recording_tasks.recompose_session_summary,
         "delay",
         lambda *args: calls.append(args),
     )
@@ -491,7 +491,7 @@ async def test_the_job_deletes_the_applied_corrections_when_it_succeeds(
     requested_at = summary_recompose_service.mark_pending(confirmed_session)
     await db.commit()
 
-    await reminder_tasks._recompose_session_summary_async(
+    await recording_tasks._recompose_session_summary_async(
         str(confirmed_session.id),
         str(run.id),
         [c.as_payload() for c in _as_corrections(applied)],
@@ -526,7 +526,7 @@ async def test_a_failed_regenerate_keeps_the_saved_corrections(
     requested_at = summary_recompose_service.mark_pending(confirmed_session)
     await db.commit()
 
-    await reminder_tasks._recompose_session_summary_async(
+    await recording_tasks._recompose_session_summary_async(
         str(confirmed_session.id),
         str(run.id),
         [c.as_payload() for c in _as_corrections(applied)],
@@ -584,7 +584,7 @@ async def test_a_task_queued_before_saved_corrections_existed_still_runs(
     requested_at = summary_recompose_service.mark_pending(confirmed_session)
     await db.commit()
 
-    await reminder_tasks._recompose_session_summary_async(
+    await recording_tasks._recompose_session_summary_async(
         str(confirmed_session.id),
         str(run.id),
         [],

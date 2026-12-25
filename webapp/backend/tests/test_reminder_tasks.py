@@ -19,10 +19,8 @@ from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.vote import Availability, Vote
 from app.tasks.celery_app import celery_app
-from app.tasks.reminder_tasks import (
-    _send_vote_nonresponders_reminder_async,
-    send_session_proposed,
-)
+from app.tasks.announcement_tasks import send_session_proposed
+from app.tasks.reminder_tasks import _send_vote_nonresponders_reminder_async
 
 
 def test_celery_redis_visibility_timeout_covers_long_eta_tasks():
@@ -37,10 +35,11 @@ def test_celery_redis_visibility_timeout_covers_long_eta_tasks():
 
 def test_legacy_eta_reminder_task_is_retired():
     """Reminders are delivered solely by poll_session_reminders."""
-    import app.tasks.reminder_tasks as reminder_tasks
+    from app.tasks.celery_app import celery_app
 
-    assert not hasattr(reminder_tasks, "send_session_reminder")
-    assert not hasattr(reminder_tasks, "_claim_reminder_delivery")
+    celery_app.loader.import_default_modules()
+    assert "app.tasks.reminder_tasks.poll_session_reminders" in celery_app.tasks
+    assert "app.tasks.reminder_tasks.send_session_reminder" not in celery_app.tasks
 
 
 async def test_rescheduled_session_delivers_each_reminder_offset_once(
@@ -89,7 +88,7 @@ async def test_rescheduled_session_delivers_each_reminder_offset_once(
     )
     assert [row.offset_minutes for row in sent] == [60]
 
-    with patch("app.tasks.reminder_tasks.send_session_confirmed") as mock_confirmed:
+    with patch("app.tasks.announcement_tasks.send_session_confirmed") as mock_confirmed:
         mock_confirmed.delay = lambda *a, **kw: None
         await session_service.update_session_with_plan(
             db,
@@ -150,7 +149,7 @@ async def test_only_a_session_that_is_still_on_is_reminded(
     assert backend.send_reminder.call_count == reminded
 
 
-@patch("app.tasks.reminder_tasks.publish_bot_event")
+@patch("app.tasks.announcement_tasks.publish_bot_event")
 @patch("httpx.post")
 def test_send_session_proposed_posts_directly_to_bot_when_configured(
     mock_post,
@@ -181,7 +180,7 @@ def test_send_session_proposed_posts_directly_to_bot_when_configured(
     mock_publish.assert_not_called()
 
 
-@patch("app.tasks.reminder_tasks.publish_bot_event")
+@patch("app.tasks.announcement_tasks.publish_bot_event")
 @patch("httpx.post", side_effect=RuntimeError("bot unavailable"))
 def test_send_session_proposed_falls_back_to_redis_when_http_fails(
     mock_post,
@@ -205,7 +204,7 @@ def test_send_session_proposed_falls_back_to_redis_when_http_fails(
 
 
 @patch(
-    "app.tasks.reminder_tasks.publish_bot_event",
+    "app.tasks.announcement_tasks.publish_bot_event",
     side_effect=RuntimeError("redis stream down"),
 )
 @patch("httpx.post", side_effect=RuntimeError("bot unavailable"))

@@ -21,7 +21,7 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session_pending_correction import SessionPendingCorrection
 from app.services import session_beat_service
-from app.tasks import reminder_tasks
+from app.tasks import recording_tasks
 from tests.conformance.stubs import LlmFake, install_transport
 from tests.test_summary_recompose import (
     DISARM,
@@ -77,7 +77,7 @@ def fanout(monkeypatch):
 def queued(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        reminder_tasks.recompose_session_summary,
+        recording_tasks.recompose_session_summary,
         "delay",
         lambda *args: calls.append(args),
     )

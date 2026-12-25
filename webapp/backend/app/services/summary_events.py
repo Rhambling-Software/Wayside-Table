@@ -117,7 +117,7 @@ def on_session_summary_available(
         ``sessions.approve_session_content`` instead, guarded by its own
         ``lore_generation_status is None`` check so it doesn't fire twice.
     """
-    from app.tasks.reminder_tasks import (
+    from app.tasks.wiki_tasks import (
         clear_wiki_suggestions,
         generate_session_title_suggestions,
         update_campaign_storyline,

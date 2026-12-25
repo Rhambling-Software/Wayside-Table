@@ -24,11 +24,9 @@ from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.timeslot import TimeSlot
 from app.models.vote import Availability, Vote
 from app.services import email_tokens, ownership_service
-from app.tasks import reminder_tasks
-from app.tasks.reminder_tasks import (
-    _auto_close_voting_async,
-    send_session_confirmed,
-)
+from app.tasks import announcement_tasks
+from app.tasks.announcement_tasks import send_session_confirmed
+from app.tasks.reminder_tasks import _auto_close_voting_async
 
 GUILD = "g1"
 DISCORD_ID = "discord-uid-12345"
@@ -64,7 +62,7 @@ async def test_a_vote_is_closed_only_in_a_campaign_that_is_live(
         campaign_with_player.deleted_at = _now()
     await db.flush()
 
-    with patch("app.tasks.reminder_tasks.send_session_confirmed") as announce:
+    with patch("app.tasks.announcement_tasks.send_session_confirmed") as announce:
         await _auto_close_voting_async(vote_session.id)
 
     told = await db.scalar(select(func.count()).select_from(Notification))
@@ -90,7 +88,7 @@ async def test_a_confirmation_already_queued_is_dropped_in_the_trash(
         campaign.deleted_at = _now()
     await db.flush()
     publish = MagicMock()
-    monkeypatch.setattr(reminder_tasks, "publish_bot_event", publish)
+    monkeypatch.setattr(announcement_tasks, "publish_bot_event", publish)
     # The real check, on this test's own connection: the task would open a loop.
     row = await db.get(Campaign, campaign.id)
     session_db = MagicMock()
@@ -101,7 +99,7 @@ async def test_a_confirmation_already_queued_is_dropped_in_the_trash(
 
     with (
         patch("app.database.task_session", lambda: session_db),
-        patch.object(reminder_tasks, "_send_calendar_invites", create=True),
+        patch.object(announcement_tasks, "_send_calendar_invites", create=True),
     ):
         await asyncio.to_thread(
             send_session_confirmed.run,
@@ -220,7 +218,7 @@ async def test_the_bot_cannot_reach_a_session_in_the_trash(
     )
 
     async def ask():
-        with patch("app.tasks.reminder_tasks.send_vote_notification"):
+        with patch("app.tasks.announcement_tasks.send_vote_notification"):
             return await bot_client.request(method, url, json=body)
 
     # The same request, so the 404 below is the trash and not a bad request.
@@ -282,7 +280,7 @@ async def test_a_recording_is_taken_even_when_its_campaign_was_deleted_meanwhile
     restores the campaign could find it."""
     await _trash(db, on_discord)
 
-    with patch("app.tasks.reminder_tasks.process_audio") as task:
+    with patch("app.tasks.recording_tasks.process_audio") as task:
         resp = await bot_client.post(
             f"/api/bot/sessions/{confirmed_session.id}/audio",
             json={

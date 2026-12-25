@@ -22,7 +22,8 @@ from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
-from app.tasks.reminder_tasks import _enforce_retention_async, run_member_erasure
+from app.tasks.cleanup_tasks import _enforce_retention_async
+from app.tasks.erasure_tasks import run_member_erasure
 from tests.test_member_erasure import _DISCORD_ID, _seed as _erasure_seed
 from tests.test_transcript_bin import (  # noqa: F401 - clock is a fixture
     GRACE_DAYS,
@@ -336,7 +337,7 @@ def test_a_reprocess_forgets_the_suggestions_before_it_renumbers_the_lines():
     from pathlib import Path
 
     source = (
-        Path(__file__).resolve().parents[2] / "app" / "tasks" / "reminder_tasks.py"
+        Path(__file__).resolve().parents[2] / "app" / "tasks" / "recording_tasks.py"
     ).read_text(encoding="utf-8")
     renumber = source.index("_delete(TranscriptSegment).where(")
     forget = source.rfind("_facts.forget_transcript(db, [session.id])", 0, renumber)

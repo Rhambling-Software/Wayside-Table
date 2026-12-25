@@ -203,7 +203,7 @@ async def notify_vote_cast(
     if not webhook_url and not campaign.guild_id:
         return
 
-    from app.tasks.reminder_tasks import send_vote_notification
+    from app.tasks.announcement_tasks import send_vote_notification
 
     mode = campaign.vote_notification_mode
     bot_kwargs = dict(

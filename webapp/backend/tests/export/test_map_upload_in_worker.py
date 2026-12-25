@@ -28,7 +28,7 @@ from PIL import Image
 
 from app.models.map import Atlas, Map
 from app.services import files_service, image_service
-from app.tasks import map_tiles, reminder_tasks
+from app.tasks import cleanup_tasks, map_tiles
 
 
 def _png(size=(64, 48), colour=(10, 20, 30)) -> bytes:
@@ -505,7 +505,7 @@ async def test_the_hourly_sweep_leaves_an_upload_that_is_waiting_its_turn(
     stale = (datetime.now(timezone.utc) - timedelta(hours=9)).timestamp()
     os.utime(_waiting(world, lost), (stale, stale))
 
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts.get("map") == 1
     for m in (waiting_its_turn, lost):
         await db.refresh(m)
@@ -613,7 +613,7 @@ async def test_the_sweep_keeps_the_old_picture_when_a_replacement_is_lost(
     stale = (datetime.now(timezone.utc) - timedelta(hours=9)).timestamp()
     os.utime(waiting, (stale, stale))
 
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts.get("map") == 1
     await db.refresh(m)
     assert m.tiles_status == "ready"
@@ -635,7 +635,7 @@ async def test_the_sweep_leaves_a_mid_cut_map_with_a_picture_alone(
     m.tiles_status = "cutting"  # as if a cut were still running
     await db.flush()
 
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts.get("map", 0) == 0
     await db.refresh(m)
     assert m.tiles_status == "cutting"
@@ -782,7 +782,7 @@ async def test_the_sweep_cuts_again_a_map_whose_cut_was_lost(
         asked.append((task.name, *args))
 
     monkeypatch.setattr("app.enqueue.enqueue", ask)
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts.get("map") == 1
     assert (map_tiles.cut_map_tiles.name, str(m.id)) in asked
 

@@ -19,8 +19,8 @@ from app.models.notification import Notification
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.services import notification_service, room_recording
-from app.tasks import reminder_tasks
-from app.tasks.reminder_tasks import (
+from app.tasks import erasure_tasks, recording_tasks
+from app.tasks.erasure_tasks import (
     erase_member_recordings,
     erasure_name_hash,
     member_speaker_identity,
@@ -64,14 +64,14 @@ async def test_two_erasures_at_once_both_leave_their_note(engine, monkeypatch):
             ]
         )
         await db.commit()
-    real = reminder_tasks.plan_member_erasure
+    real = erasure_tasks.plan_member_erasure
 
     async def slow(*args, **kwargs):
         plan = await real(*args, **kwargs)
         await asyncio.sleep(0.4)
         return plan
 
-    monkeypatch.setattr(reminder_tasks, "plan_member_erasure", slow)
+    monkeypatch.setattr(erasure_tasks, "plan_member_erasure", slow)
 
     async def erase(user):
         async with factory() as db:
@@ -140,7 +140,7 @@ async def test_the_request_sends_who_they_were(gm_client, db, campaign, player_u
         )
     )
     await db.flush()
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as delay:
         r = await gm_client.post(
             f"/api/campaigns/{campaign.id}/members/{player_user.id}/erase-recordings"
         )
@@ -392,7 +392,7 @@ def test_erased_while_transcribing_is_left_out(rerun, monkeypatch, by):  # noqa:
             }
         ),
     )
-    reminder_tasks.process_audio.run(
+    recording_tasks.process_audio.run(
         rerun["session_id"], "/audio/session", "", "", 300, True
     )
     # Bob was heard, before anyone asked. None of it was kept.
@@ -405,7 +405,7 @@ def test_erased_while_transcribing_is_left_out(rerun, monkeypatch, by):  # noqa:
 
 def test_an_early_erasure_deletes_the_track_it_missed(rerun, tmp_path):  # noqa: F811
     rerun["session"].erasure_notes = [_erased_note(discord_user_id="333")]
-    reminder_tasks.process_audio.run(
+    recording_tasks.process_audio.run(
         rerun["session_id"], "/audio/session", "", "", 300, True
     )
     assert not (tmp_path / "session" / "333.wav").exists()
@@ -436,7 +436,7 @@ async def test_quotes_of_somebody_erased_since_are_not_kept(db):
             ("key_moment", "GM", "e"),
         )
     ]
-    kept = await reminder_tasks._without_erased_quotes(
+    kept = await erasure_tasks._without_erased_quotes(
         db, session, quotes, segments, identities
     )
     assert [q["text"] for q in kept] == ["c", "d", "e"]

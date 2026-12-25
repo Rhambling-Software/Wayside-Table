@@ -46,10 +46,10 @@ async def test_a_live_extracting_run_is_not_duplicated(
     the same transcript.
     """
     queued = []
-    from app.tasks import reminder_tasks
+    from app.tasks import wiki_tasks
 
     monkeypatch.setattr(
-        reminder_tasks.generate_lore_proposals,
+        wiki_tasks.generate_lore_proposals,
         "delay",
         lambda *a, **k: queued.append(a),
     )
@@ -73,10 +73,10 @@ async def test_a_live_matching_run_is_not_duplicated(
 ):
     """The second half of the same hole."""
     queued = []
-    from app.tasks import reminder_tasks
+    from app.tasks import wiki_tasks
 
     monkeypatch.setattr(
-        reminder_tasks.generate_lore_proposals,
+        wiki_tasks.generate_lore_proposals,
         "delay",
         lambda *a, **k: queued.append(a),
     )
@@ -107,10 +107,10 @@ async def test_a_stalled_run_can_be_superseded(
     session back without waiting out the watchdog's hourly sweep.
     """
     queued = []
-    from app.tasks import reminder_tasks
+    from app.tasks import wiki_tasks
 
     monkeypatch.setattr(
-        reminder_tasks.generate_lore_proposals,
+        wiki_tasks.generate_lore_proposals,
         "delay",
         lambda *a, **k: queued.append(a),
     )
@@ -149,10 +149,10 @@ async def test_a_run_with_no_progress_stamp_is_left_alone(
     a second extraction. The watchdog frees the row either way.
     """
     queued = []
-    from app.tasks import reminder_tasks
+    from app.tasks import wiki_tasks
 
     monkeypatch.setattr(
-        reminder_tasks.generate_lore_proposals,
+        wiki_tasks.generate_lore_proposals,
         "delay",
         lambda *a, **k: queued.append(a),
     )
@@ -176,10 +176,10 @@ async def test_a_failed_run_is_retryable_immediately(
 ):
     """Terminal states were never blocked and must not become blocked."""
     queued = []
-    from app.tasks import reminder_tasks
+    from app.tasks import wiki_tasks
 
     monkeypatch.setattr(
-        reminder_tasks.generate_lore_proposals,
+        wiki_tasks.generate_lore_proposals,
         "delay",
         lambda *a, **k: queued.append(a),
     )

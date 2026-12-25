@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 #: Kinds that must never produce an email, because something else already
 #: emails about the same event. ``summary_ready``'s email adapter *is* the
-#: post-session recap (``reminder_tasks.send_recap_email``), which has its own
+#: post-session recap (``announcement_tasks.send_recap_email``), which has its own
 #: per-campaign gate and its own body; sending here as well would put two
 #: messages about one summary in the same inbox.
 KINDS_WITHOUT_EMAIL: frozenset[str] = frozenset({NotificationKind.summary_ready.value})

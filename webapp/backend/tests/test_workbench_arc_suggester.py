@@ -118,7 +118,7 @@ async def test_arc_suggester_core_ready_and_grounds_in_campaign_state(
     campaign: Campaign,
     gm_user,
 ):
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     mock_llm_config.return_value = _LLM_CFG
     mock_generate.return_value = _ARCS
@@ -155,7 +155,7 @@ async def test_arc_suggester_core_ready_and_grounds_in_campaign_state(
 # ── Endpoint: async dispatch returns pending + enqueues the task ────────────────
 
 
-@patch("app.tasks.reminder_tasks.run_workbench_generation.delay")
+@patch("app.tasks.wiki_tasks.run_workbench_generation.delay")
 @patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
 async def test_arc_suggester_endpoint_returns_pending_and_enqueues(
     mock_llm_config,

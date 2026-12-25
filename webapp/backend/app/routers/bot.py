@@ -1881,7 +1881,7 @@ async def bot_upload_audio(
     except Exception:
         pass
 
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     async def send() -> None:
         await enqueue(
@@ -2007,7 +2007,7 @@ async def bot_recording_test_audio(
     await db.commit()
 
     if transcribe:
-        from app.tasks.reminder_tasks import process_recording_test
+        from app.tasks.recording_tasks import process_recording_test
 
         await enqueue(process_recording_test, str(test.id))
         return {"detail": "processing queued"}

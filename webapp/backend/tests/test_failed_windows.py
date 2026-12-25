@@ -41,7 +41,7 @@ from app.models.user import User
 from app.services import audio_service, beat_service, session_beat_service
 from app.services.audio_service import SummarisationRecord, TranscriptWindow
 from app.services.speaker_service import SpeakerIdentity
-from app.tasks.reminder_tasks import _persist_summarisation_run
+from app.tasks.recording_tasks import _persist_summarisation_run
 from tests.fake_redis import install_fake_redis
 
 TRANSCRIPT = "\n".join(
@@ -528,7 +528,7 @@ def seam(monkeypatch, tmp_path):
         usage_service,
     )
     from app.services.settings_service import WhisperConfig
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     install_fake_redis(monkeypatch)
 
@@ -591,9 +591,9 @@ def seam(monkeypatch, tmp_path):
     async def _aliases(*a, **k):
         return {}
 
-    monkeypatch.setattr(reminder_tasks, "resolve_asr_vocabulary", _vocabulary)
-    monkeypatch.setattr(reminder_tasks, "resolve_person_names", _people)
-    monkeypatch.setattr(reminder_tasks, "resolve_character_aliases", _aliases)
+    monkeypatch.setattr(recording_tasks, "resolve_asr_vocabulary", _vocabulary)
+    monkeypatch.setattr(recording_tasks, "resolve_person_names", _people)
+    monkeypatch.setattr(recording_tasks, "resolve_character_aliases", _aliases)
 
     async def _transcribe(tracks, *a, **k):
         return (
@@ -657,9 +657,9 @@ def seam(monkeypatch, tmp_path):
         return []
 
     monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     monkeypatch.setattr(
-        reminder_tasks, "apply_post_processing_audio_retention", _no_campaign
+        recording_tasks, "apply_post_processing_audio_retention", _no_campaign
     )
     monkeypatch.setattr(
         summary_events, "on_session_summary_available", lambda *a, **k: []
@@ -669,7 +669,7 @@ def seam(monkeypatch, tmp_path):
         return None
 
     monkeypatch.setattr(post_session_tasks, "record_fanout", _fanout)
-    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _fanout)
+    monkeypatch.setattr(recording_tasks, "_notify_gms_processing_failed", _fanout)
 
     async def _usage(db, *, status, **kwargs):
         captured.setdefault("usage", []).append(status)
@@ -723,7 +723,7 @@ def test_a_window_that_fails_every_pass_is_named_in_the_summary(seam):
     missing from the summary must be able to see that it is missing — and must
     be told the transcript still has it, because the recovery is to go and read
     it, not to re-record the session."""
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 600)
 
@@ -741,7 +741,7 @@ def test_a_window_that_fails_every_pass_is_named_in_the_summary(seam):
 
 
 def test_the_run_records_which_window_was_lost(seam):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 600)
 
@@ -751,7 +751,7 @@ def test_the_run_records_which_window_was_lost(seam):
 
 
 def test_the_failing_window_is_asked_twice_in_every_pass(seam):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 600)
 
@@ -762,7 +762,7 @@ def test_the_failing_window_is_asked_twice_in_every_pass(seam):
 
 def test_a_session_with_no_lost_window_gets_no_note(seam):
     """The note must be evidence of a real gap, or it is noise on every summary."""
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     seam["failing_window"] = 0  # window numbers start at 1, so none fails
     process_audio.run(seam["session_id"], "/audio/session", "", "", 600)

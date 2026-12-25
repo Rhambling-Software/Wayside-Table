@@ -37,7 +37,7 @@ from app.services.llm_service import (
     prompt_budget_tokens,
     reset_context_ratio_cache,
 )
-from app.tasks.reminder_tasks import lore_chunk_extract
+from app.tasks.wiki_tasks import lore_chunk_extract
 
 _ENDPOINT = "http://llm.local.lore-context-retry-test:9999"
 _CAMPAIGN_ID = uuid.uuid4()
@@ -83,7 +83,7 @@ def fake_db(monkeypatch):
     async def _going(db, session_id):
         return False
 
-    monkeypatch.setattr("app.tasks.reminder_tasks._lore_run_cleared", _going)
+    monkeypatch.setattr("app.tasks.wiki_tasks._lore_run_cleared", _going)
     return db
 
 

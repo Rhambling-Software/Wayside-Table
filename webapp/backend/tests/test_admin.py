@@ -1006,7 +1006,7 @@ async def test_admin_restore_audio_wrong_status(
     assert resp.status_code == 409
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_admin_retry_audio(
     mock_task,
     admin_client: AsyncClient,
@@ -1035,7 +1035,7 @@ async def test_admin_retry_audio(
     )
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_admin_retry_audio_rejects_invalid_stored_path(
     mock_task,
     admin_client: AsyncClient,

@@ -172,7 +172,7 @@ def run_worker(session, provider, db, same_task_session):
             AsyncMock(return_value=cfg),
         ),
         patch(
-            "app.tasks.reminder_tasks.resolve_asr_vocabulary",
+            "app.tasks.recording_tasks.resolve_asr_vocabulary",
             AsyncMock(return_value=()),
         ),
         patch(

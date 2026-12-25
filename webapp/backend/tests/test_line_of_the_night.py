@@ -208,7 +208,7 @@ async def test_approval_posts_the_line_picked_from_a_draft(
         patch(
             "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
         ) as publish,
-        patch("app.tasks.reminder_tasks.generate_lore_proposals"),
+        patch("app.tasks.wiki_tasks.generate_lore_proposals"),
     ):
         r = await gm.post(f"/api/sessions/{s.id}/approve")
     assert r.status_code == 200, r.text

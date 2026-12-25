@@ -53,7 +53,7 @@ from app.services.settings_service import (
     get_effective_retention,
     get_retention_defaults,
 )
-from app.tasks.reminder_tasks import _enforce_retention_async
+from app.tasks.cleanup_tasks import _enforce_retention_async
 from tests.retention_defaults import set_audio_retention, set_transcript_retention
 
 TRASH = AUDIO_RETENTION_TRASH_AFTER_APPROVAL
@@ -1090,7 +1090,7 @@ async def test_the_post_processing_step_never_obeys_any_cap_any_more(engine):
     ``get_effective_retention`` — so a fresh, unapproved recording stays
     ``ready`` here regardless of how tight the cap is.
     """
-    from app.tasks.reminder_tasks import apply_post_processing_audio_retention
+    from app.tasks.recording_tasks import apply_post_processing_audio_retention
 
     session_dir = _make_audio_dir()
     user = campaign = None

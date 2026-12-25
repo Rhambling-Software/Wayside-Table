@@ -1169,9 +1169,9 @@ def _enqueue_llm_task(draft_id: uuid.UUID, *, had_text: bool = False) -> None:
     Blocking (a Celery publish): from async code, go through ``off_loop``.
 
     Imported lazily to avoid a circular import at module load time
-    (reminder_tasks imports services indirectly).
+    (the tasks import services indirectly).
     """
-    from app.tasks.reminder_tasks import generate_lore_entry_draft
+    from app.tasks.wiki_tasks import generate_lore_entry_draft
 
     if had_text:
         generate_lore_entry_draft.delay(str(draft_id), had_text=True)

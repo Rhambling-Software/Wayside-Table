@@ -104,7 +104,7 @@ def pipeline(monkeypatch, tmp_path):
     """``process_audio`` on the hallucination filter's seam, with the version
     helper spied on: the seam's database is a stand-in, so what reaches the
     helper is what is asserted."""
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
     from tests.test_hallucination_filter import build_seam
 
     seam = build_seam(monkeypatch, tmp_path)
@@ -113,7 +113,7 @@ def pipeline(monkeypatch, tmp_path):
     async def _persist(db, session, *, record, identities, model):
         return run
 
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     calls = []
     real = summary_versions.record
 
@@ -128,7 +128,7 @@ def pipeline(monkeypatch, tmp_path):
 
 
 def test_process_audio_records_one_pipeline_version(pipeline):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(pipeline["session_id"], "/audio/session", "", "", 300)
 
@@ -142,7 +142,7 @@ def test_process_audio_records_one_pipeline_version(pipeline):
 
 
 def test_a_reprocess_records_a_new_version_rather_than_replacing_one(pipeline):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     pipeline["session"].transcript_updated_at = datetime.now(timezone.utc)
     process_audio.run(
@@ -154,7 +154,7 @@ def test_a_reprocess_records_a_new_version_rather_than_replacing_one(pipeline):
 
 def test_a_failed_run_records_none(pipeline, monkeypatch):
     from app.services import audio_service
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     async def _only_junk(tracks, *a, **k):
         return (

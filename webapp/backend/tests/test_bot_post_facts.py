@@ -176,7 +176,7 @@ async def test_approval_names_the_session_and_who_approved_it(
         patch(
             "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
         ) as publish,
-        patch("app.tasks.reminder_tasks.generate_lore_proposals"),
+        patch("app.tasks.wiki_tasks.generate_lore_proposals"),
     ):
         resp = await gm_client.post(f"/api/sessions/{session.id}/approve")
 
@@ -273,11 +273,11 @@ def test_the_tasks_splat_the_facts_under_their_own_keys():
     keys. The task's own title argument is the display name ("Session 14" for
     an untitled session) and is never sent as the bot's ``title`` (#1184): the
     real title comes only from ``session_facts``."""
-    from app.tasks import reminder_tasks
+    from app.tasks import announcement_tasks
 
     published: list[dict] = []
-    with patch.object(reminder_tasks, "publish_bot_event", published.append):
-        reminder_tasks.send_session_cancelled.run(
+    with patch.object(announcement_tasks, "publish_bot_event", published.append):
+        announcement_tasks.send_session_cancelled.run(
             str(uuid.uuid4()),
             str(uuid.uuid4()),
             "The Amberwake Accord",
@@ -291,7 +291,7 @@ def test_the_tasks_splat_the_facts_under_their_own_keys():
                 "title": "The Lantern Market",
             },
         )
-        reminder_tasks.send_session_cancelled.run(
+        announcement_tasks.send_session_cancelled.run(
             str(uuid.uuid4()),
             str(uuid.uuid4()),
             "The Amberwake Accord",

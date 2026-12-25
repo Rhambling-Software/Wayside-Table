@@ -15,7 +15,7 @@ from app.models.audit_log import AuditLog
 from app.models.backup_log import BackupLog, BackupStatus
 from app.models.notification import Notification
 from app.models.user import User
-from app.tasks.reminder_tasks import _run_backup_async
+from app.tasks.cleanup_tasks import _run_backup_async
 from app.services.backup_path_service import get_backup_root
 from app.services.settings_service import KEY_BACKUP_CONFIG, set_setting
 
@@ -519,7 +519,7 @@ async def test_back_up_now_failing_tells_nobody(no_backup_logs, an_admin):
 async def test_the_watchdog_fails_a_backup_whose_worker_was_lost(
     no_backup_logs, an_admin
 ):
-    from app.tasks.reminder_tasks import _unstick_lost_tasks_async
+    from app.tasks.cleanup_tasks import _unstick_lost_tasks_async
 
     now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as db:

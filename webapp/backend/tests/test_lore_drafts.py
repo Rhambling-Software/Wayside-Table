@@ -400,7 +400,7 @@ async def test_worker_rephrase_writes_llm_result(
 ):
     """Drives the testable worker core directly with the per-test session."""
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign, body="Verbose original.")
     with patch("app.services.draft_service._enqueue_llm_task"):
@@ -436,7 +436,7 @@ async def test_worker_merge_uses_proposal_body(
 ):
     """Merge path calls merge_lore_entry_body with the proposal's body."""
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     target = await _make_entry(db, campaign, title="Tavern", body="Existing body.")
     proposal = LoreEntry(
@@ -543,7 +543,7 @@ async def test_a_merge_draft_whose_model_returns_nothing_fails_unchanged(
     """The draft fails with its seed untouched, so the GM can start it over,
     rather than reading an append as a merge (#1195)."""
     from app.services import audio_service, draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     target = await _make_entry(db, campaign, title="Tavern", body="Existing body.")
     proposal = LoreEntry(
@@ -579,7 +579,7 @@ async def test_worker_records_failure_on_llm_error(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign)
     with patch("app.services.draft_service._enqueue_llm_task"):
@@ -643,7 +643,7 @@ async def test_a_draft_cut_short_fails_with_the_page_untouched(
 ):
     from app.services import draft_service
     from app.services.llm_service import ReplyCutShort
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign)
     before = entry.body
@@ -749,7 +749,7 @@ async def test_a_gm_block_in_a_draft_is_kept_and_never_sent(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     from app.services import audio_service, draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign)
     with patch("app.services.draft_service._enqueue_llm_task"):

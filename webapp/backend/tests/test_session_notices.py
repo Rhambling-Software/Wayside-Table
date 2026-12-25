@@ -361,14 +361,16 @@ async def test_cancel_passes_the_campaigns_webhook(
 
 
 def _run_cancelled(guild_id: str, **kwargs):
-    from app.tasks import reminder_tasks
+    from app.tasks import announcement_tasks
 
     with (
-        patch("app.tasks.reminder_tasks.publish_bot_event", return_value=True) as bot,
-        patch("app.tasks.reminder_tasks._send_calendar_invites"),
+        patch(
+            "app.tasks.announcement_tasks.publish_bot_event", return_value=True
+        ) as bot,
+        patch("app.tasks.announcement_tasks._send_calendar_invites"),
         patch("app.notifications.discord.DiscordNotificationBackend._post") as post,
     ):
-        reminder_tasks.send_session_cancelled(
+        announcement_tasks.send_session_cancelled(
             str(uuid.uuid4()),
             str(uuid.uuid4()),
             "Amberwake",

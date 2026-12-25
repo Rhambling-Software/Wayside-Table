@@ -405,7 +405,7 @@ def stub_process_audio_preamble(monkeypatch, tmp_path):
         settings_service,
         speaker_service,
     )
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
     from app.providers.llm import LLMConfig
     from app.services.settings_service import WhisperConfig
 
@@ -461,7 +461,7 @@ def stub_process_audio_preamble(monkeypatch, tmp_path):
     async def _no_vocabulary(*a, **k):
         return ()
 
-    monkeypatch.setattr(reminder_tasks, "resolve_asr_vocabulary", _no_vocabulary)
+    monkeypatch.setattr(recording_tasks, "resolve_asr_vocabulary", _no_vocabulary)
 
     return session_dir
 
@@ -576,7 +576,7 @@ def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
     order-ish rather than in an exponential fan-out — and *no request may have
     been made*, because a queue that still sends the request is not a queue.
     """
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     # Somebody else already holds the single slot this endpoint declares.
     other = asyncio.run(
@@ -636,7 +636,7 @@ def test_process_audio_takes_the_slot_when_one_is_free(
     slot came back. A task that dies mid-transcription must not leave a GPU
     reserved for the length of its lease.
     """
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     retries: list[dict] = []
 
@@ -675,7 +675,7 @@ def test_process_audio_requeues_when_the_transcriber_returns_429(
     the actual 429 path in ``LocalWhisperProvider`` rather than a stand-in for
     it. ``install_transport`` replaces ``httpx.AsyncClient`` at the constructor.
     """
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
     from tests.conformance.stubs import WhisperFake, install_transport
 
     fake = WhisperFake(status_code=429, retry_after="7")
@@ -724,7 +724,7 @@ def test_a_hostile_retry_after_cannot_park_a_session_for_a_day(
     server, and a misconfigured gateway sending a day of it would take a session
     out of the pipeline until an admin noticed.
     """
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
     from tests.conformance.stubs import WhisperFake, install_transport
 
     install_transport(
@@ -748,7 +748,7 @@ def test_a_429_with_no_retry_after_falls_back_to_the_queue_countdown(
     redis, clock, stub_process_audio_preamble, fake_task_db, monkeypatch
 ):
     """Nobody has an opinion, so the flat jittered interval applies."""
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
     from tests.conformance.stubs import WhisperFake, install_transport
 
     install_transport(monkeypatch, WhisperFake(status_code=429).handler)

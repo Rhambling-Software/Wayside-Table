@@ -42,7 +42,8 @@ from app.models.session import (
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
 from app.services.audio_service import render_transcript_from_rows
-from app.tasks.reminder_tasks import _enforce_retention_async, run_member_erasure
+from app.tasks.cleanup_tasks import _enforce_retention_async
+from app.tasks.erasure_tasks import run_member_erasure
 from tests.test_hallucination_filter import build_seam
 
 REF = datetime(2020, 6, 15, 12, 0, tzinfo=timezone.utc)
@@ -245,7 +246,7 @@ def seam(monkeypatch, tmp_path):
 
 
 def test_the_first_successful_run_starts_the_clock(seam):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
 
@@ -257,7 +258,7 @@ def test_the_first_successful_run_starts_the_clock(seam):
 
 def test_a_reprocess_does_not_restart_the_clock(seam):
     """A new transcript, the same retention clock."""
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     row = seam["session"]
     row.audio_processed_at = PROCESSED
@@ -276,7 +277,7 @@ def test_a_reprocess_does_not_restart_the_clock(seam):
 
 def test_a_run_that_fails_starts_no_clock(seam, monkeypatch):
     from app.services import audio_service
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     async def _only_junk(tracks, *a, **k):
         return (

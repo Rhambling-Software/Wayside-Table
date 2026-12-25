@@ -36,7 +36,7 @@ webapp/backend/
     routers/        # FastAPI routers (one file per resource)
     schemas/        # Pydantic request/response schemas
     services/       # Business logic (one file per domain)
-    tasks/          # Celery tasks (reminder_tasks.py is the main one)
+    tasks/          # Celery tasks (one file per kind of work, see "Celery tasks")
     config.py       # Pydantic Settings singleton (`settings`)
     database.py     # Async engine, AsyncSessionLocal, Base, get_db()
     main.py         # App factory, middleware, router registration
@@ -222,7 +222,7 @@ must be declared **before** parameterised paths (`/{campaign_id}`).
 
 ## Celery tasks
 
-Most tasks live in `backend/app/tasks/reminder_tasks.py`; a map's tiles are in `map_tiles.py` and a campaign import's reading in `import_jobs.py` (#1054: tried once, never retried after a worker's death, and under the lock a map's picture takes). Key tasks:
+Tasks live in `backend/app/tasks/`, by what they are for (#1669): `reminder_tasks.py` (votes, reminders, series, the clock), `announcement_tasks.py` (what is told to Discord, email and calendars), `recording_tasks.py` (transcript and summary), `wiki_tasks.py` (what the model writes for the wiki, the story and Prep), `cleanup_tasks.py` (trash, retention, backups, lost jobs) and `erasure_tasks.py`. **A task's registered name does not change when it moves**: most still start with `app.tasks.reminder_tasks.`, because a queued job is found by that name (`tests/test_task_names.py`). A map's tiles are in `map_tiles.py` and a campaign import's reading in `import_jobs.py` (#1054: tried once, never retried after a worker's death, and under the lock a map's picture takes). Key tasks:
 
 | Task name | When fired |
 |---|---|

@@ -27,7 +27,7 @@ from app.services.bot_pubsub import (
     session_url_for,
     stamp_event_id,
 )
-from app.tasks.reminder_tasks import send_session_cancelled, send_session_completed
+from app.tasks.announcement_tasks import send_session_cancelled, send_session_completed
 
 
 def test_stamp_event_id_generates_and_preserves():

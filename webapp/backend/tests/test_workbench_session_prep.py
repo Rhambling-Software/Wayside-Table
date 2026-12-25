@@ -84,7 +84,7 @@ async def test_session_prep_core_ready_and_grounds_in_beat_notes(
     campaign: Campaign,
     gm_user,
 ):
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     mock_llm_config.return_value = _LLM_CFG
     mock_generate.return_value = _PREP
@@ -134,7 +134,7 @@ async def test_the_prompt_says_what_the_recent_summaries_are_for(
     campaign: Campaign,
     gm_user,
 ):
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     mock_llm_config.return_value = _LLM_CFG
     mock_generate.return_value = _PREP
@@ -170,7 +170,7 @@ async def test_the_gms_steer_reaches_the_prompt_as_its_own_block(
     campaign: Campaign,
     gm_user,
 ):
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     mock_llm_config.return_value = _LLM_CFG
     mock_generate.return_value = _PREP
@@ -208,7 +208,7 @@ async def test_no_steer_means_no_empty_block(
     campaign: Campaign,
     gm_user,
 ):
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     mock_llm_config.return_value = _LLM_CFG
     mock_generate.return_value = _PREP
@@ -230,7 +230,7 @@ async def test_the_steer_is_accepted_and_normalised_by_the_endpoint(
 ):
     """Whitespace-only is not a steer, and must not become an empty block."""
     with (
-        patch("app.tasks.reminder_tasks.run_workbench_generation.delay"),
+        patch("app.tasks.wiki_tasks.run_workbench_generation.delay"),
         patch(
             "app.services.settings_service.get_llm_config", new_callable=AsyncMock
         ) as cfg,
@@ -250,7 +250,7 @@ async def test_the_steer_is_accepted_and_normalised_by_the_endpoint(
 # ── Endpoint: async dispatch returns pending + enqueues the task ────────────────
 
 
-@patch("app.tasks.reminder_tasks.run_workbench_generation.delay")
+@patch("app.tasks.wiki_tasks.run_workbench_generation.delay")
 @patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
 async def test_session_prep_endpoint_returns_pending_and_enqueues(
     mock_llm_config,

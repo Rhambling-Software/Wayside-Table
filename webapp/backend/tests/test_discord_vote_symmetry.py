@@ -49,7 +49,7 @@ async def notifying_campaign(db: AsyncSession, campaign: Campaign) -> Campaign:
 # ── Symmetry ──────────────────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_discord_vote_fires_the_vote_update(
     mock_task,
     bot_client: AsyncClient,
@@ -76,7 +76,7 @@ async def test_a_discord_vote_fires_the_vote_update(
     assert kwargs["voter_name"]
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_web_vote_still_fires_the_same_one(
     mock_task,
     gm_client: AsyncClient,
@@ -105,7 +105,7 @@ async def test_a_web_vote_still_fires_the_same_one(
 # vote grid put their earlier answer back (lane 6's J2, #732).
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_web_vote_stands_when_its_notification_cannot_be_queued(
     mock_task,
     gm_client: AsyncClient,
@@ -152,7 +152,7 @@ def _record_commit_and_queue(db: AsyncSession, mock_task) -> list[str]:
 # does not have this vote in it yet (#851).
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_web_vote_is_committed_before_its_notification_is_queued(
     mock_task,
     gm_client: AsyncClient,
@@ -172,7 +172,7 @@ async def test_a_web_vote_is_committed_before_its_notification_is_queued(
     assert order[:2] == ["commit", "queued"], order
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_discord_vote_is_committed_before_its_notification_is_queued(
     mock_task,
     bot_client: AsyncClient,
@@ -193,7 +193,7 @@ async def test_a_discord_vote_is_committed_before_its_notification_is_queued(
     assert order[:2] == ["commit", "queued"], order
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_discord_vote_stands_when_its_notification_cannot_be_queued(
     mock_task,
     bot_client: AsyncClient,
@@ -223,7 +223,7 @@ async def test_a_discord_vote_stands_when_its_notification_cannot_be_queued(
     assert getattr(saved.availability, "value", saved.availability) == "no"
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_campaign_with_notifications_off_stays_quiet_either_way(
     mock_task,
     bot_client: AsyncClient,
@@ -245,7 +245,7 @@ async def test_a_campaign_with_notifications_off_stays_quiet_either_way(
 # ── A closed poll refuses the vote ────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_vote_on_a_confirmed_session_is_refused_with_the_time(
     mock_task,
     bot_client: AsyncClient,
@@ -431,7 +431,7 @@ async def test_a_broken_event_bus_does_not_fail_the_edit(
 # ── Keeping the votes is the point of a single-slot edit ──────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_adding_a_slot_keeps_the_votes_already_cast(
     mock_task,
     gm_client: AsyncClient,

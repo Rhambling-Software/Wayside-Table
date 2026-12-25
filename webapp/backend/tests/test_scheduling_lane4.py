@@ -65,9 +65,9 @@ async def accord(
 def quiet_notices():
     """Every Celery hand-off a scheduling change makes, captured, not sent."""
     with (
-        patch("app.tasks.reminder_tasks.send_session_confirmed") as confirmed,
-        patch("app.tasks.reminder_tasks.send_session_proposed") as proposed,
-        patch("app.tasks.reminder_tasks.send_session_cancelled") as cancelled,
+        patch("app.tasks.announcement_tasks.send_session_confirmed") as confirmed,
+        patch("app.tasks.announcement_tasks.send_session_proposed") as proposed,
+        patch("app.tasks.announcement_tasks.send_session_cancelled") as cancelled,
     ):
         yield SimpleNamespace(
             confirmed=confirmed,
@@ -916,11 +916,11 @@ async def test_putting_it_back_keeps_why_it_was_called_off(
 
 async def test_the_bot_event_carries_the_reason():
     """At the notify seam: an additive ``extra.reason``, no contract bump."""
-    from app.tasks.reminder_tasks import send_session_cancelled
+    from app.tasks.announcement_tasks import send_session_cancelled
 
     with (
-        patch("app.tasks.reminder_tasks.publish_bot_event") as publish,
-        patch("app.tasks.reminder_tasks._send_calendar_invites") as invites,
+        patch("app.tasks.announcement_tasks.publish_bot_event") as publish,
+        patch("app.tasks.announcement_tasks._send_calendar_invites") as invites,
     ):
         send_session_cancelled.run(
             session_id="00000000-0000-0000-0000-000000000001",
@@ -944,11 +944,11 @@ async def test_the_bot_event_carries_the_reason():
 
 
 async def test_the_bot_event_says_no_reason_as_null():
-    from app.tasks.reminder_tasks import send_session_cancelled
+    from app.tasks.announcement_tasks import send_session_cancelled
 
     with (
-        patch("app.tasks.reminder_tasks.publish_bot_event") as publish,
-        patch("app.tasks.reminder_tasks._send_calendar_invites"),
+        patch("app.tasks.announcement_tasks.publish_bot_event") as publish,
+        patch("app.tasks.announcement_tasks._send_calendar_invites"),
     ):
         send_session_cancelled.run(
             session_id="00000000-0000-0000-0000-000000000001",
@@ -965,7 +965,7 @@ async def test_the_bot_event_says_no_reason_as_null():
 # ── Q-14: how long it ran ─────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_the_recorded_length_is_kept_from_the_upload(
     process_audio,
     bot_client: AsyncClient,
@@ -1004,7 +1004,7 @@ async def test_the_recorded_length_is_kept_from_the_upload(
     assert built.recorded_seconds == 13320
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_an_older_bot_that_sends_no_length_leaves_it_alone(
     process_audio,
     bot_client: AsyncClient,

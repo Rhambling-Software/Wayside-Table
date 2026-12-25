@@ -48,10 +48,7 @@ from app.services.audio_service import (
     merge_attributed_transcript,
 )
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity
-from app.tasks.reminder_tasks import (
-    _persist_summarisation_run,
-    resolve_person_names,
-)
+from app.tasks.recording_tasks import _persist_summarisation_run, resolve_person_names
 from tests.fake_redis import install_fake_redis
 
 
@@ -748,7 +745,7 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         usage_service,
     )
     from app.services.settings_service import WhisperConfig
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     install_fake_redis(monkeypatch)
 
@@ -815,8 +812,8 @@ def build_seam(monkeypatch, tmp_path) -> dict:
     async def _people(*a, **k):
         return frozenset({"Wilhelmina"})
 
-    monkeypatch.setattr(reminder_tasks, "resolve_asr_vocabulary", _vocabulary)
-    monkeypatch.setattr(reminder_tasks, "resolve_person_names", _people)
+    monkeypatch.setattr(recording_tasks, "resolve_asr_vocabulary", _vocabulary)
+    monkeypatch.setattr(recording_tasks, "resolve_person_names", _people)
 
     async def _transcribe(tracks, *a, **k):
         return (
@@ -844,9 +841,9 @@ def build_seam(monkeypatch, tmp_path) -> dict:
 
     monkeypatch.setattr(audio_service, "summarise", _summarise)
     monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     monkeypatch.setattr(
-        reminder_tasks, "apply_post_processing_audio_retention", _no_campaign
+        recording_tasks, "apply_post_processing_audio_retention", _no_campaign
     )
     monkeypatch.setattr(
         summary_events, "on_session_summary_available", lambda *a, **k: []
@@ -856,7 +853,7 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         return None
 
     monkeypatch.setattr(post_session_tasks, "record_fanout", _fanout)
-    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _fanout)
+    monkeypatch.setattr(recording_tasks, "_notify_gms_processing_failed", _fanout)
 
     async def _usage(db, *, status, **kwargs):
         captured.setdefault("usage", []).append(status)
@@ -926,7 +923,7 @@ def test_process_audio_filters_before_it_merges_and_records_the_count(seam):
     of the session has no way to know 143 lines were removed — and recording a
     count without dropping the lines would be provenance for nothing.
     """
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
 
@@ -963,7 +960,7 @@ def test_a_recording_that_transcribed_to_nothing_but_artefacts_says_so(
     which.
     """
     from app.services import audio_service
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     async def _only_junk(tracks, *a, **k):
         return (
@@ -1001,9 +998,9 @@ def test_the_coverage_guard_runs_before_the_filter_not_after():
     import ast
     import inspect
 
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
-    tree = ast.parse(inspect.getsource(reminder_tasks.process_audio))
+    tree = ast.parse(inspect.getsource(recording_tasks.process_audio))
     calls = [
         node
         for node in ast.walk(tree)

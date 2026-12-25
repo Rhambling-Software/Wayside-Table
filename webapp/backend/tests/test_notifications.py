@@ -1481,7 +1481,7 @@ async def test_confirming_a_session_tells_the_table(
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )
-    with patch("app.tasks.reminder_tasks.send_session_confirmed.delay"):
+    with patch("app.tasks.announcement_tasks.send_session_confirmed.delay"):
         await session_service.confirm_session(db, vote_session, slot.id)
 
     rows = (
@@ -1521,7 +1521,7 @@ async def test_the_gm_who_confirms_is_not_told_they_did(
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )
-    with patch("app.tasks.reminder_tasks.send_session_confirmed.delay"):
+    with patch("app.tasks.announcement_tasks.send_session_confirmed.delay"):
         response = await gm_client.post(
             f"/api/sessions/{vote_session.id}/confirm",
             json={"time_slot_id": str(slot.id)},
@@ -1538,7 +1538,7 @@ async def test_the_gm_who_books_a_session_directly_is_not_told_either(
     player_user: User,
 ):
     future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
-    with patch("app.tasks.reminder_tasks.send_session_confirmed.delay"):
+    with patch("app.tasks.announcement_tasks.send_session_confirmed.delay"):
         response = await gm_client.post(
             f"/api/campaigns/{campaign_with_player.id}/sessions",
             json={
@@ -1560,7 +1560,7 @@ async def test_cancelling_a_session_tells_the_table(
 ):
     from app.services import session_service
 
-    with patch("app.tasks.reminder_tasks.send_session_cancelled.delay"):
+    with patch("app.tasks.announcement_tasks.send_session_cancelled.delay"):
         await session_service.cancel_session(db, confirmed_session)
 
     rows = (
@@ -1587,7 +1587,7 @@ async def test_a_new_vote_asks_the_people_who_have_not_voted(
     from app.services import session_service
 
     now = datetime.now(timezone.utc)
-    with patch("app.tasks.reminder_tasks.send_session_proposed.delay"):
+    with patch("app.tasks.announcement_tasks.send_session_proposed.delay"):
         await session_service.create_session(
             db,
             campaign_with_player.id,
@@ -1624,7 +1624,7 @@ async def test_reopening_a_session_for_voting_asks_the_table_again(
     from app.services import session_service
 
     now = datetime.now(timezone.utc)
-    with patch("app.tasks.reminder_tasks.send_session_proposed.delay"):
+    with patch("app.tasks.announcement_tasks.send_session_proposed.delay"):
         await session_service.reopen_session_for_voting(
             db,
             confirmed_session,

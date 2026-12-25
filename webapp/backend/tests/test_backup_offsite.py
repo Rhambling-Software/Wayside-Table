@@ -32,7 +32,7 @@ from app.services.settings_service import (
     get_backup_config,
     set_setting,
 )
-from app.tasks.reminder_tasks import _run_backup_async
+from app.tasks.cleanup_tasks import _run_backup_async
 
 
 @pytest.fixture(autouse=True)

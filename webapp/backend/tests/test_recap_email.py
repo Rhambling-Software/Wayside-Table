@@ -21,7 +21,7 @@ from app.models.session_attendance import SessionAttendance
 from app.models.user import User
 from app.services import settings_service
 from app.notifications.email import email_backend
-from app.tasks.reminder_tasks import _send_calendar_invites, send_recap_email
+from app.tasks.announcement_tasks import _send_calendar_invites, send_recap_email
 
 
 def _nullpool_sessionmaker():

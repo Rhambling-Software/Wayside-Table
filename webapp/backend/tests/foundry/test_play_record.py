@@ -332,13 +332,13 @@ def seam(monkeypatch, tmp_path):
 
 def test_typed_chat_reaches_the_transcript_unfiltered(seam, monkeypatch):
     """ "Thank you." typed by a person is a line; the filter is for Whisper."""
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     async def _load(db, session):
         return PlayEvidence(lines=[chat(9.2, "Thank you."), chat(400, "after the end")])
 
     monkeypatch.setattr(play_evidence, "load", _load)
-    reminder_tasks.process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
+    recording_tasks.process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
     assert seam["transcript"].splitlines() == [
         "[00:00:01] Kira: The ledger was in Halloway all along.",
         "[00:00:09] [typed] Mira: Thank you.",
@@ -350,13 +350,13 @@ def test_typed_chat_reaches_the_transcript_unfiltered(seam, monkeypatch):
 
 
 def test_a_play_record_that_cannot_be_read_costs_nothing(seam, monkeypatch):
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     async def _boom(db, session):
         raise RuntimeError("no table")
 
     monkeypatch.setattr(play_evidence, "load", _boom)
-    reminder_tasks.process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
+    recording_tasks.process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
     assert seam["session"].audio_processing_status == AudioProcessingStatus.ready
 
 
@@ -769,7 +769,7 @@ async def seeded_erasure(db):
 
 
 async def test_erasing_a_member_removes_their_typed_lines_only(db: AsyncSession):
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
     from tests.test_member_erasure_rows import _rows
 
     data = await seeded_erasure(db)
@@ -789,7 +789,7 @@ async def test_erasing_a_member_clears_the_text_of_their_chat_events(
 ):
     from sqlalchemy import select
 
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data = await seeded_erasure(db)
     await run_member_erasure(db, data["campaign"].id, data["member"].id)
@@ -817,7 +817,7 @@ async def test_erasing_a_member_clears_the_text_of_their_chat_events(
 
 async def test_the_count_says_how_many_foundry_messages_go(db: AsyncSession):
     """And the player's Foundry name goes with the messages (#1583, #1584)."""
-    from app.tasks.reminder_tasks import count_member_erasure, run_member_erasure
+    from app.tasks.erasure_tasks import count_member_erasure, run_member_erasure
 
     data = await seeded_erasure(db)
     messages = {
@@ -843,7 +843,7 @@ async def test_the_count_says_how_many_foundry_messages_go(db: AsyncSession):
 
 
 async def test_a_hand_edited_transcript_loses_their_typed_lines(db: AsyncSession):
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data = await seeded_erasure(db)
     session = data["session"]
@@ -861,7 +861,7 @@ async def test_a_quote_of_their_typed_line_is_deleted(db: AsyncSession):
     from sqlalchemy import select
 
     from app.models.session_highlight import HighlightKind, SessionHighlight
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data = await seeded_erasure(db)
     for speaker, text in [
@@ -913,7 +913,7 @@ async def test_chat_is_cleared_when_the_member_left_before_the_task_ran(
 ):
     from sqlalchemy import select
 
-    from app.tasks.reminder_tasks import member_foundry_actor_ids, run_member_erasure
+    from app.tasks.erasure_tasks import member_foundry_actor_ids, run_member_erasure
 
     data = await seeded_erasure(db)
     ids = await member_foundry_actor_ids(db, data["campaign"].id, data["member"].id)
@@ -939,7 +939,7 @@ async def test_a_chat_only_erase_is_recorded_and_a_repeat_changes_nothing(
     from sqlalchemy import select
 
     from app.models.audit_log import AuditLog
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data = await seeded_erasure(db)
     # The audit entry says how many Foundry chat events were cleared.
@@ -957,7 +957,7 @@ async def test_the_erase_endpoint_passes_the_members_actor_ids(
     from unittest.mock import patch
 
     data = await seeded_erasure(db)
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as delay:
         # An instance admin may erase in any campaign.
         resp = await admin_client.post(
             f"/api/campaigns/{data['campaign'].id}/members/"

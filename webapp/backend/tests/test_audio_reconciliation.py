@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.tasks.reminder_tasks import _reconcile_audio_directories_async
+from app.tasks.cleanup_tasks import _reconcile_audio_directories_async
 
 # `same_task_session` (patches `app.database.task_session`) is shared via
 # conftest.py — see #457.

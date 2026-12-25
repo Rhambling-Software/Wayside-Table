@@ -43,10 +43,10 @@ PAGE_TEXT_RAW = {
     ("services/lore_service.py", "enqueue_lore_entry_summary", "entry"): (
         "the table's view, to decide there is anything to summarise"
     ),
-    ("tasks/reminder_tasks.py", "_generate_lore_entry_summary_async", "entry"): (
+    ("tasks/wiki_tasks.py", "_generate_lore_entry_summary_async", "entry"): (
         "the table's view"
     ),
-    ("tasks/reminder_tasks.py", "run_lore_entry_draft_generation", "entry"): (
+    ("tasks/wiki_tasks.py", "run_lore_entry_draft_generation", "entry"): (
         "the table's view, for the model"
     ),
     # The writer's side: the stored text is merged or rewritten whole.
@@ -159,13 +159,13 @@ NOT_A_PAGE = {
     ("services/wiki_text.py", "append_gm_note", "split"),
     ("services/wiki_text.py", "replace_legacy", "split"),
     (
-        "tasks/reminder_tasks.py",
+        "tasks/wiki_tasks.py",
         "_generate_session_title_suggestions_async",
         "storyline",
     ),
-    ("tasks/reminder_tasks.py", "_not_in_the_story", "storyline"),
-    ("tasks/reminder_tasks.py", "_update_campaign_storyline_async", "storyline"),
-    ("tasks/reminder_tasks.py", "run_lore_entry_draft_generation", "proposal"),
+    ("tasks/wiki_tasks.py", "_not_in_the_story", "storyline"),
+    ("tasks/wiki_tasks.py", "_update_campaign_storyline_async", "storyline"),
+    ("tasks/wiki_tasks.py", "run_lore_entry_draft_generation", "proposal"),
     # A personal note's own body (IS-105), not a wiki page's.
     ("routers/campaigns.py", "_note_out", "note"),
     # A person's own note on a page, moved with the page when two are merged.

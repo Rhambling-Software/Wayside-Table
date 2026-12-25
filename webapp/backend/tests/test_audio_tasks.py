@@ -17,7 +17,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.tasks.reminder_tasks import _enforce_retention_async
+from app.tasks.cleanup_tasks import _enforce_retention_async
 
 
 async def _cleanup(session_id, campaign_id, user_id):

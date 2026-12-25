@@ -47,7 +47,7 @@ from app.services.beat_service import (
     validate_beats,
 )
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity
-from app.tasks.reminder_tasks import _persist_summarisation_run
+from app.tasks.recording_tasks import _persist_summarisation_run
 
 from tests.conformance.stubs import LlmFake, install_transport
 

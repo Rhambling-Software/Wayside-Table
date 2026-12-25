@@ -3,7 +3,7 @@
 The single extension point for the GM Workbench. Every workbench tool is one
 ``ToolDef`` entry in :data:`GENERATOR_TOOLS`. The HTTP endpoint
 (``POST /api/campaigns/{campaign_id}/workbench/{tool_id}/generate``) and the
-async Celery worker (``reminder_tasks.run_workbench_generation``) both drive
+async Celery worker (``wiki_tasks.run_workbench_generation``) both drive
 tools through :func:`run_tool` without knowing *which* tool they are running —
 so **adding a tool = adding one registry entry** (its input model, system
 prompt, context builders, and prompt/parse callables), never touching the

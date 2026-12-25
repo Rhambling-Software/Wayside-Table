@@ -194,7 +194,7 @@ def test_sampling_falls_back_when_there_is_nothing_to_divide():
 
 
 def test_storyline_context_is_bounded_as_chapters_accumulate():
-    from app.tasks.reminder_tasks import _SESSION_TITLE_STORYLINE_CHARS
+    from app.tasks.wiki_tasks import _SESSION_TITLE_STORYLINE_CHARS
 
     fifty_sessions = "\n\n".join(
         f"Chapter {i}. " + ("prose. " * 100) for i in range(50)
@@ -212,7 +212,7 @@ def test_storyline_context_is_bounded_as_chapters_accumulate():
 
 
 def test_lore_matching_compares_against_the_entries_most_like_the_candidates():
-    from app.tasks.reminder_tasks import _LORE_MATCH_MAX_EXISTING
+    from app.tasks.wiki_tasks import _LORE_MATCH_MAX_EXISTING
 
     existing = [
         {"id": str(i), "title": f"Villager {i:03d}", "body": "Lives in the village."}

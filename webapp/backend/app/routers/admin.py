@@ -1136,7 +1136,7 @@ async def trigger_backup(
 ) -> dict:
     """Immediately queue a backup run, bypassing the schedule check."""
     from app.services import audit_service
-    from app.tasks.reminder_tasks import run_scheduled_backup
+    from app.tasks.cleanup_tasks import run_scheduled_backup
 
     await enqueue(run_scheduled_backup, force=True)
     await audit_service.log_event(

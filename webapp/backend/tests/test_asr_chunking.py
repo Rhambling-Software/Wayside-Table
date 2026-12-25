@@ -554,9 +554,9 @@ def test_process_audio_forwards_the_configured_provider_and_model():
     import ast
     import inspect
 
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
-    tree = ast.parse(inspect.getsource(reminder_tasks.process_audio))
+    tree = ast.parse(inspect.getsource(recording_tasks.process_audio))
     calls = [
         node
         for node in ast.walk(tree)

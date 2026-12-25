@@ -31,7 +31,7 @@ from app.providers.errors import ProviderError
 from app.services.settings_service import LlmNotConfiguredError
 from unittest.mock import patch
 
-from app.tasks.reminder_tasks import (
+from app.tasks.wiki_tasks import (
     LoreGenerationTask,
     _mark_lore_generation_failed_async,
     _retry_unless_permanent,
@@ -209,7 +209,7 @@ def _on_failure(task_name, args, kwargs):
     """Invoke on_failure with the marker patched, returning its call args."""
     task = LoreGenerationTask()
     task.name = task_name
-    with patch("app.tasks.reminder_tasks._mark_lore_generation_failed") as marker:
+    with patch("app.tasks.wiki_tasks._mark_lore_generation_failed") as marker:
         task.on_failure(ConnectionError("gone"), "task-id", args, kwargs, None)
     return marker
 
@@ -245,7 +245,7 @@ def test_on_failure_without_a_session_id_is_a_no_op():
 
 def test_all_multipass_tasks_use_the_failure_base():
     """A phase added later without this base would reintroduce the stuck state."""
-    from app.tasks import reminder_tasks as rt
+    from app.tasks import wiki_tasks as rt
 
     for name in (
         "lore_chunk_extract",

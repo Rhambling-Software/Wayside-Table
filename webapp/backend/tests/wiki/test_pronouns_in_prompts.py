@@ -52,7 +52,7 @@ from app.services.pronoun_context import (
     WORLD_HEADING,
 )
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity, format_legend
-from app.tasks import reminder_tasks
+from app.tasks import recording_tasks, wiki_tasks
 from tests.test_process_audio_system_context import seam  # noqa: F401
 from tests.wiki.test_wiki_edit_api import _create, _lore
 
@@ -577,7 +577,7 @@ def test_process_audio_hands_the_block_to_both(seam, monkeypatch):  # noqa: F811
     """The wiring: one read, for this session's campaign, its transcript and
     its speakers, given to the summary and to the key moments."""
     from app.models.campaign import Campaign
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     campaign = Campaign(id=uuid.uuid4(), name="The Amberwake Accord")
     _captured, session_id = seam(campaign)
@@ -617,7 +617,7 @@ async def test_a_recompose_reads_them_again_and_stores_none(db, world):
     session = world.played
     session.transcript = TRANSCRIPT
     session.summary = "The model's own summary."
-    await reminder_tasks._persist_summarisation_run(
+    await recording_tasks._persist_summarisation_run(
         db,
         session,
         record=audio_service.SummarisationRecord(
@@ -751,7 +751,7 @@ def task_db(monkeypatch):
     async def _going(db, session_id):
         return False
 
-    monkeypatch.setattr(reminder_tasks, "_lore_run_cleared", _going)
+    monkeypatch.setattr(wiki_tasks, "_lore_run_cleared", _going)
     monkeypatch.setattr(settings_service, "require_llm_config", _llm)
     return db
 
@@ -767,7 +767,7 @@ def test_the_chunk_task_reads_the_block_for_its_chunk(task_db, monkeypatch):
     monkeypatch.setattr(pronoun_context, "notes", notes)
     monkeypatch.setattr(audio_service, "generate_structured_text", model)
 
-    reminder_tasks.lore_chunk_extract.run(str(task_db.session.id), 0, TRANSCRIPT)
+    wiki_tasks.lore_chunk_extract.run(str(task_db.session.id), 0, TRANSCRIPT)
 
     assert prompts == [f"THE BLOCK\n\nSession chunk:\n{TRANSCRIPT}"]
     assert asked["campaign_id"] == task_db.session.campaign_id
@@ -810,7 +810,7 @@ def test_the_match_task_gives_each_page_its_own_and_the_characters(
     monkeypatch.setattr(lore_service, "list_lore_entries", entries)
     monkeypatch.setattr(audio_service, "generate_structured_text", model)
 
-    reminder_tasks.lore_match_category.run(
+    wiki_tasks.lore_match_category.run(
         str(task_db.session.id),
         "npc",
         [{"title": "Ilse", "entry_type": "npc", "description": "A captain."}],
@@ -891,7 +891,7 @@ async def _run_worker(db, draft_id) -> None:
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
     ):
-        await reminder_tasks.run_lore_entry_draft_generation(db, draft_id)
+        await wiki_tasks.run_lore_entry_draft_generation(db, draft_id)
 
 
 async def test_the_draft_tools_are_told_the_pages_own(api, world, db):
@@ -1006,7 +1006,7 @@ async def test_the_one_line_page_summary_is_told(api, world, db, same_task_sessi
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
     ), patch.object(audio_service, "generate_structured_text", new=model):
-        await reminder_tasks._generate_lore_entry_summary_async(created["id"])
+        await wiki_tasks._generate_lore_entry_summary_async(created["id"])
     assert (
         "Title: Captain Ilse Varn\n\nPronouns of Captain Ilse Varn: they/them (they, them, their, theirs, themselves). "
         in prompts[-1]
@@ -1025,7 +1025,7 @@ async def test_the_one_line_page_summary_never_reads_the_gms_part(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
     ), patch.object(audio_service, "generate_structured_text", new=model):
-        await reminder_tasks._generate_lore_entry_summary_async(created["id"])
+        await wiki_tasks._generate_lore_entry_summary_async(created["id"])
     assert "A surveyor." in prompts[-1]
     assert "spy" not in prompts[-1]
 

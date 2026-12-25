@@ -30,7 +30,7 @@ from app.models.lore_entry import LoreAttachment
 from app.models.user import User
 from app.services import archive_zip, files_service, import_jobs, import_service
 from app.tasks import import_jobs as import_tasks
-from app.tasks import map_tiles, reminder_tasks
+from app.tasks import cleanup_tasks, map_tiles
 from app.tasks.map_tiles import MapLockBusy
 
 URL = "/api/campaigns/import"
@@ -723,7 +723,7 @@ def test_a_worker_process_that_has_been_large_is_replaced_after_its_task():
     """What a large import leaves in its process is not handed back, and the
     bound on the next one is on growth: so the next one starts in a fresh
     process."""
-    conf = reminder_tasks.celery_app.conf
+    conf = cleanup_tasks.celery_app.conf
     assert conf.worker_max_memory_per_child == 300_000  # KiB, of its peak
     assert conf.worker_max_memory_per_child * 1024 < import_tasks.IMPORT_MEMORY_BYTES
 
@@ -1064,7 +1064,7 @@ def test_the_task_is_stopped_before_the_sweep_would_call_it_dead():
     task = import_tasks.read_import
     assert task.soft_time_limit == import_jobs.WORKING_MAX_SECONDS
     assert task.soft_time_limit < task.time_limit < import_jobs.WORKING_DEAD_SECONDS
-    assert task.name in reminder_tasks.celery_app.tasks
+    assert task.name in cleanup_tasks.celery_app.tasks
 
 
 # ── The sweep ────────────────────────────────────────────────────────────────
@@ -1275,7 +1275,7 @@ async def test_the_hourly_watchdog_runs_the_import_sweep(
         started_at=_ago(seconds=import_jobs.WORKING_DEAD_SECONDS + 60),
     )
     upload = _upload(died.id)
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts["import"] == 1
     assert not upload.exists()
     [job] = await _jobs(db)
@@ -1592,7 +1592,7 @@ async def test_the_watchdog_goes_on_when_the_import_sweep_fails(
     await db.flush()
 
     with caplog.at_level("ERROR"):
-        counts = await reminder_tasks._unstick_lost_tasks_async()
+        counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts["import"] == 0
     assert counts["workbench"] == 1  # the rest was still looked at
     assert "the import sweep failed" in caplog.text

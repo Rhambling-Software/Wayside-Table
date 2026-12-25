@@ -16,7 +16,7 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.map import Atlas, Map
 from app.services import files_service
 from app.tasks.celery_app import celery_app
-from app.tasks.reminder_tasks import (
+from app.tasks.cleanup_tasks import (
     _purge_trashed_campaigns_async,
     _sweep_orphan_campaign_media_async as sweep,
 )

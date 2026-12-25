@@ -15,7 +15,7 @@ def unknown_speaker_label(user_id: int | str) -> str:
     unreadable and, worse, made it into transcripts written under that "name"
     (#344). Shaped to match the backend's own fallback for a *missing*
     speakers.json entry (``f"Unknown speaker {stem[-4:]}"`` in
-    ``reminder_tasks.py``), so a present-but-unresolved name and an absent one
+    ``recording_tasks.py``), so a present-but-unresolved name and an absent one
     read identically to a GM instead of inventing a third form.
     """
     return f"Unknown speaker {str(user_id)[-4:]}"

@@ -137,7 +137,7 @@ async def test_hiding_an_items_name_drops_the_summary_that_used_it(api, world, d
 
 
 async def _run_task(db, entry, model) -> None:
-    from app.tasks.reminder_tasks import _generate_lore_entry_summary_async
+    from app.tasks.wiki_tasks import _generate_lore_entry_summary_async
 
     @asynccontextmanager
     async def same():

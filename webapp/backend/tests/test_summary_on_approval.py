@@ -100,7 +100,7 @@ def seam(monkeypatch, tmp_path):
     )
     from app.services.settings_service import WhisperConfig
     from app.services.speaker_service import SpeakerIdentity
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     install_fake_redis(monkeypatch)
 
@@ -171,9 +171,9 @@ def seam(monkeypatch, tmp_path):
     async def _empty_dict(*a, **k):
         return {}
 
-    monkeypatch.setattr(reminder_tasks, "resolve_asr_vocabulary", _empty_tuple)
-    monkeypatch.setattr(reminder_tasks, "resolve_person_names", _empty_frozenset)
-    monkeypatch.setattr(reminder_tasks, "resolve_character_aliases", _empty_dict)
+    monkeypatch.setattr(recording_tasks, "resolve_asr_vocabulary", _empty_tuple)
+    monkeypatch.setattr(recording_tasks, "resolve_person_names", _empty_frozenset)
+    monkeypatch.setattr(recording_tasks, "resolve_character_aliases", _empty_dict)
 
     async def _transcribe(tracks, *a, **k):
         return (
@@ -202,8 +202,8 @@ def seam(monkeypatch, tmp_path):
 
     monkeypatch.setattr(audio_service, "summarise", _summarise)
     monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
-    monkeypatch.setattr(reminder_tasks, "apply_post_processing_audio_retention", _none)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "apply_post_processing_audio_retention", _none)
     monkeypatch.setattr(
         summary_events, "on_session_summary_available", lambda *a, **k: []
     )
@@ -221,7 +221,10 @@ def seam(monkeypatch, tmp_path):
     async def _publish_async(payload, *a, **k):
         captured["published"].append(payload)
 
-    monkeypatch.setattr(reminder_tasks, "publish_bot_event", _publish)
+    from app.tasks import announcement_tasks, reminder_tasks
+
+    for module in (announcement_tasks, reminder_tasks):
+        monkeypatch.setattr(module, "publish_bot_event", _publish)
     monkeypatch.setattr(bot_pubsub, "publish_bot_event", _publish)
     monkeypatch.setattr(bot_pubsub, "publish_bot_event_async", _publish_async)
 
@@ -274,7 +277,7 @@ def seam(monkeypatch, tmp_path):
 
 
 def _run(seam) -> None:
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     # A configured guild and channel, so "nothing was posted" cannot be the
     # old `if not guild_id: return` saying it for us.
@@ -375,7 +378,7 @@ async def test_a_failure_reaches_every_gm_and_no_player(
     player_user: User,
     second_gm: User,
 ):
-    from app.tasks.reminder_tasks import _notify_gms_processing_failed
+    from app.tasks.recording_tasks import _notify_gms_processing_failed
 
     session = await _session(
         db,
@@ -400,7 +403,7 @@ async def test_a_queue_timeout_tells_the_gms_and_posts_nothing(
     same_task_session,
     monkeypatch,
 ):
-    from app.tasks.reminder_tasks import _record_audio_queue_timeout
+    from app.tasks.recording_tasks import _record_audio_queue_timeout
 
     install_fake_redis(monkeypatch)
     campaign_with_player.guild_id = "guild-777"
@@ -415,6 +418,7 @@ async def test_a_queue_timeout_tells_the_gms_and_posts_nothing(
     publish = MagicMock()
     publish_async = AsyncMock()
     with (
+        patch("app.tasks.announcement_tasks.publish_bot_event", publish),
         patch("app.tasks.reminder_tasks.publish_bot_event", publish),
         patch("app.services.bot_pubsub.publish_bot_event", publish),
         patch("app.services.bot_pubsub.publish_bot_event_async", publish_async),
@@ -473,7 +477,7 @@ async def test_the_gms_bell_says_a_recording_failed(
     campaign_with_player: Campaign,
     gm_user: User,
 ):
-    from app.tasks.reminder_tasks import _notify_gms_processing_failed
+    from app.tasks.recording_tasks import _notify_gms_processing_failed
 
     session = await _session(
         db,
@@ -498,7 +502,7 @@ async def test_a_player_never_hears_about_a_failure(
     campaign_with_player: Campaign,
     gm_user: User,
 ):
-    from app.tasks.reminder_tasks import _notify_gms_processing_failed
+    from app.tasks.recording_tasks import _notify_gms_processing_failed
 
     session = await _session(
         db,
@@ -520,7 +524,7 @@ async def _approve(gm_client: AsyncClient, session: Session) -> list[dict]:
         patch(
             "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
         ) as publish,
-        patch("app.tasks.reminder_tasks.generate_lore_proposals"),
+        patch("app.tasks.wiki_tasks.generate_lore_proposals"),
     ):
         resp = await gm_client.post(f"/api/sessions/{session.id}/approve")
     assert resp.status_code == 200, resp.text

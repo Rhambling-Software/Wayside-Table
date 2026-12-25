@@ -22,7 +22,7 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_draft import LoreDraftStatus
 from app.providers.llm import LLMConfig
 from app.services import draft_service, lore_service
-from app.tasks import reminder_tasks
+from app.tasks import wiki_tasks
 from tests.wiki.test_wiki_edit_api import _create, _lore, _unidentified_ring
 
 TRUE = "Ring of the Drowned Tide"
@@ -48,7 +48,7 @@ async def _run_worker(db, draft_id) -> None:
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
     ):
-        await reminder_tasks.run_lore_entry_draft_generation(db, draft_id)
+        await wiki_tasks.run_lore_entry_draft_generation(db, draft_id)
 
 
 def _proposal(campaign_id, title, *, for_entry=None, body="Found cold in the tide."):
@@ -191,7 +191,7 @@ async def test_the_relationship_prompt_names_a_page_as_the_table_does(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
     ), patch("app.services.audio_service.generate_structured_text", new=capture):
-        await reminder_tasks._propose_lore_relationships_async(str(world.campaign.id))
+        await wiki_tasks._propose_lore_relationships_async(str(world.campaign.id))
 
     assert len(prompts) == 1
     prompt = prompts[0]

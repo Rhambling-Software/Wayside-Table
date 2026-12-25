@@ -16,7 +16,7 @@ from app.services.url_policy_service import (
     is_discord_webhook_url,
     validate_discord_webhook_url,
 )
-from app.tasks.reminder_tasks import send_vote_notification
+from app.tasks.announcement_tasks import send_vote_notification
 
 REJECTED_URLS = [
     "http://169.254.169.254/latest/meta-data/",

@@ -30,7 +30,7 @@ from app.services.beat_service import (
     dedupe_beats,
 )
 from app.services.speaker_service import SpeakerIdentity
-from app.tasks.reminder_tasks import _persist_summarisation_run
+from app.tasks.recording_tasks import _persist_summarisation_run
 
 CLIO = "Clio discovers the water is much deeper than it looked"
 

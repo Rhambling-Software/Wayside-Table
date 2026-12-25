@@ -110,7 +110,7 @@ async def _run_statblock_draft(
 ) -> LoreEntryDraft:
     """Create + run a generate_statblock draft with the LLM primitive mocked."""
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     if entry is None:
         entry = await _make_npc(db, campaign)

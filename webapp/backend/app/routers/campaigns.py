@@ -3575,13 +3575,13 @@ async def member_recordings_count(
     """What erasing this member's recordings would remove, counted (#778).
 
     For the erase confirmation (CA-203): "Ade's audio from 11 sessions". The
-    count is the erase's own plan (``reminder_tasks.plan_member_erasure``), not
+    count is the erase's own plan (``erasure_tasks.plan_member_erasure``), not
     a second reading of the data, so it is what the erase will do if it runs
     now. Counts only — no names, no text.
     """
     await _authorise_member_erasure(db, campaign_id, member_id, current_user)
 
-    from app.tasks.reminder_tasks import count_member_erasure
+    from app.tasks.erasure_tasks import count_member_erasure
 
     return MemberRecordingsCount(
         **await count_member_erasure(db, campaign_id, member_id)
@@ -3612,7 +3612,7 @@ async def erase_member_recordings_endpoint(
     """
     await _authorise_member_erasure(db, campaign_id, member_id, current_user)
 
-    from app.tasks.reminder_tasks import (
+    from app.tasks.erasure_tasks import (
         erase_member_recordings,
         member_foundry_actor_ids,
         member_speaker_identity,
@@ -8421,7 +8421,7 @@ async def regenerate_lore_summary(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that page. Check the link and try again.",
         )
-    from app.tasks.reminder_tasks import generate_lore_entry_summary
+    from app.tasks.wiki_tasks import generate_lore_entry_summary
 
     await enqueue(generate_lore_entry_summary, str(entry_id))
     return {"status": "queued"}
@@ -8553,7 +8553,7 @@ async def regenerate_storyline(
             detail="No session in this campaign has a summary yet.",
         )
 
-    from app.tasks.reminder_tasks import update_campaign_storyline
+    from app.tasks.wiki_tasks import update_campaign_storyline
 
     await off_loop(
         update_campaign_storyline.apply_async,
@@ -8593,7 +8593,7 @@ async def append_storyline_chapter(
             detail="No session in this campaign has a summary yet.",
         )
 
-    from app.tasks.reminder_tasks import update_campaign_storyline
+    from app.tasks.wiki_tasks import update_campaign_storyline
 
     await enqueue(update_campaign_storyline, str(latest.id), append=True)
     return {"detail": "Storyline chapter append queued."}
@@ -8653,7 +8653,7 @@ async def regenerate_session_title_suggestions(
     Useful for campaigns with no recordings yet, or when the GM wants a fresh
     set. Generation runs in the background; poll the GET endpoint for results.
     """
-    from app.tasks.reminder_tasks import generate_session_title_suggestions
+    from app.tasks.wiki_tasks import generate_session_title_suggestions
 
     await enqueue(generate_session_title_suggestions, str(campaign_id))
     return {"detail": "Generation queued."}
@@ -11410,7 +11410,7 @@ async def run_workbench_tool(
         session_id=session_id,
         created_by=user.id,
     )
-    from app.tasks.reminder_tasks import run_workbench_generation
+    from app.tasks.wiki_tasks import run_workbench_generation
 
     try:
         await enqueue(run_workbench_generation, str(row.id))

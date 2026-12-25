@@ -349,7 +349,7 @@ async def test_an_appended_draft_keeps_every_block(db, world):
 
 
 async def test_a_model_rewrite_never_sees_a_block_and_keeps_them(db, world):
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = LoreEntry(
         campaign_id=world.campaign.id,

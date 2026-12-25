@@ -35,8 +35,8 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.tasks import reminder_tasks
-from app.tasks.reminder_tasks import _unstick_lost_tasks_async
+from app.tasks import cleanup_tasks
+from app.tasks.cleanup_tasks import _unstick_lost_tasks_async
 
 
 async def _seed(db, **session_kwargs):
@@ -140,7 +140,7 @@ async def test_a_session_stranded_in_processing_becomes_retryable(engine, monkey
         await _backdate(session_id, hours=12)
 
         told = AsyncMock()
-        monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", told)
+        monkeypatch.setattr(cleanup_tasks, "_notify_gms_processing_failed", told)
         counts = await _unstick_lost_tasks_async()
 
         assert counts["audio"] == 1
@@ -425,7 +425,7 @@ def test_the_watchdog_is_on_the_beat_schedule():
 
 def test_process_audio_retries_only_transport_errors():
     """A network blip and a malformed input must not share an outcome."""
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     assert process_audio.max_retries >= 1
     autoretry = getattr(process_audio, "autoretry_for", ())

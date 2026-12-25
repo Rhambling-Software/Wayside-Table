@@ -118,7 +118,7 @@ async def test_an_unreachable_redis_reports_unknown():
 
 async def test_the_check_task_publishes_the_gauge(worker_metrics):
     """A gauge nobody sets reads as zero forever, which is the wrong answer."""
-    from app.tasks.reminder_tasks import _check_bot_event_stream_async
+    from app.tasks.cleanup_tasks import _check_bot_event_stream_async
 
     with patch.object(bot_pubsub, "detect_unread_trim", new=AsyncMock(return_value=7)):
         result = await _check_bot_event_stream_async()
@@ -130,7 +130,7 @@ async def test_the_check_task_publishes_the_gauge(worker_metrics):
 async def test_an_unknown_reading_leaves_the_gauge_alone(worker_metrics):
     """Publishing a reassuring zero it has not earned is the failure to avoid."""
     from app.metrics import bot_events_trimmed_unread_total
-    from app.tasks.reminder_tasks import _check_bot_event_stream_async
+    from app.tasks.cleanup_tasks import _check_bot_event_stream_async
 
     bot_events_trimmed_unread_total.set(3)
     with patch.object(

@@ -18,7 +18,7 @@ from app.models.session_transcript_version import SOURCE_ERASURE
 from app.models.room_recording import SessionVoice
 from app.models.transcript_segment import TranscriptSegment
 from app.services import transcript_versions
-from app.tasks.reminder_tasks import count_member_erasure, run_member_erasure
+from app.tasks.erasure_tasks import count_member_erasure, run_member_erasure
 from tests.test_member_erasure_labels import Table
 
 

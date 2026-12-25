@@ -489,7 +489,7 @@ PAGE_TITLES = {
     ("routers/campaigns.py", "delete_lore_entry", "entry"): (1, "the audit log"),
     ("routers/campaigns.py", "restore_lore_entry", "entry"): (1, "the audit log"),
     ("routers/campaigns.py", "restore_lore_version", "entry"): (1, "the audit log"),
-    ("tasks/reminder_tasks.py", "_purge_trashed_lore_entries_async", "e"): (
+    ("tasks/cleanup_tasks.py", "_purge_trashed_lore_entries_async", "e"): (
         1,
         "the audit log: the only record a purged page existed",
     ),
@@ -663,7 +663,7 @@ NOT_A_PAGE = {
     ("services/wiki_links.py", "visible_links", "link"),
     ("services/shelf_service.py", "_attach_links", "link"),
     ("services/wiki_links.py", "references_for", "Session"),
-    ("tasks/reminder_tasks.py", "_story_chapter", "s"),
+    ("tasks/wiki_tasks.py", "_story_chapter", "s"),
 }
 
 #: What a page is usually called in this codebase. A read from one of these

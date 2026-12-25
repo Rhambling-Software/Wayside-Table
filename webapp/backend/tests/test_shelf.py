@@ -860,7 +860,7 @@ async def test_complete_session_harvest_skips_generation_and_empty_notes(
 # ── Lifecycle: cancellation prune (#254 PR 2) ────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_session_cancelled")
+@patch("app.tasks.announcement_tasks.send_session_cancelled")
 async def test_cancel_prunes_unused_carried_card_but_keeps_others(
     mock_task,
     gm_client: AsyncClient,
@@ -941,7 +941,7 @@ async def test_cancel_prunes_unused_carried_card_but_keeps_others(
     assert manual_card_id in after_ids
 
 
-@patch("app.tasks.reminder_tasks.send_session_cancelled")
+@patch("app.tasks.announcement_tasks.send_session_cancelled")
 async def test_cancel_keeps_pin_origin_card_on_origin_session(
     mock_task,
     gm_client: AsyncClient,

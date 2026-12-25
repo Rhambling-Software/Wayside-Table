@@ -3298,7 +3298,7 @@ def render_transcript_from_rows(rows) -> str:
 
     Overlap ranges are marked with the same rule :func:`merge_attributed_transcript`
     uses (:func:`mark_overlapping`), so a re-render from rows is identical to
-    the original render — ``reminder_tasks`` compares the two byte-for-byte to
+    the original render — ``recording_tasks`` compares the two byte-for-byte to
     detect a hand-edited transcript, and that equality must hold for a freshly
     processed session.
     """
@@ -5222,7 +5222,7 @@ class HighlightsExtraction:
     ``highlights`` alone was the whole return value before #614, and that was
     the bug: a caller receiving a nonempty list had no way to tell "this is
     the session's quote board" from "this is the quote board minus the window
-    that got rejected" — and ``tasks.reminder_tasks.process_audio`` persisted
+    that got rejected" — and ``tasks.recording_tasks.process_audio`` persisted
     both cases identically, by delete-then-reinsert. On the session that
     motivated the fix, window 1 of 2 was rejected as too large for the
     endpoint's context window, the retry (see ``ContextWindowExceededError``

@@ -10,7 +10,7 @@ test that runs a whole Celery task with a fake Whisper and a fake LLM.
 ## Recording must never cost a session
 
 The write is wrapped in a savepoint and swallows its own errors, the same
-inversion :func:`~app.tasks.reminder_tasks._persist_summarisation_run` uses and
+inversion :func:`~app.tasks.recording_tasks._persist_summarisation_run` uses and
 for the same reason: a ``flush()`` that raises leaves the ``AsyncSession``
 needing a rollback, and merely catching the exception does not clear that — the
 next commit, the one carrying the transcript and the summary the GM actually

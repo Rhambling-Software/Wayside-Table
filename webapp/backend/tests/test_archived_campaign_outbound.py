@@ -371,7 +371,7 @@ async def test_audio_processing_still_resolves_an_archived_campaign(
     system-prompt context. A whole recording is needed to run the task, so what
     is asserted is the seam it depends on plus the shape of the mistake: the
     suppression predicate must not appear anywhere in its body."""
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     await _archive(db, campaign)
 
@@ -382,7 +382,7 @@ async def test_audio_processing_still_resolves_an_archived_campaign(
     )
     assert resolved.name == campaign.name
 
-    body = ast.dump(ast.parse(inspect.getsource(reminder_tasks.process_audio)))
+    body = ast.dump(ast.parse(inspect.getsource(recording_tasks.process_audio)))
     assert "_archived_so_stays_quiet" not in body
     assert "campaign_accepts_outbound" not in body
 
@@ -393,7 +393,7 @@ async def test_the_audio_deletion_warning_still_fires_for_an_archived_campaign(
     """Retention deletes an archived campaign's recordings on the same schedule
     as anyone else's (#402), so the warning matters *more* when nobody is
     looking at the campaign, not less."""
-    from app.tasks.reminder_tasks import _warn_before_audio_deletion_async
+    from app.tasks.cleanup_tasks import _warn_before_audio_deletion_async
 
     campaign.guild_id = "guild-1"
     campaign.notification_channel_id = "channel-1"
@@ -470,7 +470,7 @@ async def test_archiving_reports_how_many_future_sessions_go_quiet(
     assert await _count_sessions(db, campaign) == 3
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_a_vote_someone_casts_is_still_announced(
     mock_task,
     db: AsyncSession,

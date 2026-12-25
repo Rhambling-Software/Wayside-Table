@@ -457,7 +457,7 @@ def authored(data, sid, author, actor_doc=None):
 
 
 async def test_typed_chat_from_an_unlinked_actor_is_erased_by_its_author(db):
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data, world = await erasure_world(db)
     db.add_all(
@@ -481,7 +481,7 @@ async def test_typed_chat_from_an_unlinked_actor_is_erased_by_its_author(db):
 async def test_a_member_removed_first_is_still_found_by_the_queued_user_ids(db):
     from sqlalchemy import delete
 
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data, world = await erasure_world(db)
     db.add_all(
@@ -502,7 +502,7 @@ async def test_a_member_removed_first_is_still_found_by_the_queued_user_ids(db):
 
 
 async def test_typing_as_a_members_character_is_not_erased_with_that_member(db):
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data, world = await erasure_world(db)
     # The GM's Foundry user typed as Bob's character (act1).
@@ -522,7 +522,7 @@ async def test_the_erase_endpoint_passes_the_members_user_ids(admin_client, db):
     data, world = await erasure_world(db)
     db.add(link(data, world, "FBOB", data["member"]))
     await db.flush()
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as delay:
         resp = await admin_client.post(
             f"/api/campaigns/{data['campaign'].id}/members/"
             f"{data['member'].id}/erase-recordings"
@@ -874,7 +874,7 @@ async def test_removing_a_member_clears_their_foundry_links(
 
 
 async def test_erasure_by_the_stamped_author_survives_a_later_relink(db):
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data, world = await erasure_world(db)
     # Bob wrote it; his Foundry user was later linked to the GM instead.
@@ -895,7 +895,7 @@ async def test_erasure_by_the_stamped_author_survives_a_later_relink(db):
 async def test_an_unstamped_line_by_a_user_now_linked_to_someone_else_is_not_erased(
     db,
 ):
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data, world = await erasure_world(db)
     db.add_all(
@@ -914,7 +914,7 @@ async def test_an_unstamped_line_by_a_user_now_linked_to_someone_else_is_not_era
 async def test_a_two_owner_actor_erases_only_the_lines_spoken_as_the_members_actor(
     db,
 ):
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data, world = await erasure_world(db)
     campaign, bob = data["campaign"], data["member"]

@@ -28,8 +28,8 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.tasks import reminder_tasks
-from app.tasks.reminder_tasks import (
+from app.tasks import wiki_tasks
+from app.tasks.wiki_tasks import (
     clear_wiki_suggestions,
     lore_consolidate_proposals,
     lore_match_chunk_index,
@@ -78,9 +78,9 @@ def test_lore_match_chunk_index_is_stable_across_interpreter_seeds():
     assert results[0]["builtin"] != results[1]["builtin"]
 
 
-def test_reminder_tasks_does_not_use_builtin_hash_for_cache_indexing():
+def test_the_wiki_tasks_do_not_use_builtin_hash_for_cache_indexing():
     source = (
-        Path(__file__).resolve().parents[1] / "app" / "tasks" / "reminder_tasks.py"
+        Path(__file__).resolve().parents[1] / "app" / "tasks" / "wiki_tasks.py"
     ).read_text(encoding="utf-8")
     assert "abs(hash(" not in source
     assert "hash(entry_type)" not in source
@@ -135,7 +135,7 @@ async def test_lore_consolidate_finds_match_rows_written_by_helper(engine):
         gm_id = gm.id
 
     try:
-        with patch("app.tasks.reminder_tasks.propose_lore_relationships") as mock_rel:
+        with patch("app.tasks.wiki_tasks.propose_lore_relationships") as mock_rel:
             await asyncio.to_thread(
                 lore_consolidate_proposals.run,
                 str(session_id),
@@ -311,7 +311,7 @@ async def test_consolidate_delivered_twice_writes_suggestions_once(engine):
         gm_id = gm.id
 
     try:
-        with patch("app.tasks.reminder_tasks.propose_lore_relationships"):
+        with patch("app.tasks.wiki_tasks.propose_lore_relationships"):
             await asyncio.to_thread(
                 lore_consolidate_proposals.run,
                 str(session_id),
@@ -505,11 +505,11 @@ async def test_a_run_cleared_meanwhile_writes_nothing_more(engine, step):
         await _clear()
     found = [{"title": "A", "body": "B", "entry_type": "npc"}]
     run, args = {
-        "single": (reminder_tasks.generate_lore_proposals, ()),
-        "extract": (reminder_tasks.lore_chunk_extract, ("text", 0)),
-        "dedupe": (reminder_tasks.lore_deduplicate_extracts, ()),
-        "dedupe later": (reminder_tasks.lore_deduplicate_extracts, ()),
-        "match": (reminder_tasks.lore_match_category, ("npc", found, ["npc"])),
+        "single": (wiki_tasks.generate_lore_proposals, ()),
+        "extract": (wiki_tasks.lore_chunk_extract, ("text", 0)),
+        "dedupe": (wiki_tasks.lore_deduplicate_extracts, ()),
+        "dedupe later": (wiki_tasks.lore_deduplicate_extracts, ()),
+        "match": (wiki_tasks.lore_match_category, ("npc", found, ["npc"])),
         "consolidate": (lore_consolidate_proposals, (["npc"],)),
         "saved": (lore_consolidate_proposals, (["npc"],)),
     }[step]
@@ -534,9 +534,9 @@ async def test_a_run_cleared_meanwhile_writes_nothing_more(engine, step):
                 "create_bot_lore_proposals",
                 _then_cleared(lore_service.create_bot_lore_proposals),
             ),
-            patch.object(reminder_tasks.lore_match_category, "delay") as matching,
+            patch.object(wiki_tasks.lore_match_category, "delay") as matching,
             patch.object(lore_consolidate_proposals, "apply_async") as consolidating,
-            patch.object(reminder_tasks, "propose_lore_relationships"),
+            patch.object(wiki_tasks, "propose_lore_relationships"),
         ):
             await asyncio.to_thread(run.run, str(sid), *args)
 

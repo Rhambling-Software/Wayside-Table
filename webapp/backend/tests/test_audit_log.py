@@ -217,7 +217,7 @@ async def test_audio_retry_is_audited(
     failed_audio_session.audio_file_path = str(audio_dir)
     await db.flush()
 
-    with patch("app.tasks.reminder_tasks.process_audio") as mock_task:
+    with patch("app.tasks.recording_tasks.process_audio") as mock_task:
         mock_task.delay = lambda *a, **kw: None
         resp = await admin_client.post(
             f"/api/admin/sessions/{failed_audio_session.id}/audio/retry"
@@ -258,7 +258,7 @@ async def test_backup_run_is_audited(
 ):
     from unittest.mock import patch
 
-    with patch("app.tasks.reminder_tasks.run_scheduled_backup") as mock_task:
+    with patch("app.tasks.cleanup_tasks.run_scheduled_backup") as mock_task:
         mock_task.delay = lambda *a, **kw: None
         resp = await admin_client.post("/api/admin/backup/run")
     assert resp.status_code == 202
@@ -546,7 +546,7 @@ async def test_backup_settings_update_logs_entry_without_secrets(
 
 
 async def test_prune_audit_log_deletes_only_old_rows_and_is_idempotent():
-    from app.tasks.reminder_tasks import _prune_audit_log_async
+    from app.tasks.cleanup_tasks import _prune_audit_log_async
 
     now = datetime.now(timezone.utc)
     old_id = uuid.uuid4()

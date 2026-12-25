@@ -22,7 +22,7 @@ from app.models.session_transcript_version import SessionTranscriptVersion
 from app.models.transcript_segment import TranscriptSegment
 from app.services import room_recording as rr
 from app.services import transcript_versions
-from app.tasks.reminder_tasks import count_member_erasure, run_member_erasure
+from app.tasks.erasure_tasks import count_member_erasure, run_member_erasure
 
 DISCORD_ID = "555000111"
 

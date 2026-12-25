@@ -348,7 +348,7 @@ def clamp_audio_retention(mode, days, max_mode, max_days):
     still carries a day count: the nightly sweep uses ``audio_days`` as the
     debug-grace window for a run whose *processing failed* (a failed run is
     never approved, so it never reaches the trash any other way — see
-    ``reminder_tasks._enforce_retention_async``). A campaign binning on
+    ``cleanup_tasks._enforce_retention_async``). A campaign binning on
     approval with a 90-day debug grace would therefore outlive a 30-day cap in
     exactly the case where the audio is the only record of the session.
 

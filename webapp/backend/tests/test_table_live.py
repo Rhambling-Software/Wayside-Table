@@ -679,7 +679,7 @@ async def test_going_back_to_a_vote_forgets_the_start(
         started_at=now,
     )
 
-    with patch("app.tasks.reminder_tasks.send_session_proposed"):
+    with patch("app.tasks.announcement_tasks.send_session_proposed"):
         await session_service.reopen_session_for_voting(
             db, session, [now + timedelta(days=3), now + timedelta(days=4)]
         )

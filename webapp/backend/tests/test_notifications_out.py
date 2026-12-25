@@ -603,7 +603,7 @@ async def test_audio_deletion_is_a_gm_bell_row_with_or_without_discord(
     same_task_session,
     captured_events,
 ):
-    from app.tasks.reminder_tasks import _warn_before_audio_deletion_async
+    from app.tasks.cleanup_tasks import _warn_before_audio_deletion_async
 
     await _trash(db, confirmed_session)
     assert await _warn_before_audio_deletion_async() == 1
@@ -622,7 +622,7 @@ async def test_audio_deletion_skips_the_channel_when_a_gm_can_get_a_dm(
     captured_events,
     bot_can_dm,
 ):
-    from app.tasks.reminder_tasks import _warn_before_audio_deletion_async
+    from app.tasks.cleanup_tasks import _warn_before_audio_deletion_async
 
     await _bot(db)
     await _link(db, gm_user, "333444555666777888")
@@ -808,23 +808,23 @@ async def test_saving_the_whole_grid_back_does_not_turn_defaults_into_choices(
 
 def test_the_old_from_address_senders_are_gone():
     from app.notifications.email import email_backend
-    from app.tasks import reminder_tasks
+    from app.tasks import announcement_tasks
 
     assert not hasattr(email_backend, "send_confirmation")
     assert not hasattr(email_backend, "send_reminder")
-    assert email_backend not in reminder_tasks._BACKENDS
+    assert email_backend not in announcement_tasks._BACKENDS
 
 
 def test_a_confirmation_with_no_webhook_posts_nothing():
     """The email leg that ran here with no webhook, mailing the server's own
     address, is gone; with no webhook and no guild there is nothing to do but
     the calendar invites."""
-    from app.tasks.reminder_tasks import send_session_confirmed
+    from app.tasks.announcement_tasks import send_session_confirmed
 
     backend = MagicMock()
     with (
-        patch("app.tasks.reminder_tasks._BACKENDS", [backend]),
-        patch("app.tasks.reminder_tasks._send_calendar_invites") as invites,
+        patch("app.tasks.announcement_tasks._BACKENDS", [backend]),
+        patch("app.tasks.announcement_tasks._send_calendar_invites") as invites,
     ):
         send_session_confirmed.run(
             str(uuid.uuid4()),

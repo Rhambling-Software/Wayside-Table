@@ -27,7 +27,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.services import settings_service
-from app.tasks.reminder_tasks import (
+from app.tasks.announcement_tasks import (
     send_session_cancelled,
     send_session_confirmed,
     withdraw_calendar_invites,

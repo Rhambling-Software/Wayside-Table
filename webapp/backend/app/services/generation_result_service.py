@@ -9,7 +9,7 @@ sheet (lane 6, D39); everything else clears after 30 days. GMs can delete
 gone (P12).
 
 Router endpoints (``routers/campaigns.py``) and the daily retention beat task
-(``tasks/reminder_tasks.py``) call these; keep DB access here, out of routers.
+(``tasks/cleanup_tasks.py``) call these; keep DB access here, out of routers.
 """
 
 import uuid

@@ -1132,7 +1132,7 @@ def fail_lost_imported_map(m) -> None:
     """A map whose picture was never checked, because the task that would
     have checked it was never queued or was lost: say so on its page, and
     remove the file that was waiting. For the hourly sweep
-    (``reminder_tasks.unstick_lost_tasks``), which finds maps "cutting" with
+    (``cleanup_tasks.unstick_lost_tasks``), which finds maps "cutting" with
     no image: an import's, or a GM's upload to a map that had none."""
     from app.services import files_service
 

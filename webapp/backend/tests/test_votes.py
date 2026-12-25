@@ -28,7 +28,7 @@ async def _first_slot(db: AsyncSession, session_id) -> TimeSlot:
 # ── Submit / update vote ───────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_submit_vote(
     mock_task,
     gm_client: AsyncClient,
@@ -49,7 +49,7 @@ async def test_submit_vote(
     assert str(data["time_slot_id"]) == str(slot.id)
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_update_existing_vote(
     mock_task,
     gm_client: AsyncClient,
@@ -154,7 +154,7 @@ async def test_vote_non_member_forbidden(
 # ── Remove vote ────────────────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_remove_vote(
     mock_task,
     gm_client: AsyncClient,
@@ -189,7 +189,7 @@ async def test_remove_vote(
 # ── List votes ─────────────────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_list_votes(
     mock_task,
     gm_client: AsyncClient,
@@ -215,7 +215,7 @@ async def test_list_votes(
 # ── D67: no instance-wide Discord fallback ──────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_notify_vote_cast_gets_no_instance_webhook_fallback(
     mock_task,
     campaign: Campaign,
@@ -244,7 +244,7 @@ async def test_notify_vote_cast_gets_no_instance_webhook_fallback(
     mock_task.delay.assert_not_called()
 
 
-@patch("app.tasks.reminder_tasks.send_vote_notification")
+@patch("app.tasks.announcement_tasks.send_vote_notification")
 async def test_notify_vote_cast_with_guild_but_no_webhook_posts_no_url(
     mock_task,
     campaign: Campaign,

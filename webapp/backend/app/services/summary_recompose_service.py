@@ -527,7 +527,7 @@ async def _compose(
     from app.services.speaker_service import format_legend
 
     # The same assembly as process_audio, in the same order (see
-    # reminder_tasks, "campaign = await campaign_service.get_live_campaign").
+    # recording_tasks, "campaign = await campaign_service.get_live_campaign").
     campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
     campaign_name = campaign.name if campaign else "Quest Board"
     game_system = (

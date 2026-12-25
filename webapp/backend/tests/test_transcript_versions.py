@@ -94,7 +94,7 @@ async def test_the_cap_is_per_session(db, ready_audio_session, confirmed_session
 #: is the moment to decide how it records a version.
 WRITERS = {
     # The pipeline: first run, retry and Process again.
-    ("app/tasks/reminder_tasks.py", "process_audio._run"): "records",
+    ("app/tasks/recording_tasks.py", "process_audio._run"): "records",
     # A room recording's transcription, naming its voices and naming a line (#1541).
     ("app/tasks/room_tasks.py", "_run_process_room_audio"): "records",
     ("app/services/room_recording.py", "rebuild_transcript"): "records",
@@ -103,10 +103,10 @@ WRITERS = {
     # An import.
     ("app/services/import_service.py", "import_campaign"): "records",
     # Retention clears the text and deletes the versions with it.
-    ("app/tasks/reminder_tasks.py", "_sweep_retention_windows"): "deletes",
+    ("app/tasks/cleanup_tasks.py", "_sweep_retention_windows"): "deletes",
     # Erasure applies the scrub; run_member_erasure scrubs every version and
     # records the result (test below).
-    ("app/tasks/reminder_tasks.py", "_apply_session_scrub"): "erasure",
+    ("app/tasks/erasure_tasks.py", "_apply_session_scrub"): "erasure",
     # A recording test's transcript, not a session's (D150).
     ("app/services/recording_test_service.py", "_run"): "not a session",
     # A person's rename relabels every version in place and records none:
@@ -180,7 +180,7 @@ def test_every_transcript_write_is_one_that_keeps_its_versions():
             assert "delete_all" in _function_source(rel, fn), (rel, fn)
     for rel, fn in DYNAMIC_WRITERS:
         assert "transcript_versions.record" in _function_source(rel, fn), (rel, fn)
-    erase = _function_source("app/tasks/reminder_tasks.py", "run_member_erasure")
+    erase = _function_source("app/tasks/erasure_tasks.py", "run_member_erasure")
     assert "_transcript_versions.scrub" in erase
     assert "_transcript_versions.record" in erase
 
@@ -191,7 +191,7 @@ def pipeline(monkeypatch, tmp_path):
     service spied on (the seam's database is a stand-in)."""
     import types
 
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
     from tests.test_hallucination_filter import build_seam
 
     seam = build_seam(monkeypatch, tmp_path)
@@ -200,7 +200,7 @@ def pipeline(monkeypatch, tmp_path):
     async def _persist(db, session, *, record, identities, model):
         return run
 
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     calls = []
 
     async def _spy(db, session, **kw):
@@ -212,7 +212,7 @@ def pipeline(monkeypatch, tmp_path):
 
 
 def test_process_audio_records_one_pipeline_version(pipeline):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(pipeline["session_id"], "/audio/session", "", "", 300)
 
@@ -367,7 +367,7 @@ async def test_erasure_scrubs_the_members_words_from_every_stored_version(db):
         _DISPLAY_WORD,
         _seed,
     )
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data = await _seed(db)
     session, clean = data["session"], data["clean"]
@@ -634,7 +634,7 @@ def _reprocess(session):
     return f"/api/sessions/{session.id}/audio/reprocess"
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_a_gm_processes_a_recording_again(
     mock_task, gm_client, db, ready_audio_session, audio_dir
 ):
@@ -690,7 +690,7 @@ async def test_a_gm_processes_a_recording_again(
         ),
     ],
 )
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_process_again_is_refused_and_says_why(
     mock_task, gm_client, db, ready_audio_session, audio_dir, change, reason
 ):
@@ -710,7 +710,7 @@ async def test_process_again_is_refused_and_says_why(
     assert queued == []
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_missing_files_are_refused(mock_task, gm_client, db, ready_audio_session):
     mock_task.delay = lambda *a, **kw: None
     ready_audio_session.audio_file_path = str(
@@ -724,7 +724,7 @@ async def test_missing_files_are_refused(mock_task, gm_client, db, ready_audio_s
     assert r.json()["detail"] == reprocess_service.FILES_MISSING
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_a_player_cannot_process_again(
     mock_task, player_client, db, campaign, ready_audio_session, player_user, audio_dir
 ):
@@ -742,7 +742,7 @@ async def test_a_player_cannot_process_again(
     ).status_code == 403
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_an_admin_processes_again_by_the_same_rule(
     mock_task, admin_client, db, ready_audio_session, audio_dir
 ):
@@ -895,7 +895,7 @@ def _assert_bob_is_nowhere(seam):
 
 
 def test_a_rerun_leaves_out_an_erased_members_track(rerun):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     rerun["session"].erasure_notes = [_erased_note(discord_user_id="333")]
     process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
@@ -905,7 +905,8 @@ def test_a_rerun_leaves_out_an_erased_members_track(rerun):
 
 
 def test_a_rerun_finds_an_erased_member_by_name_without_a_discord_link(rerun):
-    from app.tasks.reminder_tasks import erasure_name_hash, process_audio
+    from app.tasks.erasure_tasks import erasure_name_hash
+    from app.tasks.recording_tasks import process_audio
 
     rerun["session"].erasure_notes = [
         # Recognised through the keyed hash; the note holds no name.
@@ -921,7 +922,8 @@ def test_a_rerun_finds_an_erased_member_by_name_without_a_discord_link(rerun):
 
 def test_a_rerun_keeps_whoever_plays_the_erased_members_character_now(rerun):
     """The note has an account, so a name it also has decides nothing (#1581)."""
-    from app.tasks.reminder_tasks import erasure_name_hash, process_audio
+    from app.tasks.erasure_tasks import erasure_name_hash
+    from app.tasks.recording_tasks import process_audio
 
     rerun["session"].erasure_notes = [
         _erased_note(
@@ -938,7 +940,8 @@ def test_a_rerun_leaves_out_an_erased_members_other_account(rerun):
     """Nobody has linked the track's account, so the name decides."""
     from dataclasses import replace
 
-    from app.tasks.reminder_tasks import erasure_name_hash, process_audio
+    from app.tasks.erasure_tasks import erasure_name_hash
+    from app.tasks.recording_tasks import process_audio
 
     rerun["identities"][1] = replace(rerun["identities"][1], role="unknown")
     rerun["session"].erasure_notes = [
@@ -952,7 +955,7 @@ def test_a_rerun_leaves_out_an_erased_members_other_account(rerun):
 
 
 def test_a_rerun_leaves_out_an_account_the_member_had_before(rerun):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     rerun["session"].erasure_notes = [
         _erased_note(discord_user_id="999", earlier_discord_user_ids=["333"])
@@ -963,7 +966,7 @@ def test_a_rerun_leaves_out_an_account_the_member_had_before(rerun):
 
 
 def test_a_session_with_no_erasure_transcribes_every_track(rerun):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     rerun["session"].erasure_notes = None
     process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
@@ -979,14 +982,14 @@ async def test_process_again_and_retry_honour_an_erasure(
     """Through the routes: what they queue, run on the seam, leaves the erased
     member out."""
     from app.services import audio_service
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     # The seam's tracks are stand-in files with no length to read.
     monkeypatch.setattr(audio_service, "derive_session_duration", lambda p: 300)
-    real = reminder_tasks.process_audio
+    real = recording_tasks.process_audio
     queued = []
     monkeypatch.setattr(
-        reminder_tasks,
+        recording_tasks,
         "process_audio",
         type("Fake", (), {"delay": staticmethod(lambda *a: queued.append(a))}),
     )
@@ -1011,7 +1014,7 @@ async def test_an_erasure_note_keeps_what_a_rerun_needs_and_shows_none_of_it(
     gm_client, db, gm_user
 ):
     from tests.test_member_erasure import _DISCORD_ID, _seed
-    from app.tasks.reminder_tasks import run_member_erasure
+    from app.tasks.erasure_tasks import run_member_erasure
 
     data = await _seed(db)
     db.add(
@@ -1030,7 +1033,7 @@ async def test_an_erasure_note_keeps_what_a_rerun_needs_and_shows_none_of_it(
     import json
 
     from tests.test_member_erasure import _CHAR_WORD, _DISPLAY_WORD
-    from app.tasks.reminder_tasks import erasure_name_hash
+    from app.tasks.erasure_tasks import erasure_name_hash
 
     stored = json.dumps(data["session"].erasure_notes)
     for name in (f"Thoradin {_CHAR_WORD}", f"Bob {_DISPLAY_WORD}"):

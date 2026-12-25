@@ -24,7 +24,7 @@ from app.models.user import User
 from app.services import lore_service
 from app.providers.llm import LLMConfig
 
-_TASK = "app.tasks.reminder_tasks.generate_lore_entry_summary"
+_TASK = "app.tasks.wiki_tasks.generate_lore_entry_summary"
 
 
 @asynccontextmanager
@@ -235,7 +235,7 @@ async def test_summary_generation_requests_prose_not_json(
     Latent while only the manual button reached this task; not latent once every
     approval does.
     """
-    from app.tasks.reminder_tasks import _generate_lore_entry_summary_async
+    from app.tasks.wiki_tasks import _generate_lore_entry_summary_async
 
     entry = await lore_service.create_lore_entry(
         db,

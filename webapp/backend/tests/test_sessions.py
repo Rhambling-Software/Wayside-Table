@@ -27,7 +27,7 @@ from app.providers.llm import LLMConfig
 # ── Create session ─────────────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_session_proposed")
+@patch("app.tasks.announcement_tasks.send_session_proposed")
 async def test_create_vote_session(
     mock_task,
     gm_client: AsyncClient,
@@ -51,7 +51,7 @@ async def test_create_vote_session(
     assert len(data["time_slots"]) == 2
 
 
-@patch("app.tasks.reminder_tasks.send_session_confirmed")
+@patch("app.tasks.announcement_tasks.send_session_confirmed")
 async def test_create_direct_session_auto_confirms(
     mock_task, gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
@@ -75,7 +75,7 @@ async def test_create_direct_session_auto_confirms(
     assert mock_task.delay.call_args.kwargs["notification_channel_id"] == "channel-456"
 
 
-@patch("app.tasks.reminder_tasks.send_session_confirmed")
+@patch("app.tasks.announcement_tasks.send_session_confirmed")
 async def test_create_direct_session_gets_no_instance_webhook_fallback(
     mock_task,
     gm_client: AsyncClient,
@@ -346,7 +346,7 @@ async def test_get_session_non_member_forbidden(
     assert resp.status_code == 403
 
 
-@patch("app.tasks.reminder_tasks.generate_lore_proposals")
+@patch("app.tasks.wiki_tasks.generate_lore_proposals")
 async def test_generate_lore_proposals_from_completed_session(
     mock_lore_task,
     gm_client: AsyncClient,
@@ -468,7 +468,7 @@ async def test_select_canonical_name_leaves_the_summary_alone(
 # ── Confirm session ────────────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_session_confirmed")
+@patch("app.tasks.announcement_tasks.send_session_confirmed")
 async def test_confirm_vote_session(
     mock_task,
     gm_client: AsyncClient,
@@ -497,7 +497,7 @@ async def test_confirm_vote_session(
     assert mock_task.delay.call_args.kwargs["notification_channel_id"] == "channel-456"
 
 
-@patch("app.tasks.reminder_tasks.send_session_cancelled")
+@patch("app.tasks.announcement_tasks.send_session_cancelled")
 async def test_cancel_confirmed_session(
     mock_task,
     gm_client: AsyncClient,
@@ -511,7 +511,7 @@ async def test_cancel_confirmed_session(
 # ── Reopen for voting ─────────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.send_session_proposed")
+@patch("app.tasks.announcement_tasks.send_session_proposed")
 async def test_reopen_confirmed_session_for_voting(
     mock_proposed,
     gm_client: AsyncClient,
@@ -564,7 +564,7 @@ async def test_reopen_for_voting_rejects_a_played_session(
     assert resp.status_code == 400
 
 
-@patch("app.tasks.reminder_tasks.send_session_confirmed")
+@patch("app.tasks.announcement_tasks.send_session_confirmed")
 async def test_reschedule_session_preserves_bot_routing(
     mock_confirmed,
     gm_client: AsyncClient,
@@ -783,8 +783,8 @@ async def test_set_attendance_non_member_rejected(
 # ── Audio pipeline — approve ───────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
-@patch("app.tasks.reminder_tasks.generate_journal_entry")
+@patch("app.tasks.wiki_tasks.generate_session_title_suggestions")
+@patch("app.tasks.wiki_tasks.generate_journal_entry")
 async def test_approve_audio(
     mock_journal,
     mock_titles,
@@ -796,8 +796,8 @@ async def test_approve_audio(
     assert resp.status_code == 200
 
 
-@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
-@patch("app.tasks.reminder_tasks.generate_journal_entry")
+@patch("app.tasks.wiki_tasks.generate_session_title_suggestions")
+@patch("app.tasks.wiki_tasks.generate_journal_entry")
 async def test_approve_audio_bot_event_extra_shape(
     mock_journal,
     mock_titles,
@@ -1025,7 +1025,7 @@ async def test_approve_content_double_approve_rejected(
     assert resp.json()["detail"] == "A GM already approved this session."
 
 
-@patch("app.tasks.reminder_tasks.generate_lore_proposals")
+@patch("app.tasks.wiki_tasks.generate_lore_proposals")
 async def test_approve_content_queues_lore_generation_when_none_has_run(
     mock_lore_task,
     gm_client: AsyncClient,
@@ -1050,7 +1050,7 @@ async def test_approve_content_queues_lore_generation_when_none_has_run(
     assert ready_audio_session.lore_generation_progress_at is not None
 
 
-@patch("app.tasks.reminder_tasks.generate_lore_proposals")
+@patch("app.tasks.wiki_tasks.generate_lore_proposals")
 async def test_approve_content_does_not_requeue_lore_generation_when_already_run(
     mock_lore_task,
     gm_client: AsyncClient,
@@ -1087,7 +1087,7 @@ async def test_approve_content_no_summary_rejected(
 # ── The recap email fires on approval, once (D162, O15, lane 10 PR 3, #736) ────
 
 
-@patch("app.tasks.reminder_tasks.send_recap_email")
+@patch("app.tasks.announcement_tasks.send_recap_email")
 async def test_approve_content_queues_the_recap_email(
     mock_recap_task,
     gm_client: AsyncClient,
@@ -1108,7 +1108,7 @@ async def test_approve_content_queues_the_recap_email(
     assert ready_audio_session.post_session_tasks["recap_email"]["status"] == "queued"
 
 
-@patch("app.tasks.reminder_tasks.send_recap_email")
+@patch("app.tasks.announcement_tasks.send_recap_email")
 async def test_approve_content_does_not_requeue_the_recap_email_when_already_sent(
     mock_recap_task,
     gm_client: AsyncClient,
@@ -1140,7 +1140,7 @@ async def test_approve_content_does_not_requeue_the_recap_email_when_already_sen
     )
 
 
-@patch("app.tasks.reminder_tasks.send_recap_email")
+@patch("app.tasks.announcement_tasks.send_recap_email")
 async def test_a_broker_failure_queueing_the_recap_does_not_fail_the_approval(
     mock_recap_task,
     gm_client: AsyncClient,
@@ -1160,7 +1160,7 @@ async def test_a_broker_failure_queueing_the_recap_does_not_fail_the_approval(
 # ── Audio pipeline — retry ─────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_retry_failed_audio(
     mock_task,
     gm_client: AsyncClient,
@@ -1186,7 +1186,7 @@ async def test_retry_failed_audio(
     )
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_retry_non_failed_audio_rejected(
     mock_task,
     gm_client: AsyncClient,
@@ -1198,7 +1198,7 @@ async def test_retry_non_failed_audio_rejected(
     assert resp.status_code == 409
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_retry_failed_audio_rejects_invalid_stored_path(
     mock_task,
     gm_client: AsyncClient,

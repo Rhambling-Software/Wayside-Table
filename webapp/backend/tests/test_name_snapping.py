@@ -42,7 +42,7 @@ from app.services.vocabulary_service import (
     campaign_character_aliases,
     campaign_vocabulary,
 )
-from app.tasks.reminder_tasks import (
+from app.tasks.recording_tasks import (
     _persist_summarisation_run,
     resolve_character_aliases,
 )
@@ -765,7 +765,7 @@ def seam(monkeypatch, tmp_path):
         usage_service,
     )
     from app.services.settings_service import WhisperConfig
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     install_fake_redis(monkeypatch)
 
@@ -832,9 +832,9 @@ def seam(monkeypatch, tmp_path):
     async def _aliases(*a, **k):
         return dict(VIQ)
 
-    monkeypatch.setattr(reminder_tasks, "resolve_asr_vocabulary", _vocabulary)
-    monkeypatch.setattr(reminder_tasks, "resolve_person_names", _people)
-    monkeypatch.setattr(reminder_tasks, "resolve_character_aliases", _aliases)
+    monkeypatch.setattr(recording_tasks, "resolve_asr_vocabulary", _vocabulary)
+    monkeypatch.setattr(recording_tasks, "resolve_person_names", _people)
+    monkeypatch.setattr(recording_tasks, "resolve_character_aliases", _aliases)
 
     async def _transcribe(tracks, *a, **k):
         return (
@@ -862,9 +862,9 @@ def seam(monkeypatch, tmp_path):
 
     monkeypatch.setattr(audio_service, "summarise", _summarise)
     monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
-    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     monkeypatch.setattr(
-        reminder_tasks, "apply_post_processing_audio_retention", _no_campaign
+        recording_tasks, "apply_post_processing_audio_retention", _no_campaign
     )
     monkeypatch.setattr(
         summary_events, "on_session_summary_available", lambda *a, **k: []
@@ -874,7 +874,7 @@ def seam(monkeypatch, tmp_path):
         return None
 
     monkeypatch.setattr(post_session_tasks, "record_fanout", _fanout)
-    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _fanout)
+    monkeypatch.setattr(recording_tasks, "_notify_gms_processing_failed", _fanout)
 
     async def _usage(db, *, status, **kwargs):
         captured.setdefault("usage", []).append(status)
@@ -933,7 +933,7 @@ def test_process_audio_snaps_before_it_merges_and_records_the_count(seam):
     learned the name from one that never got it right — and recording a count
     without correcting the transcript would be provenance for nothing.
     """
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
 
@@ -961,13 +961,13 @@ def test_a_campaign_with_no_listed_misspellings_records_the_empty_measurement(
     The distinction is what lets a run made before this existed be told apart
     from a campaign that has never needed a correction.
     """
-    from app.tasks import reminder_tasks
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks import recording_tasks
+    from app.tasks.recording_tasks import process_audio
 
     async def _none(*a, **k):
         return {}
 
-    monkeypatch.setattr(reminder_tasks, "resolve_character_aliases", _none)
+    monkeypatch.setattr(recording_tasks, "resolve_character_aliases", _none)
 
     process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
 
@@ -987,9 +987,9 @@ def test_the_snap_runs_after_the_filter_and_before_the_merge():
     import ast
     import inspect
 
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
-    tree = ast.parse(inspect.getsource(reminder_tasks.process_audio))
+    tree = ast.parse(inspect.getsource(recording_tasks.process_audio))
     wanted = {"drop_hallucinations", "snap_names", "merge_attributed_transcript"}
     calls = [
         node

@@ -32,7 +32,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.tasks.reminder_tasks import _enforce_retention_async
+from app.tasks.cleanup_tasks import _enforce_retention_async
 from tests.retention_defaults import set_audio_retention, set_transcript_retention
 
 REF = datetime(2020, 6, 15, 12, 0, tzinfo=timezone.utc)

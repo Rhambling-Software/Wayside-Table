@@ -26,7 +26,7 @@ from app.models.notification import Notification, NotificationKind
 from app.models.room_recording import RoomRecordingPart
 from app.models.session import AudioProcessingStatus, Session
 from app.services import audio_files, campaign_service, settings_service, trash_service
-from app.tasks.reminder_tasks import (
+from app.tasks.cleanup_tasks import (
     _enforce_retention_async,
     _purge_trashed_campaigns_async,
     _purge_trashed_lore_entries_async,

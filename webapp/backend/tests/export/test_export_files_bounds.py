@@ -41,7 +41,7 @@ from app.services import (
     files_service,
     image_service,
 )
-from app.tasks import map_tiles, reminder_tasks
+from app.tasks import cleanup_tasks, map_tiles
 from tests.export.test_export_bin import _export, _ok, _rows
 from tests.export.test_export_files_maps import (  # noqa: F401
     _attach,
@@ -508,7 +508,7 @@ async def test_the_hourly_sweep_fails_a_map_whose_check_was_lost(
     picture.parent.mkdir(parents=True)
     picture.write_bytes(_png((40, 40)))
 
-    counts = await reminder_tasks._unstick_lost_tasks_async()
+    counts = await cleanup_tasks._unstick_lost_tasks_async()
     assert counts.get("map") == 1
     for m in (lost, fresh, uploaded):
         await db.refresh(m)

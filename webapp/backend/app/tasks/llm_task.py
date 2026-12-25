@@ -1,5 +1,5 @@
 """Decorators absorbing the Celery task-body preamble duplicated across
-``reminder_tasks.py`` (issue #294).
+the tasks (issue #294).
 
 Every LLM-backed task body used to repeat the same five steps by hand: parse
 the incoming id, open a ``task_session()``, load the row (or not), resolve

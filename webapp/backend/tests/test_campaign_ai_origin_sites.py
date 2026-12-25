@@ -49,10 +49,16 @@ WATCHED = (
     "app/routers/users.py",
     "app/services/capability_service.py",
     "app/services/lore_service.py",
+    "app/tasks/announcement_tasks.py",
     "app/tasks/canary_tasks.py",
+    "app/tasks/cleanup_tasks.py",
+    "app/tasks/erasure_tasks.py",
     "app/tasks/llm_task.py",
     "app/tasks/planning_tasks.py",
+    "app/tasks/recording_tasks.py",
     "app/tasks/reminder_tasks.py",
+    "app/tasks/room_tasks.py",
+    "app/tasks/wiki_tasks.py",
 )
 
 #: Names whose presence means a campaign is reachable from this function.

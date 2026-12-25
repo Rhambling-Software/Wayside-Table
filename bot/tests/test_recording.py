@@ -624,7 +624,7 @@ async def test_process_uses_a_readable_placeholder_when_both_caches_miss(
 
 
 def test_unknown_speaker_label_matches_the_backends_missing_key_shape():
-    """Shape must agree with reminder_tasks.py's fallback for an absent
+    """Shape must agree with recording_tasks.py's fallback for an absent
     speakers.json key (``f"Unknown speaker {stem[-4:]}"``) so a present-but-
     unresolved name and an absent one read the same way to a GM (#344).
     """

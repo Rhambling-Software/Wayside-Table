@@ -704,7 +704,7 @@ async def generate_lore_proposals(
     from datetime import datetime, timezone
 
     from app.models.session import LoreGenerationStatus
-    from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
+    from app.tasks.wiki_tasks import generate_lore_proposals as lore_task
 
     # A transcript in the bin is not there to analyse (#680).
     if not (session.summary or readable_transcript(session)):
@@ -1605,7 +1605,7 @@ async def approve_session_content(
         session.summary or readable_transcript(session)
     ):
         from app.models.session import LoreGenerationStatus
-        from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
+        from app.tasks.wiki_tasks import generate_lore_proposals as lore_task
 
         session.lore_generation_status = LoreGenerationStatus.pending
         session.lore_generation_error = None
@@ -1641,7 +1641,7 @@ async def approve_session_content(
     # session that already has a ``recap_email`` record, whatever it says,
     # is never re-queued.
     if not (session.post_session_tasks or {}).get(pst.RECAP_EMAIL):
-        from app.tasks.reminder_tasks import send_recap_email
+        from app.tasks.announcement_tasks import send_recap_email
 
         await pst.mark(db, session_id, pst.RECAP_EMAIL, pst.QUEUED)
         try:
@@ -3015,7 +3015,7 @@ async def recompose_summary(
     to replace the same text, so refusing it where the text box is allowed
     would be a rule about the button rather than about the summary.
     """
-    from app.tasks.reminder_tasks import recompose_session_summary as recompose_task
+    from app.tasks.recording_tasks import recompose_session_summary as recompose_task
 
     run = await session_beat_service.get_run(db, session.id, run_id)
     if run is None:

@@ -21,10 +21,10 @@ from app.services import summary_events
 from app.services.summary_events import on_session_summary_available
 
 
-@patch("app.tasks.reminder_tasks.clear_wiki_suggestions")
-@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
-@patch("app.tasks.reminder_tasks.generate_journal_entry")
-@patch("app.tasks.reminder_tasks.update_campaign_storyline")
+@patch("app.tasks.wiki_tasks.clear_wiki_suggestions")
+@patch("app.tasks.wiki_tasks.generate_session_title_suggestions")
+@patch("app.tasks.wiki_tasks.generate_journal_entry")
+@patch("app.tasks.wiki_tasks.update_campaign_storyline")
 async def test_first_time_fires_the_always_tasks_and_nothing_else(
     mock_storyline,
     mock_journal,
@@ -39,10 +39,10 @@ async def test_first_time_fires_the_always_tasks_and_nothing_else(
     mock_clear_wiki.delay.assert_not_called()
 
 
-@patch("app.tasks.reminder_tasks.clear_wiki_suggestions")
-@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
-@patch("app.tasks.reminder_tasks.generate_journal_entry")
-@patch("app.tasks.reminder_tasks.update_campaign_storyline")
+@patch("app.tasks.wiki_tasks.clear_wiki_suggestions")
+@patch("app.tasks.wiki_tasks.generate_session_title_suggestions")
+@patch("app.tasks.wiki_tasks.generate_journal_entry")
+@patch("app.tasks.wiki_tasks.update_campaign_storyline")
 async def test_not_first_time_fires_clear_wiki_suggestions_too(
     mock_storyline,
     mock_journal,
@@ -57,10 +57,10 @@ async def test_not_first_time_fires_clear_wiki_suggestions_too(
     mock_clear_wiki.delay.assert_called_once_with("session-1")
 
 
-@patch("app.tasks.reminder_tasks.clear_wiki_suggestions")
-@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
-@patch("app.tasks.reminder_tasks.generate_journal_entry")
-@patch("app.tasks.reminder_tasks.update_campaign_storyline")
+@patch("app.tasks.wiki_tasks.clear_wiki_suggestions")
+@patch("app.tasks.wiki_tasks.generate_session_title_suggestions")
+@patch("app.tasks.wiki_tasks.generate_journal_entry")
+@patch("app.tasks.wiki_tasks.update_campaign_storyline")
 async def test_one_broker_failure_does_not_block_the_others(
     mock_storyline,
     mock_journal,
@@ -93,7 +93,7 @@ async def test_fanout_task_names_matches_what_actually_fires():
     )
 
     for first_time in (True, False):
-        patches = [patch(f"app.tasks.reminder_tasks.{name}") for name in task_names]
+        patches = [patch(f"app.tasks.wiki_tasks.{name}") for name in task_names]
         mocks = [p.start() for p in patches]
         try:
             summary_events.on_session_summary_available(

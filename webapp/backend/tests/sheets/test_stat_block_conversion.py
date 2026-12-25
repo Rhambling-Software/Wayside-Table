@@ -742,7 +742,7 @@ def _llm(*responses):
 
 
 async def test_route_20_drafts_a_block_and_approval_writes_the_sheet(api, world, db):
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     await _pf2e(db, world)
     page = await _page(db, world, "Odile Marsh", body="A smuggler.")
@@ -792,7 +792,7 @@ async def test_route_20_drafts_a_block_and_approval_writes_the_sheet(api, world,
 
 async def test_an_approved_draft_saves_over_an_existing_sheet(api, world, db):
     from app.services import draft_service
-    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+    from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     pages = await _seed(db, world)
     await _run(db, MIG.run_upgrade)

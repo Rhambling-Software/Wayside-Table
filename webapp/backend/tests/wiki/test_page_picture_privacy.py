@@ -78,7 +78,7 @@ async def test_a_legacy_public_picture_is_served_in_place_and_moved_by_the_sweep
 ):
     """A GET only reads (#1206): the picture is served where it is, nothing is
     moved or rewritten; the daily sweep does that, and is safe to repeat."""
-    from app.tasks.reminder_tasks import _sweep_legacy_lore_images_async
+    from app.tasks.cleanup_tasks import _sweep_legacy_lore_images_async
 
     entry = world.secret_quest
     legacy_dir = (

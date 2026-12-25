@@ -513,7 +513,7 @@ async def test_q7_an_unfinished_character_is_not_listed_after_30_days(api, world
 async def test_q7_the_daily_task_deletes_the_stale_creations(
     api, world, db, same_task_session
 ):
-    from app.tasks.reminder_tasks import _purge_stale_sheet_creations_async
+    from app.tasks.cleanup_tasks import _purge_stale_sheet_creations_async
 
     await _system(db, world, "pf2e")
     stale = (await _start(api, "priya", name="Merrow Fenn"))["sheet"]

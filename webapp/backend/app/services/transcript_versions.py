@@ -245,7 +245,7 @@ async def scrub(
     that mean the member alone in this session. *lines* are their own lines, as
     rendered, for a label somebody else used there too (#1581).
     """
-    from app.tasks.reminder_tasks import _scrub_transcript_for_labels
+    from app.tasks.erasure_tasks import _scrub_transcript_for_labels
 
     if not labels and not lines:
         return 0

@@ -5,7 +5,7 @@ separate the voices, and writes the transcript labelled Voice 1, Voice 2, ...
 **with no summary**: the GM names the voices first (D394).
 
 ``summarise_session`` runs when they do. It is the summary stage of
-``process_audio`` (``reminder_tasks._summarise_and_publish``), the same function,
+``process_audio`` (``recording_tasks._summarise_and_publish``), the same function,
 so a Discord recording and a room recording cannot drift apart.
 """
 
@@ -64,7 +64,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
     from app.services.speaker_service import voice_label, voice_owner_id
     from app.services.usage_meter import UsageMeter
     from app.services.usage_service import record_session_usage, resolve_asr_identity
-    from app.tasks.reminder_tasks import (
+    from app.tasks.recording_tasks import (
         _AsrShouldRequeue,
         _notify_gms_processing_failed,
         resolve_asr_vocabulary,
@@ -435,7 +435,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
 def process_room_audio(self, session_id_str: str) -> None:
     """Join, transcribe with diarization, number the voices; no summary."""
     from app.services import provider_slots
-    from app.tasks.reminder_tasks import _AsrShouldRequeue, _record_audio_queue_timeout
+    from app.tasks.recording_tasks import _AsrShouldRequeue, _record_audio_queue_timeout
 
     try:
         asyncio.run(_run_process_room_audio(self, session_id_str))
@@ -496,7 +496,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
         record_session_usage,
         resolve_llm_identity,
     )
-    from app.tasks.reminder_tasks import (
+    from app.tasks.recording_tasks import (
         _notify_gms_processing_failed,
         _summarise_and_publish,
         failure_message,

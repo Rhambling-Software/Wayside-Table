@@ -1,6 +1,6 @@
 """Reading back the events a summary was built from (#332, #333, #424).
 
-The write side lives in `reminder_tasks._persist_summarisation_run`. This is the
+The write side lives in `recording_tasks._persist_summarisation_run`. This is the
 read side: assembling a run's beats with their cited transcript lines resolved,
 so a GM can see what the summary was made from and which events the validator
 could not confirm.

@@ -49,10 +49,8 @@ from app.services.settings_service import (
     get_effective_retention,
     get_retention_defaults,
 )
-from app.tasks.reminder_tasks import (
-    _enforce_retention_async,
-    apply_post_processing_audio_retention,
-)
+from app.tasks.cleanup_tasks import _enforce_retention_async
+from app.tasks.recording_tasks import apply_post_processing_audio_retention
 from tests.retention_defaults import set_audio_retention, set_transcript_retention
 
 

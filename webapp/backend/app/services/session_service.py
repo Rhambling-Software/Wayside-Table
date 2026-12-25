@@ -103,7 +103,7 @@ async def _send_confirmation_notice(
     silently when unconfigured (see DiscordNotificationBackend._post /
     EmailNotificationBackend._load_config), so queuing unconditionally is safe.
     """
-    from app.tasks.reminder_tasks import send_session_confirmed
+    from app.tasks.announcement_tasks import send_session_confirmed
 
     # Beside the Discord post and the calendar invite, never instead of them:
     # the in-app row is the one that reaches a campaign with no guild, which is
@@ -205,7 +205,7 @@ async def _announce_vote(
         .order_by(*slot_order())
     )
     slot_ids = [str(s.id) for s in slots_result.scalars().all()]
-    from app.tasks.reminder_tasks import send_session_proposed
+    from app.tasks.announcement_tasks import send_session_proposed
 
     posts.add(
         send_session_proposed,
@@ -1247,7 +1247,7 @@ async def cancel_session(
         # publishes the bot event when guild_id is set.
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
-        from app.tasks.reminder_tasks import send_session_cancelled
+        from app.tasks.announcement_tasks import send_session_cancelled
 
         posts.add(
             send_session_cancelled,
@@ -1472,7 +1472,7 @@ async def complete_session(
     if campaign and campaign.guild_id:
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
-        from app.tasks.reminder_tasks import send_session_completed
+        from app.tasks.announcement_tasks import send_session_completed
 
         att_rows = (
             await db.execute(
@@ -1788,7 +1788,7 @@ async def reopen_session_for_voting(
             # The old time is no longer happening, so it comes out of the
             # calendars it was put in (#1635). Not ``send_session_cancelled``:
             # the session isn't canceled, and the poll above says the rest.
-            from app.tasks.reminder_tasks import withdraw_calendar_invites
+            from app.tasks.announcement_tasks import withdraw_calendar_invites
 
             posts.add(
                 withdraw_calendar_invites,

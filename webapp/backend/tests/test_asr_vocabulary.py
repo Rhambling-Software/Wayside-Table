@@ -532,7 +532,7 @@ async def test_the_task_sends_the_campaign_list_to_a_provider_that_takes_one(
     this reads only exists once the server has said it honours prompts.
     """
     from app.services.settings_service import WhisperConfig
-    from app.tasks.reminder_tasks import resolve_asr_vocabulary
+    from app.tasks.recording_tasks import resolve_asr_vocabulary
 
     await _seed_wiki(db, campaign, gm_user)
     cfg = WhisperConfig(endpoint_url="http://asr.lan:9000", api_key="")
@@ -559,7 +559,7 @@ async def test_a_provider_that_declares_no_vocabulary_support_gets_nothing(
     """
     from app.services import vocabulary_service
     from app.services.settings_service import WhisperConfig
-    from app.tasks.reminder_tasks import resolve_asr_vocabulary
+    from app.tasks.recording_tasks import resolve_asr_vocabulary
 
     await _seed_wiki(db, campaign, gm_user)
 

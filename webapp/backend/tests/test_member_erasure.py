@@ -29,7 +29,7 @@ from app.models.session import (
 )
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.user import User
-from app.tasks.reminder_tasks import _scrub_transcript_for_labels, run_member_erasure
+from app.tasks.erasure_tasks import _scrub_transcript_for_labels, run_member_erasure
 
 # Unique tokens so FTS assertions are unambiguous. The *_WORD tokens live in the
 # speaker labels (character name / display name), which the scrub deliberately
@@ -449,7 +449,7 @@ async def test_erase_endpoint_gm_allowed(gm_client, db, campaign, player_user):
     )
     await db.flush()
 
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/members/{player_user.id}/erase-recordings",
         )
@@ -472,7 +472,7 @@ async def test_erase_endpoint_tolerates_old_regenerate_summaries_body(
     )
     await db.flush()
 
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/members/{player_user.id}/erase-recordings",
             json={"regenerate_summaries": False},
@@ -489,7 +489,7 @@ async def test_erase_endpoint_admin_allowed(admin_client, db, campaign, player_u
     )
     await db.flush()
 
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await admin_client.post(
             f"/api/campaigns/{campaign.id}/members/{player_user.id}/erase-recordings",
         )
@@ -500,7 +500,7 @@ async def test_erase_endpoint_admin_allowed(admin_client, db, campaign, player_u
 async def test_erase_endpoint_non_gm_member_forbidden(
     player_client, db, campaign_with_player, player_user
 ):
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await player_client.post(
             f"/api/campaigns/{campaign_with_player.id}"
             f"/members/{player_user.id}/erase-recordings",
@@ -514,7 +514,7 @@ async def test_erase_endpoint_gm_of_another_campaign_forbidden(
 ):
     """Running one campaign gives no power over the people in another (#1586)."""
     data = await _seed(db)
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await gm_client.post(
             f"/api/campaigns/{data['campaign'].id}"
             f"/members/{data['member'].id}/erase-recordings",
@@ -524,7 +524,7 @@ async def test_erase_endpoint_gm_of_another_campaign_forbidden(
 
 
 async def test_erase_endpoint_unknown_member_404(gm_client, campaign):
-    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+    with patch("app.tasks.erasure_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/members/{uuid.uuid4()}/erase-recordings",
         )
@@ -545,7 +545,7 @@ async def test_erasure_never_calls_process_audio(db):
     recap or summary a GM wrote stays exactly as written, so `run_member_erasure`
     must never reach for `process_audio` at all, with anything erased or not.
     """
-    from app.tasks import reminder_tasks
+    from app.tasks import recording_tasks
 
     root = Path(settings.audio_temp_dir)
     root.mkdir(parents=True, exist_ok=True)
@@ -560,7 +560,7 @@ async def test_erasure_never_calls_process_audio(db):
     session.audio_processing_status = AudioProcessingStatus.ready
     await db.flush()
 
-    with patch.object(reminder_tasks, "process_audio") as mock_process_audio:
+    with patch.object(recording_tasks, "process_audio") as mock_process_audio:
         await run_member_erasure(db, data["campaign"].id, data["member"].id)
 
     mock_process_audio.delay.assert_not_called()
@@ -571,7 +571,7 @@ async def test_reprocessing_deliberately_still_replaces():
     reprocess would silently do nothing."""
     import inspect
 
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.recording_tasks import process_audio
 
     params = inspect.signature(process_audio).parameters
     assert (

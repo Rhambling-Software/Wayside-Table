@@ -364,7 +364,7 @@ def _redact_text(text: str, remote: str) -> str:
 
 
 # Every scheduled dump is named on this scheme
-# (``reminder_tasks._SCHEDULED_BACKUP_NAMES``); keep the two in step.
+# (``cleanup_tasks._SCHEDULED_BACKUP_NAMES``); keep the two in step.
 _DUMP_TIMESTAMP_RE = re.compile(r"^questboard_(\d{8}T\d{6}Z)\.dump$")
 
 

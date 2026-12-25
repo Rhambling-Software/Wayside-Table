@@ -20,7 +20,7 @@ import pytest
 from app.models.session import AudioProcessingStatus, Session
 from app.retention import permanent_deletion_at
 from app.services import settings_service
-from app.tasks.reminder_tasks import (
+from app.tasks.cleanup_tasks import (
     AUDIO_DELETION_WARNING_LEAD_DAYS,
     _warn_before_audio_deletion_async,
 )

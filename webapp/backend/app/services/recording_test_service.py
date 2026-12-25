@@ -498,7 +498,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
         resolve_asr_identity,
         resolve_llm_identity,
     )
-    from app.tasks.reminder_tasks import resolve_asr_vocabulary, resolve_person_names
+    from app.tasks.recording_tasks import resolve_asr_vocabulary, resolve_person_names
 
     campaign_id = test.campaign_id
     campaign = await db.get(Campaign, campaign_id)
@@ -511,7 +511,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
     # that let a row belong to a test (``purpose="test"``,
     # ``recording_test_id``) instead of a session. One row per run, written on
     # the way out whatever happened, mirroring ``process_audio``
-    # (``app.tasks.reminder_tasks``): never raises, and a failure is recorded
+    # (``app.tasks.recording_tasks``): never raises, and a failure is recorded
     # too, because transcription is the expensive half and usually finishes
     # before a later stage fails.
     usage_started_at = datetime.now(timezone.utc)

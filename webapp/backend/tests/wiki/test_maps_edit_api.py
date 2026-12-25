@@ -1051,7 +1051,7 @@ async def test_an_atlas_comes_back_with_its_maps_and_not_a_map_before_it(
 async def test_the_purge_leaves_a_map_inside_its_grace(
     api, world, db, same_task_session, media_root
 ):
-    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+    from app.tasks.cleanup_tasks import _purge_trashed_maps_async
 
     atlas, keep, gone, marker, party = await _scene(api, db, world)
     await _binned(db, gone, days_ago=3)
@@ -1066,7 +1066,7 @@ async def test_the_purge_leaves_an_atlas_inside_its_grace(
     api, world, db, same_task_session, media_root
 ):
     """#1600: a just-deleted atlas keeps itself and every map in it."""
-    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+    from app.tasks.cleanup_tasks import _purge_trashed_maps_async
 
     atlas, keep, gone, marker, party = await _scene(api, db, world)
     await _binned(db, atlas, days_ago=3)
@@ -1083,7 +1083,7 @@ async def test_the_purge_follows_the_administrators_grace(
 ):
     """#1600: with a 120-day trash, 90 days is not long enough."""
     from app.services import settings_service
-    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+    from app.tasks.cleanup_tasks import _purge_trashed_maps_async
 
     atlas, keep, gone, marker, party = await _scene(api, db, world)
     await settings_service.set_setting(
@@ -1100,7 +1100,7 @@ async def test_the_purge_removes_a_map_its_files_and_the_stops_it_would_strand(
     api, world, db, same_task_session, media_root
 ):
     from app.services import files_service
-    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+    from app.tasks.cleanup_tasks import _purge_trashed_maps_async
 
     atlas, keep, gone, marker, party = await _scene(api, db, world)
     # A second stop, on a marker that stays, is not touched.
@@ -1135,7 +1135,7 @@ async def test_the_purge_of_an_atlas_takes_its_maps_pictures_and_stops(
     api, world, db, same_task_session, media_root
 ):
     from app.services import files_service
-    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+    from app.tasks.cleanup_tasks import _purge_trashed_maps_async
 
     atlas, keep, gone, marker, party = await _scene(api, db, world)
     other_atlas = await _atlas(db, world)
@@ -1255,7 +1255,7 @@ async def test_the_purge_removes_the_thumbnail_too(
     api, world, db, media_root, same_task_session
 ):
     from app.services import files_service
-    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+    from app.tasks.cleanup_tasks import _purge_trashed_maps_async
 
     m = await _with_thumb(db, world, media_root)
     await _binned(db, m, days_ago=90)

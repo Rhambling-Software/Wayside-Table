@@ -27,7 +27,7 @@ from app.providers.llm import LLMConfig
 from app.services import audio_service, beat_service, session_beat_service
 from app.services.audio_service import SummarisationRecord, TranscriptWindow
 from app.services.speaker_service import SpeakerIdentity
-from app.tasks.reminder_tasks import _persist_summarisation_run
+from app.tasks.recording_tasks import _persist_summarisation_run
 from tests.fake_redis import install_fake_redis
 
 #: The reworded instruction, as a literal rather than via the constant, so a

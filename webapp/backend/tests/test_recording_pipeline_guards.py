@@ -32,7 +32,7 @@ from app.services import (
 )
 from app.services.audio_service import HighlightsExtraction, SummarisationRecord
 from app.services.speaker_service import SpeakerIdentity
-from app.tasks.reminder_tasks import _persist_summarisation_run, process_audio
+from app.tasks.recording_tasks import _persist_summarisation_run, process_audio
 from tests.test_hallucination_filter import build_seam
 from tests.test_member_erasure_labels import Table
 

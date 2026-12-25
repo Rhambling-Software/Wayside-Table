@@ -11,7 +11,7 @@ two, and they live here:
   nothing else. nginx answers 404 for everything under ``/media/private/``
   and no route serves this directory.
 * **The sweep** (:func:`sweep`, run hourly by
-  ``reminder_tasks.unstick_lost_tasks``) that ends a job nothing will finish
+  ``cleanup_tasks.unstick_lost_tasks``) that ends a job nothing will finish
   and removes an upload nothing will read.
 
 **The limits are counted from the table** (:func:`open_job`): two imports on

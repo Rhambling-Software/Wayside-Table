@@ -216,7 +216,7 @@ async def test_get_suggestions_non_member_forbidden(
     assert resp.status_code == 403
 
 
-@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
+@patch("app.tasks.wiki_tasks.generate_session_title_suggestions")
 async def test_post_generate_is_gm_only_and_returns_202(
     mock_task, gm_client: AsyncClient, campaign: Campaign
 ):
@@ -246,7 +246,7 @@ async def test_post_generate_non_gm_member_forbidden(
 async def test_task_stores_suggestions_on_campaign(
     campaign: Campaign, db: AsyncSession, same_task_session
 ):
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     fake_llm_cfg = _target("http://llm.local", model="m", context_tokens=128_000)
 
@@ -274,7 +274,7 @@ async def test_task_stores_suggestions_on_campaign(
 async def test_task_is_noop_when_llm_not_configured(
     campaign: Campaign, db: AsyncSession, same_task_session
 ):
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     with (
         patch(
@@ -295,7 +295,7 @@ async def test_confirmed_session_with_summary_is_included_in_context(
     """A 'confirmed' (not just 'completed') summarised session must feed the
     context — process_audio fires before auto_complete_sessions, so a
     just-summarised session is often still 'confirmed'."""
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     s = Session(
         campaign_id=campaign.id,
@@ -335,7 +335,7 @@ async def test_confirmed_session_with_summary_is_included_in_context(
 async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
     campaign: Campaign, db: AsyncSession, same_task_session
 ):
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     prior_suggestions = [{"title": "Old Title", "description": "kept"}]
     prior_generated_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
@@ -368,7 +368,7 @@ async def test_the_task_gives_the_titles_the_characters_pronouns_block(
     """#1378: no player is in the context, so none is listed; the pages the
     context names are looked up from that very text."""
     from app.services import pronoun_context
-    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+    from app.tasks.wiki_tasks import _generate_session_title_suggestions_async
 
     asked: dict = {}
 

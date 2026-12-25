@@ -50,13 +50,13 @@ TRANSCRIPT_READS = {
         "the sweep's prefilter, a column in a WHERE; binned rows are excluded"
     ),
     # ── The sweep and its warning ────────────────────────────────────────────
-    ("tasks/reminder_tasks.py", "_sweep_retention_windows"): (
+    ("tasks/cleanup_tasks.py", "_sweep_retention_windows"): (
         "bins and destroys; reads only whether there is text"
     ),
-    ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async"): (
+    ("tasks/cleanup_tasks.py", "_warn_before_audio_deletion_async"): (
         "a column in a WHERE: binned transcripts that still have text"
     ),
-    ("tasks/reminder_tasks.py", "_warn_about_session"): (
+    ("tasks/cleanup_tasks.py", "_warn_about_session"): (
         "only whether a binned transcript still has text to warn about"
     ),
     # ── What to do with the audio, by whether it was ever written down ───────
@@ -75,7 +75,7 @@ TRANSCRIPT_READS = {
     ("services/member_erasure.py", "awaiting_transcript"): (
         "only whether there is any text yet, in the bin or out of it"
     ),
-    ("tasks/reminder_tasks.py", "_plan_session_scrub"): (
+    ("tasks/erasure_tasks.py", "_plan_session_scrub"): (
         "the erase: the stored words, in the bin or out of it"
     ),
     # ── Searches: a column in a query that also filters on the bin ───────────
@@ -98,7 +98,7 @@ TRANSCRIPT_READS = {
     ("services/room_recording.py", "rebuild_transcript"): (
         "a writer: carries the GM's edits over a renaming; refused while binned"
     ),
-    ("tasks/reminder_tasks.py", "process_audio._run"): (
+    ("tasks/recording_tasks.py", "process_audio._run"): (
         "the transcript written while this run transcribed, which it keeps and "
         "summarises instead of its own; landed_since says no for a binned one"
     ),
@@ -115,10 +115,10 @@ TRANSCRIPT_READS = {
     ("services/import_service.py", "import_campaign"): (
         "a session just built from the file, which never carries a binned one"
     ),
-    ("tasks/reminder_tasks.py", "count_member_erasure"): (
+    ("tasks/erasure_tasks.py", "count_member_erasure"): (
         "counts what the erase would do, which reaches a binned transcript too"
     ),
-    ("tasks/reminder_tasks.py", "run_member_erasure"): (
+    ("tasks/erasure_tasks.py", "run_member_erasure"): (
         "the erase, which reaches a binned transcript and its versions too"
     ),
 }
@@ -130,20 +130,20 @@ SEGMENT_USES = {
     ("services/person_rename.py", "rename_person"): (
         "a writer: relabels the person's own segment rows, never serves them"
     ),
-    ("tasks/reminder_tasks.py", "_sweep_retention_windows"): (
+    ("tasks/cleanup_tasks.py", "_sweep_retention_windows"): (
         "deletes a destroyed transcript's rows"
     ),
-    ("tasks/reminder_tasks.py", "_load_transcript_rows"): (
+    ("tasks/erasure_tasks.py", "_load_transcript_rows"): (
         "the erase's rows, in the bin or out of it"
     ),
-    ("tasks/reminder_tasks.py", "_saved_segments"): (
+    ("tasks/recording_tasks.py", "_saved_segments"): (
         "a resumed run's rows, read only when transcript_saved_by_run has found"
         " the transcript out of the bin"
     ),
-    ("tasks/reminder_tasks.py", "generate_lore_proposals._run"): (
+    ("tasks/wiki_tasks.py", "generate_lore_proposals._run"): (
         "the lore task: rows are read only when readable_transcript is not None"
     ),
-    ("tasks/reminder_tasks.py", "process_audio._run"): (
+    ("tasks/recording_tasks.py", "process_audio._run"): (
         "the pipeline replacing a transcript's rows with a fresh run's"
     ),
     # A room recording (#1541): the pipeline writing its rows, and the GM

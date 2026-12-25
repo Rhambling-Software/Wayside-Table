@@ -151,7 +151,7 @@ async def recap_email_forecast(
     Before a GM approves, ``RECAP_EMAIL`` has no record at all (see the
     module docstring) — the checklist still owes the GM a truthful line
     rather than "no record", so this makes the same checks
-    ``reminder_tasks.send_recap_email`` will make for real, read-only. Exactly
+    ``announcement_tasks.send_recap_email`` will make for real, read-only. Exactly
     one of the two return values is not ``None``: a reason the send would be
     skipped, or how many people it would reach.
     """
@@ -199,7 +199,7 @@ def mark_sync(
     already inside one (the recap email's failure path, the storyline task's
     outer handler).
 
-    Mirrors ``reminder_tasks._mark_lore_generation_failed``: swallows
+    Mirrors ``wiki_tasks._mark_lore_generation_failed``: swallows
     everything, because a bookkeeping helper that itself raises would destroy
     the very state it exists to record.
     """

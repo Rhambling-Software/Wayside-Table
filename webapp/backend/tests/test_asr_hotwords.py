@@ -403,7 +403,7 @@ async def test_the_control_arm_does_not_even_query_the_wiki(
     """
     from app.services import vocabulary_service
     from app.services.settings_service import WhisperConfig
-    from app.tasks.reminder_tasks import resolve_asr_vocabulary
+    from app.tasks.recording_tasks import resolve_asr_vocabulary
 
     style("none")
 
@@ -422,12 +422,12 @@ async def test_the_log_line_names_the_arm_that_ran(
     """#577's switch is only auditable if the worker log agrees with the
     database about which arm a session was on."""
     from app.services.settings_service import WhisperConfig
-    from app.tasks.reminder_tasks import resolve_asr_vocabulary
+    from app.tasks.recording_tasks import resolve_asr_vocabulary
 
     style("hotwords")
     cfg = WhisperConfig(endpoint_url=ENDPOINT, api_key="")
 
-    with caplog.at_level(logging.INFO, logger="app.tasks.reminder_tasks"):
+    with caplog.at_level(logging.INFO, logger="app.tasks.recording_tasks"):
         await resolve_asr_vocabulary(db, campaign.id, cfg)
 
     assert any(
@@ -464,7 +464,7 @@ async def _session_row(db):
 
 
 async def test_the_run_records_the_style_and_the_response_carries_it(db):
-    from app.tasks.reminder_tasks import _persist_summarisation_run
+    from app.tasks.recording_tasks import _persist_summarisation_run
 
     session = await _session_row(db)
 
@@ -491,7 +491,7 @@ async def test_a_run_that_did_not_transcribe_records_nothing_rather_than_none(db
     it was never on — which is worse than saying nothing, because a comparison
     would count it.
     """
-    from app.tasks.reminder_tasks import _persist_summarisation_run
+    from app.tasks.recording_tasks import _persist_summarisation_run
 
     session = await _session_row(db)
 
@@ -511,7 +511,7 @@ def test_the_style_resolver_reads_the_probe_rather_than_repeating_it(
     probed, so it must be a cache read — a second ``/health`` per session would
     be a request made only to fill in a provenance column."""
     from app.services.settings_service import WhisperConfig
-    from app.tasks.reminder_tasks import resolve_asr_vocabulary_style
+    from app.tasks.recording_tasks import resolve_asr_vocabulary_style
 
     style("hotwords")
     cfg = WhisperConfig(endpoint_url=ENDPOINT, api_key="")
@@ -526,7 +526,7 @@ async def test_the_style_resolver_reports_the_arm_once_discovery_has_run(
     db, campaign: Campaign, recorded, style
 ):
     from app.services.settings_service import WhisperConfig
-    from app.tasks.reminder_tasks import (
+    from app.tasks.recording_tasks import (
         resolve_asr_vocabulary,
         resolve_asr_vocabulary_style,
     )
@@ -540,7 +540,7 @@ async def test_the_style_resolver_reports_the_arm_once_discovery_has_run(
 
 
 def test_no_endpoint_means_unknown_rather_than_a_guess():
-    from app.tasks.reminder_tasks import resolve_asr_vocabulary_style
+    from app.tasks.recording_tasks import resolve_asr_vocabulary_style
 
     assert resolve_asr_vocabulary_style(None) is None
 

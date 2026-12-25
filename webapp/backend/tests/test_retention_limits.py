@@ -18,8 +18,8 @@ from app.models.session import (
 )
 from app.services import settings_service
 from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
-from app.tasks import reminder_tasks
-from app.tasks.reminder_tasks import _enforce_retention_async
+from app.tasks import cleanup_tasks
+from app.tasks.cleanup_tasks import _enforce_retention_async
 from tests.test_retention import _cleanup, _make_audio_dir, _seed_campaign
 
 HUGE = 3_000_000
@@ -201,7 +201,7 @@ async def test_a_campaign_that_fails_is_left_for_the_next_run(
 
 async def test_a_window_half_done_when_it_fails_is_undone(two_campaigns, monkeypatch):
     """A campaign is swept whole or not at all, and counts only what was kept."""
-    real = reminder_tasks._sweep_retention_windows
+    real = cleanup_tasks._sweep_retention_windows
     broken = two_campaigns["healthy"][0]
 
     async def fails_at_the_end(db, campaign_id, *rest):
@@ -211,7 +211,7 @@ async def test_a_window_half_done_when_it_fails_is_undone(two_campaigns, monkeyp
             raise RuntimeError("no")
         return done
 
-    monkeypatch.setattr(reminder_tasks, "_sweep_retention_windows", fails_at_the_end)
+    monkeypatch.setattr(cleanup_tasks, "_sweep_retention_windows", fails_at_the_end)
     await _enforce_retention_async()
 
     assert (await _state(broken))["binned"] is False

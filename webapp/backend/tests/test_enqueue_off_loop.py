@@ -277,9 +277,9 @@ async def test_a_stalled_publish_does_not_stall_other_requests(
     with every delivery queued and nothing lost."""
     from unittest.mock import MagicMock
 
-    import app.tasks.reminder_tasks as reminder_tasks
+    from app.tasks import announcement_tasks
 
-    monkeypatch.setattr(reminder_tasks, "send_session_confirmed", MagicMock())
+    monkeypatch.setattr(announcement_tasks, "send_session_confirmed", MagicMock())
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )
@@ -316,4 +316,4 @@ async def test_a_stalled_publish_does_not_stall_other_requests(
     assert resp.json()["status"] == "confirmed"
     # The player, told once; the GM who confirmed is not told (#887).
     assert len(stalled_delivery["published"]) == 1
-    reminder_tasks.send_session_confirmed.delay.assert_called_once()
+    announcement_tasks.send_session_confirmed.delay.assert_called_once()

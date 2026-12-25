@@ -179,7 +179,7 @@ async def gather(
     *lines* is ``(track owner id, label)`` for each line, by session. Reads
     only; writes and logs nothing.
     """
-    from app.tasks.reminder_tasks import _ambiguous_labels
+    from app.tasks.erasure_tasks import _ambiguous_labels
 
     member_owners = {str(member_user_id), f"room:{member_user_id}"}
     if discord_user_id:

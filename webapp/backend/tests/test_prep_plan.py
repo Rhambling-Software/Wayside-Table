@@ -92,7 +92,7 @@ def llm():
             "app.services.generation_service.generate_structured_text",
             new_callable=AsyncMock,
         ) as generate,
-        patch("app.tasks.reminder_tasks.run_workbench_generation.delay") as delay,
+        patch("app.tasks.wiki_tasks.run_workbench_generation.delay") as delay,
     ):
         config.return_value = _LLM_CFG
         generate.return_value = json.dumps(_PLAN)
@@ -106,7 +106,7 @@ async def _draft(client: AsyncClient, session: Session) -> dict:
 
 
 async def _work(db: AsyncSession, run_id) -> None:
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     await run_workbench_generation_core(db, uuid.UUID(str(run_id)))
 

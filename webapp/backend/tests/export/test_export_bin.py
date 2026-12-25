@@ -90,7 +90,7 @@ from app.services import (
     sheet_archive,
     wiki_links,
 )
-from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
+from app.tasks.cleanup_tasks import _purge_trashed_lore_entries_async
 from tests.import_answer import import_answer
 
 

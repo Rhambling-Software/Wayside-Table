@@ -879,7 +879,7 @@ async def test_bot_unlink_discord_requires_verified_link(
 # ── Audio upload ───────────────────────────────────────────────────────────────
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_bot_upload_audio(
     mock_task,
     bot_client: AsyncClient,
@@ -923,7 +923,7 @@ async def test_bot_upload_audio(
     assert datetime.now(timezone.utc) - started < timedelta(minutes=1)
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_bot_upload_audio_stamps_audio_received_at_once(
     mock_task,
     bot_client: AsyncClient,
@@ -974,7 +974,7 @@ async def test_bot_upload_audio_stamps_audio_received_at_once(
     assert s.audio_processing_started_at >= first
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_new_audio_does_not_inherit_the_old_audios_trip_through_the_trash(
     mock_task,
     bot_client: AsyncClient,
@@ -1004,7 +1004,7 @@ async def test_new_audio_does_not_inherit_the_old_audios_trip_through_the_trash(
     assert confirmed_session.audio_deletion_warned_at is None
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_bot_upload_audio_refuses_to_replace_an_existing_transcript(
     mock_task,
     bot_client: AsyncClient,
@@ -1058,7 +1058,7 @@ async def test_bot_upload_audio_refuses_to_replace_an_existing_transcript(
     assert resp.status_code == 202
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_bot_upload_audio_path_traversal_rejected(
     mock_task,
     bot_client: AsyncClient,
@@ -1090,7 +1090,7 @@ async def test_bot_upload_audio_path_traversal_rejected(
     assert resp.status_code == 400
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_bot_upload_audio_wrong_guild_rejected(
     mock_task,
     bot_client: AsyncClient,
@@ -1472,7 +1472,7 @@ async def _handoff_session(db, campaign, gm_user):
     return s
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_audio_handoff_stores_t0_utc(
     mock_task, bot_client: AsyncClient, campaign: Campaign, db, gm_user: User
 ):
@@ -1494,7 +1494,7 @@ async def test_audio_handoff_stores_t0_utc(
     assert s.recording_t0.timestamp() == pytest.approx(t0, abs=0.001)
 
 
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_audio_handoff_without_t0_utc_leaves_it_null(
     mock_task, bot_client: AsyncClient, campaign: Campaign, db, gm_user: User
 ):
@@ -1514,7 +1514,7 @@ async def test_audio_handoff_without_t0_utc_leaves_it_null(
 
 
 @pytest.mark.parametrize("bad", [0, 5, 1e18, -1.0])
-@patch("app.tasks.reminder_tasks.process_audio")
+@patch("app.tasks.recording_tasks.process_audio")
 async def test_audio_handoff_ignores_an_unbelievable_t0_utc(
     mock_task, bad, bot_client: AsyncClient, campaign: Campaign, db, gm_user: User
 ):

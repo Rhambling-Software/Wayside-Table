@@ -826,7 +826,7 @@ async def draft_plan(db: AsyncSession, session: Session, user_id: uuid.UUID) -> 
     await db.commit()
 
     from app.enqueue import enqueue
-    from app.tasks.reminder_tasks import run_workbench_generation
+    from app.tasks.wiki_tasks import run_workbench_generation
 
     try:
         await enqueue(run_workbench_generation, str(run.id))

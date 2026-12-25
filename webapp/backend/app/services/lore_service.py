@@ -876,7 +876,7 @@ async def schedule_relationship_proposals(
 
     try:
         from app import redis_pool
-        from app.tasks.reminder_tasks import propose_lore_relationships
+        from app.tasks.wiki_tasks import propose_lore_relationships
 
         key = f"lore_rel_pending:{campaign_id}"
         focus_key = f"lore_rel_focus:{campaign_id}"
@@ -929,7 +929,7 @@ async def enqueue_lore_entry_summary(entry: LoreEntry) -> None:
     if getattr(entry, "proposed_by_bot", False):
         return
     try:
-        from app.tasks.reminder_tasks import generate_lore_entry_summary
+        from app.tasks.wiki_tasks import generate_lore_entry_summary
 
         await enqueue(generate_lore_entry_summary, str(entry.id))
     except Exception as exc:

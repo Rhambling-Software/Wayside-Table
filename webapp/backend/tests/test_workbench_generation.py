@@ -4,7 +4,7 @@ Covers the campaign-scoped, GM-only ``POST …/workbench/{tool_id}/generate``
 endpoint: the migrated sync ``names`` tool (identical output, a persisted
 ``ready`` GenerationResult visible via history), the GM-only boundary, and the
 404 / 422 guards. The async dispatch is exercised through
-``reminder_tasks.run_workbench_generation_core`` against a stub async tool
+``wiki_tasks.run_workbench_generation_core`` against a stub async tool
 (``pending → ready`` and ``pending → failed``). A final check confirms the
 legacy session-scoped name endpoint still works via the registry and that the
 new campaign-scoped endpoint needs no session.
@@ -196,7 +196,7 @@ async def test_async_core_pending_to_ready(
     campaign: Campaign,
     stub_async_tools,
 ):
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     mock_llm_config.return_value = _LLM_CFG
     row = await results_svc.create_result(
@@ -220,7 +220,7 @@ async def test_async_core_pending_to_failed(
     campaign: Campaign,
     stub_async_tools,
 ):
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     mock_llm_config.return_value = _LLM_CFG
     row = await results_svc.create_result(
@@ -239,7 +239,7 @@ async def test_async_core_unknown_tool_marks_failed(
     db: AsyncSession, campaign: Campaign
 ):
     """A row whose tool_id is no longer registered fails cleanly, not crashes."""
-    from app.tasks.reminder_tasks import run_workbench_generation_core
+    from app.tasks.wiki_tasks import run_workbench_generation_core
 
     row = await results_svc.create_result(
         db, campaign_id=campaign.id, tool_id="ghost_tool", params={}

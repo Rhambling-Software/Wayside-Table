@@ -39,7 +39,12 @@ celery_app = Celery(
     backend=settings.celery_result_backend,
     # Modules containing task definitions — imported by workers on startup
     include=[
+        "app.tasks.announcement_tasks",
+        "app.tasks.cleanup_tasks",
+        "app.tasks.erasure_tasks",
+        "app.tasks.recording_tasks",
         "app.tasks.reminder_tasks",
+        "app.tasks.wiki_tasks",
         "app.tasks.planning_tasks",
         "app.tasks.canary_tasks",
         "app.tasks.content_pack_tasks",
@@ -125,7 +130,7 @@ celery_app.conf.update(
     #
     # Acknowledging after completion instead means the broker redelivers what a
     # dying worker was holding. Safe only because the re-submission guard landed
-    # first (#397, reminder_tasks.py): a redelivered process_audio refuses to
+    # first (#397, recording_tasks.py): a redelivered process_audio refuses to
     # overwrite an existing transcript rather than clobbering GM edits. That
     # ordering was a stated precondition of this change, not an accident.
     task_acks_late=True,
