@@ -654,7 +654,7 @@ async def test_the_llm_test_probes_the_campaigns_own_target(
         seen["api_key"] = target.api_key
         return "OK"
 
-    monkeypatch.setattr("app.services.audio_service.test_llm", _fake_test_llm)
+    monkeypatch.setattr("app.services.ask_service.test_llm", _fake_test_llm)
 
     resp = await gm_client.post(f"/api/campaigns/{campaign.id}/ai-settings/test-llm")
 

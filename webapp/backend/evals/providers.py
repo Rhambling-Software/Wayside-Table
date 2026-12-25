@@ -151,7 +151,7 @@ class LiveProvider:
         # Anthropic / OpenAI / Ollama / llama.cpp — the whole point of reusing
         # it here is to score the actual compose path the app runs, not a
         # reimplementation of its provider resolution.
-        from app.services.audio_service import _dispatch_prose
+        from app.services.summary_writer import _dispatch_prose
         from app.services.beat_service import COMPOSE_SYSTEM_PROMPT
 
         return await _dispatch_prose(

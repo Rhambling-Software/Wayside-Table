@@ -93,8 +93,8 @@ async def test_names_draws_without_a_model_and_keeps_its_schema():
     """Names runs through its own runner and calls no model (#1257), so there is
     no transport to send a schema to; its output schema is still the one the
     e2e fake and History read."""
-    from app.services import audio_service
+    from app.services import lore_writer
 
     tool = GENERATOR_TOOLS["names"]
     assert tool.needs_llm is False
-    assert tool.output_schema is audio_service.NAME_OPTIONS_SCHEMA
+    assert tool.output_schema is lore_writer.NAME_OPTIONS_SCHEMA

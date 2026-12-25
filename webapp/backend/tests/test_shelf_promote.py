@@ -114,7 +114,7 @@ async def test_promote_generation_card_no_match_creates_stub_and_draft(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=_FAKE_LLM),
     ), patch(
-        "app.services.audio_service.promote_lore_entry_body",
+        "app.services.lore_writer.promote_lore_entry_body",
         new=AsyncMock(return_value="Polished NPC wiki body."),
     ):
         await run_lore_entry_draft_generation(db, draft_id)
@@ -195,7 +195,7 @@ async def test_promote_generation_card_matches_existing_entry(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=_FAKE_LLM),
     ), patch(
-        "app.services.audio_service.promote_lore_entry_body",
+        "app.services.lore_writer.promote_lore_entry_body",
         new=merge_mock,
     ):
         await run_lore_entry_draft_generation(db, draft.id)
@@ -261,7 +261,7 @@ async def test_promote_lore_card_drafts_into_its_entry(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=_FAKE_LLM),
     ), patch(
-        "app.services.audio_service.promote_lore_entry_body",
+        "app.services.lore_writer.promote_lore_entry_body",
         new=AsyncMock(return_value="Cleaned-up tavernkeeper entry."),
     ):
         await run_lore_entry_draft_generation(db, draft.id)

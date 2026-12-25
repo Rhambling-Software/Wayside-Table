@@ -1843,7 +1843,7 @@ def _compacted(transcript: str) -> str:
     the test runs the pipeline's own function over the fixture rather than
     hand-writing what it thinks the merge looks like.
     """
-    from app.services.audio_service import compact_transcript
+    from app.services.transcript_assembly import compact_transcript
 
     return compact_transcript(transcript)
 

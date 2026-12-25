@@ -64,7 +64,7 @@ def _patch_llm(llm_mock: AsyncMock):
             new=AsyncMock(return_value=_FAKE_LLM_CFG),
         ),
         patch(
-            "app.services.audio_service.generate_structured_text",
+            "app.services.lore_writer.generate_structured_text",
             new=llm_mock,
         ),
     )
@@ -129,7 +129,7 @@ async def _run_convert_draft(
 
 
 def test_convert_prompt_enforces_map_not_invent_and_confidence():
-    from app.services.audio_service import _CONVERT_STATS_SYSTEM_PROMPT
+    from app.services.lore_writer import _CONVERT_STATS_SYSTEM_PROMPT
 
     assert "MAP, DO NOT INVENT" in _CONVERT_STATS_SYSTEM_PROMPT
     # Must ask for per-field provenance for the review UI.

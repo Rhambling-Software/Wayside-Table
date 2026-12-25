@@ -10,7 +10,7 @@ rather than leaving it silent. This file is what closes it.
 
 The seam is the one in ``test_hallucination_filter.py``: ``process_audio.run``
 with only the two provider calls stubbed. The one deliberate difference is
-that ``audio_service.summarise`` is intercepted rather than given a canned
+that ``summary_writer.summarise`` is intercepted rather than given a canned
 answer, so what it is called with can be asserted directly rather than only
 that it was called.
 
@@ -47,7 +47,7 @@ FAKE_SEGMENTS = [
 @pytest.fixture
 def seam(monkeypatch, tmp_path):
     """``process_audio`` with only the two provider calls stubbed, and
-    ``audio_service.summarise`` replaced with a capture instead of a canned
+    ``summary_writer.summarise`` replaced with a capture instead of a canned
     answer.
 
     Returns a factory: call it with the ``Campaign`` (or ``None``)
@@ -60,10 +60,14 @@ def seam(monkeypatch, tmp_path):
         audio_path_service,
         audio_service,
         campaign_service,
+        highlight_finder,
         post_session_tasks,
+        recorded_tracks,
         settings_service,
         speaker_service,
         summary_events,
+        summary_writer,
+        transcript_assembly,
         usage_service,
     )
     from app.services.settings_service import WhisperConfig
@@ -80,10 +84,10 @@ def seam(monkeypatch, tmp_path):
         audio_path_service, "validate_audio_path", lambda *a, **k: session_dir
     )
     monkeypatch.setattr(
-        audio_service, "check_tracks_cover_session", lambda *a, **k: None
+        transcript_assembly, "check_tracks_cover_session", lambda *a, **k: None
     )
     monkeypatch.setattr(
-        audio_service, "drop_silent_tracks", lambda tracks: (tracks, [])
+        recorded_tracks, "drop_silent_tracks", lambda tracks: (tracks, [])
     )
 
     identity = SpeakerIdentity(
@@ -151,7 +155,7 @@ def seam(monkeypatch, tmp_path):
     async def _persist(db, session, *, record, identities, model):
         pass
 
-    monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
+    monkeypatch.setattr(highlight_finder, "extract_highlights", _highlights)
     monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     monkeypatch.setattr(recording_tasks, "apply_post_processing_audio_retention", _noop)
     monkeypatch.setattr(
@@ -172,7 +176,7 @@ def seam(monkeypatch, tmp_path):
         captured["campaign_name"] = campaign_name
         return "A quiet session summary."
 
-    monkeypatch.setattr(audio_service, "summarise", _summarise)
+    monkeypatch.setattr(summary_writer, "summarise", _summarise)
 
     def _build(campaign: Campaign | None):
         async def _get_live_campaign(*a, **k):

@@ -12,7 +12,7 @@ So the probes take a resolved config and nothing else. They do not read
 settings, do not know whose config it is, and return plain data; deciding
 *which* config to hand them, and who is allowed to ask, belongs to the router.
 
-The LLM side is deliberately not here: ``audio_service.test_llm`` already takes
+The LLM side is deliberately not here: ``ask_service.test_llm`` already takes
 a resolved ``LLMConfig`` and already goes through the real adapter and the real
 concurrency slot, so wrapping it would add a layer without adding a fact.
 """

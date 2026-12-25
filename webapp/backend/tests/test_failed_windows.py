@@ -38,8 +38,17 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.services import audio_service, beat_service, session_beat_service
-from app.services.audio_service import SummarisationRecord, TranscriptWindow
+from app.services import (
+    audio_service,
+    beat_service,
+    highlight_finder,
+    llm_service,
+    recorded_tracks,
+    session_beat_service,
+    summary_writer,
+    transcript_assembly,
+)
+from app.services.summary_writer import SummarisationRecord, TranscriptWindow
 from app.services.speaker_service import SpeakerIdentity
 from app.tasks.recording_tasks import _persist_summarisation_run
 from tests.fake_redis import install_fake_redis
@@ -95,12 +104,12 @@ async def test_a_provider_error_with_no_message_still_names_itself(caplog):
         raise RouterError("")
 
     with caplog.at_level("WARNING"):
-        raw, outcomes = await audio_service._extract_one_pass(
+        raw, outcomes = await summary_writer._extract_one_pass(
             [_window(0, total=1)], "Campaign: X\n\n", extract=_extract, attempt=0
         )
 
     assert raw == []
-    assert outcomes == {0: audio_service._WINDOW_ERROR}
+    assert outcomes == {0: summary_writer._WINDOW_ERROR}
     failures = [m for m in caplog.messages if "Beat extraction failed" in m]
     assert failures, caplog.messages
     assert all("RouterError" in message for message in failures)
@@ -117,12 +126,12 @@ async def test_an_empty_answer_is_not_reported_as_a_failure(caplog):
         return []
 
     with caplog.at_level("INFO"):
-        raw, outcomes = await audio_service._extract_one_pass(
+        raw, outcomes = await summary_writer._extract_one_pass(
             [_window(0, total=1)], "Campaign: X\n\n", extract=_extract, attempt=0
         )
 
     assert raw == []
-    assert outcomes == {0: audio_service._WINDOW_EMPTY}
+    assert outcomes == {0: summary_writer._WINDOW_EMPTY}
     assert not any("Beat extraction failed" in m for m in caplog.messages)
     assert any("an answer, not a failure" in m for m in caplog.messages)
 
@@ -141,12 +150,12 @@ async def test_a_failed_window_is_tried_once_more_in_the_same_pass():
             raise RuntimeError("")
         return [_beat()]
 
-    raw, outcomes = await audio_service._extract_one_pass(
+    raw, outcomes = await summary_writer._extract_one_pass(
         [_window(0, total=1)], "Campaign: X\n\n", extract=_extract, attempt=0
     )
 
     assert calls == [0, 0]
-    assert outcomes == {0: audio_service._WINDOW_BEATS}
+    assert outcomes == {0: summary_writer._WINDOW_BEATS}
     assert len(raw) == 1
 
 
@@ -159,7 +168,7 @@ async def test_an_answered_window_is_never_called_twice():
         calls.append(window_index)
         return [_beat()]
 
-    await audio_service._extract_one_pass(
+    await summary_writer._extract_one_pass(
         [_window(0), _window(1)], "Campaign: X\n\n", extract=_extract, attempt=0
     )
 
@@ -177,7 +186,7 @@ async def test_an_answered_window_is_never_called_twice():
 
 
 def _context_rejection(estimated_tokens: int = 200, n_prompt_tokens: int = 1000):
-    return audio_service.ContextWindowExceededError(
+    return llm_service.ContextWindowExceededError(
         "too big",
         n_ctx=100,
         n_prompt_tokens=n_prompt_tokens,
@@ -197,7 +206,7 @@ async def test_a_context_rejection_is_resplit_and_recovers():
             raise _context_rejection()
         return [_beat()]
 
-    raw, outcomes = await audio_service._extract_one_pass(
+    raw, outcomes = await summary_writer._extract_one_pass(
         [_window(0, total=1)],
         "Campaign: X\n\n",
         extract=_extract,
@@ -206,7 +215,7 @@ async def test_a_context_rejection_is_resplit_and_recovers():
         endpoint_url="http://llm.local",
     )
 
-    assert outcomes == {0: audio_service._WINDOW_BEATS}
+    assert outcomes == {0: summary_writer._WINDOW_BEATS}
     assert raw
     # More than the one call a plain retry would have made for this window.
     assert len(calls) > 1
@@ -222,7 +231,7 @@ async def test_a_context_rejection_whose_resplit_also_fails_is_not_retried_again
         calls.append(prompt)
         raise _context_rejection()
 
-    raw, outcomes = await audio_service._extract_one_pass(
+    raw, outcomes = await summary_writer._extract_one_pass(
         [_window(0, total=1)],
         "Campaign: X\n\n",
         extract=_extract,
@@ -231,11 +240,11 @@ async def test_a_context_rejection_whose_resplit_also_fails_is_not_retried_again
         endpoint_url="http://llm.local",
     )
 
-    assert outcomes == {0: audio_service._WINDOW_ERROR}
+    assert outcomes == {0: summary_writer._WINDOW_ERROR}
     assert raw == []
     # The initial attempt plus each resplit piece, once each — never doubled
     # by _WINDOW_ATTEMPTS, which this failure kind does not go through.
-    assert len(calls) == len(audio_service.split_transcript_windows(TRANSCRIPT, 1)) + 1
+    assert len(calls) == len(summary_writer.split_transcript_windows(TRANSCRIPT, 1)) + 1
 
 
 async def test_a_context_rejection_without_calibration_info_falls_back_to_plain_retry():
@@ -249,13 +258,13 @@ async def test_a_context_rejection_without_calibration_info_falls_back_to_plain_
             raise _context_rejection()
         return [_beat()]
 
-    raw, outcomes = await audio_service._extract_one_pass(
+    raw, outcomes = await summary_writer._extract_one_pass(
         [_window(0, total=1)], "Campaign: X\n\n", extract=_extract, attempt=0
     )
 
     assert len(calls) == 2
     assert calls[0] == calls[1]  # the unchanged prompt, sent again
-    assert outcomes == {0: audio_service._WINDOW_BEATS}
+    assert outcomes == {0: summary_writer._WINDOW_BEATS}
 
 
 async def test_the_rejection_calibrates_the_endpoint_for_later_calls():
@@ -276,7 +285,7 @@ async def test_the_rejection_calibrates_the_endpoint_for_later_calls():
             raise _context_rejection(estimated_tokens=200, n_prompt_tokens=5000)
         return [_beat()]
 
-    await audio_service._extract_one_pass(
+    await summary_writer._extract_one_pass(
         [_window(0, total=1)],
         "Campaign: X\n\n",
         extract=_extract,
@@ -301,7 +310,7 @@ async def test_gather_validated_beats_forwards_calibration_to_the_retry():
             raise _context_rejection()
         return [_beat()]
 
-    validations = await audio_service.gather_validated_beats(
+    validations = await summary_writer.gather_validated_beats(
         [_window(0, total=1)],
         "Campaign: X\n\n",
         extract=_extract,
@@ -319,7 +328,7 @@ async def test_gather_validated_beats_forwards_calibration_to_the_retry():
 
 
 async def _gather(extract, *, record=None, failed=None, windows=2):
-    return await audio_service.gather_validated_beats(
+    return await summary_writer.gather_validated_beats(
         [_window(index, total=windows) for index in range(windows)],
         "Campaign: X\n\n",
         extract=extract,
@@ -408,7 +417,7 @@ def test_the_note_goes_before_the_hook_when_there_is_one():
         "What's next? The road south, and whoever emptied it."
     )
 
-    noted = audio_service.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
+    noted = summary_writer.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
 
     assert noted.index(SENTENCE) < noted.index("What's next?")
     assert noted.index("vault empty") < noted.index(SENTENCE)
@@ -421,7 +430,7 @@ def test_the_note_goes_before_the_hook_when_there_is_one():
 def test_the_hook_is_found_however_the_model_typed_its_apostrophe(hook):
     summary = f"The party forced the gate.\n\n{hook} Nobody agreed."
 
-    noted = audio_service.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
+    noted = summary_writer.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
 
     assert noted.index(SENTENCE) < noted.index("Nobody agreed")
 
@@ -429,7 +438,7 @@ def test_the_hook_is_found_however_the_model_typed_its_apostrophe(hook):
 def test_the_note_goes_at_the_end_when_no_hook_can_be_found():
     summary = "The party forced the gate.\n\nThey found the vault empty."
 
-    noted = audio_service.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
+    noted = summary_writer.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
 
     assert noted.endswith(SENTENCE)
     assert noted.startswith(summary)
@@ -438,7 +447,7 @@ def test_the_note_goes_at_the_end_when_no_hook_can_be_found():
 def test_a_hook_in_the_opening_paragraph_does_not_pull_the_note_to_the_top():
     summary = "What's next was already on everyone's mind.\n\nThe gate held."
 
-    noted = audio_service.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
+    noted = summary_writer.note_unsummarised_windows(summary, ["00:41:12-00:52:30"])
 
     assert noted.startswith("What's next was already")
     assert noted.endswith(SENTENCE)
@@ -447,7 +456,7 @@ def test_a_hook_in_the_opening_paragraph_does_not_pull_the_note_to_the_top():
 def test_two_lost_windows_are_two_sentences():
     summary = "The party forced the gate."
 
-    noted = audio_service.note_unsummarised_windows(
+    noted = summary_writer.note_unsummarised_windows(
         summary, ["00:41:12-00:52:30", "01:03:00-01:11:45"]
     )
 
@@ -459,7 +468,7 @@ def test_a_window_with_no_timestamps_still_gets_a_sentence():
     """A hand-edited transcript chunks fine and simply has no range labels. The
     GM still needs to know a stretch is missing; what is dropped is the claim to
     know which stretch."""
-    noted = audio_service.note_unsummarised_windows("The gate held.", ["part 2 of 5"])
+    noted = summary_writer.note_unsummarised_windows("The gate held.", ["part 2 of 5"])
 
     assert noted.endswith(
         "Part of the session couldn't be summarized because the summarizer "
@@ -470,8 +479,8 @@ def test_a_window_with_no_timestamps_still_gets_a_sentence():
 def test_nothing_is_appended_when_nothing_was_lost():
     summary = "The party forced the gate."
 
-    assert audio_service.note_unsummarised_windows(summary, []) == summary
-    assert audio_service.note_unsummarised_windows("", ["00:41:12-00:52:30"]) == ""
+    assert summary_writer.note_unsummarised_windows(summary, []) == summary
+    assert summary_writer.note_unsummarised_windows("", ["00:41:12-00:52:30"]) == ""
 
 
 # ── 5. Through process_audio's seam ───────────────────────────────────────────
@@ -541,10 +550,10 @@ def seam(monkeypatch, tmp_path):
         audio_path_service, "validate_audio_path", lambda *a, **k: session_dir
     )
     monkeypatch.setattr(
-        audio_service, "check_tracks_cover_session", lambda *a, **k: None
+        transcript_assembly, "check_tracks_cover_session", lambda *a, **k: None
     )
     monkeypatch.setattr(
-        audio_service, "drop_silent_tracks", lambda tracks: (tracks, [])
+        recorded_tracks, "drop_silent_tracks", lambda tracks: (tracks, [])
     )
 
     async def _no_campaign(*a, **k):
@@ -609,8 +618,8 @@ def seam(monkeypatch, tmp_path):
 
     # Small windows, and no overlap, so the split is exactly three consecutive
     # thirds of the transcript and the failing one has a range of its own.
-    monkeypatch.setattr(audio_service, "_EXTRACTION_CONTEXT_CAP", 800)
-    monkeypatch.setattr(audio_service, "_WINDOW_OVERLAP_LINES", 0)
+    monkeypatch.setattr(summary_writer, "_EXTRACTION_CONTEXT_CAP", 800)
+    monkeypatch.setattr(summary_writer, "_WINDOW_OVERLAP_LINES", 0)
 
     # Window 4 of 5, which is what failed on the session behind #572.
     captured: dict = {"prompts": [], "failing_window": 4}
@@ -648,7 +657,7 @@ def seam(monkeypatch, tmp_path):
         return COMPOSED
 
     monkeypatch.setattr(beat_service, "extract_beats", _extract)
-    monkeypatch.setattr(audio_service, "_dispatch_prose", _dispatch_prose)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", _dispatch_prose)
 
     async def _persist(db, session, *, record, identities, model):
         captured["record"] = record
@@ -656,7 +665,7 @@ def seam(monkeypatch, tmp_path):
     async def _highlights(*a, **k):
         return []
 
-    monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
+    monkeypatch.setattr(highlight_finder, "extract_highlights", _highlights)
     monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     monkeypatch.setattr(
         recording_tasks, "apply_post_processing_audio_retention", _no_campaign
@@ -899,8 +908,8 @@ async def test_a_run_that_falls_back_to_prose_reports_no_lost_window(monkeypatch
             "[00:00:30] GM: The gate is barred from the inside.",
         ]
     )
-    monkeypatch.setattr(audio_service, "_EXTRACTION_CONTEXT_CAP", 740)
-    monkeypatch.setattr(audio_service, "_WINDOW_OVERLAP_LINES", 0)
+    monkeypatch.setattr(summary_writer, "_EXTRACTION_CONTEXT_CAP", 740)
+    monkeypatch.setattr(summary_writer, "_WINDOW_OVERLAP_LINES", 0)
 
     asked: list[str] = []
 
@@ -928,10 +937,10 @@ async def test_a_run_that_falls_back_to_prose_reports_no_lost_window(monkeypatch
         return "The party started at the gate and found it barred."
 
     monkeypatch.setattr(beat_service, "extract_beats", _extract)
-    monkeypatch.setattr(audio_service, "_dispatch_prose", _dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", _dispatch)
 
     record = SummarisationRecord()
-    summary = await audio_service.summarise(
+    summary = await summary_writer.summarise(
         transcript,
         "Campaign",
         None,
@@ -948,7 +957,7 @@ async def test_a_run_that_falls_back_to_prose_reports_no_lost_window(monkeypatch
     # A window really did fail on this run — that is what makes it the case
     # worth pinning rather than a run with nothing to unsay.
     assert sum("excerpt 2 of" in prompt for prompt in asked) >= 2
-    assert audio_service._SUMMARISE_SYSTEM_PROMPT in prose
+    assert summary_writer._SUMMARISE_SYSTEM_PROMPT in prose
     assert record.used_beats is False
     assert record.windows_failed is None
     assert "couldn't be summarized" not in summary

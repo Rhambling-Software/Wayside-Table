@@ -384,7 +384,7 @@ async def test_campaign_llm(
 ) -> dict:
     """Probe this campaign's own LLM endpoint (GM only, #128).
 
-    The same probe the admin button makes — ``audio_service.test_llm`` against
+    The same probe the admin button makes — ``ask_service.test_llm`` against
     a resolved config, through the real adapter and the real concurrency slot —
     so it reports on the request generation would actually make. Capability
     gaps come back on the failure path too, because a wrongly-guessed provider
@@ -397,7 +397,7 @@ async def test_campaign_llm(
     import time
 
     from app.services import settings_service
-    from app.services.audio_service import test_llm
+    from app.services.ask_service import test_llm
     from app.services.capability_service import describe_llm
 
     llm = await settings_service.get_llm_config(db, campaign_id=campaign_id)

@@ -35,17 +35,17 @@ from app.models.session import (
 )
 from app.models.user import User
 from app.services import session_beat_service
-from app.services.audio_service import (
+from app.services.summary_writer import SummarisationRecord
+from app.services.transcript_assembly import merge_attributed_transcript
+from app.services.transcript_filter import (
     DROP_ARTEFACT,
     DROP_NO_SPEECH,
     DROP_PROMPT_ECHO,
     DROP_REPETITION,
     DROP_SCRIPT_MISMATCH,
-    SummarisationRecord,
     drop_hallucinations,
     hallucination_drop_counts,
     hallucination_drops_by_speaker,
-    merge_attributed_transcript,
 )
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity
 from app.tasks.recording_tasks import _persist_summarisation_run, resolve_person_names
@@ -738,10 +738,14 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         audio_service,
         campaign_service,
         game_system_service,
+        highlight_finder,
         post_session_tasks,
+        recorded_tracks,
         settings_service,
         speaker_service,
         summary_events,
+        summary_writer,
+        transcript_assembly,
         usage_service,
     )
     from app.services.settings_service import WhisperConfig
@@ -758,10 +762,10 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         audio_path_service, "validate_audio_path", lambda *a, **k: session_dir
     )
     monkeypatch.setattr(
-        audio_service, "check_tracks_cover_session", lambda *a, **k: None
+        transcript_assembly, "check_tracks_cover_session", lambda *a, **k: None
     )
     monkeypatch.setattr(
-        audio_service, "drop_silent_tracks", lambda tracks: (tracks, [])
+        recorded_tracks, "drop_silent_tracks", lambda tracks: (tracks, [])
     )
 
     async def _no_campaign(*a, **k):
@@ -839,8 +843,8 @@ def build_seam(monkeypatch, tmp_path) -> dict:
     async def _highlights(*a, **k):
         return []
 
-    monkeypatch.setattr(audio_service, "summarise", _summarise)
-    monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
+    monkeypatch.setattr(summary_writer, "summarise", _summarise)
+    monkeypatch.setattr(highlight_finder, "extract_highlights", _highlights)
     monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     monkeypatch.setattr(
         recording_tasks, "apply_post_processing_audio_retention", _no_campaign

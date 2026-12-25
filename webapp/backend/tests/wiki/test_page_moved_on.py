@@ -157,7 +157,7 @@ async def test_an_edit_while_a_proposal_is_merged(world, db, api, edited):
             )
         return f"{existing}\n\n{new}"
 
-    with patch("app.services.audio_service.merge_lore_entry_body", new=merge):
+    with patch("app.services.lore_writer.merge_lore_entry_body", new=merge):
         approving = lore_service.approve_lore_proposal(db, proposal, llm_cfg=object())
         if edited:
             with pytest.raises(lore_service.PageChangedError):

@@ -24,8 +24,8 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.providers.llm import LLMConfig
-from app.services import audio_service, beat_service, session_beat_service
-from app.services.audio_service import SummarisationRecord, TranscriptWindow
+from app.services import beat_service, session_beat_service, summary_writer
+from app.services.summary_writer import SummarisationRecord, TranscriptWindow
 from app.services.speaker_service import SpeakerIdentity
 from app.tasks.recording_tasks import _persist_summarisation_run
 from tests.fake_redis import install_fake_redis
@@ -58,7 +58,7 @@ BODY = "The party forced the gate.\n\nThey found the vault empty."
     ],
 )
 def test_a_bare_hook_at_the_end_is_removed(hook):
-    cleaned, dropped = audio_service.drop_empty_hook(f"{BODY}\n\n{hook}\n  \n")
+    cleaned, dropped = summary_writer.drop_empty_hook(f"{BODY}\n\n{hook}\n  \n")
 
     assert dropped is True
     # Everything before it is byte-identical.
@@ -66,7 +66,7 @@ def test_a_bare_hook_at_the_end_is_removed(hook):
 
 
 def test_a_bare_hook_in_the_same_paragraph_as_the_prose_is_removed():
-    cleaned, dropped = audio_service.drop_empty_hook(f"{BODY}\nWhat's next?")
+    cleaned, dropped = summary_writer.drop_empty_hook(f"{BODY}\nWhat's next?")
 
     assert dropped is True
     assert cleaned == BODY
@@ -81,7 +81,7 @@ def test_a_bare_hook_in_the_same_paragraph_as_the_prose_is_removed():
     ],
 )
 def test_a_hook_with_something_after_it_is_untouched(summary):
-    assert audio_service.drop_empty_hook(summary) == (summary, False)
+    assert summary_writer.drop_empty_hook(summary) == (summary, False)
 
 
 @pytest.mark.parametrize(
@@ -95,13 +95,13 @@ def test_a_hook_with_something_after_it_is_untouched(summary):
     ],
 )
 def test_whats_next_anywhere_but_a_bare_last_line_is_untouched(summary):
-    assert audio_service.drop_empty_hook(summary) == (summary, False)
+    assert summary_writer.drop_empty_hook(summary) == (summary, False)
 
 
 def test_a_summary_with_no_hook_is_untouched():
-    assert audio_service.drop_empty_hook(BODY) == (BODY, False)
-    assert audio_service.drop_empty_hook("") == ("", False)
-    assert audio_service.drop_empty_hook("   \n") == ("   \n", False)
+    assert summary_writer.drop_empty_hook(BODY) == (BODY, False)
+    assert summary_writer.drop_empty_hook("") == ("", False)
+    assert summary_writer.drop_empty_hook("   \n") == ("   \n", False)
 
 
 # ── 2. Through summarise, and before the missing-window note ──────────────────
@@ -177,13 +177,13 @@ def composing(monkeypatch):
         ]
 
     monkeypatch.setattr(beat_service, "extract_beats", _extract)
-    monkeypatch.setattr(audio_service, "_dispatch_prose", _dispatch)
-    monkeypatch.setattr(audio_service, "extraction_windows", _windows)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", _dispatch)
+    monkeypatch.setattr(summary_writer, "extraction_windows", _windows)
     return state
 
 
 async def _summarise(record, **kwargs):
-    return await audio_service.summarise(
+    return await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,
@@ -269,7 +269,7 @@ async def test_the_prose_path_is_guarded_too(composing):
 
     summary = await _summarise(record, use_beats=False)
 
-    assert composing["prose"] == [audio_service._SUMMARISE_SYSTEM_PROMPT]
+    assert composing["prose"] == [summary_writer._SUMMARISE_SYSTEM_PROMPT]
     assert summary == "The party started at the gate."
     assert record.used_beats is False
     assert record.hook_dropped is True
@@ -327,7 +327,7 @@ async def test_the_compose_request_asks_for_a_closing_paragraph(on_the_wire):
         "post",
         _capturing_post(on_the_wire, "Kira arrived at the gate.\n\nWhat's next?"),
     ):
-        summary = await audio_service.summarise(
+        summary = await summary_writer.summarise(
             TRANSCRIPT,
             "Campaign",
             None,
@@ -352,7 +352,7 @@ async def test_the_single_shot_prose_request_asks_for_a_closing_paragraph(
         "post",
         _capturing_post(on_the_wire, "The party started at the gate."),
     ):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             TRANSCRIPT,
             "Campaign",
             None,
@@ -362,7 +362,7 @@ async def test_the_single_shot_prose_request_asks_for_a_closing_paragraph(
         )
 
     systems = _system_prompts(on_the_wire)
-    assert systems == [audio_service._SUMMARISE_SYSTEM_PROMPT]
+    assert systems == [summary_writer._SUMMARISE_SYSTEM_PROMPT]
     _asks_for_content(systems[0])
 
 
@@ -383,7 +383,7 @@ async def test_the_reduce_request_asks_for_a_closing_paragraph(on_the_wire):
         "post",
         _capturing_post(on_the_wire, "The party searched the keep.\n\nWhat's next?"),
     ):
-        summary = await audio_service.summarise(
+        summary = await summary_writer.summarise(
             "\n".join(lines),
             "Campaign",
             None,
@@ -394,8 +394,8 @@ async def test_the_reduce_request_asks_for_a_closing_paragraph(on_the_wire):
         )
 
     systems = _system_prompts(on_the_wire)
-    assert audio_service._WINDOW_SYSTEM_PROMPT in systems, "the path did not chunk"
-    assert systems[-1] == audio_service._REDUCE_SYSTEM_PROMPT
+    assert summary_writer._WINDOW_SYSTEM_PROMPT in systems, "the path did not chunk"
+    assert systems[-1] == summary_writer._REDUCE_SYSTEM_PROMPT
     _asks_for_content(systems[-1])
     assert summary == "The party searched the keep."
     assert record.hook_dropped is True
@@ -405,8 +405,8 @@ def test_no_prompt_asks_for_the_hook_by_name():
     """Belt to the wire tests' braces: every prompt that ends a summary."""
     for prompt in (
         beat_service.COMPOSE_SYSTEM_PROMPT,
-        audio_service._SUMMARISE_SYSTEM_PROMPT,
-        audio_service._REDUCE_SYSTEM_PROMPT,
+        summary_writer._SUMMARISE_SYSTEM_PROMPT,
+        summary_writer._REDUCE_SYSTEM_PROMPT,
     ):
         _asks_for_content(prompt)
 

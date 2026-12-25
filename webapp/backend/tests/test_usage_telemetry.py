@@ -199,11 +199,11 @@ async def test_a_summary_is_counted_and_not_only_structured_output():
     the funnel every other call goes through — so the headline number would have
     been missing the headline.
     """
-    from app.services import audio_service
+    from app.services import summary_writer
 
     with _fake_clients():
         with meter_scope() as meter:
-            await audio_service._dispatch_prose(
+            await summary_writer._dispatch_prose(
                 "the party crossed the river",
                 target=_target(
                     _ANTHROPIC_URL,

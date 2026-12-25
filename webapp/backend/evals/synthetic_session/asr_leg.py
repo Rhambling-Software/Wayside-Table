@@ -343,7 +343,12 @@ async def run_leg(
     formatting here would measure the harness's idea of the shape rather than
     the pipeline's.
     """
-    from app.services import audio_service
+    from app.services import (
+        audio_service,
+        recorded_tracks,
+        transcript_assembly,
+        transcript_filter,
+    )
 
     endpoint = endpoint or asr_client.endpoint_from_env()
     cfg = vad or VadConfig()
@@ -351,15 +356,15 @@ async def run_leg(
 
     labels = {s["discord_user_id"]: s["expected_label"] for s in manifest["speakers"]}
     tracks = [
-        audio_service.Track(
+        recorded_tracks.Track(
             path=wav, label=labels.get(wav.stem, wav.stem), owner_id=wav.stem
         )
         for wav in sorted(session_dir.glob("*.wav"))
     ]
-    speaking, silent = audio_service.drop_silent_tracks(tracks)
+    speaking, silent = recorded_tracks.drop_silent_tracks(tracks)
 
-    duration = audio_service.derive_session_duration(session_dir)
-    audio_service.check_tracks_cover_session(speaking, duration)
+    duration = transcript_assembly.derive_session_duration(session_dir)
+    transcript_assembly.check_tracks_cover_session(speaking, duration)
 
     kept_by_track = {t.owner_id: measure_vad_kept(t.path, cfg) for t in speaking}
 
@@ -381,7 +386,7 @@ async def run_leg(
         resolved = resolved_vocabulary_style(endpoint)
     elapsed = time.monotonic() - started
 
-    audio_service.check_transcript_covers_session(segments, duration, speaking)
+    transcript_assembly.check_transcript_covers_session(segments, duration, speaking)
 
     # The production filter, in the production position (#569) — after the
     # coverage guard, which measures what the transcriber returned, and before
@@ -393,7 +398,7 @@ async def run_leg(
     # ``people`` is the scene's characters and speaker names: the prompt-echo
     # rule is allowed to drop a bare marker ("Marlgate"), which is what a
     # vocabulary echo looks like, and never a person's name.
-    segments, dropped = audio_service.drop_hallucinations(
+    segments, dropped = transcript_filter.drop_hallucinations(
         segments,
         language=manifest.get("language") or None,
         vocabulary=terms,
@@ -406,15 +411,17 @@ async def run_leg(
     # anyway because the scored transcript has to be the one a session gets, and
     # because the leg that would catch this step damaging real speech is this
     # one, where the manifest says what was said.
-    segments, snaps = audio_service.snap_names(segments, character_aliases(manifest))
+    segments, snaps = transcript_filter.snap_names(
+        segments, character_aliases(manifest)
+    )
 
-    transcript = audio_service.merge_attributed_transcript(segments)
+    transcript = transcript_assembly.merge_attributed_transcript(segments)
 
     return LegResult(
         assembly=assembly,
         segments=segments,
         transcript=transcript,
-        hallucination_drops=audio_service.hallucination_drop_counts(dropped),
+        hallucination_drops=transcript_filter.hallucination_drop_counts(dropped),
         name_snaps=snaps,
         kept_seconds=kept_by_track,
         original_seconds=original_seconds or 0.0,

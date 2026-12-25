@@ -805,7 +805,7 @@ def rerun(monkeypatch, tmp_path):
     summariser."""
     import json
 
-    from app.services import audio_service, speaker_service
+    from app.services import audio_service, speaker_service, summary_writer
     from app.services.speaker_service import SpeakerIdentity
     from tests.test_hallucination_filter import build_seam
 
@@ -868,7 +868,7 @@ def rerun(monkeypatch, tmp_path):
         summarised.append(repr((transcript, a, k)))
         return "They rode at first light."
 
-    monkeypatch.setattr(audio_service, "summarise", _summarise)
+    monkeypatch.setattr(summary_writer, "summarise", _summarise)
     seam["transcribed"] = transcribed
     seam["summarised"] = summarised
     return seam
@@ -981,11 +981,11 @@ async def test_process_again_and_retry_honour_an_erasure(
 ):
     """Through the routes: what they queue, run on the seam, leaves the erased
     member out."""
-    from app.services import audio_service
+    from app.services import transcript_assembly
     from app.tasks import recording_tasks
 
     # The seam's tracks are stand-in files with no length to read.
-    monkeypatch.setattr(audio_service, "derive_session_duration", lambda p: 300)
+    monkeypatch.setattr(transcript_assembly, "derive_session_duration", lambda p: 300)
     real = recording_tasks.process_audio
     queued = []
     monkeypatch.setattr(

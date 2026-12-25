@@ -13,7 +13,7 @@ thing a fixed-size fixture cannot catch.
 from unittest.mock import AsyncMock, patch
 
 from app.models.transcript_segment import TranscriptSegment
-from app.services import audio_service, llm_transport, lore_service
+from app.services import ask_service, llm_transport, lore_service
 from app.services.llm_service import (
     rank_by_word_overlap,
     sample_evenly,
@@ -69,7 +69,7 @@ def _summaries(n):
 async def _captured_ask_prompt(question, summaries, lore):
     reply = llm_transport.Reply(text="ok", payload={})
     with patch.object(llm_transport, "send", new=AsyncMock(return_value=reply)) as qa:
-        await audio_service.answer_question(
+        await ask_service.answer_question(
             question,
             summaries,
             "Test Campaign",

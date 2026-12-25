@@ -18,9 +18,17 @@ from app.models.session import (
 )
 from app.models.session_highlight import SessionHighlight
 from app.providers.llm import LLMConfig
-from app.services import audio_service
+from app.services import (
+    ask_service,
+    audio_service,
+    highlight_finder,
+    lore_writer,
+    summary_writer,
+    transcription_losses,
+)
 from app.services import room_recording as rr
-from app.services.audio_service import HighlightsExtraction, Track
+from app.services.highlight_finder import HighlightsExtraction
+from app.services.recorded_tracks import Track
 
 
 def _llm(provider: str = "openai", url: str = "http://llm.invalid") -> LLMConfig:
@@ -40,9 +48,9 @@ _TRANSCRIPT = "[00:00:05] Alice: I rolled a natural twenty on the door."
 
 async def _extract(monkeypatch, answer: str) -> HighlightsExtraction:
     monkeypatch.setattr(
-        audio_service, "generate_structured_text", AsyncMock(return_value=answer)
+        highlight_finder, "generate_structured_text", AsyncMock(return_value=answer)
     )
-    return await audio_service.extract_highlights(_TRANSCRIPT, "C", None, _llm())
+    return await highlight_finder.extract_highlights(_TRANSCRIPT, "C", None, _llm())
 
 
 @pytest.mark.parametrize("answer", ["I'm sorry, I can't do that.", ""])
@@ -129,7 +137,7 @@ async def test_a_short_track_is_still_one_request(tmp_path, speech_server):
 
 async def test_a_window_that_was_left_out_is_reported(tmp_path, speech_server):
     speech_server.refused = {"alice_2.wav"}
-    losses = audio_service.TranscriptionLosses()
+    losses = transcription_losses.TranscriptionLosses()
     vad_off = SimpleNamespace(enabled=False)
     with patch.object(
         audio_service,
@@ -203,9 +211,9 @@ async def test_a_title_that_is_not_text_loses_only_itself(monkeypatch):
         }
     )
     monkeypatch.setattr(
-        audio_service, "generate_structured_text", AsyncMock(return_value=answer)
+        lore_writer, "generate_structured_text", AsyncMock(return_value=answer)
     )
-    titles = await audio_service.generate_session_titles("ctx", _llm())
+    titles = await lore_writer.generate_session_titles("ctx", _llm())
     assert titles == [{"title": "The Barred Gate", "description": ""}]
 
 
@@ -219,9 +227,9 @@ async def test_a_lore_proposal_that_is_not_text_loses_only_itself(monkeypatch):
         }
     )
     monkeypatch.setattr(
-        audio_service, "generate_structured_text", AsyncMock(return_value=answer)
+        lore_writer, "generate_structured_text", AsyncMock(return_value=answer)
     )
-    found = await audio_service.match_extracts_to_lore(
+    found = await lore_writer.match_extracts_to_lore(
         [{"title": "Gate", "entry_type": "concept", "description": "d"}], [], _llm()
     )
     assert [(p["title"], p["entry_type"]) for p in found] == [("Gate", "concept")]
@@ -247,15 +255,15 @@ async def test_an_answer_with_no_text_is_an_empty_one(call, provider, payload):
     target = _llm(provider)
     with patch.object(httpx.AsyncClient, "post", _post):
         if call == "summary":
-            answer = await audio_service._dispatch_prose(
+            answer = await summary_writer._dispatch_prose(
                 "prompt", target=target, system_prompt="system"
             )
         elif call == "question":
             answer = (
-                await audio_service.answer_question("prompt", [], "Campaign", target)
+                await ask_service.answer_question("prompt", [], "Campaign", target)
             ).text
         else:
-            answer = await audio_service.test_llm(target)
+            answer = await ask_service.test_llm(target)
     assert answer == ""
 
 
@@ -319,15 +327,15 @@ async def test_quotes_that_cannot_be_saved_do_not_take_the_summary_with_them(
             AsyncMock(return_value=None),
         ),
         patch(
-            "app.services.audio_service.summarise",
+            "app.services.summary_writer.summarise",
             AsyncMock(return_value="The party entered the cave."),
         ),
         patch(
-            "app.services.audio_service.extract_highlights",
+            "app.services.highlight_finder.extract_highlights",
             AsyncMock(return_value=HighlightsExtraction(highlights=[bad])),
         ),
         patch(
-            "app.services.audio_service.anchor_highlights",
+            "app.services.highlight_finder.anchor_highlights",
             lambda found, segments: (found, SimpleNamespace(total=0)),
         ),
         patch(

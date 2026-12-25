@@ -10,7 +10,7 @@ that's the regression this suite guards.
 Covers the helper directly, then a call site it feeds:
 ``lore_service.generate_session_lore_proposals``.
 
-``audio_service.summarise`` was a third, reached through the canonical-name
+``summary_writer.summarise`` was a third, reached through the canonical-name
 route until that route stopped summarising (#401). Its remaining call site —
 ``process_audio`` — is covered separately in
 ``test_process_audio_system_context.py``, which drives the whole task through
@@ -146,7 +146,7 @@ async def test_lore_proposals_prompt_contains_registry_hint_for_linked_campaign(
             new=_fake_llm_config(),
         ),
         patch(
-            "app.services.audio_service.generate_structured_text",
+            "app.services.llm_service.generate_structured_text",
             new=_fake_generate_structured_text,
         ),
     ):
@@ -170,7 +170,7 @@ async def test_lore_proposals_prompt_unchanged_for_free_form_campaign(
             new=_fake_llm_config(),
         ),
         patch(
-            "app.services.audio_service.generate_structured_text",
+            "app.services.llm_service.generate_structured_text",
             new=_fake_generate_structured_text,
         ),
     ):

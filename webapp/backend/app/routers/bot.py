@@ -2571,7 +2571,7 @@ async def bot_ask_question(
     guild binds more than one (O9); the question is answered from that
     campaign's sessions alone, never a union across several.
     """
-    from app.services.audio_service import answer_question
+    from app.services.ask_service import answer_question
     from app.services.settings_service import get_llm_config
 
     campaign = await _resolve_guild_campaign(

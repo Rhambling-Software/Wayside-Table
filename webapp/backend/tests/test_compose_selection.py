@@ -17,7 +17,7 @@ import itertools
 
 import pytest
 
-from app.services.audio_service import recover_dropped_events
+from app.services.summary_writer import recover_dropped_events
 from app.services.beat_service import (
     _COMPOSE_MAX_BEATS,
     COMPOSE_SYSTEM_PROMPT,

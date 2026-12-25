@@ -22,9 +22,9 @@ import wave
 
 import pytest
 
-from app.services.audio_service import (
+from app.services.recorded_tracks import Track
+from app.services.transcript_assembly import (
     DURATION_GUARD_MIN_SECONDS,
-    Track,
     check_tracks_cover_session,
     derive_session_duration,
 )

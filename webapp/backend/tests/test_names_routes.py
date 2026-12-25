@@ -147,7 +147,7 @@ def _no_llm():
     boom = AsyncMock(side_effect=AssertionError("a names run called the LLM"))
     return (
         patch("app.services.llm_service.generate_structured_text", new=boom),
-        patch("app.services.audio_service.generate_structured_text", new=boom),
+        patch("app.services.llm_service.generate_structured_text", new=boom),
         patch("app.services.generation_service.generate_structured_text", new=boom),
     )
 

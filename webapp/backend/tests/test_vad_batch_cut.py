@@ -34,7 +34,8 @@ from pathlib import Path
 import pytest
 
 from app.services import audio_service
-from app.services.audio_service import Track, _SpanCutter
+from app.services.audio_service import _SpanCutter
+from app.services.recorded_tracks import Track
 
 
 def _cuts(n, tmp=Path("/tmp/qb-vad-x"), stem="111"):

@@ -13,7 +13,7 @@ Rules this module keeps, all owner-approved:
   corrections applied, plus ``recomposed_from_run_id`` and ``corrected_by_id``.
 * **Compose only.** No re-extraction, no transcription. The header is built the
   way process_audio builds it, with the *source run's* stored speaker legend,
-  and the compose step is ``audio_service.compose_from_validations`` — the same
+  and the compose step is ``summary_writer.compose_from_validations`` — the same
   function process_audio calls, not a copy of it.
 * **Every correction keeps the original.** ``gm_action`` plus
   ``gm_original_summary`` on the copied beat. A rewritten beat is narrated even
@@ -522,7 +522,13 @@ async def _compose(
     Returns ``(summary, record, model)``. Raises :class:`RecomposeError` when
     there is nothing to compose with or nothing came back.
     """
-    from app.services import audio_service, campaign_service, settings_service
+    from app.services import (
+        campaign_service,
+        llm_service,
+        settings_service,
+        summary_writer,
+        transcript_assembly,
+    )
     from app.services.game_system_service import resolve_system_prompt_context
     from app.services.speaker_service import format_legend
 
@@ -551,7 +557,7 @@ async def _compose(
     # A transcript in the bin (#680) is read for nothing, this included: the
     # pages it names are then not looked up, and people's own pronouns still go.
     transcript = readable_transcript(session)
-    header = audio_service.summary_header(
+    header = summary_writer.summary_header(
         campaign_name,
         game_system,
         session.canonical_names or [],
@@ -574,10 +580,10 @@ async def _compose(
     # Not from a transcript in the bin (#680): the stretches are then
     # simply not named, as for a session whose transcript has gone.
     if source.windows_failed and (transcript or "").strip():
-        windows = audio_service.extraction_windows(
-            audio_service.compact_transcript(transcript),
+        windows = summary_writer.extraction_windows(
+            transcript_assembly.compact_transcript(transcript),
             header,
-            audio_service.resolve_window(llm_cfg.context_tokens),
+            llm_service.resolve_window(llm_cfg.context_tokens),
         )
         missing_ranges = [
             windows[index].range_label
@@ -585,7 +591,7 @@ async def _compose(
             if 0 <= index < len(windows)
         ]
 
-    record = audio_service.SummarisationRecord(
+    record = summary_writer.SummarisationRecord(
         extraction_passes=source.extraction_passes,
         used_beats=True,
         # These describe the *beats*, which are the source's — no extraction
@@ -602,7 +608,7 @@ async def _compose(
         # hallucination_drops / name_snaps / vocabulary_style stay None: this
         # run did not transcribe, and None is "not measured on this run".
     )
-    summary = await audio_service.compose_from_validations(
+    summary = await summary_writer.compose_from_validations(
         session_beat_service.narratable_validations(copies),
         header=header,
         identities=identities,

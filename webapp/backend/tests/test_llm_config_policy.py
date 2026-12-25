@@ -181,7 +181,7 @@ async def test_merge_with_an_llm_does_not_warn(
     async def _fake_merge(existing, new, title, *args, **kwargs):
         return "Selle runs the Gilded Anchor and hides a ledger beneath the bar."
 
-    monkeypatch.setattr("app.services.audio_service.merge_lore_entry_body", _fake_merge)
+    monkeypatch.setattr("app.services.lore_writer.merge_lore_entry_body", _fake_merge)
     cfg = settings_service.LLMConfig(
         endpoint_url="http://llm.example.com:8090", api_key="", model="qwen3.5"
     )

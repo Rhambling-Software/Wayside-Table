@@ -18,7 +18,7 @@ from app.models.session_summary_version import SessionSummaryVersion
 from app.models.session_transcript_version import SessionTranscriptVersion
 from app.models.transcript_segment import TranscriptSegment
 from app.providers.llm import LLMConfig
-from app.services.audio_service import HighlightsExtraction
+from app.services.highlight_finder import HighlightsExtraction
 
 
 async def test_the_summary_runs_with_the_named_identities_and_publishes_like_discord(
@@ -97,9 +97,9 @@ async def test_the_summary_runs_with_the_named_identities_and_publishes_like_dis
             "app.services.settings_service.get_whisper_config",
             AsyncMock(return_value=None),
         ),
-        patch("app.services.audio_service.summarise", fake_summarise),
+        patch("app.services.summary_writer.summarise", fake_summarise),
         patch(
-            "app.services.audio_service.extract_highlights",
+            "app.services.highlight_finder.extract_highlights",
             AsyncMock(return_value=HighlightsExtraction(highlights=[])),
         ),
         patch("app.services.summary_events.on_session_summary_available", fan_out),

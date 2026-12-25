@@ -4,7 +4,7 @@ The seed writes rows rather than calling the services that would normally make
 them, because those services notify: creating a session queues a Celery task,
 confirming one publishes to the bot, a join emails the GM. The only app code
 called here is pure — ``series_service.iter_series_occurrences`` and
-``compute_occurrence_times`` for dates, ``audio_service.render_transcript_from_rows``
+``compute_occurrence_times`` for dates, ``transcript_assembly.render_transcript_from_rows``
 for the transcript text — and the tripwires in :mod:`demo.tripwires` prove the
 run stays quiet anyway. Lane 11's sheets are the one exception: they are made
 through the sheet services, which write rows and notify nobody
@@ -1421,7 +1421,7 @@ class Builder(WikiMixin, SheetsMixin):
     def _transcript(
         self, played: world.Played, script: SessionScript
     ) -> list[tuple[Segment, TranscriptSegment]]:
-        from app.services.audio_service import render_transcript_from_rows
+        from app.services.transcript_assembly import render_transcript_from_rows
 
         present = [c.key for c in self._present(played.number)]
         names = {None: "Dana", **{k: world.CHAR_BY_KEY[k].short for k in present}}

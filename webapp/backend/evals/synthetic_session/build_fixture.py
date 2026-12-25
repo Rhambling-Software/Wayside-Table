@@ -56,9 +56,9 @@ def _line_index(transcript: str) -> list[tuple[int, str, str]]:
     cannot resolve, and the beat is rejected as citing a line that was never
     spoken -- which is correct behaviour and a fixture bug, not a pipeline one.
     """
-    from app.services import audio_service, beat_service
+    from app.services import beat_service, transcript_assembly
 
-    transcript = audio_service.compact_transcript(transcript)
+    transcript = transcript_assembly.compact_transcript(transcript)
     out: list[tuple[int, str, str]] = []
     for line in transcript.splitlines():
         if not line.startswith("["):

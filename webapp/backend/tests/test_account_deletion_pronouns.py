@@ -28,10 +28,10 @@ from app.models.lore_entry import LoreEntry
 from app.models.user import TOMBSTONE_USER_ID, User
 from app.services import (
     account_deletion_service,
-    audio_service,
     campaign_character_service,
     pronoun_context,
     session_beat_service,
+    summary_writer,
 )
 from app.services.speaker_service import SpeakerIdentity
 from app.tasks.recording_tasks import _persist_summarisation_run
@@ -85,7 +85,7 @@ async def test_deleting_an_account_leaves_no_pronouns_behind(
     await _persist_summarisation_run(
         db,
         session,
-        record=audio_service.SummarisationRecord(
+        record=summary_writer.SummarisationRecord(
             validations=[], extraction_passes=1, used_beats=True
         ),
         identities=[

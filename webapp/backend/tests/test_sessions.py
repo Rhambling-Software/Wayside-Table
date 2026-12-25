@@ -410,7 +410,7 @@ async def test_generate_name_options_rejects_an_unknown_style(
     assert resp.status_code == 422
 
 
-@patch("app.services.audio_service.summarise", new_callable=AsyncMock)
+@patch("app.services.summary_writer.summarise", new_callable=AsyncMock)
 @patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
 async def test_select_canonical_name_leaves_the_summary_alone(
     mock_llm_config,

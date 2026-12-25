@@ -73,19 +73,19 @@ async def test_the_draft_tools_show_the_model_the_partys_name(api, world, db):
             "rephrase",
             draft_service.start_rephrase_draft,
             {"directives": None, "requested_by": None},
-            "app.services.audio_service.rephrase_lore_entry_body",
+            "app.services.lore_writer.rephrase_lore_entry_body",
         ),
         (
             "expand_backstory",
             draft_service.start_expand_backstory_draft,
             {"directives": None, "requested_by": None},
-            "app.services.audio_service.expand_lore_entry_backstory",
+            "app.services.lore_writer.expand_lore_entry_backstory",
         ),
         (
             "promote",
             draft_service.start_promote_draft,
             {"source_text": "It hums.", "requested_by": None},
-            "app.services.audio_service.promote_lore_entry_body",
+            "app.services.lore_writer.promote_lore_entry_body",
         ),
     )
     for mode, start, kwargs, target in cases:
@@ -124,7 +124,7 @@ async def test_an_identified_page_is_shown_to_the_model_as_before(api, world, db
                 db, entry, directives=None, requested_by=None
             )
         model = AsyncMock(return_value="Rewritten.")
-        with patch("app.services.audio_service.rephrase_lore_entry_body", new=model):
+        with patch("app.services.lore_writer.rephrase_lore_entry_body", new=model):
             await _run_worker(db, draft.id)
         assert shown in repr(model.await_args)
         await draft_service.discard_draft(db, draft)
@@ -148,7 +148,7 @@ async def test_a_merge_draft_shows_the_model_the_partys_name_and_writes_the_true
     assert draft.current_title == TRUE
 
     model = AsyncMock(return_value="A plain silver band, cold from the tide.")
-    with patch("app.services.audio_service.merge_lore_entry_body", new=model):
+    with patch("app.services.lore_writer.merge_lore_entry_body", new=model):
         await _run_worker(db, draft.id)
     prompt = repr(model.await_args)
     assert KNOWN in prompt
@@ -190,7 +190,7 @@ async def test_the_relationship_prompt_names_a_page_as_the_table_does(
     with patch(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
-    ), patch("app.services.audio_service.generate_structured_text", new=capture):
+    ), patch("app.services.llm_service.generate_structured_text", new=capture):
         await wiki_tasks._propose_lore_relationships_async(str(world.campaign.id))
 
     assert len(prompts) == 1

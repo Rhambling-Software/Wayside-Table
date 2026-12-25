@@ -1,7 +1,7 @@
 """Tests for next-session title suggestions (#23).
 
 Covers three layers:
-  * ``audio_service.generate_session_titles`` in isolation — the LLM call
+  * ``lore_writer.generate_session_titles`` in isolation — the LLM call
     (``generate_structured_text``) is monkeypatched, following the
     ``test_highlights.py::_run`` convention, so no network or DB is needed.
   * The campaign endpoints (GET stored suggestions / POST regenerate).
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
-from app.services import audio_service
+from app.services import llm_service, lore_writer
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
 
 
@@ -44,23 +44,23 @@ def _target(
     )
 
 
-# ── Generator: audio_service.generate_session_titles ─────────────────────────
+# ── Generator: lore_writer.generate_session_titles ─────────────────────────
 
 
 async def _run(fake_response: str, **kwargs):
     async def _fake_generate(*args, **_kw):
         return fake_response
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate
+    orig = llm_service.generate_structured_text
+    lore_writer.generate_structured_text = _fake_generate
     try:
-        return await audio_service.generate_session_titles(
+        return await lore_writer.generate_session_titles(
             "Campaign context: the party just stormed the Obsidian Keep.",
             _target("http://llm.local", api_key="", model="model"),
             **kwargs,
         )
     finally:
-        audio_service.generate_structured_text = orig
+        lore_writer.generate_structured_text = orig
 
 
 async def test_valid_json_yields_parsed_suggestions():
@@ -145,14 +145,14 @@ async def test_llm_exception_returns_empty_list_never_raises():
     async def _boom(*args, **kwargs):
         raise RuntimeError("endpoint down")
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _boom
+    orig = llm_service.generate_structured_text
+    lore_writer.generate_structured_text = _boom
     try:
-        results = await audio_service.generate_session_titles(
+        results = await lore_writer.generate_session_titles(
             "context", _target("http://llm.local", api_key="", model="model")
         )
     finally:
-        audio_service.generate_structured_text = orig
+        lore_writer.generate_structured_text = orig
     assert results == []
 
 
@@ -256,7 +256,7 @@ async def test_task_stores_suggestions_on_campaign(
             new=AsyncMock(return_value=fake_llm_cfg),
         ),
         patch(
-            "app.services.audio_service.generate_session_titles",
+            "app.services.lore_writer.generate_session_titles",
             new=AsyncMock(
                 return_value=[{"title": "The Obsidian Gambit", "description": "d"}]
             ),
@@ -322,7 +322,7 @@ async def test_confirmed_session_with_summary_is_included_in_context(
             new=AsyncMock(return_value=fake_llm_cfg),
         ),
         patch(
-            "app.services.audio_service.generate_session_titles",
+            "app.services.lore_writer.generate_session_titles",
             new=_fake_generate_session_titles,
         ),
     ):
@@ -351,7 +351,7 @@ async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
             new=AsyncMock(return_value=fake_llm_cfg),
         ),
         patch(
-            "app.services.audio_service.generate_session_titles",
+            "app.services.lore_writer.generate_session_titles",
             new=AsyncMock(side_effect=RuntimeError("LLM timeout")),
         ),
     ):
@@ -388,7 +388,7 @@ async def test_the_task_gives_the_titles_the_characters_pronouns_block(
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=_target("http://llm.local", model="m")),
         ),
-        patch("app.services.audio_service.generate_session_titles", new=_titles),
+        patch("app.services.lore_writer.generate_session_titles", new=_titles),
     ):
         await _generate_session_title_suggestions_async(str(campaign.id))
 

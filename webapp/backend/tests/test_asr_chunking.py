@@ -36,13 +36,13 @@ from app.providers.errors import ProviderInputTooLargeError
 from app.services import audio_service
 from app.services.audio_service import (
     SpanWindow,
-    Track,
     provider_max_span_seconds,
     split_oversized_spans,
     track_exceeds_provider_limits,
     transcribe_track_vad,
     transcribe_with_optional_vad,
 )
+from app.services.recorded_tracks import Track
 from app.services.settings_service import VADConfig
 
 # ── What the declared limits mean in seconds ──────────────────────────────────

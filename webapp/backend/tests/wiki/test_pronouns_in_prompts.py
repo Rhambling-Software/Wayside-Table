@@ -35,14 +35,18 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.platform_link import PlatformLink, PlatformType
 from app.providers.llm import LLMConfig
 from app.services import (
-    audio_service,
     beat_service,
     draft_service,
+    ask_service,
     generation_service,
+    highlight_finder,
+    llm_service,
     lore_service,
+    lore_writer,
     pronoun_context,
     settings_service,
     summary_recompose_service,
+    summary_writer,
 )
 from app.services.pronoun_context import (
     CHARACTERS_HEADING,
@@ -491,14 +495,14 @@ async def test_the_header_carries_the_block_after_the_legend(db, world):
     block = await _block(db, world)
     legend = format_legend(IDENTITIES)
 
-    header = audio_service.summary_header(
+    header = summary_writer.summary_header(
         "The Amberwake Accord", None, [], legend, block
     )
     assert header.endswith(legend + block)
     # Unchanged for a campaign nobody has set any in.
-    assert audio_service.summary_header(
+    assert summary_writer.summary_header(
         "The Amberwake Accord", None, [], legend
-    ) == audio_service.summary_header("The Amberwake Accord", None, [], legend, "")
+    ) == summary_writer.summary_header("The Amberwake Accord", None, [], legend, "")
 
 
 async def test_event_extraction_and_the_compose_are_both_told(db, world, monkeypatch):
@@ -517,9 +521,9 @@ async def test_event_extraction_and_the_compose_are_both_told(db, world, monkeyp
         return "Wren Halloway asked the hooded stranger her name."
 
     monkeypatch.setattr(beat_service, "extract_beats", extract)
-    monkeypatch.setattr(audio_service, "_dispatch_prose", dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", dispatch)
 
-    await audio_service.summarise(
+    await summary_writer.summarise(
         TRANSCRIPT,
         "The Amberwake Accord",
         None,
@@ -543,8 +547,8 @@ async def test_the_prose_summary_is_told(db, world, monkeypatch):
         prompts.append(prompt)
         return "A summary."
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", dispatch)
-    await audio_service.summarise(
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", dispatch)
+    await summary_writer.summarise(
         TRANSCRIPT,
         "The Amberwake Accord",
         None,
@@ -564,9 +568,9 @@ async def test_the_key_moments_are_told(db, world, monkeypatch):
     await _wiki_people(db, world)
     block = await _block(db, world)
     prompts, model = _capture('{"quotes": [], "moments": []}')
-    monkeypatch.setattr(audio_service, "generate_structured_text", model)
+    monkeypatch.setattr(highlight_finder, "generate_structured_text", model)
 
-    await audio_service.extract_highlights(
+    await highlight_finder.extract_highlights(
         TRANSCRIPT, "The Amberwake Accord", None, FAKE_LLM, pronoun_notes=block
     )
     assert prompts
@@ -595,11 +599,11 @@ def test_process_audio_hands_the_block_to_both(seam, monkeypatch):  # noqa: F811
 
     async def highlights(*a, **kw):
         given["moments"] = kw.get("pronoun_notes")
-        return audio_service.HighlightsExtraction(highlights=[])
+        return highlight_finder.HighlightsExtraction(highlights=[])
 
     monkeypatch.setattr(pronoun_context, "notes", notes)
-    monkeypatch.setattr(audio_service, "summarise", summarise)
-    monkeypatch.setattr(audio_service, "extract_highlights", highlights)
+    monkeypatch.setattr(summary_writer, "summarise", summarise)
+    monkeypatch.setattr(highlight_finder, "extract_highlights", highlights)
 
     process_audio.run(session_id, "/audio/session", "", "", 600)
 
@@ -620,7 +624,7 @@ async def test_a_recompose_reads_them_again_and_stores_none(db, world):
     await recording_tasks._persist_summarisation_run(
         db,
         session,
-        record=audio_service.SummarisationRecord(
+        record=summary_writer.SummarisationRecord(
             validations=[], extraction_passes=2, used_beats=True
         ),
         identities=IDENTITIES,
@@ -641,7 +645,7 @@ async def test_a_recompose_reads_them_again_and_stores_none(db, world):
     compose = AsyncMock(return_value="A corrected summary.")
     with patch.object(
         settings_service, "get_llm_config", new=AsyncMock(return_value=FAKE_LLM)
-    ), patch.object(audio_service, "compose_from_validations", new=compose):
+    ), patch.object(summary_writer, "compose_from_validations", new=compose):
         await summary_recompose_service._compose(db, session, source, [])
 
     header = compose.await_args.kwargs["header"]
@@ -669,7 +673,7 @@ async def test_the_single_pass_suggestions_prompt_is_told(db, world):
 
     with patch.object(
         settings_service, "require_llm_config", new=AsyncMock(return_value=FAKE_LLM)
-    ), patch.object(audio_service, "generate_structured_text", new=model):
+    ), patch.object(llm_service, "generate_structured_text", new=model):
         await lore_service.generate_session_lore_proposals(db, world.played)
 
     prompt = prompts[0]
@@ -698,12 +702,12 @@ async def test_the_single_pass_suggestions_prompt_is_told(db, world):
 
 async def test_the_extractor_is_told(monkeypatch):
     prompts, model = _capture()
-    monkeypatch.setattr(audio_service, "generate_structured_text", model)
-    await audio_service.extract_lore_from_chunk(
+    monkeypatch.setattr(lore_writer, "generate_structured_text", model)
+    await lore_writer.extract_lore_from_chunk(
         "A chunk.", FAKE_LLM, pronoun_notes="THE BLOCK\n\n"
     )
     assert prompts[0] == "THE BLOCK\n\nSession chunk:\nA chunk."
-    await audio_service.extract_lore_from_chunk("A chunk.", FAKE_LLM)
+    await lore_writer.extract_lore_from_chunk("A chunk.", FAKE_LLM)
     assert prompts[1] == "Session chunk:\nA chunk."
 
 
@@ -765,7 +769,7 @@ def test_the_chunk_task_reads_the_block_for_its_chunk(task_db, monkeypatch):
         return "THE BLOCK\n\n"
 
     monkeypatch.setattr(pronoun_context, "notes", notes)
-    monkeypatch.setattr(audio_service, "generate_structured_text", model)
+    monkeypatch.setattr(lore_writer, "generate_structured_text", model)
 
     wiki_tasks.lore_chunk_extract.run(str(task_db.session.id), 0, TRANSCRIPT)
 
@@ -808,7 +812,7 @@ def test_the_match_task_gives_each_page_its_own_and_the_characters(
 
     monkeypatch.setattr(pronoun_context, "notes", notes)
     monkeypatch.setattr(lore_service, "list_lore_entries", entries)
-    monkeypatch.setattr(audio_service, "generate_structured_text", model)
+    monkeypatch.setattr(lore_writer, "generate_structured_text", model)
 
     wiki_tasks.lore_match_category.run(
         str(task_db.session.id),
@@ -851,7 +855,7 @@ async def test_ask_is_told_the_characters_and_each_pages_own(db, world, bot_clie
 
     with patch.object(
         settings_service, "get_llm_config", new=AsyncMock(return_value=FAKE_LLM)
-    ), patch.object(audio_service, "preflight_prompt", new=preflight):
+    ), patch.object(ask_service, "preflight_prompt", new=preflight):
         response = await bot_client.post(
             "/api/bot/guilds/guild-pronouns/sessions/ask",
             json={"question": "Who is Captain Ilse, and who is the hooded stranger?"},
@@ -926,7 +930,7 @@ async def test_the_draft_tools_are_told_the_pages_own(api, world, db):
         with patch("app.services.draft_service._enqueue_llm_task"):
             draft = await start()
         prompts, model = _capture("Captain Ilse Varn runs the Amber Gull.")
-        with patch.object(audio_service, "generate_structured_text", new=model):
+        with patch.object(lore_writer, "generate_structured_text", new=model):
             await _run_worker(db, draft.id)
         assert len(prompts) == 1, draft.mode
         assert line in prompts[0], draft.mode
@@ -951,7 +955,7 @@ async def test_a_direct_approval_merge_is_told_the_pages_own(api, world, db):
     db.add(proposal)
     await db.flush()
     prompts, model = _capture("Captain Ilse Varn runs the Amber Gull.")
-    with patch.object(audio_service, "generate_structured_text", new=model):
+    with patch.object(lore_writer, "generate_structured_text", new=model):
         await lore_service.approve_lore_proposal(db, proposal, llm_cfg=FAKE_LLM)
     assert (
         "Pronouns of Captain Ilse Varn: they/them (they, them, their, theirs, themselves)."
@@ -967,7 +971,7 @@ async def test_a_page_with_none_adds_nothing_to_a_draft_prompt(api, world, db):
             db, page, directives=None, requested_by=None
         )
     prompts, model = _capture("Hesper Coyle keeps the light.")
-    with patch.object(audio_service, "generate_structured_text", new=model):
+    with patch.object(lore_writer, "generate_structured_text", new=model):
         await _run_worker(db, draft.id)
     assert "Pronouns" not in prompts[0]
     assert prompts[0].startswith("Entry title: Hesper Coyle\n\nCurrent body:\n")
@@ -991,7 +995,7 @@ async def test_an_unidentified_pages_own_are_under_the_partys_name(api, world, d
             db, page, directives=None, requested_by=None
         )
     prompts, model = _capture("It wears a hood.")
-    with patch.object(audio_service, "generate_structured_text", new=model):
+    with patch.object(lore_writer, "generate_structured_text", new=model):
         await _run_worker(db, draft.id)
     assert "Pronouns of The hooded stranger: it/its." in prompts[0]
     assert "Vess" not in prompts[0]
@@ -1005,7 +1009,7 @@ async def test_the_one_line_page_summary_is_told(api, world, db, same_task_sessi
     with patch(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
-    ), patch.object(audio_service, "generate_structured_text", new=model):
+    ), patch.object(llm_service, "generate_structured_text", new=model):
         await wiki_tasks._generate_lore_entry_summary_async(created["id"])
     assert (
         "Title: Captain Ilse Varn\n\nPronouns of Captain Ilse Varn: they/them (they, them, their, theirs, themselves). "
@@ -1024,7 +1028,7 @@ async def test_the_one_line_page_summary_never_reads_the_gms_part(
     with patch(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=FAKE_LLM),
-    ), patch.object(audio_service, "generate_structured_text", new=model):
+    ), patch.object(llm_service, "generate_structured_text", new=model):
         await wiki_tasks._generate_lore_entry_summary_async(created["id"])
     assert "A surveyor." in prompts[-1]
     assert "spy" not in prompts[-1]

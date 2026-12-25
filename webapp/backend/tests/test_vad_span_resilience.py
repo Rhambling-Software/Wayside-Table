@@ -24,7 +24,7 @@ import pytest
 
 from app.providers.errors import ProviderRateLimitError
 from app.services import audio_service
-from app.services.audio_service import Track
+from app.services.recorded_tracks import Track
 from app.services.transcription_losses import FAILED_IN_A_ROW, TranscriptionLosses
 
 

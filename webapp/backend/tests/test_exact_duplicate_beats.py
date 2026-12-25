@@ -20,8 +20,8 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.providers.llm import LLMConfig
-from app.services import audio_service, beat_service, session_beat_service
-from app.services.audio_service import SummarisationRecord, TranscriptWindow
+from app.services import beat_service, session_beat_service, summary_writer
+from app.services.summary_writer import SummarisationRecord, TranscriptWindow
 from app.services.beat_service import (
     DEDUPE_EXACT_DUPLICATE,
     DEDUPE_SAME_EVENT,
@@ -211,7 +211,7 @@ async def _gather(extract, record):
         start_label="00:00:00",
         end_label="00:00:40",
     )
-    return await audio_service.gather_validated_beats(
+    return await summary_writer.gather_validated_beats(
         [window],
         "Campaign: X\n\n",
         extract=extract,
@@ -277,13 +277,13 @@ def prose(monkeypatch):
     async def _dispatch(prompt, *, target, system_prompt, record=None):
         return "Kira and Bryn shoved the door open."
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", _dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", _dispatch)
 
 
 async def test_a_prose_mode_run_records_none(prose):
     record = SummarisationRecord()
 
-    await audio_service.summarise(
+    await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,
@@ -308,7 +308,7 @@ async def test_a_run_that_fell_back_to_prose_keeps_its_count(prose, monkeypatch)
     monkeypatch.setattr(beat_service, "extract_beats", _extract)
     record = SummarisationRecord()
 
-    await audio_service.summarise(
+    await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,

@@ -24,14 +24,14 @@ from app.providers.llm import LLMConfig
 
 
 def test_rephrase_prompt_preserves_wiki_links_and_markdown():
-    from app.services.audio_service import _LORE_REPHRASE_SYSTEM_PROMPT
+    from app.services.lore_writer import _LORE_REPHRASE_SYSTEM_PROMPT
 
     assert "[[Title]]" in _LORE_REPHRASE_SYSTEM_PROMPT
     assert "markdown" in _LORE_REPHRASE_SYSTEM_PROMPT.lower()
 
 
 def test_merge_prompt_preserves_wiki_links_and_markdown():
-    from app.services.audio_service import _LORE_MERGE_SYSTEM_PROMPT
+    from app.services.lore_writer import _LORE_MERGE_SYSTEM_PROMPT
 
     assert "[[Title]]" in _LORE_MERGE_SYSTEM_PROMPT
     assert "markdown" in _LORE_MERGE_SYSTEM_PROMPT.lower()
@@ -420,7 +420,7 @@ async def test_worker_rephrase_writes_llm_result(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=fake_llm_cfg),
     ), patch(
-        "app.services.audio_service.rephrase_lore_entry_body",
+        "app.services.lore_writer.rephrase_lore_entry_body",
         new=AsyncMock(return_value="Concise rephrased body."),
     ):
         await run_lore_entry_draft_generation(db, draft.id)
@@ -468,7 +468,7 @@ async def test_worker_merge_uses_proposal_body(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=fake_llm_cfg),
     ), patch(
-        "app.services.audio_service.merge_lore_entry_body",
+        "app.services.lore_writer.merge_lore_entry_body",
         new=merge_mock,
     ):
         await run_lore_entry_draft_generation(db, draft.id)
@@ -498,11 +498,11 @@ _MERGE_CFG = LLMConfig(
 
 async def test_the_merge_asks_for_an_uncapped_reply():
     """A cap let a thinking model spend it all before answering (#1195)."""
-    from app.services import audio_service
+    from app.services import lore_writer
 
     model = AsyncMock(return_value="Merged.")
-    with patch.object(audio_service, "generate_structured_text", new=model):
-        out = await audio_service.merge_lore_entry_body(
+    with patch.object(lore_writer, "generate_structured_text", new=model):
+        out = await lore_writer.merge_lore_entry_body(
             "Old.", "New.", "Tavern", _MERGE_CFG
         )
     assert out == "Merged."
@@ -514,10 +514,10 @@ async def test_the_merge_asks_for_an_uncapped_reply():
     [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))],
 )
 async def test_the_direct_approval_still_falls_back_to_an_append(reply):
-    from app.services import audio_service
+    from app.services import lore_writer
 
-    with patch.object(audio_service, "generate_structured_text", new=reply):
-        out = await audio_service.merge_lore_entry_body(
+    with patch.object(lore_writer, "generate_structured_text", new=reply):
+        out = await lore_writer.merge_lore_entry_body(
             "Old.", "New.", "Tavern", _MERGE_CFG
         )
     assert out == "Old.\n\nNew."
@@ -528,11 +528,11 @@ async def test_the_direct_approval_still_falls_back_to_an_append(reply):
     [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))],
 )
 async def test_without_the_fallback_a_failed_merge_raises(reply):
-    from app.services import audio_service
+    from app.services import lore_writer
 
-    with patch.object(audio_service, "generate_structured_text", new=reply):
+    with patch.object(lore_writer, "generate_structured_text", new=reply):
         with pytest.raises(RuntimeError):
-            await audio_service.merge_lore_entry_body(
+            await lore_writer.merge_lore_entry_body(
                 "Old.", "New.", "Tavern", _MERGE_CFG, fallback_append=False
             )
 
@@ -542,7 +542,7 @@ async def test_a_merge_draft_whose_model_returns_nothing_fails_unchanged(
 ):
     """The draft fails with its seed untouched, so the GM can start it over,
     rather than reading an append as a merge (#1195)."""
-    from app.services import audio_service, draft_service
+    from app.services import draft_service, lore_writer
     from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     target = await _make_entry(db, campaign, title="Tavern", body="Existing body.")
@@ -565,7 +565,7 @@ async def test_a_merge_draft_whose_model_returns_nothing_fails_unchanged(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=_MERGE_CFG),
     ), patch.object(
-        audio_service, "generate_structured_text", new=AsyncMock(return_value="")
+        lore_writer, "generate_structured_text", new=AsyncMock(return_value="")
     ):
         await run_lore_entry_draft_generation(db, draft.id)
 
@@ -599,7 +599,7 @@ async def test_worker_records_failure_on_llm_error(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=fake_llm_cfg),
     ), patch(
-        "app.services.audio_service.rephrase_lore_entry_body",
+        "app.services.lore_writer.rephrase_lore_entry_body",
         new=AsyncMock(side_effect=RuntimeError("LLM exploded")),
     ):
         await run_lore_entry_draft_generation(db, draft.id)
@@ -666,19 +666,19 @@ async def test_a_draft_cut_short_fails_with_the_page_untouched(
 
 @pytest.mark.parametrize("helper", ["merge", "rephrase", "expand", "promote"])
 async def test_no_page_text_is_taken_from_a_reply_cut_short(helper):
-    from app.services import audio_service
+    from app.services import lore_writer
     from app.services.llm_service import ReplyCutShort
 
     cfg = _CUT_SHORT_CFG
     call = {
-        "merge": lambda: audio_service.merge_lore_entry_body(
+        "merge": lambda: lore_writer.merge_lore_entry_body(
             "Old.", "New.", "Mill", cfg, fallback_append=False
         ),
-        "rephrase": lambda: audio_service.rephrase_lore_entry_body("Old.", "Mill", cfg),
-        "expand": lambda: audio_service.expand_lore_entry_backstory(
+        "rephrase": lambda: lore_writer.rephrase_lore_entry_body("Old.", "Mill", cfg),
+        "expand": lambda: lore_writer.expand_lore_entry_backstory(
             "Old.", "Mill", "npc", None, None, cfg
         ),
-        "promote": lambda: audio_service.promote_lore_entry_body(
+        "promote": lambda: lore_writer.promote_lore_entry_body(
             "Old.", "New.", "Mill", "npc", "", cfg
         ),
     }[helper]
@@ -687,10 +687,10 @@ async def test_no_page_text_is_taken_from_a_reply_cut_short(helper):
 
 
 async def test_a_direct_merge_cut_short_appends_instead():
-    from app.services import audio_service
+    from app.services import lore_writer
 
     with _cut_short_transport():
-        out = await audio_service.merge_lore_entry_body(
+        out = await lore_writer.merge_lore_entry_body(
             "Old.", "New.", "Mill", _CUT_SHORT_CFG
         )
     assert out == "Old.\n\nNew."
@@ -748,7 +748,7 @@ async def test_a_player_can_do_nothing_with_a_draft(
 async def test_a_gm_block_in_a_draft_is_kept_and_never_sent(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
-    from app.services import audio_service, draft_service
+    from app.services import draft_service, lore_writer
     from app.tasks.wiki_tasks import run_lore_entry_draft_generation
 
     entry = await _make_entry(db, campaign)
@@ -764,7 +764,7 @@ async def test_a_gm_block_in_a_draft_is_kept_and_never_sent(
     with patch(
         "app.services.settings_service.get_llm_config",
         new=AsyncMock(return_value=_CUT_SHORT_CFG),
-    ), patch.object(audio_service, "generate_structured_text", new=model):
+    ), patch.object(lore_writer, "generate_structured_text", new=model):
         await run_lore_entry_draft_generation(db, draft.id)
 
     model.assert_awaited_once()

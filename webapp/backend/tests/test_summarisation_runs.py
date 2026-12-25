@@ -14,7 +14,7 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_beat import SessionBeat, SummarisationRun
 from app.models.user import User
-from app.services.audio_service import SummarisationRecord
+from app.services.summary_writer import SummarisationRecord
 from app.services.beat_service import Beat, BeatValidation
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity
 from app.tasks.recording_tasks import _persist_summarisation_run

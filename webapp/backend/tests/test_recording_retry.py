@@ -89,16 +89,16 @@ def _run(seam, **kwargs):
 
 @pytest.mark.parametrize("case", ["silent", "short", "badjson", "listjson", "nowav"])
 def test_an_early_failure_is_shown_as_failed(seam, monkeypatch, case):
-    from app.services import audio_service
+    from app.services import recorded_tracks, transcript_assembly
 
     if case == "silent":
-        monkeypatch.setattr(audio_service, "drop_silent_tracks", lambda t: ([], t))
+        monkeypatch.setattr(recorded_tracks, "drop_silent_tracks", lambda t: ([], t))
     elif case == "short":
 
         def _short(*a, **k):
             raise RuntimeError("Track durations do not cover the session")
 
-        monkeypatch.setattr(audio_service, "check_tracks_cover_session", _short)
+        monkeypatch.setattr(transcript_assembly, "check_tracks_cover_session", _short)
     elif case == "badjson":
         (seam["dir"] / "speakers.json").write_text("{trunc")
     elif case == "listjson":
@@ -114,11 +114,11 @@ def test_an_early_failure_is_shown_as_failed(seam, monkeypatch, case):
 
 
 def test_a_failed_summary_keeps_the_transcript(seam, monkeypatch):
-    from app.services import audio_service
+    from app.services import summary_writer
 
     _count_asr(monkeypatch)
     monkeypatch.setattr(
-        audio_service, "summarise", AsyncMock(side_effect=RuntimeError("no memory"))
+        summary_writer, "summarise", AsyncMock(side_effect=RuntimeError("no memory"))
     )
     with pytest.raises(RuntimeError):
         _run(seam)
@@ -227,7 +227,7 @@ def worker(engine, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("how", ["connection", "statement"])
 def test_a_database_error_still_marks_the_session_failed(worker, monkeypatch, how):
-    from app.services import audio_service
+    from app.services import summary_writer
     from app.tasks.recording_tasks import process_audio
 
     async def _break(*a, **k):
@@ -242,7 +242,7 @@ def test_a_database_error_still_marks_the_session_failed(worker, monkeypatch, ho
         await asyncio.sleep(0.2)
         await db.execute(text("select 1"))
 
-    monkeypatch.setattr(audio_service, "summarise", _break)
+    monkeypatch.setattr(summary_writer, "summarise", _break)
     with pytest.raises(Exception):
         process_audio.run(worker["id"], "/audio/session", "", "", 300)
     session = worker["read"]()
@@ -252,12 +252,12 @@ def test_a_database_error_still_marks_the_session_failed(worker, monkeypatch, ho
 
 
 def test_an_llm_blip_does_not_transcribe_again_or_cry_failure(worker, monkeypatch):
-    from app.services import audio_service
+    from app.services import summary_writer
     from app.tasks.recording_tasks import process_audio
 
     runs = _count_asr(monkeypatch)
     monkeypatch.setattr(
-        audio_service, "summarise", AsyncMock(side_effect=httpx.ConnectError("down"))
+        summary_writer, "summarise", AsyncMock(side_effect=httpx.ConnectError("down"))
     )
     process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
     assert len(runs) == 1
@@ -265,7 +265,7 @@ def test_an_llm_blip_does_not_transcribe_again_or_cry_failure(worker, monkeypatc
 
 
 def test_a_retry_keeps_the_edit_a_gm_made_meanwhile(worker, monkeypatch):
-    from app.services import audio_service
+    from app.services import summary_writer
     from app.tasks.recording_tasks import process_audio
 
     runs = _count_asr(monkeypatch)
@@ -281,7 +281,7 @@ def test_a_retry_keeps_the_edit_a_gm_made_meanwhile(worker, monkeypatch):
             raise httpx.ConnectError("down")
         return "the summary"
 
-    monkeypatch.setattr(audio_service, "summarise", _summary)
+    monkeypatch.setattr(summary_writer, "summarise", _summary)
     process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
     session = worker["read"]()
     assert len(runs) == 1
@@ -297,7 +297,7 @@ def test_a_summary_written_on_a_retry_still_says_what_was_lost(
     worker, monkeypatch, gm_wrote_one
 ):
     """The transcription is not done again, so what it found is read back (#1794)."""
-    from app.services import audio_service
+    from app.services import audio_service, summary_writer
     from app.tasks import recording_tasks
     from app.tasks.recording_tasks import process_audio
 
@@ -316,7 +316,7 @@ def test_a_summary_written_on_a_retry_still_says_what_was_lost(
 
     monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", _one_clip_lost)
     monkeypatch.setattr(
-        audio_service,
+        summary_writer,
         "summarise",
         AsyncMock(side_effect=[httpx.ConnectError("down"), "the summary"]),
     )
@@ -371,12 +371,12 @@ async def test_only_the_newest_transcription_is_read_back(
 def test_a_finished_run_delivered_twice_does_not_write_its_summary_again(
     worker, monkeypatch
 ):
-    from app.services import audio_service
+    from app.services import summary_writer
     from app.tasks.recording_tasks import process_audio
 
     _count_asr(monkeypatch)
     summary = AsyncMock(return_value="the summary")
-    monkeypatch.setattr(audio_service, "summarise", summary)
+    monkeypatch.setattr(summary_writer, "summarise", summary)
     process_audio.run(worker["id"], "/audio/session", "", "", 300)
     assert worker["read"]().audio_processing_status == READY
     calls = summary.await_count

@@ -30,7 +30,7 @@ import pytest
 
 from app.models.lore_extract_cache import LoreExtractCache
 from app.providers.llm import LLMConfig
-from app.services import audio_service, settings_service
+from app.services import lore_writer, settings_service
 from app.services.llm_service import (
     ContextWindowExceededError,
     effective_prompt_budget_tokens,
@@ -132,7 +132,7 @@ def test_a_rejected_chunk_is_rechunked_and_retried_once(
             {"title": f"Thing {len(calls)}", "entry_type": "concept", "description": ""}
         ]
 
-    monkeypatch.setattr(audio_service, "extract_lore_from_chunk", _extract)
+    monkeypatch.setattr(lore_writer, "extract_lore_from_chunk", _extract)
 
     lore_chunk_extract.run(session_id, 0, chunk_text)
 
@@ -153,7 +153,7 @@ def test_a_rejected_chunk_whose_retry_also_fails_re_raises(
     async def _always_rejects(chunk, target, *, pronoun_notes=""):
         raise _rejection(estimated_tokens=200, n_prompt_tokens=4000)
 
-    monkeypatch.setattr(audio_service, "extract_lore_from_chunk", _always_rejects)
+    monkeypatch.setattr(lore_writer, "extract_lore_from_chunk", _always_rejects)
 
     # .run() bypasses Celery's retry machinery entirely and calls the task
     # body directly, so a re-raised exception surfaces as whatever
@@ -181,7 +181,7 @@ def test_the_rejection_calibrates_the_endpoint(fake_db, llm_target, monkeypatch)
             raise _rejection(estimated_tokens=200, n_prompt_tokens=8000)
         return []
 
-    monkeypatch.setattr(audio_service, "extract_lore_from_chunk", _extract)
+    monkeypatch.setattr(lore_writer, "extract_lore_from_chunk", _extract)
 
     lore_chunk_extract.run(session_id, 0, chunk_text)
 

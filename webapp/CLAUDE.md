@@ -202,7 +202,7 @@ Routers are mounted in `main.py`:
 |---|---|---|
 | `/auth` | `routers/auth.py` | Browser (OIDC flow) |
 | `/api` | `routers/users.py` | Frontend + admin |
-| `/api/campaigns` | `routers/campaigns.py` | Frontend |
+| `/api/campaigns` | `routers/campaigns.py`, `campaign_*.py`, `lore*.py`, `wiki_tools.py`, `ledger.py`, `workbench.py` | Frontend. Routes are matched in the order `main.py` mounts them (`tests/test_routes_resolve.py`, #1669) |
 | `/api` | `routers/sessions.py` | Frontend |
 | `/api` | `routers/timeslots.py` | Frontend |
 | `/api` | `routers/votes.py` | Frontend |

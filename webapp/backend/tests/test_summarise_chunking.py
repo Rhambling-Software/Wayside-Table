@@ -14,8 +14,8 @@ timeline, and these tests exist to show this design does not work that way.
 
 import pytest
 
-from app.services import audio_service
-from app.services.audio_service import split_transcript_windows
+from app.services import summary_writer
+from app.services.summary_writer import split_transcript_windows
 from app.services.llm_service import estimate_tokens
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
 
@@ -159,28 +159,28 @@ def recorded_calls(monkeypatch):
         record=None,
     ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
-        if system_prompt is audio_service._REDUCE_SYSTEM_PROMPT:
+        if system_prompt is summary_writer._REDUCE_SYSTEM_PROMPT:
             return "The final summary."
         return f"notes for call {len(calls)}"
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
     return calls
 
 
 async def test_a_transcript_that_fits_is_sent_in_one_call(recorded_calls):
-    result = await audio_service.summarise(
+    result = await summary_writer.summarise(
         _transcript(5),
         "Campaign",
         None,
         _target("http://llm.example", context_tokens=1_000_000),
     )
     assert len(recorded_calls) == 1
-    assert recorded_calls[0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
+    assert recorded_calls[0]["system_prompt"] is summary_writer._SUMMARISE_SYSTEM_PROMPT
     assert result
 
 
 async def test_an_oversized_transcript_is_mapped_then_reduced(recorded_calls):
-    result = await audio_service.summarise(
+    result = await summary_writer.summarise(
         _transcript(400),
         "Campaign",
         None,
@@ -188,15 +188,15 @@ async def test_an_oversized_transcript_is_mapped_then_reduced(recorded_calls):
     )
 
     systems = [c["system_prompt"] for c in recorded_calls]
-    assert systems.count(audio_service._REDUCE_SYSTEM_PROMPT) == 1
-    assert systems[-1] is audio_service._REDUCE_SYSTEM_PROMPT, "reduce must run last"
-    assert systems.count(audio_service._WINDOW_SYSTEM_PROMPT) >= 2
+    assert systems.count(summary_writer._REDUCE_SYSTEM_PROMPT) == 1
+    assert systems[-1] is summary_writer._REDUCE_SYSTEM_PROMPT, "reduce must run last"
+    assert systems.count(summary_writer._WINDOW_SYSTEM_PROMPT) >= 2
     assert result == "The final summary."
 
 
 async def test_every_window_carries_the_speaker_legend(recorded_calls):
     legend = "Speakers in this session, already labelled correctly:\n- GM — the game master\n\n"
-    await audio_service.summarise(
+    await summary_writer.summarise(
         _transcript(400),
         "Campaign",
         None,
@@ -209,14 +209,14 @@ async def test_every_window_carries_the_speaker_legend(recorded_calls):
     window_calls = [
         c
         for c in recorded_calls
-        if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
+        if c["system_prompt"] is summary_writer._WINDOW_SYSTEM_PROMPT
     ]
     assert window_calls
     assert all(legend in c["prompt"] for c in window_calls)
 
 
 async def test_notes_reach_the_reduce_step_in_window_order(recorded_calls):
-    await audio_service.summarise(
+    await summary_writer.summarise(
         _transcript(400),
         "Campaign",
         None,
@@ -235,10 +235,10 @@ async def test_an_empty_transcript_raises_rather_than_summarising_nothing(monkey
     async def fake_dispatch(*a, **k):  # pragma: no cover - must not be called
         raise AssertionError("no provider call should be made for an empty transcript")
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
 
     with pytest.raises(RuntimeError):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             "", "Campaign", None, _target("http://llm.example", context_tokens=2_000)
         )
 
@@ -261,7 +261,7 @@ def test_a_huge_context_does_not_mean_a_huge_extraction_window():
         for i in range(600)
     )
 
-    windows = audio_service.extraction_windows(transcript, "Campaign: X\n\n", 131_072)
+    windows = summary_writer.extraction_windows(transcript, "Campaign: X\n\n", 131_072)
 
     assert (
         len(windows) > 1
@@ -276,8 +276,8 @@ def test_a_small_context_is_still_respected():
         for i in range(60)
     )
 
-    small = audio_service.extraction_windows(transcript, "Campaign: X\n\n", 2048)
-    large = audio_service.extraction_windows(transcript, "Campaign: X\n\n", 131_072)
+    small = summary_writer.extraction_windows(transcript, "Campaign: X\n\n", 2048)
+    large = summary_writer.extraction_windows(transcript, "Campaign: X\n\n", 131_072)
 
     assert len(small) >= len(large)
 
@@ -309,7 +309,7 @@ async def test_a_truncated_prose_summary_marks_the_record(monkeypatch):
     and the run says so."""
     import httpx
 
-    record = audio_service.SummarisationRecord()
+    record = summary_writer.SummarisationRecord()
     monkeypatch.setattr(
         httpx.AsyncClient,
         "post",
@@ -326,7 +326,7 @@ async def test_a_truncated_prose_summary_marks_the_record(monkeypatch):
         ),
     )
 
-    summary = await audio_service.summarise(
+    summary = await summary_writer.summarise(
         _SHORT_TRANSCRIPT,
         "Campaign",
         None,
@@ -344,7 +344,7 @@ async def test_an_untruncated_prose_summary_leaves_the_record_clear(monkeypatch)
     """A flag set on every run would be worth nothing to a GM."""
     import httpx
 
-    record = audio_service.SummarisationRecord()
+    record = summary_writer.SummarisationRecord()
     monkeypatch.setattr(
         httpx.AsyncClient,
         "post",
@@ -361,7 +361,7 @@ async def test_an_untruncated_prose_summary_leaves_the_record_clear(monkeypatch)
         ),
     )
 
-    await audio_service.summarise(
+    await summary_writer.summarise(
         _SHORT_TRANSCRIPT,
         "Campaign",
         None,
@@ -379,7 +379,7 @@ async def test_truncation_in_a_window_marks_the_record_too(monkeypatch):
     its output is consumed by the reduce step rather than shown."""
     import httpx
 
-    record = audio_service.SummarisationRecord()
+    record = summary_writer.SummarisationRecord()
     calls = {"n": 0}
 
     async def _post(self, url, **kwargs):
@@ -404,7 +404,7 @@ async def test_truncation_in_a_window_marks_the_record_too(monkeypatch):
 
     # A transcript comfortably over the prompt budget for this window, so
     # summarise takes the chunked path rather than the single-shot one.
-    await audio_service._summarise_chunked(
+    await summary_writer._summarise_chunked(
         _transcript(400),
         target=_target(
             _LLAMACPP, api_key="", model="qwen3.5", context_tokens=2048, provider=""
@@ -474,7 +474,7 @@ async def test_a_dozen_windows_all_reach_the_reduce_step(recorded_calls):
     is dropped on the way to reduce: losing one loses that stretch of the session
     with nothing to show for it.
     """
-    await audio_service._summarise_chunked(
+    await summary_writer._summarise_chunked(
         _transcript(600),
         target=_target(
             "http://llm.local", api_key="", model="m", context_tokens=1300, provider=""
@@ -485,12 +485,12 @@ async def test_a_dozen_windows_all_reach_the_reduce_step(recorded_calls):
     window_calls = [
         c
         for c in recorded_calls
-        if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
+        if c["system_prompt"] is summary_writer._WINDOW_SYSTEM_PROMPT
     ]
     reduce_calls = [
         c
         for c in recorded_calls
-        if c["system_prompt"] is audio_service._REDUCE_SYSTEM_PROMPT
+        if c["system_prompt"] is summary_writer._REDUCE_SYSTEM_PROMPT
     ]
 
     assert len(window_calls) >= 12, f"only {len(window_calls)} windows"
@@ -521,15 +521,15 @@ async def test_notes_too_large_to_reduce_are_condensed_again(monkeypatch):
         record=None,
     ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
-        if system_prompt is audio_service._REDUCE_SYSTEM_PROMPT:
+        if system_prompt is summary_writer._REDUCE_SYSTEM_PROMPT:
             return "The final summary."
         # Deliberately verbose notes, so the first reduce prompt overflows and
         # the recursion has to fire.
         return "note " * 400
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
 
-    out = await audio_service._summarise_chunked(
+    out = await summary_writer._summarise_chunked(
         _transcript(300),
         target=_target(
             "http://llm.local", api_key="", model="m", context_tokens=1200, provider=""
@@ -540,7 +540,7 @@ async def test_notes_too_large_to_reduce_are_condensed_again(monkeypatch):
     assert out == "The final summary."
     # Recursion means the window prompt runs again over the notes themselves.
     window_calls = [
-        c for c in calls if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
+        c for c in calls if c["system_prompt"] is summary_writer._WINDOW_SYSTEM_PROMPT
     ]
     assert len(window_calls) > len(split_transcript_windows(_transcript(300), 840))
 
@@ -566,9 +566,9 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
         seen.append(system_prompt)
         return "condensed"
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
 
-    await audio_service._summarise_chunked(
+    await summary_writer._summarise_chunked(
         "[00:00:25-00:00:35] (decision) Kira: disarmed the rune trap\n" * 200,
         target=_target(
             "http://llm.local", api_key="", model="m", context_tokens=1200, provider=""
@@ -579,7 +579,7 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
     )
 
     assert seen, "the fixture must actually dispatch"
-    assert audio_service._WINDOW_SYSTEM_PROMPT not in seen
+    assert summary_writer._WINDOW_SYSTEM_PROMPT not in seen
     assert all(p is beat_service.CONDENSE_BEATS_SYSTEM_PROMPT for p in seen)
 
 
@@ -598,10 +598,10 @@ def _ok_payload(prompt_tokens: int) -> dict:
 async def test_a_whole_transcript_is_one_window_on_the_record(monkeypatch):
     import httpx
 
-    record = audio_service.SummarisationRecord()
+    record = summary_writer.SummarisationRecord()
     monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(30)))
 
-    await audio_service.summarise(
+    await summary_writer.summarise(
         _SHORT_TRANSCRIPT,
         "Campaign",
         None,
@@ -615,14 +615,14 @@ async def test_a_whole_transcript_is_one_window_on_the_record(monkeypatch):
 async def test_a_chunked_prose_summary_records_its_window_count(monkeypatch):
     import httpx
 
-    record = audio_service.SummarisationRecord()
+    record = summary_writer.SummarisationRecord()
     monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(300)))
     transcript = "\n".join(
         f"[00:{i // 60:02d}:{i % 60:02d}] Kira: " + "a long line of talk " * 30
         for i in range(120)
     )
 
-    await audio_service.summarise(
+    await summary_writer.summarise(
         transcript,
         "Campaign",
         None,
@@ -643,7 +643,7 @@ async def test_a_call_that_reports_reading_far_less_is_counted_on_the_meter(
     monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(2)))
     meter = UsageMeter()
     with meter_scope(meter):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             "[00:00:05] Kira: " + "I check the rune for a disarm sequence. " * 200,
             "Campaign",
             None,
@@ -661,7 +661,7 @@ async def test_a_call_that_read_everything_is_not_counted(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(5000)))
     meter = UsageMeter()
     with meter_scope(meter):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             _SHORT_TRANSCRIPT,
             "Campaign",
             None,

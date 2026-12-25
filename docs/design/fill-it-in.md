@@ -33,7 +33,7 @@ table and Prep quick NPC as a shelf card (lane 6k `table`), and gendered names
   (fixed seed gives the same set, clean draws, set rules), not by running the JS.
 - **Facts on a page** (#1279): `lore_entries.sidebar_fields` rows
   `{id, label, value, visibility | audience, related_entry_id, start_session_id,
-  end_session_id}` (`LoreSidebarFieldInput` in `routers/campaigns.py`). **A fact
+  end_session_id}` (`LoreSidebarFieldInput` in `routers/lore_common.py`). **A fact
   that is another page links by `related_entry_id`**, checked to be in the
   campaign by `_normalise_sidebar_fields`; the value holds the page's title.
   `wiki_facts.list_for(system, entry_type)` gives the suggested facts per
@@ -55,7 +55,7 @@ table and Prep quick NPC as a shelf card (lane 6k `table`), and gendered names
 |---|---|
 | The recipes, ported word for word | `webapp/backend/app/fill/data.py` (generated from `fill-data.js`, see "The port") |
 | The engine | `webapp/backend/app/fill/engine.py`: `roll_company`, `roll_fact`, `roll_page` |
-| Rolling (stateless) and saving a bundle | `webapp/backend/app/services/fill_service.py`, routes in `routers/campaigns.py` beside the wiki routes |
+| Rolling (stateless) and saving a bundle | `webapp/backend/app/services/fill_service.py`, routes in `routers/wiki_tools.py` |
 | The editor's dice, Roll the rest, the bundle list, the company questions | `webapp/frontend/src/pages/wiki/` (Editor, EditorParts, a new `FillBundle.jsx`), `src/api/fill.js` |
 
 No new table and **no migration**: a roll is stateless and the draft lives in the

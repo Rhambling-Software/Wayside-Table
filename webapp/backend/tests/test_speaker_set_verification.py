@@ -20,9 +20,9 @@ from pathlib import Path
 
 import pytest
 
-from app.services.audio_service import (
+from app.services.recorded_tracks import Track
+from app.services.transcript_assembly import (
     SPEAKER_MISSING_MIN_SPEECH_SECONDS,
-    Track,
     check_every_speaker_was_transcribed,
 )
 

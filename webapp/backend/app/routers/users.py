@@ -1927,7 +1927,7 @@ async def admin_test_llm(
     """
     import time
     from app.providers.llm import LLMConfig
-    from app.services.audio_service import test_llm
+    from app.services.ask_service import test_llm
     from app.services.capability_service import describe_llm
 
     # Instance-scoped by design (#128): this button belongs to Admin and probes

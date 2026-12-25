@@ -375,7 +375,7 @@ async def test_a_model_rewrite_never_sees_a_block_and_keeps_them(db, world):
                 provider="",
             )
         ),
-    ), patch("app.services.audio_service.rephrase_lore_entry_body", new=rephrase):
+    ), patch("app.services.lore_writer.rephrase_lore_entry_body", new=rephrase):
         await run_lore_entry_draft_generation(db, draft.id)
     assert "Sister Quill" not in rephrase.call_args.args[0]
     await db.refresh(draft)

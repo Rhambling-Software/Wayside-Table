@@ -156,7 +156,7 @@ async def start(
 def _recording_length(session: Session, audio_path) -> int:
     """The recording's length from its tracks, so the duration invariants run
     on a second attempt too (#421)."""
-    from app.services.audio_service import derive_session_duration
+    from app.services.transcript_assembly import derive_session_duration
 
     seconds = derive_session_duration(audio_path)
     if not seconds:

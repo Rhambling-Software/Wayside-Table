@@ -49,7 +49,7 @@ def llm_configured():
             new=AsyncMock(return_value=_LLM_CFG),
         ),
         patch(
-            "app.services.audio_service.summarise",
+            "app.services.summary_writer.summarise",
             new=AsyncMock(return_value="A REGENERATED summary that lost the fixes."),
         ),
     ):

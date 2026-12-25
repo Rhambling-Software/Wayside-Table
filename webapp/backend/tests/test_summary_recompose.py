@@ -30,12 +30,12 @@ from app.models.session_beat import SummarisationRun
 from app.models.session_summary_version import SessionSummaryVersion
 from app.providers.llm import LLMConfig
 from app.services import (
-    audio_service,
     beat_service,
     session_beat_service,
     summary_recompose_service,
+    summary_writer,
 )
-from app.services.audio_service import SummarisationRecord
+from app.services.summary_writer import SummarisationRecord
 from app.services.beat_service import (
     COMPOSE_SYSTEM_PROMPT,
     EMPHASIS_MARKER,
@@ -295,7 +295,7 @@ async def test_process_audio_and_a_recompose_send_the_same_compose_request(
     monkeypatch.setattr(beat_service, "extract_beats", _extract)
 
     record = SummarisationRecord()
-    summary = await audio_service.summarise(
+    summary = await summary_writer.summarise(
         TRANSCRIPT,
         campaign.name,
         await resolve_system_prompt_context(db, campaign),

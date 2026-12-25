@@ -58,7 +58,7 @@ log = logging.getLogger(__name__)
 
 #: Line caps. A table has a handful of players; forty is what the wiki
 #: context lists are capped at (``lore_service._MAX_CONTEXT_LORE_ENTRIES``,
-#: ``audio_service._ASK_MAX_LORE_ENTRIES``).
+#: ``ask_service._ASK_MAX_LORE_ENTRIES``).
 MAX_PLAYERS = 12
 MAX_CHARACTERS = 24
 MAX_WORLD = 40

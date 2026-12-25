@@ -40,7 +40,14 @@ ALLOWED = {
 #: Modules that build prompts or feed a model. None may ever be in ALLOWED.
 AI_MODULES = {
     "services/llm_service.py",
+    "services/ask_service.py",
     "services/audio_service.py",
+    "services/highlight_finder.py",
+    "services/llm_transport.py",
+    "services/lore_writer.py",
+    "services/summary_writer.py",
+    "services/transcript_assembly.py",
+    "services/transcript_filter.py",
     "services/lore_service.py",
     "services/generation_service.py",
     "services/transcript_qa_service.py",

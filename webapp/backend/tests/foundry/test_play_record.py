@@ -20,7 +20,13 @@ from app.models.session import (
     SessionStatus,
 )
 from app.providers.llm import LLMConfig
-from app.services import audio_service, beat_service, play_evidence
+from app.services import (
+    beat_service,
+    highlight_finder,
+    play_evidence,
+    summary_writer,
+    transcript_assembly,
+)
 from app.services.beat_service import GM_LABEL
 from app.services.play_evidence import PlayEvidence, PlayLine
 from app.services.speaker_service import SpeakerIdentity
@@ -314,13 +320,13 @@ def test_typed_lines_merge_and_order_with_the_spoken_ones():
         }
     ]
     typed = play_evidence.typed_chat_segments(PlayEvidence(lines=[chat(6, "hi")]), 60)
-    merged = audio_service.merge_attributed_transcript([*typed, *spoken])
+    merged = transcript_assembly.merge_attributed_transcript([*typed, *spoken])
     # A typed line is an instant: it does not turn speech into a range.
     assert merged.splitlines() == [
         "[00:00:05] Kira: Hello.",
         "[00:00:06] [typed] Mira: hi",
     ]
-    assert audio_service.merge_attributed_transcript(typed) == (
+    assert transcript_assembly.merge_attributed_transcript(typed) == (
         "[00:00:06] [typed] Mira: hi"
     )
 
@@ -391,7 +397,8 @@ async def test_typed_rows_are_stored_with_no_owner(db: AsyncSession, campaign, g
         .all()
     )
     assert (
-        audio_service.render_transcript_from_rows(rows) == "[00:00:06] [typed] Mira: hi"
+        transcript_assembly.render_transcript_from_rows(rows)
+        == "[00:00:06] [typed] Mira: hi"
     )
     assert rows[0].track_owner_id == ""
 
@@ -454,13 +461,13 @@ def requests_seen(monkeypatch):
         seen["prose"].append(prompt)
         return "Kira disarmed the rune trap guarding the shrine door."
 
-    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer.beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
     return seen
 
 
 async def summarise(**kw):
-    return await audio_service.summarise(
+    return await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,
@@ -514,7 +521,7 @@ async def test_gm_only_events_never_reach_the_extractor(
 
 
 def test_each_window_gets_only_its_own_events():
-    from app.services.audio_service import TranscriptWindow
+    from app.services.summary_writer import TranscriptWindow
 
     windows = [
         TranscriptWindow(0, 3, "x", "00:00:00", "00:09:00"),
@@ -541,7 +548,7 @@ async def test_a_resplit_window_keeps_the_dice_block(monkeypatch, requests_seen)
             )
         return [dict(BEAT)]
 
-    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(summary_writer.beat_service, "extract_beats", fake_extract)
     await summarise(play=evidence_with_dice())
     assert len(prompts) > 1
     assert any("[00:00:28] Kira's Thievery" in p for p in prompts[1:])
@@ -566,10 +573,10 @@ async def test_a_beat_beyond_a_minute_is_not_marked(requests_seen):
 def test_bookmark_marking_is_not_stored_as_the_gms_choice():
     beat = beat_service.Beat(100, 110, ("Kira",), "decision", "s", (100,))
     v = beat_service.BeatValidation(beat)
-    (out,) = audio_service.mark_bookmarked_beats([v], [40.0])
+    (out,) = summary_writer.mark_bookmarked_beats([v], [40.0])
     assert out.beat.emphasised is True
     assert out.ok
-    (same,) = audio_service.mark_bookmarked_beats([v], [39.0])
+    (same,) = summary_writer.mark_bookmarked_beats([v], [39.0])
     assert same.beat.emphasised is False
     assert v.beat.emphasised is False
 
@@ -610,7 +617,7 @@ async def test_a_bookmarked_quote_beats_the_cap(monkeypatch):
     async def fake(*a, **k):
         return response
 
-    monkeypatch.setattr(audio_service, "generate_structured_text", fake)
+    monkeypatch.setattr(highlight_finder, "generate_structured_text", fake)
     target = LLMConfig(
         endpoint_url="http://llm.local",
         api_key="",
@@ -621,7 +628,7 @@ async def test_a_bookmarked_quote_beats_the_cap(monkeypatch):
 
     async def run(**kw):
         return (
-            await audio_service.extract_highlights(
+            await highlight_finder.extract_highlights(
                 transcript, "C", None, target, max_quotes=2, **kw
             )
         ).highlights
@@ -737,7 +744,7 @@ async def seeded_erasure(db):
     )
     await db.flush()
     from tests.test_member_erasure_rows import _rows
-    from app.services.audio_service import render_transcript_from_rows
+    from app.services.transcript_assembly import render_transcript_from_rows
 
     session.transcript = render_transcript_from_rows(await _rows(db, session.id))
     # m4 is stamped as ingest stamps a real roll, so only its kind keeps it (#1586).

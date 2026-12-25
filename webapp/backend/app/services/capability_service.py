@@ -34,7 +34,7 @@ declares today, which is exactly where a future adapter will land.
 "Your window is small" is not actionable. "A typical session is summarized in
 four passes instead of one" is. Getting that number right means using the
 summariser's *own* budgeting — :func:`~app.services.llm_service.prompt_budget_tokens`
-and ``audio_service.split_transcript_windows`` — rather than a second copy of
+and ``summary_writer.split_transcript_windows`` — rather than a second copy of
 the arithmetic that drifts from it. The #349 harness having its own copy of
 window sizing is how an earlier fix measured as doing nothing; this module does
 not repeat that.
@@ -132,7 +132,7 @@ REPRESENTATIVE_TRANSCRIPT_TOKENS = 60_000
 # A five-member campaign with a handful of canonical names lands around here.
 REPRESENTATIVE_HEADER_TOKENS = 500
 
-# Mirrors the reserve ``audio_service._summarise_chunked`` leaves for the window
+# Mirrors the reserve ``summary_writer._summarise_chunked`` leaves for the window
 # instruction text. Kept as a named constant rather than imported because it is
 # a private local there; if the two drift the chunk count moves by well under
 # one window, which this gap does not turn on.
@@ -165,10 +165,10 @@ def summarisation_chunks(context_tokens: int | None) -> int:
     the pipeline would actually produce — not an independent estimate that can
     quietly disagree with it.
     """
-    # Imported here, not at module scope: ``audio_service`` reaches back into
+    # Imported here, not at module scope: ``summary_writer`` reaches back into
     # this module to stamp a run's gaps, and a module-level import in both
     # directions is a cycle. By the time this runs, both are loaded.
-    from app.services.audio_service import split_transcript_windows
+    from app.services.summary_writer import split_transcript_windows
 
     window = resolve_window(context_tokens)
     budget = max(

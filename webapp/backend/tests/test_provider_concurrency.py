@@ -399,11 +399,12 @@ def stub_process_audio_preamble(monkeypatch, tmp_path):
     """
     from app.services import (
         audio_path_service,
-        audio_service,
         campaign_service,
         game_system_service,
+        recorded_tracks,
         settings_service,
         speaker_service,
+        transcript_assembly,
     )
     from app.tasks import recording_tasks
     from app.providers.llm import LLMConfig
@@ -418,10 +419,10 @@ def stub_process_audio_preamble(monkeypatch, tmp_path):
         audio_path_service, "validate_audio_path", lambda *a, **k: session_dir
     )
     monkeypatch.setattr(
-        audio_service, "check_tracks_cover_session", lambda *a, **k: None
+        transcript_assembly, "check_tracks_cover_session", lambda *a, **k: None
     )
     monkeypatch.setattr(
-        audio_service, "drop_silent_tracks", lambda tracks: (tracks, [])
+        recorded_tracks, "drop_silent_tracks", lambda tracks: (tracks, [])
     )
 
     async def _no_campaign(*a, **k):

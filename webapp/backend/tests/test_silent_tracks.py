@@ -14,7 +14,7 @@ through a session would be credited with things they never said.
 import struct
 import wave
 
-from app.services.audio_service import Track, drop_silent_tracks
+from app.services.recorded_tracks import Track, drop_silent_tracks
 
 
 def _write(path, *parts, rate=16000):
@@ -255,7 +255,7 @@ def test_a_genuinely_silent_full_length_track_is_still_dropped(tmp_path):
 def test_a_backend_dropped_speaker_is_reported_as_uncaptured(tmp_path):
     """Present but never captured — the same state the bot reports, reached by
     the other route."""
-    from app.services.audio_service import merge_uncaptured_members
+    from app.services.recorded_tracks import merge_uncaptured_members
 
     silent = _track(_wav(tmp_path / "quiet.wav", peak=0), "111")
 
@@ -270,7 +270,7 @@ def test_the_bot_and_backend_reports_are_merged_not_replaced(tmp_path):
     whichever list was written second — silently, and only for sessions where
     both happened.
     """
-    from app.services.audio_service import merge_uncaptured_members
+    from app.services.recorded_tracks import merge_uncaptured_members
 
     silent = _track(_wav(tmp_path / "quiet.wav", peak=0), "222")
 
@@ -278,7 +278,7 @@ def test_the_bot_and_backend_reports_are_merged_not_replaced(tmp_path):
 
 
 def test_a_speaker_reported_by_both_appears_once(tmp_path):
-    from app.services.audio_service import merge_uncaptured_members
+    from app.services.recorded_tracks import merge_uncaptured_members
 
     silent = _track(_wav(tmp_path / "quiet.wav", peak=0), "111")
 
@@ -287,7 +287,7 @@ def test_a_speaker_reported_by_both_appears_once(tmp_path):
 
 def test_nothing_dropped_leaves_the_bot_report_untouched():
     """The common case: the guard found nothing and must not invent anyone."""
-    from app.services.audio_service import merge_uncaptured_members
+    from app.services.recorded_tracks import merge_uncaptured_members
 
     assert merge_uncaptured_members(["111"], []) == ["111"]
     assert merge_uncaptured_members([], []) == []
@@ -304,7 +304,7 @@ def test_narrow_speakers_removes_dropped_owners(tmp_path):
     from the captured-speaker dict. #425 shipped only the first, so attendance
     still resolved them as `spoke` and the fix did nothing for a release.
     """
-    from app.services.audio_service import (
+    from app.services.recorded_tracks import (
         merge_uncaptured_members,
         narrow_speakers_to_captured,
     )
@@ -331,7 +331,7 @@ def test_narrow_speakers_removes_dropped_owners(tmp_path):
 
 
 def test_narrow_speakers_is_a_no_op_without_drops():
-    from app.services.audio_service import narrow_speakers_to_captured
+    from app.services.recorded_tracks import narrow_speakers_to_captured
 
     speakers = {"111": "Alice", "222": "Bryn"}
     assert narrow_speakers_to_captured(speakers, []) == speakers
@@ -344,7 +344,7 @@ def test_narrow_speakers_keeps_an_owner_the_bot_reported_but_did_not_drop():
     A member the *bot* reported as uncaptured never had a WAV, so they are not
     in `speakers` to begin with; nothing about that path changes.
     """
-    from app.services.audio_service import narrow_speakers_to_captured
+    from app.services.recorded_tracks import narrow_speakers_to_captured
 
     speakers = {"111": "Alice"}
     assert narrow_speakers_to_captured(speakers, []) == {"111": "Alice"}

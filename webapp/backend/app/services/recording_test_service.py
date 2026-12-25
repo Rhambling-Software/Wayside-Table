@@ -477,14 +477,14 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
     )
     from app.providers.errors import ProviderRateLimitError
     from app.services.audio_path_service import validate_audio_path
-    from app.services.audio_service import (
+    from app.services.audio_service import transcribe_with_optional_vad
+    from app.services.recorded_tracks import (
         Track,
-        drop_hallucinations,
         drop_silent_tracks,
-        merge_attributed_transcript,
         total_track_seconds,
-        transcribe_with_optional_vad,
     )
+    from app.services.transcript_assembly import merge_attributed_transcript
+    from app.services.transcript_filter import drop_hallucinations
     from app.services.llm_service import generate_structured_text
     from app.services.settings_service import (
         get_llm_config,

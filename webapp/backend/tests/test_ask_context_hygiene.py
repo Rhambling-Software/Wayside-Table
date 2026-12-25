@@ -18,7 +18,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from app.services import audio_service
+from app.services import ask_service, llm_service, summary_writer
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
 
 
@@ -102,7 +102,7 @@ async def _ask(url: str, payload: dict, captured: dict | None = None):
         "post",
         _capturing_post(captured if captured is not None else {}, payload),
     ):
-        return await audio_service.answer_question(
+        return await ask_service.answer_question(
             "What happened in the crypt?",
             _SUMMARIES,
             "Test Campaign",
@@ -161,8 +161,8 @@ async def test_ollama_sends_both_num_ctx_and_num_predict():
     await _ask(_OLLAMA_URL, _payload("ollama", cut=False), captured)
 
     options = captured["json"]["options"]
-    assert options["num_ctx"] == audio_service.DEFAULT_CONTEXT_TOKENS
-    assert options["num_predict"] == audio_service._PROSE_MAX_TOKENS
+    assert options["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+    assert options["num_predict"] == summary_writer._PROSE_MAX_TOKENS
 
 
 @pytest.mark.parametrize(
@@ -180,7 +180,7 @@ async def test_every_provider_sends_a_real_output_cap(url, provider, field):
     captured: dict = {}
     await _ask(url, _payload(provider, cut=False), captured)
 
-    assert captured["json"][field] == audio_service._PROSE_MAX_TOKENS
+    assert captured["json"][field] == summary_writer._PROSE_MAX_TOKENS
     assert captured["json"][field] > 1024
 
 
@@ -192,7 +192,7 @@ async def test_a_declared_window_reaches_ollamas_num_ctx():
         "post",
         _capturing_post(captured, _payload("ollama", cut=False)),
     ):
-        await audio_service.answer_question(
+        await ask_service.answer_question(
             "What happened?",
             _SUMMARIES,
             "Test Campaign",
@@ -214,7 +214,7 @@ async def test_an_explicit_provider_overrides_the_url():
         "post",
         _capturing_post(captured, _payload("ollama", cut=False)),
     ):
-        await audio_service.answer_question(
+        await ask_service.answer_question(
             "What happened?",
             _SUMMARIES,
             "Test Campaign",

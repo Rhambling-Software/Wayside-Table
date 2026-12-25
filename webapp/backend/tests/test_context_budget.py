@@ -15,7 +15,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import audio_service, settings_service
+from app.services import lore_writer, settings_service
 from app.services.llm_service import (
     PROMPT_BUDGET_FRACTION,
     effective_prompt_budget_tokens,
@@ -314,7 +314,7 @@ async def test_context_tokens_reaches_the_wire_through_a_domain_function():
     captured: list = []
     payload = {"response": '{"extracts": []}', "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        await audio_service.extract_lore_from_chunk(
+        await lore_writer.extract_lore_from_chunk(
             "chunk text", _target(_OLLAMA_URL, model="llama3", context_tokens=131_072)
         )
 
@@ -345,7 +345,7 @@ async def test_context_tokens_survives_into_the_statblock_fallback_call():
             return dict(values)
 
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        result = await audio_service.generate_lore_entry_statblock_targeted(
+        result = await lore_writer.generate_lore_entry_statblock_targeted(
             "current body",
             "Some NPC",
             "npc",

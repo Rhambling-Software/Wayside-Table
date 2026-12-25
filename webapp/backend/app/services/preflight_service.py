@@ -292,7 +292,7 @@ PROBE_MAX_TOKENS = 128
 #: overhead does not dominate the rate, and finishes in about 100 seconds at
 #: 5 tok/s, comfortably inside the deadline on hardware slow enough to want the
 #: CPU profile. It is still bounded rather than ``max_tokens=None`` (what the
-#: prose paths in ``audio_service`` pass) because those are doing work worth
+#: prose paths once passed) because those are doing work worth
 #: waiting for and this one is a measurement.
 PROBE_MAX_TOKENS_REASONING = 512
 

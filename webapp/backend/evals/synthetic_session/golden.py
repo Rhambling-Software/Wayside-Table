@@ -56,16 +56,16 @@ def manifest_segments(manifest: dict, assembly: str) -> list[dict]:
 
 def derive(manifest: dict, assembly: str) -> str:
     """The golden transcript for *assembly*, through the production renderer."""
-    from app.services import audio_service
+    from app.services import transcript_assembly
 
     segments = manifest_segments(manifest, assembly)
-    ordered = audio_service.order_segments(segments)
-    overlapping = audio_service.mark_overlapping(ordered)
+    ordered = transcript_assembly.order_segments(segments)
+    overlapping = transcript_assembly.mark_overlapping(ordered)
     # ``merge_attributed_transcript`` re-derives both internally; calling them
     # here as well is not redundancy, it is how the harness gets the overlap
     # index set to report on. If the two ever disagreed the assertion below
     # would fail, which is the point.
-    rendered = audio_service.merge_attributed_transcript(segments)
+    rendered = transcript_assembly.merge_attributed_transcript(segments)
     expected_ranges = sum(
         1 for line in rendered.splitlines() if line[:1] == "[" and "-" in line[:20]
     )
@@ -80,10 +80,10 @@ def derive(manifest: dict, assembly: str) -> str:
 
 
 def overlap_indices(manifest: dict, assembly: str) -> set[int]:
-    from app.services import audio_service
+    from app.services import transcript_assembly
 
-    ordered = audio_service.order_segments(manifest_segments(manifest, assembly))
-    return audio_service.mark_overlapping(ordered)
+    ordered = transcript_assembly.order_segments(manifest_segments(manifest, assembly))
+    return transcript_assembly.mark_overlapping(ordered)
 
 
 def write_golden(manifest: dict, assembly: str, path: Path | None = None) -> Path:

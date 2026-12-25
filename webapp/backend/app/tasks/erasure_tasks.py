@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 # A merged-transcript line is "[HH:MM:SS] <speaker>: <text>" (see
-# audio_service.render_transcript_line). We anchor the timestamp skeleton and
+# transcript_assembly.render_transcript_line). We anchor the timestamp skeleton and
 # then require the remainder to start with "<label>: " so only whole speaker
 # labels match (never a substring of a longer name or of the text).
 #
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 # rows existed, and for a transcript a GM has hand-edited away from its rows.
 #
 # The bracket also matches the ``[HH:MM:SS-HH:MM:SS]`` overlap range
-# audio_service renders for a line that overlapped a different track (#345) —
+# transcript_assembly renders for a line that overlapped a different track (#345) —
 # group 1 is kept and re-emitted verbatim either way, so an overlap range
 # survives a scrub unchanged.
 _TRANSCRIPT_LINE_RE = _re.compile(
@@ -158,7 +158,7 @@ def _rendered(row, text: str | None = None) -> list[str]:
     Both, because a stored version may have been rendered when the lines around
     it were different, and the range depends on those.
     """
-    from app.services.audio_service import render_transcript_line
+    from app.services.transcript_assembly import render_transcript_line
 
     text = row.text if text is None else text
     return [
@@ -179,7 +179,7 @@ def _plan_session_scrub(session, rows, evidence) -> _SessionScrubPlan:
     for a transcript a GM has edited by hand. *evidence*
     (``erasure_labels.LabelEvidence``) says which labels may be matched (#1581).
     """
-    from app.services.audio_service import render_transcript_from_rows
+    from app.services.transcript_assembly import render_transcript_from_rows
     from app.services.erasure_labels import normal
 
     mine = [
@@ -235,7 +235,7 @@ def _plan_session_scrub(session, rows, evidence) -> _SessionScrubPlan:
 
 def _apply_session_scrub(plan: _SessionScrubPlan) -> None:
     """Carry out one planned scrub. Changes rows and the blob; nothing else."""
-    from app.services.audio_service import render_transcript_from_rows
+    from app.services.transcript_assembly import render_transcript_from_rows
 
     for row in plan.redact:
         row.text = _ERASURE_MARKER

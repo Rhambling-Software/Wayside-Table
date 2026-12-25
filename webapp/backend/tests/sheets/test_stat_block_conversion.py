@@ -737,7 +737,7 @@ def _llm(*responses):
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=cfg),
         ),
-        patch("app.services.audio_service.generate_structured_text", new=mock),
+        patch("app.services.lore_writer.generate_structured_text", new=mock),
     )
 
 

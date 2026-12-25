@@ -561,7 +561,7 @@ async def test_the_shipped_schemas_satisfy_the_strictest_provider():
     OpenAI's strict mode additionally requires every property in `required`.
     A schema that misses either is rejected at request time, on a provider the
     developer may not be testing against."""
-    from app.services.audio_service import _HIGHLIGHTS_SCHEMA
+    from app.services.highlight_finder import _HIGHLIGHTS_SCHEMA
     from app.services.beat_service import EXTRACT_SCHEMA
 
     def _check(node):
@@ -729,7 +729,7 @@ async def test_llamacpp_empty_content_at_stop_keeps_the_generic_message():
 
 
 async def test_llamacpp_probe_disables_thinking_and_raises_the_budget():
-    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+    from app.services.ask_service import _TEST_LLM_MAX_TOKENS, test_llm
 
     captured: dict = {}
     payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
@@ -746,7 +746,7 @@ async def test_llamacpp_probe_reports_reasoning_only_when_content_is_empty():
     """A backend that ignores enable_thinking still burns the probe budget on
     hidden reasoning — the endpoint answered, so this must not look like a
     failed connection test."""
-    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+    from app.services.ask_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
 
     payload = {
         "choices": [
@@ -763,7 +763,7 @@ async def test_llamacpp_probe_reports_reasoning_only_when_content_is_empty():
 
 
 async def test_ollama_probe_disables_thinking():
-    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+    from app.services.ask_service import _TEST_LLM_MAX_TOKENS, test_llm
 
     captured: dict = {}
     payload = {"response": "OK", "done_reason": "stop"}
@@ -776,7 +776,7 @@ async def test_ollama_probe_disables_thinking():
 
 
 async def test_ollama_probe_reports_reasoning_only_when_response_is_empty():
-    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+    from app.services.ask_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
 
     payload = {"response": "", "thinking": "thinking hard...", "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
@@ -786,7 +786,7 @@ async def test_ollama_probe_reports_reasoning_only_when_response_is_empty():
 
 
 async def test_anthropic_probe_raises_the_budget():
-    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+    from app.services.ask_service import _TEST_LLM_MAX_TOKENS, test_llm
 
     captured: dict = {}
     payload = {"content": [{"type": "text", "text": "OK"}]}
@@ -800,7 +800,7 @@ async def test_anthropic_probe_raises_the_budget():
 
 
 async def test_openai_probe_raises_the_budget():
-    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+    from app.services.ask_service import _TEST_LLM_MAX_TOKENS, test_llm
 
     captured: dict = {}
     payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
@@ -817,19 +817,19 @@ async def test_openai_probe_raises_the_budget():
 
 
 async def _openai_probe(target):
-    from app.services.audio_service import test_llm
+    from app.services.ask_service import test_llm
 
     await test_llm(target)
 
 
 async def _openai_summary(target):
-    from app.services.audio_service import _dispatch_prose
+    from app.services.summary_writer import _dispatch_prose
 
     await _dispatch_prose("sum it up", target=target, system_prompt="system")
 
 
 async def _openai_question(target):
-    from app.services.audio_service import answer_question
+    from app.services.ask_service import answer_question
 
     await answer_question("who?", [], "Campaign", target)
 
@@ -911,7 +911,7 @@ async def test_openai_probe_reports_reasoning_only_when_billed_but_no_text():
     """o-series reasoning models never return the hidden reasoning text, but
     usage.completion_tokens_details.reasoning_tokens proves the round trip
     reached a live model rather than a broken one."""
-    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+    from app.services.ask_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
 
     payload = {
         "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
@@ -1440,12 +1440,12 @@ async def test_an_explicitly_configured_provider_overrides_the_url(caplog):
 async def test_the_prose_summary_honours_an_explicit_provider():
     """A pinned provider must beat the URL, on the path that carries the
     largest prompts in the product."""
-    from app.services import audio_service
+    from app.services import summary_writer
 
     captured: dict = {}
     payload = _usage_payload("anthropic", prompt_tokens=900)
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        out = await audio_service._dispatch_prose(
+        out = await summary_writer._dispatch_prose(
             "summarise this session",
             target=_target(
                 _GATEWAY_URL,
@@ -1468,12 +1468,12 @@ async def test_the_admin_connection_test_honours_an_explicit_provider():
     Reporting a healthy connection through a transport nothing else in the
     product would have chosen is worse than reporting nothing.
     """
-    from app.services import audio_service
+    from app.services import ask_service
 
     captured: dict = {}
     payload = _usage_payload("anthropic", prompt_tokens=900)
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        out = await audio_service.test_llm(
+        out = await ask_service.test_llm(
             _target(
                 _GATEWAY_URL,
                 api_key="sk-test",
@@ -1491,12 +1491,12 @@ async def test_the_admin_connection_test_honours_an_explicit_provider():
 async def test_an_unset_provider_still_falls_back_to_the_url_guess():
     """The sniff is a migration path with a visible exit, not a dead branch —
     a deployment that has configured nothing must keep working."""
-    from app.services import audio_service
+    from app.services import summary_writer
 
     captured: dict = {}
     payload = _usage_payload("llamacpp", prompt_tokens=900)
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        await audio_service._dispatch_prose(
+        await summary_writer._dispatch_prose(
             "summarise this session",
             target=_target(_GATEWAY_URL, model="qwen3.5"),
             system_prompt="you are a campaign scribe",

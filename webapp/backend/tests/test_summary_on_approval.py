@@ -92,10 +92,14 @@ def seam(monkeypatch, tmp_path):
         bot_pubsub,
         campaign_service,
         game_system_service,
+        highlight_finder,
         post_session_tasks,
+        recorded_tracks,
         settings_service,
         speaker_service,
         summary_events,
+        summary_writer,
+        transcript_assembly,
         usage_service,
     )
     from app.services.settings_service import WhisperConfig
@@ -113,10 +117,10 @@ def seam(monkeypatch, tmp_path):
         audio_path_service, "validate_audio_path", lambda *a, **k: session_dir
     )
     monkeypatch.setattr(
-        audio_service, "check_tracks_cover_session", lambda *a, **k: None
+        transcript_assembly, "check_tracks_cover_session", lambda *a, **k: None
     )
     monkeypatch.setattr(
-        audio_service, "drop_silent_tracks", lambda tracks: (tracks, [])
+        recorded_tracks, "drop_silent_tracks", lambda tracks: (tracks, [])
     )
 
     campaign = Campaign(
@@ -200,8 +204,8 @@ def seam(monkeypatch, tmp_path):
     async def _persist(db, session, *, record, identities, model):
         pass
 
-    monkeypatch.setattr(audio_service, "summarise", _summarise)
-    monkeypatch.setattr(audio_service, "extract_highlights", _highlights)
+    monkeypatch.setattr(summary_writer, "summarise", _summarise)
+    monkeypatch.setattr(highlight_finder, "extract_highlights", _highlights)
     monkeypatch.setattr(recording_tasks, "_persist_summarisation_run", _persist)
     monkeypatch.setattr(recording_tasks, "apply_post_processing_audio_retention", _none)
     monkeypatch.setattr(

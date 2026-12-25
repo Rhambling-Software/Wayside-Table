@@ -76,7 +76,7 @@ def _model(*, says="Model text.", then=None, fails=False):
             raise RuntimeError("the model is down")
         return says
 
-    return patch("app.services.audio_service.rephrase_lore_entry_body", _rephrase)
+    return patch("app.services.lore_writer.rephrase_lore_entry_body", _rephrase)
 
 
 async def test_a_draft_that_is_ready_is_not_written_again(db, campaign, gm_user, llm):

@@ -136,7 +136,7 @@ async def test_a_configured_language_suppresses_detection_entirely(monkeypatch):
     from unittest.mock import patch
 
     from app.services import audio_service
-    from app.services.audio_service import Track
+    from app.services.recorded_tracks import Track
 
     monkeypatch.setattr(audio_service, "_wav_duration_seconds", lambda p: 120.0)
     monkeypatch.setattr(audio_service, "_run_silencedetect", lambda *a, **k: "")
@@ -183,7 +183,7 @@ async def test_an_unset_language_still_detects(monkeypatch):
     from unittest.mock import patch
 
     from app.services import audio_service
-    from app.services.audio_service import Track
+    from app.services.recorded_tracks import Track
 
     monkeypatch.setattr(audio_service, "_wav_duration_seconds", lambda p: 120.0)
     monkeypatch.setattr(audio_service, "_run_silencedetect", lambda *a, **k: "")

@@ -25,19 +25,24 @@ from app.models.user import User
 from app.routers import room_recording as room_router
 from app.services import (
     audio_service,
+    highlight_finder,
     provider_slots,
+    recorded_tracks,
     session_beat_service,
     speaker_service,
+    summary_writer,
+    transcript_assembly,
     transcript_versions,
 )
-from app.services.audio_service import HighlightsExtraction, SummarisationRecord
+from app.services.highlight_finder import HighlightsExtraction
+from app.services.summary_writer import SummarisationRecord
 from app.services.speaker_service import SpeakerIdentity
 from app.tasks.recording_tasks import _persist_summarisation_run, process_audio
 from tests.test_hallucination_filter import build_seam
 from tests.test_member_erasure_labels import Table
 
-_real_cover = audio_service.check_tracks_cover_session
-_real_silent = audio_service.drop_silent_tracks
+_real_cover = transcript_assembly.check_tracks_cover_session
+_real_silent = recorded_tracks.drop_silent_tracks
 
 
 @pytest.fixture
@@ -180,7 +185,7 @@ def test_lines_are_numbered_in_the_order_they_were_said(seam, monkeypatch):
 
 
 def test_a_track_far_shorter_than_the_session_stops_the_run(seam, monkeypatch):
-    monkeypatch.setattr(audio_service, "check_tracks_cover_session", _real_cover)
+    monkeypatch.setattr(transcript_assembly, "check_tracks_cover_session", _real_cover)
     _hears(monkeypatch, seam, {"222": [(1.0, "Hello there, everyone.")]})
     _wav(seam["dir"] / "222.wav", 2, 9000)
 
@@ -192,7 +197,7 @@ def test_a_track_far_shorter_than_the_session_stops_the_run(seam, monkeypatch):
 
 
 def test_a_silent_track_is_not_transcribed(seam, monkeypatch):
-    monkeypatch.setattr(audio_service, "drop_silent_tracks", _real_silent)
+    monkeypatch.setattr(recorded_tracks, "drop_silent_tracks", _real_silent)
     _two_speakers(monkeypatch, seam)
     _wav(seam["dir"] / "111.wav", 1, 0)
     _wav(seam["dir"] / "222.wav", 1, 9000)
@@ -267,7 +272,7 @@ def test_half_a_quote_board_does_not_replace_a_whole_one(
         failed_windows=failed_windows,
     )
     monkeypatch.setattr(
-        audio_service, "extract_highlights", AsyncMock(return_value=found)
+        highlight_finder, "extract_highlights", AsyncMock(return_value=found)
     )
     _process(seam)
 
@@ -278,7 +283,7 @@ def test_half_a_quote_board_does_not_replace_a_whole_one(
 
 def test_the_transcribers_slot_is_free_before_the_summary(seam, monkeypatch):
     order = []
-    release, summarise = provider_slots.release, audio_service.summarise
+    release, summarise = provider_slots.release, summary_writer.summarise
 
     async def _release(lease):
         if lease is not None:
@@ -290,7 +295,7 @@ def test_the_transcribers_slot_is_free_before_the_summary(seam, monkeypatch):
         return await summarise(*a, **k)
 
     monkeypatch.setattr(provider_slots, "release", _release)
-    monkeypatch.setattr(audio_service, "summarise", _summarise)
+    monkeypatch.setattr(summary_writer, "summarise", _summarise)
     _process(seam)
 
     assert order[:2] == ["slot freed", "summary"]

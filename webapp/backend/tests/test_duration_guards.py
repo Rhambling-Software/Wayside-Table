@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from app.services import audio_service
-from app.services.audio_service import (
+from app.services import recorded_tracks, transcript_assembly
+from app.services.recorded_tracks import Track
+from app.services.transcript_assembly import (
     DURATION_GUARD_MIN_SECONDS,
-    Track,
     check_tracks_cover_session,
     check_transcript_covers_session,
 )
@@ -35,7 +35,7 @@ def track_durations(monkeypatch):
     """
     durations: dict[str, float] = {}
     monkeypatch.setattr(
-        audio_service,
+        transcript_assembly,
         "_wav_duration_seconds",
         lambda p: durations[Path(p).name],
     )
@@ -211,14 +211,14 @@ def test_transcript_guard_is_skipped_for_short_recordings(tmp_path):
 
 def test_last_audible_second_finds_the_end_of_speech(tmp_path):
     track = _write_track(tmp_path / "a.wav", total_seconds=1200, audible_until=400)
-    found = audio_service.last_audible_second(tmp_path / "a.wav", 32)
+    found = recorded_tracks.last_audible_second(tmp_path / "a.wav", 32)
     assert found == pytest.approx(400, abs=1.0)
     assert track.path.exists()
 
 
 def test_last_audible_second_is_none_for_a_silent_track(tmp_path):
     _write_track(tmp_path / "a.wav", total_seconds=1200, audible_until=0)
-    assert audio_service.last_audible_second(tmp_path / "a.wav", 32) is None
+    assert recorded_tracks.last_audible_second(tmp_path / "a.wav", 32) is None
 
 
 def test_audible_extent_takes_the_latest_speaker(tmp_path):
@@ -227,7 +227,7 @@ def test_audible_extent_takes_the_latest_speaker(tmp_path):
         _write_track(tmp_path / "b.wav", total_seconds=1200, audible_until=815),
         _write_track(tmp_path / "c.wav", total_seconds=1200, audible_until=0),
     ]
-    extent = audio_service.audible_extent_seconds(tracks, 32)
+    extent = recorded_tracks.audible_extent_seconds(tracks, 32)
     assert extent == pytest.approx(815, abs=1.0)
 
 
@@ -244,4 +244,4 @@ def test_quiet_speech_below_the_drop_threshold_is_not_counted_as_audible(tmp_pat
         w.setsampwidth(2)
         w.setframerate(_RATE)
         w.writeframes(faint.tobytes())
-    assert audio_service.last_audible_second(path, 32) is None
+    assert recorded_tracks.last_audible_second(path, 32) is None

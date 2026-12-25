@@ -33,7 +33,7 @@ class Line:
 def rendered(segments: list[dict]) -> list[Line]:
     """*segments* as transcript lines, in transcript order. Each needs a
     ``key`` besides what ``merge_attributed_transcript`` reads."""
-    from app.services.audio_service import (
+    from app.services.transcript_assembly import (
         mark_overlapping,
         order_segments,
         render_transcript_line,

@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
-from app.services import audio_service, game_system_service, pronoun_context
+from app.services import game_system_service, lore_writer, pronoun_context
 from app.services.llm_service import (
     extract_json_object,
     generate_structured_text,
@@ -91,7 +91,7 @@ _RECENT_SUMMARY_CHARS_OLDER = 1000
 
 
 # Both helpers now live in llm_service, the lowest layer, because #340 needed
-# them in audio_service too and importing upward from there would be circular.
+# them in ask_service too and importing upward from there would be circular.
 _truncate = llm_truncate
 _truncate_keeping_ends = llm_truncate_keeping_ends
 
@@ -1829,7 +1829,7 @@ _STR = {"type": "string"}
 _INT = {"type": "integer"}
 
 _OUTPUT_SCHEMAS: dict[str, dict] = {
-    "names": audio_service.NAME_OPTIONS_SCHEMA,
+    "names": lore_writer.NAME_OPTIONS_SCHEMA,
     "description": _obj(one_liner=_STR, paragraph=_STR),
     "rumor": _obj(
         rumors=_list(

@@ -46,7 +46,7 @@ from app.providers.asr import (
     probe_local_whisper_capabilities,
 )
 from app.services import session_beat_service
-from app.services.audio_service import SummarisationRecord
+from app.services.summary_writer import SummarisationRecord
 
 pytestmark = pytest.mark.real_asr_probe
 

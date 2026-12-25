@@ -26,7 +26,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from app.services import audio_service
-from app.services.audio_service import Track
+from app.services.recorded_tracks import Track
 
 
 def _speaking(track):

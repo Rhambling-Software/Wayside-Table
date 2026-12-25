@@ -30,8 +30,8 @@ from app.providers.llm import (
     LlmCapabilities,
     SchemaEnforcement,
 )
-from app.services import audio_service, settings_service
-from app.services.audio_service import SummarisationRecord
+from app.services import settings_service, summary_writer
+from app.services.summary_writer import SummarisationRecord
 from app.services.capability_service import (
     GAP_FRONT_TRUNCATES,
     GAP_NO_PROMPT_TOKEN_REPORTING,
@@ -421,7 +421,7 @@ async def test_the_llm_test_button_reports_the_resolved_provider_and_gaps(
     )
 
     with patch(
-        "app.services.audio_service.test_llm", new_callable=AsyncMock
+        "app.services.ask_service.test_llm", new_callable=AsyncMock
     ) as mock_test:
         mock_test.return_value = "pong"
         resp = await admin_client.post("/api/admin/settings/llm/test")
@@ -493,7 +493,7 @@ async def test_the_llm_test_button_probes_a_typed_endpoint_not_the_stored_one(
     )
 
     with patch(
-        "app.services.audio_service.test_llm", new_callable=AsyncMock
+        "app.services.ask_service.test_llm", new_callable=AsyncMock
     ) as mock_test:
         mock_test.return_value = "pong"
         resp = await admin_client.post(
@@ -525,7 +525,7 @@ async def test_the_llm_test_reuses_the_stored_key_only_for_the_stored_address(
 
     # The same address, key left blank: the stored key is reused.
     with patch(
-        "app.services.audio_service.test_llm", new_callable=AsyncMock
+        "app.services.ask_service.test_llm", new_callable=AsyncMock
     ) as mock_test:
         mock_test.return_value = "pong"
         resp = await admin_client.post(
@@ -632,7 +632,7 @@ async def test_an_absent_body_still_tests_the_stored_llm_config(
         {"endpoint_url": "https://stored.example.test/v1", "model": "stored-model"},
     )
     with patch(
-        "app.services.audio_service.test_llm", new_callable=AsyncMock
+        "app.services.ask_service.test_llm", new_callable=AsyncMock
     ) as mock_test:
         mock_test.return_value = "pong"
         resp = await admin_client.post("/api/admin/settings/llm/test")
@@ -782,17 +782,17 @@ async def test_a_run_under_unenforced_schema_is_marked_before_any_output(monkeyp
     the record was stamped from the declaration rather than from a response.
     """
     monkeypatch.setattr(
-        audio_service, "llm_provider_for", lambda target: _FakeProvider()
+        summary_writer, "llm_provider_for", lambda target: _FakeProvider()
     )
 
     async def _no_output(*args, **kwargs):
         return ""
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", _no_output)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", _no_output)
 
     record = SummarisationRecord()
     with pytest.raises(RuntimeError, match="empty summary"):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             "[00:00:01] Kira: we go left",
             "Campaign",
             None,
@@ -810,11 +810,11 @@ async def test_a_capable_provider_does_not_mark_a_run_degraded(monkeypatch):
     async def _no_output(*args, **kwargs):
         return ""
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", _no_output)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", _no_output)
 
     record = SummarisationRecord()
     with pytest.raises(RuntimeError, match="empty summary"):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             "[00:00:01] Kira: we go left",
             "Campaign",
             None,

@@ -260,9 +260,9 @@ def test_no_track_overlaps_itself(manifest):
 
 
 def test_the_session_is_long_enough_to_arm_the_duration_guards(manifest):
-    from app.services import audio_service
+    from app.services import transcript_assembly
 
-    assert manifest["duration_seconds"] > audio_service.DURATION_GUARD_MIN_SECONDS
+    assert manifest["duration_seconds"] > transcript_assembly.DURATION_GUARD_MIN_SECONDS
     end = manifest["statistics"]["session_end_s"]
     assert end < manifest["duration_seconds"], (
         "the tracks are tail-padded past the last utterance, which is what "

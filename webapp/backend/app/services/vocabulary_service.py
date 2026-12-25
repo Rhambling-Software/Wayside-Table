@@ -577,7 +577,7 @@ def build_alias_map(
       cannot produce an alias that silently matches nothing.
 
     Nothing here raises. A campaign with no listed misspellings returns ``{}``,
-    and :func:`audio_service.snap_names` treats that as the no-op it is.
+    and :func:`transcript_filter.snap_names` treats that as the no-op it is.
     """
     names = {
         " ".join((name or "").split()).casefold()

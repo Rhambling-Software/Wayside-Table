@@ -21,7 +21,8 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from app.services.audio_service import Track, transcribe_session
+from app.services.audio_service import transcribe_session
+from app.services.recorded_tracks import Track
 
 
 def _track(tmp_path: Path, owner_id: str, label: str) -> Track:

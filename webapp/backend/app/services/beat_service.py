@@ -953,7 +953,7 @@ def select_beats_for_compose(
     Not a general "pick the interesting beats" helper. The result is what compose
     *and the dropped-event check that follows it* must both use — asking again
     for an event deliberately left out of the prose would undo the cap on the
-    retry (see ``audio_service.recover_dropped_events``). That is also what keeps
+    retry (see ``summary_writer.recover_dropped_events``). That is also what keeps
     ``table_admin`` beats out of the "every event must be represented" check:
     they are never in this list, so they can never be reported as omitted.
 
@@ -1422,7 +1422,7 @@ CONDENSE_BEATS_SYSTEM_PROMPT = (
 # "What's next?" heading with nothing under it. Naming what the paragraph must
 # *say* leaves no reading in which the heading alone satisfies the instruction.
 # Shared by every prose prompt that asks for a hook, so they cannot drift apart;
-# ``audio_service.drop_empty_hook`` is the guard for the model that does it anyway.
+# ``summary_writer.drop_empty_hook`` is the guard for the model that does it anyway.
 HOOK_INSTRUCTION = (
     "End with a final short paragraph that begins 'What's next?' and says, in "
     "one or two sentences, what the party is left facing or has decided to do. "
@@ -1599,7 +1599,7 @@ def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list
     emphasised one is not given that benefit of the doubt — the GM said it must
     be there — so it is checked against all of its content words instead, and
     reported missing when none of them appear. Only a beat with no content
-    words at all still cannot be checked. ``audio_service.recover_dropped_events``
+    words at all still cannot be checked. ``summary_writer.recover_dropped_events``
     also ranks a retry by how many emphasised events it recovers first.
     """
     haystack = summary.lower()
@@ -2163,7 +2163,7 @@ def merged_line_spans(
 ) -> list[tuple[int, ...]]:
     """For each *compacted* line, the *raw* lines it was merged from (#584).
 
-    ``audio_service.compact_transcript`` partitions the transcript into runs of
+    ``transcript_assembly.compact_transcript`` partitions the transcript into runs of
     one speaker and keeps each run's first stamp, so a line the pipeline reads is
     a *window* over consecutive raw lines. Any test about how a line was said —
     how long it is, what came just before it — is a test about the contents of

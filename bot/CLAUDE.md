@@ -121,7 +121,8 @@ tracks mutually aligned without a mixing step, and what lets
 `recover_interrupted_recordings` finalise a crashed session (#399). Per-speaker
 private clocks are the whole of #320 — do not reintroduce them.
 
-Transcription, summarisation, and Q&A all live in `webapp/backend/app/services/audio_service.py`.
+Transcription, summarisation, and Q&A all live in the backend's services
+(`audio_service.py`, `summary_writer.py` and `ask_service.py` in `webapp/backend/app/services/`).
 The bot owns only Discord voice capture (`cogs/recording.py`) and the in-capture
 48 kHz stereo → 16 kHz mono conversion (`utils/resample.py`).
 Whisper/LLM configuration lives in the Quest Board admin panel (Admin → AI models).

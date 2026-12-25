@@ -53,7 +53,7 @@ def _patch_llm(generator_name: str, mock: AsyncMock):
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=_FAKE_LLM_CFG),
         ),
-        patch(f"app.services.audio_service.{generator_name}", new=mock),
+        patch(f"app.services.lore_writer.{generator_name}", new=mock),
     )
 
 
@@ -61,7 +61,7 @@ def _patch_llm(generator_name: str, mock: AsyncMock):
 
 
 def test_backstory_prompt_is_append_only_and_preserves_markdown():
-    from app.services.audio_service import _BACKSTORY_EXPAND_SYSTEM_PROMPT
+    from app.services.lore_writer import _BACKSTORY_EXPAND_SYSTEM_PROMPT
 
     assert "APPEND-ONLY" in _BACKSTORY_EXPAND_SYSTEM_PROMPT
     assert "## Backstory" in _BACKSTORY_EXPAND_SYSTEM_PROMPT
@@ -69,7 +69,7 @@ def test_backstory_prompt_is_append_only_and_preserves_markdown():
 
 
 def test_statblock_prompt_requests_json_and_coherence():
-    from app.services.audio_service import _STATBLOCK_SYSTEM_PROMPT
+    from app.services.lore_writer import _STATBLOCK_SYSTEM_PROMPT
 
     assert "JSON ONLY" in _STATBLOCK_SYSTEM_PROMPT
     assert "sidebar_fields" in _STATBLOCK_SYSTEM_PROMPT

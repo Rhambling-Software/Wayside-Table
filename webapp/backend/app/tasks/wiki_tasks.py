@@ -472,8 +472,8 @@ def lore_chunk_extract(
         from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.services import (
-            audio_service,
             lore_service,
+            lore_writer,
             pronoun_context,
             session_service,
             settings_service,
@@ -509,7 +509,7 @@ def lore_chunk_extract(
                     context=f"session={session_id} chunk={chunk_index}",
                 )
                 try:
-                    extracts = await audio_service.extract_lore_from_chunk(
+                    extracts = await lore_writer.extract_lore_from_chunk(
                         chunk_text,
                         llm_cfg,
                         pronoun_notes=pronoun_notes,
@@ -543,7 +543,7 @@ def lore_chunk_extract(
                     sub_ok = False
                     for sub in sub_chunks:
                         try:
-                            sub_extracts = await audio_service.extract_lore_from_chunk(
+                            sub_extracts = await lore_writer.extract_lore_from_chunk(
                                 sub, llm_cfg, pronoun_notes=pronoun_notes
                             )
                         except Exception as retry_exc:  # noqa: BLE001
@@ -614,7 +614,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
         from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.models.session import LoreGenerationStatus, Session
-        from app.services import audio_service, session_service, settings_service
+        from app.services import lore_writer, session_service, settings_service
 
         async def _run():
             import uuid as _uuid
@@ -656,7 +656,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                     db, campaign_id=campaign_id
                 )
 
-                deduped = await audio_service.deduplicate_extracts(
+                deduped = await lore_writer.deduplicate_extracts(
                     all_extracts,
                     llm_cfg,
                 )
@@ -745,8 +745,8 @@ def lore_match_category(
         from app.models.lore_entry import LoreType
         from app.models.lore_extract_cache import LoreExtractCache
         from app.services import (
-            audio_service,
             lore_service,
+            lore_writer,
             pronoun_context,
             settings_service,
             wiki_audience,
@@ -821,7 +821,7 @@ def lore_match_category(
                 # there is no transcript in this prompt: the characters'
                 # pronouns, and no player's (#999). A page's own ride on its
                 # entry above.
-                proposals = await audio_service.match_extracts_to_lore(
+                proposals = await lore_writer.match_extracts_to_lore(
                     candidates,
                     existing_for_prompt,
                     llm_cfg,
@@ -1148,7 +1148,7 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
     # failing the task would be noise. See settings_service's module docstring.
     llm_cfg = await llm()
 
-    from app.services.audio_service import generate_structured_text
+    from app.services.llm_service import generate_structured_text
 
     entry_type_str = (
         entry.entry_type.value
@@ -1388,7 +1388,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
             base_version_id = entry.version_id
 
             if mode_value == "expand_backstory":
-                from app.services.audio_service import expand_lore_entry_backstory
+                from app.services.lore_writer import expand_lore_entry_backstory
 
                 new_body = await expand_lore_entry_backstory(
                     base_body,
@@ -1411,7 +1411,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
                 fields = await sheet_drafts.for_campaign(db, campaign)
 
                 if fields is not None:
-                    from app.services.audio_service import (
+                    from app.services.lore_writer import (
                         generate_lore_entry_statblock_targeted,
                     )
 
@@ -1425,9 +1425,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
                         llm_cfg,
                     )
                 else:
-                    from app.services.audio_service import (
-                        generate_lore_entry_statblock,
-                    )
+                    from app.services.lore_writer import generate_lore_entry_statblock
 
                     result = await generate_lore_entry_statblock(
                         base_body,
@@ -1517,7 +1515,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
                 if campaign is not None
                 else None
             )
-            from app.services.audio_service import convert_lore_entry_stats
+            from app.services.lore_writer import convert_lore_entry_stats
 
             result = await convert_lore_entry_stats(
                 wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
@@ -1574,7 +1572,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
                 if hasattr(entry.entry_type, "value")
                 else str(entry.entry_type)
             )
-            from app.services.audio_service import promote_lore_entry_body
+            from app.services.lore_writer import promote_lore_entry_body
 
             base_version_id = entry.version_id
             draft.current_body = wiki_text.escape_markers(
@@ -1601,7 +1599,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
             )
             if proposal is None:
                 raise RuntimeError("Source proposal no longer exists")
-            from app.services.audio_service import merge_lore_entry_body
+            from app.services.lore_writer import merge_lore_entry_body
 
             merged = await merge_lore_entry_body(
                 _draft_view(draft).strip(),
@@ -1618,7 +1616,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
             # Rephrase case: rewrite the current body, optionally with directives /
             # iteration feedback (`last_directive` carries both — directive on the
             # first pass, GM feedback on subsequent passes).
-            from app.services.audio_service import rephrase_lore_entry_body
+            from app.services.lore_writer import rephrase_lore_entry_body
 
             is_first_pass = (draft.iteration_count or 0) == 0
             rewritten = await rephrase_lore_entry_body(
@@ -1869,10 +1867,7 @@ async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
         '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
     )
 
-    from app.services.audio_service import (
-        generate_structured_text,
-        extract_json_object,
-    )
+    from app.services.llm_service import generate_structured_text, extract_json_object
 
     try:
         raw = await generate_structured_text(
@@ -2304,7 +2299,7 @@ async def _generate_session_title_suggestions_async(
 
     try:
         from app.services import pronoun_context
-        from app.services.audio_service import generate_session_titles
+        from app.services.lore_writer import generate_session_titles
 
         # The characters', and the wiki's people the context names (#1378).
         # No player is in this text, so none is listed. Never raises.

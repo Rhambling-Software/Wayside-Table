@@ -318,7 +318,7 @@ async def test_title_suggestions_record_against_the_session_that_triggered_them(
     with (
         patch("app.services.settings_service.get_llm_config", return_value=llm_cfg),
         patch(
-            "app.services.audio_service.generate_session_titles",
+            "app.services.lore_writer.generate_session_titles",
             return_value=["The Ford at Dusk"],
         ),
     ):
@@ -340,7 +340,7 @@ async def test_title_suggestions_record_failed_when_generation_fails(
     with (
         patch("app.services.settings_service.get_llm_config", return_value=llm_cfg),
         patch(
-            "app.services.audio_service.generate_session_titles",
+            "app.services.lore_writer.generate_session_titles",
             side_effect=RuntimeError("model unavailable"),
         ),
     ):
@@ -364,7 +364,7 @@ async def test_a_manual_title_regeneration_records_nothing(
     with (
         patch("app.services.settings_service.get_llm_config", return_value=llm_cfg),
         patch(
-            "app.services.audio_service.generate_session_titles",
+            "app.services.lore_writer.generate_session_titles",
             return_value=["A Title"],
         ),
     ):

@@ -203,17 +203,17 @@ def test_the_silent_track_is_bit_exact_zero_and_gets_dropped(sessions, manifest)
     and worthless -- so the precondition is asserted before the behaviour, not
     inferred from it.
     """
-    from app.services import audio_service
+    from app.services import recorded_tracks
 
     silent = next(s["discord_user_id"] for s in manifest["speakers"] if s["silent"])
     for name, result in sessions.items():
         track = next(t for t in result.tracks if t.discord_user_id == silent)
         assert track.peak_amplitude == 0, f"{name}: peak {track.peak_amplitude}"
-        assert audio_service.has_audible_speech(track.path, 32) is False
+        assert recorded_tracks.has_audible_speech(track.path, 32) is False
 
         from tests.synthetic_session_support import tracks_for
 
-        speaking, dropped = audio_service.drop_silent_tracks(
+        speaking, dropped = recorded_tracks.drop_silent_tracks(
             tracks_for(result.session_dir, manifest)
         )
         assert [t.owner_id for t in dropped] == [silent]
@@ -275,18 +275,18 @@ def test_the_directory_is_the_bot_contract(sessions, manifest):
 @requires_ffmpeg
 def test_derived_duration_and_the_guards_pass_on_a_clean_run(sessions, manifest):
     """The guards must *run*, not be skipped. Half of what a green run proves."""
-    from app.services import audio_service
+    from app.services import recorded_tracks, transcript_assembly
 
     from tests.synthetic_session_support import tracks_for
 
     for name, result in sessions.items():
-        duration = audio_service.derive_session_duration(result.session_dir)
+        duration = transcript_assembly.derive_session_duration(result.session_dir)
         assert duration == manifest["duration_seconds"], name
-        assert duration > audio_service.DURATION_GUARD_MIN_SECONDS
-        speaking, _ = audio_service.drop_silent_tracks(
+        assert duration > transcript_assembly.DURATION_GUARD_MIN_SECONDS
+        speaking, _ = recorded_tracks.drop_silent_tracks(
             tracks_for(result.session_dir, manifest)
         )
-        audio_service.check_tracks_cover_session(speaking, duration)
+        transcript_assembly.check_tracks_cover_session(speaking, duration)
 
 
 @requires_ffmpeg

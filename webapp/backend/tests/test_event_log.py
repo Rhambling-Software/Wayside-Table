@@ -16,7 +16,7 @@ Two properties matter here and neither is about formatting:
 """
 
 from app.models.campaign import CampaignMember, MemberRole
-from app.services.audio_service import SummarisationRecord
+from app.services.summary_writer import SummarisationRecord
 from app.services.beat_service import Beat, BeatValidation
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity
 from app.tasks.recording_tasks import _persist_summarisation_run

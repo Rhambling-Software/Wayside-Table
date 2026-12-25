@@ -539,7 +539,7 @@ async def test_ask_returns_generic_error_and_logs_the_exception(
             endpoint_url=secret, api_key="k", model="m"
         ),
     ), patch(
-        "app.services.audio_service.answer_question",
+        "app.services.ask_service.answer_question",
         side_effect=RuntimeError(f"connection refused to {secret}"),
     ), caplog.at_level("ERROR"):
         resp = await bot_client.post(

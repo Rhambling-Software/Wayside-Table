@@ -8,7 +8,7 @@ cannot hold a JSON shape still gets a summary rather than an error.
 
 import pytest
 
-from app.services import audio_service, beat_service
+from app.services import beat_service, summary_writer, transcript_assembly
 from app.services.beat_service import GM_LABEL
 from app.services.speaker_service import SpeakerIdentity
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
@@ -109,13 +109,13 @@ def wired(monkeypatch):
         return state["summary"]
 
     monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
-    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer.beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
     return state
 
 
 async def _run(**kwargs):
-    return await audio_service.summarise(
+    return await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,
@@ -165,7 +165,7 @@ async def test_falls_back_to_prose_when_no_beat_validates(wired):
     assert result == wired["summary"]
     systems = [c["system_prompt"] for c in wired["prose"]]
     assert beat_service.COMPOSE_SYSTEM_PROMPT not in systems
-    assert audio_service._SUMMARISE_SYSTEM_PROMPT in systems
+    assert summary_writer._SUMMARISE_SYSTEM_PROMPT in systems
 
 
 async def test_falls_back_to_prose_when_extraction_returns_nothing(wired):
@@ -173,7 +173,7 @@ async def test_falls_back_to_prose_when_extraction_returns_nothing(wired):
     result = await _run()
 
     assert result == wired["summary"]
-    assert wired["prose"][0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
+    assert wired["prose"][0]["system_prompt"] is summary_writer._SUMMARISE_SYSTEM_PROMPT
 
 
 async def test_falls_back_to_prose_when_extraction_raises(wired):
@@ -182,14 +182,14 @@ async def test_falls_back_to_prose_when_extraction_raises(wired):
     result = await _run()
 
     assert result == wired["summary"]
-    assert wired["prose"][0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
+    assert wired["prose"][0]["system_prompt"] is summary_writer._SUMMARISE_SYSTEM_PROMPT
 
 
 async def test_without_identities_the_beats_path_is_skipped(wired):
     # The validator checks a claimed actor against the speakers of cited lines;
     # with no resolved identities there is nothing to check against, so the
     # verified path would be verification in name only.
-    await audio_service.summarise(
+    await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,
@@ -197,7 +197,7 @@ async def test_without_identities_the_beats_path_is_skipped(wired):
     )
 
     assert wired["extract_calls"] == 0
-    assert wired["prose"][0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
+    assert wired["prose"][0]["system_prompt"] is summary_writer._SUMMARISE_SYSTEM_PROMPT
 
 
 async def test_the_speaker_legend_reaches_the_extractor(wired):
@@ -237,7 +237,7 @@ async def test_a_dropped_event_is_re_requested_and_the_better_draft_kept(
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
         return next(drafts)
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
     result = await _run()
 
     assert len(wired["prose"]) == 2, "the dropped event should have been re-requested"
@@ -260,7 +260,7 @@ async def test_a_retry_that_recovers_nothing_keeps_the_first_draft(wired, monkey
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
         return "The party had an eventful evening in the shrine."
 
-    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    monkeypatch.setattr(summary_writer, "_dispatch_prose", fake_dispatch)
     result = await _run()
 
     assert len(wired["prose"]) == 2
@@ -302,7 +302,7 @@ async def test_an_event_only_the_second_pass_finds_still_reaches_compose(
         return [GOOD_BEAT] if calls["n"] == 1 else [GOOD_BEAT, second_only]
 
     monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
-    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(summary_writer.beat_service, "extract_beats", fake_extract)
 
     await _run()
 
@@ -359,7 +359,7 @@ async def test_passes_continue_while_they_keep_finding_events(wired, monkeypatch
         return [GOOD_BEAT] + extra[: calls["n"]]
 
     monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
-    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(summary_writer.beat_service, "extract_beats", fake_extract)
 
     await _run()
 
@@ -407,7 +407,7 @@ async def test_a_pass_of_pure_hallucination_does_not_keep_the_loop_running(
         return [GOOD_BEAT, invented]
 
     monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
-    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(summary_writer.beat_service, "extract_beats", fake_extract)
 
     await _run()
 
@@ -473,7 +473,7 @@ async def test_the_record_carries_the_unsupported_sentence_count(wired):
     wired["summary"] = (
         "Kira disarmed the rune trap while Elyndra watched from the shadows."
     )
-    record = audio_service.SummarisationRecord()
+    record = summary_writer.SummarisationRecord()
 
     await _run(record=record)
 
@@ -481,7 +481,7 @@ async def test_the_record_carries_the_unsupported_sentence_count(wired):
 
 
 async def test_the_record_stays_zero_when_nothing_is_unsupported(wired):
-    record = audio_service.SummarisationRecord()
+    record = summary_writer.SummarisationRecord()
 
     await _run(record=record)
 
@@ -501,7 +501,7 @@ async def test_the_record_stays_zero_when_nothing_is_unsupported(wired):
 async def test_prose_mode_skips_the_beats_path_entirely(wired, monkeypatch):
     """use_beats=False must not merely fall back after trying — a rollback that
     still runs the thing being rolled back is not a rollback."""
-    result = await audio_service.summarise(
+    result = await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,
@@ -518,7 +518,7 @@ async def test_prose_mode_says_so_in_the_logs(wired, caplog):
     """A session summarised without checks must not be silently indistinguishable
     from one that passed them."""
     with caplog.at_level("WARNING"):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             TRANSCRIPT,
             "Campaign",
             None,
@@ -532,7 +532,7 @@ async def test_prose_mode_says_so_in_the_logs(wired, caplog):
 
 async def test_beats_are_the_default(wired):
     """Omitting the flag must give the verified path, not the old one."""
-    await audio_service.summarise(
+    await summary_writer.summarise(
         TRANSCRIPT,
         "Campaign",
         None,
@@ -590,7 +590,7 @@ async def test_beats_from_two_passes_reach_compose_interleaved_in_time(
         return list(passes.pop(0)) if passes else []
 
     monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
-    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(summary_writer.beat_service, "extract_beats", fake_extract)
 
     await _run()
 
@@ -654,8 +654,8 @@ async def test_a_beat_that_may_be_an_answer_is_counted_but_still_composed(
     # this to be worth reporting at all.
     wired["summary"] = "The party is currently at Duskhollow Keep."
 
-    with caplog.at_level("INFO", logger="app.services.audio_service"):
-        result = await audio_service.summarise(
+    with caplog.at_level("INFO", logger="app.services.summary_writer"):
+        result = await summary_writer.summarise(
             ANSWER_TRANSCRIPT,
             "Campaign",
             None,
@@ -671,7 +671,7 @@ async def test_a_beat_that_may_be_an_answer_is_counted_but_still_composed(
 
 
 async def test_a_session_with_no_answer_shaped_beat_says_nothing(wired, caplog):
-    with caplog.at_level("INFO", logger="app.services.audio_service"):
+    with caplog.at_level("INFO", logger="app.services.summary_writer"):
         await _run()
 
     assert "#584" not in caplog.text
@@ -710,7 +710,7 @@ async def test_the_check_sees_the_lines_the_table_spoke_not_the_merged_ones(
     wired["beats"] = [{**ANSWER_BEAT, "t_end": "00:41:41"}]
     wired["summary"] = "The party is currently at Duskhollow Keep."
 
-    compacted = audio_service.compact_transcript(BURSTS_TRANSCRIPT)
+    compacted = transcript_assembly.compact_transcript(BURSTS_TRANSCRIPT)
     assert compacted != BURSTS_TRANSCRIPT, "fixture no longer exercises the compactor"
     assert (
         beat_service.answer_shaped_beats(
@@ -721,8 +721,8 @@ async def test_the_check_sees_the_lines_the_table_spoke_not_the_merged_ones(
         == []
     ), "the compacted view alone already reports this, so the test proves nothing"
 
-    with caplog.at_level("INFO", logger="app.services.audio_service"):
-        result = await audio_service.summarise(
+    with caplog.at_level("INFO", logger="app.services.summary_writer"):
+        result = await summary_writer.summarise(
             BURSTS_TRANSCRIPT,
             "Campaign",
             None,

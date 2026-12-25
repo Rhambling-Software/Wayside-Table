@@ -13,7 +13,7 @@ text the validator will index.
 """
 
 from app.services import beat_service
-from app.services.audio_service import compact_transcript
+from app.services.transcript_assembly import compact_transcript
 
 
 def _t(*lines):

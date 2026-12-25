@@ -213,12 +213,12 @@ def owner_of(manifest: dict, key: str) -> str:
 
 
 def tracks_for(session_dir: Path, manifest: dict):
-    """``audio_service.Track`` objects for an assembled directory."""
-    from app.services import audio_service
+    """``recorded_tracks.Track`` objects for an assembled directory."""
+    from app.services import recorded_tracks
 
     labels = {s["discord_user_id"]: s["expected_label"] for s in manifest["speakers"]}
     return [
-        audio_service.Track(
+        recorded_tracks.Track(
             path=wav, label=labels.get(wav.stem, wav.stem), owner_id=wav.stem
         )
         for wav in sorted(session_dir.glob("*.wav"))

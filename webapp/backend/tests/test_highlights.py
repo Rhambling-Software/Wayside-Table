@@ -1,6 +1,6 @@
 """Unit tests for the quote board extraction validator (#116).
 
-These exercise ``audio_service.extract_highlights`` in isolation: the LLM call
+These exercise ``highlight_finder.extract_highlights`` in isolation: the LLM call
 (``generate_structured_text``) is monkeypatched, so no network or DB is needed.
 The property under test is the hallucination filter — a quote survives only if
 its text appears verbatim (modulo whitespace/case) in the transcript.
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_highlight import HighlightKind, SessionHighlight
-from app.services import audio_service
+from app.services import highlight_finder, llm_service, summary_writer
 from app.services.llm_service import estimate_tokens, prompt_budget_tokens
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
 
@@ -56,16 +56,16 @@ async def _run(fake_response: str, **kwargs):
     """Run the real extractor and hand back ``.highlights`` — the shape almost
     every test here cares about. ``extract_highlights`` returns a
     ``HighlightsExtraction`` (#614); tests that need ``.failed_windows`` too
-    call ``audio_service.extract_highlights`` directly instead of this helper.
+    call ``highlight_finder.extract_highlights`` directly instead of this helper.
     """
 
     async def _fake_generate(*args, **_kw):
         return fake_response
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _fake_generate
     try:
-        result = await audio_service.extract_highlights(
+        result = await highlight_finder.extract_highlights(
             _TRANSCRIPT,
             "Test Campaign",
             "D&D 5e",
@@ -74,7 +74,7 @@ async def _run(fake_response: str, **kwargs):
         )
         return result.highlights
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
 
 
 async def test_hallucinated_quote_is_dropped_real_one_survives():
@@ -251,14 +251,14 @@ async def test_llm_exception_returns_empty_list():
     async def _boom(*args, **kwargs):
         raise RuntimeError("endpoint down")
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _boom
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _boom
     try:
-        result = await audio_service.extract_highlights(
+        result = await highlight_finder.extract_highlights(
             _TRANSCRIPT, "C", None, _target("http://llm.local", api_key="", model="m")
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
     assert result.highlights == []
     assert result.failed_windows == 1
 
@@ -519,10 +519,10 @@ async def _run_windowed(*, max_quotes=5, fail_on=None, moments_per_call=1):
             }
         )
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _fake_generate
     try:
-        result = await audio_service.extract_highlights(
+        result = await highlight_finder.extract_highlights(
             transcript,
             "Test Campaign",
             "D&D 5e",
@@ -534,7 +534,7 @@ async def _run_windowed(*, max_quotes=5, fail_on=None, moments_per_call=1):
             max_quotes=max_quotes,
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
     return result.highlights, calls, transcript
 
 
@@ -547,7 +547,7 @@ async def test_an_oversized_transcript_becomes_several_in_budget_calls():
     budget = prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
     for prompt in calls:
         estimated = estimate_tokens(prompt) + estimate_tokens(
-            audio_service._HIGHLIGHTS_SYSTEM_PROMPT
+            highlight_finder._HIGHLIGHTS_SYSTEM_PROMPT
         )
         assert estimated <= budget, f"{estimated} tokens against a {budget} budget"
 
@@ -573,17 +573,17 @@ async def test_a_transcript_that_fits_is_still_one_call():
         calls.append(prompt)
         return response
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _fake_generate
     try:
-        result = await audio_service.extract_highlights(
+        result = await highlight_finder.extract_highlights(
             _TRANSCRIPT,
             "Test Campaign",
             "D&D 5e",
             _target("http://llm.local", model="model"),
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
 
     assert len(calls) == 1
     assert "Transcript:" in calls[0] and "excerpt" not in calls[0]
@@ -639,17 +639,17 @@ async def test_every_window_failing_still_returns_empty_rather_than_raising():
     async def _boom(*args, **kwargs):
         raise RuntimeError("endpoint down")
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _boom
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _boom
     try:
-        result = await audio_service.extract_highlights(
+        result = await highlight_finder.extract_highlights(
             transcript,
             "C",
             None,
             _target("http://llm.local", model="m", context_tokens=_HIGHLIGHTS_WINDOW),
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
 
     assert result.highlights == []
     # Every window failed, so the caller must be told the whole board is
@@ -671,11 +671,11 @@ async def test_a_single_line_bigger_than_the_budget_is_sampled_not_sent_anyway(c
         calls.append(prompt)
         return json.dumps({"quotes": [], "moments": []})
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _fake_generate
     try:
         with caplog.at_level("WARNING"):
-            await audio_service.extract_highlights(
+            await highlight_finder.extract_highlights(
                 transcript,
                 "C",
                 None,
@@ -684,7 +684,7 @@ async def test_a_single_line_bigger_than_the_budget_is_sampled_not_sent_anyway(c
                 ),
             )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
 
     assert len(calls) == 1
     assert estimate_tokens(calls[0]) <= prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
@@ -702,7 +702,7 @@ async def test_a_single_line_bigger_than_the_budget_is_sampled_not_sent_anyway(c
 
 
 def _rejection(prompt: str, *, n_ctx: int = 2048, n_prompt_tokens: int = 6000):
-    return audio_service.ContextWindowExceededError(
+    return llm_service.ContextWindowExceededError(
         "too big",
         n_ctx=n_ctx,
         n_prompt_tokens=n_prompt_tokens,
@@ -737,10 +737,10 @@ async def test_a_rejected_window_is_resplit_and_retried_once_and_recovers():
             }
         )
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _fake_generate
     try:
-        result = await audio_service.extract_highlights(
+        result = await highlight_finder.extract_highlights(
             transcript,
             "Test Campaign",
             "D&D 5e",
@@ -750,19 +750,19 @@ async def test_a_rejected_window_is_resplit_and_retried_once_and_recovers():
             max_quotes=5,
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
 
     assert rejected  # the scripted rejection actually fired
     assert result.failed_windows == 0
     assert [r for r in result.highlights if r["kind"] == "quote"]
     # The resplit means more calls happened than there were original windows.
-    original_windows = audio_service.split_transcript_windows(
+    original_windows = summary_writer.split_transcript_windows(
         transcript,
         prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
         - estimate_tokens(
             "Campaign: Test Campaign (D&D 5e)\nReturn at most 5 quotes.\n\n"
         )
-        - estimate_tokens(audio_service._HIGHLIGHTS_SYSTEM_PROMPT)
+        - estimate_tokens(highlight_finder._HIGHLIGHTS_SYSTEM_PROMPT)
         - 512,
     )
     assert len(calls) > len(original_windows)
@@ -794,10 +794,10 @@ async def test_a_rejected_window_whose_retry_also_fails_counts_once():
             }
         )
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _fake_generate
     try:
-        result = await audio_service.extract_highlights(
+        result = await highlight_finder.extract_highlights(
             transcript,
             "Test Campaign",
             "D&D 5e",
@@ -807,7 +807,7 @@ async def test_a_rejected_window_whose_retry_also_fails_counts_once():
             max_quotes=5,
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
 
     # Window 1's first call and every resplit retry all reject — one window
     # lost, not more, and the rest of the board (other windows) still exists.
@@ -835,14 +835,14 @@ async def test_a_calibrated_endpoint_shrinks_windows_on_the_next_call():
             raise _rejection(prompt, n_ctx=4096, n_prompt_tokens=8000)
         return json.dumps({"quotes": [], "moments": []})
 
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _reject_first_excerpt_once
+    orig = llm_service.generate_structured_text
+    highlight_finder.generate_structured_text = _reject_first_excerpt_once
     try:
-        first_result = await audio_service.extract_highlights(
+        first_result = await highlight_finder.extract_highlights(
             transcript, "Test Campaign", "D&D 5e", target, max_quotes=5
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
     assert first_result.failed_windows == 0  # the retry recovered it
 
     # Second, independent call: nothing here ever raises, so any excerpt
@@ -854,16 +854,16 @@ async def test_a_calibrated_endpoint_shrinks_windows_on_the_next_call():
         second_calls.append(prompt)
         return json.dumps({"quotes": [], "moments": []})
 
-    audio_service.generate_structured_text = _fake_generate
+    highlight_finder.generate_structured_text = _fake_generate
     try:
-        await audio_service.extract_highlights(
+        await highlight_finder.extract_highlights(
             transcript, "Test Campaign", "D&D 5e", target, max_quotes=5
         )
     finally:
-        audio_service.generate_structured_text = orig
+        highlight_finder.generate_structured_text = orig
 
     uncalibrated_budget = prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
-    uncalibrated_windows = audio_service.split_transcript_windows(
+    uncalibrated_windows = summary_writer.split_transcript_windows(
         transcript, uncalibrated_budget
     )
     # More, and therefore smaller, excerpts than an uncalibrated call over the

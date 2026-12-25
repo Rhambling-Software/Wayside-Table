@@ -24,7 +24,13 @@ from app.config import settings
 from app.providers import asr
 from app.providers.llm import LLMConfig
 from app.providers.registry import asr_provider_for
-from app.services import audio_service, guarded_http, llm_service
+from app.services import (
+    audio_service,
+    guarded_http,
+    llm_service,
+    recorded_tracks,
+    summary_writer,
+)
 from app.services.guarded_http import AddressRefused
 from app.services.settings_service import WhisperConfig
 from app.services.url_policy_service import normalize_service_url
@@ -149,7 +155,7 @@ async def test_every_summary_adapter_is_checked(dns, provider):
     dns.answers = ["10.1.1.7"]
 
     with pytest.raises(AddressRefused):
-        await audio_service.summarise(
+        await summary_writer.summarise(
             "Wren: hello there.", "Amberwake", None, _llm(provider), use_beats=False
         )
 
@@ -164,7 +170,7 @@ async def test_a_transcription_is_checked(dns, clip, provider):
 
     with pytest.raises(AddressRefused):
         await audio_service.transcribe_with_optional_vad(
-            [audio_service.Track(path=clip, label="Wren", owner_id="1")],
+            [recorded_tracks.Track(path=clip, label="Wren", owner_id="1")],
             config.endpoint_url,
             config.api_key,
             None,

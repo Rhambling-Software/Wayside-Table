@@ -317,7 +317,7 @@ async def test_the_model_merging_a_proposal_is_given_the_tables_name(
         told.append(title)
         return "A plain silver band. It hums near salt water."
 
-    monkeypatch.setattr("app.services.audio_service.merge_lore_entry_body", _fake_merge)
+    monkeypatch.setattr("app.services.lore_writer.merge_lore_entry_body", _fake_merge)
     cfg = settings_service.LLMConfig(
         endpoint_url="http://llm.example.com:8090", api_key="", model="qwen3.5"
     )

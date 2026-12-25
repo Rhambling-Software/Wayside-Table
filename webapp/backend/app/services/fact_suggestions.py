@@ -772,7 +772,7 @@ async def suggest_for_session(
 
 
 def _parse(raw: str) -> dict:
-    from app.services.audio_service import extract_json_object
+    from app.services.llm_service import extract_json_object
 
     try:
         data = json.loads(raw)

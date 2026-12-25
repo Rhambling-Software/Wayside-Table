@@ -4,7 +4,7 @@ This is the module that replaces guessing.
 
 ``generate_structured_text`` dispatched on URL substrings — ``"anthropic.com" in
 endpoint_url``, ``":11434" in url or "ollama" in url.lower()``, else llama.cpp —
-and the four ``_qa_*`` functions in ``audio_service`` repeated the same
+and the four functions that answered questions repeated the same
 heuristic independently. It works for the three obvious hosted URLs and fails
 for everything else: a self-hoster behind a reverse proxy on their own domain is
 classified as llama.cpp regardless of what is actually behind it, and so is an

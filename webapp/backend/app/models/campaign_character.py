@@ -81,7 +81,7 @@ class CampaignCharacter(Base):
 
     A GM-authored list of misspellings — "Vic", "Vick", "Nick" for Viquilonto —
     each of which is snapped back to :attr:`name` after transcription
-    (``audio_service.snap_names``). It exists because Whisper cannot be argued
+    (``transcript_filter.snap_names``). It exists because Whisper cannot be argued
     out of a common English word the audio genuinely matches: on the session
     that motivated this, "Viq" came back as Vic/Vick/Nick in all 22 mentions
     with the campaign vocabulary sent both as an initial prompt and as hotwords,

@@ -190,7 +190,7 @@ def _answering():
     """A configured LLM and a captured answer_question, so the test can see
     which summaries the answer would have been drawn from."""
     from app.services import settings_service
-    from app.services.audio_service import QaAnswer
+    from app.services.ask_service import QaAnswer
 
     answer = AsyncMock(return_value=QaAnswer(text="The accord holds."))
     return (
@@ -200,7 +200,7 @@ def _answering():
                 endpoint_url="http://gpu:8080", api_key="k", model="m"
             ),
         ),
-        patch("app.services.audio_service.answer_question", answer),
+        patch("app.services.ask_service.answer_question", answer),
         answer,
     )
 

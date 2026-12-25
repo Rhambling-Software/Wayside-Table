@@ -214,7 +214,7 @@ async def test_ask_returns_the_sessions_it_drew_on(
     from unittest.mock import AsyncMock, patch
 
     from app.services import settings_service
-    from app.services.audio_service import QaAnswer
+    from app.services.ask_service import QaAnswer
 
     c = Campaign(
         name="Sourced Campaign", guild_id="guild-ask-sources", owner_id=gm_user.id
@@ -242,7 +242,7 @@ async def test_ask_returns_the_sessions_it_drew_on(
                 endpoint_url="http://gpu:8080", api_key="k", model="m"
             ),
         ),
-        patch("app.services.audio_service.answer_question", answer),
+        patch("app.services.ask_service.answer_question", answer),
     ):
         resp = await bot_client.post(
             "/api/bot/guilds/guild-ask-sources/sessions/ask",

@@ -27,9 +27,10 @@ from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
 from app.services import (
-    audio_service,
+    llm_service,
     pronoun_context,
     search_rank,
+    transcript_assembly,
     wiki_audience,
     wiki_feed,
     wiki_links,
@@ -377,7 +378,7 @@ def _render_segment_line(
 ) -> str:
     """Render one segment as a transcript line, in the stored transcript's own format.
 
-    Delegates to ``audio_service.render_transcript_line`` instead of keeping a
+    Delegates to ``transcript_assembly.render_transcript_line`` instead of keeping a
     second definition of the ``[HH:MM:SS] speaker: text`` shape here: the two
     used to disagree on the one case that matters, a line that overlapped a
     different track's speech. The stored transcript renders that as
@@ -388,7 +389,7 @@ def _render_segment_line(
     range's close — callers pass it only for a segment
     :func:`render_segment_lines` has determined overlaps a different track.
     """
-    return audio_service.render_transcript_line(
+    return transcript_assembly.render_transcript_line(
         segment.start_seconds, segment.speaker_label, segment.text, end=end_seconds
     )
 
@@ -397,14 +398,14 @@ def render_segment_lines(segments: Sequence[TranscriptSegment]) -> list[str]:
     """Render *segments*, in ``seq`` order, exactly as the stored transcript would.
 
     Shared by every segment-aware sampler/chunker below so their output always
-    matches ``audio_service.render_transcript_from_rows`` byte-for-byte for the
+    matches ``transcript_assembly.render_transcript_from_rows`` byte-for-byte for the
     same rows — including the ``[start-end]`` form on a line that overlapped a
     different track's speech (#345), decided by the same
-    ``audio_service.mark_overlapping`` rule that decides it for the persisted
+    ``transcript_assembly.mark_overlapping`` rule that decides it for the persisted
     transcript.
     """
     ordered = sorted(segments, key=lambda s: s.seq)
-    overlapping = audio_service.mark_overlapping(
+    overlapping = transcript_assembly.mark_overlapping(
         [
             {
                 "start": s.start_seconds,
@@ -1270,7 +1271,7 @@ async def approve_lore_proposal(
             new_body = wiki_text.escape_markers(entry.body or "").strip()
 
             if existing_body and new_body and llm_cfg is not None:
-                from app.services.audio_service import merge_lore_entry_body
+                from app.services.lore_writer import merge_lore_entry_body
 
                 merged_body = await merge_lore_entry_body(
                     existing_body,
@@ -1864,11 +1865,11 @@ async def generate_session_lore_proposals(
         "after the session; never invent or imply private character notes."
     )
 
-    raw = await audio_service.generate_structured_text(
+    raw = await llm_service.generate_structured_text(
         "\n\n".join(prompt_parts),
         llm_cfg,
     )
-    payload = audio_service.extract_json_object(raw)
+    payload = llm_service.extract_json_object(raw)
     items = payload.get("proposals")
     if items is None:
         raise ValueError("LLM response did not include a 'proposals' array.")

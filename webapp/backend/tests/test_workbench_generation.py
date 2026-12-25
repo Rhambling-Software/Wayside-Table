@@ -42,7 +42,7 @@ def _no_llm():
             new=AsyncMock(side_effect=AssertionError("a names run called the LLM")),
         ),
         patch(
-            "app.services.audio_service.generate_structured_text",
+            "app.services.llm_service.generate_structured_text",
             new=AsyncMock(side_effect=AssertionError("a names run called the LLM")),
         ),
         patch(

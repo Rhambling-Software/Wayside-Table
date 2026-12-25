@@ -155,7 +155,7 @@ async def _run_task(db, entry, model) -> None:
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=config),
         ),
-        patch("app.services.audio_service.generate_structured_text", new=model),
+        patch("app.services.llm_service.generate_structured_text", new=model),
         patch("app.database.task_session", same),
     ):
         await _generate_lore_entry_summary_async(str(entry.id))

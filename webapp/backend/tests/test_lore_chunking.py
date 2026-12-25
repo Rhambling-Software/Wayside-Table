@@ -16,7 +16,7 @@ guards.
 """
 
 from app.models.transcript_segment import TranscriptSegment
-from app.services import audio_service, lore_service
+from app.services import lore_service, transcript_assembly
 
 
 def _seg(seq: int, speaker: str, text: str, start: float = 0.0) -> TranscriptSegment:
@@ -251,7 +251,7 @@ def test_render_segment_lines_matches_the_stored_transcript_rendering():
     carol.end_seconds = 21.0
     segments = [alice, bob, carol]
 
-    expected = audio_service.render_transcript_from_rows(segments)
+    expected = transcript_assembly.render_transcript_from_rows(segments)
     actual = "\n".join(lore_service.render_segment_lines(segments))
 
     assert actual == expected

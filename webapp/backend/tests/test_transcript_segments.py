@@ -15,7 +15,7 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services.audio_service import (
+from app.services.transcript_assembly import (
     mark_overlapping,
     merge_attributed_transcript,
     order_segments,

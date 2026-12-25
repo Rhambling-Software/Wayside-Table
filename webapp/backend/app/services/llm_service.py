@@ -1,16 +1,14 @@
-"""LLM transport layer — provider-agnostic structured text generation.
+"""Structured text from a language model, whichever provider it is.
 
-Extracted from ``audio_service`` (#134, GM Workbench foundational refactor) as
-the low-level layer other services talk to. ``audio_service`` re-exports the
-names below unchanged so existing imports (``from app.services.audio_service
-import generate_structured_text``) keep working; domain functions that build
-lore proposals, name options, stat blocks, etc. still live in
-``audio_service`` and call back into this module through that re-export.
+The low-level layer other services talk to (#134). What asks for lore proposals,
+name options or stat blocks is in ``lore_writer``; summaries are in
+``summary_writer`` and questions in ``ask_service``. The request itself is
+``llm_transport``'s (#1669).
 
 generate_structured_text() is the single entry point. Provider selection is
 ``app.providers.registry`` (#351): a configured provider name wins, and an
 unset one falls back to the old URL-substring guess with a log line naming the
-field to set. This module keeps the transports; the provider object owns what
+field to set. The provider object owns what
 genuinely differs between them — declared capabilities, the JSON-schema
 spelling, and how usage is reported.
 
@@ -29,7 +27,7 @@ that parser when json_mode is set — see _reject_if_truncated and #293. The
 tolerant parser cannot tell a truncated object from a legitimately short one,
 so letting one through would silently discard results.
 
-This module must not import from ``audio_service`` — it is the lower layer.
+This module must not import from the services above it.
 
 Neither the prompt nor the raw model response is ever written to logs.
 """
@@ -322,7 +320,7 @@ def truncate_keeping_ends(text: str | None, limit: int) -> str:
     and mark the gap, rather than silently dropping the ending.
 
     Lives here, in the lowest layer, because it is needed on both sides of the
-    ``generation_service`` → ``audio_service`` dependency and importing upward
+    ``generation_service`` → ``lore_writer`` dependency and importing upward
     would be circular (#340).
     """
     if not text:
@@ -475,7 +473,7 @@ def preflight_prompt(
     whose acceptance criteria ask for over-budget prompts to "route to the
     chunked path". Two reasons. Routing is not available from here: this layer
     cannot know how to split a lore-merge or statblock prompt, and only the
-    callers that own a chunked path — :func:`audio_service.summarise`,
+    callers that own a chunked path — :func:`summary_writer.summarise`,
     ``extraction_windows`` — can do it. And the number being compared is an
     estimate: ``estimate_tokens`` is characters over a constant and deliberately
     runs pessimistic, so a raise here would refuse prompts that would have

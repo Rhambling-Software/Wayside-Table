@@ -692,7 +692,7 @@ def test_the_quiet_players_calibrated_kept_seconds_are_above_the_threshold():
     """
     import json
 
-    from app.services import audio_service
+    from app.services import transcript_assembly
 
     from evals.synthetic_session import paths, roster
 
@@ -701,7 +701,7 @@ def test_the_quiet_players_calibrated_kept_seconds_are_above_the_threshold():
     for leg in payload["legs"]:
         kept = leg["kept_seconds_by_owner"][quiet]
         assert (
-            kept >= audio_service.SPEAKER_MISSING_MIN_SPEECH_SECONDS
+            kept >= transcript_assembly.SPEAKER_MISSING_MIN_SPEECH_SECONDS
         ), f"{leg['assembly']}: the quiet player kept {kept:.1f}s"
 
 
@@ -786,7 +786,7 @@ def test_resolve_vocabulary_covers_its_three_modes(manifest, tmp_path):
 
 def _stub_the_audio_path(monkeypatch, captured):
     """Everything ``run_leg`` calls except the one call under test."""
-    from app.services import audio_service
+    from app.services import audio_service, recorded_tracks, transcript_assembly
 
     from evals.synthetic_session import asr_leg
 
@@ -796,16 +796,20 @@ def _stub_the_audio_path(monkeypatch, captured):
 
     monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", fake_transcribe)
     monkeypatch.setattr(
-        audio_service, "drop_silent_tracks", lambda tracks: (tracks, [])
-    )
-    monkeypatch.setattr(audio_service, "derive_session_duration", lambda d: 1800.0)
-    monkeypatch.setattr(
-        audio_service, "check_tracks_cover_session", lambda *a, **k: None
+        recorded_tracks, "drop_silent_tracks", lambda tracks: (tracks, [])
     )
     monkeypatch.setattr(
-        audio_service, "check_transcript_covers_session", lambda *a, **k: None
+        transcript_assembly, "derive_session_duration", lambda d: 1800.0
     )
-    monkeypatch.setattr(audio_service, "merge_attributed_transcript", lambda segs: "")
+    monkeypatch.setattr(
+        transcript_assembly, "check_tracks_cover_session", lambda *a, **k: None
+    )
+    monkeypatch.setattr(
+        transcript_assembly, "check_transcript_covers_session", lambda *a, **k: None
+    )
+    monkeypatch.setattr(
+        transcript_assembly, "merge_attributed_transcript", lambda segs: ""
+    )
     monkeypatch.setattr(asr_leg, "measure_vad_kept", lambda path, cfg: 0.0)
 
 

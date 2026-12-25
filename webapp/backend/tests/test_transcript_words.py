@@ -22,13 +22,13 @@ import pytest
 
 from app.services import audio_service
 from app.services.audio_service import (
-    Track,
     _offset_segments,
-    merge_attributed_transcript,
     transcribe_track,
     transcribe_with_optional_vad,
     words_as_dicts,
 )
+from app.services.recorded_tracks import Track
+from app.services.transcript_assembly import merge_attributed_transcript
 
 V2_HEALTH = {
     "status": "ok",

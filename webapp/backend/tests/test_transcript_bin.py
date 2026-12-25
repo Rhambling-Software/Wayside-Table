@@ -48,7 +48,7 @@ from app.models.session import (
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services.audio_service import render_transcript_from_rows
+from app.services.transcript_assembly import render_transcript_from_rows
 from app.tasks.cleanup_tasks import _enforce_retention_async
 from tests.import_answer import import_answer
 

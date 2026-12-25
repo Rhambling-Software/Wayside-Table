@@ -93,7 +93,7 @@ def _patch_llm(llm_mock: AsyncMock):
             new=AsyncMock(return_value=_FAKE_LLM_CFG),
         ),
         patch(
-            "app.services.audio_service.generate_structured_text",
+            "app.services.lore_writer.generate_structured_text",
             new=llm_mock,
         ),
     )
@@ -131,7 +131,7 @@ async def _run_statblock_draft(
 
 
 def test_schema_statblock_prompt_requests_values_json():
-    from app.services.audio_service import _STATBLOCK_SCHEMA_SYSTEM_PROMPT
+    from app.services.lore_writer import _STATBLOCK_SCHEMA_SYSTEM_PROMPT
 
     assert "JSON ONLY" in _STATBLOCK_SCHEMA_SYSTEM_PROMPT
     assert '"values"' in _STATBLOCK_SCHEMA_SYSTEM_PROMPT

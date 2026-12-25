@@ -35,7 +35,8 @@ from app.models.npc import NPC
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.services import audio_service
-from app.services.audio_service import Track, transcribe_with_optional_vad
+from app.services.audio_service import transcribe_with_optional_vad
+from app.services.recorded_tracks import Track
 from app.services.vocabulary_service import (
     TIER_ALIAS,
     TIER_CHARACTER,

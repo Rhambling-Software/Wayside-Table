@@ -3202,7 +3202,7 @@ Updates editable session fields. Requires GM role.
 **Editing the transcript.** Since #335, every transcribed utterance is also
 persisted as its own row in `transcript_segments`; the `transcript` field
 above is a rendered *view* of those rows
-(`audio_service.render_transcript_from_rows`). Writing `transcript` through
+(`transcript_assembly.render_transcript_from_rows`). Writing `transcript` through
 this endpoint doesn't write back to the rows; a GM's hand edit and the rows
 can diverge, and nothing here reconciles them automatically.
 

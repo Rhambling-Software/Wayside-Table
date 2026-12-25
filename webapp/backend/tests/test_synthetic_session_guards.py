@@ -216,7 +216,7 @@ def test_batched_cuts_of_the_scene_are_the_bytes_a_single_cut_writes(
     """
     import logging
 
-    from app.services import audio_service
+    from app.services import audio_service, recorded_tracks
 
     cfg = _vad_cfg()
     tracks = [
@@ -227,7 +227,7 @@ def test_batched_cuts_of_the_scene_are_the_bytes_a_single_cut_writes(
     compared = 0
     batched = 0
     for track in tracks:
-        total = audio_service._wav_duration_seconds(track.path)
+        total = recorded_tracks._wav_duration_seconds(track.path)
         stderr = audio_service._run_silencedetect(
             track.path, cfg.noise_floor_db, cfg.min_silence_ms
         )
@@ -289,24 +289,24 @@ def test_truncating_one_track_trips_the_coverage_guard_before_any_gpu_work(
     runs before a byte reaches the GPU, and until the shim existed that was an
     unverified sentence in a docstring.
     """
-    from app.services import audio_service
+    from app.services import recorded_tracks, transcript_assembly
 
     session = mutate_copy(clean_session.session_dir, tmp_path / "truncated")
     victim = owner_of(manifest, "astrid")
     before, after = truncate_wav(session / f"{victim}.wav", 0.6)
     assert after == pytest.approx(before * 0.6, rel=0.01), "the truncation did nothing"
 
-    duration = audio_service.derive_session_duration(session)
+    duration = transcript_assembly.derive_session_duration(session)
     assert duration == manifest["duration_seconds"], (
         "the derived duration shrank with the victim, so the guard has nothing "
         "to compare against -- the mutation did not take"
     )
 
     tracks = tracks_for(session, manifest)
-    speaking, _ = audio_service.drop_silent_tracks(tracks)
+    speaking, _ = recorded_tracks.drop_silent_tracks(tracks)
     obj = shim.WhisperShim(responder=_responder(manifest))
     with pytest.raises(RuntimeError, match="must span the whole session"):
-        audio_service.check_tracks_cover_session(speaking, duration)
+        transcript_assembly.check_tracks_cover_session(speaking, duration)
     assert obj.requests == [], "the guard let audio reach the server"
 
 
@@ -329,7 +329,7 @@ def test_a_long_silent_tail_is_not_treated_as_a_lost_transcript(
     Lengths are preserved here on purpose: the tracks are the right length, the
     speech simply stops early. That is exactly the shape the guard must accept.
     """
-    from app.services import audio_service
+    from app.services import recorded_tracks, transcript_assembly
 
     session = mutate_copy(clean_session.session_dir, tmp_path / "silent_tail")
     for wav in sorted(session.glob("*.wav")):
@@ -339,11 +339,11 @@ def test_a_long_silent_tail_is_not_treated_as_a_lost_transcript(
             assert wf.getnframes() == total, "the mutation changed the length"
 
     tracks = tracks_for(session, manifest)
-    speaking, _ = audio_service.drop_silent_tracks(tracks)
-    duration = audio_service.derive_session_duration(session)
+    speaking, _ = recorded_tracks.drop_silent_tracks(tracks)
+    duration = transcript_assembly.derive_session_duration(session)
     assert duration == manifest["duration_seconds"]
 
-    audible = audio_service.audible_extent_seconds(speaking, 32)
+    audible = recorded_tracks.audible_extent_seconds(speaking, 32)
     assert (
         audible is not None and audible < 0.6 * duration
     ), "the audible extent did not move, so this is not the #431 shape"
@@ -362,7 +362,7 @@ def test_a_long_silent_tail_is_not_treated_as_a_lost_transcript(
     # The honest denominator is the audible extent, not the wall clock. A
     # transcript that stops where the audio stops has covered everything there
     # was to cover.
-    audio_service.check_transcript_covers_session(segments, duration, speaking)
+    transcript_assembly.check_transcript_covers_session(segments, duration, speaking)
 
 
 # -- check_every_speaker_was_transcribed ---------------------------------------
@@ -379,7 +379,7 @@ def test_a_skipped_speaker_with_real_speech_fails_the_run(
     a side and folds in every gap under 2 s. So the precondition is measured,
     not assumed.
     """
-    from app.services import audio_service
+    from app.services import transcript_assembly
 
     from evals.synthetic_session.asr_leg import measure_vad_kept
 
@@ -392,9 +392,9 @@ def test_a_skipped_speaker_with_real_speech_fails_the_run(
     kept = measure_vad_kept(
         next(t for t in tracks if t.owner_id == victim).path, _vad_cfg()
     )
-    assert kept >= audio_service.SPEAKER_MISSING_MIN_SPEECH_SECONDS, (
+    assert kept >= transcript_assembly.SPEAKER_MISSING_MIN_SPEECH_SECONDS, (
         f"the victim only has {kept:.1f}s of kept audio, below the "
-        f"{audio_service.SPEAKER_MISSING_MIN_SPEECH_SECONDS}s threshold, so "
+        f"{transcript_assembly.SPEAKER_MISSING_MIN_SPEECH_SECONDS}s threshold, so "
         "this would exercise the warn branch instead of the fatal one"
     )
 
@@ -419,7 +419,7 @@ def test_the_quiet_players_branch_is_decided_by_kept_seconds_not_speech(
     player takes is decided by *how her audio chunks*. This records the answer
     for this fixture rather than asserting a belief about it.
     """
-    from app.services import audio_service
+    from app.services import transcript_assembly
 
     from evals.synthetic_session.asr_leg import measure_vad_kept
 
@@ -434,7 +434,7 @@ def test_the_quiet_players_branch_is_decided_by_kept_seconds_not_speech(
         "kept seconds must exceed speech seconds -- the padding and gap folding "
         "are the whole reason this cannot be assumed from the script"
     )
-    assert kept >= audio_service.SPEAKER_MISSING_MIN_SPEECH_SECONDS, (
+    assert kept >= transcript_assembly.SPEAKER_MISSING_MIN_SPEECH_SECONDS, (
         f"the quiet player is scripted above the 30 s threshold on purpose "
         f"(measured {kept:.1f}s from {speech:.1f}s of speech). If she ever "
         "falls below it, the fixture stops proving that a barely-audible "
@@ -461,7 +461,7 @@ def test_a_skipped_speaker_below_the_threshold_only_warns(
     """
     import logging
 
-    from app.services import audio_service
+    from app.services import transcript_assembly
 
     from evals.synthetic_session.asr_leg import measure_vad_kept
 
@@ -471,10 +471,10 @@ def test_a_skipped_speaker_below_the_threshold_only_warns(
     before = measure_vad_kept(path, _vad_cfg())
     zero_after(path, 300.0)
     after = measure_vad_kept(path, _vad_cfg())
-    assert before >= audio_service.SPEAKER_MISSING_MIN_SPEECH_SECONDS
-    assert after < audio_service.SPEAKER_MISSING_MIN_SPEECH_SECONDS, (
+    assert before >= transcript_assembly.SPEAKER_MISSING_MIN_SPEECH_SECONDS
+    assert after < transcript_assembly.SPEAKER_MISSING_MIN_SPEECH_SECONDS, (
         f"the mutation left {after:.1f}s of kept audio, still at or above the "
-        f"{audio_service.SPEAKER_MISSING_MIN_SPEECH_SECONDS}s threshold, so "
+        f"{transcript_assembly.SPEAKER_MISSING_MIN_SPEECH_SECONDS}s threshold, so "
         "this would exercise the fatal branch instead of the warn one"
     )
     assert after > 0, "silencing the whole track would get it dropped instead"
@@ -503,18 +503,18 @@ def test_the_all_zero_track_is_dropped_and_reported_uncaptured(manifest, clean_s
     A dither floor above amplitude 32 leaves the track undropped and the fixture
     green and worthless, so the precondition is checked before the behaviour.
     """
-    from app.services import audio_service
+    from app.services import recorded_tracks
 
     silent = owner_of(manifest, "sol")
     presence = manifest["presence_uncaptured"]
     path = clean_session.session_dir / f"{silent}.wav"
-    assert audio_service.has_audible_speech(path, 32) is False
+    assert recorded_tracks.has_audible_speech(path, 32) is False
 
     tracks = tracks_for(clean_session.session_dir, manifest)
-    speaking, dropped = audio_service.drop_silent_tracks(tracks)
+    speaking, dropped = recorded_tracks.drop_silent_tracks(tracks)
     assert [t.owner_id for t in dropped] == [silent]
 
-    merged = audio_service.merge_uncaptured_members(presence, dropped)
+    merged = recorded_tracks.merge_uncaptured_members(presence, dropped)
     assert silent in merged and set(presence) <= set(merged)
 
     speakers = read_speakers(clean_session.session_dir)
@@ -522,7 +522,7 @@ def test_the_all_zero_track_is_dropped_and_reported_uncaptured(manifest, clean_s
         "the fixture must hand the backend a speakers.json that still names the "
         "silent owner -- that is the input shape #432 is about"
     )
-    narrowed = audio_service.narrow_speakers_to_captured(speakers, dropped)
+    narrowed = recorded_tracks.narrow_speakers_to_captured(speakers, dropped)
     assert silent not in narrowed, (
         "a backend-dropped owner left in `speakers` is proposed as having "
         "spoken, which is the precise opposite of what #425 set out to fix"

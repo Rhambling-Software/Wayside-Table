@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.services import beat_service
-from app.services import audio_service
+from app.services import summary_writer
 from app.services import pronoun_context
-from app.services.audio_service import compact_transcript
+from app.services.transcript_assembly import compact_transcript
 from app.services.speaker_service import format_legend
 from app.services.usage_meter import UsageMeter, meter_scope
 
@@ -152,8 +152,8 @@ async def _gather_beats(
     which means the adaptive pass count and the dedupe rule are measured as the
     pipeline actually runs them rather than as the harness remembers them.
     """
-    windows = audio_service.extraction_windows(transcript, header, context_tokens)
-    return await audio_service.gather_validated_beats(
+    windows = summary_writer.extraction_windows(transcript, header, context_tokens)
+    return await summary_writer.gather_validated_beats(
         windows,
         header,
         extract=provider.get_beats,
@@ -223,7 +223,7 @@ async def run_fixture(
         # summary after composing it has to be reached from here or this stops
         # measuring the product.
         with meter_scope(meter):
-            summary = await audio_service.recover_dropped_events(
+            summary = await summary_writer.recover_dropped_events(
                 summary,
                 # The selected list, as the pipeline passes it (#568).
                 validations=for_compose,

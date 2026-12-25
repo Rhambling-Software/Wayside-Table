@@ -266,7 +266,7 @@ async def test_summary_generation_requests_prose_not_json(
                 )
             ),
         ),
-        patch("app.services.audio_service.generate_structured_text", new=_fake),
+        patch("app.services.llm_service.generate_structured_text", new=_fake),
         patch("app.database.task_session", lambda: _same_session(db)),
     ):
         await _generate_lore_entry_summary_async(str(entry.id))

@@ -53,11 +53,13 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
         room_recording as rr,
         transcript_versions,
     )
-    from app.services.audio_service import (
-        drop_hallucinations,
-        hallucination_drop_counts,
+    from app.services.transcript_assembly import (
         merge_attributed_transcript,
         order_segments,
+    )
+    from app.services.transcript_filter import (
+        drop_hallucinations,
+        hallucination_drop_counts,
         snap_names,
     )
     from app.services.settings_service import get_whisper_config

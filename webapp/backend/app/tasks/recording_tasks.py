@@ -148,7 +148,7 @@ async def resolve_person_names(
 async def resolve_character_aliases(db, campaign_id, *, context: str = "") -> dict:
     """``{misspelling: real name}`` for this campaign's characters (#579).
 
-    What ``audio_service.snap_names`` corrects the transcript with. Read from
+    What ``transcript_filter.snap_names`` corrects the transcript with. Read from
     every character in the campaign rather than from tonight's speakers: players
     say each other's characters' names, and an absent player's character is one
     of the names most likely to be said and least likely to be transcribed
@@ -295,20 +295,24 @@ def process_audio(
         from app.providers.registry import asr_provider_for
         from app.services import transcript_versions
         from app.services.audio_path_service import validate_audio_path
-        from app.services.audio_service import (
-            TRANSCRIPT_COVERAGE_MIN,
+        from app.services.audio_service import transcribe_with_optional_vad
+        from app.services.recorded_tracks import (
             Track,
-            check_tracks_cover_session,
             drop_silent_tracks,
+            narrow_speakers_to_captured,
+        )
+        from app.services.transcript_assembly import (
+            TRANSCRIPT_COVERAGE_MIN,
+            check_tracks_cover_session,
             check_transcript_covers_session,
+            merge_attributed_transcript,
+            order_segments,
+        )
+        from app.services.transcript_filter import (
             drop_hallucinations,
             hallucination_drop_counts,
             hallucination_drops_by_speaker,
-            merge_attributed_transcript,
-            narrow_speakers_to_captured,
-            order_segments,
             snap_names,
-            transcribe_with_optional_vad,
         )
         from app.services.transcription_losses import TranscriptionLosses
         from app.services.speaker_service import (
@@ -342,7 +346,7 @@ def process_audio(
         from app.models.session_usage import (
             USAGE_STATUS_FAILED,
         )
-        from app.services.audio_service import total_track_seconds
+        from app.services.recorded_tracks import total_track_seconds
         from app.services.usage_meter import UsageMeter
         from app.services.usage_service import (
             record_session_usage,
@@ -1518,12 +1522,9 @@ async def _summarise_and_publish(
     from app.models.session import AudioProcessingStatus
     from app.models.session_usage import USAGE_STATUS_SUCCEEDED
     from app.services import play_evidence
-    from app.services.audio_service import (
-        anchor_highlights,
-        extract_highlights,
-        merge_uncaptured_members,
-        summarise,
-    )
+    from app.services.highlight_finder import anchor_highlights, extract_highlights
+    from app.services.recorded_tracks import merge_uncaptured_members
+    from app.services.summary_writer import summarise
     from app.services.settings_service import (
         SUMMARISATION_MODE_BEATS,
         get_summarisation_mode,
@@ -1534,7 +1535,7 @@ async def _summarise_and_publish(
     session_id_str = str(session.id)
     _record_usage = record_usage
 
-    from app.services.audio_service import SummarisationRecord
+    from app.services.summary_writer import SummarisationRecord
 
     summarisation_record = SummarisationRecord(
         # Stamped before generation, from both sides of the

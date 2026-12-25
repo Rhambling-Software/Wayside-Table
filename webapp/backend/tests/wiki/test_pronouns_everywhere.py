@@ -230,11 +230,11 @@ async def test_a_name_with_no_pronouns_adds_no_line():
 
 
 async def test_title_suggestions_carry_the_block_when_given():
-    from app.services import audio_service
+    from app.services import lore_writer
 
     transport = AsyncMock(return_value='{"suggestions": []}')
-    with patch.object(audio_service, "generate_structured_text", transport):
-        await audio_service.generate_session_titles(
+    with patch.object(lore_writer, "generate_structured_text", transport):
+        await lore_writer.generate_session_titles(
             "Campaign: X",
             CFG,
             pronoun_notes=f"{HEADING}\n- Wren: {SHE}\n\n",

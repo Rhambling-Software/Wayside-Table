@@ -56,7 +56,7 @@ def test_lore_match_chunk_index_is_stable_across_interpreter_seeds():
     """The index must survive a worker restart, i.e. a new PYTHONHASHSEED."""
     script = (
         "import json;"
-        "from app.tasks.reminder_tasks import lore_match_chunk_index as f;"
+        "from app.tasks.wiki_tasks import lore_match_chunk_index as f;"
         "print(json.dumps({'helper': f('npc'), 'builtin': hash('npc')}))"
     )
     results = []
@@ -466,7 +466,7 @@ async def test_clear_wiki_suggestions_deletes_pending_leaves_approved_resets_sta
 async def test_a_run_cleared_meanwhile_writes_nothing_more(engine, step):
     """Its summary changed and its suggestions were cleared (#1696), before the
     step began or while its model answered."""
-    from app.services import audio_service, lore_service, settings_service
+    from app.services import lore_service, lore_writer, settings_service
 
     async with AsyncSessionLocal() as db:
         gm, campaign, session = await _make_matching_session(
@@ -524,11 +524,9 @@ async def test_a_run_cleared_meanwhile_writes_nothing_more(engine, step):
             patch.object(
                 lore_service, "generate_session_lore_proposals", _then_cleared()
             ),
-            patch.object(
-                audio_service, "extract_lore_from_chunk", _then_cleared(found)
-            ),
-            patch.object(audio_service, "deduplicate_extracts", _then_cleared(found)),
-            patch.object(audio_service, "match_extracts_to_lore", _then_cleared(found)),
+            patch.object(lore_writer, "extract_lore_from_chunk", _then_cleared(found)),
+            patch.object(lore_writer, "deduplicate_extracts", _then_cleared(found)),
+            patch.object(lore_writer, "match_extracts_to_lore", _then_cleared(found)),
             patch.object(
                 lore_service,
                 "create_bot_lore_proposals",

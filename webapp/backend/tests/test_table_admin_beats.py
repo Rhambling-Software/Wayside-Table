@@ -25,8 +25,8 @@ import logging
 import pytest
 
 from app.providers.llm import LLMConfig
-from app.services import audio_service, beat_service
-from app.services.audio_service import SummarisationRecord
+from app.services import beat_service, summary_writer
+from app.services.summary_writer import SummarisationRecord
 from app.services.beat_service import (
     BEAT_TYPES,
     EXTRACT_SCHEMA,
@@ -309,7 +309,7 @@ async def test_the_dropped_event_retry_never_asks_for_table_admin():
         return "rewritten"
 
     summary = "Kira unmasked the ferryman as a smuggler."
-    result = await audio_service.recover_dropped_events(
+    result = await summary_writer.recover_dropped_events(
         summary,
         validations=[
             _validation(t=10, summary="Kira unmasked the ferryman as a smuggler"),
@@ -448,7 +448,7 @@ def _backstop_lines(caplog) -> list[str]:
     return [
         record.getMessage()
         for record in caplog.records
-        if record.name == "app.services.audio_service"
+        if record.name == "app.services.summary_writer"
         and "(#596)" in record.getMessage()
     ]
 
@@ -461,8 +461,8 @@ def test_the_backstop_logs_one_line_and_changes_nothing(caplog):
     ]
     before = list(validations)
 
-    with caplog.at_level(logging.INFO, logger="app.services.audio_service"):
-        audio_service._log_unlabelled_table_admin(validations, identities=IDENTITIES)
+    with caplog.at_level(logging.INFO, logger="app.services.summary_writer"):
+        summary_writer._log_unlabelled_table_admin(validations, identities=IDENTITIES)
 
     assert _backstop_lines(caplog) == [
         "1 beats look like table admin but were labelled other (#596)"
@@ -478,8 +478,8 @@ def test_the_backstop_logs_one_line_and_changes_nothing(caplog):
 def test_the_backstop_reports_zero_too(caplog):
     """Zero is the answer we are hoping to read, so it is logged rather than
     implied by silence."""
-    with caplog.at_level(logging.INFO, logger="app.services.audio_service"):
-        audio_service._log_unlabelled_table_admin(
+    with caplog.at_level(logging.INFO, logger="app.services.summary_writer"):
+        summary_writer._log_unlabelled_table_admin(
             [_validation(t=10, kind="reveal")], identities=IDENTITIES
         )
 

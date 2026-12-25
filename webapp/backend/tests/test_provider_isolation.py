@@ -42,7 +42,7 @@ allowlist, which is the better outcome — an allowlist is a hole that widens:
 
 The scan reads **code**: comments and docstrings are stripped before matching
 (:func:`_code_tokens`). Prose explaining why the heuristic was removed — as at
-``app/services/audio_service.py:2463``, which names ``"anthropic.com" in
+``app/services/summary_writer.py``, which names ``"anthropic.com" in
 endpoint_url`` in a docstring precisely to record that it no longer does that —
 is the kind of history worth keeping, and a test that forced its deletion would
 be trading documentation for a green tick. A comment cannot route a request.

@@ -14,7 +14,7 @@ that. These tests pin the three cases in #346 plus the ones that decide whether
 this is safe to run unconditionally.
 """
 
-from app.services.audio_service import HighlightAnchoring, anchor_highlights
+from app.services.highlight_finder import HighlightAnchoring, anchor_highlights
 
 
 def _seg(start, speaker, text, owner="1"):

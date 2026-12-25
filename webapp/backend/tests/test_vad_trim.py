@@ -14,14 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import audio_service, settings_service
 from app.services.audio_service import (
-    Track,
     compute_speech_spans,
-    merge_attributed_transcript,
     parse_silencedetect,
     transcribe_session_vad,
     transcribe_with_optional_vad,
     _offset_segments,
 )
+from app.services.recorded_tracks import Track
+from app.services.transcript_assembly import merge_attributed_transcript
 from app.services.settings_service import VADConfig
 
 
