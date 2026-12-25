@@ -8,7 +8,7 @@
  */
 
 import { Fragment, useEffect, useId, useState } from "react";
-import { AudienceControl, Button, Field, Icon, InlineError, Section, Select } from "../../ui/index.js";
+import { AudienceControl, Button, Field, Icon, InlineError, Modal, Section, Select } from "../../ui/index.js";
 import {
   createRelationship,
   deleteLoreImage,
@@ -586,6 +586,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
   const [form, setForm] = useState(BLANK_REL);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [asking, setAsking] = useState(null); // the relationship to delete, and its button
 
   const outgoing = relationships.filter((r) => r.from_entry_id === entryId);
   const incoming = relationships.filter((r) => r.to_entry_id === entryId);
@@ -618,7 +619,9 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
     }
   };
 
-  const remove = async (rel, button) => {
+  const remove = async () => {
+    const { rel, button } = asking;
+    setAsking(null);
     const moveOn = rowPlace(button, addId);
     setError(null);
     try {
@@ -697,7 +700,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
                   >
                     Edit
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" data-rowact="delete" onClick={(e) => remove(rel, e.currentTarget)}>
+                  <Button type="button" size="sm" variant="ghost" data-rowact="delete" onClick={(e) => setAsking({ rel, button: e.currentTarget })}>
                     Delete
                   </Button>
                 </span>
@@ -722,6 +725,16 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
         </>
       )}
       {error && !editing && <InlineError>{error}</InlineError>}
+      <Modal
+        open={asking !== null}
+        onClose={() => setAsking(null)}
+        title="Delete this relationship?"
+        tier="confirm"
+        consequence={asking ? `“${asking.rel.relation_label} ${asking.rel.to_entry_title}” goes for good, from both pages.` : ""}
+        confirmLabel="Delete it"
+        confirmVariant="danger"
+        onConfirm={remove}
+      />
     </Section>
   );
 }

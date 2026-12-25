@@ -749,6 +749,8 @@ class CampaignResponse(BaseModel):
     # Carried on the campaign payload the Archive & delete page already reads,
     # rather than left as a page-local constant nothing kept in sync with it.
     trash_retention_days: int = 30
+    # How long audio that goes stays in the trash first (#1591).
+    audio_bin_days: int = 7
     # The campaign's "today" in the story (#126, C9): the end of its latest
     # dated played session, as ``{label, date, moons, session_number}``. Filled
     # only by ``GET /campaigns/{id}`` (the campaign home's read); null with no

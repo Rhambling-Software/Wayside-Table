@@ -958,13 +958,21 @@ async def test_admin_restore_audio(
     db: AsyncSession,
     gm_user: User,
 ):
+    from pathlib import Path
+
+    from app.config import settings
+
+    # Its audio has to be there to come back (#1591).
+    audio = Path(settings.audio_temp_dir) / str(uuid.uuid4())
+    audio.mkdir(parents=True)
+    (audio / "1.wav").write_bytes(b"RIFF")
     s = Session(
         campaign_id=campaign.id,
         title="Trashed",
         scheduling_mode=SchedulingMode.direct,
         status=SessionStatus.completed,
         created_by=gm_user.id,
-        audio_file_path="/tmp/questboard-audio-test/t.mp3",
+        audio_file_path=str(audio),
         audio_processing_status=AudioProcessingStatus.trashed,
     )
     db.add(s)

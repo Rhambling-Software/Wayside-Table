@@ -177,9 +177,13 @@ describe("RelationshipManager", () => {
     api.deleteRelationship.mockResolvedValue(undefined);
     render(<Rels />);
     await userEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]);
+    expect(screen.getByText(/member of The Tidewatch Company” goes for good/)).toBeInTheDocument();
+    expect(api.deleteRelationship).not.toHaveBeenCalled();
+    await userEvent.click(button("Delete it"));
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1));
     await focused(() => button("Delete"));
     await userEvent.click(button("Delete"));
+    await userEvent.click(button("Delete it"));
     await focused(() => button("Add one"));
   });
 });

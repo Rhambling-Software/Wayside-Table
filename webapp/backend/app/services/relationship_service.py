@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.audience import AUDIENCE_CHOSEN, AUDIENCE_GM, AUDIENCE_TABLE
-from app.models.lore_entry import LoreRelationship, LoreRelationshipAudiencePerson
+from app.models.lore_entry import (
+    LoreEntry,
+    LoreRelationship,
+    LoreRelationshipAudiencePerson,
+)
 from app.services.audience_service import (
     Audience,
     PeopleTable,
@@ -145,6 +149,15 @@ async def list_bot_proposals(
         .where(
             LoreRelationship.campaign_id == campaign_id,
             LoreRelationship.proposed_by_bot == True,  # noqa: E712
+            # Neither end in the trash: its link would lead nowhere (#1599).
+            ~select(LoreEntry.id)
+            .where(
+                LoreEntry.id.in_(
+                    [LoreRelationship.from_entry_id, LoreRelationship.to_entry_id]
+                ),
+                LoreEntry.deleted_at.is_not(None),
+            )
+            .exists(),
         )
         .order_by(LoreRelationship.bot_proposed_at, LoreRelationship.created_at)
     )

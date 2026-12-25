@@ -549,7 +549,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      "Hessa Dunn comes off Marcus Vane’s list, and the wiki page is no longer linked to them. The page itself stays, and so does every transcript that names Hessa Dunn.",
+      "Hessa Dunn comes off Marcus Vane’s list, and their downtime and party history go for good. The wiki page is no longer linked to them. The page itself stays, and so does every transcript that names Hessa Dunn.",
     );
 
     await user.click(within(dialog).getByRole("button", { name: "Delete the character" }));

@@ -180,7 +180,7 @@ it("asks before discarding, then it is gone (D12)", async () => {
   renderIt();
   const row = (await screen.findByText("Hollow Tom")).closest("li");
   await userEvent.click(within(row).getByRole("button", { name: "Discard" }));
-  expect(screen.getByText("“Hollow Tom” goes for good.")).toBeInTheDocument();
+  expect(screen.getByText("“Hollow Tom” moves to the trash, where you can restore it.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Discard it" }));
   await waitFor(() => expect(api.deleteLoreEntry).toHaveBeenCalledWith("c1", "p-1"));
   await waitFor(() => expect(screen.queryByText("Hollow Tom")).not.toBeInTheDocument());

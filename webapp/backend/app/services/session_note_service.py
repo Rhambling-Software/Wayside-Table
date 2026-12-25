@@ -186,7 +186,7 @@ async def save(
     raises :class:`NoteConflict` when :func:`is_stale` says the writer missed a
     save. The caller has already decided the writer may use *audience*.
     """
-    note = await get_note(db, session.id, audience, actor_id)
+    note = await _locked_note(db, session.id, audience, actor_id)
     if check and is_stale(note, expected_updated_at):
         raise NoteConflict(note)
     now = datetime.now(timezone.utc)
@@ -218,9 +218,10 @@ async def append(
 ) -> SessionNote:
     """Add *line* to the end of a note, on its own line (the bot's ``/note``).
 
-    Needs no concurrency token: nothing already written is replaced.
+    Needs no concurrency token: the row is held from here to the save, so
+    nothing already written is replaced (#1663).
     """
-    note = await get_note(db, session.id, audience, actor_id)
+    note = await _locked_note(db, session.id, audience, actor_id)
     if note is None:
         return await save(db, session, audience, line, actor_id=actor_id)
     content = f"{note.content}\n{line}" if note.content else line
@@ -360,6 +361,7 @@ async def put_back(
     version_id: uuid.UUID,
     *,
     actor_id: uuid.UUID,
+    expected_updated_at: datetime | None,
 ) -> text_versions.PutBack | None:
     """Show an earlier version of a shared note again.
 
@@ -367,6 +369,9 @@ async def put_back(
     the note does writes nothing (#808's rule). Otherwise the note takes its
     text, a ``put_back`` version records who, and the note is committed.
     """
+    await db.refresh(note, with_for_update=True)
+    if is_stale(note, expected_updated_at):
+        raise NoteConflict(note)
     result = await text_versions.put_back(
         db,
         SessionNoteVersion,

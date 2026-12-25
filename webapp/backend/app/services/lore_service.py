@@ -1187,6 +1187,8 @@ async def create_bot_lore_proposals(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.linked_session_id == session_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
+            # One the GM discarded keeps its time in the trash (#1599).
+            LoreEntry.deleted_at.is_(None),
         )
     )
     entries = []
@@ -1258,6 +1260,8 @@ async def clear_pending_bot_proposals(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.linked_session_id == session_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
+            # One the GM discarded keeps its time in the trash (#1599).
+            LoreEntry.deleted_at.is_(None),
         )
     )
     await db.commit()
@@ -1272,6 +1276,16 @@ class PageChangedError(Exception):
         super().__init__(
             "Someone changed this page while the suggestion was being merged into "
             "it. Approve the suggestion again."
+        )
+
+
+class PageInTrashError(ValueError):
+    """The page a suggestion is for is in the trash (#1599)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The page this suggestion is for is in the trash. Restore the page "
+            "first, or discard the suggestion."
         )
 
 
@@ -1294,6 +1308,12 @@ async def approve_lore_proposal(
     """
     if entry.proposed_for_entry_id:
         target = await db.get(LoreEntry, entry.proposed_for_entry_id)
+        if (
+            target
+            and target.campaign_id == entry.campaign_id
+            and target.deleted_at is not None
+        ):
+            raise PageInTrashError
         if target and target.campaign_id == entry.campaign_id:
             # The model reads, and rewrites, only the table's view; every
             # block goes back where it was (wiki_text.merge_edit), and the

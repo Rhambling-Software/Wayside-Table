@@ -492,18 +492,24 @@ async def update_member(
     return member
 
 
+async def party_of(db: AsyncSession, character_id: uuid.UUID) -> uuid.UUID | None:
+    """The party a character is in now, or None."""
+    current = await _current(db, character_id=character_id)
+    return current.party_id if current is not None else None
+
+
 async def on_active_changed(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     *,
     activated: CampaignCharacter,
     deactivated: list[CampaignCharacter],
+    left_party: uuid.UUID | None = None,
 ) -> None:
     """Keep the record in step with a swap (``campaign_character_service``'s
     ``set_active``): the old character leaves its party as ``swapped``, and
     the new one joins (see the module docstring)."""
     now = _now()
-    left_party: uuid.UUID | None = None
     for character in deactivated:
         current = await _current(db, character_id=character.id)
         if current is not None:

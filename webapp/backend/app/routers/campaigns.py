@@ -2224,7 +2224,7 @@ async def delete_campaign(
     # Exact match, only outer whitespace forgiven — a name differing by case or
     # inner spacing means the GM is looking at a different campaign than the one
     # this request would delete, which is the mistake being guarded against.
-    if confirm_name.strip() != campaign.name:
+    if confirm_name.strip() != campaign.name.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Type the campaign's name exactly to delete it.",
@@ -7809,7 +7809,7 @@ async def approve_lore_entry(
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     try:
         approved = await lore_service.approve_lore_proposal(db, entry, llm_cfg=llm_cfg)
-    except lore_service.PageChangedError as exc:
+    except (lore_service.PageChangedError, lore_service.PageInTrashError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except wiki_text.WikiTextError as exc:
         raise _text_error(exc) from None

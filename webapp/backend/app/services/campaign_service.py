@@ -344,6 +344,7 @@ async def to_campaign_response(
         archived_at=campaign.archived_at,
         created_at=campaign.created_at,
         trash_retention_days=trash_retention_days,
+        audio_bin_days=await settings_service.get_audio_trash_retention_days(db),
     )
 
 
@@ -380,11 +381,18 @@ async def _clamp_copied_retention(db: AsyncSession, copied: dict) -> None:
     # Only where the source actually set one: a null still means "inherit", and
     # writing the cap into a field that was inheriting would turn an inheriting
     # campaign into an overriding one the day the cap moves.
+    # A mode the cap narrowed brings the cap's number with it: "keep forever"
+    # has none of its own, and without one the campaign would keep things only
+    # as long as the default (#1591).
     if copied.get("audio_retention_mode") is not None:
+        if copied["audio_retention_mode"] != audio_mode:
+            copied["audio_retention_days"] = audio_days
         copied["audio_retention_mode"] = audio_mode
     if copied.get("audio_retention_days") is not None:
         copied["audio_retention_days"] = audio_days
     if copied.get("transcript_retention_mode") is not None:
+        if copied["transcript_retention_mode"] != transcript_mode:
+            copied["transcript_retention_months"] = transcript_months
         copied["transcript_retention_mode"] = transcript_mode
     if copied.get("transcript_retention_months") is not None:
         copied["transcript_retention_months"] = transcript_months

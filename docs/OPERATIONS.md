@@ -1807,8 +1807,9 @@ docker compose exec backend alembic upgrade head
   the built-in backup only if you turn it on (below). A room recording's parts
   are here too, under `<session id>/room/`. Recordings here are
   frequently the only copy of something:
-  - `process_audio` never deletes a session directory. It stays until a GM
-    approves the transcript, which can be days or weeks.
+  - `process_audio` never deletes a session directory. It stays for as long as
+    the campaign's retention setting says, counted from when it was first
+    processed, whether or not a GM approves the session.
   - `retain_indefinitely` is a supported per-campaign audio retention mode, so
     a group can legitimately keep every recording here forever.
   - A session whose **transcription failed** has no transcript at all, so its
@@ -1824,8 +1825,12 @@ docker compose exec backend alembic upgrade head
 
 ### How retention removes recordings and transcripts
 
-The nightly `enforce_retention` task is the only thing that removes either.
-It never removes anything on the night a window runs out. Both go to the trash
+The nightly `enforce_retention` task removes both when their time is up. Audio
+can also go in four other ways, so look there too if a recording is missing: a GM
+discards it, a member's words are erased, the bot clears an empty session folder
+when it starts, or the nightly `reconcile_audio_directories` task finds a folder
+that no session claims. `enforce_retention`
+never removes anything on the night a window runs out. Both go to the trash
 first, with the same grace: **Admin → Recording & retention → The bin keeps audio
 for** (`audio_trash_retention_days`, never less than 7). That label still says
 "bin" in the app. A room recording (see "Recording a table in one room") sits in

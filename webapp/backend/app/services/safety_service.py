@@ -263,11 +263,15 @@ async def waiting_count(db: AsyncSession, campaign_id: uuid.UUID) -> int:
 async def get_submission(
     db: AsyncSession, campaign_id: uuid.UUID, submission_id: uuid.UUID
 ) -> SafetySubmission | None:
+    """A waiting submission, held to the end of the transaction: of two GMs
+    settling it at once, the second finds it gone (#1599)."""
     return await db.scalar(
-        select(SafetySubmission).where(
+        select(SafetySubmission)
+        .where(
             SafetySubmission.id == submission_id,
             SafetySubmission.campaign_id == campaign_id,
         )
+        .with_for_update()
     )
 
 

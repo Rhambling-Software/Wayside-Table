@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from redis.exceptions import RedisError
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -934,25 +934,26 @@ async def ingest_identities(
 
 
 async def forget_member(
-    db: AsyncSession, campaign_id: uuid.UUID, member_user_id: uuid.UUID
+    db: AsyncSession, campaign_id: uuid.UUID | None, member_user_id: uuid.UUID
 ) -> None:
     """A member left or was removed: their Foundry users stand for nobody, and
     are no candidate for anyone's erasure. Rejoining restores nothing; a GM
-    links again. Does not commit (the caller's removal does)."""
+    links again. Without a *campaign_id*, in every campaign: their account is
+    being deleted (#1585). Does not commit (the caller's removal does)."""
+    here = [] if campaign_id is None else [FoundryUser.campaign_id == campaign_id]
     await db.execute(
         update(FoundryUser)
-        .where(
-            FoundryUser.campaign_id == campaign_id,
-            FoundryUser.member_user_id == member_user_id,
-        )
+        .where(*here, FoundryUser.member_user_id == member_user_id)
         .values(member_user_id=None, link_source=None, whisper_access=False)
     )
+    member = str(member_user_id)
     await db.execute(
-        text(
-            "UPDATE foundry_users SET erasure_member_user_ids = "
-            "erasure_member_user_ids - :uid WHERE campaign_id = :cid"
-        ),
-        {"uid": str(member_user_id), "cid": campaign_id},
+        update(FoundryUser)
+        .where(*here, FoundryUser.erasure_member_user_ids.contains([member]))
+        .values(
+            erasure_member_user_ids=FoundryUser.erasure_member_user_ids.op("-")(member)
+        )
+        .execution_options(synchronize_session=False)
     )
 
 

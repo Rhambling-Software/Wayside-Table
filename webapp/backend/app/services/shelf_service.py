@@ -953,6 +953,9 @@ async def carried_onto_sheet(db: AsyncSession, session: Session) -> list[dict]:
 # ── Add / update / delete ────────────────────────────────────────────────────
 
 
+IN_THE_TRASH = "This page is in the trash. Restore it first."
+
+
 async def add_card(
     db: AsyncSession, session: Session, payload: ShelfCardCreate, user_id: uuid.UUID
 ) -> ShelfCard:
@@ -1028,6 +1031,8 @@ async def add_card(
         entry = await db.get(LoreEntry, payload.lore_entry_id)
         if entry is None or entry.campaign_id != session.campaign_id:
             raise ValueError("Lore entry not found for this campaign.")
+        if entry.deleted_at is not None:
+            raise ValueError(IN_THE_TRASH)
         snapshot = _lore_snapshot(entry)
     elif payload.card_kind == SHELF_CARD_KIND_RULE:
         snapshot = await _rule_snapshot(
@@ -1297,6 +1302,21 @@ async def unpin_card(
     return card
 
 
+async def _binned_pages(db: AsyncSession, cards) -> set[uuid.UUID]:
+    """The pages of *cards* that are in the trash. Notes for one stay on their
+    card: added to the page, they would go with it (#1599)."""
+    ids = {c.lore_entry_id for c in cards if c.lore_entry_id}
+    if not ids:
+        return set()
+    return set(
+        await db.scalars(
+            select(LoreEntry.id).where(
+                LoreEntry.id.in_(ids), LoreEntry.deleted_at.is_not(None)
+            )
+        )
+    )
+
+
 async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
     """End *pin* at *session* (inclusive): the table's Unpin and the prep
     sheet's (lane 6) share this.
@@ -1321,6 +1341,7 @@ async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
     )
 
     now = datetime.now(timezone.utc)
+    binned = await _binned_pages(db, pin_cards)
     notes_by_entry: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
     for fc in pin_cards:
         if fc.removed_at is not None:
@@ -1333,6 +1354,7 @@ async def end_pin(db: AsyncSession, pin: ShelfPin, session: Session) -> None:
             and fc.lore_entry_id
             and (fc.tonight_notes or "").strip()
             and fc.notes_harvested_at is None
+            and fc.lore_entry_id not in binned
         ):
             notes_by_entry.setdefault(fc.lore_entry_id, []).append(
                 (fc.session_id, fc.tonight_notes)
@@ -1371,6 +1393,7 @@ async def harvest_notes_on_complete(db: AsyncSession, session: Session) -> None:
     cards = await list_cards(db, session.id)
     label = _session_label(session)
     entries: dict[uuid.UUID, LoreEntry] = {}
+    binned = await _binned_pages(db, cards)
     stamp = datetime.now(timezone.utc)
     for card in cards:
         if (
@@ -1378,6 +1401,7 @@ async def harvest_notes_on_complete(db: AsyncSession, session: Session) -> None:
             or not card.lore_entry_id
             or not (card.tonight_notes or "").strip()
             or card.notes_harvested_at is not None
+            or card.lore_entry_id in binned
         ):
             continue
         entry = entries.get(card.lore_entry_id)
@@ -2552,6 +2576,8 @@ async def promote_card(
         target = await db.get(LoreEntry, card.lore_entry_id)
         if target is None:
             raise PromoteBlocked("This wiki card's entry no longer exists.")
+        if target.deleted_at is not None:
+            raise PromoteBlocked(IN_THE_TRASH)
         # The entry is already canon; the new material to merge is tonight's notes.
         source_text = session_notes
     else:

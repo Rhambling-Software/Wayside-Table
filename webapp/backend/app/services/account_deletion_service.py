@@ -295,7 +295,7 @@ async def delete_user_account(
 
     # ── Last-administrator gate (#835) — before any mutation. ──────────────────
     if user.is_admin:
-        admin_count = await user_service.count_admins(db)
+        admin_count = await user_service.count_admins(db, lock=True)
         if admin_count <= 1:
             raise LastAdminError(
                 "This is the only administrator. Make someone else an "
@@ -357,9 +357,10 @@ async def delete_user_account(
     counts["lore_personal_notes"] = await _delete_where(
         db, LorePersonalNote, LorePersonalNote.user_id == uid
     )
-    from app.services import foundry_sheets
+    from app.services import foundry_members, foundry_sheets
 
     await foundry_sheets.erase_member_character_links(db, uid)
+    await foundry_members.forget_member(db, None, uid)
     counts["campaign_memberships"] = await _delete_where(
         db, CampaignMember, CampaignMember.user_id == uid
     )

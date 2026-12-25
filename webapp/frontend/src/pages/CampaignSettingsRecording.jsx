@@ -308,7 +308,7 @@ export function retentionChanges(saved, proposal) {
 
 /* ── The two retention rows (CA-073, CA-074, IS-311, IS-312) ──────────────── */
 
-function AudioRetention({ form, set, caps, fallback }) {
+function AudioRetention({ form, set, caps, fallback, binDays }) {
   const state = capState(form.audioMode, form.audioDays, caps.audio_mode, caps.audio_days);
   const hasCap = capped(caps.audio_mode);
   const keeping = form.audioMode === "retain_days";
@@ -419,7 +419,7 @@ function AudioRetention({ form, set, caps, fallback }) {
           </>
         ) : null}
         {form.audioMode === "retain_indefinitely" ? null : (
-          <>Quest Board moves audio to the trash for a week first, and tells you 3 days before it deletes it permanently.</>
+          <>Quest Board moves audio to the trash for {binStay(binDays)} first, and tells you 3 days before it deletes it permanently.</>
         )}
       </p>
     </div>
@@ -1573,7 +1573,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
         <SectionBoundary name="How long it’s kept">
           <Section title={<><Icon name="clock" /> How long it’s kept</>}>
             <div className="qb-set__rows">
-              <AudioRetention form={form} set={set} caps={caps} fallback={fallback} />
+              <AudioRetention form={form} set={set} caps={caps} fallback={fallback} binDays={campaign.audio_bin_days} />
               <TranscriptRetention form={form} set={set} caps={caps} fallback={fallback} />
               {/* D24, before anyone saves: the preview answers an over-cap
                   pair with the PATCH's own refusal, so it is said here while

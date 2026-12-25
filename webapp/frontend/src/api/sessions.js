@@ -475,12 +475,20 @@ export const updateRetentionPolicy = (data) =>
  * one field, the same "omitted means unchanged" rule the PUT itself follows.
  */
 export const previewRetentionCap = ({
+  audioMode,
+  audioDays,
+  transcriptMode,
+  transcriptMonths,
   maxAudioMode,
   maxAudioDays,
   maxTranscriptMode,
   maxTranscriptMonths,
 } = {}) => {
   const params = new URLSearchParams();
+  if (audioMode != null) params.set("audio_mode", audioMode);
+  if (audioDays != null) params.set("audio_days", String(audioDays));
+  if (transcriptMode != null) params.set("transcript_mode", transcriptMode);
+  if (transcriptMonths != null) params.set("transcript_months", String(transcriptMonths));
   if (maxAudioMode != null) params.set("max_audio_mode", maxAudioMode);
   if (maxAudioDays != null) params.set("max_audio_days", String(maxAudioDays));
   if (maxTranscriptMode != null) params.set("max_transcript_mode", maxTranscriptMode);

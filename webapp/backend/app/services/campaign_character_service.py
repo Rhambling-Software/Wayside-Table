@@ -414,8 +414,9 @@ async def delete_character(db: AsyncSession, character: CampaignCharacter) -> No
     campaign_id, user_id = character.campaign_id, character.user_id
     was_active = character.is_active
 
-    from app.services import foundry_sheets
+    from app.services import foundry_sheets, party_service
 
+    party_id = await party_service.party_of(db, character.id) if was_active else None
     await foundry_sheets.erase_character_links(db, [character.id])
     await db.delete(character)
     await db.flush()
@@ -423,7 +424,9 @@ async def delete_character(db: AsyncSession, character: CampaignCharacter) -> No
     if was_active:
         remaining = await list_characters(db, campaign_id, user_id)
         if remaining:
-            await set_active(db, campaign_id, user_id, remaining[0].id)
+            await set_active(
+                db, campaign_id, user_id, remaining[0].id, left_party=party_id
+            )
 
 
 async def set_active(
@@ -431,8 +434,13 @@ async def set_active(
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
+    *,
+    left_party: uuid.UUID | None = None,
 ) -> CampaignCharacter:
     """Make one character the active one, clearing whichever held it.
+
+    *left_party* is the party of the active one just deleted, which the new one
+    takes its place in, as after a swap (D236).
 
     The two steps are flushed separately and in this order on purpose: the
     partial unique index rejects two active rows, and Postgres checks it per
@@ -468,7 +476,11 @@ async def set_active(
     from app.services import party_service
 
     await party_service.on_active_changed(
-        db, campaign_id, activated=target, deactivated=deactivated
+        db,
+        campaign_id,
+        activated=target,
+        deactivated=deactivated,
+        left_party=left_party,
     )
     return target
 

@@ -632,6 +632,12 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
     expect(transcriptModes().queryByRole("radio", { name: "Keep forever" })).toBeNull();
   });
 
+  it("says how long the trash really keeps audio", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ audio_bin_days: 30 }));
+    renderPage();
+    expect(await screen.findByText(/moves audio to the trash for 30 days first/)).toBeInTheDocument();
+  });
+
   it("is the fourth choice on an instance that has never set one", async () => {
     api.fetchCampaign.mockResolvedValue(campaign({ retention_caps: NO_CAP }));
     policiesApi.fetchPublicPolicies.mockResolvedValue(

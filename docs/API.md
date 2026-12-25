@@ -6992,6 +6992,7 @@ duplicate entry.
 
 **Errors:**
 - `409`: `"Someone changed this page while the suggestion was being merged into it. Approve the suggestion again."` Nothing was changed.
+- `409`: `"The page this suggestion is for is in the trash. Restore the page first, or discard the suggestion."` The suggestion is kept.
 
 ---
 
@@ -12544,6 +12545,7 @@ It clears the trashed time, who trashed it and the deletion warning. It doesn't 
 
 - `404`: `"Quest Board can't find that session. Check the link and try again."`
 - `409`: `"Quest Board restores only audio that's in the trash. This session's audio is {status}."`
+- `409`: `"This recording's files are gone from the server, or were partly deleted, so there is nothing whole to restore."`
 
 ---
 
@@ -12651,13 +12653,13 @@ The first four fields are required. The four `max_` fields are optional: leaving
 
 ### `GET /api/admin/settings/retention/preview`
 
-Lists the campaigns a proposed cap would newly affect, before it is saved.
+Lists the campaigns a proposed default or cap would newly affect, before it is saved.
 
 **Auth:** `require_admin`.
 
-**Query (all optional):** `max_audio_mode` (string), `max_audio_days` (integer, 1 to 36500), `max_transcript_mode` (string), `max_transcript_months` (integer, 1 to 1200). A field left out keeps the current cap for that field.
+**Query (all optional):** `audio_mode` (string), `audio_days` (integer, 1 to 36500), `transcript_mode` (string), `transcript_months` (integer, 1 to 1200), `max_audio_mode` (string), `max_audio_days` (integer, 1 to 36500), `max_transcript_mode` (string), `max_transcript_months` (integer, 1 to 1200). A field left out keeps what is stored for that field.
 
-Quest Board applies each campaign's own override to the current cap and to the proposed one, runs the retention sweep's selection on both, and lists a campaign only when the proposed cap catches a session the current one doesn't. Campaigns in the trash are skipped.
+Quest Board works out each campaign's setting under the stored defaults and cap and under the proposed ones, runs the retention sweep's selection on both, and lists a campaign only when the proposed ones catch a session the stored ones don't. Campaigns in the trash are skipped.
 
 **Response `200`:**
 ```json
@@ -12673,9 +12675,9 @@ Quest Board applies each campaign's own override to the current cap and to the p
 ]
 ```
 
-Sorted by `name`. `audio_sessions` and `transcript_sessions` count the sessions the proposed cap newly catches.
+Sorted by `name`. `audio_sessions` and `transcript_sessions` count the sessions newly caught.
 
-- `422`: a count is under 1 (FastAPI's validation body).
+- `422`: a count is under 1 (FastAPI's validation body), a mode doesn't exist, or a mode that counts days or months has no number.
 
 ---
 

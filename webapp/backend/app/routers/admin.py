@@ -151,7 +151,12 @@ async def list_recordings(
 
         # Shared with the GM-facing countdown and the warning task (#402), so
         # all three agree on when the sweep actually fires.
-        deletion_at = permanent_deletion_at(session, retention_days)
+        # A campaign in the trash keeps its audio, so there is no date (#1591).
+        deletion_at = (
+            permanent_deletion_at(session, retention_days)
+            if campaign.deleted_at is None
+            else None
+        )
         audio_file_path: str | None = None
         if session.audio_file_path:
             try:
@@ -228,6 +233,15 @@ async def restore_audio(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Quest Board restores only audio that's in the trash. This session's audio is {session.audio_processing_status}."
+            ),
+        )
+
+    if session.audio_file_path and not audio_files.is_whole(session.audio_file_path):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This recording's files are gone from the server, or were partly "
+                "deleted, so there is nothing whole to restore."
             ),
         )
 
@@ -769,6 +783,10 @@ class RetentionCapPreviewItem(BaseModel):
     response_model=list[RetentionCapPreviewItem],
 )
 async def preview_retention_cap(
+    audio_mode: str | None = Query(default=None),
+    audio_days: int | None = Query(default=None, ge=1, le=MAX_RETENTION_DAYS),
+    transcript_mode: str | None = Query(default=None),
+    transcript_months: int | None = Query(default=None, ge=1, le=MAX_RETENTION_MONTHS),
     max_audio_mode: str | None = Query(default=None),
     max_audio_days: int | None = Query(default=None, ge=1, le=MAX_RETENTION_DAYS),
     max_transcript_mode: str | None = Query(default=None),
@@ -778,16 +796,16 @@ async def preview_retention_cap(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[RetentionCapPreviewItem]:
-    """Which campaigns a proposed instance cap would cut, before it is saved
-    (IS-311's confirm, §3.2).
+    """Which campaigns a proposed instance default or cap would cut, before it
+    is saved (IS-311's confirm, §3.2; the default since #1591, for the campaigns
+    that set nothing of their own).
 
-    Each of the four query parameters follows ``RetentionPolicyRequest``'s own
-    rule for its cap fields: omitted keeps whatever is currently the cap for
-    that one field, so a caller only has to name what it is actually
-    proposing to change.
+    Each query parameter left out keeps what is stored for that one field, so a
+    caller only has to name what it is actually proposing to change. ``422``
+    for a mode that doesn't exist, or one that needs a number and has none.
 
-    Every campaign's own override is clamped twice — against today's stored
-    cap and against the *proposed* one — with
+    Every campaign's own setting is resolved twice — against today's stored
+    policy and against the *proposed* one — with
     ``settings_service.effective_retention_from``, the same clamp the sweep
     itself uses. The two results are each run through
     ``retention.select_retention_catch`` (the sweep's own selection), and the
@@ -803,34 +821,32 @@ async def preview_retention_cap(
 
     from app import retention
     from app.services.settings_service import (
+        check_retention_defaults,
         effective_retention_from,
         get_retention_defaults,
     )
 
     current_defaults = await get_retention_defaults(db)
+    proposed = {
+        "audio_mode": audio_mode,
+        "audio_days": audio_days,
+        "transcript_mode": transcript_mode,
+        "transcript_months": transcript_months,
+        "max_audio_mode": max_audio_mode,
+        "max_audio_days": max_audio_days,
+        "max_transcript_mode": max_transcript_mode,
+        "max_transcript_months": max_transcript_months,
+    }
     proposed_defaults = replace(
-        current_defaults,
-        max_audio_mode=(
-            max_audio_mode
-            if max_audio_mode is not None
-            else current_defaults.max_audio_mode
-        ),
-        max_audio_days=(
-            max_audio_days
-            if max_audio_days is not None
-            else current_defaults.max_audio_days
-        ),
-        max_transcript_mode=(
-            max_transcript_mode
-            if max_transcript_mode is not None
-            else current_defaults.max_transcript_mode
-        ),
-        max_transcript_months=(
-            max_transcript_months
-            if max_transcript_months is not None
-            else current_defaults.max_transcript_months
-        ),
+        current_defaults, **{k: v for k, v in proposed.items() if v is not None}
     )
+    try:
+        # What saving it asks first: both modes exist, and each has its number.
+        check_retention_defaults(proposed_defaults)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
 
     campaigns = (
         (await db.execute(select(Campaign).where(Campaign.deleted_at.is_(None))))

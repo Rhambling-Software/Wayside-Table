@@ -543,7 +543,9 @@ async def get_gold(db: AsyncSession, gold_id: uuid.UUID) -> GoldLedgerEntry | No
 
 
 async def delete_gold(db: AsyncSession, entry: GoldLedgerEntry) -> None:
-    """Removed with an undo (D12). Idempotent."""
+    """Removed with an undo (D12). Idempotent, also for two at once: the row is
+    read again under a lock, so Foundry is told once (#1599)."""
+    await db.refresh(entry, with_for_update=True)
     if entry.deleted_at is None:
         entry.deleted_at = _now()
         await _note_gold(db, entry, -1)
@@ -551,6 +553,7 @@ async def delete_gold(db: AsyncSession, entry: GoldLedgerEntry) -> None:
 
 
 async def restore_gold(db: AsyncSession, entry: GoldLedgerEntry) -> GoldLedgerEntry:
+    await db.refresh(entry, with_for_update=True)
     was_deleted = entry.deleted_at is not None
     entry.deleted_at = None
     if was_deleted:
@@ -690,7 +693,17 @@ async def custody_for(
         (
             await db.execute(
                 select(LootCustody)
-                .where(LootCustody.campaign_id == campaign_id, where)
+                .where(
+                    LootCustody.campaign_id == campaign_id,
+                    where,
+                    # Not a line taken back: it says nobody had it (#1599).
+                    or_(
+                        LootCustody.loot_entry_id.is_(None),
+                        LootCustody.loot_entry_id.in_(
+                            select(LootEntry.id).where(LootEntry.deleted_at.is_(None))
+                        ),
+                    ),
+                )
                 .order_by(LootCustody.created_at)
             )
         )

@@ -61,8 +61,11 @@ async def get_all_users(db: AsyncSession) -> list[User]:
     return list(result.scalars().all())
 
 
-async def count_admins(db: AsyncSession) -> int:
+async def count_admins(db: AsyncSession, *, lock: bool = False) -> int:
     """Return the number of administrators (#835).
+
+    With *lock*, their rows are held until the transaction ends, so that two of
+    them leaving at the same moment are counted one after the other (#1585).
 
     Excludes the reserved "Deleted user" tombstone (``is_system``) — it is
     never an administrator, but this mirrors the same exclusion used
@@ -71,14 +74,16 @@ async def count_admins(db: AsyncSession) -> int:
     ``account_deletion_service``), so there is no lingering "deleted" admin
     row to count.
     """
-    from sqlalchemy import func, select
+    from sqlalchemy import select
 
-    result = await db.scalar(
-        select(func.count())
-        .select_from(User)
+    query = (
+        select(User.id)
         .where(User.is_system.is_(False), User.is_admin.is_(True))
+        .order_by(User.id)
     )
-    return result or 0
+    if lock:
+        query = query.with_for_update()
+    return len((await db.scalars(query)).all())
 
 
 async def set_admin(db: AsyncSession, user: User, is_admin: bool) -> User:

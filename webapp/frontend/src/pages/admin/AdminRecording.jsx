@@ -238,6 +238,10 @@ function RetentionForm({ policy, trashDays }) {
     setErrors(wrong ?? {});
     if (wrong) return;
     const list = await preview.run({
+      audioMode: form.audio_mode,
+      audioDays: values.audio_days ?? undefined,
+      transcriptMode: form.transcript_mode,
+      transcriptMonths: values.transcript_months ?? undefined,
       maxAudioMode: form.max_audio_mode,
       maxAudioDays: values.max_audio_days ?? undefined,
       maxTranscriptMode: form.max_transcript_mode,
@@ -282,6 +286,7 @@ function RetentionForm({ policy, trashDays }) {
             onChange={(e) => set("audio_days")(e.target.value)}
           />
         )}
+        <p className="form__hint">A campaign that hasn’t chosen for itself follows this too, from tonight.</p>
         <CapRow
           label="No campaign may keep it longer than"
           unit="days"
@@ -327,6 +332,7 @@ function RetentionForm({ policy, trashDays }) {
             onChange={(e) => set("transcript_months")(e.target.value)}
           />
         )}
+        <p className="form__hint">A campaign that hasn’t chosen for itself follows this too, from tonight.</p>
         <CapRow
           label="No campaign may keep them longer than"
           unit="months"
@@ -339,8 +345,8 @@ function RetentionForm({ policy, trashDays }) {
           unlimitedMode="retain_indefinitely"
         />
         <p className="form__hint">
-          A transcript that goes waits in a bin first, for as long as the bin keeps audio. A cap shorter
-          than what a campaign keeps now asks before anything goes.
+          A transcript that goes waits in a bin first, for as long as the bin keeps audio. A setting
+          shorter than what a campaign keeps now asks before anything goes.
         </p>
       </Section>
 
@@ -350,7 +356,7 @@ function RetentionForm({ policy, trashDays }) {
         </Banner>
       )}
       {(save.failed || preview.failed) && (
-        <Banner kind="warn" title="Not saved">
+        <Banner kind="warn" title={save.failed ? "Not everything was saved" : "Not saved"}>
           {preview.failed ? `${whyNot(preview.error, "check these")} Nothing changed.` : whyNot(save.error, "save all of these")}
         </Banner>
       )}
@@ -363,9 +369,9 @@ function RetentionForm({ policy, trashDays }) {
       <Modal
         open={Boolean(affected)}
         onClose={() => setAffected(null)}
-        title="Cap retention now?"
+        title="Shorten retention now?"
         tier="confirm"
-        confirmLabel="Cap it"
+        confirmLabel="Shorten it"
         confirmVariant="danger"
         onConfirm={confirmCap}
         busy={save.busy}
@@ -374,7 +380,7 @@ function RetentionForm({ policy, trashDays }) {
           <b className="modal__danger">
             {affected?.campaigns.length === 1 ? "1 campaign keeps more than this today." : `${affected?.campaigns.length} campaigns keep more than this today.`}
           </b>{" "}
-          Under the new cap, the sessions below go to the bin the next time the nightly clean-up runs.
+          With these settings, the sessions below go to the bin the next time the nightly clean-up runs.
         </p>
         <ul className="ownlist">
           {affected?.campaigns.map((c) => (

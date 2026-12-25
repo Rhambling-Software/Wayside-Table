@@ -89,6 +89,35 @@ def _deletable_path(raw_path: str) -> Path:
     return path
 
 
+#: What a recording's folder is called once its deletion has begun, so that one
+#: the disk stopped half way can't be taken for a whole recording (#1591).
+_GOING = ".deleting"
+
+
+def _going(path: Path) -> Path:
+    return path.with_name(path.name + _GOING)
+
+
+def _remove_recording(path: Path) -> None:
+    """Delete the audio a row names, or finish a deletion that was stopped."""
+    going = _going(path)
+    if going.exists():
+        _remove(going)
+    if path.is_dir():
+        path.rename(going)
+        path = going
+    _remove(path)
+
+
+def is_whole(raw_path: str) -> bool:
+    """Whether the audio a row names is still there, with no deletion begun."""
+    try:
+        path = audio_path_service.validate_audio_path(raw_path)
+    except ValueError:
+        return False
+    return path.exists() and not _going(path).exists()
+
+
 def _remove(path: Path) -> None:
     if path.is_dir():
         shutil.rmtree(path, ignore_errors=False)
@@ -143,7 +172,7 @@ async def delete_trashed(db: AsyncSession, session: Session) -> Deletion:
                     continue
                 if last_written(take) <= trashed_at:
                     _remove(take)
-            _remove(current)
+            _remove_recording(current)
         except OSError as exc:
             logger.error("Failed to delete audio for session %s: %s", session.id, exc)
             return Deletion.failed

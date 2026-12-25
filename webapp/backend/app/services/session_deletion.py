@@ -20,6 +20,7 @@ The two parts of that:
 * **Nobody was told.** A notification row about the session, a reminder or an
   at-risk warning already sent, a cancellation: the table has heard of this
   session, so it is taken back with a cancellation and not by vanishing.
+  A post in the campaign's Discord channel counts too (``_posted_to_discord``).
   (``session_reminders_sent`` and ``session_at_risk_notified`` are foreign keys
   to the session, so the first rule already covers them.)
 """
@@ -31,6 +32,7 @@ from sqlalchemy import exists, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import Base
+from app.models.campaign import Campaign
 from app.models.notification import Notification
 from app.models.session import Session, SessionStatus
 from app.models.session_series import SessionSeriesSkip
@@ -118,6 +120,28 @@ def _row_reason(session: Session) -> str | None:
     return None
 
 
+async def _posted_to_discord(db: AsyncSession, session: Session) -> bool:
+    """Whether the campaign's channel was told about it (#1593).
+
+    The post leaves no row of its own, and with no other member no notification
+    does either. A poll is posted when voting opens and a session with a set
+    time when it is made; one a series made is not posted, nor is a proposed
+    time.
+    """
+    if session.voting_opened_at is None and (
+        session.status != SessionStatus.confirmed or session.series_id is not None
+    ):
+        return False
+    row = (
+        await db.execute(
+            select(Campaign.guild_id, Campaign.discord_webhook_url).where(
+                Campaign.id == session.campaign_id
+            )
+        )
+    ).one()
+    return any(row)
+
+
 async def not_empty_reason(db: AsyncSession, session: Session) -> str | None:
     """Why *session* cannot be deleted, or None when it can.
 
@@ -127,6 +151,8 @@ async def not_empty_reason(db: AsyncSession, session: Session) -> str | None:
     reason = _row_reason(session)
     if reason is not None:
         return reason
+    if await _posted_to_discord(db, session):
+        return "posted"
 
     refs = _session_references()
     checks = [

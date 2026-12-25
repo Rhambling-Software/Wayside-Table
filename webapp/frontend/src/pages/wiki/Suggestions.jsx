@@ -20,7 +20,8 @@
  * page is added in place, and leaves a receipt with a way to it; an update or
  * a player's change opens a draft to read first. One action runs at a time,
  * and every other button waits (WK-196); a failure is said on the row that
- * failed (WK-195). Discarding is gone for good, so it asks (D12).
+ * failed (WK-195). Discarding asks (D12): a new page goes to the trash, and the
+ * rest is gone for good.
  *
  * A player is told the queue is the GM's, and nothing is fetched.
  *
@@ -695,7 +696,7 @@ export default function Suggestions() {
       : asking?.kind === "suggestion"
         ? `${asking.item.suggested_by?.name ?? "Their"} change to ${asking.item.entry_title} goes for good, and the page stays as it is.`
         : asking
-          ? `“${asking.item.title}” goes for good.`
+          ? `“${asking.item.title}” moves to the trash, where you can restore it.`
           : "";
 
   return (

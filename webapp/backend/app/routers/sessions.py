@@ -455,6 +455,9 @@ async def delete_empty_session(
     session that is not empty is refused with a 409: it can only be cancelled.
     Audited. A series session is not made again by the series.
     """
+    # Held to the end: an answer sent at this moment comes first and stops the
+    # delete, or waits and finds the session gone (#1593).
+    await db.refresh(session, with_for_update=True)
     if await session_deletion.not_empty_reason(db, session) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=session_deletion.NOT_EMPTY

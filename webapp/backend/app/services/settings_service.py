@@ -1681,6 +1681,46 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
     )
 
 
+def check_retention_defaults(policy: RetentionPolicy) -> None:
+    """Raise :class:`ValueError`, with a sentence, for a mode that doesn't exist
+    or one that counts days or months and has no number (#1591)."""
+    for what, mode, number, counted, known in (
+        (
+            "recordings",
+            normalise_audio_retention_mode(policy.audio_mode),
+            policy.audio_days,
+            AUDIO_RETENTION_RETAIN_DAYS,
+            AUDIO_RETENTION_MODES,
+        ),
+        (
+            "recordings",
+            normalise_audio_retention_mode(policy.max_audio_mode),
+            policy.max_audio_days,
+            AUDIO_RETENTION_RETAIN_DAYS,
+            AUDIO_RETENTION_MODES,
+        ),
+        (
+            "transcripts",
+            policy.transcript_mode,
+            policy.transcript_months,
+            TRANSCRIPT_RETENTION_RETAIN_MONTHS,
+            TRANSCRIPT_RETENTION_MODES,
+        ),
+        (
+            "transcripts",
+            policy.max_transcript_mode,
+            policy.max_transcript_months,
+            TRANSCRIPT_RETENTION_RETAIN_MONTHS,
+            TRANSCRIPT_RETENTION_MODES,
+        ),
+    ):
+        if mode not in known:
+            raise ValueError(f"Choose how long {what} are kept from the list.")
+        if mode == counted and not isinstance(number, int):
+            unit = "days" if what == "recordings" else "months"
+            raise ValueError(f"Say how many {unit} {what} are kept.")
+
+
 async def _audio_retention_value(
     db: AsyncSession,
     mode: str,

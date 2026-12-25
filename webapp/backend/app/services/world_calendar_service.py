@@ -385,12 +385,14 @@ async def collect_uses(db: AsyncSession, campaign_id: uuid.UUID) -> list[Use]:
                     LoreEntry.title,
                     LoreEntry.updated_at,
                     LoreEntry.timeline_events,
+                    LoreEntry.deleted_at,
                 )
             )
             .where(LoreEntry.campaign_id == campaign_id)
         )
     ).scalars()
     for entry in entries:
+        page = entry.title + (" (in the trash)" if entry.deleted_at else "")
         for i, ev in enumerate(entry.timeline_events or []):
             wd = ev.get("world_date") if isinstance(ev, dict) else None
             if isinstance(wd, dict):
@@ -398,7 +400,7 @@ async def collect_uses(db: AsyncSession, campaign_id: uuid.UUID) -> list[Use]:
                 uses.append(
                     Use(
                         kind="timeline",
-                        label=f"{entry.title}: {title}",
+                        label=f"{page}: {title}",
                         date=wd,
                         entry_id=entry.id,
                         event_index=i,

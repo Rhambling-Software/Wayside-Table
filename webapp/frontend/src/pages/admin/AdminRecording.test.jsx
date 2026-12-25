@@ -151,14 +151,14 @@ describe("AdminRecording", () => {
     expect(api.setAudioRetention).toHaveBeenCalledWith(9);
   });
 
-  it("shows a banner and changes nothing when the save fails", async () => {
+  it("shows a banner that promises nothing when one of the two saves fails", async () => {
     api.updateRetentionPolicy.mockRejectedValue(new Error("boom"));
     const user = userEvent.setup();
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(screen.getByText("Not saved")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Not everything was saved")).toBeVisible());
   });
 
   it("saves straight away when the cap catches nothing new", async () => {
@@ -167,8 +167,13 @@ describe("AdminRecording", () => {
     await user.click(await screen.findByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
-    expect(api.previewRetentionCap).toHaveBeenCalled();
-    expect(api.updateRetentionPolicy).toHaveBeenCalled();
+    const [asked] = api.previewRetentionCap.mock.calls[0];
+    const [saved] = api.updateRetentionPolicy.mock.calls[0];
+    // The default is asked about too: campaigns that set nothing follow it.
+    expect(asked.audioMode).toBe(saved.audio_mode);
+    expect(asked.audioDays).toBe(saved.audio_days);
+    expect(asked.transcriptMode).toBe(saved.transcript_mode);
+    expect(asked.transcriptMonths).toBe(saved.transcript_months);
     expect(api.setAudioRetention).toHaveBeenCalledWith(7);
   });
 
@@ -187,11 +192,11 @@ describe("AdminRecording", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Save" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "Cap retention now?" });
+    const dialog = await screen.findByRole("dialog", { name: "Shorten retention now?" });
     expect(within(dialog).getByText("The Salt Crown")).toBeVisible();
     expect(api.updateRetentionPolicy).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("button", { name: "Cap it" }));
+    await user.click(within(dialog).getByRole("button", { name: "Shorten it" }));
     await waitFor(() => expect(api.updateRetentionPolicy).toHaveBeenCalled());
   });
 

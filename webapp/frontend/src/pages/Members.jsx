@@ -1984,7 +1984,7 @@ export default function Members() {
         onClose={() => setAsking(null)}
         tier="confirm"
         title={`Delete ${asking.character.name}?`}
-        consequence={`${asking.character.name} comes off ${asking.member.display_name}’s list, and the wiki page is no longer linked to them. The page itself stays, and so does every transcript that names ${asking.character.name}.`}
+        consequence={`${asking.character.name} comes off ${asking.member.display_name}’s list, and their downtime and party history go for good. The wiki page is no longer linked to them. The page itself stays, and so does every transcript that names ${asking.character.name}.`}
         confirmLabel={drop.busy ? "Deleting…" : "Delete the character"}
         confirmVariant="danger"
         busy={drop.busy}

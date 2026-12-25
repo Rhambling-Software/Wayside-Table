@@ -603,7 +603,7 @@ async def admin_set_admin(
             ),
         )
     if not is_admin and target.is_admin:
-        admin_count = await user_service.count_admins(db)
+        admin_count = await user_service.count_admins(db, lock=True)
         if admin_count <= 1:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

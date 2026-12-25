@@ -311,11 +311,16 @@ async def put_back_note_version(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="This session has no such note to put a version back into.",
         )
-    if session_note_service.is_stale(note, body.expected_updated_at):
-        return await conflict(db, note, current_user)
-    result = await session_note_service.put_back(
-        db, note, version_id, actor_id=current_user.id
-    )
+    try:
+        result = await session_note_service.put_back(
+            db,
+            note,
+            version_id,
+            actor_id=current_user.id,
+            expected_updated_at=body.expected_updated_at,
+        )
+    except session_note_service.NoteConflict as exc:
+        return await conflict(db, exc.current, current_user)
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
