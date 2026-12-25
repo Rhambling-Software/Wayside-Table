@@ -1,10 +1,10 @@
-"""Quest Board redesign feedback site.
+"""Wayside Table redesign feedback site.
 
 A deliberately small service: static review pages (round one's players and
 GMs concept pages; round two's two full-scale mockups plus a short reaction
 form) with an admin readout and a JSON-file store. It exists so that beta
 testers without accounts can answer, and so the owner (and Claude, over SSH)
-can read the answers directly. Nothing here is part of Quest Board itself.
+can read the answers directly. Nothing here is part of Wayside Table itself.
 
 Keys, from the environment:
 
@@ -148,7 +148,7 @@ RATING_KEYS_BY_AUDIENCE = {"players": CONCEPTS, "gms": CONCEPTS, "round2": ROUND
 RID_RE = re.compile(r"^[a-z0-9]{6,40}$")
 
 app = FastAPI(
-    title="Quest Board feedback",
+    title="Wayside Table feedback",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -215,8 +215,8 @@ app.add_middleware(BodyLimit)
 # A trailing slash must not bounce the reader out of the site. The app is
 # served behind a proxy that strips /feedback before the request arrives, so
 # Starlette's own slash redirect builds its Location from the stripped path and
-# sends /feedback/mockups/ to /mockups -- which on questboard-dev is the Quest
-# Board app and its login page. Redirect with a *relative* Location instead:
+# sends /feedback/mockups/ to /mockups -- which on questboard-dev is the Wayside
+# Table app and its login page. Redirect with a *relative* Location instead:
 # the browser resolves it against the URL it actually requested, so the prefix
 # survives without the app having to be told what it is. GET and HEAD only;
 # nothing writes to a slash-terminated path. Defined before security_headers,
@@ -534,7 +534,7 @@ async def names_page() -> FileResponse:
     return _page("names")
 
 
-# The people names round (#1376): gendered names from Quest Board's own
+# The people names round (#1376): gendered names from Wayside Table's own
 # generator, written into names-people.js by scripts/export_people_names.py.
 @app.api_route("/names-people", **PAGE)
 async def names_people_page() -> FileResponse:
@@ -761,7 +761,7 @@ async def prototype_lane6k() -> FileResponse:
 
 @app.api_route("/prototype/lane6l", **ASSET, response_class=HTMLResponse)
 async def prototype_lane6l() -> FileResponse:
-    """Lane 6l (#1257): Prep's Names drawer, names from Quest Board's own lists."""
+    """Lane 6l (#1257): Prep's Names drawer, names from Wayside Table's own lists."""
     return _asset("prototype", "lane6l.html", media_type="text/html; charset=utf-8")
 
 

@@ -156,7 +156,7 @@ test("a level-up adds what the new levels grant and changes nothing twice", asyn
   assert.equal(names.filter((n) => n === "Favored Enemy").length, 1);
 });
 
-test("a row that left the sheet goes; an item Quest Board did not make stays", async () => {
+test("a row that left the sheet goes; an item Wayside Table did not make stays", async () => {
   const { actors, characters } = world();
   await characters.run("cmd1", "create_character", payload());
   const a = actors[0];
@@ -186,7 +186,7 @@ test("a different class already on an adopted actor is kept, never stacked", asy
   const a = { id: "X1", type: "character", name: "Old", flags: {}, system: {}, items: [{ id: "k", name: "Fighter", type: "class", system: { levels: 3 }, flags: {} }] };
   a.update = async (patch) => { for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
   actors.push(a);
-  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /Quest Board didn't make that/);
+  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /Wayside Table didn't make that/);
   const out = await characters.run("cmd2", "update_character", payload({ document_id: "X1", adopt: true }));
   assert.equal(a.items.filter((i) => i.type === "class").length, 1);
   assert.ok(out.items.skipped >= 1);
@@ -194,14 +194,14 @@ test("a different class already on an adopted actor is kept, never stacked", asy
 });
 
 test("only the allow-listed build paths are written", () => {
-  assert.throws(() => checkSystem5e({ attributes: { hp: { value: 5 } } }), /Quest Board can't write/);
-  assert.throws(() => checkSystem5e({ currency: { gp: 5 } }), /Quest Board can't write/);
+  assert.throws(() => checkSystem5e({ attributes: { hp: { value: 5 } } }), /Wayside Table can't write/);
+  assert.throws(() => checkSystem5e({ currency: { gp: 5 } }), /Wayside Table can't write/);
   assert.throws(() => checkSystem5e({ abilities: { str: { value: 31 } } }), /malformed/);
   assert.throws(() => checkSystem5e({ skills: { ste: { value: 3 } } }), /malformed/);
   assert.throws(() => checkSystem5e({ traits: { weaponProf: { value: ["exotic"] } } }), /malformed/);
   assert.deepEqual(checkSystem5e({ skills: { ste: { value: 0.5 } }, traits: { size: "sm" } }), { "system.skills.ste.value": 0.5, "system.traits.size": "sm" });
   assert.throws(() => checkItem5e({ row: "r", type: "weapon", name: "x", lookup: true }), /isn't allowed/);
-  assert.throws(() => checkItem5e({ row: "r", type: "item", name: "x", lookup: true, system: { price: 5 } }), /Quest Board can't write/);
+  assert.throws(() => checkItem5e({ row: "r", type: "item", name: "x", lookup: true, system: { price: 5 } }), /Wayside Table can't write/);
   assert.throws(() => checkItem5e({ row: "r", type: "feat", name: "x" }), /compendium reference/);
 });
 
@@ -289,7 +289,7 @@ test("an item the actor already holds by name needs no lookup and is never made 
   const { actors, characters, finds } = world();
   await characters.run("cmd1", "create_character", payload());
   const a = actors[0];
-  // Picked up in Foundry (no Quest Board flag), then brought onto the sheet.
+  // Picked up in Foundry (no Wayside Table flag), then brought onto the sheet.
   a.items.push({ id: "IROPE", name: "[test] Rope", type: "loot", system: { quantity: 1 }, flags: {} });
   finds.length = 0;
   const items = [...payload().items, { row: "i9", type: "item", name: "[test] Rope", compendium: null, lookup: true, system: { quantity: 1 } }];
@@ -308,12 +308,12 @@ test("a name not found is remembered: the next send does not search for it again
   assert.ok(!finds.some(([, n]) => n === "Invented Feat"));
 });
 
-test("a record of coins and loot alone doesn't make an actor Quest Board's (#1769)", async () => {
+test("a record of coins and loot alone doesn't make an actor Wayside Table's (#1769)", async () => {
   const { actors, characters } = world();
   const a = { id: "X1", type: "character", name: "Old", flags: { "quest-board": { ledger: ["x"] } }, system: {}, items: [] };
   a.update = async (patch) => { for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
   actors.push(a);
-  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /Quest Board didn't make that/);
+  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /Wayside Table didn't make that/);
   await characters.run("cmd2", "update_character", payload({ document_id: "X1", adopt: true }));
   assert.equal(a.flags["quest-board"].link, "L1");
   assert.deepEqual(a.flags["quest-board"].ledger, ["x"]);

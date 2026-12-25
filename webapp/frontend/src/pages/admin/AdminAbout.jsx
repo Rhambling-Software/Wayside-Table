@@ -92,7 +92,7 @@ function AboutForm({ about, ownerName }) {
           hint={
             <>
               Optional, 1 line. It finishes the front door sentence: “
-              <b>{form.server_name || "Quest Board"}</b> is run by {form.operator_name || "you"}
+              <b>{form.server_name || "Wayside Table"}</b> is run by {form.operator_name || "you"}
               <span className="faint">, …</span>”. Left empty, it ends after who runs it.
             </>
           }
@@ -168,7 +168,7 @@ export default function AdminAbout() {
       lead="What the public pages say about this server, and where its administrator’s guide is. The privacy page’s retention lines follow Recording & retention."
     >
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

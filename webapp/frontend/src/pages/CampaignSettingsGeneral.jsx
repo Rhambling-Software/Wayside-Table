@@ -499,7 +499,7 @@ function Conversion({ campaignId, system }) {
       ) : queue.failed ? (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the list"
+          title="Wayside Table couldn’t load the list"
           actions={
             <Button size="sm" onClick={queue.retry}>
               Try again
@@ -547,7 +547,7 @@ function Conversion({ campaignId, system }) {
           </ul>
           {convert.failed && (
             <InlineError onRetry={convert.retry}>
-              Quest Board couldn’t start that conversion. Nothing changed.
+              Wayside Table couldn’t start that conversion. Nothing changed.
             </InlineError>
           )}
           <p className="form__hint">
@@ -686,7 +686,7 @@ function GeneralForm({ campaignId, campaign }) {
                    session is *set* in, which is a different thing and is the
                    commonest thing to get wrong here. */
                 <>
-                  Session times are set in this time zone. Quest Board shows each person the time in their own time zone.
+                  Session times are set in this time zone. Wayside Table shows each person the time in their own time zone.
                 </>
               ) : (
                 <>
@@ -717,7 +717,7 @@ function GeneralForm({ campaignId, campaign }) {
               inputMode="numeric"
               value={form.quorum}
               onChange={(e) => set({ quorum: e.target.value })}
-              hint="Below this, Quest Board marks the session at risk. Leave it blank and Quest Board never marks one."
+              hint="Below this, Wayside Table marks the session at risk. Leave it blank and Wayside Table never marks one."
             />
             <Field
               label="Close a time vote after"
@@ -727,7 +727,7 @@ function GeneralForm({ campaignId, campaign }) {
               placeholder="never"
               value={form.voteHours}
               onChange={(e) => set({ voteHours: e.target.value })}
-              hint="Hours. The time most people can make is confirmed, the earliest if there's a tie. If nobody can make any, the vote stays open and Quest Board tells the GMs. Leave it blank and it stays open until you confirm a time."
+              hint="Hours. The time most people can make is confirmed, the earliest if there's a tie. If nobody can make any, the vote stays open and Wayside Table tells the GMs. Leave it blank and it stays open until you confirm a time."
             />
           </FormTwo>
 
@@ -755,7 +755,7 @@ function GeneralForm({ campaignId, campaign }) {
             </InlineError>
           )}
           {save.status === "done" && !dirty && (
-            <Banner kind="quiet" title="Quest Board saved the settings">
+            <Banner kind="quiet" title="Wayside Table saved the settings">
               Members read this on This week.
             </Banner>
           )}

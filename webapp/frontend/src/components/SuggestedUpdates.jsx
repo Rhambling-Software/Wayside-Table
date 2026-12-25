@@ -40,7 +40,7 @@ export const SAYS = {
   leave: "Leave it",
   left: (n) => (n > 0 ? `Done. ${n} left to decide.` : "Done. Nothing left to decide."),
   problem: (text) => `Foundry didn’t take the last ledger change: ${text}`,
-  failed: "Quest Board couldn’t do that. Try again in a moment.",
+  failed: "Wayside Table couldn’t do that. Try again in a moment.",
   ledgerTitle: "From the party ledger",
   ledgerNote: "Edited on the party ledger",
 };
@@ -106,7 +106,7 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
   return (
     <Section title={SAYS.title} className="sugg" ref={box} tabIndex={-1}>
       {unread && (
-        <InlineError onRetry={() => setAsked((n) => n + 1)}>Quest Board couldn’t load the suggested updates.</InlineError>
+        <InlineError onRetry={() => setAsked((n) => n + 1)}>Wayside Table couldn’t load the suggested updates.</InlineError>
       )}
       {problem && <p className="muted sugg__problem">{SAYS.problem(problem)}</p>}
       {rows.length > 0 && (

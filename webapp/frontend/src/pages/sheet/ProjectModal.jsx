@@ -34,7 +34,7 @@ export function ProjectModal({ campaignId, sheetId, name, summary, onMade, onClo
       onMade(answer);
     } catch (e) {
       setBusy(false);
-      setProblem(e?.message || "Quest Board couldn’t make the block. Try again.");
+      setProblem(e?.message || "Wayside Table couldn’t make the block. Try again.");
     }
   };
   return (

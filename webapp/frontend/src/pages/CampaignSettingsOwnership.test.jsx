@@ -123,11 +123,11 @@ describe("Ownership · when the offer won’t load (#1680)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("Quest Board couldn’t load the ownership offer")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load the ownership offer")).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() =>
-      expect(screen.queryByText("Quest Board couldn’t load the ownership offer")).toBeNull(),
+      expect(screen.queryByText("Wayside Table couldn’t load the ownership offer")).toBeNull(),
     );
     expect(api.fetchOwnershipOffer).toHaveBeenCalledTimes(2);
   });
@@ -204,7 +204,7 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
     await user.click(screen.getByRole("button", { name: "Offer ownership" }));
 
     expect(
-      await screen.findByText("Quest Board couldn’t make the offer. You still own the campaign."),
+      await screen.findByText("Wayside Table couldn’t make the offer. You still own the campaign."),
     ).toBeInTheDocument();
   });
 });
@@ -240,7 +240,7 @@ describe("Ownership · an offer already out (CA-007)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Cancel the offer" }));
     expect(
-      await screen.findByText("Quest Board couldn’t cancel the offer. It’s still open."),
+      await screen.findByText("Wayside Table couldn’t cancel the offer. It’s still open."),
     ).toBeInTheDocument();
   });
 });
@@ -254,7 +254,7 @@ describe("Ownership · a slot, on a hosted server (IS-195)", () => {
       await screen.findByText(/On this server a campaign takes 1 of its owner’s campaign slots/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Quest Board may ask whoever you choose to add one before they can accept/),
+      screen.getByText(/Wayside Table may ask whoever you choose to add one before they can accept/),
     ).toBeInTheDocument();
   });
 

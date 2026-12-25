@@ -225,14 +225,14 @@ async def restore_audio(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
 
     if session.audio_processing_status != AudioProcessingStatus.trashed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"Quest Board restores only audio that's in the trash. This session's audio is {session.audio_processing_status}."
+                f"Wayside Table restores only audio that's in the trash. This session's audio is {session.audio_processing_status}."
             ),
         )
 
@@ -302,7 +302,7 @@ async def admin_reprocess_audio(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     try:
         await reprocess_service.start(
@@ -336,7 +336,7 @@ async def admin_retry_audio(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
 
     async def audit() -> None:
@@ -401,7 +401,7 @@ async def get_ai_queue(
         # it is worth saying so rather than showing a reassuring empty list.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Quest Board couldn't read the provider queue from Redis. Details: {exc}",
+            detail=f"Wayside Table couldn't read the provider queue from Redis. Details: {exc}",
         )
     return [ProviderQueueRow(**row) for row in rows]
 
@@ -606,7 +606,7 @@ async def set_foundry_world_trust(
     if world is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that world. Reload the list.",
+            detail="Wayside Table can't find that world. Reload the list.",
         )
     if data.trusted:
         if (
@@ -1612,7 +1612,7 @@ async def get_ai_capabilities(
     nothing read it, so a self-hoster whose endpoint cannot enforce a JSON
     schema or return word timestamps saw only the consequences — approximate
     quote timings, events dropped from a summary — with nothing naming the
-    cause. That reads as "Quest Board is bad at this" rather than "this
+    cause. That reads as "Wayside Table is bad at this" rather than "this
     provider cannot do that, and here is the setting that changes it".
 
     Describes rather than acts, so an unconfigured side is data: it comes back
@@ -1734,7 +1734,7 @@ async def get_campaign_ai_usage(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     return await campaign_usage_report(db, campaign_id, days=days)
 
@@ -2005,7 +2005,7 @@ async def list_campaign_members_for_admin(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     rows = await db.execute(
         select(CampaignMember, User)
@@ -2054,7 +2054,7 @@ async def reassign_campaign_owner(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     try:
         previous = await ownership_service.reassign_owner(

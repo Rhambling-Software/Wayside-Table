@@ -15,7 +15,7 @@
  * **Never reveals more than the token names.** `describeAnswer` returns the
  * session's number, title, time and campaign name, the reader's current
  * answer, and the session's state; nothing else about the campaign. It also
- * gives the session's id, so the page can link into Quest Board; that link
+ * gives the session's id, so the page can link into Wayside Table; that link
  * needs a sign-in, which the page does not ask for.
  *
  * **Three states, not one dead link.** A token that is bad, old, or no longer
@@ -45,7 +45,7 @@ const CHOICES = [
 
 const VALID_RSVP = new Set(CHOICES.map((c) => c.value));
 
-export const ANSWER_GONE_TEXT = "Answer in Quest Board instead.";
+export const ANSWER_GONE_TEXT = "Answer in Wayside Table instead.";
 
 export default function EmailAnswer() {
   const [searchParams] = useSearchParams();
@@ -88,7 +88,7 @@ export default function EmailAnswer() {
     return (
       <PublicPage head={TITLE}>
         <Stop
-          voice="Quest Board couldn’t load this page."
+          voice="Wayside Table couldn’t load this page."
           plain="Your link is fine. Try again in a moment."
           actions={
             <Button variant="primary" onClick={load.retry}>
@@ -180,7 +180,7 @@ export default function EmailAnswer() {
         >
           Confirm
         </Button>
-        {confirmedAs && <Link to={sessionPath}>Open Session {number} in Quest Board</Link>}
+        {confirmedAs && <Link to={sessionPath}>Open Session {number} in Wayside Table</Link>}
       </div>
 
       {confirm.failed && (

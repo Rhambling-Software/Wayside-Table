@@ -100,7 +100,7 @@ function Preflight() {
         </Banner>
       )}
       {load.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
       {run.busy ? (
         <Busy>Measuring: 1 health check and 1 short generation. On a CPU-only deployment this can take a couple of minutes. That’s the measurement, not a hang.</Busy>
@@ -162,7 +162,7 @@ function Preflight() {
           </dl>
           {probe?.retried_with_reasoning_budget && (
             <p className="form__hint">
-              The first attempt spent its whole output budget thinking before it wrote anything, so Quest Board
+              The first attempt spent its whole output budget thinking before it wrote anything, so Wayside Table
               measured the probe again with a larger one. That’s why it took longer than usual. The rate counts those
               reasoning tokens, because a real summarization pays for them too.
             </p>
@@ -209,7 +209,7 @@ function Usage() {
   return (
     <Section title={<><Icon name="analytics" /> What it has used</>}>
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load usage" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load usage" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading what has been used…</Busy>
       ) : sessions.length === 0 ? (

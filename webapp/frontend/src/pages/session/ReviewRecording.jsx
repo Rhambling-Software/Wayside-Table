@@ -63,13 +63,13 @@ export function Tally({ counts }) {
   );
 }
 
-/** "Quest Board couldn’t approve the session", said where the button was (SE-050). */
+/** "Wayside Table couldn’t approve the session", said where the button was (SE-050). */
 export function ApprovalFailed({ approve, children }) {
   return (
     <Banner
       kind="warn"
       className="sess-rev__failed"
-      title="Quest Board couldn’t approve the session"
+      title="Wayside Table couldn’t approve the session"
       actions={
         <Button size="sm" busy={approve.busy} onClick={approve.retry}>
           Try again
@@ -105,14 +105,14 @@ export function TranscriptBin({ session, restore }) {
             </Button>
           }
         >
-          {day ? `Quest Board deletes it permanently on ${day}.` : "Quest Board will delete it permanently."} Until then
+          {day ? `Wayside Table deletes it permanently on ${day}.` : "Wayside Table will delete it permanently."} Until then
           nobody can read or search it.
         </Banner>
       )}
       {!binned && restore.status === "done" && (
         <Banner kind="quiet" className="sess-rev__bin" title="The transcript is restored">
           {restore.result?.returns_to_bin
-            ? "It’s older than this campaign keeps transcripts, so Quest Board’s nightly clean-up puts it back in the trash unless the campaign keeps them for longer."
+            ? "It’s older than this campaign keeps transcripts, so Wayside Table’s nightly clean-up puts it back in the trash unless the campaign keeps them for longer."
             : null}
         </Banner>
       )}
@@ -120,7 +120,7 @@ export function TranscriptBin({ session, restore }) {
         <Banner
           kind="warn"
           className="sess-rev__failed"
-          title="Quest Board couldn’t restore the transcript"
+          title="Wayside Table couldn’t restore the transcript"
           actions={
             <Button size="sm" busy={restore.busy} onClick={restore.retry}>
               Try again
@@ -143,7 +143,7 @@ export function MissingSpeech({ losses, canProcessAgain }) {
   const clips = losses.clips === 1 ? "1 clip" : `${losses.clips} clips`;
   return (
     <Banner kind="warn" className="sess-rev__failed" title="Some speech is missing from the transcript">
-      Quest Board couldn’t transcribe {clips} of the recording, {talkingFor(losses.seconds)} in all.
+      Wayside Table couldn’t transcribe {clips} of the recording, {talkingFor(losses.seconds)} in all.
       {canProcessAgain && " Process the recording again to try to recover the missing speech."}
     </Banner>
   );
@@ -171,7 +171,7 @@ export function ProcessAgainQuestion({ open, minutes, busy, error, onKeep, onGo 
       </p>
       <p>{processAgainTakes(minutes)}</p>
       {error && (
-        <Banner kind="warn" className="sess-rev__failed" title="Quest Board couldn’t start processing the recording">
+        <Banner kind="warn" className="sess-rev__failed" title="Wayside Table couldn’t start processing the recording">
           {error.status === 409 && error.message ? error.message : "The recording is as it was. Try again."}
         </Banner>
       )}
@@ -250,14 +250,14 @@ export default function ReviewRecording({
 
       {here && approve.failed && (
         <ApprovalFailed approve={approve}>
-          The transcript is still waiting for you, and Quest Board hasn’t moved anything to the trash.
+          The transcript is still waiting for you, and Wayside Table hasn’t moved anything to the trash.
         </ApprovalFailed>
       )}
       {retry.failed && (
         <Banner
           kind="warn"
           className="sess-rev__failed"
-          title="Quest Board couldn’t start processing the recording again"
+          title="Wayside Table couldn’t start processing the recording again"
           actions={
             <Button size="sm" busy={retry.busy} onClick={retry.retry}>
               Try again

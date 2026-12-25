@@ -1,7 +1,7 @@
 ---
 name: qb-ci-log
 description: >-
-  Fetch and extract the real failure from a red Quest Board Forgejo Actions
+  Fetch and extract the real failure from a red Wayside Table Forgejo Actions
   run via the global ci-log skill, cheaply on Haiku. Use whenever CI fails on a
   PR or branch, before theorising about the cause. Accepts a PR number, a run
   URL, or a branch name.

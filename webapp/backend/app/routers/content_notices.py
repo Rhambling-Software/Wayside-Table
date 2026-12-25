@@ -196,7 +196,7 @@ async def _notice_or_404(db: AsyncSession, notice_id: uuid.UUID) -> ContentNotic
     if notice is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that notice. Check the link and try again.",
+            detail="Wayside Table can't find that notice. Check the link and try again.",
         )
     return notice
 

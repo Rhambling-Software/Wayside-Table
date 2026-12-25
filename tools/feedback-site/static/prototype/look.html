@@ -42,7 +42,7 @@
 })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quest Board — look and feel</title>
+<title>Wayside Table — look and feel</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&display=swap">
@@ -389,8 +389,8 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · Design A</span>
-      <h1>Three looks for Quest Board</h1>
+      <span class="label">Wayside Table · Design A</span>
+      <h1>Three looks for Wayside Table</h1>
       <p class="intro">
         The screens below are exactly the same in all three looks — only the colour, icons, type and shape
         change between them. Switch looks with the buttons in the bar under this intro, and pick whichever
@@ -612,7 +612,7 @@
   </section>
 
   <footer class="screen">
-    <p class="faint" style="font-size: var(--step--1)">Everything on this page is rendered from the same invented sample campaign as the other design (<code>shared/data.js</code>). No real people, sessions or transcripts appear here. Icons are Quest Board's own set, drawn once and rendered three ways by CSS.</p>
+    <p class="faint" style="font-size: var(--step--1)">Everything on this page is rendered from the same invented sample campaign as the other design (<code>shared/data.js</code>). No real people, sessions or transcripts appear here. Icons are Wayside Table's own set, drawn once and rendered three ways by CSS.</p>
   </footer>
 </div>
 
@@ -819,12 +819,12 @@ function sheet(active, o) {
   return `<div class="sheet" data-sheet-panel hidden>
     <button type="button" class="sheet__scrim" data-sheet="close" aria-label="Close contents"></button>
     <nav class="sheet__panel" aria-label="Contents"><div class="sheet__grip" aria-hidden="true"></div>
-      <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Quest Board' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
+      <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Wayside Table' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
       ${tocBody(active, o)}
     </nav></div>`;
 }
 function appbar(o, crumb) {
-  const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
+  const brand = `<span class="appbar__brand">Wayside <span>Table</span></span>`;
   const bell = `<button type="button" class="btn btn--sm btn--ghost appbar__bell" aria-label="Notifications" data-bell>${ic('bell')}<span class="appbar__badge" aria-hidden="true">2</span></button>`;
   if (o.phone) return `<header class="appbar">${brand}<div class="grow" style="min-width:0"><div class="appbar__title">${crumb}</div><div class="appbar__sub" data-phone-sub>${o.pane === 'home' ? '' : esc(QB.campaign.name)}</div></div>${bell}<button type="button" class="btn btn--sm" data-sheet="open" aria-expanded="false" aria-haspopup="dialog">${ic('contents')} Contents</button></header>`;
   return `<header class="appbar">${brand}<span class="crumb">${crumb}</span><span class="grow"></span>${bell}<span class="who" title="${esc(o.viewer === 'player' ? 'Priya' : QB.gm.name)}">${disc(o.viewer === 'player' ? 'P' : QB.gm.initial, 'who__disc--gm', o.viewer === 'player' ? { player: 'Priya' } : { name: QB.gm.name })}</span></header>`;

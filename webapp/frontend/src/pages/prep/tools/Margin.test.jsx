@@ -403,7 +403,7 @@ describe("NPCs", () => {
     const drawer = await openDrawer("NPCs");
     await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
     await userEvent.click(await within(drawer).findByRole("button", { name: "Save as a page, with a block" }));
-    expect(await within(drawer).findByText(/Quest Board couldn’t draft the block: No AI model is set up\./)).toBeInTheDocument();
+    expect(await within(drawer).findByText(/Wayside Table couldn’t draft the block: No AI model is set up\./)).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "Try again" }));
     expect(await within(drawer).findByText(/a draft of the block is waiting for you/)).toBeInTheDocument();
     // One page, drafted twice.
@@ -528,14 +528,14 @@ describe("Names (IS-343, #1257)", () => {
     expect(await within(drawer).findByText("In the wiki as Wenna Stroud")).toBeInTheDocument();
   });
 
-  it("says Quest Board has no names for a kind with no styles, and offers no button", async () => {
+  it("says Wayside Table has no names for a kind with no styles, and offers no button", async () => {
     namesApi.fetchNameStyles.mockImplementation((c, k) =>
       Promise.resolve(k === "concept" ? { kind: k, ai_configured: true, styles: [] } : STYLES),
     );
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.selectOptions(await within(drawer).findByRole("combobox", { name: "Kind of name" }), "concept");
-    expect(await within(drawer).findByText("Quest Board has no names for concepts yet.")).toBeInTheDocument();
+    expect(await within(drawer).findByText("Wayside Table has no names for concepts yet.")).toBeInTheDocument();
     expect(within(drawer).queryByRole("button", { name: "Get names" })).not.toBeInTheDocument();
   });
 

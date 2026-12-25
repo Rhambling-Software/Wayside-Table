@@ -290,7 +290,7 @@ export default function NewThread() {
       const thread = await startThread(campaignId, payload);
       setDone(thread.id);
     } catch (e) {
-      setError(e?.message || "Quest Board couldn’t post that. Try again.");
+      setError(e?.message || "Wayside Table couldn’t post that. Try again.");
       setBusy(false);
     }
   };
@@ -326,7 +326,7 @@ export default function NewThread() {
               <span className="form__lab">About which quest</span>
               {questsFailed ? (
                 <InlineError onRetry={() => setQuests(null)}>
-                  Quest Board couldn’t load the quests. This one can start without one.
+                  Wayside Table couldn’t load the quests. This one can start without one.
                 </InlineError>
               ) : (
                 <p className="form__hint">There’s no quest yet. This one can start without one.</p>
@@ -375,7 +375,7 @@ export default function NewThread() {
         {kind !== "rumour" && <AboutPick campaignId={campaignId} value={about} onChange={setAboutChoice} />}
 
         {error && (
-          <Banner kind="warn" title="Quest Board couldn’t post your thread">
+          <Banner kind="warn" title="Wayside Table couldn’t post your thread">
             {error}
           </Banner>
         )}

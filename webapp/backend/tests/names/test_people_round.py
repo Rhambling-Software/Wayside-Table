@@ -2,8 +2,8 @@
 
 ``tools/feedback-site/static/names-people.js`` is written by
 ``scripts/export_people_names.py`` from ``app.names``. A change to the lists or
-the readings that is not re-exported would have the owner rating names Quest
-Board no longer makes.
+the readings that is not re-exported would have the owner rating names Wayside
+Table no longer makes.
 """
 
 from __future__ import annotations

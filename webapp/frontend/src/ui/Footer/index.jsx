@@ -22,7 +22,17 @@ import "./Footer.css";
 export function Footer({ version, links = [], className, ...rest }) {
   return (
     <footer className={cx("foot", className)} {...rest}>
-      {version && <span className="foot__v">Quest Board {version}</span>}
+      {version && <span className="foot__v">Wayside Table {version}</span>}
+      {/* For people who knew it by its old name (#1799). Goes with the release
+          after 5.5. */}
+      {version && (
+        <span className="foot__item">
+          <span className="foot__sep" aria-hidden="true">
+            ·
+          </span>
+          <span>Formerly Quest Board</span>
+        </span>
+      )}
       {/* Each separator travels with the link that follows it, in one
           no-wrap unit, so a wrapped row can start a line with a dot but never
           end one with it (#1023). */}

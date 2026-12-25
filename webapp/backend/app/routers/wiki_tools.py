@@ -225,7 +225,7 @@ async def get_wiki_recent(
     if filter is not None and filter not in wiki_feed.FILTER_KINDS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Quest Board doesn't recognize that filter.",
+            detail="Wayside Table doesn't recognize that filter.",
         )
     reader = await _page_reader(db, campaign_id, current_user.id)
     try:
@@ -272,7 +272,7 @@ async def get_suggested_facts(
     (#1279, D319): the editor reads it when the type changes.
 
     With ``entry_id`` (a page this reader may read) each fact carries the
-    value Quest Board already knows for that page, for this reader; the
+    value Wayside Table already knows for that page, for this reader; the
     page's removed facts are left out. Without it, nothing is known.
     """
     from app.models.lore_entry import LoreType
@@ -730,7 +730,7 @@ def _template_kind(entry_type: str) -> str:
     if not wiki_settings_service.known_kind(entry_type):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="That isn't a kind of page Quest Board has.",
+            detail="That isn't a kind of page Wayside Table has.",
         )
     return entry_type
 
@@ -743,7 +743,7 @@ async def list_wiki_templates(
 ) -> list[dict]:
     """What a new page of each kind starts with (IS-046), as this reader
     reads it: a player starting a page gets the template without its GM
-    blocks. ``is_default`` is Quest Board's own."""
+    blocks. ``is_default`` is Wayside Table's own."""
     from app.models.lore_entry import LoreType
 
     reader = await _page_reader(db, campaign_id, current_user.id)
@@ -795,7 +795,7 @@ async def reset_wiki_template(
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """ "Back to Quest Board's" (GM only)."""
+    """ "Back to Wayside Table's" (GM only)."""
     kind = _template_kind(entry_type)
     await wiki_settings_service.set_template(db, campaign_id, kind, None)
     await db.commit()

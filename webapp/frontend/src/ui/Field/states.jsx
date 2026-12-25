@@ -79,7 +79,7 @@ export default {
     },
     {
       name: "Disabled",
-      render: () => <Field label="Instance name" defaultValue="questboard.example" disabled />,
+      render: () => <Field label="Instance name" defaultValue="wayside.example" disabled />,
     },
     {
       name: "On a phone",

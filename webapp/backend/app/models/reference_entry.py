@@ -88,7 +88,7 @@ class ReferenceEntry(Base):
     body_md: Mapped[str] = mapped_column(
         Text, nullable=False, default="", server_default=text("''")
     )
-    #: A Quest Board stat envelope ``{"system","schema_version","values"}``, or
+    #: A Wayside Table stat envelope ``{"system","schema_version","values"}``, or
     #: NULL when the kind has no schema or the numbers failed validation (in
     #: which case they are kept verbatim in ``extra``).
     stats: Mapped[dict | None] = mapped_column(JSONB(astext_type=Text()), nullable=True)

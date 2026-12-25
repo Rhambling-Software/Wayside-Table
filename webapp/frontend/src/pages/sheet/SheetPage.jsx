@@ -167,7 +167,7 @@ function blockSummary(model) {
   return parts.join(", ");
 }
 
-/** Quest Board JSON: the server sends it as an attachment, so this is a click on a link. */
+/** Wayside Table JSON: the server sends it as an attachment, so this is a click on a link. */
 function download(url) {
   const a = document.createElement("a");
   a.href = url;
@@ -215,7 +215,7 @@ function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, edit
           {canEdit && <MenuItem onSelect={onVersions}>{VERSIONS}</MenuItem>}
         </MenuGroup>
         <MenuGroup last={!onProject && !convertTo}>
-          <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>Export as Quest Board JSON</MenuItem>
+          <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>Export as Wayside Table JSON</MenuItem>
           <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
           {onImport && <MenuItem onSelect={onImport}>{IMPORT_FROM_PATHBUILDER}…</MenuItem>}
         </MenuGroup>

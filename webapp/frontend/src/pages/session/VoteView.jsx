@@ -172,7 +172,7 @@ export default function VoteView({
       await addTimeslot(session.id, iso);
     } catch (e) {
       setSlateError({
-        title: `Quest Board couldn’t add ${slotDay(iso)}`,
+        title: `Wayside Table couldn’t add ${slotDay(iso)}`,
         body: "Nothing in the vote changed.",
         again: { what: "add", arg: iso },
         detail: e?.message,
@@ -189,7 +189,7 @@ export default function VoteView({
     } catch (e) {
       setRemoving(null);
       setSlateError({
-        title: `Quest Board couldn’t remove ${slotDay(slot.proposed_time)}`,
+        title: `Wayside Table couldn’t remove ${slotDay(slot.proposed_time)}`,
         body: "Nothing in the vote changed.",
         again: { what: "remove", arg: slot },
         detail: e?.message,
@@ -246,7 +246,7 @@ export default function VoteView({
         ) : votes == null ? (
           <Banner
             kind="warn"
-            title="Quest Board couldn’t load the answers"
+            title="Wayside Table couldn’t load the answers"
             actions={
               <Button size="sm" onClick={() => loadVotes.retry().then((v) => v && setVotes(v))}>
                 Try again
@@ -274,7 +274,7 @@ export default function VoteView({
                 <Banner
                   kind="warn"
                   className="qb-vote__failed"
-                  title={`Quest Board couldn’t save your answer for ${slotDay(failedSlot.proposed_time)}`}
+                  title={`Wayside Table couldn’t save your answer for ${slotDay(failedSlot.proposed_time)}`}
                   actions={
                     <Button size="sm" onClick={() => answer(failedSlot, failed.next)}>
                       {failed.next

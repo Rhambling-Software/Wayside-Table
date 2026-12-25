@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — outside the app</title>
+<title>Wayside Table — outside the app</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -264,7 +264,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 8 of 8</span>
+      <span class="label">Wayside Table · the redesign · lane 8 of 8</span>
       <h1>Outside the app</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -275,7 +275,7 @@
     </div>
   </header>
 
-  <p class="intro">Everything Quest Board says where it does not own the screen: the campaign&rsquo;s <b>Discord
+  <p class="intro">Everything Wayside Table says where it does not own the screen: the campaign&rsquo;s <b>Discord
     channel</b>, its <b>slash commands</b>, <b>reactions</b> and <b>direct messages</b>; <b>email</b>; <b>calendars</b>;
     and <b>the installed app</b>. Seventy-one placements across eight surfaces, none of them drawn before; reviewed 20
     September.</p>
@@ -285,7 +285,7 @@
     drawn first, below. The older stills are brought into line with the decisions since (D96, D97, D123, D151&ndash;D163);
     the questions the drawing raised were answered the same day as D221 to D232, and the pickers redrawn for D226.</p>
   <p class="intro">The chat, mail and calendar frames here are plain stand-ins for somebody else&rsquo;s client. What is
-    Quest Board&rsquo;s to choose is what the message says and how it is laid out, and that is what these draw.</p>
+    Wayside Table&rsquo;s to choose is what the message says and how it is laid out, and that is what these draw.</p>
 
   <nav class="jump" aria-label="Sections">
     <a href="#testbot">New: Test the bot</a>
@@ -371,7 +371,7 @@
       <li><b>D222</b> (O19): Test the bot on the session page opens the section in Settings.</li>
       <li><b>D223</b> (O20): an administrator reads &ldquo;you run this server&rdquo; with a way into Admin; everyone else reads the administrators&rsquo; names.</li>
       <li><b>D224</b> (O21): &ldquo;Stop these emails&rdquo; stops that kind from every campaign.</li>
-      <li><b>D225</b> (O22): the star and wish&rsquo;s In Quest Board cell reads &ldquo;On Home&rdquo;.</li>
+      <li><b>D225</b> (O22): the star and wish&rsquo;s In Wayside Table cell reads &ldquo;On Home&rdquo;.</li>
       <li><b>D226</b> (O23, the owner&rsquo;s choice over the recommendation): <b>pickers now for the server, the channel and the
         voice channel</b>, listing only the GM&rsquo;s own Discord servers and the channels the bot can see; a GM who
         hasn&rsquo;t linked Discord types the IDs. Redrawn in <a href="#voice">the voice channel section</a>.</li>
@@ -944,7 +944,7 @@ function packsDoc(o) {
       lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
     { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin, bad: true,
       what: 'Unknown system · nothing imported',
-      detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+      detail: `${ic('warning')} The file is not any format Wayside Table reads. It looks like a spreadsheet saved as JSON.`,
       lic: null, by: 'Dana', on: '1 September', exportable: false },
     ...(admin ? [{ name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', admin, state: 'disabled',
       what: 'Pathfinder 2e · 600 spells',
@@ -974,7 +974,7 @@ function affirmBox(st) {
           ${st === 'changed' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The wording changed while this page was open. Read it again and tick it again &mdash; nothing was loaded.</p>` : ''}
           <label class="choice"><input type="checkbox">
             <span class="choice__body"><span class="choice__t">I have the right to load this</span>
-            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Quest Board records that I
+            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Wayside Table records that I
               said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
         </div>`;
 }
@@ -998,16 +998,16 @@ function loadForm(o) {
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
         ${url ? `<div class="form__row"><label class="form__lab" for="pu">The address</label>
           <input class="field" id="pu" value="https://packs.example/sallow-reach-gazetteer.zip">
-          <div class="form__hint">Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
+          <div class="form__hint">Wayside Table fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
             It has to be reachable from the server, which is not always the same as from your desk.</div></div>`
         : `<div class="form__row"><label class="form__lab" for="pf">The file</label>
           <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
-          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+          <div class="form__hint">A Wayside Table pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
         <div class="form__two">
           <div class="form__row"><label class="form__lab" for="ps">Game system</label>
             <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
           <div class="form__row"><label class="form__lab" for="pfm">Format</label>
-            <select class="field" id="pfm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
+            <select class="field" id="pfm"><option selected>Work it out</option><option>Wayside Table pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
         </div>
         <div class="form__row"><span class="form__lab">Who can look things up in it</span>
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
@@ -1043,7 +1043,7 @@ function licenceModal() {
   ];
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>What may Amberwake house rules be used for?</h3>
-    <p style="margin: 0">This pack did not say, so nothing in it can leave Quest Board. If you wrote it, say so and
+    <p style="margin: 0">This pack did not say, so nothing in it can leave Wayside Table. If you wrote it, say so and
       it exports like anything else.</p>
     <fieldset class="choices" style="margin-top: var(--sp-3)">
       <legend class="vh">Licence</legend>
@@ -1066,15 +1066,15 @@ function licenceModal() {
 function foundryDoc(o) {
   o = o || {};
   return setDoc('foundry',
-    'If you run a Foundry server, Quest Board can talk to it &mdash; so a monster you look up here is the one on the map there.',
+    'If you run a Foundry server, Wayside Table can talk to it &mdash; so a monster you look up here is the one on the map there.',
     `<section class="sec sec--first">
       <form class="form" onsubmit="return false">
         <div class="form__row"><label class="form__lab" for="fu">Your Foundry</label>
           <input class="field" id="fu" value="${o.blank ? '' : 'https://foundry.amberwake.example'}" placeholder="https://foundry.example.com">
-          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Quest Board runs, which is not always the same as from your desk.</div></div>
+          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Wayside Table runs, which is not always the same as from your desk.</div></div>
         <div class="form__row"><label class="form__lab" for="fk">Key</label>
           <input class="field" id="fk" type="password" value="${o.blank ? '' : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;'}" placeholder="No key set">
-          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Quest Board module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
+          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Wayside Table module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
           ${o.blank ? '' : `<div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`}</div>
         <div class="form__row"><label class="form__lab" for="fs">System over there</label>
           <select class="field" id="fs" style="max-width: 24rem"><option selected>Pathfinder 2e (pf2e)</option><option>D&amp;D 5e (dnd5e)</option></select>
@@ -1082,7 +1082,7 @@ function foundryDoc(o) {
         <div class="row-wrap">
           <button type="button" class="btn btn--sm">Test it</button>
           ${o.fail
-            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Quest Board module&rsquo;s key and not a user&rsquo;s.</span>`
+            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Wayside Table module&rsquo;s key and not a user&rsquo;s.</span>`
             : o.blank ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered · Foundry v12 · world &ldquo;Amberwake&rdquo; · pf2e</span>`}
         </div>
         <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
@@ -1118,7 +1118,7 @@ function archiveDoc(o) {
     `<section class="sec sec--first">
       <h2>${ic('lore')} A copy of everything</h2>
       <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
-        and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
+        and ledger entry. Yours to keep, and what you would load into another Wayside Table.</p>
       <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
       <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
         is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
@@ -1317,7 +1317,7 @@ function serverRow(o) {
 function channelRow(o) {
   const id = o.id || '';
   const verdict = o.chanTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
-    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Quest Board role access to #amberwake, then try again.</span>`
+    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Wayside Table role access to #amberwake, then try again.</span>`
     : o.chanErr ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>`;
   return `<div class="form__row"><label class="form__lab" for="dc${id}">Channel</label>
         <input class="field" id="dc${id}" value="${o.chanErr ? '81277403928546100l' : '812774039285461001'}"${o.chanErr ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
@@ -1332,7 +1332,7 @@ function hookRow(o) {
     : o.hookTest === 'sent' ? `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>` : '';
   return `<div class="form__row"><label class="form__lab" for="dw${id}">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
         <input class="field" id="dw${id}" type="password" value="................................">
-        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Wayside Table. It is never shown again once saved, and only you can see that one is set.</div>
         <div class="row-wrap">${b('Test it', { disabled: o.hookTest === 'busy' })}${b('Remove it', { ghost: true })}${verdict}</div></div>`;
 }
 function discordDoc(o) {
@@ -1354,10 +1354,10 @@ function discordDoc(o) {
 
 /* ══ Moving between the nine (D21, D22) ══════════════════════════════════ */
 /* ══ Lane 8 · Outside the app ════════════════════════════════════════════
-   What Quest Board says where it is not in charge of the screen: the
+   What Wayside Table says where it is not in charge of the screen: the
    campaign's Discord channel, direct messages, email, calendars, and the
    installed app. The chat frame below is a plain stand-in for a Discord
-   client -- the messages are Quest Board's to design, the client is not. */
+   client -- the messages are Wayside Table's to design, the client is not. */
 const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
 const err = t => `<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} <span>${t}</span></p>`;
 /* A time as Discord shows it: <t:…> markup renders in each reader's own time
@@ -1368,21 +1368,21 @@ const PEOPLE8 = { Dana: 'D', Priya: 'P', Marcus: 'M', 'Tomás': 'T', Ines: 'I', 
 function cm(o) {
   const av = o.bot ? '<span class="cm__av cm__av--bot" aria-hidden="true">QB</span>' : `<span class="cm__av" aria-hidden="true">${esc(PEOPLE8[o.who] || o.who[0])}</span>`;
   return `<div class="cm${o.eph ? ' cm--eph' : ''}${o.fade ? ' cm--fade' : ''}">${av}<div class="cm__body">
-    <div class="cm__head"><b>${esc(o.who || 'Quest Board')}</b>${o.bot ? '<span class="cm__tag">APP</span>' : ''}<span class="cm__time">${o.time || 'Today at 8:02 PM'}</span></div>
+    <div class="cm__head"><b>${esc(o.who || 'Wayside Table')}</b>${o.bot ? '<span class="cm__tag">APP</span>' : ''}<span class="cm__time">${o.time || 'Today at 8:02 PM'}</span></div>
     ${o.cmd ? `<div class="cm__cmd">${ic('prep')} <b>${esc(o.cmdBy || 'Priya')}</b> used <code>${o.cmd}</code></div>` : ''}
     ${o.text ? `<div class="cm__text">${o.text}</div>` : ''}${o.embed || ''}
     ${o.rx ? `<div class="cm__rx">${o.rx.map(([e, n, me]) => `<span class="rx${me ? ' rx--me' : ''}">${e} <b>${n}</b></span>`).join('')}</div>` : ''}
     ${o.eph ? `<div class="cm__note">${ic('lock')} Only you can see this &middot; <a href="#">Dismiss message</a></div>` : ''}
     ${o.fade ? `<div class="cm__note">${ic('clock')} Deletes itself in ${o.fade}</div>` : ''}</div></div>`;
 }
-const bot = (o) => cm(Object.assign({ bot: true, who: 'Quest Board' }, o));
+const bot = (o) => cm(Object.assign({ bot: true, who: 'Wayside Table' }, o));
 function emb(o) {
   return `<div class="emb emb--${o.tone || 'accent'}"><div class="emb__t">${o.t}</div>${o.d ? `<div class="emb__d">${o.d}</div>` : ''}
     ${o.f ? `<div class="emb__f">${o.f.map(([k, v, w]) => `<div class="${w ? 'emb__wide' : ''}"><b>${k}</b><span>${v}</span></div>`).join('')}</div>` : ''}
-    ${o.link === false ? '' : `<a class="emb__link" href="#">${o.linkText || 'Open in Quest Board'}</a>`}
+    ${o.link === false ? '' : `<a class="emb__link" href="#">${o.linkText || 'Open in Wayside Table'}</a>`}
     ${o.foot ? `<div class="emb__foot">${o.foot}</div>` : ''}</div>`;
 }
-const chat = (inner, o) => `<div class="chat"><div class="chat__h">${o && o.head ? o.head : o && o.dm ? `${ic('discussions')} Quest Board &middot; direct message` : `# ${(o && o.ch) || 'the-accord'}`}</div><div class="chat__msgs">${inner}</div>${o && o.input ? `<div class="chat__in">${o.input}</div>` : ''}</div>`;
+const chat = (inner, o) => `<div class="chat"><div class="chat__h">${o && o.head ? o.head : o && o.dm ? `${ic('discussions')} Wayside Table &middot; direct message` : `# ${(o && o.ch) || 'the-accord'}`}</div><div class="chat__msgs">${inner}</div>${o && o.input ? `<div class="chat__in">${o.input}</div>` : ''}</div>`;
 
 /* ══ EXT-1 · Slash commands and their replies ════════════════════════════ */
 const recap13 = emb({ t: 'Session 13 &middot; The Drowned Halls', d: 'The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board. Ossian roped himself to Wren and fell in anyway.',
@@ -1394,7 +1394,7 @@ SECTIONS.push(`<section class="screen" id="ext1">
     anything the table should see is posted. Times are Discord timestamps, so each reader sees their own zone (D17).
     Every failure says what to do next, in words.</p>
   <div class="grid grid--pair">
-    ${shot('/help', 'EX-001: one line each, private.', chat(bot({ cmd: '/help', eph: true, embed: emb({ t: 'Quest Board &middot; commands', link: false, d: ['<code>/next</code> the next session, and how long until it', '<code>/quests</code> what the party is working on', '<code>/recap</code> a session&rsquo;s summary', '<code>/history</code> the last ten sessions', '<code>/note</code> a note on a session, for you and the GM', '<code>/ask</code> a question about what happened', '<code>/link</code> &middot; <code>/unlink</code> your Quest Board account', '<code>/record start</code> &middot; <code>/record stop</code> for the GM'].join('<br>') }) })))}
+    ${shot('/help', 'EX-001: one line each, private.', chat(bot({ cmd: '/help', eph: true, embed: emb({ t: 'Wayside Table &middot; commands', link: false, d: ['<code>/next</code> the next session, and how long until it', '<code>/quests</code> what the party is working on', '<code>/recap</code> a session&rsquo;s summary', '<code>/history</code> the last ten sessions', '<code>/note</code> a note on a session, for you and the GM', '<code>/ask</code> a question about what happened', '<code>/link</code> &middot; <code>/unlink</code> your Wayside Table account', '<code>/record start</code> &middot; <code>/record stop</code> for the GM'].join('<br>') }) })))}
     ${shot('/next', 'EX-002: in each reader&rsquo;s own time, with how long until it.', chat(bot({ cmd: '/next', embed: emb({ t: 'Next: Session 14 &middot; The Amberwake Accord', f: [['When', `${WHEN} &middot; <b>in 3 days</b>`], ['Who&rsquo;s in', '3 yes &middot; 1 maybe &middot; 1 no']] }) })))}
   </div>
   <div class="grid grid--pair">
@@ -1403,17 +1403,17 @@ SECTIONS.push(`<section class="screen" id="ext1">
   </div>
   <div class="grid grid--pair">
     ${shot('/history', 'EX-005: the last ten, with their numbers for /recap.', chat(bot({ cmd: '/history', eph: true, embed: emb({ t: 'The last ten sessions', link: false, d: ['13 &middot; The Drowned Halls &middot; 8 Sep', '12 &middot; Low Tide at Sallow Reach &middot; 25 Aug', '11 &middot; The Assayer&rsquo;s Thumb &middot; 11 Aug', '10 &middot; Nobody&rsquo;s Bridge &middot; 28 Jul', '&hellip; and six more'].join('<br>') }) })))}
-    ${shot('/ask', 'EX-007: answered from the sessions, with the sessions it drew on, worked out by Quest Board rather than the AI (D163).', chat(bot({ cmd: '/ask who has the split-key?', eph: true, embed: emb({ t: 'Who has the split-key?', d: 'Nix Tallow has had it since Session 13, when Bastian handed it over at the abandoned camp.', link: false, foot: 'From Sessions 12 and 13. It can be wrong: check the session if it matters.' }) })))}
+    ${shot('/ask', 'EX-007: answered from the sessions, with the sessions it drew on, worked out by Wayside Table rather than the AI (D163).', chat(bot({ cmd: '/ask who has the split-key?', eph: true, embed: emb({ t: 'Who has the split-key?', d: 'Nix Tallow has had it since Session 13, when Bastian handed it over at the abandoned camp.', link: false, foot: 'From Sessions 12 and 13. It can be wrong: check the session if it matters.' }) })))}
   </div>
   <div class="grid">
     ${shot('/note', 'EX-006: private, on the session: a player&rsquo;s note is for them and the GM (D97).', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: `${ic('good')} Saved on Session 13, for you and Dana. It is in your notes there, under Just me and the GM.` })))}
-    ${shot('/note, not linked', '', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: 'Your Discord account is not linked to Quest Board yet, so there is nowhere to save it. Run <code>/link</code> first; it takes a minute.' })))}
-    ${shot('/unlink', 'EX-009', chat(bot({ cmd: '/unlink', eph: true, text: 'Unlinked. Your reactions no longer count as votes or answers until you <code>/link</code> again. Nothing in Quest Board was deleted.' })))}
+    ${shot('/note, not linked', '', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: 'Your Discord account is not linked to Wayside Table yet, so there is nowhere to save it. Run <code>/link</code> first; it takes a minute.' })))}
+    ${shot('/unlink', 'EX-009', chat(bot({ cmd: '/unlink', eph: true, text: 'Unlinked. Your reactions no longer count as votes or answers until you <code>/link</code> again. Nothing in Wayside Table was deleted.' })))}
   </div>
   <div class="grid">
-    ${shot('Not a campaign server', '', chat(bot({ cmd: '/next', eph: true, text: 'This server is not connected to a Quest Board campaign. A GM connects it in the campaign&rsquo;s Settings &rarr; Discord.' })))}
+    ${shot('Not a campaign server', '', chat(bot({ cmd: '/next', eph: true, text: 'This server is not connected to a Wayside Table campaign. A GM connects it in the campaign&rsquo;s Settings &rarr; Discord.' })))}
     ${shot('No such session', '', chat(bot({ cmd: '/recap 41', eph: true, text: 'There is no Session 41 in The Amberwake Accord. <code>/history</code> lists the numbers.' })))}
-    ${shot('Quest Board did not answer', '', chat(bot({ cmd: '/quests', eph: true, text: 'Quest Board did not answer, so I cannot show the quests right now. Try again in a minute; nothing is lost.' })))}
+    ${shot('Wayside Table did not answer', '', chat(bot({ cmd: '/quests', eph: true, text: 'Wayside Table did not answer, so I cannot show the quests right now. Try again in a minute; nothing is lost.' })))}
   </div>
   <h3 style="margin-top: var(--sp-6)">Linking an account</h3>
   <div class="grid grid--pair">
@@ -1427,11 +1427,11 @@ SECTIONS.push(`<section class="screen" id="ext1">
   </div>
   <div class="grid">
     ${shot('Not the GM', '', chat(bot({ cmdBy: 'Marcus', cmd: '/record start session:14', eph: true, text: 'Only the campaign&rsquo;s GM, or someone who can manage this server, can start a recording.' })))}
-    ${shot('Quest Board unreachable', 'A different message from being refused.', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', eph: true, text: 'I could not reach Quest Board to check the session, so I have not started. Nothing is being recorded. Try again in a minute.' })))}
+    ${shot('Wayside Table unreachable', 'A different message from being refused.', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', eph: true, text: 'I could not reach Wayside Table to check the session, so I have not started. Nothing is being recorded. Try again in a minute.' })))}
     ${shot('/record stop', 'EX-012: the private reply is only Discord&rsquo;s receipt; the table hears it in the post that follows (EXT-2).', chat(bot({ cmdBy: 'Dana', cmd: '/record stop', eph: true, text: 'Stopping. I will post in the channel once the audio is safely handed over.' })))}
   </div>
   <div class="grid grid--pair">
-    ${shot('The bot&rsquo;s status', 'EX-018: what the member list shows. One status for every server the bot is in, so no session and no time (D158).', `<div class="chat"><div class="prof"><span class="cm__av cm__av--bot" aria-hidden="true">QB</span><div><b>Quest Board</b> <span class="cm__tag">APP</span><div class="faint">Recording &middot; /help</div><div class="faint" style="margin-top: var(--sp-1)">Otherwise: <i>Quest Board &middot; /help</i></div></div></div></div>`)}
+    ${shot('The bot&rsquo;s status', 'EX-018: what the member list shows. One status for every server the bot is in, so no session and no time (D158).', `<div class="chat"><div class="prof"><span class="cm__av cm__av--bot" aria-hidden="true">QB</span><div><b>Wayside Table</b> <span class="cm__tag">APP</span><div class="faint">Recording &middot; /help</div><div class="faint" style="margin-top: var(--sp-1)">Otherwise: <i>Wayside Table &middot; /help</i></div></div></div></div>`)}
     ${shot('Matrix and Element', 'IS-289, IS-290: speculative, and not drawn.', docBed('<p class="muted" style="margin: 0">A Matrix bot mirroring these flows, and recording through Element Call, are recorded as ideas to investigate. Nothing is drawn until one is scoped.</p>'))}
   </div>
 </section>`);
@@ -1440,7 +1440,7 @@ SECTIONS.push(`<section class="screen" id="ext1">
 SECTIONS.push(`<section class="screen" id="ext3">
   <div class="screen__head"><span class="sid">EXT-3</span><h2>Voting and answering with reactions</h2></div>
   <p class="screen__cap">Two places a reaction counts: a time on a poll, and in or out on a confirmed session. How good a
-    summary was moved into Quest Board (D96). The acknowledgements are real channel messages that delete themselves, not private replies. Each
+    summary was moved into Wayside Table (D96). The acknowledgements are real channel messages that delete themselves, not private replies. Each
     post&rsquo;s own footer says what a reaction means, because <b>taking a reaction off a time means no</b>, not
     &ldquo;undo&rdquo;.</p>
   <div class="grid grid--pair">
@@ -1449,15 +1449,15 @@ SECTIONS.push(`<section class="screen" id="ext3">
   </div>
   <div class="grid grid--pair">
     ${shot('In, and maybe', 'EX-023: ✅ in, ❌ out, and — proposed — ❔ for maybe, which Discord cannot say today.', chat(bot({ text: '<span class="mention">@Ines</span> Marked you as a maybe for Session 14. Dana will see it.', fade: '10 seconds' })))}
-    ${shot('How good was the summary', 'EX-025: retired by D96.', docBed('<p class="muted" style="margin: 0">Retired. A summary reaches Discord only once the GM has approved it, so there is nothing left for the channel to judge; players answer &ldquo;Does this look right?&rdquo; under the summary in Quest Board instead (D96).</p>'))}
+    ${shot('How good was the summary', 'EX-025: retired by D96.', docBed('<p class="muted" style="margin: 0">Retired. A summary reaches Discord only once the GM has approved it, so there is nothing left for the channel to judge; players answer &ldquo;Does this look right?&rdquo; under the summary in Wayside Table instead (D96).</p>'))}
   </div>
   <div class="grid">
     ${shot('The poll is closed', 'The reaction is taken back off, and it says why.', chat(bot({ text: '<span class="mention">@Ade</span> Voting on Session 14 closed on Thursday: it is Monday at 8:00 PM. Your reaction has been taken off. Are you in? React ✅ or ❌ on the confirmation post.', fade: '20 seconds' })))}
-    ${shot('An old poll', 'Past its 30 days, or lost in a restart.', chat(bot({ text: '<span class="mention">@Priya</span> That poll is too old for me to read now. Vote in Quest Board instead: <a href="#">Session 14</a>.', fade: '20 seconds' })))}
-    ${shot('Not linked', '', chat(bot({ text: '<span class="mention">@Wes</span> Your reaction cannot count until your Discord account is linked to Quest Board. Run <code>/link</code>.', fade: '20 seconds' })))}
+    ${shot('An old poll', 'Past its 30 days, or lost in a restart.', chat(bot({ text: '<span class="mention">@Priya</span> That poll is too old for me to read now. Vote in Wayside Table instead: <a href="#">Session 14</a>.', fade: '20 seconds' })))}
+    ${shot('Not linked', '', chat(bot({ text: '<span class="mention">@Wes</span> Your reaction cannot count until your Discord account is linked to Wayside Table. Run <code>/link</code>.', fade: '20 seconds' })))}
   </div>
   <div class="grid grid--pair">
-    ${shot('It could not be saved', 'Said in words while it can be; a ❗ on the reaction when even that fails.', chat(bot({ text: '<span class="mention">@Priya</span> I could not save that: Quest Board did not answer. Try the reaction again in a minute.', fade: '20 seconds' })))}
+    ${shot('It could not be saved', 'Said in words while it can be; a ❗ on the reaction when even that fails.', chat(bot({ text: '<span class="mention">@Priya</span> I could not save that: Wayside Table did not answer. Try the reaction again in a minute.', fade: '20 seconds' })))}
     ${shot('The last resort', '', chat(cm({ who: 'Priya', text: '', rx: [['🇦', 3], ['🇧', 1], ['🇨', 2, true], ['❗', 1]] }).replace('<div class="cm__text"></div>', '') + '<p class="form__hint" style="margin: var(--sp-2) var(--sp-3) 0">The ❗ is the bot&rsquo;s, on the reaction it could not save.</p>'))}
   </div>
 </section>`);
@@ -1469,17 +1469,17 @@ SECTIONS.push(`<section class="screen" id="ext4">
     D48&rsquo;s grid in lane 1b), a private way to raise a concern (<code>IS-211</code>), and the one-star-one-wish after
     a session (<code>IS-213</code>). A link that is stale or already used lands on PUB-9&rsquo;s pages.</p>
   <div class="grid grid--pair">
-    ${shot('The link', 'EX-008', chat(bot({ text: 'Here is your link to connect this Discord account to Quest Board. It works once, for 10 minutes.', embed: emb({ t: 'Link your account', link: false, d: '<a href="#">questboard.amberwake.example/auth/link?token=…</a>', foot: 'If you did not run /link, ignore this.' }) }), { dm: true }))}
-    ${shot('Linked', '', chat(bot({ text: `${ic('good')} Linked to <b>Priya</b> on Quest Board. Your reactions now count as votes and answers.` }), { dm: true }))}
+    ${shot('The link', 'EX-008', chat(bot({ text: 'Here is your link to connect this Discord account to Wayside Table. It works once, for 10 minutes.', embed: emb({ t: 'Link your account', link: false, d: '<a href="#">questboard.amberwake.example/auth/link?token=…</a>', foot: 'If you did not run /link, ignore this.' }) }), { dm: true }))}
+    ${shot('Linked', '', chat(bot({ text: `${ic('good')} Linked to <b>Priya</b> on Wayside Table. Your reactions now count as votes and answers.` }), { dm: true }))}
   </div>
   <div class="grid grid--pair">
-    ${shot('Already linked elsewhere', 'EX-048 is the page the link opens.', chat(bot({ text: 'This Discord account is already linked to a different Quest Board account. Unlink it there first, or ask an administrator.' }), { dm: true }))}
+    ${shot('Already linked elsewhere', 'EX-048 is the page the link opens.', chat(bot({ text: 'This Discord account is already linked to a different Wayside Table account. Unlink it there first, or ask an administrator.' }), { dm: true }))}
     ${shot('Too late', 'EX-047', chat(bot({ text: 'That link has run out. Run <code>/link</code> again in the campaign&rsquo;s server for a new one.' }), { dm: true }))}
   </div>
   <div class="grid">
-    ${shot('A notification, by DM', 'IS-167: the bell&rsquo;s line, the time, Where and a link, and never a summary or anything else of the campaign&rsquo;s (D152, D159).', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on &middot; The Amberwake Accord', f: [['When', WHEN], ['Where', '<span class="mention">&#128266; The Accord (voice)</span>']], foot: 'You get these here because you chose Discord DM in Quest Board &rarr; Notifications.' }) }), { dm: true }))}
+    ${shot('A notification, by DM', 'IS-167: the bell&rsquo;s line, the time, Where and a link, and never a summary or anything else of the campaign&rsquo;s (D152, D159).', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on &middot; The Amberwake Accord', f: [['When', WHEN], ['Where', '<span class="mention">&#128266; The Accord (voice)</span>']], foot: 'You get these here because you chose Discord DM in Wayside Table &rarr; Notifications.' }) }), { dm: true }))}
     ${shot('Raising a concern', 'IS-211: the same anonymous queue as the flag, reaching every GM, as a private Discord form (D160).', chat(cm({ who: 'Priya', cmd: '/concern', cmdBy: 'Priya', text: '' }).replace('<div class="cm__text"></div>', '') + bot({ text: 'This reaches the GMs without your name. Say as much or as little as you like.' }), { dm: true }))}
-    ${shot('After a session', 'IS-213: the player&rsquo;s own choice, a line under Sessions in their Notifications (D161).', chat(bot({ embed: emb({ t: 'Session 13, in a star and a wish', d: 'One thing you loved, one thing you would like more of. Only Dana sees them.', linkText: 'Answer in Quest Board' }) }), { dm: true }))}
+    ${shot('After a session', 'IS-213: the player&rsquo;s own choice, a line under Sessions in their Notifications (D161).', chat(bot({ embed: emb({ t: 'Session 13, in a star and a wish', d: 'One thing you loved, one thing you would like more of. Only Dana sees them.', linkText: 'Answer in Wayside Table' }) }), { dm: true }))}
   </div>
 </section>`);
 
@@ -1494,7 +1494,7 @@ const proposed = (closed) => bot({ time: 'Monday at 9:14 AM', embed: emb({ tone:
 SECTIONS.push(`<section class="screen" id="ext2">
   <div class="screen__head"><span class="sid">EXT-2</span><h2>Posts in the campaign&rsquo;s channel</h2></div>
   <p class="screen__cap">Twenty kinds of post, in one shape: a coloured edge saying what kind it is, a title in words,
-    the facts, and one link back to Quest Board. Times are Discord timestamps, so each reader sees their own (D17). A
+    the facts, and one link back to Wayside Table. Times are Discord timestamps, so each reader sees their own (D17). A
     campaign with no bot connected gets the plain-text version through its webhook; the two are drawn apart.</p>
 
   <h3>A session, from proposed to played</h3>
@@ -1518,17 +1518,17 @@ SECTIONS.push(`<section class="screen" id="ext2">
 
   <h3 style="margin-top: var(--sp-6)">Recording</h3>
   <div class="grid grid--pair">
-    ${shot('Handed over', 'EX-014: the one that matters, said plainly. No time estimate: nothing makes one yet (D96 for the rest).', chat(bot({ time: 'Today at 11:41 PM', embed: emb({ tone: 'good', t: 'Recording saved &middot; Session 14', d: 'Five voices, 3 hours 40 minutes. Quest Board has it, and the summary is posted here once Dana has approved it.' }) })))}
+    ${shot('Handed over', 'EX-014: the one that matters, said plainly. No time estimate: nothing makes one yet (D96 for the rest).', chat(bot({ time: 'Today at 11:41 PM', embed: emb({ tone: 'good', t: 'Recording saved &middot; Session 14', d: 'Five voices, 3 hours 40 minutes. Wayside Table has it, and the summary is posted here once Dana has approved it.' }) })))}
     ${shot('Stopped at the limit', 'EX-013', chat(bot({ embed: emb({ tone: 'warn', t: 'Recording stopped &middot; Session 14', d: 'It reached six hours, the longest this campaign records. What was captured is saved. Dana can start another with <code>/record start</code>.' }) })))}
   </div>
   <div class="grid">
     ${shot('Nothing captured', 'EX-014', chat(bot({ embed: emb({ tone: 'muted', t: 'Nothing recorded &middot; Session 14', d: 'Nobody spoke while I was in the voice channel, so there is nothing to transcribe.' }) })))}
     ${shot('Already transcribed', '', chat(bot({ embed: emb({ tone: 'muted', t: 'Not sent again &middot; Session 13', d: 'Session 13 already has a transcript, so this recording was kept but not sent. Dana can use it from the session&rsquo;s Review tab.' }) })))}
-    ${shot('Quest Board unreachable', 'The audio is kept; the bot will try again when it can.', chat(bot({ embed: emb({ tone: 'warn', t: 'Recording kept, not yet sent &middot; Session 14', d: 'Quest Board did not answer. The audio is safe on the server and I will send it as soon as Quest Board is back.' }) })))}
+    ${shot('Wayside Table unreachable', 'The audio is kept; the bot will try again when it can.', chat(bot({ embed: emb({ tone: 'warn', t: 'Recording kept, not yet sent &middot; Session 14', d: 'Wayside Table did not answer. The audio is safe on the server and I will send it as soon as Wayside Table is back.' }) })))}
   </div>
   <div class="grid">
     ${shot('After a restart: recovered', 'EX-015: the three outcomes of a bot that died mid-session (#393).', chat(bot({ embed: emb({ tone: 'good', t: 'Recovered &middot; Session 14', d: 'I restarted during the session. The audio up to 10:12 PM was safe and is being transcribed now.' }) })))}
-    ${shot('Kept, not yet sent', '', chat(bot({ embed: emb({ tone: 'warn', t: 'Recovered, not yet sent &middot; Session 14', d: 'I restarted during the session. The audio up to 10:12 PM is safe, but Quest Board has not taken it yet. I will keep trying.' }) })))}
+    ${shot('Kept, not yet sent', '', chat(bot({ embed: emb({ tone: 'warn', t: 'Recovered, not yet sent &middot; Session 14', d: 'I restarted during the session. The audio up to 10:12 PM is safe, but Wayside Table has not taken it yet. I will keep trying.' }) })))}
     ${shot('Nothing to recover', '', chat(bot({ embed: emb({ tone: 'muted', t: 'Nothing to recover &middot; Session 14', d: 'I restarted during the session before anyone had spoken, so there is nothing to transcribe.' }) })))}
   </div>
   <div class="grid grid--pair">
@@ -1542,38 +1542,38 @@ SECTIONS.push(`<section class="screen" id="ext2">
     ${shot('A handout shown', 'D61 (lane 6d): switchable per handout.', chat(bot({ embed: emb({ tone: 'reveal', t: 'Handout: Surveyor&rsquo;s warrant', d: 'Signed, sealed, and dated three weeks from now.', linkText: 'See it' }) })))}
   </div>
   <div class="grid">
-    ${shot('The summary is ready', 'EX-033: retired by D96.', docBed('<p class="muted" style="margin: 0">Retired. Nothing reaches Discord before the GM has looked: the summary is posted once, approved (below), and the table&rsquo;s accuracy check is in Quest Board (D96).</p>'))}
+    ${shot('The summary is ready', 'EX-033: retired by D96.', docBed('<p class="muted" style="margin: 0">Retired. Nothing reaches Discord before the GM has looked: the summary is posted once, approved (below), and the table&rsquo;s accuracy check is in Wayside Table (D96).</p>'))}
     ${shot('It could not be written', 'EX-034: for the GM: her bell (D96), and a DM where her settings say so (D151); never the channel (D231).', chat(bot({ embed: emb({ tone: 'live', t: 'No summary yet &middot; Session 14', d: 'The summariser stopped answering. The transcript is kept; Dana can try again from the session.' }) }), { dm: true }))}
     ${shot('Approved', 'EX-035: the only summary post since D96, so it carries the summary.', chat(bot({ embed: emb({ tone: 'good', t: 'The summary &middot; Session 14', d: 'The party reached Kettlebridge, had the split-key mark read, and learned the twelve landings are old Company moorings. Odile Marsh followed them in.', foot: 'Approved by Dana.' }) })))}
   </div>
   <div class="grid">
     ${shot('The count so far', 'EX-037', chat(bot({ embed: emb({ t: 'Votes so far &middot; Session 14', f: slots.map(([e, t], i) => [e, `${t} &middot; <b>${[4, 2, 3][i]}</b>`]), link: false }) })))}
-    ${shot('Without the bot', 'EX-037: the webhook&rsquo;s plain text, for a campaign with no bot.', chat(cm({ who: 'Quest Board (webhook)', text: 'Votes so far for Session 14: A 4 · B 2 · C 3. <a href="#">Vote in Quest Board</a>' })))}
-    ${shot('Checking the connection', 'EX-036: from the campaign&rsquo;s settings. Admin&rsquo;s Discord check posts nowhere (D67).', chat(bot({ embed: emb({ tone: 'good', t: 'Quest Board is connected', d: 'Dana sent this test. Posts for The Amberwake Accord will arrive in this channel.', link: false }) })))}
+    ${shot('Without the bot', 'EX-037: the webhook&rsquo;s plain text, for a campaign with no bot.', chat(cm({ who: 'Wayside Table (webhook)', text: 'Votes so far for Session 14: A 4 · B 2 · C 3. <a href="#">Vote in Wayside Table</a>' })))}
+    ${shot('Checking the connection', 'EX-036: from the campaign&rsquo;s settings. Admin&rsquo;s Discord check posts nowhere (D67).', chat(bot({ embed: emb({ tone: 'good', t: 'Wayside Table is connected', d: 'Dana sent this test. Posts for The Amberwake Accord will arrive in this channel.', link: false }) })))}
   </div>
   <div class="grid grid--pair">
-    ${shot('Joining a server', 'EX-017: once, for whoever added it.', chat(bot({ embed: emb({ t: 'Quest Board is here', d: 'To post a campaign&rsquo;s sessions here, a GM connects this server in the campaign&rsquo;s Settings &rarr; Discord. Type <code>/help</code> for what I can do.', link: false }) })))}
+    ${shot('Joining a server', 'EX-017: once, for whoever added it.', chat(bot({ embed: emb({ t: 'Wayside Table is here', d: 'To post a campaign&rsquo;s sessions here, a GM connects this server in the campaign&rsquo;s Settings &rarr; Discord. Type <code>/help</code> for what I can do.', link: false }) })))}
     ${shot('No public address', 'Where the server has no public URL, the link is left off, not drawn broken.', chat(bot({ embed: emb({ tone: 'good', t: 'On: Session 14 &middot; The Amberwake Accord', f: [['When', WHEN]], link: false }) })))}
   </div>
 </section>`);
 
 /* ══ EXT-5 · Email ═══════════════════════════════════════════════════════ */
-/* A mail client's frame around Quest Board's own letter. Every email ends
+/* A mail client's frame around Wayside Table's own letter. Every email ends
    with why you got it and a one-click way to stop -- proposed; today there is
    only a sentence saying where the setting is. */
 function mail(o) {
   return `<div class="mail"><div class="mail__h">
       <div class="mail__s">${o.subject}</div>
-      <div><b>Quest Board</b> <span class="faint">&lt;quests@amberwake.example&gt;</span>${o.unsub ? '<a class="mail__un" href="#">Unsubscribe</a>' : ''}</div>
+      <div><b>Wayside Table</b> <span class="faint">&lt;quests@amberwake.example&gt;</span>${o.unsub ? '<a class="mail__un" href="#">Unsubscribe</a>' : ''}</div>
       <div class="faint">To ${o.to || 'priya@example.org'} &middot; ${o.when || 'Thursday, 9:00 AM'}</div>
       ${o.attach ? `<div class="mail__att">${ic('lore')} ${o.attach}</div>` : ''}</div>
     ${o.invite || ''}
-    <div class="mail__b"><div class="mail__brand">Quest Board</div>${o.body}</div>
-    <div class="mail__foot">${o.foot === false ? '' : o.foot || 'You get these because you asked for them in Quest Board &rarr; Notifications. <a href="#">Stop these emails</a> &middot; <a href="#">Change what you get</a>'}</div></div>`;
+    <div class="mail__b"><div class="mail__brand">Wayside Table</div>${o.body}</div>
+    <div class="mail__foot">${o.foot === false ? '' : o.foot || 'You get these because you asked for them in Wayside Table &rarr; Notifications. <a href="#">Stop these emails</a> &middot; <a href="#">Change what you get</a>'}</div></div>`;
 }
 const mbtn = (t, o) => `<a class="mail__btn${o && o.ghost ? ' mail__btn--ghost' : ''}" href="#">${t}</a>`;
 const invite = (cancel) => `<div class="inv${cancel ? ' inv--x' : ''}"><div class="inv__cal"><span>SEP</span><b>22</b></div><div class="inv__main"><b>${cancel ? 'Cancelled: ' : ''}Session 14 &middot; The Amberwake Accord</b><span>Monday 22 September, 8:00 &ndash; 11:30 PM (Central)</span><span class="faint">The Accord (voice), on Discord</span></div>
-  ${cancel ? `<div class="inv__acts"><span class="faint">Removed from your calendar</span></div>` : `<div class="inv__acts"><a href="#">Answer in Quest Board</a></div>`}</div>`;
+  ${cancel ? `<div class="inv__acts"><span class="faint">Removed from your calendar</span></div>` : `<div class="inv__acts"><a href="#">Answer in Wayside Table</a></div>`}</div>`;
 SECTIONS.push(`<section class="screen" id="ext5">
   <div class="screen__head"><span class="sid">EXT-5</span><h2>Email</h2></div>
   <p class="screen__cap">Mostly a fallback: a campaign with a bot hears about sessions in Discord, and email is for the
@@ -1581,15 +1581,15 @@ SECTIONS.push(`<section class="screen" id="ext5">
     (D17). <b>Every email ends with why you got it and a way to stop it</b> (D154; the page it opens is drawn at the
     top), and a campaign with no Discord emails its sessions to everyone who hasn&rsquo;t turned that off (D153).</p>
   <div class="grid grid--pair">
-    ${shot('The recap', 'EX-039: for those who asked for it, on a campaign that sends them, once Dana has approved the summary (D162).', mail({ subject: 'Session 13: The Drowned Halls', when: 'Tuesday 9 September, 10:00 AM', body: `<p>The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board.</p><blockquote>&ldquo;I roped myself to you so this would not happen.&rdquo; &mdash; Ossian</blockquote><p>${mbtn('Read it in Quest Board')}</p>` }))}
+    ${shot('The recap', 'EX-039: for those who asked for it, on a campaign that sends them, once Dana has approved the summary (D162).', mail({ subject: 'Session 13: The Drowned Halls', when: 'Tuesday 9 September, 10:00 AM', body: `<p>The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board.</p><blockquote>&ldquo;I roped myself to you so this would not happen.&rdquo; &mdash; Ossian</blockquote><p>${mbtn('Read it in Wayside Table')}</p>` }))}
     ${shot('On: a campaign with no bot', 'EX-040: to every member with an address unless they have turned Sessions email off (D153); a campaign with its own webhook counts as having Discord and gets none (D230). Each button opens the answer page (D155, above).', mail({ subject: 'Session 14 is on: Monday at 8:00 PM', body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b> (your time, Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>` }))}
   </div>
   <div class="grid grid--pair">
     ${shot('A reminder: a campaign with no bot', 'EX-041', mail({ subject: 'Tomorrow: Session 14 at 8:00 PM', when: 'Sunday, 8:00 PM', body: `<p>Session 14 is <b>tomorrow at 8:00 PM</b> (your time, Central). You said you&rsquo;re in.</p><p>${mbtn('Open it')}</p>` }))}
-    ${shot('The test', 'EX-043: from Admin &rarr; Email.', mail({ subject: 'A test from Quest Board', to: 'dana@amberwake.example', when: 'just now', body: '<p>This came from Quest Board at amberwake.example, sent as a test by Dana. If you are reading it, email works.</p>', foot: false }))}
+    ${shot('The test', 'EX-043: from Admin &rarr; Email.', mail({ subject: 'A test from Wayside Table', to: 'dana@amberwake.example', when: 'just now', body: '<p>This came from Wayside Table at amberwake.example, sent as a test by Dana. If you are reading it, email works.</p>', foot: false }))}
   </div>
   <div class="grid grid--pair">
-    ${shot('A calendar invite', 'EX-042: the mail client draws the invite; Quest Board sends the event. It no longer asks for replies, which went nowhere, and says Answer in Quest Board instead (D155). It updates itself if the time moves.', mail({ subject: 'Invitation: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(false), body: '<p>Added by Quest Board, because you asked for calendar invites. If the time changes, this changes with it.</p>' }))}
+    ${shot('A calendar invite', 'EX-042: the mail client draws the invite; Wayside Table sends the event. It no longer asks for replies, which went nowhere, and says Answer in Wayside Table instead (D155). It updates itself if the time moves.', mail({ subject: 'Invitation: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(false), body: '<p>Added by Wayside Table, because you asked for calendar invites. If the time changes, this changes with it.</p>' }))}
     ${shot('Cancelled', 'The same invite, taken back out of the calendar.', mail({ subject: 'Cancelled: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(true), body: '<p>Dana cancelled Monday&rsquo;s session: &ldquo;Half of us are ill. Next week instead.&rdquo;</p>' }))}
   </div>
   <div class="grid grid--pair">
@@ -1604,9 +1604,9 @@ function calEvent(o) {
   return `<div class="calev${o.x ? ' calev--x' : ''}"><div class="calev__bar"></div><div><b>${o.x ? 'Cancelled: ' : ''}${o.t || 'Session 14 &middot; The Amberwake Accord'}</b>
     <div class="faint">${o.when || 'Monday 22 September &middot; 8:00 &ndash; 11:30 PM'}</div>
     <div class="faint">${o.where || 'The Accord (voice), on Discord'}</div>
-    ${o.d === false ? '' : `<p style="margin: var(--sp-2) 0 0; font-size: var(--step--1)">${o.d || 'Answer in Quest Board. <a href="#">Open Session 14</a>'}</p>`}</div></div>`;
+    ${o.d === false ? '' : `<p style="margin: var(--sp-2) 0 0; font-size: var(--step--1)">${o.d || 'Answer in Wayside Table. <a href="#">Open Session 14</a>'}</p>`}</div></div>`;
 }
-const feed = () => `<div class="calapp"><div class="calapp__side"><b>Calendars</b><label><input type="checkbox" checked> Work</label><label class="calapp__qb"><input type="checkbox" checked> Quest Board (Priya)</label></div>
+const feed = () => `<div class="calapp"><div class="calapp__side"><b>Calendars</b><label><input type="checkbox" checked> Work</label><label class="calapp__qb"><input type="checkbox" checked> Wayside Table (Priya)</label></div>
   <div class="calapp__week">${[['Mon 22', 'Session 14 · The Amberwake Accord', '8 PM'], ['Sat 27', 'Session 9 · Hollow & Ash', '2 PM']].map(([d, t, h]) => `<div class="calapp__day"><span class="faint">${d}</span><div class="calapp__ev"><b>${h}</b> ${t}</div></div>`).join('')}</div></div>`;
 SECTIONS.push(`<section class="screen" id="ext6">
   <div class="screen__head"><span class="sid">EXT-6</span><h2>Calendars</h2></div>
@@ -1632,22 +1632,22 @@ SECTIONS.push(`<section class="screen" id="ext6">
 const phone = (doc, o) => `<div class="app">${appbar2(Object.assign({ pane: 'home', unread: 3, phone: true }, o || {}), 'Home')}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
 const offlineDoc = () => `<div class="doc">${warn('You are offline', 'Nothing here can load or be saved until you are back. What you see is what was already on screen.')}
   <span class="label" style="margin-top: var(--sp-4); display: block">Home</span><h1>Needs you</h1>
-  <p class="muted" style="margin: 0">${ic('warning')} Can&rsquo;t reach Quest Board, so this cannot be shown. It is not kept on your phone, on purpose.</p>
+  <p class="muted" style="margin: 0">${ic('warning')} Can&rsquo;t reach Wayside Table, so this cannot be shown. It is not kept on your phone, on purpose.</p>
   ${b('Try again')}</div>`;
 SECTIONS.push(`<section class="screen" id="ext7">
   <div class="screen__head"><span class="sid">EXT-7</span><h2>The installed app</h2></div>
-  <p class="screen__cap">There is no install prompt of Quest Board&rsquo;s own: the browser offers it (D13). What is
-    Quest Board&rsquo;s is its name, icon and colour; that it opens on Home; that the theme is right before the first
+  <p class="screen__cap">There is no install prompt of Wayside Table&rsquo;s own: the browser offers it (D13). What is
+    Wayside Table&rsquo;s is its name, icon and colour; that it opens on Home; that the theme is right before the first
     paint; that offline it says so instead of showing old data (none of a signed-in person&rsquo;s data is kept on the
     device); and, from D13, a quiet notice when a new version is ready.</p>
   <div class="grid">
-    ${shot('On a home screen', 'EX-050: the name and icon.', `<div class="home"><div class="home__grid">${['Maps', 'Photos', 'Quest Board', 'Calendar', 'Mail', 'Notes'].map(n => `<div class="home__app${n === 'Quest Board' ? ' home__app--qb' : ''}"><span>${n === 'Quest Board' ? 'QB' : ''}</span><em>${n}</em></div>`).join('')}</div></div>`)}
-    ${shot('Opening', 'EX-051, EX-052: straight to Home, already in the right theme.', `<div class="splash"><span class="home__app--qb splash__icon"><span>QB</span></span><b>Quest Board</b></div>`)}
+    ${shot('On a home screen', 'EX-050: the name and icon.', `<div class="home"><div class="home__grid">${['Maps', 'Photos', 'Wayside Table', 'Calendar', 'Mail', 'Notes'].map(n => `<div class="home__app${n === 'Wayside Table' ? ' home__app--qb' : ''}"><span>${n === 'Wayside Table' ? 'QB' : ''}</span><em>${n}</em></div>`).join('')}</div></div>`)}
+    ${shot('Opening', 'EX-051, EX-052: straight to Home, already in the right theme.', `<div class="splash"><span class="home__app--qb splash__icon"><span>QB</span></span><b>Wayside Table</b></div>`)}
     ${shot('Its colour in the browser', 'The bar takes the page&rsquo;s colour, light or dark.', `<div class="chrome"><div class="chrome__bar chrome__bar--light">questboard.amberwake.example</div><div class="chrome__bar chrome__bar--dark">questboard.amberwake.example</div></div>`)}
   </div>
   <div class="grid grid--pair">
     ${shot('Offline', 'EX-053, EX-055: the app itself still opens; everything it would fetch says it cannot.', phone(offlineDoc()), 'shot--phone shot--page')}
-    ${shot('A new version is ready', 'EX-054, D13: today it reloads without asking. Now it says so, quietly, and waits.', phone(`<div class="doc">${quiet('Quest Board has been updated', 'Reload to use the new version. Nothing you have typed is lost.', b('Reload'), 'good')}<span class="label" style="margin-top: var(--sp-4); display: block">Home</span><h1>Needs you</h1><p class="muted">Vote on a time &middot; Session 9 &middot; Hollow &amp; Ash</p></div>`), 'shot--phone shot--page')}
+    ${shot('A new version is ready', 'EX-054, D13: today it reloads without asking. Now it says so, quietly, and waits.', phone(`<div class="doc">${quiet('Wayside Table has been updated', 'Reload to use the new version. Nothing you have typed is lost.', b('Reload'), 'good')}<span class="label" style="margin-top: var(--sp-4); display: block">Home</span><h1>Needs you</h1><p class="muted">Vote on a time &middot; Session 9 &middot; Hollow &amp; Ash</p></div>`), 'shot--phone shot--page')}
   </div>
 </section>`);
 
@@ -1726,7 +1726,7 @@ function stage(st, name, detail, time, act) {
   return `<li class="stg__row is-${st}">${mk}<span class="stg__body"><span class="stg__n">${name}<span class="vh"> &middot; ${word}</span></span>${detail ? `<span class="stg__d">${detail}</span>` : ''}</span>
       <span class="stg__t">${time || ''}${act || ''}</span></li>`;
 }
-const HEARD = `Heard Dana, Priya and Wes, who isn&rsquo;t linked to Quest Board. Marcus was in the channel and said nothing.`;
+const HEARD = `Heard Dana, Priya and Wes, who isn&rsquo;t linked to Wayside Table. Marcus was in the channel and said nothing.`;
 const LINES = [['Dana', 'Can everyone hear me? This is the bot test before tonight.'], ['Priya', 'Loud and clear. Ossian&rsquo;s ready, rope and all.'],
   ['Wes <span class="faint">(not linked)</span>', 'Testing, one, two. Is it the red light?'], ['Dana', 'That&rsquo;s the one. Thirty seconds, then it writes it up.']];
 const tlines = (n) => `<div class="tbx__part"><span class="label">What it heard</span><ul class="tln">${LINES.slice(0, n || 4).map(([w, t]) => `<li><b>${w}</b><span>${t}</span></li>`).join('')}</ul></div>`;
@@ -1741,7 +1741,7 @@ function testRun(o) {
   const i = order.indexOf(at);
   const s = k => (o.fail === k ? 'fail' : o.fail && order.indexOf(k) > order.indexOf(o.fail) ? 'skip' : order.indexOf(k) < i ? 'done' : order.indexOf(k) === i ? 'now' : 'wait');
   const rec = at === 'recording' && !o.fail
-    ? stage('now', 'Recording &middot; <span class="tabnum">0:18</span> of 0:30', `Hears Dana, Priya &middot; Marcus is in the channel, nothing heard yet &middot; someone not linked to Quest Board`, '', b('Stop early'))
+    ? stage('now', 'Recording &middot; <span class="tabnum">0:18</span> of 0:30', `Hears Dana, Priya &middot; Marcus is in the channel, nothing heard yet &middot; someone not linked to Wayside Table`, '', b('Stop early'))
     : stage(s('recording'), 'Recording', o.fail === 'recording' ? (o.crash ? 'The bot stopped answering at 0:14.' : `Nobody spoke while I was in ${VOICE}. Marcus was in the channel, but nothing was heard from him.`)
       : o.early ? 'Stopped early by Dana. Heard Dana and Priya.' : HEARD, o.early ? '0:12' : o.crash ? '0:14' : '0:30');
   const hand = stage(s('handing'), 'Handing over', '', i > 1 ? '2 s' : '');
@@ -1927,7 +1927,7 @@ NEW10.push(`<section class="screen" id="testelse">
   <h3 style="margin-top: var(--sp-6)">In Discord</h3>
   <div class="grid grid--pair">
     ${shot('The announcement', 'IS-448: the same rules as a recording&rsquo;s (D171): the campaign&rsquo;s channel first, then the voice channel&rsquo;s own chat.', chat(bot({ time: 'Today at 7:12 PM', embed: testAnnounce })))}
-    ${shot('Afterwards', 'IS-448: one line, and nothing of what was said.', chat(bot({ time: 'Today at 7:13 PM', embed: emb({ tone: 'muted', t: 'Test finished &middot; The Amberwake Accord', d: 'The results are with Dana in Quest Board.', link: false }) })))}
+    ${shot('Afterwards', 'IS-448: one line, and nothing of what was said.', chat(bot({ time: 'Today at 7:13 PM', embed: emb({ tone: 'muted', t: 'Test finished &middot; The Amberwake Accord', d: 'The results are with Dana in Wayside Table.', link: false }) })))}
   </div>
 </section>`);
 
@@ -1956,21 +1956,21 @@ NEW10.push(`<section class="screen" id="unannounced">
 /* Outside sign-in, like an invitation (PUB-3): the lane 1c public frame, a
    wordmark and the page, and no footer -- they are opened from an email and
    closed again. A GET never acts, because mail scanners open links. */
-const pbrand = `<div class="pbrand">Quest <b>Board</b></div>`;
+const pbrand = `<div class="pbrand">Wayside <b>Table</b></div>`;
 const pub = (inner) => `<div class="pub">${pbrand}<div class="pub__body">${inner}</div></div>`;
 const pbtn = (t, o) => `<button type="button" class="btn${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.disabled ? ' disabled' : ''}>${t}</button>`;
 function stopPage(st) {
-  const what = `<span class="label">Emails from Quest Board</span><h1>Stop emails about sessions?</h1>
+  const what = `<span class="label">Emails from Wayside Table</span><h1>Stop emails about sessions?</h1>
     <p class="pub__lead">Times, votes, reminders and changes, from every campaign you&rsquo;re in, to <b>priya@example.org</b>.</p>`;
-  const rest = `<p class="pub__small">Recaps and calendar invites keep coming. So do the bell in Quest Board and anything you get on Discord.</p>`;
-  if (st === 'gone') return pub(`<span class="label">Emails from Quest Board</span><h1>This link has run out</h1>
-    <p>Change what you get in Quest Board &rarr; Notifications.</p><div class="row-wrap">${pbtn('Sign in', { primary: true })}</div>`);
+  const rest = `<p class="pub__small">Recaps and calendar invites keep coming. So do the bell in Wayside Table and anything you get on Discord.</p>`;
+  if (st === 'gone') return pub(`<span class="label">Emails from Wayside Table</span><h1>This link has run out</h1>
+    <p>Change what you get in Wayside Table &rarr; Notifications.</p><div class="row-wrap">${pbtn('Sign in', { primary: true })}</div>`);
   if (st === 'busy') return pub(`${what}${rest}<div class="row-wrap">${pbtn('<span class="spin" aria-hidden="true"></span> Stopping&hellip;', { primary: true, disabled: true })}</div>`);
-  if (st === 'done') return pub(`<span class="label">Emails from Quest Board</span>${quiet('Stopped', 'You won&rsquo;t get emails about sessions any more.', pbtn('Undo'))}${rest}
-    <p class="pub__small"><a href="#">Change what you get</a> in Quest Board.</p>`);
-  if (st === 'undone') return pub(`<span class="label">Emails from Quest Board</span>${quiet('Back on', 'Emails about sessions will reach you again.', pbtn('Stop them'))}
-    <p class="pub__small"><a href="#">Change what you get</a> in Quest Board.</p>`);
-  if (st === 'recaps') return pub(`<span class="label">Emails from Quest Board</span><h1>Stop recap emails?</h1>
+  if (st === 'done') return pub(`<span class="label">Emails from Wayside Table</span>${quiet('Stopped', 'You won&rsquo;t get emails about sessions any more.', pbtn('Undo'))}${rest}
+    <p class="pub__small"><a href="#">Change what you get</a> in Wayside Table.</p>`);
+  if (st === 'undone') return pub(`<span class="label">Emails from Wayside Table</span>${quiet('Back on', 'Emails about sessions will reach you again.', pbtn('Stop them'))}
+    <p class="pub__small"><a href="#">Change what you get</a> in Wayside Table.</p>`);
+  if (st === 'recaps') return pub(`<span class="label">Emails from Wayside Table</span><h1>Stop recap emails?</h1>
     <p class="pub__lead">The recap after each session, from every campaign you&rsquo;re in, to <b>priya@example.org</b>.</p>
     <p class="pub__small">Session emails and calendar invites keep coming.</p><div class="row-wrap">${pbtn('Stop recap emails', { primary: true })}</div>`);
   return pub(`${what}${rest}<div class="row-wrap">${pbtn('Stop these emails', { primary: true })}</div>`);
@@ -1983,15 +1983,15 @@ function answerPage(st) {
   const pick = (on) => `<div class="row-wrap pick" role="group" aria-label="Your answer">${[['yes', 'I&rsquo;m in'], ['maybe', 'Maybe'], ['no', 'I can&rsquo;t']].map(([k, t]) => `<button type="button" class="btn" aria-pressed="${k === on}">${t}</button>`).join('')}</div>`;
   const small = `<p class="pub__small">For priya@example.org. This link works until Session 14 starts.</p>`;
   if (st === 'done') return pub(`${head}${quiet('You&rsquo;re in for Session 14', 'Dana can see it. Change your answer here until the session starts.')}${pick('yes')}
-    <div class="row-wrap">${pbtn('Confirm', { disabled: true })}<a href="#">Open Session 14 in Quest Board</a></div>`);
+    <div class="row-wrap">${pbtn('Confirm', { disabled: true })}<a href="#">Open Session 14 in Wayside Table</a></div>`);
   if (st === 'had') return pub(`${head}<p class="tbx__lead" style="margin: 0">You said <b>Maybe</b> on Thursday.</p>${pick('no')}<div class="row-wrap">${pbtn('Confirm', { primary: true })}</div>${small}`);
   if (st === 'err') return pub(`${head}${pick('yes')}<div class="row-wrap">${pbtn('Confirm', { primary: true })}</div>
-    <p class="form__err" style="margin: 0">${ic('warning')} <span>That didn&rsquo;t go through: Quest Board didn&rsquo;t answer. Nothing has changed; try again.</span></p>`);
+    <p class="form__err" style="margin: 0">${ic('warning')} <span>That didn&rsquo;t go through: Wayside Table didn&rsquo;t answer. Nothing has changed; try again.</span></p>`);
   if (st === 'started') return pub(`<span class="label">Session 14 &middot; The Amberwake Accord</span><h1>Session 14 has started</h1>
-    <p>So this link doesn&rsquo;t work any more. What happened is in Quest Board.</p><div class="row-wrap">${pbtn('Open Session 14', { primary: true })}</div>`);
+    <p>So this link doesn&rsquo;t work any more. What happened is in Wayside Table.</p><div class="row-wrap">${pbtn('Open Session 14', { primary: true })}</div>`);
   if (st === 'cancelled') return pub(`<span class="label">Session 14 &middot; The Amberwake Accord</span><h1>Session 14 was cancelled</h1>
     <p>Dana cancelled it: &ldquo;Half of us are ill. Next week instead.&rdquo; There&rsquo;s nothing to answer.</p>`);
-  if (st === 'gone') return pub(`<span class="label">Quest Board</span><h1>This link has run out</h1><p>Answer in Quest Board instead.</p><div class="row-wrap">${pbtn('Sign in', { primary: true })}</div>`);
+  if (st === 'gone') return pub(`<span class="label">Wayside Table</span><h1>This link has run out</h1><p>Answer in Wayside Table instead.</p><div class="row-wrap">${pbtn('Sign in', { primary: true })}</div>`);
   return pub(`${head}${pick('yes')}<div class="row-wrap">${pbtn('Confirm', { primary: true })}</div>${small}`);
 }
 const unsubMail = mail({ subject: 'Session 14 is on: Monday at 8:00 PM', unsub: true, body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b>, your time (Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>`,
@@ -2057,10 +2057,10 @@ function grid10(o) {
     ['GM tasks', 'transcripts to review, joins to approve, a session short-handed, audio about to go', always, 'Each one', true],
     ['Calendar invites', 'a calendar file that updates itself when a session moves', '<span class="faint">&mdash;</span>', 'Each one', null]];
   const bad = o.fail === 'closed'
-    ? warn('Discord can&rsquo;t reach you', 'It refused the last direct message Quest Board sent you, on Tuesday: your DMs are closed to this server&rsquo;s members. Allow direct messages from Amberwake &amp; Friends in Discord&rsquo;s Privacy Settings, and the next one gets through.')
-    : o.fail === 'noserver' ? warn('Discord can&rsquo;t reach you', 'You&rsquo;re no longer in a Discord server with Quest Board&rsquo;s bot, so it can&rsquo;t message you. Rejoin Amberwake &amp; Friends, and the next one gets through.') : '';
-  return `${bad ? `<div style="margin-bottom: var(--sp-3)">${bad}</div>` : ''}<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Quest Board, except the star and wish, which Home asks for.</p>
-    <table class="ngrid"><thead><tr><th><span class="vh">What happened</span></th><th>In Quest Board</th><th>Email</th><th>${bad ? `${ic('warning')} ` : ''}Discord DM</th></tr></thead>
+    ? warn('Discord can&rsquo;t reach you', 'It refused the last direct message Wayside Table sent you, on Tuesday: your DMs are closed to this server&rsquo;s members. Allow direct messages from Amberwake &amp; Friends in Discord&rsquo;s Privacy Settings, and the next one gets through.')
+    : o.fail === 'noserver' ? warn('Discord can&rsquo;t reach you', 'You&rsquo;re no longer in a Discord server with Wayside Table&rsquo;s bot, so it can&rsquo;t message you. Rejoin Amberwake &amp; Friends, and the next one gets through.') : '';
+  return `${bad ? `<div style="margin-bottom: var(--sp-3)">${bad}</div>` : ''}<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Wayside Table, except the star and wish, which Home asks for.</p>
+    <table class="ngrid"><thead><tr><th><span class="vh">What happened</span></th><th>In Wayside Table</th><th>Email</th><th>${bad ? `${ic('warning')} ` : ''}Discord DM</th></tr></thead>
     <tbody>${rows.map(([t, d, app, e, x, sub]) => `<tr${sub ? ' class="ngrid__sub"' : ''}><th>${sub ? `<span class="ngrid__arrow" aria-hidden="true">&#8627;</span>` : ""}${t}<span class="sub">${d}</span></th><td class="ngrid__app">${app}</td><td>${email(e)}</td><td>${x === null ? '<span class="faint">&mdash;</span>' : sw(x)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 const youPage = (o, doc) => `<div class="app">${appbar2(Object.assign({ pane: 'home' }, o), o.phone ? 'Notifications' : '<b>You</b><span>&rsaquo;</span><span>Notifications</span>')}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
@@ -2070,7 +2070,7 @@ NEW10.push(`<section class="screen" id="dmgrid">
     D48). <b>GM tasks &times; Discord DM starts on</b> for a GM who links Discord, since at risk, audio about to go and a
     summary that couldn&rsquo;t be written now come to the GM rather than the channel (D151; a failed summary never
     reaches the channel, D231). <b>The star and wish is the player&rsquo;s own sub-row under Sessions</b> (D161, D232),
-    with its own Email and Discord DM; Home asks as it does today, so its In Quest Board cell reads &ldquo;On Home&rdquo;
+    with its own Email and Discord DM; Home asks as it does today, so its In Wayside Table cell reads &ldquo;On Home&rdquo;
     (D225). When Discord
     refuses a message the switches stay as they are and the page says why, until the next one gets through.</p>
   <div class="grid grid--pair">
@@ -2095,8 +2095,8 @@ const PICK = {
     foot: 'Only servers you&rsquo;re in, and only those the bot has joined.' },
   channel: { lab: 'Channel', mk: '#', v: 'the-accord', hint: 'Where reminders, votes and recaps are posted. Only channels the bot can see.',
     list: [['#', 'the-accord', 'in Sessions'], ['#', 'general', ''], ['#', 'dice-and-rules', 'in Sessions']],
-    foot: 'Missing one? Give the Quest Board role access to it in Discord.' },
-  voice: { lab: 'Voice channel', mk: '&#128266;', v: 'The Accord (voice)', hint: 'Where you play. Posts, DMs and calendar events name it, and a recording started from Quest Board joins it.',
+    foot: 'Missing one? Give the Wayside Table role access to it in Discord.' },
+  voice: { lab: 'Voice channel', mk: '&#128266;', v: 'The Accord (voice)', hint: 'Where you play. Posts, DMs and calendar events name it, and a recording started from Wayside Table joins it.',
     list: [['&#128266;', 'The Accord (voice)', 'in Sessions'], ['&#128266;', 'Lounge', ''], ['&#8212;', 'None', 'no Where, and the bot joins the busiest channel']],
     foot: 'Only voice channels the bot can see.' },
 };
@@ -2114,7 +2114,7 @@ function chooser(kind, o) {
   return `<div class="form__row"><label class="form__lab" id="${id}-l">${p.lab}</label>
       <button type="button" class="field pk${o.gone ? ' pk--gone' : ''}" aria-haspopup="listbox" aria-expanded="${!!o.open}" aria-labelledby="${id}-l"${o.loading || o.none ? ' disabled' : ''}>${val}<span class="pk__caret" aria-hidden="true">&#9662;</span></button>
       ${list}
-      ${o.gone ? `<p class="form__err" style="margin: 0">${ic('warning')} <span>The bot can&rsquo;t see <b>#old-accord</b> any more, so nothing is being posted. Choose another, or give the Quest Board role access to it again.</span></p>`
+      ${o.gone ? `<p class="form__err" style="margin: 0">${ic('warning')} <span>The bot can&rsquo;t see <b>#old-accord</b> any more, so nothing is being posted. Choose another, or give the Wayside Table role access to it again.</span></p>`
         : `<div class="form__hint">${p.hint}</div>`}
     </div>`;
 }
@@ -2129,18 +2129,18 @@ function pickers(st) {
    plus the voice channel's, for a GM who hasn't linked Discord. */
 function voiceRow(st) {
   const verdict = st === 'blank' ? ''
-    : st === 'wrong' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} The bot can&rsquo;t see a voice channel with that ID in that server. Check it&rsquo;s a voice channel, and the Quest Board role can see it.</span>`
+    : st === 'wrong' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} The bot can&rsquo;t see a voice channel with that ID in that server. Check it&rsquo;s a voice channel, and the Wayside Table role can see it.</span>`
     : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} The bot sees &#128266; ${VOICE}.</span>`;
   return `<div class="form__row"><label class="form__lab" for="dv-${st || 'set'}">Voice channel</label>
         <input class="field" id="dv-${st || 'set'}" value="${st === 'blank' ? '' : '812774039285462417'}" placeholder="None"${st === 'wrong' ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
-        <div class="form__hint">${st === 'blank' ? 'Blank: a recording started from Quest Board joins whichever voice channel has the most people in it, and posts and calendar events leave out Where.'
+        <div class="form__hint">${st === 'blank' ? 'Blank: a recording started from Wayside Table joins whichever voice channel has the most people in it, and posts and calendar events leave out Where.'
           : 'Where you play. Copy Channel ID, the same as above.'}</div>
         ${verdict ? `<div class="row-wrap">${verdict}</div>` : ''}</div>`;
 }
 /* The top of the form in each state; the webhook and vote rows beneath are
    unchanged, so a whole page is drawn once and the states as the top. */
 function discordTop(st) {
-  if (st === 'unlinked') return `${quiet('Link your Discord to choose', 'Run <code>/link</code> in any server with the Quest Board bot, and this page can list your servers and their channels. Until then, type the IDs.', '', 'discussions')}
+  if (st === 'unlinked') return `${quiet('Link your Discord to choose', 'Run <code>/link</code> in any server with the Wayside Table bot, and this page can list your servers and their channels. Until then, type the IDs.', '', 'discussions')}
     <div class="form__row"><label class="form__lab" for="dg-u">Server</label><input class="field" id="dg-u" value="781230984412561409" inputmode="numeric">
       <div class="form__hint">Turn on Developer Mode in Discord, right-click the server, and Copy Server ID. Leave it blank to post by webhook only.</div></div>
     ${channelRow({ id: 'u' })}${voiceRow()}`;
@@ -2154,9 +2154,9 @@ NEW10.push(`<section class="screen" id="voice">
   <div class="screen__head"><span class="sid">CAMP-12 &middot; EXT-2 &middot; EXT-6</span><h2>Choosing the channels, and &ldquo;Where&rdquo; (D226, D159)</h2></div>
   <p class="screen__cap">Settings &rarr; Discord chooses its <b>server, channel and voice channel from pickers</b> (D226).
     They list only the Discord servers <b>the GM belongs to</b>, through their linked Discord account &mdash; never another
-    group&rsquo;s &mdash; and only the channels the bot can see; the bot supplies both, since Quest Board never calls
+    group&rsquo;s &mdash; and only the channels the bot can see; the bot supplies both, since Wayside Table never calls
     Discord itself. A GM who hasn&rsquo;t linked Discord types the IDs, as before. The <b>voice channel</b> gives posts, DMs
-    and calendar events their &ldquo;Where&rdquo; and is the channel a recording started from Quest Board joins; left at
+    and calendar events their &ldquo;Where&rdquo; and is the channel a recording started from Wayside Table joins; left at
     None, Where is left out rather than guessed, and the bot joins the busiest channel as it does today (D159).</p>
   <div class="grid grid--wide">
     ${shot('Settings &rarr; Discord', 'IS-457, IS-455: the three pickers, set.', appPage({ viewer: 'gm', set: 'discord', setName: 'Discord' }, discordDoc10('set')), 'shot--page')}
@@ -2187,10 +2187,10 @@ NEW10.push(`<section class="screen" id="voice">
   <h3 style="margin-top: var(--sp-6)">Where it shows</h3>
   <div class="grid grid--pair">
     ${shot('On a post', 'IS-456: the confirmation (EX-022) and the reminder (EX-026) carry it.', chat(bot({ time: 'Today at 7:00 PM', embed: emb({ t: 'In an hour: Session 14', f: [['When', `${WHEN} &middot; <b>in 1 hour</b>`], ['Where', vmention], ['Who&rsquo;s in', 'Priya, Marcus, Tom&aacute;s &middot; Ines maybe']] }) })))}
-    ${shot('In a direct message', 'IS-456: the bell&rsquo;s line, the time and Where (D152).', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on &middot; The Amberwake Accord', f: [['When', WHEN], ['Where', vmention]], foot: 'You get these here because you chose Discord DM in Quest Board &rarr; Notifications.' }) }), { dm: true }))}
+    ${shot('In a direct message', 'IS-456: the bell&rsquo;s line, the time and Where (D152).', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on &middot; The Amberwake Accord', f: [['When', WHEN], ['Where', vmention]], foot: 'You get these here because you chose Discord DM in Wayside Table &rarr; Notifications.' }) }), { dm: true }))}
   </div>
   <div class="grid grid--pair">
-    ${shot('In a calendar', 'IS-456: the event&rsquo;s location.', calEvent({ d: 'Answer in Quest Board. <a href="#">Open Session 14</a>' }))}
+    ${shot('In a calendar', 'IS-456: the event&rsquo;s location.', calEvent({ d: 'Answer in Wayside Table. <a href="#">Open Session 14</a>' }))}
     ${shot('No voice channel set', 'IS-456: no Where line, rather than a wrong one.', chat(bot({ time: 'Thursday at 9:00 AM', embed: emb({ tone: 'good', t: 'On: Session 14 &middot; The Amberwake Accord', f: [['When', WHEN]], foot: 'React ✅ if you are in, ❌ if you are not, ❔ if you are not sure yet.' }), rx: [['✅', 3], ['❌', 1], ['❔', 1]] })))}
   </div>
 </section>`);

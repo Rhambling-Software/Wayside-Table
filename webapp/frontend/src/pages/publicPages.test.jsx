@@ -185,13 +185,13 @@ describe("no public page says an issue number or a decision id (R1-3)", () => {
 /* ── The wordmark leads home (R1-4, D109) ─────────────────────────────────── */
 
 describe("on every public page the wordmark is a way home (R1-4, D109)", () => {
-  // The owner: "There's no way back to the rest of Quest Board from the
+  // The owner: "There's no way back to the rest of Wayside Table from the
   // accessibility, privacy, or licenses & notices pages." The wordmark was a
   // link only on shared analytics and in the crumb heads.
   it.each(PAGES)("%s, signed out: to the front page", async (_name, path, pattern, element, ready) => {
     const { container } = renderAt(path, pattern, element);
     await waitFor(() => expect(container).toHaveTextContent(ready));
-    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Wayside Table, home" })).toHaveAttribute("href", "/");
   });
 
   // Front and Sign in send somebody signed in straight on to Home, so they are
@@ -202,7 +202,7 @@ describe("on every public page the wordmark is a way home (R1-4, D109)", () => {
     auth.value = { user: { id: "u1", display_name: "Dana" }, loading: false };
     const { container } = renderAt(path, pattern, element);
     await waitFor(() => expect(container).toHaveTextContent(ready));
-    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Wayside Table, home" })).toHaveAttribute(
       "href",
       "/dashboard",
     );

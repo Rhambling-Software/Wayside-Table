@@ -72,7 +72,7 @@ export function WithdrawQuestion({ open, busy, error, onKeep, onWithdraw }) {
         approve it again.
       </p>
       {error && (
-        <Failed title="Quest Board couldn’t withdraw the approval">
+        <Failed title="Wayside Table couldn’t withdraw the approval">
           {refusal(error, "It’s still approved, and nothing changed. Try again.")}
         </Failed>
       )}
@@ -111,7 +111,7 @@ export function RewriteQuestion({ open, session, count, mine, busy, error, onKee
       }
     >
       <p>
-        {corrected ? `${changes} applied.` : "Quest Board rewrites it from the same events."} The
+        {corrected ? `${changes} applied.` : "Wayside Table rewrites it from the same events."} The
         summary you have now is kept in Versions.
       </p>
       {posted && (
@@ -121,7 +121,7 @@ export function RewriteQuestion({ open, session, count, mine, busy, error, onKee
         </p>
       )}
       {error && (
-        <Failed title="Quest Board couldn’t start the rewrite">
+        <Failed title="Wayside Table couldn’t start the rewrite">
           {refusal(error, "Something went wrong on our side. The summary was not changed — try again.")}
         </Failed>
       )}
@@ -150,7 +150,7 @@ export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard })
         stays as it is.
       </p>
       {error && (
-        <Failed title="Quest Board couldn’t discard the changes">
+        <Failed title="Wayside Table couldn’t discard the changes">
           Something went wrong on our side. The changes are still saved — try again.
         </Failed>
       )}
@@ -160,9 +160,9 @@ export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard })
 
 const PUT_BACK_409 = {
   summary:
-    "The summary changed, or is being rewritten, since this page loaded it. Quest Board has loaded it again. Look at Versions, then try again.",
+    "The summary changed, or is being rewritten, since this page loaded it. Wayside Table has loaded it again. Look at Versions, then try again.",
   transcript:
-    "The transcript changed, or the recording is being processed, since this page loaded it. Quest Board has loaded it again. Look at Versions, then try again.",
+    "The transcript changed, or the recording is being processed, since this page loaded it. Wayside Table has loaded it again. Look at Versions, then try again.",
 };
 
 export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack, what = "summary" }) {
@@ -182,7 +182,7 @@ export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack, w
     >
       <p>It replaces the {what} you have now, which stays in Versions.</p>
       {error && (
-        <Failed title="Quest Board couldn’t put it back">
+        <Failed title="Wayside Table couldn’t put it back">
           {error.status === 409
             ? PUT_BACK_409[what]
             : `Something went wrong on our side. The ${what} is as it was — try again.`}

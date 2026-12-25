@@ -1,4 +1,4 @@
-"""Public (unauthenticated) API routes for Quest Board.
+"""Public (unauthenticated) API routes for Wayside Table.
 
 These endpoints require no session cookie.  Covers:
   - Public analytics via share token
@@ -84,7 +84,7 @@ async def get_public_analytics(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that analytics link. Ask the GM for a new one.",
+            detail="Wayside Table can't find that analytics link. Ask the GM for a new one.",
         )
 
     data = await analytics_service.get_campaign_analytics(db, campaign.id)

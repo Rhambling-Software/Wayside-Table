@@ -3,7 +3,7 @@
 Contract: ``docs/design/foundry-sheets.md``. A linked character's actor is a
 ``foundry_links`` row of source type ``character_sheet`` whose source id is the
 **character's** (a character with no page yet can still be linked). The row
-keeps what Quest Board last heard of the actor's build (``foundry_build``), the
+keeps what Wayside Table last heard of the actor's build (``foundry_build``), the
 build at the last sync (``baseline_build``: "Foundry's build differs" is the
 two hashes not agreeing), and the report of the last send. A row with no
 baseline is **pending**: the actor is linked on Members, and nobody has made
@@ -54,7 +54,7 @@ from app.sheets.importers import foundry as importer
 
 logger = logging.getLogger(__name__)
 
-#: The first Quest Board module that speaks these frames (D369: a campaign on
+#: The first Wayside Table module that speaks these frames (D369: a campaign on
 #: an older one is told to update the module; there is no shim).
 CHARACTER_MIN_MODULE = "5.0.0-rc3"
 #: The first that applies a dnd5e character (#1399).
@@ -83,7 +83,7 @@ PLAY_INDEX = 1
 PICTURE_INDEX = 2
 #: The first module whose ``set_play`` takes a picture.
 PICTURE_MIN_MODULE = "5.1.0-rc1"
-#: The report entry that says a change made in Quest Board is waiting for the
+#: The report entry that says a change made in Wayside Table is waiting for the
 #: GM to look at Foundry's changes first (D374).
 HELD = "held"
 #: An automatic send waiting for a fresh report of Foundry's build before it
@@ -97,8 +97,8 @@ MAX_PLAY_ACTORS = 20
 
 MSG_NO_WORLD = "Pair a Foundry world in Settings first."
 MSG_NOT_PF2E = "Foundry sheets work only for Pathfinder 2e, D&D 5e and Honey Heist."
-MSG_OLD_MODULE = "Update the Quest Board module in Foundry to send characters."
-MSG_CHOOSE = "Choose first: which one is right, Quest Board's sheet or Foundry's?"
+MSG_OLD_MODULE = "Update the Wayside Table module in Foundry to send characters."
+MSG_CHOOSE = "Choose first: which one is right, Wayside Table's sheet or Foundry's?"
 MSG_CHOSEN = "Someone has already made that choice."
 MSG_ON_ITS_WAY = (
     "The last send is still with Foundry. Try again when Foundry has answered."
@@ -291,7 +291,7 @@ async def state(
         is not None
     )
     # Whether a sheet exists, not only a page (the rc1 live check: a page with
-    # no sheet read as having one, so the choice offered "Use Quest Board's").
+    # no sheet read as having one, so the choice offered "Use Wayside Table's").
     has_sheet = character.lore_entry_id is not None and (
         await db.scalar(
             select(CharacterSheet.id).where(
@@ -526,7 +526,7 @@ def push_hash(payload: dict[str, Any]) -> str:
 
 def _aim(payload: dict[str, Any], character: CampaignCharacter) -> None:
     """Point a payload at the character's actor. One the GM or the name match
-    linked was made in Foundry and may carry no Quest Board flag yet, whatever
+    linked was made in Foundry and may carry no Wayside Table flag yet, whatever
     was chosen for it, so the module is told it may take it on (#1765)."""
     payload["document_id"] = character.foundry_document_id
     if character.foundry_link_source != "sent":
@@ -1078,7 +1078,7 @@ def _report(
             ]
             if levels:
                 lines.append({"kind": "hp_average", "levels": levels[:20]})
-        # Honey Heist (#1528): a hat Foundry has no key for stays in Quest Board.
+        # Honey Heist (#1528): a hat Foundry has no key for stays in Wayside Table.
         if isinstance(note, dict) and note.get("kind") == "hat_not_sent":
             hat = " ".join(str(note.get("text") or "").split())[:100]
             if hat:
@@ -1727,15 +1727,15 @@ SINGLE_FIELDS = ("ancestry", "heritage", "background", "class", "deity")
 def what_a_send_changes(
     lines: list[dict[str, Any]], foundry_build: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """The first-link preview held to what "Keep Quest Board's" will really
-    write to an actor Quest Board did not make (#1440), and why the rest is
+    """The first-link preview held to what "Keep Wayside Table's" will really
+    write to an actor Wayside Table did not make (#1440), and why the rest is
     left out, as note keys the page words:
 
     - ``abilities``: its ability scores stay Foundry's (D369: an actor built
       from boosts is never switched to typed scores);
     - ``kept:<field>``: it keeps its own class, ancestry, heritage, background
       or deity (one is never stacked beside another);
-    - ``kept_items``: rows only Foundry has stay (only what Quest Board made is
+    - ``kept_items``: rows only Foundry has stay (only what Wayside Table made is
       ever removed).
     """
     have = foundry_build.get("scalars") or {}
@@ -1812,7 +1812,7 @@ async def choose(
             "notes": notes,
         }
     # Queue the update with adopt: the module may update an actor that carries
-    # no Quest Board flag, only when told to and only a character.
+    # no Wayside Table flag, only when told to and only a character.
     await _ready(db, campaign_id)
     payload = await _payload(db, ctx, link.id, create=False, manual=False, C=C)
     _check_size(payload)

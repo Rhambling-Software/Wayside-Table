@@ -332,7 +332,7 @@ def specimens(
             lambda e: Post(faces.not_sent_again(label(e), e.get("session_url"))),
         ),
         Specimen(
-            "kept-not-sent", "EX-014", "Quest Board unreachable",
+            "kept-not-sent", "EX-014", "Wayside Table unreachable",
             {**base},
             lambda e: Post(faces.kept_not_sent(label(e))),
             linked=False,
@@ -342,7 +342,7 @@ def specimens(
             {**base},
             lambda e: Post(
                 faces.recording_problem(
-                    label(e), "A GM can retry processing from the session's page in Quest Board."
+                    label(e), "A GM can retry processing from the session's page in Wayside Table."
                 )
             ),
             linked=False,

@@ -80,7 +80,7 @@ describe("just confirmed (D50)", () => {
     const roster = rsvpsFrom({ "u-dana": "yes", "u-priya": "yes", "u-tomas": "no" }, "2026-09-15T00:00:00Z");
     expect(carriedOver(fromPencilled, roster, NOW)).toBe(2);
     expect(carriedWords(2)).toBe(
-      "The 2 answers you had while it was penciled in carry over. Quest Board is asking everyone else now.",
+      "The 2 answers you had while it was penciled in carry over. Wayside Table is asking everyone else now.",
     );
   });
 

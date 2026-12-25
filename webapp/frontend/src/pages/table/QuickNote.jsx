@@ -81,7 +81,7 @@ export function QuickNote({ session, recording, refreshKey }) {
       setError(
         e?.status === 422 && e.message
           ? e.message
-          : "Quest Board couldn’t keep the note. What you wrote is still here. Press Enter to try again.",
+          : "Wayside Table couldn’t keep the note. What you wrote is still here. Press Enter to try again.",
       );
     } finally {
       setBusy(false);

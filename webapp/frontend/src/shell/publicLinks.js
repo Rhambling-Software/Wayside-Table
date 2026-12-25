@@ -15,8 +15,8 @@
 
 import { ACCESSIBILITY, HELP, LICENCES_AND_NOTICES, PRIVACY } from "../vocabulary.js";
 
-/** Where Quest Board itself lives. The front door's "free software" too. */
-export const PROJECT_URL = "https://git.rhoving.com/rbrooks/Quest-Board";
+/** Where Wayside Table itself lives. The front door's "free software" too. */
+export const PROJECT_URL = "https://git.rhoving.com/rbrooks/Wayside-Table";
 
 /**
  * Where the operator documentation lives, including the administrator's guide

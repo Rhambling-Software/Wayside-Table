@@ -1,10 +1,10 @@
 /**
  * The invitation — what a `/join/<code>` link lands on (PUB-3; #387, #643).
  *
- * The one page of Quest Board a stranger meets first, so it is public and it
+ * The one page of Wayside Table a stranger meets first, so it is public and it
  * is outside the authenticated shell: the person most likely to open one of
  * these has no account yet, and bouncing them to a sign-in page that says only
- * "Quest Board" tells them nothing about what they are being asked to join.
+ * "Wayside Table" tells them nothing about what they are being asked to join.
  * The campaign's name, its system, its size and the GM's name come from
  * `GET /api/invites/{code}` without a session — the code is the secret — and
  * the sign-in button carries a `next` that brings them straight back here.
@@ -68,7 +68,7 @@ export const DEAD_INVITE_TEXT =
   "Ask whoever sent it for another.";
 /** Why it says no more than that (D65's second half). */
 const DEAD_INVITE_WHY =
-  "Quest Board doesn’t say which, so nobody can try codes to learn which ones are real.";
+  "Wayside Table doesn’t say which, so nobody can try codes to learn which ones are real.";
 
 /** IS-196, and only where the campaign actually records. */
 const RECORDS_TEXT =
@@ -244,7 +244,7 @@ export default function JoinCampaign() {
         <span className="label">{AN_INVITATION}</span>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t check this invitation"
+          title="Wayside Table couldn’t check this invitation"
           actions={
             <Button size="sm" onClick={checkAgain}>
               Try again
@@ -299,7 +299,7 @@ export default function JoinCampaign() {
               {failure && <InlineError>{failure}</InlineError>}
               {join.status === "idle" && (
                 <p className="pub__small">
-                  New to Quest Board? Read <a href="/help/player">joining a campaign</a>.
+                  New to Wayside Table? Read <a href="/help/player">joining a campaign</a>.
                 </p>
               )}
             </>
@@ -336,6 +336,6 @@ export default function JoinCampaign() {
 export function reasonFor(error) {
   const said = typeof error?.status === "number" ? error.message : null;
   return said
-    ? `Quest Board couldn’t add you to the campaign. ${said} Nothing has changed. Try again.`
-    : "Quest Board didn’t answer, so you haven’t joined the campaign. Try again.";
+    ? `Wayside Table couldn’t add you to the campaign. ${said} Nothing has changed. Try again.`
+    : "Wayside Table didn’t answer, so you haven’t joined the campaign. Try again.";
 }

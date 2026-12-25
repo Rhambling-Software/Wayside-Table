@@ -271,7 +271,7 @@ def from_json(
         if _empty_value(value) or value == 0:
             continue
         reason = m.get("unread", {}).get(f"proficiencies.{key}") or (
-            "Quest Board has no place for this proficiency."
+            "Wayside Table has no place for this proficiency."
         )
         report.skipped(f"proficiencies.{key}", value, reason)
     money = build.get("money")
@@ -334,7 +334,7 @@ def from_json(
         report.skipped(
             key,
             value,
-            unread.get(key) or "Quest Board doesn't know this part of a build.",
+            unread.get(key) or "Wayside Table doesn't know this part of a build.",
         )
     for key, reason in unread.items():
         if "." in key and not key.startswith("proficiencies."):
@@ -1017,7 +1017,7 @@ def _rest_sheet(m, fields, result, used: set[str]) -> None:
             grouped.setdefault(why, []).append(key)
             continue
         result.report.skipped(
-            key, value, "Quest Board has no place for this on the sheet."
+            key, value, "Wayside Table has no place for this on the sheet."
         )
     for why, keys in grouped.items():
         shown = ", ".join(keys[:3]) + (" …" if len(keys) > 3 else "")

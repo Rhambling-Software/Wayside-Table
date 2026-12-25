@@ -16,8 +16,8 @@
  * is slower — because "partially accessible" tells nobody whether they can do
  * the thing today.
  *
- * Static, with no endpoint behind it. Everything here is a fact about Quest
- * Board rather than about one server, which is also why the way to report a
+ * Static, with no endpoint behind it. Everything here is a fact about Wayside
+ * Table rather than about one server, which is also why the way to report a
  * barrier is the project rather than an address invented for this page: the
  * one address this server *does* know is its operator's, and that is on the
  * privacy page, where it is kept current in one place.
@@ -63,9 +63,9 @@ export default function Accessibility() {
   return (
     <PublicPage className="puba11y" onThisPage>
       <span className="label">{ACCESSIBILITY}</span>
-      <h1>How accessible Quest Board is, and where it is not</h1>
+      <h1>How accessible Wayside Table is, and where it is not</h1>
       <p className="pub__lead">
-        Quest Board aims at <b>WCAG 2.2 AA</b>. This page says how far it has got,
+        Wayside Table aims at <b>WCAG 2.2 AA</b>. This page says how far it has got,
         what is known to be wrong, and how to report something not listed.
       </p>
 

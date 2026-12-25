@@ -11,7 +11,7 @@
  *
  * What was missing is that none of it **said anything**. The reload was
  * silent, and a page that blanks and comes back by itself reads as a fault.
- * `SH-013` is the sentence: *Quest Board has been updated. Fetching the new
+ * `SH-013` is the sentence: *Wayside Table has been updated. Fetching the new
  * version…*, on the same plain wait screen every other wait uses, while the
  * reload it announces is already in flight.
  *
@@ -34,7 +34,7 @@
 import { hasUnsavedWork } from "./hooks/unsavedWork.js";
 
 /** The one sentence of `SH-013`, exported so the page and its test agree. */
-export const FETCHING_NEW_VERSION = "Quest Board has been updated. Fetching the new version…";
+export const FETCHING_NEW_VERSION = "Wayside Table has been updated. Fetching the new version…";
 
 /** How long a reload must be ago before another one is allowed. */
 const GUARD_MS = 10000;

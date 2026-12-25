@@ -299,7 +299,7 @@
    that has to wrap like a sentence at 390px. `display: flex` was tried first
    and broke exactly that — flexbox lays each text fragment out as its own
    flex item along one axis rather than wrapping them as inline content, so
-   "Signed in as QuestBoard#0420 · in 2 servers" fractured into disconnected
+   "Signed in as WaysideTable#0420 · in 2 servers" fractured into disconnected
    lines instead of wrapping as a sentence. */
 .qb-adm .verdict {
   display: inline-block;

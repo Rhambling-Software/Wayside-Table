@@ -50,7 +50,7 @@ import Login from "./pages/Login.jsx";
 // The front door, at `/` (lane 2, #728). Eager for the same reason Login is,
 // and more so: it is the landing point for everybody who types the bare
 // address, so a chunk round trip — and the loading screen that comes with it —
-// would sit in front of the first thing anyone sees of Quest Board. It shares
+// would sit in front of the first thing anyone sees of Wayside Table. It shares
 // its frame with Login, which is already in the entry chunk.
 import Front from "./pages/Front.jsx";
 
@@ -350,8 +350,8 @@ export const routes = createRoutesFromElements(
   />
   <Route element={<RootProviders />} errorElement={<RouteError />}>
     {/* Public */}
-    {/* The front door (PUB-11, D62): signed out, `/` is a page about Quest
-        Board rather than a redirect to a sign-in button for an account the
+    {/* The front door (PUB-11, D62): signed out, `/` is a page about Wayside
+        Table rather than a redirect to a sign-in button for an account the
         visitor has not got. Outside AuthGuard, and outside the shell — a
         visitor with no session has no Contents, no bell and no campaigns.
         The catch-all at the foot of this table says so now (`SH-009`). */}

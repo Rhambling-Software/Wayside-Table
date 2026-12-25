@@ -13,10 +13,10 @@
  * The attribution a licence actually requires is not skipped; it appears where
  * the content is read, to the members who read it (`IS-392`) — lane 6d's rules
  * chapter and lane 2b's Content packs. This page is the other half of that: the
- * public one, which says what Quest Board is and is not, and where to write.
+ * public one, which says what Wayside Table is and is not, and where to write.
  *
  * The owner's second look asked for it to sound simple rather than defensive,
- * and the wording is the drawing's, unchanged: Quest Board does not package
+ * and the wording is the drawing's, unchanged: Wayside Table does not package
  * game rules; the people running each game add content they are licensed to
  * use; a rightsholder who finds something of theirs here can ask for it to be
  * removed.
@@ -48,7 +48,7 @@ import { LICENCES_AND_NOTICES, pageTitle } from "../vocabulary.js";
  * The address a notice goes to, and whether it is the published one.
  *
  * An operator's notice contact can be an email, a URL, a postal address, or
- * some combination — `API-016` validates none of it, because Quest Board does
+ * some combination — `API-016` validates none of it, because Wayside Table does
  * not send mail there and does not decide what arriving mail means. So this
  * takes them in the order a reader can act on them and stops at the first.
  *
@@ -111,7 +111,7 @@ export default function Licences() {
       <span className="label">{LICENCES_AND_NOTICES}</span>
       <h1>Licenses and notices</h1>
       <p className="pub__lead">
-        Quest Board does not come with game rules. The people running each game add the
+        Wayside Table does not come with game rules. The people running each game add the
         content they are licensed to use, and the notice each license asks for is shown to
         the players who use it.
       </p>
@@ -134,7 +134,7 @@ export default function Licences() {
         <p className="pub__small">{policies.result.notice_contact.instructions}</p>
       )}
 
-      <h2>Quest Board itself</h2>
+      <h2>Wayside Table itself</h2>
       <p>
         Free software, from <a href={PROJECT_URL}>the project</a>, under its own license.
       </p>

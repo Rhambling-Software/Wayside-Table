@@ -478,7 +478,7 @@ function RecordingsTable() {
       {error && <Banner kind="warn" title="It didn’t go">{error}</Banner>}
       {goesBack && <Banner kind="warn" title="Put back for tonight only">{goesBack}</Banner>}
       {load.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t load the recordings" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load the recordings" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
       {!load.result ? (
         !load.failed && <Busy>Loading the recordings…</Busy>
@@ -531,7 +531,7 @@ export default function AdminRecording() {
       lead="How long the audio and the transcripts are kept, and every recording on disk now."
     >
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

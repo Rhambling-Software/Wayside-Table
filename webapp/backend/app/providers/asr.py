@@ -1,6 +1,6 @@
 """The ASR provider contract (#350).
 
-Quest Board spoke one bespoke dialect to one out-of-repo WhisperX server whose
+Wayside Table spoke one bespoke dialect to one out-of-repo WhisperX server whose
 behaviour it could not verify. This module replaces that with a narrow contract
 several providers can satisfy.
 
@@ -12,7 +12,7 @@ against a response list — that is the shape of bug #342 fixed, and the contrac
 is built so it cannot come back.
 
 **A provider has no say in who was speaking.** A transcription of a Discord
-track carries no speaker: Quest Board knows speaker identity from Discord track
+track carries no speaker: Wayside Table knows speaker identity from Discord track
 ownership, which is a genuine structural advantage over diarization, since
 overlapping speech arrives already separated onto clean per-speaker tracks. An
 adapter that wanted to relabel a track has no channel through which to do it:
@@ -635,7 +635,7 @@ def parse_aligned_segments(
 
 
 def _parse_speakers(raw: object) -> tuple[dict, ...]:
-    """The server's ``speakers`` list, kept to the fields Quest Board reads."""
+    """The server's ``speakers`` list, kept to the fields Wayside Table reads."""
     out: list[dict] = []
     if not isinstance(raw, list):
         return ()

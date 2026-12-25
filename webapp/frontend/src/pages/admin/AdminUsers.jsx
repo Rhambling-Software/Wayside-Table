@@ -48,7 +48,7 @@ function fmt(iso) {
 function UserCampaigns({ userId }) {
   const load = useAsync(() => fetchAdminUserDetail(userId), { immediate: true });
   if (load.status === "busy" || load.status === "idle") return <Busy>Loading their campaigns…</Busy>;
-  if (load.failed) return <InlineError onRetry={load.retry}>Quest Board couldn’t load their campaigns.</InlineError>;
+  if (load.failed) return <InlineError onRetry={load.retry}>Wayside Table couldn’t load their campaigns.</InlineError>;
   const { campaigns } = load.result;
   if (campaigns.length === 0) return <p className="muted" style={{ margin: 0 }}>Not in any campaign yet.</p>;
   return (
@@ -201,7 +201,7 @@ function HandServerModal({ open, onClose, admins = [], loading, failed, onRetry,
         admins.length > 0
           ? undefined
           : failed
-            ? "Quest Board couldn’t load the administrators."
+            ? "Wayside Table couldn’t load the administrators."
             : loading
               ? "The list of administrators is loading."
               : "There’s no other administrator to offer it to yet."
@@ -213,7 +213,7 @@ function HandServerModal({ open, onClose, admins = [], loading, failed, onRetry,
         nothing changes, and you stay its owner. Afterwards you stay an administrator.
       </p>
       {admins.length === 0 && failed ? (
-        <InlineError onRetry={onRetry}>Quest Board couldn’t load the administrators.</InlineError>
+        <InlineError onRetry={onRetry}>Wayside Table couldn’t load the administrators.</InlineError>
       ) : admins.length === 0 && loading ? (
         <Busy>Loading the administrators…</Busy>
       ) : admins.length === 0 ? (
@@ -243,7 +243,7 @@ function SearchScope() {
   if (load.failed) {
     return (
       <Section title={<><Icon name="search" /> Who a GM can find by name</>}>
-        <InlineError onRetry={load.retry}>Quest Board couldn’t load this setting.</InlineError>
+        <InlineError onRetry={load.retry}>Wayside Table couldn’t load this setting.</InlineError>
       </Section>
     );
   }
@@ -389,7 +389,7 @@ export default function AdminUsers() {
       )}
       {me?.is_server_owner && ownerInfo.failed && (
         <InlineError onRetry={ownerInfo.retry}>
-          Quest Board couldn’t check whether you’ve offered this server to someone.
+          Wayside Table couldn’t check whether you’ve offered this server to someone.
         </InlineError>
       )}
       {me?.is_server_owner && openOffer && (
@@ -407,7 +407,7 @@ export default function AdminUsers() {
       )}
 
       {list.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t load the accounts" actions={<Button size="sm" onClick={reload}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load the accounts" actions={<Button size="sm" onClick={reload}>Try again</Button>}>
           {list.result ? "What’s shown here may be out of date." : "Nothing has changed."}
         </Banner>
       )}

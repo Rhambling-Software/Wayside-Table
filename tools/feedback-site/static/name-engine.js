@@ -3,7 +3,7 @@
    page (#1328) draws people's and places' names from the very same generators
    the owner rated, not a copy of them. Needs name-styles.js loaded first. */
 (function () {
-  /* ── The lists. Written for Quest Board; none taken from any other generator. ── */
+  /* ── The lists. Written for Wayside Table; none taken from any other generator. ── */
   var L = function (s) { return s.trim().split(/\s+/); };
 
   var HEARTH = {

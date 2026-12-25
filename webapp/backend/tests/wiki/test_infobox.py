@@ -1,5 +1,5 @@
 """The page's infobox (#1279; D319 to D322): suggested facts, the values
-Quest Board already knows, a caption, and a map as the picture.
+Wayside Table already knows, a caption, and a map as the picture.
 
 The table is the discussions tests' (:mod:`tests.discussions.world`): Dana and
 Joss are the GMs; Priya (she/her) plays Ossian Vale; Marcus plays Wren; Ade

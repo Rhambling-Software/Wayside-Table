@@ -102,7 +102,7 @@ test("a show to some players is not reported", () => {
   assert.equal(sent.length, 0);
 });
 
-test("a journal Quest Board made is never reported back", () => {
+test("a journal Wayside Table made is never reported back", () => {
   const { sent, h } = reporter();
   const ours = entry([page()], { flags: { "quest-board": { link: "L1" } } });
   assert.equal(h.entry(ours, {}), null);
@@ -146,7 +146,7 @@ test("a show that fails is not reported", async () => {
   assert.equal(sent.length, 0);
 });
 
-// ── Quest Board -> Foundry: show_journal ────────────────────────────────────
+// ── Wayside Table -> Foundry: show_journal ────────────────────────────────────
 
 function world() {
   const w = { journals: [], shown: [], added: [], n: 0 };
@@ -255,7 +255,7 @@ test("an update rewrites the one page and shows it again, found by its link", as
   assert.equal(w.shown.length, 2);
 });
 
-test("a journal that Quest Board did not make is never touched", async () => {
+test("a journal that Wayside Table did not make is never touched", async () => {
   const w = world();
   w.journals.push({ id: "J7", uuid: "JournalEntry.J7", name: "GM's own", flags: {}, pages: [], ownership: { default: 0 } });
   const r = await w.applier.apply({ id: "c1", kind: "show_journal", payload: body({ document_id: "J7" }) });

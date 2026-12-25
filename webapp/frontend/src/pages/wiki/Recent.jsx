@@ -78,7 +78,7 @@ function Changes({ campaignId, filter, gm, nameOf }) {
 
   if (load.failed) {
     return (
-      <Banner kind="warn" title="Quest Board couldn’t load recent changes" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table couldn’t load recent changes" actions={<Button onClick={load.retry}>Try again</Button>}>
         Nothing in the wiki has been lost.
       </Banner>
     );
@@ -129,7 +129,7 @@ function Changes({ campaignId, filter, gm, nameOf }) {
       )}
       {next && (
         <div style={{ marginTop: "var(--sp-4)" }}>
-          {more.failed && <InlineError>Quest Board couldn’t load the older changes. Select Show older to try again.</InlineError>}
+          {more.failed && <InlineError>Wayside Table couldn’t load the older changes. Select Show older to try again.</InlineError>}
           <Button size="sm" busy={more.busy} onClick={() => more.run(next)}>
             Show older
           </Button>

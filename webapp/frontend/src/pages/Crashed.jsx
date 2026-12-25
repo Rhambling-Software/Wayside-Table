@@ -31,7 +31,7 @@
  *
  * The drawing draws the boot crash with nothing behind its fold, and this does
  * not: an error caught up there still has a message, and it is the only
- * diagnostic a self-hoster gets for a Quest Board that will not start. The
+ * diagnostic a self-hoster gets for a Wayside Table that will not start. The
  * fold is drawn when there is something in it, on both screens, which is the
  * rule the still is an instance of rather than an exception to it.
  *
@@ -50,7 +50,7 @@ const WORDS = {
     again: "Reload the page",
   },
   boot: {
-    voice: "Quest Board did not make it through the door.",
+    voice: "Wayside Table did not make it through the door.",
     plain: "It could not start. Nothing you were doing is lost; it is still on the server.",
     again: "Try again",
   },

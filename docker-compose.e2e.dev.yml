@@ -1,4 +1,4 @@
-# Quest Board — the journeys stack's local edit loop (#726).
+# Wayside Table — the journeys stack's local edit loop (#726).
 #
 #   QB_E2E_DEV=1 make journeys
 #   QB_E2E_DEV=1 scripts/journeys.sh --grep J0

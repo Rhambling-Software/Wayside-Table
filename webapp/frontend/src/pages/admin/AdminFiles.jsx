@@ -142,7 +142,7 @@ export default function AdminFiles() {
     } catch (err) {
       setActs((a) => ({
         ...a,
-        [k]: { ...a[k], busy: null, error: err?.message || "Quest Board couldn’t open that. Nothing was recorded." },
+        [k]: { ...a[k], busy: null, error: err?.message || "Wayside Table couldn’t open that. Nothing was recorded." },
       }));
     }
   };
@@ -212,7 +212,7 @@ export default function AdminFiles() {
       {state.status === "loading" ? (
         <Busy>Counting the server’s files…</Busy>
       ) : state.status === "failed" && !data ? (
-        <Banner kind="warn" title="Quest Board couldn’t load the files" actions={<Button size="sm" onClick={() => load()}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load the files" actions={<Button size="sm" onClick={() => load()}>Try again</Button>}>
           Nothing has been changed.
         </Banner>
       ) : (
@@ -249,7 +249,7 @@ export default function AdminFiles() {
             </div>
           </Fold>
           {state.status === "failed" && (
-            <Banner kind="warn" title="Quest Board couldn’t refresh the list" actions={<Button size="sm" onClick={() => load()}>Try again</Button>}>
+            <Banner kind="warn" title="Wayside Table couldn’t refresh the list" actions={<Button size="sm" onClick={() => load()}>Try again</Button>}>
               What is shown may be out of date.
             </Banner>
           )}

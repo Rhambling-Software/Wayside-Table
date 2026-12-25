@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board · name sampler</title>
+<title>Wayside Table · name sampler</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 :root{
@@ -76,7 +76,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
 <div class="wrap">
 <header>
   <h1>Rate generated names</h1>
-  <p>Quest Board is getting a name generator built from word lists, without AI. Your ratings decide which names and styles are kept.</p>
+  <p>Wayside Table is getting a name generator built from word lists, without AI. Your ratings decide which names and styles are kept.</p>
   <h2 class="steps-h">How to review</h2>
   <ol class="steps">
     <li>Enter your name below.</li>
@@ -288,7 +288,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   $("savebtn").addEventListener("click", function () { clearTimeout(timer); save(true); });
   copyBtn.addEventListener("click", function () {
     var d = collect();
-    var lines = ["Quest Board name sampler — " + (d.name || "(no name)")];
+    var lines = ["Wayside Table name sampler — " + (d.name || "(no name)")];
     STYLES.concat(window.QB_NAME_RETIRED).forEach(function (s) {
       var up = d.votes.filter(function (v) { return v.style === s.id && v.vote === "up"; }).map(function (v) { return v.name; });
       var down = d.votes.filter(function (v) { return v.style === s.id && v.vote === "down"; }).map(function (v) { return v.name; });

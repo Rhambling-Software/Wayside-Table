@@ -214,9 +214,9 @@ describe("New campaign · from nothing", () => {
     await userEvent.type(await screen.findByLabelText(/^Name/), "Tidewater Nights");
     await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
 
-    expect(await screen.findByText("Quest Board couldn’t create the campaign")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t create the campaign")).toBeInTheDocument();
     expect(
-      screen.getByText("Quest Board didn’t answer, so it didn’t create it. Nothing was saved."),
+      screen.getByText("Wayside Table didn’t answer, so it didn’t create it. Nothing was saved."),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("Tidewater Nights");
   });
@@ -372,7 +372,7 @@ describe("New campaign · from a template", () => {
     renderNew();
     await userEvent.click(await screen.findByRole("radio", { name: /From a template/ }));
     await userEvent.click(screen.getByRole("radio", { name: /The setup of one of yours/ }));
-    expect(await screen.findByText("Quest Board couldn’t load your campaigns.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load your campaigns.")).toBeInTheDocument();
     expect(screen.queryByText(/You don’t run a campaign yet/)).toBeNull();
   });
 
@@ -463,7 +463,7 @@ describe("New campaign · importing a file", () => {
     expect(await screen.findByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "4 members are waiting to be claimed. Quest Board asks each of them to link their account when they next sign in.",
+        "4 members are waiting to be claimed. Wayside Table asks each of them to link their account when they next sign in.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/campaigns/c7");
@@ -485,7 +485,7 @@ describe("New campaign · importing a file", () => {
 
     expect(
       await screen.findByText(
-        "1 member is waiting to be claimed. Quest Board asks them to link their account when they next sign in.",
+        "1 member is waiting to be claimed. Wayside Table asks them to link their account when they next sign in.",
       ),
     ).toBeInTheDocument();
   });
@@ -504,7 +504,7 @@ describe("New campaign · importing a file", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
 
     expect(await screen.findByText(detail)).toBeInTheDocument();
-    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table didn’t import the file")).toBeInTheDocument();
     expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
   });
 
@@ -518,7 +518,7 @@ describe("New campaign · importing a file", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
 
-    expect(await screen.findByText("Quest Board didn’t import the file")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table didn’t import the file")).toBeInTheDocument();
   });
 });
 
@@ -571,12 +571,12 @@ describe("New campaign · an import the server is still reading", () => {
   });
 
   it("ends on the refusal banner, in the server's words, with the file to choose again", async () => {
-    const detail = "data.json is not a Quest Board export: it must hold one object.";
+    const detail = "data.json is not a Wayside Table export: it must hold one object.";
     api.importCampaign.mockResolvedValue(importJob("waiting"));
     api.fetchImportJob.mockResolvedValue(importJob("failed", { status_code: 422, detail }));
     await sendAFile();
     expect(await screen.findByText(detail, {}, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table didn’t import the file")).toBeInTheDocument();
     expect(screen.getByLabelText("The export file")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import the campaign" })).toBeInTheDocument();
   });

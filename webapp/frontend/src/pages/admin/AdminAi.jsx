@@ -136,7 +136,7 @@ function CapabilityPanel() {
           </dl>
           {load.result.gaps.length === 0 ? (
             <p style={{ margin: "var(--sp-3) 0 0" }}>
-              <Icon name="good" /> Everything Quest Board asks of them, they can do.
+              <Icon name="good" /> Everything Wayside Table asks of them, they can do.
             </p>
           ) : (
             <ul>
@@ -570,7 +570,7 @@ export default function AdminAi() {
       lead="The 2 models every campaign uses unless it brings its own: one turns speech into text, the other writes summaries, recaps and drafts."
     >
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

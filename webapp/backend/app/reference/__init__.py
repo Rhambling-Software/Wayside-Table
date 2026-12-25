@@ -1,6 +1,6 @@
 """Content packs: imported rules and bestiary reference material (#553).
 
-Quest Board ships no game content of its own. People load content they hold,
+Wayside Table ships no game content of its own. People load content they hold,
 in formats already in use, affirming at import that they may; the app records
 the provenance and the affirmation, shows the licence notice, searches
 locally, and exports only what may be exported.

@@ -3,7 +3,7 @@
 Every API call used to end in ``raise_for_status()`` and every cog caught a
 bare ``Exception``, so the backend's own actionable sentence — "LLM endpoint
 not configured. Set it in Admin → AI models." — was replaced with "Could not
-reach Quest Board right now" before anyone saw it.
+reach Wayside Table right now" before anyone saw it.
 """
 
 from unittest.mock import AsyncMock, MagicMock
@@ -95,7 +95,7 @@ def test_the_response_argument_must_be_a_response():
     """Passing the detail where the response goes has to fail here.
 
     It used to produce status_code 0 and an empty detail, which
-    user_message_for renders as the generic "could not reach Quest Board" —
+    user_message_for renders as the generic "could not reach Wayside Table" —
     the bot announcing an outage because the bot got its own arguments wrong.
     """
     with pytest.raises(TypeError):
@@ -112,8 +112,8 @@ def test_the_guard_names_the_type_that_was_raised():
 
 
 def test_a_4xx_detail_is_shown_verbatim():
-    exc = QuestBoardApiError(_resp(404), "Quest Board can't find that session. Check the link and try again.")
-    assert user_message_for(exc) == "Quest Board can't find that session. Check the link and try again."
+    exc = QuestBoardApiError(_resp(404), "Wayside Table can't find that session. Check the link and try again.")
+    assert user_message_for(exc) == "Wayside Table can't find that session. Check the link and try again."
 
 
 def test_the_llm_not_configured_503_is_shown_verbatim():

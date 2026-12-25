@@ -1,8 +1,8 @@
-// A linked character's portrait, sent to Quest Board on request (#1494).
+// A linked character's portrait, sent to Wayside Table on request (#1494).
 // Contract: docs/design/foundry-members.md, "A portrait the module sends".
 //
 // A world behind a sign-in serves its pictures only to a signed-in browser, so
-// Quest Board's own fetch gets a login page. This browser is signed in and on
+// Wayside Table's own fetch gets a login page. This browser is signed in and on
 // Foundry's origin: it reads the picture and sends the bytes in one frame.
 //
 // One frame, never chunks: a picture that does not fit is downscaled and
@@ -69,7 +69,7 @@ export function isPicturePath(path) {
  * deps:
  *   getActor(id)            the Actor, or null
  *   allowed(id)             true for an actor the module listed, watches, or
- *                           Quest Board linked: nothing else is ever sent
+ *                           Wayside Table linked: nothing else is ever sent
  *   origin()                Foundry's own origin (window.location.origin)
  *   readPortrait(url, max)  reads the server-checked address only; resolves { type, bytes: Uint8Array } that fits in
  *                           *max* bytes, { tooLarge: true }, or null

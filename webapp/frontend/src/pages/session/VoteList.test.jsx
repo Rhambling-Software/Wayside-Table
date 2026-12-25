@@ -64,7 +64,7 @@ it("takes an answer back when the pressed one is pressed again", async () => {
 it("says on the row itself that an answer did not save", () => {
   draw({ failed: { slotId: "t-tue", next: "no" } });
   expect(within(rows()[1]).getByRole("alert")).toHaveTextContent(
-    "Quest Board couldn’t save your answer. It still shows what it was.",
+    "Wayside Table couldn’t save your answer. It still shows what it was.",
   );
   // It still shows what it was: Tuesday is a yes.
   expect(screen.getByRole("button", { name: `Yes for ${slotName(TUE)}` })).toHaveAttribute(

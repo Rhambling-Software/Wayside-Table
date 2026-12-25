@@ -94,7 +94,7 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
     );
     // The server's bin (#405): trashed, not dropped, for its default thirty days.
     expect(dialog).toHaveTextContent(
-      "You have 30 days to change your mind. Until then it stays in the trash on Home, and you can restore it. After that, Quest Board deletes it permanently.",
+      "You have 30 days to change your mind. Until then it stays in the trash on Home, and you can restore it. After that, Wayside Table deletes it permanently.",
     );
     expect(dialog).toHaveTextContent(`Type ${NAME} to confirm`);
   });
@@ -138,7 +138,7 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
 
     expect(
-      await within(dialog).findByText("Quest Board couldn’t delete the campaign. Nothing changed."),
+      await within(dialog).findByText("Wayside Table couldn’t delete the campaign. Nothing changed."),
     ).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent("IntegrityError");
     // Still on the page, and both ways out still work.
@@ -197,7 +197,7 @@ describe("Archive, export & delete · putting it away", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Archive campaign" }));
     const dialog = screen.getByRole("dialog", { name: `Archive ${NAME}?` });
     await userEvent.click(within(dialog).getByRole("button", { name: "Archive campaign" }));
-    expect(await within(dialog).findByText("Quest Board couldn’t archive the campaign. Nothing changed. Try again.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Wayside Table couldn’t archive the campaign. Nothing changed. Try again.")).toBeInTheDocument();
   });
 
   it("brings an archived campaign back", async () => {
@@ -234,7 +234,7 @@ describe("Archive, export & delete · a copy of everything", () => {
     api.exportCampaign.mockRejectedValueOnce(broke());
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Export the campaign" }));
-    const err = await screen.findByText("Quest Board couldn’t export the campaign. Nothing changed.");
+    const err = await screen.findByText("Wayside Table couldn’t export the campaign. Nothing changed.");
     expect(err.closest("p")).not.toHaveTextContent("IntegrityError");
     await userEvent.click(within(err.closest("p")).getByRole("button", { name: "Try again" }));
     expect(api.exportCampaign).toHaveBeenCalledTimes(2);

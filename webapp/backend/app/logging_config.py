@@ -1,4 +1,4 @@
-"""Structured JSON logging configuration for Quest Board.
+"""Structured JSON logging configuration for Wayside Table.
 
 Sets up python-json-logger so every log record emits a JSON line containing
 the standard fields (timestamp, level, logger, message) plus any extras

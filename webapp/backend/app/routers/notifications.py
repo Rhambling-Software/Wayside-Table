@@ -170,7 +170,7 @@ async def mark_read(
     if notification is None or notification.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that notification. Check the link and try again.",
+            detail="Wayside Table can't find that notification. Check the link and try again.",
         )
     if notification.read_at is None:
         notification.read_at = datetime.now(timezone.utc)
@@ -258,7 +258,7 @@ async def update_my_notification_settings(
             if channel != "email":
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Quest Board sends calendar invites by email only.",
+                    detail="Wayside Table sends calendar invites by email only.",
                 )
             if enabled and "email" not in available:
                 raise HTTPException(
@@ -272,7 +272,7 @@ async def update_my_notification_settings(
             if channel != "email":
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Quest Board sends the weekly digest by email only.",
+                    detail="Wayside Table sends the weekly digest by email only.",
                 )
             if enabled and "email" not in available:
                 raise HTTPException(

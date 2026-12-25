@@ -29,10 +29,10 @@ export function readCalendarFile(text) {
   try {
     doc = JSON.parse(text);
   } catch {
-    return { error: "That file isn’t a Quest Board calendar." };
+    return { error: "That file isn’t a Wayside Table calendar." };
   }
   if (!doc || doc.format !== "questboard-calendar" || typeof doc.definition !== "object" || !doc.definition) {
-    return { error: "That file isn’t a Quest Board calendar." };
+    return { error: "That file isn’t a Wayside Table calendar." };
   }
   return { document: doc };
 }
@@ -59,7 +59,7 @@ function Start({ campaignId, onDraft, onCopied }) {
   if (presets.status === "idle" || presets.busy) return <Busy>Loading the calendars…</Busy>;
   if (presets.failed) {
     return (
-      <Banner kind="warn" title="Quest Board couldn’t load the calendars" actions={<Button onClick={presets.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table couldn’t load the calendars" actions={<Button onClick={presets.retry}>Try again</Button>}>
         Nothing has changed.
       </Banner>
     );
@@ -74,7 +74,7 @@ function Start({ campaignId, onDraft, onCopied }) {
     try {
       onCopied(await copyCalendarFrom(campaignId, other));
     } catch (err) {
-      setError(err?.message ?? "Quest Board couldn’t copy that calendar.");
+      setError(err?.message ?? "Wayside Table couldn’t copy that calendar.");
     } finally {
       setBusy(false);
     }
@@ -110,7 +110,7 @@ function Start({ campaignId, onDraft, onCopied }) {
       </Section>
       <Section title="Copy from another campaign">
         {mine.failed ? (
-          <InlineError onRetry={mine.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+          <InlineError onRetry={mine.retry}>Wayside Table couldn’t load your campaigns.</InlineError>
         ) : mine.status !== "done" ? (
           <Busy>Loading your campaigns…</Busy>
         ) : others.length === 0 ? (
@@ -163,7 +163,7 @@ function CalendarSettings({ campaignId }) {
   if (load.status === "idle" || load.busy) return <Busy>Loading the calendar…</Busy>;
   if (load.failed) {
     return (
-      <Banner kind="warn" title="Quest Board couldn’t load the calendar" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table couldn’t load the calendar" actions={<Button onClick={load.retry}>Try again</Button>}>
         Nothing has changed.
       </Banner>
     );

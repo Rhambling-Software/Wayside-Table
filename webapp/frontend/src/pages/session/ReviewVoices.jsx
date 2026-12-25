@@ -3,7 +3,7 @@
  * `voiceCard` and the two confirmations).
  *
  * A recording from one microphone comes back as **voices**, not people. The
- * GM names each from 2 short clips, then Quest Board writes the summary
+ * GM names each from 2 short clips, then Wayside Table writes the summary
  * (D394: it waits). Nothing is suggested (D393). Two voices may be the same
  * person (naming both the same joins their lines), one may be noise, and one
  * that may be two people says so and leaves its lines to be named in the
@@ -67,7 +67,7 @@ function VoiceCard({ voice, voices, members, options, playing, onPlay, onPick, c
         })}
       </ul>
       {clipGone === voice.number && (
-        <p className="form__hint vc__line">Quest Board no longer has this audio.</p>
+        <p className="form__hint vc__line">Wayside Table no longer has this audio.</p>
       )}
       <select
         className="field vc__pick"
@@ -148,7 +148,7 @@ function VoicesPanel({ session, members, onWritten }) {
     return (
       <Banner
         kind="warn"
-        title="Quest Board couldn’t load the voices"
+        title="Wayside Table couldn’t load the voices"
         actions={
           <Button size="sm" onClick={load}>
             Try again
@@ -178,7 +178,7 @@ function VoicesPanel({ session, members, onWritten }) {
         <span className="faint">{namedCount(voices)}</span>
       </div>
       <p className="form__hint voices__lead">
-        Quest Board found {voices.length} {voices.length === 1 ? "voice" : "voices"} in the recording. It writes the
+        Wayside Table found {voices.length} {voices.length === 1 ? "voice" : "voices"} in the recording. It writes the
         summary once you’ve named them.
       </p>
       <ul className="vc__list">
@@ -215,7 +215,7 @@ function VoicesPanel({ session, members, onWritten }) {
       {write.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t write the summary"
+          title="Wayside Table couldn’t write the summary"
           actions={
             <Button size="sm" onClick={write.retry}>
               Try again
@@ -226,7 +226,7 @@ function VoicesPanel({ session, members, onWritten }) {
         </Banner>
       )}
       {save.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t save the names">
+        <Banner kind="warn" title="Wayside Table couldn’t save the names">
           Your names are still here. Try again.
         </Banner>
       )}
@@ -235,7 +235,7 @@ function VoicesPanel({ session, members, onWritten }) {
         <Button
           variant="primary"
           busy={write.busy || write.status === "done"}
-          why={canWrite ? undefined : "Quest Board is writing the summary."}
+          why={canWrite ? undefined : "Wayside Table is writing the summary."}
           onClick={() => (question ? setAsking(true) : write.run(voices))}
         >
           Write the summary
@@ -308,7 +308,7 @@ export default function ReviewVoices({ session, members, onChanged }) {
           }
         >
           <p className="voices__ask">
-            Quest Board writes a new summary with the names you choose. The current summary stays in Versions, and
+            Wayside Table writes a new summary with the names you choose. The current summary stays in Versions, and
             you can put it back.
           </p>
         </Modal>

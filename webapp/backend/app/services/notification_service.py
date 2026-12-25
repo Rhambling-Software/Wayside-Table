@@ -899,7 +899,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         # the sentence only has to say that there is something to do there
         # (D96). A session that is not played yet is sent on to its page.
         return (
-            f"Quest Board couldn't transcribe a recording · {title}",
+            f"Wayside Table couldn't transcribe a recording · {title}",
             f"{session_href}/review",
         )
 
@@ -1012,7 +1012,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.audio_deletion_pending:
         return (
-            f"Quest Board will delete {title}'s {_deletion_pending_what(session)} soon",
+            f"Wayside Table will delete {title}'s {_deletion_pending_what(session)} soon",
             f"{session_href}/review",
         )
 

@@ -39,7 +39,7 @@ handles *that*, not that the documentation is accurate. The monthly canary
 
 ## Words are measured here, and that is the point
 
-The bundled server returns segments only, so every word timing in Quest Board
+The bundled server returns segments only, so every word timing in Wayside Table
 today is interpolated across a sentence (``segments_to_words``). This provider
 returns real per-word spans, so ``word_timestamps=True`` and nothing is marked
 degraded — the first configuration in which a quote citation lands on the word
@@ -365,7 +365,7 @@ class OpenAiCompatibleAsrProvider:
             return default
         raise AsrModelNotConfigured(
             "This transcription endpoint speaks the OpenAI dialect but is not "
-            "a host Quest Board has a default model for, so it cannot guess "
+            "a host Wayside Table has a default model for, so it cannot guess "
             "one. Set the transcription model in Admin → AI models "
             "to the model this endpoint serves (for example "
             "'whisper-large-v3-turbo').",

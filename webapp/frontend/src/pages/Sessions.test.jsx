@@ -416,7 +416,7 @@ describe("Sessions · the GM's row actions", () => {
     const live = await rowFor("The Coast Road");
     await user.click(within(live).getByRole("button", { name: "Mark as played" }));
 
-    expect(await screen.findByText("Quest Board couldn’t update the session")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t update the session")).toBeInTheDocument();
     expect(screen.getByText("The session is as it was.")).toBeInTheDocument();
     expect(screen.getByText("The Coast Road")).toBeInTheDocument();
   });
@@ -442,7 +442,7 @@ describe("Sessions · moving a canceled session's notes", () => {
     await openMerge(user);
 
     expect(await screen.findByText("Loading note…")).toBeInTheDocument();
-    expect(screen.getByText("Quest Board is still loading the note.")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table is still loading the note.")).toBeInTheDocument();
     release({ mine: null, table: null });
   });
 
@@ -528,7 +528,7 @@ describe("Sessions · moving a canceled session's notes", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move the notes" }));
 
     expect(
-      await screen.findByText(/Quest Board couldn’t move the notes\. Nothing changed\. Try again\./),
+      await screen.findByText(/Wayside Table couldn’t move the notes\. Nothing changed\. Try again\./),
     ).toBeInTheDocument();
   });
 });
@@ -649,7 +649,7 @@ describe("Sessions · loading the rest", () => {
     await user.click(more);
 
     expect(
-      await screen.findByText("Quest Board couldn’t load the rest of the list"),
+      await screen.findByText("Wayside Table couldn’t load the rest of the list"),
     ).toBeInTheDocument();
     expect(screen.getByText("What’s already here is unchanged.")).toBeInTheDocument();
     expect(screen.getByText("The Coast Road")).toBeInTheDocument();
@@ -721,7 +721,7 @@ describe("Sessions · loading the rest", () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText("Quest Board couldn’t load the sessions")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load the sessions")).toBeInTheDocument();
     expect(screen.getByText("Nothing has changed.")).toBeInTheDocument();
 
     sessionsApi.fetchSessionsPage.mockResolvedValue({ items: ALL, total: ALL.length });
@@ -820,7 +820,7 @@ describe("Sessions · a recurring series", () => {
 
     expect(await screen.findByText("Series made")).toBeInTheDocument();
     expect(
-      screen.getByText("Quest Board adds its sessions here, 2 ahead at a time."),
+      screen.getByText("Wayside Table adds its sessions here, 2 ahead at a time."),
     ).toBeInTheDocument();
   });
 

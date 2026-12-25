@@ -85,7 +85,7 @@ const REFUSED = pack({
   version: "5.1",
   system_key: null,
   status: "failed",
-  status_detail: "The file is not any format Quest Board reads.",
+  status_detail: "The file is not any format Wayside Table reads.",
   counts: {},
 });
 const OFF = pack({
@@ -121,7 +121,7 @@ beforeEach(() => {
   api.getPack.mockImplementation(async (id) => ({ ...LOADING, id }));
   api.fetchAffirmation.mockResolvedValue(AFFIRMATION);
   api.fetchFormats.mockResolvedValue([
-    { id: "qbpack", name: "Quest Board pack" },
+    { id: "qbpack", name: "Wayside Table pack" },
     { id: "foundry", name: "Foundry VTT" },
   ]);
   api.fetchGameSystems.mockResolvedValue([PF2E]);
@@ -221,7 +221,7 @@ describe("Content packs · the list (AD-144, CA-103)", () => {
     renderPage();
     const row = await rowFor("Old SRD dump");
     expect(row).toHaveTextContent("Would not load");
-    expect(row).toHaveTextContent("The file is not any format Quest Board reads.");
+    expect(row).toHaveTextContent("The file is not any format Wayside Table reads.");
     expect(row).toHaveTextContent("Unknown system");
     expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Remove"]);
   });
@@ -436,7 +436,7 @@ describe("Content packs · the load form, in each of its states", () => {
   it("is From a file by default, and says which formats and how large", async () => {
     renderPage();
     const fileRow = (await screen.findByLabelText("The file")).closest(".form__row");
-    await waitFor(() => expect(fileRow).toHaveTextContent("Quest Board pack, Foundry VTT. Up to 50 MB."));
+    await waitFor(() => expect(fileRow).toHaveTextContent("Wayside Table pack, Foundry VTT. Up to 50 MB."));
     expect(screen.getByRole("radio", { name: "A file" })).toHaveAttribute("aria-checked", "true");
   });
 
@@ -445,7 +445,7 @@ describe("Content packs · the load form, in each of its states", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "A web address" }));
     const field = screen.getByLabelText("The address");
     expect(field.closest(".form__row")).toHaveTextContent(
-      "Quest Board can download a JSON or Zip file from a URL, up to 50 MB.",
+      "Wayside Table can download a JSON or Zip file from a URL, up to 50 MB.",
     );
   });
 

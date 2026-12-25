@@ -113,7 +113,7 @@ async def get_definition(
     if row is None:
         return JSONResponse(
             status_code=404,
-            content={"detail": "Quest Board can't find that sheet definition."},
+            content={"detail": "Wayside Table can't find that sheet definition."},
         )
     definition, system_key = row
     etag = f'"{definition.id}.{definition.digest[:16]}"'
@@ -785,11 +785,11 @@ async def export_sheet(
     user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """Quest Board JSON, as this reader may read the sheet. (Print is the
+    """Wayside Table JSON, as this reader may read the sheet. (Print is the
     page's print styles; Foundry and Pathbuilder are deferred, D200.)"""
     if format != "questboard":
         return JSONResponse(
-            status_code=422, content={"detail": "Sheets export as Quest Board JSON."}
+            status_code=422, content={"detail": "Sheets export as Wayside Table JSON."}
         )
     try:
         ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
@@ -801,7 +801,7 @@ async def export_sheet(
         content=jsonable_encoder(out),
         headers={
             "Content-Disposition": (
-                f'attachment; filename="{(slug or "sheet")[:80]}.questboard-sheet.json"'
+                f'attachment; filename="{(slug or "sheet")[:80]}.wayside-sheet.json"'
             )
         },
     )

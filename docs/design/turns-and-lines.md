@@ -8,7 +8,7 @@ Wording follows `docs/design/wording/FRAMEWORK.md`.
 
 ## Turns
 
-One fight at a time per session. The GM keeps it in Quest Board, or, while the
+One fight at a time per session. The GM keeps it in Wayside Table, or, while the
 session's connected Foundry world is running a combat, Foundry does (D398).
 
 ### Data (one migration with #1555's column, revising `f1552a1b2c3d`)
@@ -50,14 +50,14 @@ and a Foundry fight can be ended here when no world is connected (#1640).
 
 ### Foundry (the module, `webapp/backend/app/foundry/module`)
 
-The module reports the active scene's combat to Quest Board as a play event,
+The module reports the active scene's combat to Wayside Table as a play event,
 the way it reports other events: on `createCombat`, `updateCombat`,
 `updateCombatant`, `createCombatant`, `deleteCombatant` and `deleteCombat`,
 debounced, only by the holder (as the other reports are). Payload
 `{combat_id, round, turn, combatants: [{id, name, initiative, hidden,
 name_hidden, defeated}]}` in turn order; `deleteCombat` (or a combat with no combatants)
 ends it. The backend writes it into `session_fights` with `source = foundry`
-for the session being played, replacing a Quest Board fight. When Foundry's
+for the session being played, replacing a Wayside Table fight. When Foundry's
 combat ends, the fight row is deleted. `hidden` is Foundry's combatant
 `hidden`; `name_hidden` is true when the token's name setting keeps its name
 from the players, and a change to a token's name or that setting reports again.
@@ -93,7 +93,7 @@ Each new `// CHECK:` Foundry API use is listed in the module.
 - `sessions.break_started_at` TIMESTAMPTZ NULL (`f1555a1b2c3d`).
 - `POST /api/sessions/{id}/break` (GM) starts one, `DELETE` ends it. 409
   unless the session is confirmed or being played. Starting the recording, from
-  Quest Board or with `/record start`, ends it too.
+  Wayside Table or with `/record start`, ends it too.
 - `GET /api/screens/me` gains `paused: true | false`. It is true while the
   break is the newest thing the GM did: a card, or the lines and veils, put up
   during a break is shown, because the GM asked for it.

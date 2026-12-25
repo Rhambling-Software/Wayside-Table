@@ -72,14 +72,14 @@ export function draftWords(kind, { title, system, session, other, who } = {}) {
       return {
         label: "A stat block",
         heading: `A stat block for ${title}`,
-        line: `${system ? `${system} stats` : "Stats"} that fit what the page says. Quest Board doesn’t rewrite the text.`,
+        line: `${system ? `${system} stats` : "Stats"} that fit what the page says. Wayside Table doesn’t rewrite the text.`,
         approve: "Save the stat block",
       };
     case "convert_stats":
       return {
         label: "Converting the stats",
         heading: `${title}, in ${system || "the campaign’s game system"}`,
-        line: "The stats in the text, read into the campaign’s game system. Quest Board doesn’t touch the text itself.",
+        line: "The stats in the text, read into the campaign’s game system. Wayside Table doesn’t touch the text itself.",
         approve: "Save the converted stats",
       };
     case "promote":

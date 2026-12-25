@@ -31,7 +31,7 @@ One migration, revising the current head.
 - `id` uuid pk; `world_id` fk → foundry_worlds `ON DELETE CASCADE`; `campaign_id` fk (denormalised, indexed)
 - `token_hash` text **unique**: sha256 hex of the token. The token itself is never stored or logged.
 - `foundry_user_id` text, `foundry_user_name` text
-- `paired_by_user_id` fk → users `ON DELETE SET NULL` (the Quest Board GM whose code was used)
+- `paired_by_user_id` fk → users `ON DELETE SET NULL` (the Wayside Table GM whose code was used)
 - `created_at`, `last_seen_at` null, `revoked_at` null
 
 Unpairing the world deletes the `foundry_worlds` row (tokens cascade). Removing
@@ -46,7 +46,7 @@ one GM sets `revoked_at`.
   used once (`GETDEL`). A new code for the same campaign does not cancel an older
   one still in its 10 minutes.
 
-## HTTP (Quest Board's own pages; all errors `{"detail": "..."}`)
+## HTTP (Wayside Table's own pages; all errors `{"detail": "..."}`)
 
 `GET /api/campaigns/{id}/foundry` (`require_gm`) → 200:
 ```json
@@ -71,7 +71,7 @@ connections waiting behind the holder.
 limiter): 10 a minute.
 
 `DELETE /api/campaigns/{id}/foundry/gms/{token_id}` → 204. The campaign owner, or
-the Quest Board user whose code paired it. Else 403.
+the Wayside Table user whose code paired it. Else 403.
 
 `DELETE /api/campaigns/{id}/foundry` (`require_owner`) → 204. Unpairs the world:
 every token goes, and any open socket for the campaign is closed with 4401 within
@@ -102,16 +102,16 @@ must arrive within 10 s, or the server closes with 4400.
  "world": {"id": "…", "title": "…", "system_id": "pf2e", "system_version": "8.7.0", "core_version": "14.369"},
  "user": {"id": "…", "name": "Ryan", "role": 4}, "module_version": "4.8.0"}
 ```
-- `role` must be 4 (Gamemaster). Else close 4403 "Only a Gamemaster can connect this world to Quest Board."
-- A wrong, used or expired code: send `{"type":"error","code":"bad_code","message":"That code didn't work. Make a new one in Quest Board."}` and close 4401.
-- The campaign already paired with another world id: `{"type":"error","code":"other_world","message":"This campaign is paired with another world (<title>). Its owner can unpair it in Quest Board."}`, close 4409.
+- `role` must be 4 (Gamemaster). Else close 4403 "Only a Gamemaster can connect this world to Wayside Table."
+- A wrong, used or expired code: send `{"type":"error","code":"bad_code","message":"That code didn't work. Make a new one in Wayside Table."}` and close 4401.
+- The campaign already paired with another world id: `{"type":"error","code":"other_world","message":"This campaign is paired with another world (<title>). Its owner can unpair it in Wayside Table."}`, close 4409.
 - Otherwise: create the world row if there is none, create a token for this Foundry user (replacing any earlier unrevoked token of the same `foundry_user_id` in this world), reply `{"type":"paired","token":"<secrets.token_urlsafe(32)>","campaign":{"id":"…","name":"…"}}`, then continue exactly as after a `hello`.
 
 **Hello** (first message, when the GM has a token):
 ```json
 {"type": "hello", "token": "…", "world": {…as above…}, "user": {…as above…}, "module_version": "4.8.0"}
 ```
-- Unknown or revoked token: `{"type":"error","code":"unpaired","message":"This world isn't paired with Quest Board any more. Pair it again from the campaign's settings."}`, close 4401. The module clears its token.
+- Unknown or revoked token: `{"type":"error","code":"unpaired","message":"This world isn't paired with Wayside Table any more. Pair it again from the campaign's settings."}`, close 4401. The module clears its token.
 - `world.id` not the paired world: as `other_world`, close 4409.
 - Updates the world row's versions and title, and the token's `foundry_user_name`.
 
@@ -138,7 +138,7 @@ world, 1009 too big, 1001 server going away.
 ## The module (`quest-board`)
 
 From the #4 test module, with the two findings applied:
-- **GMs only.** Settings are registered with `game.settings.registerMenu(..., {restricted: true})`: one menu, "Quest Board", opening a small form. A non-GM loads nothing beyond `init`, and never opens a socket.
+- **GMs only.** Settings are registered with `game.settings.registerMenu(..., {restricted: true})`: one menu, "Wayside Table", opening a small form. A non-GM loads nothing beyond `init`, and never opens a socket.
 - **The token** is a `scope: "user"` setting (`config: false`), falling back to `client` if `user` is unavailable, as in the test. The pairing code is never stored: it is typed into the form and sent once.
 - **The form** shows the status line, the paired campaign's name, a code field with "Pair", and "Forget this pairing" (clears the token on this user only).
 - **A lasting indicator** for GMs: a small dot and word under the players list (the players-list render hook in v14): Connected, Waiting (held by Ryan), Not connected. It is also the status line in the form.

@@ -1,4 +1,4 @@
-/* Quest Board v4.4.0 mockups — sample campaign.
+/* Wayside Table v4.4.0 mockups — sample campaign.
  *
  * INVENTED. No real person, campaign, session or transcript appears here. The
  * shape is drawn from what a real campaign accumulates after a few months —

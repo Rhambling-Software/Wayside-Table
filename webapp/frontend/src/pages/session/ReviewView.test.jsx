@@ -297,7 +297,7 @@ describe("still to do", () => {
     const todo = await section("Still to do");
     await userEvent.click(within(todo).getByRole("button", { name: "Suggest wiki updates" }));
 
-    expect(await within(todo).findByText("Quest Board couldn’t look for wiki updates")).toBeInTheDocument();
+    expect(await within(todo).findByText("Wayside Table couldn’t look for wiki updates")).toBeInTheDocument();
     expect(within(todo).getByText("Wiki suggestions are already being generated for this session.")).toBeInTheDocument();
   });
 });
@@ -330,7 +330,7 @@ describe("the recording", () => {
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Approve this session?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent(
-      "The audio moves to the trash. You can restore it for 7 days, then Quest Board deletes it permanently. The transcript and the summary stay.",
+      "The audio moves to the trash. You can restore it for 7 days, then Wayside Table deletes it permanently. The transcript and the summary stay.",
     );
     expect(ask).toHaveTextContent(
       "The summary is posted to Discord and its 3 highlights are published to the players.",
@@ -355,9 +355,9 @@ describe("the recording", () => {
     await userEvent.click(within(rec).getByRole("button", { name: "Approve session…" }));
     await userEvent.click(within(await dialog()).getByRole("button", { name: "Approve and post" }));
 
-    expect(await within(rec).findByText("Quest Board couldn’t approve the session")).toBeInTheDocument();
+    expect(await within(rec).findByText("Wayside Table couldn’t approve the session")).toBeInTheDocument();
     expect(
-      within(rec).getByText("The transcript is still waiting for you, and Quest Board hasn’t moved anything to the trash."),
+      within(rec).getByText("The transcript is still waiting for you, and Wayside Table hasn’t moved anything to the trash."),
     ).toBeInTheDocument();
 
     sessionsApi.approveSessionContent.mockResolvedValue({});
@@ -369,7 +369,7 @@ describe("the recording", () => {
     withSession({ audio_processing_status: "failed", audio_processing_error: "Whisper endpoint unreachable", summary: null });
     renderReview();
     const rec = await section("The recording");
-    expect(within(rec).getByText("Quest Board couldn’t transcribe the recording")).toBeInTheDocument();
+    expect(within(rec).getByText("Wayside Table couldn’t transcribe the recording")).toBeInTheDocument();
     expect(within(rec).queryByRole("button", { name: "Approve session…" })).not.toBeInTheDocument();
 
     await userEvent.click(within(rec).getByRole("button", { name: "Try again" }));
@@ -462,7 +462,7 @@ describe("a transcript in the bin", () => {
 
     const bin = within(rec).getByText("The transcript is in the trash").closest(".banner");
     expect(bin).toHaveTextContent(
-      "Quest Board deletes it permanently on Wed, Sep 16. Until then nobody can read or search it.",
+      "Wayside Table deletes it permanently on Wed, Sep 16. Until then nobody can read or search it.",
     );
     // A state, not an alarm: it is there on every visit until it is restored.
     expect(bin).toHaveAttribute("role", "status");
@@ -509,7 +509,7 @@ describe("a transcript in the bin", () => {
 
     const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
     expect(done).toHaveTextContent(
-      "It’s older than this campaign keeps transcripts, so Quest Board’s nightly clean-up puts it back in the trash unless the campaign keeps them for longer.",
+      "It’s older than this campaign keeps transcripts, so Wayside Table’s nightly clean-up puts it back in the trash unless the campaign keeps them for longer.",
     );
   });
 
@@ -523,7 +523,7 @@ describe("a transcript in the bin", () => {
     await userEvent.click(within(rec).getByRole("button", { name: "Restore the transcript" }));
 
     expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
-    expect(within(rec).queryByText("Quest Board couldn’t restore the transcript")).not.toBeInTheDocument();
+    expect(within(rec).queryByText("Wayside Table couldn’t restore the transcript")).not.toBeInTheDocument();
   });
 
   it("says a restore that failed, with the transcript still in the bin", async () => {
@@ -534,7 +534,7 @@ describe("a transcript in the bin", () => {
 
     await userEvent.click(within(rec).getByRole("button", { name: "Restore the transcript" }));
 
-    const failed = (await within(rec).findByText("Quest Board couldn’t restore the transcript")).closest(".banner");
+    const failed = (await within(rec).findByText("Wayside Table couldn’t restore the transcript")).closest(".banner");
     expect(failed).toHaveTextContent("It’s still in the trash. Try again.");
     expect(within(rec).getByText("The transcript is in the trash")).toBeInTheDocument();
 
@@ -561,9 +561,9 @@ describe("the summary", () => {
     expect(ask).not.toHaveTextContent("The audio moves to the bin");
     await userEvent.click(within(ask).getByRole("button", { name: "Approve and post" }));
 
-    expect(await within(summary).findByText("Quest Board couldn’t approve the session")).toBeInTheDocument();
+    expect(await within(summary).findByText("Wayside Table couldn’t approve the session")).toBeInTheDocument();
     expect(
-      within(summary).getByText("The summary is still waiting for you, and Quest Board hasn’t posted or published anything."),
+      within(summary).getByText("The summary is still waiting for you, and Wayside Table hasn’t posted or published anything."),
     ).toBeInTheDocument();
   });
 
@@ -614,7 +614,7 @@ describe("the summary", () => {
     await userEvent.click(within(summary).getByRole("button", { name: "Rewrite from the events" }));
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Rewrite the summary from the events?" })).toBeInTheDocument();
-    expect(ask).toHaveTextContent("Quest Board rewrites it from the same events. The summary you have now is kept in Versions.");
+    expect(ask).toHaveTextContent("Wayside Table rewrites it from the same events. The summary you have now is kept in Versions.");
     // Not approved yet, so nothing about Discord.
     expect(ask).not.toHaveTextContent("already approved");
 
@@ -730,7 +730,7 @@ describe("versions", () => {
     const reads = sessionsApi.fetchSession.mock.calls.length;
     await userEvent.click(within(await dialog()).getByRole("button", { name: "Put it back" }));
 
-    expect(await within(await dialog()).findByText("Quest Board couldn’t put it back")).toBeInTheDocument();
+    expect(await within(await dialog()).findByText("Wayside Table couldn’t put it back")).toBeInTheDocument();
     await waitFor(() => expect(sessionsApi.fetchSession.mock.calls.length).toBeGreaterThan(reads));
   });
 });
@@ -771,7 +771,7 @@ describe("speech missing from the transcript (#1609)", () => {
     renderReview();
     const rec = await section("The recording");
     expect(await within(rec).findByText("Some speech is missing from the transcript")).toBeInTheDocument();
-    expect(rec).toHaveTextContent("Quest Board couldn’t transcribe 3 clips of the recording, 1 m 35 s in all.");
+    expect(rec).toHaveTextContent("Wayside Table couldn’t transcribe 3 clips of the recording, 1 m 35 s in all.");
     await waitFor(() => expect(rec).toHaveTextContent("Process the recording again to try to recover the missing speech."));
   });
 
@@ -837,7 +837,7 @@ describe("process again", () => {
     await userEvent.click(within(await dialog()).getByRole("button", { name: "Process the recording again" }));
 
     const ask = await dialog();
-    expect(await within(ask).findByText("Quest Board couldn’t start processing the recording")).toBeInTheDocument();
+    expect(await within(ask).findByText("Wayside Table couldn’t start processing the recording")).toBeInTheDocument();
     expect(ask).toHaveTextContent("This recording is already being processed.");
   });
 });
@@ -906,7 +906,7 @@ describe("the saved corrections", () => {
     sessionsApi.fetchPendingCorrections.mockResolvedValue(NO_PENDING);
     await tick();
     const applied = (await screen.findByText("3 changes applied")).closest(".banner");
-    expect(applied).toHaveTextContent("Quest Board rewrote the summary from them. The version before is in Versions.");
+    expect(applied).toHaveTextContent("Wayside Table rewrote the summary from them. The version before is in Versions.");
     const summary = await section("The summary");
     expect(within(summary).getByText("Rewritten from the corrected events")).toBeInTheDocument();
   });
@@ -1306,7 +1306,7 @@ describe("who was there", () => {
     sessionsApi.fetchAttendanceProposals.mockRejectedValue(new Error("offline"));
     renderReview();
     const who = await section("Who was there");
-    const banner = (await within(who).findByText("Quest Board couldn’t read who was in the channel")).closest(".banner");
+    const banner = (await within(who).findByText("Wayside Table couldn’t read who was in the channel")).closest(".banner");
     expect(banner).toHaveTextContent("That isn’t the same as nobody being there. Try again.");
     // The list is still there, to mark by hand.
     expect(within(who).getByRole("radiogroup", { name: "Marcus" })).toBeInTheDocument();

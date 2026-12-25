@@ -1,6 +1,6 @@
 """Campaign import service.
 
-Parses a Quest Board export zip and atomically restores it
+Parses a Wayside Table export zip and atomically restores it
 as a brand-new campaign owned by the requesting user.
 
 Design invariants:
@@ -254,8 +254,8 @@ ImportError = archive_json.Refused
 #: needs no reading to know, so the person is told at once.
 NO_DATA_JSON = (
     "This archive does not contain a data.json file. "
-    "Only Quest Board exports from schema version 2 or later can be imported. "
-    "Re-export the campaign using the current version of Quest Board."
+    "Only Wayside Table exports from schema version 2 or later can be imported. "
+    "Re-export the campaign using the current version of Wayside Table."
 )
 
 
@@ -754,7 +754,7 @@ async def import_campaign(
     if not isinstance(data, dict):
         # A list or a bare value parses, and then nothing below can read it.
         raise ImportError(
-            "data.json is not a Quest Board export: it must hold one object."
+            "data.json is not a Wayside Table export: it must hold one object."
         )
 
     schema_version = str(data.get("schema_version", ""))
@@ -770,9 +770,9 @@ async def import_campaign(
             # The one refusal a GM moving a campaign is likely to meet, so it
             # says what to do about it.
             raise ImportError(
-                f"This archive was made by a newer Quest Board (export schema "
+                f"This archive was made by a newer Wayside Table (export schema "
                 f"version {schema_version}); this one reads up to version "
-                f"{newest}. Update this Quest Board, then import it again."
+                f"{newest}. Update this Wayside Table, then import it again."
             )
         raise ImportError(
             f"Unsupported export schema version '{schema_version}'. "
@@ -788,7 +788,7 @@ async def import_campaign(
     # do with it is bring it back live, with whatever audience the file gives
     # it. Whatever names it by key then finds nothing, as a missing key always
     # has. The export never writes such a row: this is for a file made by
-    # hand, or by a Quest Board that one day does. See ``archive_bin``.
+    # hand, or by a Wayside Table that one day does. See ``archive_bin``.
     members_data: list[dict] = _live(data, "members")
     sessions_data: list[dict] = _live(data, "sessions")
     milestones_data: list[dict] = _live(data, "milestones")

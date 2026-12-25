@@ -118,7 +118,7 @@ class LootEntry(Base):
     """IS-119: the item's own page, once it is notable ("Make it a page")."""
     foundry_item_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     """#1464: the item this line is in its holder's Foundry actor, once known
-    (Quest Board made it, or the GM added Foundry's own to the ledger)."""
+    (Wayside Table made it, or the GM added Foundry's own to the ledger)."""
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

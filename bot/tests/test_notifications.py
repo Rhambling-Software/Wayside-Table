@@ -23,7 +23,7 @@ def cog(bot, channel, message):
     c = NotificationsCog(bot)
     # Patch _resolve_channel to always return our mock channel. It returns
     # (channel, failure) since #369 — the reason a channel could not be
-    # reached is now reported back to Quest Board, not only logged.
+    # reached is now reported back to Wayside Table, not only logged.
     c._resolve_channel = AsyncMock(return_value=(channel, None))
     return c
 
@@ -92,7 +92,7 @@ async def test_handle_test_posts_embed(cog, channel):
     await cog.on_bot_notify(_base_payload("test"))
     channel.send.assert_called_once()
     embed = channel.send.call_args.kwargs["embed"]
-    assert "Quest Board is connected" in embed.title
+    assert "Wayside Table is connected" in embed.title
 
 
 async def test_the_test_says_who_sent_it_and_for_which_campaign(cog, channel):
@@ -607,7 +607,7 @@ async def test_handle_proposed_stores_voting_mapping(
     mapping = await cog.get_message_mapping(message.id)
     assert mapping is not None
     assert mapping["type"] == "voting"
-    # The event's order is kept, then extended with anything Quest Board has
+    # The event's order is kept, then extended with anything Wayside Table has
     # that the event did not name (#371). The slate is read live, so the poll
     # cannot show fewer options than exist — which is what a slot added between
     # publishing and posting would otherwise produce: an option nobody can vote
@@ -761,7 +761,7 @@ async def test_every_template_renders_without_a_deep_link(
 
     channel.send.assert_called_once()
     rendered = _rendered_post(channel.send.call_args)
-    assert "Open in Quest Board" not in rendered
+    assert "Open in Wayside Table" not in rendered
     assert "](" not in rendered
 
 
@@ -785,7 +785,7 @@ async def test_vote_reminder_still_links_after_moving_to_the_shared_helper(
     )
 
     content = channel.send.call_args.kwargs["content"]
-    assert f"[Vote in Quest Board]({SESSION_URL})" in content
+    assert f"[Vote in Wayside Table]({SESSION_URL})" in content
 
 
 async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(
@@ -832,7 +832,7 @@ async def test_a_campaign_url_is_used_when_there_is_no_session_url(
     )
 
     embed = channel.send.call_args.kwargs["embed"]
-    assert f"[Open in Quest Board]({campaign_url})" in _rendered(embed)
+    assert f"[Open in Wayside Table]({campaign_url})" in _rendered(embed)
 
 
 # ── message map in-memory storage ────────────────────────────────────────────

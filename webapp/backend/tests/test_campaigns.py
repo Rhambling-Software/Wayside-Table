@@ -302,7 +302,7 @@ async def test_get_campaign_hides_gm_only_fields_from_a_player(
     """A plain member must not be able to read the campaign's credentials (#671).
 
     The webhook URL is the one that matters: anyone holding it can post to the
-    group's Discord as Quest Board, unauthenticated, with nothing tying the
+    group's Discord as Wayside Table, unauthenticated, with nothing tying the
     message back to them. The page never showed a player these — the Edit form
     is GM-gated — but the response carried them all the same.
     """
@@ -2723,7 +2723,7 @@ async def test_claiming_a_stub_whose_alias_is_another_characters_name_is_refused
 ):
     """A failure mode this change introduces, and where it is best raised.
 
-    Quest Board refuses such an alias when a GM types it, so only a hand-edited
+    Wayside Table refuses such an alias when a GM types it, so only a hand-edited
     export can carry one. Stubs are not characters, so nothing checks them at
     import time — the collision surfaces when the stub becomes a real character,
     which is the first moment the alias could actually rewrite a transcript. The

@@ -213,7 +213,7 @@ async def unpair_screen(
     if not await svc.unpair(db, session.id, screen_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that screen.",
+            detail="Wayside Table can't find that screen.",
         )
     # With no screen left, the lines come down: a screen paired later must not
     # open on them (#1555, D401: only when the GM puts them up).

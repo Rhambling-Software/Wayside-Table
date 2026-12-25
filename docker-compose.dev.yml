@@ -1,4 +1,4 @@
-# Quest Board - explicit development overlay
+# Wayside Table - explicit development overlay
 #
 # Use with:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build

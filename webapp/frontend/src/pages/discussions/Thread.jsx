@@ -299,7 +299,7 @@ export default function Thread() {
     if (loadError.status === 404 || loadError.status === 403) return <NotHere campaignId={campaignId} routed={routed} />;
     return (
       <Doc className="qb qb-talk" label={DISCUSSIONS}>
-        <h1>Quest Board couldn’t load this thread</h1>
+        <h1>Wayside Table couldn’t load this thread</h1>
         <Banner
           kind="warn"
           title="Something went wrong on our side"
@@ -401,13 +401,13 @@ export default function Thread() {
       setDraft(null);
       return;
     }
-    const res = await act("preview", () => previewAudienceChange(thread.id, toWire(next)), "Quest Board couldn’t change who can see it");
+    const res = await act("preview", () => previewAudienceChange(thread.id, toWire(next)), "Wayside Table couldn’t change who can see it");
     if (!res) {
       setDraft(null);
       return;
     }
     if (!res.gains?.length && !res.loses?.length) {
-      const t = await act("audience", () => updateThread(thread.id, { audience: toWire(next) }), "Quest Board couldn’t change who can see it");
+      const t = await act("audience", () => updateThread(thread.id, { audience: toWire(next) }), "Wayside Table couldn’t change who can see it");
       replace(t);
       setDraft(null);
       return;

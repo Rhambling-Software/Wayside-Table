@@ -1,5 +1,5 @@
 /* "Fill it in" (#1328), slice 1: the recipes, as data, to be rated on the
-   companies page (companies.html) before anything reaches Quest Board.
+   companies page (companies.html) before anything reaches Wayside Table.
 
    Jobs first, not trades first (D327 to D329): every job is listed once, with
    the trades it works in. A trade then only says its sizes, its headcount, the
@@ -7,7 +7,7 @@
    every job that lists the trade, so adding a job adds it everywhere it fits
    without touching a trade.
 
-   Written for Quest Board. No real people, no published setting's names. Where
+   Written for Wayside Table. No real people, no published setting's names. Where
    a line would need to know someone's sex it is worded so it need not.
 
    Read by companies.html (through fill-engine.js) and by the engine test. Each
@@ -638,7 +638,7 @@ window.QB_FILL = (function () {
     { label: "the owner's in-law", young: false, inLaw: true }, { label: "the owner's parent's cousin", young: false },
     { label: "the owner's old friend's child", young: true }, { label: "the owner's former ward", young: false },
     /* #1376: relationships beyond blood and binary. Each keeps a family name
-       of their own (inLaw), as an in-law does. Quest Board writes the
+       of their own (inLaw), as an in-law does. Wayside Table writes the
        spouse as wife, husband or spouse by their own pronouns. */
     { label: "the owner's spouse", young: false, inLaw: true }, { label: "the owner's partner", young: false, inLaw: true },
     { label: "the owner's ward", young: true, inLaw: true }, { label: "the owner's found family", young: false, inLaw: true },

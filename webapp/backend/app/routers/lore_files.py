@@ -135,7 +135,7 @@ async def download_lore_image(
     except HTTPException:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     relative = image_service.private_image_relative(campaign_id, entry_id)
     if relative is not None:
@@ -150,7 +150,7 @@ async def download_lore_image(
         if legacy is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quest Board can't find that. Check the link and try again.",
+                detail="Wayside Table can't find that. Check the link and try again.",
             )
         resp = FileResponse(legacy)
     narrower_than_table = entry.audience_kind != "table"
@@ -202,7 +202,7 @@ async def import_lore_image_from_url(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
 
     await media_limits.charge_fetch(campaign_id, current_user.id)
@@ -402,13 +402,13 @@ async def download_lore_attachment(
     if attachment is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     entry = await lore_service.get_lore_entry(db, attachment.lore_entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     roster = await load_roster(db, campaign_id)
@@ -419,7 +419,7 @@ async def download_lore_attachment(
         # a leak.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     resp = Response(status_code=status.HTTP_200_OK)
@@ -493,7 +493,7 @@ async def create_handout_reveal(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     if body.session_id is not None:
         # The reveal is listed on that session's page for its audience, so it
@@ -586,7 +586,7 @@ async def list_handout_reveals(
     if await lore_service.get_lore_entry(db, entry_id, campaign_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     roster = await load_roster(db, campaign_id)
     reveals = await handout_service.list_handout_reveals(db, entry_id)
@@ -611,7 +611,7 @@ async def revoke_handout_reveal(
     if reveal is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     await db.commit()
     roster = await load_roster(db, campaign_id)

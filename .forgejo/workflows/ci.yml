@@ -368,6 +368,10 @@ jobs:
         if: success() || failure()
         run: python scripts/check_version_sync.py
 
+      - name: Check the old name hasn't come back
+        if: success() || failure()
+        run: python scripts/check_old_name.py
+
       - name: Check changelog fragments
         if: success() || failure()
         run: python scripts/changelog.py check

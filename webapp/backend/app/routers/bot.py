@@ -158,7 +158,7 @@ async def _session_for_member(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     if not await _is_member(db, session.campaign_id, user_id):
         raise HTTPException(
@@ -267,7 +267,7 @@ async def _get_guild_owned_session(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
 
     campaign = await db.get(Campaign, session.campaign_id)
@@ -278,7 +278,7 @@ async def _get_guild_owned_session(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     return session
 
@@ -498,7 +498,7 @@ async def bot_submit_vote(
 ) -> dict:
     """Submit a vote on behalf of a Discord user.
 
-    Looks up the Questboard user by their Discord ID, then calls the same vote
+    Looks up the Wayside Table user by their Discord ID, then calls the same vote
     service used by the web frontend.
 
     Two things it did not do, both of which made a Discord vote quietly worth
@@ -522,7 +522,7 @@ async def bot_submit_vote(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
+            detail="Your Discord account isn't linked to Wayside Table yet. Run /link first.",
         )
 
     # Validate availability value
@@ -533,7 +533,7 @@ async def bot_submit_vote(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Quest Board doesn't recognize the availability “{data.availability}”.",
+            detail=f"Wayside Table doesn't recognize the availability “{data.availability}”.",
         )
 
     session = await _session_for_member(db, session_id, link.user_id)
@@ -547,7 +547,7 @@ async def bot_submit_vote(
     if slot is None or slot.session_id != session_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that time. Check the link and try again.",
+            detail="Wayside Table can't find that time. Check the link and try again.",
         )
 
     vote = await vote_service.upsert_vote(db, slot, link.user_id, availability)
@@ -601,7 +601,7 @@ async def bot_set_attendance(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
+            detail="Your Discord account isn't linked to Wayside Table yet. Run /link first.",
         )
     if data.attended is None and data.rsvp is None:
         raise HTTPException(
@@ -645,7 +645,7 @@ async def bot_withdraw_attendance(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
+            detail="Your Discord account isn't linked to Wayside Table yet. Run /link first.",
         )
     session = await _live_session(db, session_id)
     if (
@@ -662,7 +662,7 @@ async def bot_withdraw_attendance(
     return {"withdrawn": withdrawn}
 
 
-# ── Bot ↔ Questboard integration endpoints ────────────────────────────────────
+# ── Bot ↔ Wayside Table integration endpoints ────────────────────────────────────
 
 
 class VoteCounts(BaseModel):
@@ -709,7 +709,7 @@ async def bot_session_timeslots(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
 
     campaign = await db.get(
@@ -784,13 +784,13 @@ async def bot_platform_link(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PlatformLinkDetail:
-    """Look up a Questboard user by their platform account ID."""
+    """Look up a Wayside Table user by their platform account ID."""
     try:
         platform_type = PlatformType(platform)
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Quest Board doesn't support the platform “{platform}”.",
+            detail=f"Wayside Table doesn't support the platform “{platform}”.",
         )
 
     row = await db.execute(
@@ -806,7 +806,7 @@ async def bot_platform_link(
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No Quest Board account is linked to that account. Run /link first.",
+            detail="No Wayside Table account is linked to that account. Run /link first.",
         )
 
     link, user = result
@@ -921,7 +921,7 @@ async def bot_unlink_discord(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
+            detail="Your Discord account isn't linked to Wayside Table yet. Run /link first.",
         )
     await db.delete(link)
     await db.commit()
@@ -1427,7 +1427,7 @@ class SessionSummaryResponse(BaseModel):
     # The table note (D97), as the old column was named. Same field, same shape.
     session_notes: str | None
     # Always null since D96. The table's accuracy tally is the reviewing GM's,
-    # read in Quest Board; /recap posted it to the channel. Kept, as null, so
+    # read in Wayside Table; /recap posted it to the channel. Kept, as null, so
     # the shape is unchanged.
     feedback_counts: FeedbackCounts | None = None
     # "approved" (summary is cleared for Discord and carried: approved, or
@@ -1503,7 +1503,7 @@ async def bot_session_summary(
     The summary is withheld until it is cleared (D96,
     ``app.services.discord_summary``: approved, or already posted before
     D96), and the accuracy
-    tally is never sent: both are the reviewing GM's, in Quest Board, and
+    tally is never sent: both are the reviewing GM's, in Wayside Table, and
     anything returned here can end up in the channel.
     """
     # A full row load, not ``db.get``: the table note is a column_property
@@ -1524,7 +1524,7 @@ async def bot_session_summary(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     return _session_summary_response(session, campaign)
 
@@ -1604,7 +1604,7 @@ async def bot_create_note(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
+            detail="Your Discord account isn't linked to Wayside Table yet. Run /link first.",
         )
 
     session = await _session_for_member(db, session_id, link.user_id)
@@ -1694,7 +1694,7 @@ async def bot_recording_started(
     if state is None:  # pragma: no cover — deleted between the two reads
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     return RecordingStartedResponse(
         session_id=session_id, status=state[0], started_at=state[1]
@@ -1903,7 +1903,7 @@ async def bot_upload_audio(
         # Try again, and the bot keeps sending it as well.
         previous = (
             AudioProcessingStatus.failed,
-            "The recording arrived, but Quest Board couldn't start transcribing "
+            "The recording arrived, but Wayside Table couldn't start transcribing "
             "it. The recording is safe. Try again in a few minutes.",
             session.audio_processing_started_at,
         )
@@ -1976,7 +1976,7 @@ async def bot_recording_test_audio(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that bot test. Check the link and try again.",
+            detail="Wayside Table can't find that bot test. Check the link and try again.",
         )
 
     try:
@@ -2035,7 +2035,7 @@ async def bot_set_summary_message_id(
 ) -> dict:
     """Store the Discord message ID of the session_summarised embed.
 
-    Called by the bot immediately after posting the embed so Quest Board can
+    Called by the bot immediately after posting the embed so Wayside Table can
     tell the bot which message to delete when the GM approves the transcript.
 
     Since D96 the backend no longer asks for that embed, so nothing new
@@ -2049,7 +2049,7 @@ async def bot_set_summary_message_id(
     if session is None:
         raise HTTPException(
             status_code=404,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     session.summary_discord_message_id = data.message_id
     await db.commit()
@@ -2088,7 +2088,7 @@ async def bot_set_reveal_message(
     if reveal is None:
         raise HTTPException(
             status_code=404,
-            detail="Quest Board can't find that reveal. Check the link and try again.",
+            detail="Wayside Table can't find that reveal. Check the link and try again.",
         )
     reveal.discord_channel_id = data.channel_id
     reveal.discord_message_id = data.message_id
@@ -2138,7 +2138,7 @@ async def bot_add_reveal_dm_message(
     if reveal is None:
         raise HTTPException(
             status_code=404,
-            detail="Quest Board can't find that reveal. Check the link and try again.",
+            detail="Wayside Table can't find that reveal. Check the link and try again.",
         )
     seen = await db.scalar(
         select(ShelfRevealMessage.id).where(
@@ -2194,7 +2194,7 @@ async def bot_upsert_transcript_feedback(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
+            detail="Your Discord account isn't linked to Wayside Table yet. Run /link first.",
         )
 
     try:
@@ -2202,7 +2202,7 @@ async def bot_upsert_transcript_feedback(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Quest Board doesn't recognize the rating “{data.rating}”. Use accurate, issues or wrong.",
+            detail=f"Wayside Table doesn't recognize the rating “{data.rating}”. Use accurate, issues or wrong.",
         )
     await _session_for_member(db, session_id, link.user_id)
 
@@ -2288,7 +2288,7 @@ async def bot_create_lore_proposals(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
 
     for p in proposals:
@@ -2331,14 +2331,14 @@ async def _campaign_for_concern(
         if campaign is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="No Quest Board campaign is linked to this Discord server.",
+                detail="No Wayside Table campaign is linked to this Discord server.",
             )
     elif campaign_id is not None:
         campaign = await db.get(Campaign, campaign_id)
         if campaign is None or campaign.deleted_at is not None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quest Board can't find that campaign. Check the link and try again.",
+                detail="Wayside Table can't find that campaign. Check the link and try again.",
             )
     else:
         campaigns = (
@@ -2360,7 +2360,7 @@ async def _campaign_for_concern(
         elif not campaigns:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="You aren't a member of any Quest Board campaign.",
+                detail="You aren't a member of any Wayside Table campaign.",
             )
         else:
             names = ", ".join(sorted(c.name for c in campaigns))
@@ -2435,7 +2435,7 @@ async def bot_safety_submission(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
-                "Your Discord account isn't linked to Quest Board yet. Run /link first."
+                "Your Discord account isn't linked to Wayside Table yet. Run /link first."
             ),
         )
 
@@ -2490,7 +2490,7 @@ class AskResponse(BaseModel):
     sessions_searched: int
     lore_entries_searched: int = 0
     # The sessions fed to the model as context (O16) — not what the model
-    # claims it used, because only Quest Board can say that reliably; the AI
+    # claims it used, because only Wayside Table can say that reliably; the AI
     # writes no session numbers or times of its own. Additive: an older bot
     # ignores the field and shows the answer without it.
     sources: list[AskSource] = Field(default_factory=list)
@@ -2679,7 +2679,7 @@ async def bot_ask_question(
         logger.exception("Bot /ask LLM request failed (guild_id=%s)", guild_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Quest Board's request to the LLM failed. Try again.",
+            detail="Wayside Table's request to the LLM failed. Try again.",
         )
 
     return AskResponse(
@@ -2724,7 +2724,7 @@ async def bot_get_file(
     if attachment is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     entry = await db.get(LoreEntry, attachment.lore_entry_id)
@@ -2734,13 +2734,13 @@ async def bot_get_file(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     path = files_service.absolute_path(entry.campaign_id, attachment.path)
     if not path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     return FileResponse(path, filename=path.name)

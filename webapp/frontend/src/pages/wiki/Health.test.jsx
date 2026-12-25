@@ -221,7 +221,7 @@ describe("Link it (D301)", () => {
   });
 
   it("says the page is gone on a 404, not try again", async () => {
-    api.linkWikiMention.mockRejectedValue(Object.assign(new Error("Quest Board can't find that page."), { status: 404 }));
+    api.linkWikiMention.mockRejectedValue(Object.assign(new Error("Wayside Table can't find that page."), { status: 404 }));
     renderIt();
     await userEvent.click(await screen.findByRole("button", LINK_IT));
     expect(await screen.findByText("That page is gone.")).toBeInTheDocument();

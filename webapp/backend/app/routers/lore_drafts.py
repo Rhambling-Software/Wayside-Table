@@ -181,7 +181,7 @@ async def start_lore_merge(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if payload.from_entry_id == entry_id:
         raise HTTPException(
@@ -192,7 +192,7 @@ async def start_lore_merge(
     if other is None or other.proposed_by_bot:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     refused = await wiki_merge.merge_blocker(db, target=entry, source=other)
     if refused is not None:
@@ -293,7 +293,7 @@ async def create_lore_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if entry.proposed_by_bot:
         raise HTTPException(
@@ -356,7 +356,7 @@ async def create_lore_draft(
             if proposal is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Quest Board can't find that suggestion. Check the link and try again.",
+                    detail="Wayside Table can't find that suggestion. Check the link and try again.",
                 )
             if not proposal.proposed_by_bot:
                 raise HTTPException(
@@ -413,7 +413,7 @@ async def create_sheet_draft(
     if entry is None or entry.proposed_by_bot:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     entry_type = str(getattr(entry.entry_type, "value", entry.entry_type))
     if sheet_definitions_service.PAGE_KINDS.get(entry_type) != "creature":
@@ -456,7 +456,7 @@ async def get_lore_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft_for_entry(db, entry_id)
@@ -486,14 +486,14 @@ async def patch_lore_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that draft. Check the link and try again.",
+            detail="Wayside Table can't find that draft. Check the link and try again.",
         )
 
     updates = payload.model_dump(exclude_unset=True)
@@ -525,14 +525,14 @@ async def iterate_lore_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that draft. Check the link and try again.",
+            detail="Wayside Table can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -574,14 +574,14 @@ async def approve_lore_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that draft. Check the link and try again.",
+            detail="Wayside Table can't find that draft. Check the link and try again.",
         )
 
     left_out: list[str] = []
@@ -633,14 +633,14 @@ async def reset_lore_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that draft. Check the link and try again.",
+            detail="Wayside Table can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -668,14 +668,14 @@ async def discard_lore_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that draft. Check the link and try again.",
+            detail="Wayside Table can't find that draft. Check the link and try again.",
         )
 
     await draft_service.discard_draft(db, draft)
@@ -719,7 +719,7 @@ async def create_lore_append_draft(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if entry.proposed_by_bot:
         raise HTTPException(
@@ -752,7 +752,7 @@ async def regenerate_lore_summary(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     from app.tasks.wiki_tasks import generate_lore_entry_summary
 

@@ -119,10 +119,10 @@ test.describe("J0b you", () => {
     // Home, not the bell), so a phone reader is not told "always" untruly.
     const alwaysColumn = grid.getByText("Always", { exact: true }).first();
     const alwaysOnce = grid.getByText(
-      /comes to the bell in Quest Board, except One star, one wish \(On Home\)/,
+      /comes to the bell in Wayside Table, except One star, one wish \(On Home\)/,
     );
     if (await alwaysColumn.isVisible()) {
-      await expect(grid.getByRole("columnheader", { name: "In Quest Board" })).toBeVisible();
+      await expect(grid.getByRole("columnheader", { name: "In Wayside Table" })).toBeVisible();
     } else {
       await expect(alwaysOnce).toBeVisible();
     }

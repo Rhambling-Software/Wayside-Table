@@ -121,7 +121,7 @@ export function NewCharacter() {
   return (
     <Doc className={shell} label={`${MEMBERS} · ${NEW_CHARACTER}`} title={START_A_CHARACTER}>
       {start.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t start the character" actions={<Button onClick={() => retry().then(go)}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t start the character" actions={<Button onClick={() => retry().then(go)}>Try again</Button>}>
           {start.error?.message ?? "Try again in a moment."}
         </Banner>
       ) : (
@@ -292,7 +292,7 @@ function EntriesField({ model, path, ed, onAddNamed }) {
         </Button>
       </form>
       {add.failed && (
-        <InlineError id={errId}>{add.error?.message ?? "Quest Board couldn’t add it. Try again."}</InlineError>
+        <InlineError id={errId}>{add.error?.message ?? "Wayside Table couldn’t add it. Try again."}</InlineError>
       )}
       <Button size="sm" variant="ghost" className="sc__choosebtn" aria-label={chooseFor(label)} onClick={() => ed.addFrom(path)}>
         {CHOOSE_FROM_THE_LOADED_CONTENT}
@@ -629,7 +629,7 @@ function StartCharacterPage() {
         ) : finished ? (
           <p className="muted">This character is already finished. Its sheet is on its page.</p>
         ) : (
-          <Banner kind="warn" title="Quest Board couldn’t load the character" actions={<Button onClick={load.retry}>Try again</Button>} />
+          <Banner kind="warn" title="Wayside Table couldn’t load the character" actions={<Button onClick={load.retry}>Try again</Button>} />
         )}
         <Link className="btn btn--ghost btn--sm" to={members}>
           Back to {MEMBERS}
@@ -709,7 +709,7 @@ function StartCharacterPage() {
       </div>
       {finish.failed && (
         <InlineError id="sc-finish-err" onRetry={finish.retry}>
-          {finish.error?.message ?? "Quest Board couldn’t finish it."}
+          {finish.error?.message ?? "Wayside Table couldn’t finish it."}
           {Array.isArray(finish.error?.body?.errors)
             ? ` ${finish.error.body.errors.map((e) => e.message).join(" ")}`
             : ""}
@@ -732,7 +732,7 @@ function StartCharacterPage() {
           onConfirm={() => drop.run()}
           onClose={() => setDropping(false)}
         >
-          {drop.failed && <InlineError>{drop.error?.message ?? "Quest Board couldn’t throw it away."}</InlineError>}
+          {drop.failed && <InlineError>{drop.error?.message ?? "Wayside Table couldn’t throw it away."}</InlineError>}
         </Modal>
       )}
       {adding && (

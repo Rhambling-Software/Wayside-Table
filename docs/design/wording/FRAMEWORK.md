@@ -1,6 +1,6 @@
-# Quest Board wording framework
+# Wayside Table wording framework
 
-Owner decision, 2026-12-19 (D391). **Every word Quest Board shows follows these
+Owner decision, 2026-12-19 (D391). **Every word Wayside Table shows follows these
 rules.** New wording that follows them needs no separate approval. The Wording
 Review artifact is for passes the owner asks for, not for every change.
 
@@ -16,14 +16,14 @@ identifiers, and the names other products give their own things (Foundry's
 1. **One message, said once.** Use the fewest words that carry the meaning,
    usually one sentence. Never follow it with a sentence that restates it.
 2. **Plain, literal words.** Use common words in their ordinary meaning. No
-   idioms, metaphors, jokes or flavour in anything Quest Board says.
+   idioms, metaphors, jokes or flavour in anything Wayside Table says.
 3. **One name per thing, everywhere.** A feature has one name: the one on its
    button or page title. No synonyms for variety ("Archive" and "archived",
    never "put away").
 4. **Say exactly what happened, to what.** Name the thing and the outcome ("The
    session was canceled", not "Done"). Give specifics (which, how many, when)
    wherever a reader could wonder.
-5. **Say who acts.** "Dana approved the summary", "Quest Board couldn't reach
+5. **Say who acts.** "Dana approved the summary", "Wayside Table couldn't reach
    Foundry". No agentless passive ("It was not saved").
 6. **Buttons say what they do.** A verb and its object ("Delete session", "Send
    to Foundry"). Never "OK", "Yes" or "Submit". A button's label matches the
@@ -51,7 +51,7 @@ identifiers, and the names other products give their own things (Foundry's
     stress: "Do not share this link."
 15. **American spelling.** "summarize", "color", "canceled".
 16. **Numerals for numbers.** "4 at the table", "3 cards".
-17. **Quest Board speaks by name, never "we".**
+17. **Wayside Table speaks by name, never "we".**
 
 ## Names (rule 3)
 
@@ -62,12 +62,12 @@ One name per thing, chosen by the owner on 2026-12-19. Use these words and no sy
 | Where deleted things wait before they're gone for good | **trash** ("Moved to the trash", "Restore from the trash") | bin |
 | A session that has happened | **played** (including the Sessions tab) | completed |
 | A wiki page | **page** | lore entry, entry |
-| Anything Quest Board proposes for the GM to accept | **suggestion** | proposal |
+| Anything Wayside Table proposes for the GM to accept | **suggestion** | proposal |
 | A campaign put out of use | **archived** ("Archive") | put away |
 
-**The players' own voice is not Quest Board's.** Table headings that speak as
+**The players' own voice is not Wayside Table's.** Table headings that speak as
 the group ("Where we left it", "What we carry") keep their "we"; rule 17 is about
-Quest Board speaking of itself.
+Wayside Table speaking of itself.
 
 ## How it is used
 

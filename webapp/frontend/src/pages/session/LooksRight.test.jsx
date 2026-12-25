@@ -59,5 +59,5 @@ it("reads the page again when the question has closed", async () => {
   render(<LooksRight session={session()} gmName="Dana" onChanged={onChanged} />);
   await userEvent.click(screen.getByRole("button", { name: "Accurate" }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
-  expect(screen.queryByText("Quest Board couldn’t save your answer")).not.toBeInTheDocument();
+  expect(screen.queryByText("Wayside Table couldn’t save your answer")).not.toBeInTheDocument();
 });

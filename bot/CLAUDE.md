@@ -1,15 +1,15 @@
-# Quest Board Bot — Component Context
+# Wayside Table Bot — Component Context
 
-This directory (`bot/`) contains the Discord bot for Quest Board. It lives
+This directory (`bot/`) contains the Discord bot for Wayside Table. It lives
 alongside `webapp/` in the monorepo. See the root `CLAUDE.md` for shared
 infrastructure, the cross-component auth model, and the recording pipeline.
 
 ## What this component does
 
-A Discord bot that acts as the Discord-facing layer for Quest Board:
+A Discord bot that acts as the Discord-facing layer for Wayside Table:
 
 - Sends rich interactive notifications to Discord when session events fire
-- Handles emoji reaction voting, writing votes back to Quest Board
+- Handles emoji reaction voting, writing votes back to Wayside Table
 - Manages Discord account linking (`/link`, `/unlink`)
 - Records voice sessions, one track per speaker, and hands them to the backend for transcription
 - Provides slash commands: `/next`, `/recap`, `/note`, `/ask`
@@ -32,8 +32,8 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
   12 kHz tone into a 4 kHz one at full amplitude. A proper FIR at 50 frames per
   second per speaker is also not something pure Python can do on the event loop
   — numpy makes it 0.4% of a core per speaker.
-- aiohttp — HTTP server for incoming calls from Quest Board
-- httpx — async HTTP client for outgoing Quest Board API calls
+- aiohttp — HTTP server for incoming calls from Wayside Table
+- httpx — async HTTP client for outgoing Wayside Table API calls
 - Pydantic Settings v2 — configuration
 - FFmpeg — resampling legacy 48 kHz capture tracks left by a
   pre-#176 build (`utils/audio.py`). No longer on the normal recording path:
@@ -46,7 +46,7 @@ bot/                          ← bot/ subdirectory in monorepo
 ├── questboard_bot/           ← Python package (python -m questboard_bot.main)
 │   ├── main.py               Entry point; Discord client + aiohttp HTTP server
 │   ├── config.py             Pydantic Settings (all env vars documented here)
-│   ├── api_client.py         Typed async httpx wrapper for all Quest Board endpoints
+│   ├── api_client.py         Typed async httpx wrapper for all Wayside Table endpoints
 │   ├── faces.py              The one shape every Discord post takes (lane 10, EXT-2):
 │   │                         six tones, kind-first titles, fields, one link. Every
 │   │                         channel post, recording post and DM is built here
@@ -70,7 +70,7 @@ bot/                          ← bot/ subdirectory in monorepo
 
 ## HTTP server endpoints
 
-The bot exposes an aiohttp server (default port 8080) for calls from Quest Board:
+The bot exposes an aiohttp server (default port 8080) for calls from Wayside Table:
 
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -101,10 +101,10 @@ bot writes `speakers.json` + `.recording.json` manifest to the session dir →
 bot POSTs session directory path to `POST /api/bot/sessions/{id}/audio` →
 bot writes a `.handed-off` marker once the backend acks →
 backend Celery task runs Whisper + summarisation →
-the GMs are told in Quest Board; **nothing is posted to Discord yet** (D96) →
+the GMs are told in Wayside Table; **nothing is posted to Discord yet** (D96) →
 when a GM approves, the backend sends a `session_summary_approved` event →
 bot posts the approved summary embed (deleting an older draft first, if one was
-posted before D96). The 👍/⚠️/❌ accuracy check now lives in Quest Board;
+posted before D96). The 👍/⚠️/❌ accuracy check now lives in Wayside Table;
 `session_summarised` is no longer sent, and its handler is kept only for events
 queued before the upgrade.
 
@@ -125,7 +125,7 @@ Transcription, summarisation, and Q&A all live in the backend's services
 (`audio_service.py`, `summary_writer.py` and `ask_service.py` in `webapp/backend/app/services/`).
 The bot owns only Discord voice capture (`cogs/recording.py`) and the in-capture
 48 kHz stereo → 16 kHz mono conversion (`utils/resample.py`).
-Whisper/LLM configuration lives in the Quest Board admin panel (Admin → AI models).
+Whisper/LLM configuration lives in the Wayside Table admin panel (Admin → AI models).
 
 ## Bot → backend authentication
 
@@ -175,4 +175,4 @@ sync" job). Run `make check-versions` from the repo root before a release commit
 - Do not add per-session individual consent flows — group consent is pre-agreed;
   only a channel announcement when recording starts is required
 - Do not expose Whisper or Ollama on public ports
-- Do not call the Quest Board database directly — only via the API
+- Do not call the Wayside Table database directly — only via the API

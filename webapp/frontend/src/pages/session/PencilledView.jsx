@@ -151,7 +151,7 @@ export default function PencilledView({
               <Banner
                 kind="warn"
                 className="sess__said"
-                title="Quest Board couldn’t save your answer"
+                title="Wayside Table couldn’t save your answer"
                 actions={
                   <Button size="sm" onClick={answer.retry}>
                     Try again
@@ -168,7 +168,7 @@ export default function PencilledView({
           <Banner
             kind="warn"
             className="sess__said"
-            title="Quest Board couldn’t load who could make it"
+            title="Wayside Table couldn’t load who could make it"
             actions={
               <Button size="sm" onClick={() => load.retry().then((r) => r && setRsvps(r))}>
                 Try again

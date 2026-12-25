@@ -1,4 +1,4 @@
-# Quest Board developer guide
+# Wayside Table developer guide
 
 This guide covers how to run a local development environment, make changes, run tests, and follow the project's conventions.
 
@@ -40,8 +40,8 @@ For production deployment and updates, see [../README.md](../README.md) and [OPE
 
 ```bash
 # 1. Clone the repository
-git clone <your-repo-url> quest-board
-cd quest-board
+git clone <your-repo-url> wayside-table
+cd wayside-table
 
 # 2. Copy and edit the environment file
 cp .env.example .env
@@ -151,7 +151,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 ## Project structure
 
 ```
-quest-board/
+wayside-table/
 ├── .env.example              # Environment variable template (webapp + bot combined)
 ├── .pre-commit-config.yaml   # Pre-commit hooks (ruff, pip-audit)
 ├── docker-compose.yml        # Production-safe default stack
@@ -220,7 +220,7 @@ quest-board/
     └── questboard_bot/
         ├── main.py           # Entry point: Discord client + aiohttp HTTP server
         ├── config.py         # Pydantic Settings (reads .env)
-        ├── api_client.py     # Typed async httpx wrapper for all Quest Board endpoints
+        ├── api_client.py     # Typed async httpx wrapper for all Wayside Table endpoints
         ├── cogs/             # Discord cogs (notifications, voting, linking, recording, sessions, safety, help)
         ├── services/         # Recording state and the Redis event bus
         └── utils/            # Audio conversion, resampling, capture checks, the ready chime
@@ -263,7 +263,7 @@ The `get_db` dependency (in `database.py`) provides a session per request, commi
 
 ### Adding a provider adapter
 
-Quest Board has to run on a self-hosted CPU, a self-hosted GPU or any of several managed APIs without a rewrite. `app/providers/` makes that possible, and **`webapp/backend/tests/conformance/` is the bar**. An adapter is finished when it passes that suite, not when it works once against your endpoint.
+Wayside Table has to run on a self-hosted CPU, a self-hosted GPU or any of several managed APIs without a rewrite. `app/providers/` makes that possible, and **`webapp/backend/tests/conformance/` is the bar**. An adapter is finished when it passes that suite, not when it works once against your endpoint.
 
 1. Write the adapter in `app/providers/`. ASR adapters implement `submit` /
    `poll` and declare an `AsrCapabilities`; LLM adapters declare an
@@ -306,7 +306,7 @@ export QB_CONFORMANCE_API_KEY=...             # optional
 make conformance-live
 ```
 
-Both live cases build their adapter through `app.providers.registry`, exactly as the pipeline does. So `--live` can drive the **managed** ASR adapter as well as the bundled server. Quest Board has only ever checked the managed adapter's wire format against a fake built from the vendors' docs. To put a real Groq or OpenAI response through it:
+Both live cases build their adapter through `app.providers.registry`, exactly as the pipeline does. So `--live` can drive the **managed** ASR adapter as well as the bundled server. Wayside Table has only ever checked the managed adapter's wire format against a fake built from the vendors' docs. To put a real Groq or OpenAI response through it:
 
 ```bash
 export QB_CONFORMANCE_ASR_URL=https://api.groq.com/openai/v1
@@ -395,7 +395,7 @@ The bot is a thin layer for Discord and audio capture. All business logic, trans
 
 - Full async/await, with no blocking I/O on the event loop.
 - All outbound API calls go through `api_client.py` (`QuestBoardClient`).
-- Calls from Quest Board arrive through the aiohttp HTTP server (`main.py`) and are dispatched as bot events (for example `bot.dispatch("bot_notify", payload)`).
+- Calls from Wayside Table arrive through the aiohttp HTTP server (`main.py`) and are dispatched as bot events (for example `bot.dispatch("bot_notify", payload)`).
 - Slash command responses: ephemeral for private/error messages, public for shared embeds.
 - One active voice recording per guild, enforced by the `_active` dict in `RecordingCog`.
 - Redis is optional. Every cog falls back to in-memory state if `REDIS_URL` is blank.
@@ -411,7 +411,7 @@ The bot is a thin layer for Discord and audio capture. All business logic, trans
 1. Add a handler method `_handle_<event_type>` in `cogs/notifications.py`, taking `(channel, session_id, extra)`.
 2. Register it in the `_handlers` dispatch dict inside `NotificationsCog.on_bot_notify`.
 3. Publish from the backend with `publish_bot_event` (sync, from Celery tasks) or `publish_bot_event_async` (from async handlers), both in `app/services/bot_pubsub.py`. The payload is `{event_type, session_id, campaign_id, guild_id, channel_id, extra}`.
-4. If the event is about a session, splat `**session_url_extra(session_id)` into its `extra` (also `app/services/bot_pubsub.py`) and call `_add_quest_board_link(embed, extra)` in the handler, so the embed carries a link back to Quest Board. The helper omits the field when `APP_URL` is unset, so the handler needs no condition of its own.
+4. If the event is about a session, splat `**session_url_extra(session_id)` into its `extra` (also `app/services/bot_pubsub.py`) and call `_add_quest_board_link(embed, extra)` in the handler, so the embed carries a link back to Wayside Table. The helper omits the field when `APP_URL` is unset, so the handler needs no condition of its own.
 5. Document it in the event table in `docs/INTEGRATIONS.md`.
 
 Events go onto a **durable Redis stream** (`qb:bot:events`), with the HTTP `/notify` endpoint as an optional fast path. Both are deduplicated by `event_id`, so an event raised while the bot is down is delivered on restart instead of lost. Don't send a new event only as a direct `POST <bot_url>/notify`. That path alone loses events.
@@ -448,7 +448,7 @@ pytest tests/conformance -q -rs
 
 ### Bot
 
-The bot test suite is pure unit tests, with no Discord gateway and no real HTTP connections. It mocks every Discord object and the Quest Board API client.
+The bot test suite is pure unit tests, with no Discord gateway and no real HTTP connections. It mocks every Discord object and the Wayside Table API client.
 
 ```bash
 # Run all bot tests (inside the container)
@@ -624,4 +624,4 @@ commit hostnames directly into `vite.config.js`.
 1. Check `QUESTBOARD_BOT_URL` is set correctly (e.g. `http://bot:8080` in Docker Compose).
 2. Check `BOT_API_KEY` matches on both the webapp and bot sides.
 3. Check bot logs: `docker compose -f docker-compose.yml -f docker-compose.dev.yml logs bot`.
-4. Under **Admin → Discord**, choose **Check it** to test the connection. Quest Board asks the bot who it's signed in to Discord as, and reports whether the key matches.
+4. Under **Admin → Discord**, choose **Check it** to test the connection. Wayside Table asks the bot who it's signed in to Discord as, and reports whether the key matches.

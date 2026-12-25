@@ -247,7 +247,7 @@ async def create_lore_relationship(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find one or both pages in this campaign.",
+            detail="Wayside Table can't find one or both pages in this campaign.",
         )
     if data.from_entry_id == data.to_entry_id:
         raise HTTPException(
@@ -295,7 +295,7 @@ async def _rel_for_writer(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that relationship. Check the link and try again.",
+            detail="Wayside Table can't find that relationship. Check the link and try again.",
         )
     if not reader.is_gm:
         from_entry = await lore_service.get_lore_entry(
@@ -344,7 +344,7 @@ async def update_lore_relationship(
         if to_entry is None or not wiki_audience.can_see_page(reader.viewer, to_entry):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quest Board can't find the other page in this campaign.",
+                detail="Wayside Table can't find the other page in this campaign.",
             )
     if "relation_label" in updates:
         updates["relation_label"] = (updates["relation_label"] or "").strip()
@@ -387,7 +387,7 @@ async def delete_lore_relationship(
         if rel is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quest Board can't find that relationship. Check the link and try again.",
+                detail="Wayside Table can't find that relationship. Check the link and try again.",
             )
     else:
         rel = await _rel_for_writer(db, campaign_id, relationship_id, reader)
@@ -409,7 +409,7 @@ async def approve_relationship_proposal(
     if rel is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that relationship. Check the link and try again.",
+            detail="Wayside Table can't find that relationship. Check the link and try again.",
         )
     if not rel.proposed_by_bot:
         raise HTTPException(
@@ -541,7 +541,7 @@ async def _alias_or_404(
     if alias is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that name. Check the link and try again.",
+            detail="Wayside Table can't find that name. Check the link and try again.",
         )
     return alias
 
@@ -631,7 +631,7 @@ async def set_lore_identity(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     known_as = wiki_audience.table_title(entry)
     player_title = " ".join((body.player_title or "").split()) or None

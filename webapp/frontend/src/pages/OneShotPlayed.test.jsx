@@ -75,7 +75,7 @@ describe("before the GM approves", () => {
 
   it("sends the GM to the review", () => {
     page({ sessions: [waiting], played_by: null });
-    expect(screen.getByText("Quest Board has transcribed the recording, and the summary is ready for you.")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table has transcribed the recording, and the summary is ready for you.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Review the session/ })).toBeInTheDocument();
   });
 });

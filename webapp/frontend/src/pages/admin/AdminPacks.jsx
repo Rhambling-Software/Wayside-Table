@@ -10,9 +10,9 @@
  *
  * **What the instance view adds over the campaign one:**
  *  - **Starter packs** (AD-149, AD-150) — packs built from redistributable
- *    sources and published with a Quest Board release, nothing bundled in the
+ *    sources and published with a Wayside Table release, nothing bundled in the
  *    image. Its own affirmation, separate from the load form's: adding a
- *    starter is a different claim ("this is one of Quest Board's own"), not
+ *    starter is a different claim ("this is one of Wayside Table's own"), not
  *    the "I have the right to load this" a self-supplied file or address makes.
  *  - **AD-120's own words** for "who can look things up in it" — "Only GMs" /
  *    "Every member" rather than a campaign's "GM only" / "Everyone here" —
@@ -51,7 +51,7 @@ import { DefinitionsTable, PackDefinitions } from "../packSheets.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 /** A starter's own affirmation and its per-row Add — a separate claim from the
- *  load form's ("this is one of Quest Board's own" rather than "I have the
+ *  load form's ("this is one of Wayside Table's own" rather than "I have the
  *  right to load this"), so it keeps its own checkbox and its own re-arm. */
 function StarterPacks({ onLoaded }) {
   const starters = useAsync(listStarters, { immediate: true });
@@ -80,7 +80,7 @@ function StarterPacks({ onLoaded }) {
         setReworded({ version: fresh.version, text: fresh.text, changed: true });
         setAffirmed(false);
       } else {
-        setError(err.message || "Quest Board couldn’t add it. Nothing changed. Try again.");
+        setError(err.message || "Wayside Table couldn’t add it. Nothing changed. Try again.");
       }
     } finally {
       setBusyKey(null);
@@ -91,11 +91,11 @@ function StarterPacks({ onLoaded }) {
     <SectionBoundary name="Starter packs">
       <Section title={<><Icon name="add" /> Starter packs</>}>
         <p className="muted" style={{ marginTop: 0 }}>
-          Packs built from sources whose license permits redistribution, published with a Quest Board release.
+          Packs built from sources whose license permits redistribution, published with a Wayside Table release.
           Nothing is bundled in the image.
         </p>
         {starters.failed ? (
-          <InlineError onRetry={starters.retry}>Quest Board couldn’t load the starter packs.</InlineError>
+          <InlineError onRetry={starters.retry}>Wayside Table couldn’t load the starter packs.</InlineError>
         ) : starters.status !== "done" ? (
           <Busy>Loading the starter packs…</Busy>
         ) : rows.length === 0 ? (
@@ -104,7 +104,7 @@ function StarterPacks({ onLoaded }) {
           <>
             {first.failed && !reworded ? (
               <InlineError onRetry={first.retry}>
-                Quest Board couldn’t load the affirmation, so nothing can be added yet.
+                Wayside Table couldn’t load the affirmation, so nothing can be added yet.
               </InlineError>
             ) : !affirmation ? (
               <Busy>Loading the affirmation…</Busy>
@@ -224,7 +224,7 @@ export default function AdminPacks() {
       <SectionBoundary name={SHEET_DEFINITIONS}>
         <Section title={<><Icon name="lore" /> {SHEET_DEFINITIONS}</>}>
           {definitions.failed ? (
-            <InlineError onRetry={definitions.retry}>Quest Board couldn’t load the sheet definitions.</InlineError>
+            <InlineError onRetry={definitions.retry}>Wayside Table couldn’t load the sheet definitions.</InlineError>
           ) : definitions.status !== "done" ? (
             <Busy>Loading the sheet definitions…</Busy>
           ) : definitionList.length === 0 ? (

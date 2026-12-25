@@ -79,7 +79,7 @@ A sheet's values mean what its definition says they mean, so a sheet is
 never pointed at another one. On the way in each sheet's definition is looked
 for on this server:
 
-* a **built-in** one by system, kind, version and key. Every Quest Board
+* a **built-in** one by system, kind, version and key. Every Wayside Table
   ships them, and a built-in row is refreshed in place when its file
   changes (a non-breaking fix, by the contract), which is what an upgrade of
   the old server would have done to the same sheet;
@@ -646,7 +646,7 @@ async def export_sheets(
         definition = row.SheetDefinition
         item = identity(row)
         item["licence"] = definition.licence
-        # Every Quest Board ships the built-in ones. Any other may be on no
+        # Every Wayside Table ships the built-in ones. Any other may be on no
         # server but the one the file came from, so its document is here.
         item["document"] = (
             None if definition.source == "builtin" else definition.definition

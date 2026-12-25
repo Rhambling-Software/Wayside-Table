@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — the public pages</title>
+<title>Wayside Table — the public pages</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -188,7 +188,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 1c of 8</span>
+      <span class="label">Wayside Table · the redesign · lane 1c of 8</span>
       <h1>The public pages</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -243,7 +243,7 @@
     <h3>The owner&rsquo;s second look, 21 September</h3>
     <ul class="prose">
       <li><b>Licences &amp; notices reworded.</b> The first draft after D64 sounded like it was getting away with
-        something. Now it says the simple thing: Quest Board does not package rules; groups may add properly licensed
+        something. Now it says the simple thing: Wayside Table does not package rules; groups may add properly licensed
         content; a rightsholder who finds content used without a proper licence can ask for it to be removed.</li>
       <li><b>The front door&rsquo;s three numbers</b> stay (Q3). <b>Themed lines on full-page stops only</b> (Q2).
         <b>An unfinished setup reminds, never blocks</b> (Q10, D70). <b>Every proposal below accepted</b> (Q9).</li>
@@ -251,7 +251,7 @@
 
     <h3 style="margin-top: var(--sp-5)">The owner&rsquo;s review, 20 September</h3>
     <ul class="prose">
-      <li><b>D62 &mdash; the front door.</b> Signed out, <code>/</code> is a public site about Quest Board, with a few live
+      <li><b>D62 &mdash; the front door.</b> Signed out, <code>/</code> is a public site about Wayside Table, with a few live
         numbers from this server and the way in. Sign in is a page behind it. Drawn as PUB-11.</li>
       <li><b>D63 &mdash; what is public.</b> Help, Accessibility, a privacy policy and how to reach whoever runs the server,
         from the front door and every footer (D15 gains Privacy). The administrator&rsquo;s guide lives in the
@@ -282,7 +282,7 @@
         mistyped link and being signed out look identical (<code>SH-009</code>).</li>
       <li><b>A session that ran out says so</b> on the sign-in page (<code>SH-032</code>), rather than looking like a
         first visit.</li>
-      <li><b>The shared analytics page&rsquo;s Quest Board link goes to the front door.</b> Today it points at
+      <li><b>The shared analytics page&rsquo;s Wayside Table link goes to the front door.</b> Today it points at
         <code>/</code>, which sends a stranger to a sign-in page they have no account for; with D62, <code>/</code> is a
         page they can use.</li>
       <li><b>An invitation says if the table records its sessions</b>, before anyone joins (<code>IS-196</code>). The
@@ -848,7 +848,7 @@ function packsDoc(o) {
       lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
     { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin, bad: true,
       what: 'Unknown system · nothing imported',
-      detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+      detail: `${ic('warning')} The file is not any format Wayside Table reads. It looks like a spreadsheet saved as JSON.`,
       lic: null, by: 'Dana', on: '1 September', exportable: false },
     ...(admin ? [{ name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', admin, state: 'disabled',
       what: 'Pathfinder 2e · 600 spells',
@@ -878,7 +878,7 @@ function affirmBox(st) {
           ${st === 'changed' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The wording changed while this page was open. Read it again and tick it again &mdash; nothing was loaded.</p>` : ''}
           <label class="choice"><input type="checkbox">
             <span class="choice__body"><span class="choice__t">I have the right to load this</span>
-            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Quest Board records that I
+            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Wayside Table records that I
               said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
         </div>`;
 }
@@ -902,16 +902,16 @@ function loadForm(o) {
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
         ${url ? `<div class="form__row"><label class="form__lab" for="pu">The address</label>
           <input class="field" id="pu" value="https://packs.example/sallow-reach-gazetteer.zip">
-          <div class="form__hint">Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
+          <div class="form__hint">Wayside Table fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
             It has to be reachable from the server, which is not always the same as from your desk.</div></div>`
         : `<div class="form__row"><label class="form__lab" for="pf">The file</label>
           <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
-          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+          <div class="form__hint">A Wayside Table pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
         <div class="form__two">
           <div class="form__row"><label class="form__lab" for="ps">Game system</label>
             <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
           <div class="form__row"><label class="form__lab" for="pfm">Format</label>
-            <select class="field" id="pfm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
+            <select class="field" id="pfm"><option selected>Work it out</option><option>Wayside Table pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
         </div>
         <div class="form__row"><span class="form__lab">Who can look things up in it</span>
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
@@ -947,7 +947,7 @@ function licenceModal() {
   ];
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>What may Amberwake house rules be used for?</h3>
-    <p style="margin: 0">This pack did not say, so nothing in it can leave Quest Board. If you wrote it, say so and
+    <p style="margin: 0">This pack did not say, so nothing in it can leave Wayside Table. If you wrote it, say so and
       it exports like anything else.</p>
     <fieldset class="choices" style="margin-top: var(--sp-3)">
       <legend class="vh">Licence</legend>
@@ -970,15 +970,15 @@ function licenceModal() {
 function foundryDoc(o) {
   o = o || {};
   return setDoc('foundry',
-    'If you run a Foundry server, Quest Board can talk to it &mdash; so a monster you look up here is the one on the map there.',
+    'If you run a Foundry server, Wayside Table can talk to it &mdash; so a monster you look up here is the one on the map there.',
     `<section class="sec sec--first">
       <form class="form" onsubmit="return false">
         <div class="form__row"><label class="form__lab" for="fu">Your Foundry</label>
           <input class="field" id="fu" value="${o.blank ? '' : 'https://foundry.amberwake.example'}" placeholder="https://foundry.example.com">
-          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Quest Board runs, which is not always the same as from your desk.</div></div>
+          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Wayside Table runs, which is not always the same as from your desk.</div></div>
         <div class="form__row"><label class="form__lab" for="fk">Key</label>
           <input class="field" id="fk" type="password" value="${o.blank ? '' : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;'}" placeholder="No key set">
-          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Quest Board module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
+          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Wayside Table module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
           ${o.blank ? '' : `<div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`}</div>
         <div class="form__row"><label class="form__lab" for="fs">System over there</label>
           <select class="field" id="fs" style="max-width: 24rem"><option selected>Pathfinder 2e (pf2e)</option><option>D&amp;D 5e (dnd5e)</option></select>
@@ -986,7 +986,7 @@ function foundryDoc(o) {
         <div class="row-wrap">
           <button type="button" class="btn btn--sm">Test it</button>
           ${o.fail
-            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Quest Board module&rsquo;s key and not a user&rsquo;s.</span>`
+            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Wayside Table module&rsquo;s key and not a user&rsquo;s.</span>`
             : o.blank ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered · Foundry v12 · world &ldquo;Amberwake&rdquo; · pf2e</span>`}
         </div>
         <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
@@ -1022,7 +1022,7 @@ function archiveDoc(o) {
     `<section class="sec sec--first">
       <h2>${ic('lore')} A copy of everything</h2>
       <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
-        and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
+        and ledger entry. Yours to keep, and what you would load into another Wayside Table.</p>
       <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
       <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
         is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
@@ -1221,7 +1221,7 @@ function serverRow(o) {
 function channelRow(o) {
   const id = o.id || '';
   const verdict = o.chanTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
-    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Quest Board role access to #amberwake, then try again.</span>`
+    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Wayside Table role access to #amberwake, then try again.</span>`
     : o.chanErr ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>`;
   return `<div class="form__row"><label class="form__lab" for="dc${id}">Channel</label>
         <input class="field" id="dc${id}" value="${o.chanErr ? '81277403928546100l' : '812774039285461001'}"${o.chanErr ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
@@ -1236,7 +1236,7 @@ function hookRow(o) {
     : o.hookTest === 'sent' ? `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>` : '';
   return `<div class="form__row"><label class="form__lab" for="dw${id}">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
         <input class="field" id="dw${id}" type="password" value="................................">
-        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Wayside Table. It is never shown again once saved, and only you can see that one is set.</div>
         <div class="row-wrap">${b('Test it', { disabled: o.hookTest === 'busy' })}${b('Remove it', { ghost: true })}${verdict}</div></div>`;
 }
 function discordDoc(o) {
@@ -1263,8 +1263,8 @@ function discordDoc(o) {
    nothing has drawn them until now. They sit outside the app's chrome: a
    wordmark, the page, and the five-part footer D15 settled. */
 const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
-const brand = `<div class="pbrand">Quest <b>Board</b></div>`;
-const pfoot = `<div class="pfoot">Quest Board 4.4.0 &middot; <a href="#">The project</a> &middot; <a href="#">Help</a> &middot; <a href="#">Accessibility</a> &middot; <a href="#">Privacy</a> &middot; <a href="#">Licences &amp; notices</a></div>`;
+const brand = `<div class="pbrand">Wayside <b>Table</b></div>`;
+const pfoot = `<div class="pfoot">Wayside Table 4.4.0 &middot; <a href="#">The project</a> &middot; <a href="#">Help</a> &middot; <a href="#">Accessibility</a> &middot; <a href="#">Privacy</a> &middot; <a href="#">Licences &amp; notices</a></div>`;
 function pub(inner, o) {
   o = o || {};
   return `<div class="pub${o.wide ? ' pub--wide' : ''}">${o.head || brand}<div class="pub__body">${inner}</div>${o.foot === false ? '' : pfoot}</div>`;
@@ -1276,7 +1276,7 @@ const pbtn = (t, o) => `<button type="button" class="btn${o && o.primary ? ' btn
 /* ══ PUB-11 · The front door ═════════════════════════════════════════════ */
 function front(o) {
   o = o || {};
-  const nav = `<div class="pnav"><div class="pbrand">Quest <b>Board</b></div><div class="pnav__links"><a href="#">Help</a>${pbtn('Sign in', { primary: true })}</div></div>`;
+  const nav = `<div class="pnav"><div class="pbrand">Wayside <b>Table</b></div><div class="pnav__links"><a href="#">Help</a>${pbtn('Sign in', { primary: true })}</div></div>`;
   const nums = o.numsOff ? '' : `<section><span class="label">On this server</span>${o.fresh
     ? `<p class="pub__small" style="margin-top: var(--sp-2)">The first campaign has not started yet.</p>`
     : `<div class="stats"><div class="stat"><b>2</b><span>campaigns running</span></div><div class="stat"><b>45</b><span>sessions played</span></div><div class="stat"><b>Jan 2026</b><span>running since</span></div></div>`}</section>`;
@@ -1285,7 +1285,7 @@ function front(o) {
     : '<b>Amberwake</b> is run by Dana, for a few groups of friends. Something to ask? Write to <a href="#">dana@amberwake.example</a>.';
   return `<div class="pub pub--wide front">${nav}<div class="pub__body">
     <div class="front__hero"><h1>Play the game. Keep the story.</h1>
-      <p class="pub__lead">Quest Board is for tabletop groups that play over Discord. It finds a night everyone can make,
+      <p class="pub__lead">Wayside Table is for tabletop groups that play over Discord. It finds a night everyone can make,
         records the session, and turns it into a summary, a transcript and a wiki the whole table can read.</p>
       <div class="row-wrap">${pbtn('Sign in', { primary: true })}${pbtn('Read the guides', { ghost: true })}</div></div>
     <section><span class="label">How a night runs</span><div class="steps">
@@ -1300,13 +1300,13 @@ function front(o) {
       <li>${ic('lock')}<span><b>Yours, on your server</b>Free software. What is kept and for how long is set by whoever runs it, and written down on the privacy page.</span></li>
       <li>${ic('members')}<span><b>Works on a phone</b>Players mostly check it on one; the GM runs the table from a laptop.</span></li></ul></section>
     ${nums}
-    <section><span class="label">This server</span><p style="margin-top: var(--sp-2)">${who} Quest Board itself is <a href="#">free software</a>.</p></section>
+    <section><span class="label">This server</span><p style="margin-top: var(--sp-2)">${who} Wayside Table itself is <a href="#">free software</a>.</p></section>
   </div>${pfoot}</div>`;
 }
 SECTIONS.push(`<section class="screen" id="pub11">
   <div class="screen__head"><span class="sid">PUB-11</span><h2>The front door</h2></div>
   <p class="screen__cap">New with D62. Today <code>/</code> is not even a route: a stranger with a link is bounced to a
-    sign-in button. Now it is a page about Quest Board &mdash; what it is, how a night runs, what you get &mdash; with a
+    sign-in button. Now it is a page about Wayside Table &mdash; what it is, how a night runs, what you get &mdash; with a
     few live numbers from this server and who runs it. The numbers are the server&rsquo;s, never a campaign&rsquo;s or a
     person&rsquo;s, and About this server (lane 7) can turn them off. On the hosted service this page would also carry
     the plans (D49); a self-hosted server says who runs it and no more. Sign in is a page behind it (PUB-1).</p>
@@ -1330,11 +1330,11 @@ function signIn(o) {
     : o.deleted ? quiet('Your account is gone', 'Everything of yours has been deleted. Nothing is kept.', null, 'good') : '';
   return pub(`${note}
     <h1>Sign in</h1>
-    <p class="pub__lead">Signing in happens with the account you use for Discord or your provider; Quest Board never
+    <p class="pub__lead">Signing in happens with the account you use for Discord or your provider; Wayside Table never
       sees your password.</p>
     <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Sign in', { primary: true })}</div>
     <p class="pub__small">New here? Start at <a href="#">the front door</a>, or read <a href="#">joining a
-      campaign</a>.</p>`, { head: `<div class="pcrumb"><a href="#"><b>Quest Board</b></a><span>&rsaquo;</span><span>Sign in</span></div>` });
+      campaign</a>.</p>`, { head: `<div class="pcrumb"><a href="#"><b>Wayside Table</b></a><span>&rsaquo;</span><span>Sign in</span></div>` });
 }
 SECTIONS.push(`<section class="screen" id="pub1">
   <div class="screen__head"><span class="sid">PUB-1</span><h2>Sign in</h2></div>
@@ -1384,7 +1384,7 @@ function invite(k) {
     <p class="form__err" style="margin-top: var(--sp-3)">${ic('warning')} <span>That did not go through: the server did not answer. Nothing has changed &mdash; try again.</span></p>`);
   if (k === 'sent') return pub(`${head}${meta}${quiet('Dana has been asked', 'This campaign lets its GM approve who joins. You will hear when she has.')}`);
   return pub(`${head}${meta}${rec}<div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Join the campaign', { primary: true })}</div>
-    <p class="pub__small">New to Quest Board? Read <a href="#">joining a campaign</a>.</p>`);
+    <p class="pub__small">New to Wayside Table? Read <a href="#">joining a campaign</a>.</p>`);
 }
 SECTIONS.push(`<section class="screen" id="pub3">
   <div class="screen__head"><span class="sid">PUB-3</span><h2>An invitation</h2></div>
@@ -1435,7 +1435,7 @@ SECTIONS.push(`<section class="screen" id="pub4">
   <div class="screen__head"><span class="sid">PUB-4</span><h2>The shared analytics page</h2></div>
   <p class="screen__cap">What a share link opens: the campaign&rsquo;s numbers, to anyone holding the address. Rates
     carry a word as well as a colour (<code>IS-295</code>), and &ldquo;never asked&rdquo; is not nought.
-    <b>Proposed:</b> the header&rsquo;s Quest Board link goes somewhere that exists &mdash; today it points at
+    <b>Proposed:</b> the header&rsquo;s Wayside Table link goes somewhere that exists &mdash; today it points at
     <code>/</code>, which bounces a stranger to a sign-in page they have no account for.</p>
   <div class="grid grid--full">
     ${shot('Shared', 'CA-242, SH-122 to SH-127', share(), 'shot--page')}
@@ -1452,7 +1452,7 @@ const GUIDE = ['Getting in', 'Connect your Discord account', 'Say when you can p
   'Keeping the calendar honest', 'During a session', 'Being recorded', 'Finding out what happened', 'Your character', 'Leaving'];
 const GMGUIDE = ['1. Make the campaign', '2. Set the campaign&rsquo;s timezone', '3. Invite your players', '4. Connect Discord',
   '5. Schedule the first session', '6. Prep', '7. Record a session', '8. What comes out the other side', '9. Housekeeping', 'When something is not working'];
-const crumb = `<div class="pcrumb"><b>Quest Board</b><span>&rsaquo;</span><span>Help</span></div>`;
+const crumb = `<div class="pcrumb"><b>Wayside Table</b><span>&rsaquo;</span><span>Help</span></div>`;
 function help(k) {
   if (k === 'guide') return pub(`<span class="label">Help</span><h1>Joining a campaign</h1>
     <p class="pub__lead">Everything a player needs, from the invitation to leaving.</p>
@@ -1481,7 +1481,7 @@ function help(k) {
 SECTIONS.push(`<section class="screen" id="pub5">
   <div class="screen__head"><span class="sid">PUB-5</span><h2>Help</h2></div>
   <p class="screen__cap">Two guides, twenty sections between them, public so the front door, sign-in and invitation
-    pages can link to them (D63). They are also the most detailed account of how Quest Board is meant to work that
+    pages can link to them (D63). They are also the most detailed account of how Wayside Table is meant to work that
     exists: where they and the app disagree, the guide is usually right, and the redesign should follow whichever is.
     There is no administrator&rsquo;s guide here: the index says where it lives.</p>
   <div class="grid grid--pair">
@@ -1496,34 +1496,34 @@ SECTIONS.push(`<section class="screen" id="pub5">
 
 /* ══ PUB-6 · Licences and notices ════════════════════════════════════════ */
 const licPage = (o) => { o = o || {}; return pub(`<span class="label">Licences &amp; notices</span><h1>Licences and notices</h1>
-  <p class="pub__lead">Quest Board does not come with game rules. The people running each game add the content they are
+  <p class="pub__lead">Wayside Table does not come with game rules. The people running each game add the content they are
     licensed to use, and the notice each licence asks for is shown to the players who use it.</p>
   <h2>If something here is yours</h2>
   <p style="margin: 0">${o.noAddr
     ? 'If you hold the rights to something and believe it is being used here without a proper licence, ask for it to be removed: write to whoever runs this server, Dana, at <a href="#">dana@amberwake.example</a>, saying what it is and where you saw it.'
     : 'If you hold the rights to something and believe it is being used here without a proper licence, ask for it to be removed: write to <a href="#">notices@amberwake.example</a>, saying what it is and where you saw it.'}
     An administrator will take it down and let you know.</p>
-  <h2>Quest Board itself</h2>
+  <h2>Wayside Table itself</h2>
   <p style="margin: 0">Free software, from <a href="#">the project</a>, under its own licence.</p>`, { wide: true }); };
 SECTIONS.push(`<section class="screen" id="pub6">
   <div class="screen__head"><span class="sid">PUB-6</span><h2>Licences and notices</h2></div>
   <p class="screen__cap">Proposed by #553 (<code>IS-186</code>) and never built: the page every pack&rsquo;s licence
     line points at. Lane 1c first drew it listing every pack this server loaded; the owner reversed that (D64) &mdash;
     what a table plays with could give its campaign away &mdash; and on his second look asked for it to sound simple
-    rather than defensive. So it says three things: Quest Board does not package rules; groups may add properly licensed
+    rather than defensive. So it says three things: Wayside Table does not package rules; groups may add properly licensed
     content; and a rightsholder can ask for removal, at an address the server already knows (<code>API-016</code>).
     Each pack&rsquo;s required notice appears where members read the content: lane 6d&rsquo;s rules chapter and lane
     2b&rsquo;s Content packs.</p>
   <div class="grid grid--pair">
     ${shot('Licences &amp; notices', 'IS-186, IS-391, API-016', licPage(), 'shot--page')}
-    ${shot('No address for notices', 'IS-388: it falls back to whoever runs the server.', docBed(licPage({ noAddr: true }).replace(/[\s\S]*?<h2>If something/, '<div><h2 style="margin-top: 0">If something').replace(/<h2>Quest Board<\/h2>[\s\S]*$/, '</div>')))}
+    ${shot('No address for notices', 'IS-388: it falls back to whoever runs the server.', docBed(licPage({ noAddr: true }).replace(/[\s\S]*?<h2>If something/, '<div><h2 style="margin-top: 0">If something').replace(/<h2>Wayside Table<\/h2>[\s\S]*$/, '</div>')))}
   </div>
 </section>`);
 
 /* ══ PUB-7 · Not found, crashes, loading ═════════════════════════════════ */
 const lost = () => pub(stop('There is no such place on the map.', 'The link may be old, or mistyped. Nothing has gone wrong.',
   pbtn('Go to Home', { primary: true }) + pbtn('Help', { ghost: true })));
-const crash = (boot) => pub(stop(boot ? 'Quest Board did not make it through the door.' : 'The page tripped over its own feet.',
+const crash = (boot) => pub(stop(boot ? 'Wayside Table did not make it through the door.' : 'The page tripped over its own feet.',
   boot ? 'It could not start. Nothing you were doing is lost; it is still on the server.' : 'It could not be shown. Nothing you were doing is lost; it is still on the server.',
   pbtn(boot ? 'Try again' : 'Reload the page', { primary: true }) + pbtn('Go to Home', { ghost: true }),
   boot ? '' : `TypeError: Cannot read properties of undefined (reading 'title')
@@ -1537,12 +1537,12 @@ SECTIONS.push(`<section class="screen" id="pub7">
   <div class="grid">
     ${shot('Not found', 'SH-009: proposed, where today there is a double redirect.', lost())}
     ${shot('A page that crashed', 'SH-010', crash(false))}
-    ${shot('Quest Board could not start', 'SH-012: the same words, one layer out.', crash(true))}
+    ${shot('Wayside Table could not start', 'SH-012: the same words, one layer out.', crash(true))}
   </div>
   <div class="grid">
     ${shot('Waiting for a page', 'SH-011: one screen for every page that loads on demand.', pub(busyLine('Loading&hellip;'), { foot: false }))}
     ${shot('Checking your session', 'SH-030: before any page of your own is drawn.', pub(busyLine('Signing you in&hellip;'), { foot: false }))}
-    ${shot('A new version landed mid-visit', 'SH-013: the page reloads itself once, to fetch the new files. D13 covers the version that is ready but not needed yet (lane 8).', pub(busyLine('Quest Board has been updated. Fetching the new version&hellip;'), { foot: false }))}
+    ${shot('A new version landed mid-visit', 'SH-013: the page reloads itself once, to fetch the new files. D13 covers the version that is ready but not needed yet (lane 8).', pub(busyLine('Wayside Table has been updated. Fetching the new version&hellip;'), { foot: false }))}
   </div>
 </section>`);
 
@@ -1553,7 +1553,7 @@ function setup(k) {
   const skipped = k === 'done' ? [1, 4] : [];
   const steps = `<ol class="wiz">${STEPS.map((s, i) => `<li class="${i === on ? 'is-on' : skipped.indexOf(i) >= 0 ? 'is-skip' : i < on ? 'is-done' : ''}">${s}</li>`).join('')}</ol>`;
   if (k === 'done') return pub(`<span class="label">Setting up this server</span><h1>Ready</h1>${steps}
-    <p class="pub__lead">Quest Board is running. Two things were skipped, and they are waiting in Admin.</p>
+    <p class="pub__lead">Wayside Table is running. Two things were skipped, and they are waiting in Admin.</p>
     <ul class="skipped"><li>${ic('warning')} <span><b>Backups are not set up.</b> Nothing is being copied anywhere.</span><a href="#">Set them up</a></li>
       <li>${ic('warning')} <span><b>No transcriber.</b> Sessions can be recorded, but nothing will turn them into text.</span><a href="#">Set it up</a></li></ul>
     <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Make the first campaign', { primary: true })}</div>`, { wide: true });
@@ -1591,7 +1591,7 @@ function setup(k) {
     <p class="pub__small">Made for you. Put it in the bot&rsquo;s environment; it is not shown again.</p>
     <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Next: done', { primary: true })}${pbtn('Skip for now', { ghost: true })}</div>`, { wide: true });
   if (k === 'key') return pub(`<span class="label">Setting up this server</span><h1>Keep this key safe</h1>${steps}
-    <p class="pub__lead">Quest Board encrypts the bot&rsquo;s token, the AI keys and the mail password with this key.
+    <p class="pub__lead">Wayside Table encrypts the bot&rsquo;s token, the AI keys and the mail password with this key.
       <b>A backup restored without it cannot read any of them.</b></p>
     <div class="keyshow"><code>QB_SECRET_KEY=2f9c&hellip;a41e</code>${pbtn('Copy')}</div>
     <p class="pub__small">It lives in this server&rsquo;s environment. Put a copy wherever you keep passwords, not in the
@@ -1636,7 +1636,7 @@ SECTIONS.push(`<section class="screen" id="pub8">
 
 /* ══ PUB-9 · The Discord link result pages ═══════════════════════════════ */
 const linkPage = (k) => pub(k === 'used'
-  ? `${warn('That Discord account is already linked', 'It belongs to a different Quest Board account. Sign in as that one, run <code>/unlink</code> in Discord, then run <code>/link</code> again here.')}`
+  ? `${warn('That Discord account is already linked', 'It belongs to a different Wayside Table account. Sign in as that one, run <code>/unlink</code> in Discord, then run <code>/link</code> again here.')}`
   : `${warn('That link has run out', 'Links last ten minutes. Run <code>/link</code> again in the campaign&rsquo;s Discord server for a new one.')}
     <p class="pub__small">Nothing has changed, and no account was touched.</p>`, { foot: false });
 SECTIONS.push(`<section class="screen" id="pub9">
@@ -1651,8 +1651,8 @@ SECTIONS.push(`<section class="screen" id="pub9">
 </section>`);
 
 /* ══ PUB-10 · The accessibility statement ════════════════════════════════ */
-const a11y = () => pub(`<span class="label">Accessibility</span><h1>How accessible Quest Board is, and where it is not</h1>
-  <p class="pub__lead">Quest Board aims at <b>WCAG 2.2 AA</b> (#367). This page says how far it has got, what is known
+const a11y = () => pub(`<span class="label">Accessibility</span><h1>How accessible Wayside Table is, and where it is not</h1>
+  <p class="pub__lead">Wayside Table aims at <b>WCAG 2.2 AA</b> (#367). This page says how far it has got, what is known
     to be wrong, and how to tell us about something that is not listed.</p>
   <h2>What is done</h2>
   <ul><li>Every colour that carries meaning is said in words as well (<code>IS-295</code>).</li>
@@ -1682,7 +1682,7 @@ SECTIONS.push(`<section class="screen" id="pub10">
 function privacy(o) {
   o = o || {};
   return pub(`<span class="label">Privacy</span><h1>What this server keeps, and who can see it</h1>
-  <p class="pub__lead">Quest Board records people. That is the point of it, so this page says exactly what is kept on
+  <p class="pub__lead">Wayside Table records people. That is the point of it, so this page says exactly what is kept on
     this server, for how long, and who can see it.</p>
   ${o.own ? `<blockquote>Amberwake is a private server for a few groups of friends. Nothing here is sold, shared or used to train anything; it is kept so we can remember our own games. &mdash; Dana</blockquote>` : ''}
   <h2>What is kept</h2>

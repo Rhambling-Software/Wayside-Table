@@ -234,7 +234,7 @@ describe("Analytics · the share link (CA-233 to CA-237)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Make a link" }));
-    expect(await screen.findByText("Quest Board couldn’t make the link.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t make the link.")).toBeInTheDocument();
   });
 
   it("copies it, and says Copied (CA-235)", async () => {
@@ -308,7 +308,7 @@ describe("Analytics · waiting, and a read that failed", () => {
     api.fetchCampaignAnalytics.mockRejectedValueOnce(broke());
     renderPage();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load the numbers")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t load the numbers")).closest(".banner");
     expect(banner).toHaveTextContent("Try again in a moment.");
 
     api.fetchCampaignAnalytics.mockResolvedValue(NUMBERS);
@@ -339,7 +339,7 @@ describe("a refused answer to a share-link question (#1681)", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Make a new link" }));
     expect(
-      await within(dialog).findByText("Quest Board couldn’t make a new link. The current link still works."),
+      await within(dialog).findByText("Wayside Table couldn’t make a new link. The current link still works."),
     ).toBeVisible();
   });
 
@@ -351,7 +351,7 @@ describe("a refused answer to a share-link question (#1681)", () => {
     await user.click(await screen.findByRole("button", { name: "Turn it off…" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
-    const said = "Quest Board couldn’t turn the link off. It still works.";
+    const said = "Wayside Table couldn’t turn the link off. It still works.";
     expect(await within(dialog).findByText(said)).toBeVisible();
 
     await user.keyboard("{Escape}");

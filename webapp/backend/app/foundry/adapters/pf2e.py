@@ -31,7 +31,7 @@ from app.reference.sanitize import clean_html
 
 NAME_MAX = 200
 
-#: Quest Board's size names, to pf2e's codes (the inverse of ``SIZE_BY_CODE``).
+#: Wayside Table's size names, to pf2e's codes (the inverse of ``SIZE_BY_CODE``).
 SIZE_CODES: dict[str, str] = {
     "tiny": "tiny",
     "small": "sm",
@@ -93,7 +93,7 @@ _ALNUM = re.compile(r"[^a-z0-9]")
 _PACK_DIR = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 LACKS_ATTACKS_NOTE = (
-    "Imported from Quest Board's rules library without its attacks, "
+    "Imported from Wayside Table's rules library without its attacks, "
     "actions or spells."
 )
 

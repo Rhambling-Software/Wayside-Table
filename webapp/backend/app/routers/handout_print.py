@@ -24,7 +24,7 @@ from app.services import shelf_service
 router = APIRouter()
 
 NOTHING_ON_CARD = "There's nothing for the players to see on this card yet."
-NOTHING_TO_PRINT = "Quest Board can't find anything shown in this session to print."
+NOTHING_TO_PRINT = "Wayside Table can't find anything shown in this session to print."
 
 
 class PrintedHandout(BaseModel):
@@ -60,7 +60,7 @@ async def print_handouts(
         if row is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quest Board can't find that card on this session's shelf.",
+                detail="Wayside Table can't find that card on this session's shelf.",
             )
         text = shelf_service.written_player_text(row)
         if not text:

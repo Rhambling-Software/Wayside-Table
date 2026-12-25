@@ -1,7 +1,7 @@
 # Wiki pages as Foundry journals, and pictures on pushed NPCs (v5.1, #13, #150)
 
 Two additions to Send to Foundry (`foundry-push.md`), built together because
-both put Quest Board content into a world's documents.
+both put Wayside Table content into a world's documents.
 
 - **D362 (Q270 (a), owner, 2026-11-13):** a wiki page that isn't an NPC or a
   creature goes to Foundry as **one journal with two pages**. "For the table" is
@@ -9,8 +9,8 @@ both put Quest Board content into a world's documents.
   for GMs only. Named-player blocks are never sent.
 - **D363 (Q271 (a), owner, 2026-11-13):** a pushed picture is served to Foundry
   from a **long, unguessable link that serves only that one image**. Foundry
-  uses it for the actor's portrait and its token. The picture stays on Quest
-  Board's server.
+  uses it for the actor's portrait and its token. The picture stays on Wayside
+  Table's server.
 
 ## Journals (#13)
 
@@ -42,10 +42,10 @@ migration adds them to the `foundry_commands.kind` CHECK and adds
 `'JournalEntry'` to `foundry_links.document_type`. Links, the unchanged-skip
 hash, "Send again" and the queue work exactly as for actors. An update rewrites
 both pages' content and ownership by page name, adds or removes the GM page as
-needed, and never touches pages that Quest Board didn't make.
+needed, and never touches pages that Wayside Table didn't make.
 
 **Module.** The allowlist grows by these two kinds only. Journals go in the
-"Quest Board" folder (made once), carry `flags["quest-board"] = {link,
+"Wayside Table" folder (made once), carry `flags["quest-board"] = {link,
 command}`, and are applied once by the command flag. A journal without our
 link flag is never touched. Ownership comes only from the server's two values
 (0 or 2), never anything else, so a payload can't make a player an owner (3).
@@ -97,8 +97,8 @@ extension is the same 404. It:
 picture. A GM-typed outside address is passed as it is. A reference creature
 or a conjured NPC with no picture sends none.
 
-**Module.** `imgAllowed` accepts URLs that start with the module's own Quest
-Board origin plus `/api/foundry/img/`, a token and one of the extensions
+**Module.** `imgAllowed` accepts URLs that start with the module's own Wayside
+Table origin plus `/api/foundry/img/`, a token and one of the extensions
 (`webp`, `png`, `jpe?g`, `gif`, `avif`) and nothing else (no query, path or
 other extension), in addition to what it allows today.
 `prototypeToken.texture.src` gets the same check, and is the only token field

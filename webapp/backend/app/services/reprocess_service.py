@@ -233,7 +233,7 @@ async def publish(
         raise HTTPException(
             status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                f"Quest Board couldn't {action} just now. The recording is safe. "
+                f"Wayside Table couldn't {action} just now. The recording is safe. "
                 "Try again in a few minutes."
             ),
         ) from exc
@@ -257,14 +257,14 @@ async def retry(
         raise HTTPException(
             status_code=http_status.HTTP_409_CONFLICT,
             detail=(
-                "Quest Board retries only audio that failed to process. This "
+                "Wayside Table retries only audio that failed to process. This "
                 f"session's audio is {session.audio_processing_status}."
             ),
         )
     if not session.audio_file_path:
         raise HTTPException(
             status_code=http_status.HTTP_409_CONFLICT,
-            detail="Quest Board has no audio file for this session, so it can't retry.",
+            detail="Wayside Table has no audio file for this session, so it can't retry.",
         )
     try:
         audio_path = validate_audio_path(
@@ -274,7 +274,7 @@ async def retry(
         raise HTTPException(
             status_code=http_status.HTTP_409_CONFLICT,
             detail=(
-                "This session's stored audio path isn't valid, so Quest Board "
+                "This session's stored audio path isn't valid, so Wayside Table "
                 f"can't retry. Details: {exc}"
             ),
         ) from exc

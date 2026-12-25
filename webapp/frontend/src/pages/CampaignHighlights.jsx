@@ -17,7 +17,7 @@
  *   the wrong day on a page whose whole job is to say which night a line came
  *   from.
  * - **No session numbering** (#760). The drawing's headings read "Session 13 ·
- *   The Drowned Halls"; a session has no ordinal in Quest Board, so the
+ *   The Drowned Halls"; a session has no ordinal in Wayside Table, so the
  *   heading is the title the GM gave it.
  *
  * It would not load says so with Try again rather than a way out (CA-231,
@@ -156,7 +156,7 @@ export default function CampaignHighlights() {
         {load.failed && (
           <Banner
             kind="warn"
-            title="Quest Board couldn’t load the highlights"
+            title="Wayside Table couldn’t load the highlights"
             actions={
               <Button size="sm" onClick={load.retry}>
                 Try again

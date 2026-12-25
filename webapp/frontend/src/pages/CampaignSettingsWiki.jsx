@@ -11,7 +11,7 @@
  *   page (the default), or only the GMs. The server asks it on every upload
  *   and on bringing a picture in; the editor hides what it would refuse.
  * - **What a new page starts with** (IS-046): each kind's starting text,
- *   per campaign, with Quest Board's own to go back to. GM blocks in it are
+ *   per campaign, with Wayside Table's own to go back to. GM blocks in it are
  *   checked like any page's, and a player starting a page gets it without
  *   them.
  * - **Made-up people** (#1376): the pronoun mix Fill it in rolls from
@@ -73,7 +73,7 @@ const EDIT_MODES = [
   {
     value: "everyone",
     title: "Players write anything",
-    description: "Any member can edit any page. Quest Board keeps every change, so a bad edit loses nothing.",
+    description: "Any member can edit any page. Wayside Table keeps every change, so a bad edit loses nothing.",
   },
   {
     value: "suggest",
@@ -280,7 +280,7 @@ function Templates({ campaignId, initial, onDirty }) {
             }}
           />
           <p className="form__hint">
-            {current?.is_default ? "Quest Board’s own." : "This campaign’s own."} Quest Board leaves a <code>:::gm</code> block in it
+            {current?.is_default ? "Wayside Table’s own." : "This campaign’s own."} Wayside Table leaves a <code>:::gm</code> block in it
             out of a player’s copy.
           </p>
         </div>
@@ -294,7 +294,7 @@ function Templates({ campaignId, initial, onDirty }) {
           </Button>
           {!current?.is_default && (
             <Button type="button" variant="ghost" disabled={busy} onClick={() => run(() => resetWikiTemplate(campaignId, kind))}>
-              Reset to Quest Board’s template
+              Reset to Wayside Table’s template
             </Button>
           )}
           <Saved show={done && !dirty} />
@@ -379,7 +379,7 @@ function Reputation({ campaignId, initial, onDirty }) {
   return (
     <Section title="Reputation" className="wikiset__rep">
       <p className="muted wikiset__lead">
-        How the party stands with each group, best first. It shows on every group’s page, and Quest Board records each change against the session it happened in.
+        How the party stands with each group, best first. It shows on every group’s page, and Wayside Table records each change against the session it happened in.
       </p>
       <Form
         onSubmit={() =>
@@ -499,7 +499,7 @@ function WikiSettings({ campaignId, campaign }) {
   if (load.status === "idle" || load.busy) return <Busy>Loading the wiki’s settings…</Busy>;
   if (load.failed) {
     return (
-      <Banner kind="warn" title="Quest Board couldn’t load the wiki’s settings" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table couldn’t load the wiki’s settings" actions={<Button onClick={load.retry}>Try again</Button>}>
         Nothing has changed.
       </Banner>
     );

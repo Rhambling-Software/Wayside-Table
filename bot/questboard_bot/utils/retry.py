@@ -1,4 +1,4 @@
-"""Try a call again when Discord or Quest Board only failed for a moment (#1617).
+"""Try a call again when Discord or Wayside Table only failed for a moment (#1617).
 
 The retry wraps one call, never a whole notification handler: a handler run
 twice would post twice.

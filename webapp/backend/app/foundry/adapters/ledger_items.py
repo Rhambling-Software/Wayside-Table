@@ -6,9 +6,9 @@ items they carry, read from the same ``character_build`` report. Both are left
 out of the build projection, so a purchase in Foundry never reads as "Foundry's
 build differs".
 
-An item Quest Board put on an actor *for the ledger* carries
+An item Wayside Table put on an actor *for the ledger* carries
 ``flags.quest-board.loot`` (the loot entry's id). Only those items are ever
-removed by Quest Board; everything else in Foundry is Foundry's (D374).
+removed by Wayside Table; everything else in Foundry is Foundry's (D374).
 
 Coins are counted in copper pieces. One gold piece is 100 copper in both
 systems; dnd5e also has electrum (50).
@@ -94,7 +94,7 @@ def loot_flag(item: Mapping[str, Any]) -> str | None:
 
 
 def is_ledger_item(item: Any) -> bool:
-    """An item Quest Board put on the actor for the ledger: never a build row."""
+    """An item Wayside Table put on the actor for the ledger: never a build row."""
     return isinstance(item, Mapping) and loot_flag(item) is not None
 
 

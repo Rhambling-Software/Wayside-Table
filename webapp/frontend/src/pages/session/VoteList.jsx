@@ -56,7 +56,7 @@ export default function VoteList({ vote, clashes, tableZone, me, saving, failed,
             </div>
             {failed?.slotId === slot.id && (
               <p className="vl__fail" role="alert">
-                <Icon name="warning" /> Quest Board couldn’t save your answer. It still shows what it was.
+                <Icon name="warning" /> Wayside Table couldn’t save your answer. It still shows what it was.
               </p>
             )}
             {vote.mine && (

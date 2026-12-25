@@ -66,7 +66,7 @@ function MakeOursDialog({ entry, campaignId, onClose }) {
       const made = await makeRuleOurs(entry.id, campaignId, title.trim());
       navigate(`/campaigns/${campaignId}/wiki/${made.lore_entry_id}`);
     } catch (err) {
-      setError(err?.message || "Quest Board couldn’t make the page. Try again.");
+      setError(err?.message || "Wayside Table couldn’t make the page. Try again.");
       setBusy(false);
     }
   };

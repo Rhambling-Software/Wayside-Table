@@ -1,7 +1,7 @@
 # Foundry dnd5e fixtures
 
 `wren3.json` is "[test] Wren Ashby", a level-3 Ranger (Human, Soldier, Hunter)
-invented for Quest Board's 5e adapter (#1399) on the "[test] 5e" world
+invented for Wayside Table's 5e adapter (#1399) on the "[test] 5e" world
 (Foundry 14, dnd5e 6.0.6). It is not from any real session or character.
 
 It was read off that world and then **stripped**: every description, biography

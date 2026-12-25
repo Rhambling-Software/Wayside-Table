@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — the rest of a campaign</title>
+<title>Wayside Table — the rest of a campaign</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -126,7 +126,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 2c</span>
+      <span class="label">Wayside Table · the redesign · lane 2c</span>
       <h1>The rest of a campaign</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -419,7 +419,7 @@ function analyticsDoc(o) {
   const rows = (gm ? MEM : MEM.filter(m => m[0] === 'Priya')).map(([n, c, a, ap, v, vp]) => `<tr><th>${esc(n)}${n === 'Dana' ? ' <span class="chip">GM</span>' : ''}<span class="sub">${esc(c)}</span></th><td>${rate(a, ap)}</td><td>${rate(v, vp)}</td></tr>`).join('');
   const share = !gm ? '' : o.share === 'none'
     ? `<section class="sec"><h2>Share these numbers</h2><p class="muted" style="margin: 0 0 var(--sp-3)">No link yet. Anyone with a link can see this page without signing in — the whole table, as you see it here, not the player&rsquo;s view.</p>${o.generating ? b('<span class="spin" aria-hidden="true"></span> Making it…', { disabled: true }) : b('Make a link')}</section>`
-    : `<section class="sec"><h2>Share these numbers</h2><p class="muted" style="margin: 0 0 var(--sp-3)">Anyone with this link can see this page without signing in &mdash; the whole table, as you see it here, which is more than a player sees in Quest Board.</p>
+    : `<section class="sec"><h2>Share these numbers</h2><p class="muted" style="margin: 0 0 var(--sp-3)">Anyone with this link can see this page without signing in &mdash; the whole table, as you see it here, which is more than a player sees in Wayside Table.</p>
       <div class="row-wrap" style="max-width: 44rem"><input class="field" readonly value="https://questboard.example/s/amberwake-4q8k" style="flex: 1; min-width: 14rem; font-family: var(--mono); font-size: var(--step--1)">${o.copied ? `<span class="save">${ic('good')}Copied</span>` : b('Copy')}${b('Make a new link…', { ghost: true })}${b('Turn it off…', { ghost: true })}</div></section>`;
   let body = `${stats}<section class="sec"><h2>${gm ? 'Who comes' : 'You'}</h2><table class="ngrid"><thead><tr><th></th><th>Came</th><th>Voted on times</th></tr></thead><tbody>${rows}</tbody></table>
     <p class="form__hint">Only sessions after each person joined count.</p></section>${share}`;
@@ -597,7 +597,7 @@ SECTIONS.push(`<section class="screen" id="patterns">
     ${shot('The same banner as above, plain', 'Recommended for banners: what happened, what was kept, what to do.', patternsSheet('errAfter'))}
     ${shot('The banner, themed — the road not taken', 'Rejected on 21 September: banners stay plain.', patternsSheet('errThemed'))}
   </div>
-  <h3 style="margin-top: var(--sp-6)">How Quest Board talks (D66)</h3>
+  <h3 style="margin-top: var(--sp-6)">How Wayside Table talks (D66)</h3>
   <p class="screen__cap">Plain, semi-professional, a little dry humour, never corporate, and never a machine’s voice: the
     fact first, short sentences, ordinary words, no “seamless”, no exclamation marks, no apologising for inconvenience.
     A small business talking to people it knows. <b>And concise</b> (21 September): a label is a word or two —

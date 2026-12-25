@@ -101,7 +101,7 @@ _SAFE_NEXT_INVITE = re.compile(r"^/join/([A-Za-z0-9_-]{1,64})$")
 #: "ask your GM for an invite code and try again", pointing at a login-page
 #: field bb77ceb removed — there was nowhere left to type one.
 _REGISTRATION_CLOSED_MESSAGE = (
-    "Signing up to this Quest Board needs an invite. Ask your GM for an "
+    "Signing up to this Wayside Table needs an invite. Ask your GM for an "
     "invite link, open it, and sign in from there."
 )
 

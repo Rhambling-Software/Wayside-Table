@@ -33,10 +33,10 @@ import { describeStop, stopEmail, undoStopEmail } from "../api/email.js";
 import { focusSoon } from "../utils/focusSoon.js";
 import { pageTitle } from "../vocabulary.js";
 
-const TITLE = "Emails from Quest Board";
+const TITLE = "Emails from Wayside Table";
 
 /** D154: one sentence, whatever token it was — see the module docstring. */
-export const STOP_GONE_TEXT = "Change what you get in Quest Board → Notifications.";
+export const STOP_GONE_TEXT = "Change what you get in Wayside Table → Notifications.";
 
 export default function EmailStop() {
   const [searchParams] = useSearchParams();
@@ -73,7 +73,7 @@ export default function EmailStop() {
       <PublicPage head={TITLE}>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t look up this link"
+          title="Wayside Table couldn’t look up this link"
           actions={
             <Button size="sm" onClick={load.retry}>
               Try again
@@ -115,7 +115,7 @@ export default function EmailStop() {
         </Banner>
         {undo.failed && (
           <InlineError onRetry={onUndo}>
-            That didn&rsquo;t go through. Try again, or change it in Quest Board →
+            That didn&rsquo;t go through. Try again, or change it in Wayside Table →
             Notifications.
           </InlineError>
         )}
@@ -140,7 +140,7 @@ export default function EmailStop() {
         </Banner>
         {stop.failed && (
           <InlineError onRetry={onStop}>
-            That didn&rsquo;t go through. Try again, or change it in Quest Board →
+            That didn&rsquo;t go through. Try again, or change it in Wayside Table →
             Notifications.
           </InlineError>
         )}
@@ -152,7 +152,7 @@ export default function EmailStop() {
     <PublicPage head={TITLE}>
       <h1>Stop emails about {what}?</h1>
       <p className="pub__small">
-        Other emails, the bell in Quest Board, and anything you get on Discord are
+        Other emails, the bell in Wayside Table, and anything you get on Discord are
         unaffected.
       </p>
       <div className="row-wrap">

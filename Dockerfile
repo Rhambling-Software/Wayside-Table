@@ -1,4 +1,4 @@
-# Quest Board — unified multi-stage Dockerfile
+# Wayside Table — unified multi-stage Dockerfile
 #
 # Targets:
 #   backend-dev    FastAPI dev server (hot-reload, dev deps)

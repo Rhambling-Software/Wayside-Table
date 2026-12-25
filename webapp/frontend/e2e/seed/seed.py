@@ -84,12 +84,12 @@ def fail(message: str) -> None:
 
 
 def sign_in(who: str) -> httpx.Client:
-    """Return a client holding *who*'s Quest Board session cookie.
+    """Return a client holding *who*'s Wayside Table session cookie.
 
     Two hops and no shortcuts: tell the fake issuer who is at the keyboard, then
     walk the product's own login. ``follow_redirects`` carries the whole chain —
     ``/auth/login`` → ``/authorize`` → ``/auth/callback`` → the dashboard — and
-    the cookie jar picks up both the issuer's session cookie and Quest Board's.
+    the cookie jar picks up both the issuer's session cookie and Wayside Table's.
     """
     client = httpx.Client(follow_redirects=True, timeout=30.0)
     picked = client.get(f"{OIDC}/pick", params={"who": who})
@@ -266,7 +266,7 @@ def configure_instance(admin: httpx.Client) -> None:
     sent = expect(admin.post(f"{APP}/api/admin/settings/notifications/test-email"), 200)
     if not sent.get("sent"):
         fail(f"the test email was not sent: {sent}")
-    wait_for_mail("[Quest Board] Test Email")
+    wait_for_mail("[Wayside Table] Test Email")
 
 
 # ── The campaign ──────────────────────────────────────────────────────────────
@@ -1270,8 +1270,8 @@ def seed_person(client: httpx.Client, who: str) -> None:
     """Whatever `identities.json` says about somebody that the sign-in cannot.
 
     Pronouns, today (#653). An OIDC token carries a name and an email and not
-    much else, so a person who has them in the fiction only has them in Quest
-    Board once they have been set — and they are drawn wherever a person is
+    much else, so a person who has them in the fiction only has them in Wayside
+    Table once they have been set — and they are drawn wherever a person is
     named, which is several surfaces' business rather than Profile's alone.
     Seeding them makes the fiction true from the first screen instead of from
     whichever journey happened to set them, which is an ordering between specs

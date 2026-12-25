@@ -4,13 +4,13 @@
  * **No real instance is hosted yet**, so this page is reached only when
  * `GET /api/me/plan` says so: the frame asks once and shows the account
  * menu's row, the Contents entry and this route on the answer. Opened by hand
- * on a self-hosted Quest Board it says so in plain words rather than drawing
+ * on a self-hosted Wayside Table it says so in plain words rather than drawing
  * an empty plan.
  *
  * Two things about it are the whole of D49's shape and are worth naming here,
  * because both are easy to undo by accident:
  *
- * 1. **Quest Board never sees a card.** Buying credits and a first slot go to
+ * 1. **Wayside Table never sees a card.** Buying credits and a first slot go to
  *    the payment provider's own page — a real navigation to a `checkout_url`
  *    the server hands back — and payment details, invoices and a failed
  *    payment are all dealt with there (IS-372, IS-374, IS-375). There is no
@@ -193,7 +193,7 @@ export default function Plan() {
   }, [credits]);
 
   // A real navigation, and off-site: this is the provider's page, and going
-  // there through the router would keep a Quest Board document open around a
+  // there through the router would keep a Wayside Table document open around a
   // payment form that is not ours.
   const leave = (url) => url && window.location.assign(url);
 
@@ -244,7 +244,7 @@ export default function Plan() {
         <Stop
           label={PLAN_AND_BILLING}
           voice="Nothing to pay here"
-          plain="This Quest Board is self-hosted, so there are no plans, no campaign slots and no AI credits — everything is unlimited and whoever runs the server pays for the server."
+          plain="This Wayside Table is self-hosted, so there are no plans, no campaign slots and no AI credits — everything is unlimited and whoever runs the server pays for the server."
           actions={
             // A page's own link is a `Link`: the frame routes the chrome's
             // anchors and deliberately leaves the Book's alone.
@@ -361,7 +361,7 @@ export default function Plan() {
             </>
           )}
           <p className="form__hint">
-            Payments are handled by {provider}. Quest Board never sees or keeps your card.
+            Payments are handled by {provider}. Wayside Table never sees or keeps your card.
           </p>
         </SectionBoundary>
       </Section>
@@ -443,7 +443,7 @@ export default function Plan() {
           options={blocks}
         />
         <p className="form__hint">
-          You pay on {provider}&rsquo;s page, then come back here. Quest Board never sees
+          You pay on {provider}&rsquo;s page, then come back here. Wayside Table never sees
           your card.
         </p>
         {buy.failed && (
@@ -484,7 +484,7 @@ export default function Plan() {
             to its page to pay; the slot is ready as soon as the payment is confirmed,
             and you come back here.
           </p>
-          <p className="form__hint">Quest Board never sees or keeps your card.</p>
+          <p className="form__hint">Wayside Table never sees or keeps your card.</p>
         </Modal>
       )}
 

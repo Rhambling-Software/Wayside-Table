@@ -49,7 +49,7 @@ async def list_name_styles(
     if rows is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Quest Board doesn't recognize the kind “{kind}”.",
+            detail=f"Wayside Table doesn't recognize the kind “{kind}”.",
         )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     return {
@@ -94,7 +94,7 @@ async def describe_name(
             kind=data.kind,
             style=data.style,
             name=data.name.strip(),
-            campaign_name=campaign.name if campaign is not None else "Quest Board",
+            campaign_name=campaign.name if campaign is not None else "Wayside Table",
             system=system_context,
             pronouns=data.pronouns,
         )
@@ -139,7 +139,7 @@ async def _get_owned_generation_result(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that result. Check the link and try again.",
+            detail="Wayside Table can't find that result. Check the link and try again.",
         )
     return result
 
@@ -290,7 +290,7 @@ async def run_workbench_tool(
     if tool is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Quest Board has no workbench tool “{tool_id}”.",
+            detail=f"Wayside Table has no workbench tool “{tool_id}”.",
         )
 
     try:
@@ -307,7 +307,7 @@ async def run_workbench_tool(
         if session is None or session.campaign_id != campaign_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quest Board can't find that session in this campaign.",
+                detail="Wayside Table can't find that session in this campaign.",
             )
 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
@@ -347,7 +347,7 @@ async def run_workbench_tool(
         await enqueue(run_workbench_generation, str(row.id))
     except Exception as exc:
         # Nobody will ever run it: say so now, not when the clean-up finds it.
-        detail = "Quest Board couldn't start this. Try again in a minute."
+        detail = "Wayside Table couldn't start this. Try again in a minute."
         await generation_result_service.mark_failed(db, row.id, error=detail)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail

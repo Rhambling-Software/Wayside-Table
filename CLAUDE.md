@@ -1,6 +1,6 @@
-# Quest Board
+# Wayside Table
 
-Quest Board is a tabletop RPG session management web app with a Discord companion bot.
+Wayside Table is a tabletop RPG session management web app with a Discord companion bot.
 Both components are always deployed together on the same Docker host.
 
 ## Repository structure
@@ -120,9 +120,9 @@ The bot records **per-speaker** audio rather than mixing to a single track:
      sorted by timestamp
    - Summarises the merged transcript with the configured LLM (Ollama or API)
    - Saves transcript + summary to the session record
-   - Tells the campaign's GMs in Quest Board: a transcript to review, or a
+   - Tells the campaign's GMs in Wayside Table: a transcript to review, or a
      recording that could not be transcribed. **Nothing goes to Discord yet**
-     (D96): players can read the summary in Quest Board, and its accuracy
+     (D96): players can read the summary in Wayside Table, and its accuracy
      check ("Does this look right?") is asked there.
 6. When a GM approves the session, the backend sends the bot a
    `session_summary_approved` event and the bot posts the approved summary to
@@ -226,9 +226,9 @@ first; it is not a gate. Do not add consent gates.
 
 ## Wording
 
-Every word Quest Board shows (app, emails, the bot's posts, Help, error responses) follows
+Every word Wayside Table shows (app, emails, the bot's posts, Help, error responses) follows
 **`docs/design/wording/FRAMEWORK.md`** (D391): brief, literal, one name per thing,
-contractions, American spelling, numerals, and Quest Board by name, never "we". New
+contractions, American spelling, numerals, and Wayside Table by name, never "we". New
 wording that follows it needs no separate approval from the owner.
 
 ## What NOT to do
@@ -287,12 +287,12 @@ no.
 The values the global Claude Code skills and agents read (`run-tests`, `preflight`,
 `ci-log`, `dev-server`, `render-check`, `cut-release`, `security-audit`, and the
 `verify`, `review-branch` and `build-slice` workflows). The procedures live in the
-global set; this section holds only Quest Board's values. The `qb-*` skills and
+global set; this section holds only Wayside Table's values. The `qb-*` skills and
 workflows in `.claude/` are thin wrappers over them. The recipes below are the
 only copy: do not restate them elsewhere.
 
 ### Repo
-- **forge:** rbrooks/Quest-Board   # from the Forgejo remote and .forgejo/workflows/release.yml (REGISTRY rbrooks)
+- **forge:** rbrooks/Wayside-Table   # from the Forgejo remote and .forgejo/workflows/release.yml (REGISTRY rbrooks)
 - **default branch:** main   # from .forgejo/workflows/ci.yml `branches: ["main"]`
 - **release branches:** a feature release X.Y.0 is built on `develop/X.Y` from main, its PRs target that branch, its rcs are tagged there, and it merges to main only when released; patches are built from main and then merged into any open `develop/*`. Never merge an unreleased feature into main.   # owner decision 2026-11-28; docs/OPERATIONS.md "Where a release is built"
 - **protected main:** yes   # docs/OPERATIONS.md "Cutting a Release" step 3 lands a release by PR; the protection rule itself was not read
@@ -410,9 +410,9 @@ only copy: do not restate them elsewhere.
 ### Deploy
 - **model:** image   # owner decision 2026-10-03 (#1043). The dev host runs prereleases (`vX.Y.Z-rcN`), not `main`. Never build from source on it.
 - **compose file:** docker-compose.images.yml -> docker-compose.images.yml   # the host's `.env` sets `COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml`
-- Quest Board hosts keep a git checkout and update by checking out the release tag, which carries both compose files and names that release's images (see `.claude/skills/qb-deploy-dev/SKILL.md`). There is no copy step.
+- Wayside Table hosts keep a git checkout and update by checking out the release tag, which carries both compose files and names that release's images (see `.claude/skills/qb-deploy-dev/SKILL.md`). There is no copy step.
 - **dev path:** ~/projects/Quest-Board   # from the former qb-deploy-dev skill (user `claude` on `docker-test`)
-- **compose project:** quest-board   # from `docker compose ls` on docker-test (2026-10-02); no `name:` is set in the compose files, so it is derived from the directory name
+- **compose project:** quest-board   # from `docker compose ls` on docker-test (2026-10-02); no `name:` is set in the compose files, so it is derived from the directory name. The rename (#1800) left it alone: a renamed directory starts with empty volumes
 - **health:** `docker compose -p quest-board exec -T backend python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/ready').read().decode())"` prints `{"status":"ok"}`; and `docker compose -p quest-board ps` shows every service running or healthy. A second form that needs no exec: `curl -s http://localhost:18081/api/meta` on the dev host returns the version JSON   # the backend's port 8000 is not published on the dev host (only the frontend is, on 18081, and it proxies `/api`), so a `curl` from the host cannot reach `/ready`; the first form is the compose healthcheck's own probe
 - **version probe:** `docker compose exec -T backend python -c "import app.version as v; print(v.APP_VERSION)"`, compared with `webapp/backend/app/version.py` at the checked-out commit   # from the former qb-deploy-dev skill
 - **logs:** `docker compose logs backend --since=3m | grep -iE "error|traceback"`   # from the former qb-deploy-dev skill

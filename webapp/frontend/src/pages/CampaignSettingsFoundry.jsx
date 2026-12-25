@@ -1,6 +1,6 @@
 /**
  * Settings → Foundry (CAMP-16, #5, #6): pairing a Foundry world with the
- * campaign, with Quest Board's own Foundry module.
+ * campaign, with Wayside Table's own Foundry module.
  *
  * Lane 2b drew four states of one page: not paired; a code made; paired and
  * connected, as the owner sees it; paired with the world closed, as a GM who
@@ -50,7 +50,7 @@ import "./CampaignSettingsFoundry.css";
 
 // ac-030, approved: what unpairing does. Shown in the band and in its confirm.
 const UNPAIR_SAYS =
-  "Quest Board removes every GM’s pairing and sends nothing to Foundry until a GM pairs the world again. Nothing in Foundry is deleted.";
+  "Wayside Table removes every GM’s pairing and sends nothing to Foundry until a GM pairs the world again. Nothing in Foundry is deleted.";
 
 const SECTION = settingsSection("foundry");
 const LEAD =
@@ -69,9 +69,9 @@ const SAYS = {
   cancel: "Cancel",
   failed: (name, error) => `Foundry couldn\u2019t add ${name}: ${error}`,
   expired:
-    "Quest Board waited 14 days for the world to open, so it didn\u2019t send it. Send it again from its page.",
+    "Wayside Table waited 14 days for the world to open, so it didn\u2019t send it. Send it again from its page.",
   // A handout waits 10 minutes, not 14 days (#1776).
-  notShown: "Foundry didn\u2019t open in time, so the handout wasn\u2019t updated there. Show it again from Quest Board.",
+  notShown: "Foundry didn\u2019t open in time, so the handout wasn\u2019t updated there. Show it again from Wayside Table.",
   mismatch: (game, system) =>
     `This campaign plays ${game}, but the paired world runs ${system}. Sending to Foundry is off until they match.`,
 };
@@ -100,12 +100,12 @@ function Install({ url }) {
       first
       title={
         <>
-          <Icon name="add" /> 1. Add the Quest Board module to Foundry
+          <Icon name="add" /> 1. Add the Wayside Table module to Foundry
         </>
       }
     >
       <p className="muted fdy__say">
-        In Foundry’s setup screen, open Add-on Modules, choose Install Module, and paste this link into Manifest URL. It’s this server’s own copy, so it always matches this version of Quest Board.
+        In Foundry’s setup screen, open Add-on Modules, choose Install Module, and paste this link into Manifest URL. It’s this server’s own copy, so it always matches this version of Wayside Table.
       </p>
       <div className="row-wrap" style={{ marginTop: "var(--sp-2)" }}>
         <input
@@ -133,7 +133,7 @@ function Code({ campaignId, again, first = false }) {
   const code = make.status === "done" ? make.result?.code : null;
   const failure = plainError(
     make.error,
-    "Quest Board couldn’t make a pairing code. Try again in a moment.",
+    "Wayside Table couldn’t make a pairing code. Try again in a moment.",
   );
 
   return (
@@ -148,7 +148,7 @@ function Code({ campaignId, again, first = false }) {
       {code ? (
         <>
           <p className="muted fdy__say">
-            In Foundry, open Game Settings, then Quest Board, and type this code.
+            In Foundry, open Game Settings, then Wayside Table, and type this code.
           </p>
           <p className="fdy__code" role="img" aria-label={`Pairing code ${spellCode(code)}`}>
             {code}
@@ -301,7 +301,7 @@ function WaitingList({ campaignId, count, refresh }) {
   });
 
   if (failed && !commands) {
-    return <InlineError onRetry={() => setAgain((n) => n + 1)}>Quest Board couldn’t load the list. Try again in a moment.</InlineError>;
+    return <InlineError onRetry={() => setAgain((n) => n + 1)}>Wayside Table couldn’t load the list. Try again in a moment.</InlineError>;
   }
   if (!commands) return <Busy>Loading…</Busy>;
   return (
@@ -327,7 +327,7 @@ function WaitingList({ campaignId, count, refresh }) {
         ))}
       </ul>
       {cancel.failed && (
-        <InlineError>{plainError(cancel.error, "Quest Board couldn’t cancel that. Try again in a moment.")}</InlineError>
+        <InlineError>{plainError(cancel.error, "Wayside Table couldn’t cancel that. Try again in a moment.")}</InlineError>
       )}
     </>
   );
@@ -428,7 +428,7 @@ function Paired({ campaignId, data, me, refresh, gameName }) {
         </ul>
         {remove.failed && (
           <InlineError>
-            {plainError(remove.error, "Quest Board couldn’t remove that GM. Try again in a moment.")}
+            {plainError(remove.error, "Wayside Table couldn’t remove that GM. Try again in a moment.")}
           </InlineError>
         )}
         <p className="faint fdy__note">
@@ -473,7 +473,7 @@ function Paired({ campaignId, data, me, refresh, gameName }) {
             <p>{UNPAIR_SAYS}</p>
             {unpair.failed && (
               <InlineError>
-                {plainError(unpair.error, "Quest Board couldn’t unpair the world. Try again in a moment.")}
+                {plainError(unpair.error, "Wayside Table couldn’t unpair the world. Try again in a moment.")}
               </InlineError>
             )}
           </Modal>
@@ -541,7 +541,7 @@ function Foundry({ campaignId, gameName }) {
   if (!data) {
     return failed ? (
       <InlineError onRetry={refresh}>
-        Quest Board couldn’t load the Foundry pairing. Try again in a moment.
+        Wayside Table couldn’t load the Foundry pairing. Try again in a moment.
       </InlineError>
     ) : (
       <Busy>Loading…</Busy>

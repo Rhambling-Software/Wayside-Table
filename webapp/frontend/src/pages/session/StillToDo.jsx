@@ -78,7 +78,7 @@ export default function StillToDo({ session, shelf, routed, onChanged }) {
         <Banner
           kind="warn"
           className="sess-ck__failed"
-          title="Quest Board couldn’t look for wiki updates"
+          title="Wayside Table couldn’t look for wiki updates"
           actions={
             <Button size="sm" onClick={look.retry}>
               Try again

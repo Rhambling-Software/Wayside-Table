@@ -80,7 +80,8 @@ async def test_bad_code_error_then_4401(env, campaign, gm_user):
     await task
     assert ws.sent[0]["type"] == "error" and ws.sent[0]["code"] == "bad_code"
     assert (
-        ws.sent[0]["message"] == "That code didn't work. Make a new one in Quest Board."
+        ws.sent[0]["message"]
+        == "That code didn't work. Make a new one in Wayside Table."
     )
     assert ws.closed[0] == 4401
 
@@ -128,7 +129,7 @@ async def test_non_gm_foundry_user_closes_4403_and_keeps_code(env, campaign, gm_
     await task
     assert ws.closed == (
         4403,
-        "Only a Gamemaster can connect this world to Quest Board.",
+        "Only a Gamemaster can connect this world to Wayside Table.",
     )
     assert ws.sent == []
     # The player's attempt did not spend the code.
@@ -146,7 +147,7 @@ async def test_other_world_is_4409_with_title(env, campaign, gm_user):
     assert err["code"] == "other_world"
     assert err["message"] == (
         "This campaign is paired with another world (The Amberwake Accord). "
-        "Its owner can unpair it in Quest Board."
+        "Its owner can unpair it in Wayside Table."
     )
     assert ws.closed[0] == 4409
 

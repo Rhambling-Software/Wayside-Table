@@ -40,7 +40,7 @@ export default {
         <Stop
           label="Something went wrong"
           voice="The messenger did not come back."
-          plain="Quest Board could not reach its server. Nothing you did is lost; try again in a moment."
+          plain="Wayside Table could not reach its server. Nothing you did is lost; try again in a moment."
           actions={<Button variant="primary">Try again</Button>}
           said={"GET /api/campaigns/12 → 502 Bad Gateway\nupstream timed out after 30s"}
         />

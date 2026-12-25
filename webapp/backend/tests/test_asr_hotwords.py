@@ -163,7 +163,7 @@ async def test_asking_for_hotwords_gets_hotwords_when_the_server_declares_them(
 async def test_hotwords_fall_back_to_the_prompt_and_say_so(monkeypatch, style, caplog):
     """The failure this switch is most likely to hit in the wild.
 
-    A self-hoster upgrades Quest Board and not the ASR image, sets the flag, and
+    A self-hoster upgrades Wayside Table and not the ASR image, sets the flag, and
     would otherwise run their whole comparison on the arm they were trying to
     move off — with every session looking exactly as it did before and nothing
     naming the reason.

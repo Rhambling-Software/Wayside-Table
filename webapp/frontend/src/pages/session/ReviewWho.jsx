@@ -196,7 +196,7 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
           {proposalsLine(list, unmatched, secondsFor)}
         </Banner>
         {(use.failed || leave.failed) && (
-          <Banner kind="warn" className="sess-rev__failed" title={use.failed ? "Quest Board couldn’t fill in attendance" : "Quest Board couldn’t leave attendance as it was"}>
+          <Banner kind="warn" className="sess-rev__failed" title={use.failed ? "Wayside Table couldn’t fill in attendance" : "Wayside Table couldn’t leave attendance as it was"}>
             Something went wrong on our side. Attendance is as it was — try again.
           </Banner>
         )}
@@ -236,7 +236,7 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
       {proposals.status === "failed" && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t read who was in the channel"
+          title="Wayside Table couldn’t read who was in the channel"
           actions={
             <Button size="sm" onClick={proposals.load}>
               Try again
@@ -294,8 +294,8 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
                   {failed?.userId === row.user_id && (
                     <span className="form__err sess-who__err" role="alert">
                       {failed.what === "pin"
-                        ? "Quest Board couldn’t change who they played. Try again."
-                        : "Quest Board couldn’t save that. Try again."}
+                        ? "Wayside Table couldn’t change who they played. Try again."
+                        : "Wayside Table couldn’t save that. Try again."}
                     </span>
                   )}
                 </>

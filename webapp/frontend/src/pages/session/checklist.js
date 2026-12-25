@@ -81,7 +81,7 @@ function summaryRow(session) {
     return {
       ...row,
       pill: "failed",
-      note: sentence(session.audio_processing_error) || "Quest Board couldn’t transcribe it.",
+      note: sentence(session.audio_processing_error) || "Wayside Table couldn’t transcribe it.",
       todo: true,
     };
   }
@@ -97,7 +97,7 @@ function summaryRow(session) {
     return {
       ...row,
       pill: "failed",
-      note: "Quest Board couldn’t transcribe it. The recording is in the trash.",
+      note: "Wayside Table couldn’t transcribe it. The recording is in the trash.",
       todo: false,
     };
   }

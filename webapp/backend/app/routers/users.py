@@ -360,7 +360,7 @@ async def add_platform_link(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "Link your Discord account with the bot's /link command, so Quest Board can verify it."
+                "Link your Discord account with the bot's /link command, so Wayside Table can verify it."
             ),
         )
 
@@ -385,7 +385,7 @@ async def remove_platform_link(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Quest Board doesn't support the platform “{platform}”.",
+            detail=f"Wayside Table doesn't support the platform “{platform}”.",
         )
     try:
         await platform_link_service.delete_link(db, current_user.id, platform_type)
@@ -555,7 +555,7 @@ async def delete_my_absence(
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that absence. Check the link and try again.",
+            detail="Wayside Table can't find that absence. Check the link and try again.",
         )
 
 
@@ -595,7 +595,7 @@ async def admin_set_admin(
     if target is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that person. Check the link and try again.",
+            detail="Wayside Table can't find that person. Check the link and try again.",
         )
     if not is_admin and target.is_server_owner:
         raise HTTPException(
@@ -647,12 +647,12 @@ async def admin_delete_user(
     if target is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that person. Check the link and try again.",
+            detail="Wayside Table can't find that person. Check the link and try again.",
         )
     if target.is_system:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You can't delete Quest Board's system user.",
+            detail="You can't delete Wayside Table's system user.",
         )
     try:
         await account_deletion_service.delete_user_account(
@@ -682,7 +682,7 @@ async def admin_get_user_detail(
     if detail is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that person. Check the link and try again.",
+            detail="Wayside Table can't find that person. Check the link and try again.",
         )
     return UserDetailResponse(
         user=UserResponse.model_validate(detail.user),
@@ -1172,12 +1172,12 @@ def _send_smtp_test_sync(cfg: "settings_service.SmtpConfig", to_address: str) ->
     from email.mime.text import MIMEText
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "[Quest Board] Test Email"
+    msg["Subject"] = "[Wayside Table] Test Email"
     msg["From"] = cfg.from_address
     msg["To"] = to_address
     msg.attach(
         MIMEText(
-            "<h2>Quest Board Email Test</h2>"
+            "<h2>Wayside Table Email Test</h2>"
             "<p>SMTP works. Notifications will arrive at this address.</p>",
             "html",
         )
@@ -1229,7 +1229,7 @@ async def admin_send_test_email(
         if cfg is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="SMTP isn't set up, so Quest Board can't send email. An admin sets it up in Admin.",
+                detail="SMTP isn't set up, so Wayside Table can't send email. An admin sets it up in Admin.",
             )
     else:
         stored_raw = await settings_service.get_setting(db, settings_service.KEY_SMTP)
@@ -1393,7 +1393,7 @@ def _resolve_provider_choice(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                f"Quest Board doesn't know the {label} provider “{choice}”. Choose one of: {', '.join(sorted(known))}, or “{_PROVIDER_AUTO}” to detect it from the endpoint URL."
+                f"Wayside Table doesn't know the {label} provider “{choice}”. Choose one of: {', '.join(sorted(known))}, or “{_PROVIDER_AUTO}” to detect it from the endpoint URL."
             ),
         )
     return choice

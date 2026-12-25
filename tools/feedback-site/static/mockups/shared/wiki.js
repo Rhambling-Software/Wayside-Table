@@ -1,4 +1,4 @@
-/* Quest Board v4.4.0 mockups — shared wiki components (window.QBW).
+/* Wayside Table v4.4.0 mockups — shared wiki components (window.QBW).
  *
  * Both mockups render their wiki screens with these functions, so the wiki
  * itself (links, GM blocks, stat blocks, maps, the party, quests, handouts)

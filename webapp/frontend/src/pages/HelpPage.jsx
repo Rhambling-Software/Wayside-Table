@@ -2,7 +2,7 @@
  * Help — the end-user guides, in the app (PUB-5, D63; #390; Foundry #1426).
  *
  * `docs/` is entirely developer- and operator-facing. These two are for the
- * people who use Quest Board: a GM setting up their first campaign, and a
+ * people who use Wayside Table: a GM setting up their first campaign, and a
  * player who has just been handed an invite link. They live in `src/help/*.md`
  * and are pulled in with Vite's `?raw`, so they are plain markdown a
  * non-programmer can edit and review, they are version-controlled next to the

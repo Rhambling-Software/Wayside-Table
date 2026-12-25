@@ -70,7 +70,7 @@ const START = [
   {
     value: "import",
     title: "Import a campaign",
-    description: "A campaign exported from this or another Quest Board, with its history.",
+    description: "A campaign exported from this or another Wayside Table, with its history.",
   },
 ];
 
@@ -376,7 +376,7 @@ export default function NewCampaign() {
                 onChange={(e) => setFromCampaign(e.target.value)}
                 hint={
                   mine.failed ? (
-                    <InlineError onRetry={mine.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+                    <InlineError onRetry={mine.retry}>Wayside Table couldn’t load your campaigns.</InlineError>
                   ) : mine.status === "done" && yours.length === 0
                     ? "You don’t run a campaign yet, so there’s no setup to copy."
                     : undefined
@@ -423,7 +423,7 @@ export default function NewCampaign() {
 
         {fromFile && runImport.failed && <ImportFailedBanner error={runImport.error} />}
         {!fromFile && create.failed && (
-          <Banner kind="warn" title="Quest Board couldn’t create the campaign">
+          <Banner kind="warn" title="Wayside Table couldn’t create the campaign">
             {whyNot(create.error, "create it")} Nothing was saved.
           </Banner>
         )}

@@ -1,7 +1,7 @@
 """Turns (#1553, D398, D399): the one fight a session is running.
 
 ``docs/design/turns-and-lines.md`` is the contract. The GM keeps the fight in
-Quest Board, or, while the session's connected Foundry world runs a combat,
+Wayside Table, or, while the session's connected Foundry world runs a combat,
 Foundry does and this module only stores what the holder's module reports.
 
 A player (and the shared screen) never sees an entry the GM marked ``hidden``
@@ -394,7 +394,7 @@ def validate_combat(data: Any) -> dict | None:
 
 async def apply_foundry(db: AsyncSession, session: Session, report: dict) -> str:
     """Write a validated combat report into the session's fight with
-    ``source = foundry``, replacing a Quest Board fight; a report of no combat
+    ``source = foundry``, replacing a Wayside Table fight; a report of no combat
     ends a Foundry fight. Returns ``applied`` or ``ended``. The caller commits."""
     fight = await get_fight(db, session.id)
     if report.get("ended"):

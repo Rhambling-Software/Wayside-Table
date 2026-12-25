@@ -94,7 +94,7 @@ async def test_chunks_append_at_the_servers_count_and_a_repeat_is_refused(
     assert again.status_code == 409
     assert (
         again.json()["detail"]
-        == "Quest Board has 100 bytes of this part. Send from 100."
+        == "Wayside Table has 100 bytes of this part. Send from 100."
     )
     assert again.json()["part"]["bytes_received"] == 100
     ahead = await put(gm_client, mic_session, 1, 150, b"b")
@@ -176,7 +176,9 @@ async def test_the_whole_recording_over_the_limit_is_413(
 
 
 async def test_a_file_with_the_wrong_name_or_type_is_415(gm_client, mic_session):
-    wrong = "Quest Board can't use this file. Choose an .mp3, .m4a, .wav or .opus file."
+    wrong = (
+        "Wayside Table can't use this file. Choose an .mp3, .m4a, .wav or .opus file."
+    )
     r = await new_part(
         gm_client, mic_session, kind="file", ct="audio/mpeg", filename="notes.pdf"
     )

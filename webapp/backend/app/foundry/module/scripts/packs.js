@@ -1,4 +1,4 @@
-// Quest Board — finding a compendium entry by name (#1399, rc1 live check).
+// Wayside Table — finding a compendium entry by name (#1399, rc1 live check).
 //
 // pack.getIndex() lists {_id, name, type, ...} for every entry: since Foundry
 // 13 the default index already carries an item's `type`. Asking for
@@ -42,7 +42,7 @@ export function lookupPackIds(system, { pf2e = {}, pf2eSubclass = null, dnd5e = 
     for (const ids of Object.values(pf2e)) for (const id of ids ?? []) add(id);
     add(pf2eSubclass);
   } else if (system === "dnd5e") {
-    // The 2024 packs first: Quest Board's own 5e content is the 2024 rules.
+    // The 2024 packs first: Wayside Table's own 5e content is the 2024 rules.
     for (const edition of ["2024", "2014"]) for (const spec of Object.values(dnd5e)) for (const id of spec?.[edition] ?? []) add(id);
   }
   return out;

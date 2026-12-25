@@ -24,7 +24,7 @@ def boris() -> dict:
     return json.loads((FIXTURES / "boris.json").read_text())
 
 
-#: Boris as a Quest Board sheet.
+#: Boris as a Wayside Table sheet.
 DATA = {
     "name": "Boris Pawlowski",
     "descriptor": "Washed-up",

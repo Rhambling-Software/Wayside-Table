@@ -1,7 +1,7 @@
 # Foundry Honey Heist fixtures
 
-`boris.json` is an invented bear, "Boris Pawlowski", in the shape the Quest
-Board module reports for a `honey-heist` actor (the paths
+`boris.json` is an invented bear, "Boris Pawlowski", in the shape the Wayside
+Table module reports for a `honey-heist` actor (the paths
 `honeyheist_character.ACTOR_PATHS` picks).
 
 It was **built by hand** from the data model of the MIT-licensed system

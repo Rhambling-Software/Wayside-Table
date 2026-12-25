@@ -330,7 +330,7 @@ describe("the series card · changing the rule", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(
-      await screen.findByText(/Quest Board didn’t save the change: the server didn’t answer\. The series is as it was\./),
+      await screen.findByText(/Wayside Table didn’t save the change: the server didn’t answer\. The series is as it was\./),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Time")).toBeInTheDocument();
   });
@@ -442,7 +442,7 @@ describe("the series card · stopping it", () => {
     const dialog = await stopIt(user);
     await user.click(
       within(dialog).getByLabelText(
-        "Also cancel the upcoming sessions it made. Quest Board couldn’t list them.",
+        "Also cancel the upcoming sessions it made. Wayside Table couldn’t list them.",
       ),
     );
     await user.click(within(dialog).getByRole("button", { name: "Stop the series" }));
@@ -458,7 +458,7 @@ describe("the series card · stopping it", () => {
     await user.click(within(dialog).getByRole("button", { name: "Stop the series" }));
 
     expect(
-      await screen.findByText(/Quest Board didn’t stop the series: the server didn’t answer\. The series is still running\./),
+      await screen.findByText(/Wayside Table didn’t stop the series: the server didn’t answer\. The series is still running\./),
     ).toBeInTheDocument();
   });
 });
@@ -515,7 +515,7 @@ describe("taking a session out of its series", () => {
     await user.click(within(dialog).getByRole("button", { name: "Take it out" }));
 
     expect(
-      await screen.findByText(/Quest Board didn’t take it out of the series: the server didn’t answer\. It’s still in the series\./),
+      await screen.findByText(/Wayside Table didn’t take it out of the series: the server didn’t answer\. It’s still in the series\./),
     ).toBeInTheDocument();
   });
 });

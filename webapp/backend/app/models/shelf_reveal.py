@@ -65,7 +65,7 @@ REVEAL_TARGETS = (
     REVEAL_TARGET_SCREEN,
 )
 #: Recorded in ``targets`` but never chosen by a client, so not in
-#: ``REVEAL_TARGETS`` (#1382, D389): ``foundry`` is a reveal Quest Board also made
+#: ``REVEAL_TARGETS`` (#1382, D389): ``foundry`` is a reveal Wayside Table also made
 #: a journal of in the world; ``from_foundry`` is one the GM showed in Foundry.
 REVEAL_TARGET_FOUNDRY = "foundry"
 REVEAL_TARGET_FROM_FOUNDRY = "from_foundry"
@@ -161,7 +161,7 @@ class ShelfReveal(Base):
     # The bot's own post, if this reveal went to Discord (O10, lane 10 PR 4b).
     # Set by ``POST /api/bot/reveals/{id}/message`` right after the bot posts
     # the embed, so ``revoke_reveal`` knows what to delete when the GM takes
-    # the card back down. NULL for a reveal shown only in Quest Board.
+    # the card back down. NULL for a reveal shown only in Wayside Table.
     discord_message_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     discord_channel_id: Mapped[str | None] = mapped_column(Text, nullable=True)
 

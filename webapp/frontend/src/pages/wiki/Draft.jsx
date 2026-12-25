@@ -262,14 +262,14 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
   const round = (draft.iteration_count ?? 0) + 1;
   if (pageMoved) {
     return (
-      <Banner kind="warn" title="Quest Board didn’t change the page">
+      <Banner kind="warn" title="Wayside Table didn’t change the page">
         {pageMoved}
       </Banner>
     );
   }
   if (approveFailed) {
     return (
-      <Banner kind="warn" title="Quest Board didn’t change the page" actions={<Button size="sm" onClick={onApprove} busy={busy === "approve"}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table didn’t change the page" actions={<Button size="sm" onClick={onApprove} busy={busy === "approve"}>Try again</Button>}>
         <span>{typeof approveFailed === "string" ? approveFailed : "Approving didn’t go through."}</span> The draft is still here, as it was.
       </Banner>
     );
@@ -727,7 +727,7 @@ export default function Draft() {
         setStalled(false);
         setPollEpoch((n) => n + 1);
       } catch (e) {
-        setActionError(`Quest Board couldn’t send it back. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
+        setActionError(`Wayside Table couldn’t send it back. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
       }
     });
 
@@ -773,7 +773,7 @@ export default function Draft() {
             `Not stuck yet: it started ${minutes} minute${minutes === 1 ? "" : "s"} ago, and a draft gets 15 before it can be started over.`,
           );
         } else {
-          setTooSoon("Quest Board couldn’t start it over. Try again.");
+          setTooSoon("Wayside Table couldn’t start it over. Try again.");
         }
       }
     });
@@ -786,7 +786,7 @@ export default function Draft() {
         setGone({ to: suggestionId ? `/campaigns/${campaignId}/wiki/proposals` : pagePath });
       } catch {
         setThrowOpen(false);
-        setActionError("Quest Board couldn’t throw it away. The draft is still here. Try again.");
+        setActionError("Wayside Table couldn’t throw it away. The draft is still here. Try again.");
       }
     });
 
@@ -799,7 +799,7 @@ export default function Draft() {
         await startLoreDraft(campaignId, entryId, { mode: "generate_statblock" });
         setAttempt((n) => n + 1);
       } catch (e) {
-        setActionError(`Quest Board couldn’t start the stat block. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
+        setActionError(`Wayside Table couldn’t start the stat block. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
       }
     });
 

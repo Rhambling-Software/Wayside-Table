@@ -1,6 +1,6 @@
 """The party ledger and Foundry (#1464, D373, D374).
 
-Foundry is the source of truth: Quest Board sends *changes* (coins by the
+Foundry is the source of truth: Wayside Table sends *changes* (coins by the
 difference, the ledger's own items), coins changed in Foundry come back as
 ledger entries by themselves, and items Foundry shows that the ledger doesn't
 become suggestions the GM decides.
@@ -228,7 +228,7 @@ async def test_a_report_while_quest_boards_coins_are_with_foundry_writes_nothing
     assert await movements(db, character, "change") == []
 
 
-# ── Quest Board's gold goes to Foundry as a change ───────────────────────────
+# ── Wayside Table's gold goes to Foundry as a change ───────────────────────────
 
 
 async def test_gold_for_a_linked_character_goes_as_a_difference_and_coalesces(

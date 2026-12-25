@@ -356,7 +356,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     const user = userEvent.setup();
     sheets.previewLevelUp.mockRejectedValueOnce(refused(500, "Server error"));
     renderAt();
-    expect(await screen.findByText("Quest Board couldn’t load the level", {}, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load the level", {}, WAIT)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Hit points" })).toBeInTheDocument();
   });

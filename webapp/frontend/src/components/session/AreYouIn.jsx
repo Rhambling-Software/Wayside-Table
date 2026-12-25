@@ -76,7 +76,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
           ) : answer.failed ? (
             <Banner
               kind="warn"
-              title="Quest Board couldn’t save your answer"
+              title="Wayside Table couldn’t save your answer"
               className={saidClass}
               actions={
                 <Button size="sm" onClick={answer.retry}>

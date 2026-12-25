@@ -1,4 +1,4 @@
-"""Quest Board Bot — entry point.
+"""Wayside Table Bot — entry point.
 
 Starts two concurrent services:
   1. Discord gateway client (discord.py) — handles reactions, slash commands,
@@ -150,7 +150,7 @@ async def _recover_and_announce(bot) -> None:
 
     Order matters: the announcement reports what recovery actually achieved —
     "the audio was recovered and is being transcribed" is a different message
-    from "it is safe but has not reached Quest Board yet", and only the second
+    from "it is safe but has not reached Wayside Table yet", and only the second
     pass can tell which is true.
 
     Neither call raises by contract; both are wrapped anyway because this runs
@@ -169,11 +169,11 @@ async def _recover_and_announce(bot) -> None:
 
 
 class QuestBoardBot(commands.Bot):
-    """Discord bot client with Quest Board API client attached."""
+    """Discord bot client with Wayside Table API client attached."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        # Links in posts must point at Quest Board's own host (#1166). The
+        # Links in posts must point at Wayside Table's own host (#1166). The
         # placeholder default is not an address anyone chose, so it is no rule.
         public = str(settings.questboard_public_url or "")
         faces.set_app_host(None if "questboard.example.com" in public else public)
@@ -269,7 +269,7 @@ class QuestBoardBot(commands.Bot):
             )
 
     async def _apply_remote_settings(self) -> None:
-        """Confirm connectivity to Quest Board at startup.
+        """Confirm connectivity to Wayside Table at startup.
 
         Whisper/LLM configuration is managed entirely by the backend; the bot
         has no local AI settings to override.  This call is retained so we get
@@ -277,10 +277,10 @@ class QuestBoardBot(commands.Bot):
         """
         try:
             await self.api.get_bot_settings()
-            log.info("Quest Board API reachable — bot settings confirmed.")
+            log.info("Wayside Table API reachable — bot settings confirmed.")
         except Exception as exc:
             log.warning(
-                "Could not fetch bot settings from Quest Board at startup: %s", exc
+                "Could not fetch bot settings from Wayside Table at startup: %s", exc
             )
 
     async def close(self) -> None:
@@ -307,7 +307,7 @@ class QuestBoardBot(commands.Bot):
 
 
 async def _build_web_app(bot: QuestBoardBot) -> web.Application:
-    """Build the aiohttp app that receives incoming calls from Quest Board."""
+    """Build the aiohttp app that receives incoming calls from Wayside Table."""
 
     # Pin the request body cap explicitly (this matches aiohttp's own default)
     # so a future aiohttp default change or refactor can't silently drop it —
@@ -356,7 +356,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         return web.json_response({"discord": "starting", "features": features})
 
     async def notify(request: web.Request) -> web.Response:
-        """Receive a notification event from Quest Board's Celery tasks.
+        """Receive a notification event from Wayside Table's Celery tasks.
 
         Validates the X-Bot-Key header, then dispatches an on_bot_notify
         event on the Discord bot so the notifications cog can handle it.
@@ -520,7 +520,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
                 guild_id,
                 channel_id or None,
                 seconds=seconds,
-                campaign_name=str(body.get("campaign_name") or "Quest Board"),
+                campaign_name=str(body.get("campaign_name") or "Wayside Table"),
                 started_by=str(body.get("started_by") or ""),
                 chime_on=body.get("chime") is not False,
             )
@@ -542,7 +542,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         "sent" only when something was.
 
         Always 200 on a reachable bot; the verdict is in the body. A transport
-        error is Quest Board's to describe, and a Discord-side failure is not
+        error is Wayside Table's to describe, and a Discord-side failure is not
         the caller's fault, so neither is worth an HTTP error code here.
         """
         key = request.headers.get("X-Bot-Key", "")
@@ -614,7 +614,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         Internal HTTP, like ``/test-channel``: this backs Settings → Discord's
         server picker. The backend resolves *its own* signed-in user's
         verified Discord link before ever calling this — ``user_id`` is never
-        taken from Quest Board's client, only from that link — so the only
+        taken from Wayside Table's client, only from that link — so the only
         question left here is which of the bot's guilds that Discord account
         is actually in. Never a guild the bot is in but this user isn't: that
         would be handing one group's server list to another group's GM.
@@ -993,7 +993,7 @@ async def _run_discord_bot(bot: commands.Bot, token: str) -> bool:
             "Portal under Applications → your app → Bot → Privileged Gateway "
             "Intents (this bot needs SERVER MEMBERS INTENT; it does not need "
             "MESSAGE CONTENT INTENT), then restart the bot container. The "
-            "rest of Quest Board is unaffected."
+            "rest of Wayside Table is unaffected."
         )
         return False
     return True

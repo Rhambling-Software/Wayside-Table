@@ -412,7 +412,7 @@ async def save(
         ):
             raise HTTPException(
                 status_code=404,
-                detail="Quest Board can't find that page. Check the link and try again.",
+                detail="Wayside Table can't find that page. Check the link and try again.",
             )
         if reader.right(existing) != wiki_edit.EDIT:
             raise HTTPException(

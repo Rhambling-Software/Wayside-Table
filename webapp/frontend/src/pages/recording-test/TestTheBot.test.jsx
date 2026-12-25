@@ -212,7 +212,7 @@ describe("the result", () => {
     api.deleteRecordingTest.mockRejectedValue(new ApiError("down", 502));
     await reachResult(DONE);
     await userEvent.click(await screen.findByRole("button", { name: "Close" }));
-    expect(await screen.findByText("Quest Board couldn’t delete the test.")).toBeVisible();
+    expect(await screen.findByText("Wayside Table couldn’t delete the test.")).toBeVisible();
     expect(screen.getByRole("heading", { name: "The test worked" })).toBeInTheDocument();
   });
 
@@ -335,7 +335,7 @@ describe("the kept list", () => {
     await userEvent.click(within(row.closest("li")).getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
-    expect(await within(dialog).findByText("Quest Board couldn’t delete the test.")).toBeVisible();
+    expect(await within(dialog).findByText("Wayside Table couldn’t delete the test.")).toBeVisible();
   });
 });
 
@@ -344,10 +344,10 @@ it("says a running test could not be read, not that there is none (#1687)", asyn
   api.fetchRecordingTests.mockResolvedValue([running]);
   api.fetchRecordingTest.mockRejectedValueOnce(new Error("lost"));
   renderIt();
-  expect(await screen.findByText("Quest Board couldn’t load this test run.")).toBeInTheDocument();
+  expect(await screen.findByText("Wayside Table couldn’t load this test run.")).toBeInTheDocument();
   expect(screen.queryByRole("radio", { name: /Delete the results/ })).toBeNull();
   api.fetchRecordingTest.mockResolvedValue({ ...running, live: { elapsed_seconds: 4, heard: {} } });
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await waitFor(() => expect(screen.queryByText("Quest Board couldn’t load this test run.")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Wayside Table couldn’t load this test run.")).toBeNull());
   expect(screen.queryByRole("radio", { name: /Delete the results/ })).toBeNull();
 });

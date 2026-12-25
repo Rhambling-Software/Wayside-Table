@@ -66,7 +66,7 @@ async def test_import_without_the_affirmation_is_refused_with_the_text(
     )
     assert resp.status_code == 422
     body = resp.json()
-    # `detail` is a string, like every other error body in Quest Board — a
+    # `detail` is a string, like every other error body in Wayside Table — a
     # client that shows `detail` shows a sentence, not "[object Object]". The
     # wording to agree to travels beside it, not inside it.
     assert isinstance(body["detail"], str)

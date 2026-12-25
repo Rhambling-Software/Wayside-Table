@@ -1,4 +1,4 @@
-/* Quest Board custom icon set (#661).
+/* Wayside Table custom icon set (#661).
  *
  * Grid: viewBox 0 0 24 24, drawn inside 2-22. Every icon is one geometry that
  * looks.css renders three ways, so nothing here sets fill, stroke or style.

@@ -163,7 +163,7 @@ test.describe("J0 the harness works", () => {
     // reason a stranger who lands here is not stuck.
     await expect(
       page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {
-        name: "Quest Board",
+        name: "Wayside Table",
       }),
     ).toHaveAttribute("href", "/");
 

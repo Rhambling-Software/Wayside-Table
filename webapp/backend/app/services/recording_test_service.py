@@ -202,9 +202,9 @@ async def describe_heard(
     """``{"speakers": [{name, seconds}], "silent": [name], "unlinked": n}``.
 
     *speakers* and *silent* come from the bot, keyed by Discord id. A campaign
-    member with a verified Discord link is named by their Quest Board name;
+    member with a verified Discord link is named by their Wayside Table name;
     anyone else — a guest, a member who never linked — is counted, not named
-    ("someone not linked to Quest Board"), which is all the drawing says.
+    ("someone not linked to Wayside Table"), which is all the drawing says.
     """
     ids = {
         str(entry.get("discord_user_id") or entry.get("user_id") or "")
@@ -693,7 +693,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
             context=context,
         )
         prompt = (
-            f"Campaign: {campaign.name if campaign is not None else 'Quest Board'}\n\n"
+            f"Campaign: {campaign.name if campaign is not None else 'Wayside Table'}\n\n"
             + pronoun_notes
             + f"Transcript:\n{transcript}"
         )

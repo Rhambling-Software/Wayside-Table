@@ -80,7 +80,7 @@ export function SaveToWiki({ text, title: initialTitle = "", kind: initialKind =
       const entry = await createLoreEntry(campaignId, { entry_type: kind, title: title.trim(), body: text, ...fields });
       setState({ busy: false, error: null, saved: entry });
     } catch (err) {
-      setState({ busy: false, error: err?.message || "Quest Board couldn’t save it. Try again.", saved: null });
+      setState({ busy: false, error: err?.message || "Wayside Table couldn’t save it. Try again.", saved: null });
     }
   };
   return (
@@ -134,7 +134,7 @@ function AppendTo({ target, text }) {
       setState("failed");
     }
   };
-  if (state === "failed") return <Failed onRetry={append}>{target.title} has a draft waiting already, or Quest Board couldn’t save it.</Failed>;
+  if (state === "failed") return <Failed onRetry={append}>{target.title} has a draft waiting already, or Wayside Table couldn’t save it.</Failed>;
   return (
     <Button size="sm" busy={state === "busy"} onClick={append}>
       Append to {target.title}

@@ -232,7 +232,7 @@ function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
       onRemoved(file);
     } catch (err) {
       if (err?.status === 404) onRemoved(file);
-      else setProblem({ id: file.id, message: err?.message || "Quest Board couldn’t remove the file. Try again." });
+      else setProblem({ id: file.id, message: err?.message || "Wayside Table couldn’t remove the file. Try again." });
     } finally {
       setBusy(false);
     }
@@ -257,7 +257,7 @@ function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
         </p>
       )}
       {inUse && !loadFailed && excerpts === null && <Busy>Finding the lines that use it…</Busy>}
-      {inUse && loadFailed && <p className="faint">Quest Board couldn’t read the lines that use it.</p>}
+      {inUse && loadFailed && <p className="faint">Wayside Table couldn’t read the lines that use it.</p>}
       {excerpts && (
         <ul className="files__excerpts" aria-label="Where this file is used">
           {excerpts.map((page) => (
@@ -333,7 +333,7 @@ function Files({ campaignId }) {
   if (state.status === "loading") return <Busy>Counting the campaign’s files…</Busy>;
   if (state.status === "failed" && !state.data) {
     return (
-      <Banner kind="warn" title="Quest Board couldn’t load the files" actions={<Button onClick={load}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table couldn’t load the files" actions={<Button onClick={load}>Try again</Button>}>
         Nothing changed.
       </Banner>
     );
@@ -406,7 +406,7 @@ function Files({ campaignId }) {
             </div>
           </Fold>
           {state.status === "failed" && (
-            <Banner kind="warn" title="Quest Board couldn’t refresh the list" actions={<Button onClick={load}>Try again</Button>}>
+            <Banner kind="warn" title="Wayside Table couldn’t refresh the list" actions={<Button onClick={load}>Try again</Button>}>
               What’s shown may be out of date.
             </Banner>
           )}

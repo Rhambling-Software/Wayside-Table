@@ -983,7 +983,7 @@ class ContentNoticeContact:
     user, which is the point — a licences page that cannot name a contact is
     not much of a licences page.
 
-    Quest Board neither validates nor uses any of this. It does not send mail
+    Wayside Table neither validates nor uses any of this. It does not send mail
     here, it does not check that the address resolves, and it certainly does
     not decide what a notice arriving at it means. The operator publishes an
     address and answers what arrives.
@@ -1335,7 +1335,7 @@ async def get_bot_api_key(db: AsyncSession) -> str | None:
 
 
 async def get_bot_url(db: AsyncSession) -> str:
-    """Return the Questboard-bot HTTP URL.
+    """Return the Wayside Table-bot HTTP URL.
 
     Checks the database first; falls back to the QUESTBOARD_BOT_URL
     environment variable so existing deployments keep working.

@@ -735,7 +735,7 @@ async def test_a_series_that_does_not_exist_is_a_404(gm_client: AsyncClient):
 
     assert resp.status_code == 404
     assert resp.json() == {
-        "detail": "Quest Board can't find that series. Check the link and try again."
+        "detail": "Wayside Table can't find that series. Check the link and try again."
     }
 
 

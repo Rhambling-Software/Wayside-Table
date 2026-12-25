@@ -370,7 +370,7 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
         </div>
       )}
       {apply.failed && (
-        <InlineError>{apply.error?.message || "Quest Board couldn’t convert the sheet. Nothing has changed. Try again."}</InlineError>
+        <InlineError>{apply.error?.message || "Wayside Table couldn’t convert the sheet. Nothing has changed. Try again."}</InlineError>
       )}
     </Modal>
   );

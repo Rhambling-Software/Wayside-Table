@@ -251,7 +251,7 @@ function NotHere() {
 function CouldNotLoad({ onRetry }) {
   return (
     <Doc className="qb qb-sess" label="Session">
-      <h1>Quest Board couldn’t load this session</h1>
+      <h1>Wayside Table couldn’t load this session</h1>
       <Banner
         kind="warn"
         title="Something went wrong on our side"
@@ -473,7 +473,7 @@ export default function SessionPage({ tab = "read" }) {
         setVoteError(
           e?.status === 422
             ? e.message
-            : "Quest Board couldn’t start the vote. The times and the answers are as they were. Try again.",
+            : "Wayside Table couldn’t start the vote. The times and the answers are as they were. Try again.",
         );
         return;
       }
@@ -522,7 +522,7 @@ export default function SessionPage({ tab = "read" }) {
       act(
         "confirm",
         {
-          title: `Quest Board couldn’t confirm ${label}`,
+          title: `Wayside Table couldn’t confirm ${label}`,
           body: `Something went wrong on our side. ${still}`,
         },
         () => confirmSession(session.id, slot?.id ?? null),
@@ -531,7 +531,7 @@ export default function SessionPage({ tab = "read" }) {
       act(
         "move",
         {
-          title: `Quest Board couldn’t move ${label}`,
+          title: `Wayside Table couldn’t move ${label}`,
           body: "It’s where it was, and every answer is kept. Try again.",
         },
         (token = session.updated_at) =>
@@ -690,8 +690,8 @@ export default function SessionPage({ tab = "read" }) {
             await act(
               "cancel",
               {
-                title: `Quest Board couldn’t cancel ${label}`,
-                body: "It’s still on, and Quest Board hasn’t told anyone. Try again.",
+                title: `Wayside Table couldn’t cancel ${label}`,
+                body: "It’s still on, and Wayside Table hasn’t told anyone. Try again.",
               },
               () => cancelSession(session.id, reason),
             );
@@ -721,7 +721,7 @@ export default function SessionPage({ tab = "read" }) {
               setDeleteError(
                 e?.status === 409
                   ? e.message
-                  : "Quest Board couldn’t delete the session. It’s still here. Try again.",
+                  : "Wayside Table couldn’t delete the session. It’s still here. Try again.",
               );
               setBusy(null);
               return;
@@ -740,7 +740,7 @@ export default function SessionPage({ tab = "read" }) {
           onMark={async () => {
             await act(
               "played",
-              { title: `Quest Board couldn’t mark ${label} as played`, body: still },
+              { title: `Wayside Table couldn’t mark ${label} as played`, body: still },
               () => completeSession(session.id),
             );
             setAsking(null);
@@ -757,8 +757,8 @@ export default function SessionPage({ tab = "read" }) {
             await act(
               "putback",
               {
-                title: `Quest Board couldn’t put ${label} back on the calendar`,
-                body: "It’s still canceled, and Quest Board hasn’t told anyone. Try again.",
+                title: `Wayside Table couldn’t put ${label} back on the calendar`,
+                body: "It’s still canceled, and Wayside Table hasn’t told anyone. Try again.",
               },
               () => uncancelSession(session.id),
             );

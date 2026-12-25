@@ -114,7 +114,7 @@ export function ArcsDrawer({ open, reopen, onBeat }) {
     <>
       {open.failed && (
         <InlineError onRetry={open.reload}>
-          Quest Board couldn’t load the arcs.{open.rows ? " The list may be out of date." : ""}
+          Wayside Table couldn’t load the arcs.{open.rows ? " The list may be out of date." : ""}
         </InlineError>
       )}
       {open.rows == null ? (
@@ -160,14 +160,14 @@ export function QuestsDrawer({ open }) {
       setState({ busy: false, error: null });
       open.reload();
     } catch (err) {
-      setState({ busy: false, error: err?.message || "Quest Board couldn’t add it. Try again." });
+      setState({ busy: false, error: err?.message || "Wayside Table couldn’t add it. Try again." });
     }
   };
   return (
     <>
       {open.failed && (
         <InlineError onRetry={open.reload}>
-          Quest Board couldn’t load the quests.{open.rows ? " The list may be out of date." : ""}
+          Wayside Table couldn’t load the quests.{open.rows ? " The list may be out of date." : ""}
         </InlineError>
       )}
       {open.rows == null ? (

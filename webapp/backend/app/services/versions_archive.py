@@ -7,7 +7,7 @@ import (#1652). So:
 
 * the newest version that is the text showing says so (``"current": true``) in
   place of the text. An import honours one mark for each text, so a small file
-  cannot ask for a long text many times over. An older Quest Board does not
+  cannot ask for a long text many times over. An older Wayside Table does not
   read such a version, and records the text showing as it does for a file
   without versions;
 * if ``data.json`` would still be larger than an import reads, the oldest
@@ -145,6 +145,6 @@ def readme_too_large(data: dict) -> list[str]:
         "",
         f"Its `data.json` is {megabytes(json_size(data))}, and an import reads up "
         f"to {megabytes(archive_zip.DATA_JSON_MAX_BYTES)}. Everything in the "
-        "campaign is here to read and keep, but Quest Board will refuse the "
+        "campaign is here to read and keep, but Wayside Table will refuse the "
         "file.",
     ]

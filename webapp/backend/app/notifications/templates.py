@@ -1,6 +1,6 @@
 """The one email template (lane 10 PR 3, #736, D154).
 
-Every email Quest Board sends — a notification, a recap, a calendar invite, the
+Every email Wayside Table sends — a notification, a recap, a calendar invite, the
 admin test — used to build its own HTML by hand, each with its own heading
 style, its own footer wording and its own idea of what "unsubscribe" meant.
 That drifted (headline 2/EX-039..043 in the survey): three different footer
@@ -17,7 +17,7 @@ one-click stop link, or nothing (the admin's test email, which nobody
 
 Kept deliberately plain — inline styles, no external stylesheet, no images —
 because a mail client is not a browser and an inbox is not a place to spend a
-design budget; the brand line at the top is the whole of Quest Board's
+design budget; the brand line at the top is the whole of Wayside Table's
 identity here.
 """
 
@@ -36,7 +36,7 @@ class EmailButton:
 def brand_line() -> str:
     return (
         "<div style='font-size:13px;color:#888;letter-spacing:.05em;"
-        "text-transform:uppercase;margin-bottom:16px;'>Quest Board</div>"
+        "text-transform:uppercase;margin-bottom:16px;'>Wayside Table</div>"
     )
 
 
@@ -57,7 +57,7 @@ def render(
     ``buttons`` is the answer-from-email row (O8) — several short buttons side
     by side, offered instead of, never alongside, ``button``. A ``heading``
     of ``None`` leaves the heading out: a notification's one line is its
-    whole message, and a heading saying "Quest Board" under the brand line
+    whole message, and a heading saying "Wayside Table" under the brand line
     only repeated it (EX-040's drawing has the brand, then the body).
     """
     button_html = ""

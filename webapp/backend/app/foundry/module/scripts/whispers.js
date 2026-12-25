@@ -61,7 +61,7 @@ export function createWhispers(deps) {
     if (r.kind === "set_play") return undefined;
     // Showing a map to the GM is silent too (D20).
     if (r.kind === "view_scene") return undefined;
-    // A character made from Quest Board is the GM's until someone gives its
+    // A character made from Wayside Table is the GM's until someone gives its
     // player Owner (the module never writes ownership): say so.
     if (r.kind === "create_character") return whisper("CharacterArrived", { name: r.name });
     if (r.revoke) return whisper("TakenBack", { name: r.name });

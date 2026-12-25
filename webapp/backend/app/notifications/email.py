@@ -32,8 +32,8 @@ logger = logging.getLogger(__name__)
 #: The fixed half of every footer: why you got this at all. The unsubscribe
 #: half (a stop link, or nothing) is appended by each send_* method, which is
 #: the one that knows the token.
-_WHY_NOTIFICATION = "Sent by Quest Board because something you asked about changed."
-_WHY_RECAP = "Sent by Quest Board because you're on a session's attendance list."
+_WHY_NOTIFICATION = "Sent by Wayside Table because something you asked about changed."
+_WHY_RECAP = "Sent by Wayside Table because you're on a session's attendance list."
 
 
 def _stop_html(stop_url: str | None, plain: str) -> str:
@@ -61,7 +61,7 @@ def build_notification_email(
     return render(
         heading=None,
         body_html=body_html,
-        button=None if answer else EmailButton("Open it in Quest Board", url_safe),
+        button=None if answer else EmailButton("Open it in Wayside Table", url_safe),
         buttons=answer,
         footer_html=footer(
             why=_WHY_NOTIFICATION,
@@ -277,7 +277,7 @@ class EmailNotificationBackend:
             stop_url=stop_url,
         )
         subject_title = session_title.replace("\r", " ").replace("\n", " ")
-        subject = f"[Quest Board] Session recap: {subject_title}"
+        subject = f"[Wayside Table] Session recap: {subject_title}"
         # Unlike every other send_* here, a recap's failure must reach its
         # caller: ``send_recap_email`` records per-recipient success/failure
         # on the session (#380), which a swallowed exception would lie about.

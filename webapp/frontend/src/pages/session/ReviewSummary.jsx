@@ -163,7 +163,7 @@ export default function ReviewSummary({
         <Banner
           kind="warn"
           className="sess-rev__failed"
-          title="Quest Board couldn’t start the rewrite"
+          title="Wayside Table couldn’t start the rewrite"
           actions={
             <Button size="sm" busy={rewrite.busy} onClick={rewrite.again}>
               Try again
@@ -187,7 +187,7 @@ export default function ReviewSummary({
             <Banner
               kind="warn"
               className="sess-rev__failed"
-              title={conflict ? "The summary changed while you were editing" : "Quest Board couldn’t save the summary"}
+              title={conflict ? "The summary changed while you were editing" : "Wayside Table couldn’t save the summary"}
               actions={
                 conflict ? (
                   <Button size="sm" onClick={saveAnyway}>
@@ -234,7 +234,7 @@ export default function ReviewSummary({
 
       {approve.place === "summary" && approve.failed && !editing && (
         <ApprovalFailed approve={approve}>
-          The summary is still waiting for you, and Quest Board hasn’t posted or published anything.
+          The summary is still waiting for you, and Wayside Table hasn’t posted or published anything.
         </ApprovalFailed>
       )}
 

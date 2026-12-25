@@ -144,7 +144,7 @@ function Ownership({ campaignId, campaign }) {
           {members.failed ? (
             <Banner
               kind="warn"
-              title="Quest Board couldn’t load the campaign’s members"
+              title="Wayside Table couldn’t load the campaign’s members"
               actions={
                 <Button size="sm" onClick={members.retry}>
                   Try again
@@ -197,7 +197,7 @@ function Ownership({ campaignId, campaign }) {
             {live.failed ? (
               <Banner
                 kind="warn"
-                title="Quest Board couldn’t load the ownership offer"
+                title="Wayside Table couldn’t load the ownership offer"
                 actions={
                   <Button size="sm" onClick={live.retry}>
                     Try again
@@ -235,7 +235,7 @@ function Ownership({ campaignId, campaign }) {
             </Banner>
             {cancel.failed && (
               <InlineError onRetry={cancel.retry}>
-                Quest Board couldn’t cancel the offer. It’s still open.
+                Wayside Table couldn’t cancel the offer. It’s still open.
               </InlineError>
             )}
           </Section>
@@ -253,7 +253,7 @@ function Ownership({ campaignId, campaign }) {
                 <>
                   {" "}
                   <b>On this server a campaign takes 1 of its owner’s campaign slots</b>, so
-                  Quest Board may ask whoever you choose to add one before they can accept.
+                  Wayside Table may ask whoever you choose to add one before they can accept.
                 </>
               )}
             </p>
@@ -293,7 +293,7 @@ function Ownership({ campaignId, campaign }) {
               </Select>
               {make.failed && (
                 <InlineError onRetry={make.retry}>
-                  Quest Board couldn’t make the offer. You still own the campaign.
+                  Wayside Table couldn’t make the offer. You still own the campaign.
                 </InlineError>
               )}
               <FormActions>

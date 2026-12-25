@@ -61,7 +61,7 @@ export default function NextSheet() {
       <Doc className="qb qb-prep" label={LABEL} title={LABEL}>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load prep"
+          title="Wayside Table couldn’t load prep"
           actions={
             <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
               Try again

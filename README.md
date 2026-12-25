@@ -1,6 +1,6 @@
-# Quest Board
+# Wayside Table
 
-Quest Board is a self-hosted hub for tabletop RPG groups. It brings scheduling, Discord coordination, session recording and summaries, the campaign wiki and character sheets into one place, instead of spreading them across calendars, chat logs and wikis.
+Wayside Table, formerly Quest Board, is a self-hosted hub for tabletop RPG groups. It brings scheduling, Discord coordination, session recording and summaries, the campaign wiki and character sheets into one place, instead of spreading them across calendars, chat logs and wikis.
 
 ## Read this first
 
@@ -8,7 +8,7 @@ Quest Board is a self-hosted hub for tabletop RPG groups. It brings scheduling, 
 - [Development guide](docs/DEVELOPMENT.md)
 - [OIDC, Discord and Foundry integrations](docs/INTEGRATIONS.md)
 - [API reference](docs/API.md)
-- [Roadmap](https://git.rhoving.com/rbrooks/Quest-Board/milestones): open work is tracked in Forgejo milestones and issues
+- [Roadmap](https://git.rhoving.com/rbrooks/Wayside-Table/milestones): open work is tracked in Forgejo milestones and issues
 - [Completed roadmap work](docs/ROADMAP-COMPLETED.md)
 
 The links above are for whoever runs the deployment. The guides for GMs and
@@ -22,7 +22,7 @@ link works before the reader has an account. Their source is
 - Session scheduling in vote, direct and tentative modes, with a voting grid for each session. A GM can confirm any proposed time, not only the top vote.
 - Reminders for each campaign, with configurable offsets, delivered through the Discord bot or a webhook
 - Discord reaction voting, attendance RSVP, account linking, and bot commands such as `/next`, `/recap`, `/note`, `/ask` and `/record`
-- Session recording, two ways. The Discord bot records each speaker on their own track. For a table in one room, the browser records from a device microphone, or takes a file, and the GM names the voices before the summary is written. Quest Board transcribes the audio, a GM reviews and approves it, and an AI writes the summary.
+- Session recording, two ways. The Discord bot records each speaker on their own track. For a table in one room, the browser records from a device microphone, or takes a file, and the GM names the voices before the summary is written. Wayside Table transcribes the audio, a GM reviews and approves it, and an AI writes the summary.
 - In-person tables: a TV or tablet at `/screen`, paired by a code and needing no sign-in, shows handouts, the turn order, and the table's lines and veils. The GM runs turns in Table mode, or follows Foundry's combat. Handouts print for a table without devices.
 - Session pages with private player notes, notes shared by the GM, calendar export links and attendance tracking, on dashboards that fit a phone
 - Campaign journals that combine session history, recaps and public notes into one readable record
@@ -33,11 +33,11 @@ link works before the reader has an account. Their source is
 - Approved session recordings turn into wiki suggestions and relationship updates that a GM reviews before anything changes
 - A GM Workbench of AI tools that draw on the campaign: read-aloud descriptions, rumor mills, random tables, loot parcels, instant NPCs, session prep sheets and story-arc suggestions. A GM reviews all of it before it reaches the wiki.
 - A Session Reference Shelf for live play: a board of generated content and pinned wiki pages that keeps the positions you drop them in, with cards you can read at a glance, a "now playing" spotlight, Ctrl-K search, named scenes to switch between, and a note on each card for tonight
-- Reveal to the table, which shows a card's player-safe side to your players in Quest Board, on the shared screen or as a Discord embed. The rest of the card stays GM-only.
+- Reveal to the table, which shows a card's player-safe side to your players in Wayside Table, on the shared screen or as a Discord embed. The rest of the card stays GM-only.
 - An end-of-session sweep for tonight's improvised content. A GM promotes each card to the wiki with an AI draft, carries it to the next session, or discards it. The next session opens with a recap, the open threads and the cards carried over.
 - Character sheets for Pathfinder 2e, D&D 5e and Honey Heist, laid out like the official paper sheets, with level-up and the campaign's optional rules
 - Foundry VTT: pair a world, then send NPCs, creatures, wiki pages and characters to it, keep linked sheets in step both ways, record what happens at play, and carry Foundry's combat into Turns
-- A rules library and content packs: import content you hold (Foundry, 5etools, Open5e, Dungeon Master's Vault or Quest Board's own format) or fetch an SRD starter pack
+- A rules library and content packs: import content you hold (Foundry, 5etools, Open5e, Dungeon Master's Vault or Wayside Table's own format) or fetch an SRD starter pack
 - A name generator and Fill it in, which makes up people, places and companies for the GM
 
 ## Production quick start
@@ -45,8 +45,8 @@ link works before the reader has an account. Their source is
 ### 1. Clone and configure
 
 ```bash
-git clone https://git.rhoving.com/rbrooks/Quest-Board.git quest-board
-cd quest-board
+git clone https://git.rhoving.com/rbrooks/Wayside-Table.git wayside-table
+cd wayside-table
 cp .env.example .env
 ```
 
@@ -90,7 +90,7 @@ It:
 
 ### 4. Put it behind a reverse proxy
 
-Quest Board expects external TLS termination. Point your reverse proxy at the frontend HTTP port exposed by the stack.
+Wayside Table expects external TLS termination. Point your reverse proxy at the frontend HTTP port exposed by the stack.
 
 ### 5. Finish app configuration
 
@@ -102,7 +102,7 @@ See [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/INTEGRATIONS.md](docs/INT
 
 ## Privacy and data retention
 
-Quest Board records voice sessions, so you decide how long it keeps the raw
+Wayside Table records voice sessions, so you decide how long it keeps the raw
 audio and the transcripts. An administrator sets the policy for the whole
 instance under Admin → Recording & retention. A campaign can override it in its
 Settings → Recording, up to the instance cap. A campaign that leaves a field
@@ -180,7 +180,7 @@ Common operations:
 ## Container images
 
 Each tagged release publishes versioned `backend`, `frontend` and `bot` images
-to the Forgejo container registry (`git.rhoving.com/rbrooks/quest-board-*`). You
+to the Forgejo container registry (`git.rhoving.com/rbrooks/wayside-table-*`). You
 can pin a deployment to exactly what was tested, and roll back by changing the
 tag instead of rebuilding from source. See
 [docs/OPERATIONS.md → Running from Published Images](docs/OPERATIONS.md#running-from-published-images).

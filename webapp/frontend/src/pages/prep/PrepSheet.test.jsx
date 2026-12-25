@@ -218,7 +218,7 @@ describe("the sheet", () => {
   it("says it would not load, and tries again (PR-006, PR-061)", async () => {
     prepApi.fetchPrepSheet.mockRejectedValueOnce(new ApiError("Server error", 500));
     renderAt();
-    expect(await screen.findByText("Quest Board couldn’t load this sheet")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load this sheet")).toBeInTheDocument();
     expect(screen.getByText("Nothing on it has been lost.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await heading("Prep — Session 14")).toBeInTheDocument();
@@ -268,12 +268,12 @@ describe("saving itself (D40)", () => {
     });
   });
 
-  it("keeps the words and says so when Quest Board cannot be reached (PR-065)", async () => {
+  it("keeps the words and says so when Wayside Table cannot be reached (PR-065)", async () => {
     prepApi.savePrepSheet.mockRejectedValue(new TypeError("Failed to fetch"));
     renderAt();
     const want = await screen.findByRole("textbox", { name: "What I want from this session" });
     await userEvent.type(want, " Quickly.");
-    expect(await screen.findByText(/Quest Board can’t be reached/, {}, SAVED)).toBeInTheDocument();
+    expect(await screen.findByText(/Wayside Table can’t be reached/, {}, SAVED)).toBeInTheDocument();
     expect(screen.getAllByText("Not saved yet").length).toBeGreaterThan(0);
     expect(want).toHaveValue("Get them to Kettlebridge before dusk. Quickly.");
   });
@@ -354,7 +354,7 @@ describe("the plan (D38)", () => {
       sheet({ plan_run: { id: "run-p", status: "failed", error: "timeout", created_at: "2026-09-24T08:00:00Z" } }),
     );
     renderAt();
-    expect(await screen.findByText("Quest Board couldn’t draft the plan")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t draft the plan")).toBeInTheDocument();
     expect(screen.getByText(/The sheet above is untouched\./)).toBeInTheDocument();
   });
 
@@ -696,7 +696,7 @@ describe("the Shelf section (D43)", () => {
     scenesApi.deleteScene.mockResolvedValueOnce({ ...TWO_SCENES[0], deleted: true });
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Delete The coast road" }));
-    expect(await screen.findByText("Quest Board couldn’t delete The coast road")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t delete The coast road")).toBeInTheDocument();
     expect(screen.getByText("It is still there, with its cards in it.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "The coast road" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));

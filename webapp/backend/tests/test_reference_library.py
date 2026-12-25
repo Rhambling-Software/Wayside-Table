@@ -262,7 +262,7 @@ async def test_admin_browse_entry_from_another_pack_is_404(
     resp = await admin_client.get(f"{_admin(one)}/{entry.id}")
     assert resp.status_code == 404
     assert resp.json() == {
-        "detail": "Quest Board can't find that reference entry. Check the link and try again."
+        "detail": "Wayside Table can't find that reference entry. Check the link and try again."
     }
     assert (await admin_client.get(f"{_admin(one)}/page")).json()["total"] == 0
 

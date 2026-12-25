@@ -968,7 +968,7 @@ def test_an_entry_not_stored_or_deflated_is_refused_before_any_read(
     )
     with pytest.raises(Refused) as refused:
         Archive.from_bytes(content)
-    assert "compressed in a way a Quest Board export never uses" in str(refused.value)
+    assert "compressed in a way a Wayside Table export never uses" in str(refused.value)
 
 
 def test_a_bzip2_bomb_is_refused_without_decompressing():

@@ -1,4 +1,4 @@
-"""A Quest Board scene and its Foundry map (#689, D383, D386).
+"""A Wayside Table scene and its Foundry map (#689, D383, D386).
 
 Four things, none of which moves a player:
 

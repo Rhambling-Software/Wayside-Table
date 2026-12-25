@@ -124,7 +124,7 @@ function HighlightForm({ start, names, submit, busy, error, onSubmit, onCancel }
         onChange={set("text")}
       />
       {error && (
-        <Banner kind="warn" className="sess-rev__failed" title={submit === "Add it" ? "Quest Board couldn’t add the highlight" : "Quest Board couldn’t save the highlight"}>
+        <Banner kind="warn" className="sess-rev__failed" title={submit === "Add it" ? "Wayside Table couldn’t add the highlight" : "Wayside Table couldn’t save the highlight"}>
           {error.status === 422 && error.message ? error.message : "Something went wrong on our side — try again."}
         </Banner>
       )}
@@ -313,7 +313,7 @@ export default function ReviewHighlights({ session, members, read }) {
           {lotn.total_votes ? "It was a tie." : "No one voted."} Pick the line of the night.
         </p>
       )}
-      {line.failed && <InlineError>Quest Board couldn’t save that change. Try again.</InlineError>}
+      {line.failed && <InlineError>Wayside Table couldn’t save that change. Try again.</InlineError>}
       {bestFirst(items, bestId).map((h) =>
         editing === h.id ? (
           <HighlightForm
@@ -380,7 +380,7 @@ export default function ReviewHighlights({ session, members, read }) {
               : `“${short(deleting.text)}” is taken off this session and off Highlights. The players stop seeing it.`}
           </p>
           {remove.failed && (
-            <Banner kind="warn" className="sess-q__failed" title="Quest Board couldn’t delete the highlight">
+            <Banner kind="warn" className="sess-q__failed" title="Wayside Table couldn’t delete the highlight">
               Something went wrong on our side. It is still there — try again.
             </Banner>
           )}

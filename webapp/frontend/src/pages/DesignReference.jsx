@@ -50,7 +50,7 @@ export default function DesignReference() {
     <div className={cx("qb design", table && "tablemode")}>
       <header className="design__head">
         <div>
-          <span className="label">Quest Board · the design system</span>
+          <span className="label">Wayside Table · the design system</span>
           <h1>Every component, every state</h1>
           <p className="muted">
             {SPECS.length} components, {SPECS.reduce((n, s) => n + s.states.length, 0)} states. The

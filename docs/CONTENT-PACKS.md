@@ -1,15 +1,15 @@
 # Content packs
 
-Quest Board ships no monsters, no spells and no rulebook. The one exception is
+Wayside Table ships no monsters, no spells and no rulebook. The one exception is
 its built-in character sheets: their fields, sums and short rule texts come
 from open material (for D&D 5e, the SRD 5.2.1 under CC-BY-4.0), and each
 sheet carries its own license notice. For everything else it has an importer. You load content **you** hold, in a format
-you already have it in. Quest Board records where it came from, shows the
+you already have it in. Wayside Table records where it came from, shows the
 license notice it carries, searches it locally, and exports only what may be
 exported.
 
 This is a deliberate choice about liability, not a limitation waiting to be
-lifted. Bundling a bestiary would make the operator of every Quest Board
+lifted. Bundling a bestiary would make the operator of every Wayside Table
 instance a distributor of it. Importing one makes the operator a host of
 something that somebody else affirmed they were entitled to load. An operator
 can act from that position when a rightsholder writes in.
@@ -69,15 +69,15 @@ says `"visibility": "gm"` is GM-only regardless of the pack default.
 
 ## The affirmation
 
-Every import, including a starter pack fetched from a Quest Board release, must carry the current affirmation. `GET /api/content-packs/affirmation` serves the exact text, so what you read is provably what the server records the hash of. Version `2026-12` reads:
+Every import, including a starter pack fetched from a Wayside Table release, must carry the current affirmation. `GET /api/content-packs/affirmation` serves the exact text, so what you read is provably what the server records the hash of. Version `2026-12` reads:
 
-> I confirm that I am allowed to load this content into Quest Board, because I
+> I confirm that I am allowed to load this content into Wayside Table, because I
 > made it, because its license permits it, or because I am otherwise entitled
 > to use it here, and that I am responsible for it. I understand that the
-> operator of this Quest Board may remove content in response to a
+> operator of this Wayside Table may remove content in response to a
 > rightsholder's request.
 
-Quest Board refuses an import without it, with a `422`. The message is in `detail`, as in every other error Quest Board returns. The wording to agree to comes back beside it under `affirmation` (`{version, text}`), so a client can show exactly what needs agreeing to without hard-coding the text. The pack stores the version, the time, the user id and the SHA-256 of the text:
+Wayside Table refuses an import without it, with a `422`. The message is in `detail`, as in every other error Wayside Table returns. The wording to agree to comes back beside it under `affirmation` (`{version, text}`), so a client can show exactly what needs agreeing to without hard-coding the text. The pack stores the version, the time, the user id and the SHA-256 of the text:
 
 ```json
 {
@@ -90,15 +90,15 @@ Quest Board refuses an import without it, with a `422`. The message is in `detai
 
 Revising the wording bumps the version. It invalidates nothing already imported. Each pack's record says which wording *its* importer agreed to, which is the reason for storing the hash.
 
-Quest Board parses, fetches and writes nothing before it checks the affirmation. A URL import with no affirmation never makes the request, so the endpoint can't be used as a blind fetcher.
+Wayside Table parses, fetches and writes nothing before it checks the affirmation. A URL import with no affirmation never makes the request, so the endpoint can't be used as a blind fetcher.
 
 ## The native format (`questboard`)
 
-Quest Board reads three shapes as format `questboard`. Use whichever suits what you have. They carry the same records and differ only in how much metadata they can express.
+Wayside Table reads three shapes as format `questboard`. Use whichever suits what you have. They carry the same records and differ only in how much metadata they can express.
 
 ### Shape 1: a `.qbpack` zip
 
-The full format, and what Quest Board writes on export.
+The full format, and what Wayside Table writes on export.
 
 ```
 emberhollow-bestiary.qbpack
@@ -160,9 +160,9 @@ It uses JSON Lines instead of one big array, so a pack of 20,000 records can be 
 }
 ```
 
-It **creates** a system that doesn't exist yet, with its v1 stat schema if one is given. It never changes a system that already exists. Quest Board leaves an existing key alone and the import warns. Every campaign on the instance shares a game system's stat schema, and so does every wiki stat block already validated against it, so an uploaded file doesn't get to redefine one. A GM's campaign-scope import ignores `system.json` and warns.
+It **creates** a system that doesn't exist yet, with its v1 stat schema if one is given. It never changes a system that already exists. Wayside Table leaves an existing key alone and the import warns. Every campaign on the instance shares a game system's stat schema, and so does every wiki stat block already validated against it, so an uploaded file doesn't get to redefine one. A GM's campaign-scope import ignores `system.json` and warns.
 
-Quest Board reads **`assets/`** and notes its filenames on the pack, but it **doesn't store the image data yet**. Reference an image from `body_md` only if you also host it somewhere the browser can reach.
+Wayside Table reads **`assets/`** and notes its filenames on the pack, but it **doesn't store the image data yet**. Reference an image from `body_md` only if you also host it somewhere the browser can reach.
 
 ### Shape 2: a bare JSON array
 
@@ -187,15 +187,15 @@ No manifest and no zip, only the records. The pack key and name come from the fi
 ]
 ```
 
-**Put `kind` first, as the example does.** Format detection reads the first 512 bytes. It recognizes a bare array as Quest Board's own by finding `kind` in the first record. That stops a Foundry or Open5e export, which also starts with `[`, from being read as native records and imported empty. If a hand-written array has `kind` after a long `body_md` in its first record, Quest Board refuses it with "could not tell what format". Add `format` (`questboard`) to the upload to import it anyway. Everything Quest Board exports already leads with `kind`.
+**Put `kind` first, as the example does.** Format detection reads the first 512 bytes. It recognizes a bare array as Wayside Table's own by finding `kind` in the first record. That stops a Foundry or Open5e export, which also starts with `[`, from being read as native records and imported empty. If a hand-written array has `kind` after a long `body_md` in its first record, Wayside Table refuses it with "could not tell what format". Add `format` (`questboard`) to the upload to import it anyway. Everything Wayside Table exports already leads with `kind`.
 
-Quest Board also accepts an object with a `records` array and manifest fields beside it, which is the obvious thing to write by hand:
+Wayside Table also accepts an object with a `records` array and manifest fields beside it, which is the obvious thing to write by hand:
 
 ```json
 { "key": "marsh-notes", "name": "Marsh Notes", "system_key": "dnd5e", "records": [ … ] }
 ```
 
-A pack imported this way declares no license, so it exports nothing. That's correct, because nobody told Quest Board it may be shared.
+A pack imported this way declares no license, so it exports nothing. That's correct, because nobody told Wayside Table it may be shared.
 
 ### Shape 3: a CSV
 
@@ -215,13 +215,13 @@ rule,Bog Travel,,travel,Crossing the marsh costs an extra hour per mile.,A group
 | `level` | no | A number, or a fraction such as `1/4` for a low 5e challenge rating |
 | `traits` | no | Semicolon-separated. `beast;ember` becomes `["beast", "ember"]` |
 | `summary` | no | One line, plain text, capped at 200 characters |
-| `body` | no | Markdown, or HTML (Quest Board converts it). Capped at 64 KiB |
+| `body` | no | Markdown, or HTML (Wayside Table converts it). Capped at 64 KiB |
 
-Quest Board keeps any **extra columns** you add in the record's `extra`, and they travel with the record through export. Slugs come from the name, and a repeated name gets the suffix `-2`, `-3` instead of overwriting.
+Wayside Table keeps any **extra columns** you add in the record's `extra`, and they travel with the record through export. Slugs come from the name, and a repeated name gets the suffix `-2`, `-3` instead of overwriting.
 
 ## Other formats it reads
 
-Besides its own, Quest Board reads content in the formats people already keep it in. They all follow one rule: a field that can't be read costs that field and a warning, never the record. `GET /api/content-packs/formats` is the authoritative list for your instance.
+Besides its own, Wayside Table reads content in the formats people already keep it in. They all follow one rule: a field that can't be read costs that field and a warning, never the record. `GET /api/content-packs/formats` is the authoritative list for your instance.
 
 ### Foundry VTT (`foundry`)
 
@@ -230,39 +230,39 @@ JSON array people share.
 
 - **Pathfinder 2e** and **D&D 5e** are mapped in full, so creatures arrive as stat blocks instead of prose. A system with no map still imports, as text records with the document's `system` block kept whole in `extra`.
 - HTML descriptions become Markdown. The rest of the stat block follows them under these headings. **Statistics** holds perception and senses, languages and skills (for 5e, the save and skill *proficiencies*, because that's what the file stores, not a computed bonus). **Defenses** holds armor class with the saves, and hit points with immunities, weaknesses and resistances (for 5e, the damage and condition immunities). The actor's own `items[]` follow as its **Strikes** or **Attacks**, **Abilities** or **Features**, and **Spells**.
-- Quest Board renders Foundry's own markup into prose instead of leaving it as arguments. `@Check[fortitude|dc:26|basic:true]` reads "DC 26 basic Fortitude", `@Template[emanation|distance:30]` reads "30-foot emanation", and `@Damage[(4d6)[fire]]` reads "4d6 fire". A link with a label (`@UUID[…]{Dazzled}`) keeps the label its author chose.
+- Wayside Table renders Foundry's own markup into prose instead of leaving it as arguments. `@Check[fortitude|dc:26|basic:true]` reads "DC 26 basic Fortitude", `@Template[emanation|distance:30]` reads "30-foot emanation", and `@Damage[(4d6)[fire]]` reads "4d6 fire". A link with a label (`@UUID[…]{Dazzled}`) keeps the label its author chose.
 - **Text that Foundry shows only to the GM is left out**, because everyone who can read an entry sees all of it. That means secret blocks that haven't been revealed, and text marked as visible to the GM only. The import warns with how many were left out. A secret that has been revealed is kept.
-- **Licenses are per record.** Quest Board reads them from the four places Foundry keeps them: `system.publication` and `system.source` for items, and `system.details.publication` and `system.details.source` for actors. The `source` spellings are what exports made before the Pathfinder remaster use.
+- **Licenses are per record.** Wayside Table reads them from the four places Foundry keeps them: `system.publication` and `system.source` for items, and `system.details.publication` and `system.details.source` for actors. The `source` spellings are what exports made before the Pathfinder remaster use.
 
 ### 5etools homebrew (`fivetools`)
 
 A `.json` file with a `_meta` block and one array per content type, the shape the 5etools homebrew repository uses.
 
-- `monster` becomes creatures, with armor class, hit points, speed, challenge rating, the six ability scores, size and creature type filled in. `spell` becomes spells, `item` and `baseitem` become items, `condition` becomes conditions, `action` becomes actions, `feat` becomes feats, `trap` and `hazard` become hazards, `variantrule` becomes rules, `class` and `subclass` become classes, and `background` becomes backgrounds. **An array that Quest Board doesn't recognize still imports**, as `other` records with the original objects kept in `extra`, and the import warns.
-- Quest Board renders 5etools' inline markup to plain text, because the number inside a tag is usually the only place it appears. `{@hit 7}` becomes "+7 to hit", `{@damage 2d8+4}` becomes "2d8+4", and `{@dc 14}` becomes "DC 14". A tag Quest Board has never seen keeps its text and loses only the markup.
-- The pack's name, key, publisher and URL come from `_meta.sources[0]`. **Quest Board records a license only if `_meta` states one.** It assumes nothing. The license notice is kept complete, as written.
+- `monster` becomes creatures, with armor class, hit points, speed, challenge rating, the six ability scores, size and creature type filled in. `spell` becomes spells, `item` and `baseitem` become items, `condition` becomes conditions, `action` becomes actions, `feat` becomes feats, `trap` and `hazard` become hazards, `variantrule` becomes rules, `class` and `subclass` become classes, and `background` becomes backgrounds. **An array that Wayside Table doesn't recognize still imports**, as `other` records with the original objects kept in `extra`, and the import warns.
+- Wayside Table renders 5etools' inline markup to plain text, because the number inside a tag is usually the only place it appears. `{@hit 7}` becomes "+7 to hit", `{@damage 2d8+4}` becomes "2d8+4", and `{@dc 14}` becomes "DC 14". A tag Wayside Table has never seen keeps its text and loses only the markup.
+- The pack's name, key, publisher and URL come from `_meta.sources[0]`. **Wayside Table records a license only if `_meta` states one.** It assumes nothing. The license notice is kept complete, as written.
 - Detection reads the first 512 bytes, so `_meta` needs to be near the top of the file, where 5etools itself writes it. Otherwise name the format on upload.
 
 ### Dungeon Master's Vault and OrcPub2 (`orcbrew`)
 
 A `.orcbrew` file, which is EDN. It's the export Dungeon Master's Vault produces.
 
-- `:orcpub.dnd.e5/monsters` becomes creatures, `…/spells` becomes spells, `…/magic-items`, `…/weapons` and `…/armor` become items, `…/feats` becomes feats, `…/classes` and `…/subclasses` become classes, and `…/backgrounds` becomes backgrounds. Races, subraces, selections, languages and invocations import as `other` text records, and so does **any content type Quest Board doesn't recognize**.
-- Hit points come from `:mean` where the export has it. Otherwise Quest Board computes them from `:die-count`, `:die` and `:modifier`, which is the figure the site itself displays. A fractional `:challenge` such as `1/4` is kept as the text "1/4" and as the number 0.25, so it reads right and sorts right.
-- The format has no header block, so **Quest Board names the pack after the most common `:option-pack` value** across its entities, and falls back to the filename. A file with more than one homebrew pack imports as one pack and warns.
-- Quest Board records no license, because the format carries none and guessing one would defeat the point of the affirmation.
+- `:orcpub.dnd.e5/monsters` becomes creatures, `…/spells` becomes spells, `…/magic-items`, `…/weapons` and `…/armor` become items, `…/feats` becomes feats, `…/classes` and `…/subclasses` become classes, and `…/backgrounds` becomes backgrounds. Races, subraces, selections, languages and invocations import as `other` text records, and so does **any content type Wayside Table doesn't recognize**.
+- Hit points come from `:mean` where the export has it. Otherwise Wayside Table computes them from `:die-count`, `:die` and `:modifier`, which is the figure the site itself displays. A fractional `:challenge` such as `1/4` is kept as the text "1/4" and as the number 0.25, so it reads right and sorts right.
+- The format has no header block, so **Wayside Table names the pack after the most common `:option-pack` value** across its entities, and falls back to the filename. A file with more than one homebrew pack imports as one pack and warns.
+- Wayside Table records no license, because the format carries none and guessing one would defeat the point of the affirmation.
 
 ### Open5e (`open5e`)
 
 Open5e's v2 data, in any of the forms people keep it in: a saved API page (`{"count", "next", "previous", "results": [...]}`), a bare JSON array, a single record, the project's data-export layout (`{"creatures": [...], "spells": [...]}`), or a zip or folder of any of those.
 
-- Everything Open5e publishes is D&D 5e, so the pack's system is always `dnd5e`, and Quest Board ignores any system you choose.
+- Everything Open5e publishes is D&D 5e, so the pack's system is always `dnd5e`, and Wayside Table ignores any system you choose.
 - A creature's bonus actions, reactions, legendary, mythic and lair actions each go under their own heading, with their recharge, uses per day or cost. A spell's text includes what it does at a higher level.
-- Open5e has no license field on a record. A record's license is its document's license, and Quest Board knows only the documents it lists (the SRD 5.1 and 5.2.1, and others). A document it doesn't recognize imports as unlicensed, and export withholds it.
+- Open5e has no license field on a record. A record's license is its document's license, and Wayside Table knows only the documents it lists (the SRD 5.1 and 5.2.1, and others). A document it doesn't recognize imports as unlicensed, and export withholds it.
 
 ## Starter packs
 
-Quest Board can fetch starter packs that are published with its releases. Each needs the affirmation like any other import. The version of Quest Board you run decides which ones it offers. In 5.4.0 they are:
+Wayside Table can fetch starter packs that are published with its releases. Each needs the affirmation like any other import. The version of Wayside Table you run decides which ones it offers. In 5.4.0 they are:
 
 - **Pathfinder 2e core reference (ORC):** the Player Core's classes, ancestries, heritages, backgrounds, feats and equipment, with the remaster's creatures, spells, actions and conditions. Setting text is left out.
 - **D&D 5e SRD 5.2.1 (2024):** the 2024 rules' classes, species, backgrounds, feats and equipment, with their creatures, spells, conditions and rules.
@@ -281,32 +281,32 @@ An administrator lists and loads them from `GET /api/admin/content-packs/starter
 | `traits` | string[] | Short facet labels |
 | `summary` | string | One line, ≤ 200 characters |
 | `body_md` | string | Markdown, ≤ 64 KiB. HTML is converted; see below |
-| `stats` | object \| null | A Quest Board stat envelope, `{"values": {…}}` |
+| `stats` | object \| null | A Wayside Table stat envelope, `{"values": {…}}` |
 | `extra` | object | Anything the source carried that does not map. Kept for export |
 | `visibility` | string | `members` or `gm` |
 | `source_ref` | object | `{"format", "id", "path"}` back into the source file |
 | `licence` | object \| null | A per-record license, when the source carries one |
 
-Quest Board validates **stats** against the game system's stat schema for that kind (`creature` for `dnd5e` and `pf2e`). A record whose numbers fail validation still imports. The numbers are kept as they were under `extra.unvalidated_stats`, `stats` is null, and the import warns. Quest Board never drops a record for being odd.
+Wayside Table validates **stats** against the game system's stat schema for that kind (`creature` for `dnd5e` and `pf2e`). A record whose numbers fail validation still imports. The numbers are kept as they were under `extra.unvalidated_stats`, `stats` is null, and the import warns. Wayside Table never drops a record for being odd.
 
 ## What happens on import
 
-1. **Receive:** an upload, or a URL Quest Board fetches. Quest Board stores only the filename or URL, the SHA-256 and the byte count. It doesn't keep the file.
+1. **Receive:** an upload, or a URL Wayside Table fetches. Wayside Table stores only the filename or URL, the SHA-256 and the byte count. It doesn't keep the file.
 2. **Affirm:** see above. Nothing else happens until this passes.
 3. **Detect:** by extension and by the first bytes, unless you name the format.
 4. **Read:** through the format's adapter.
 5. **Normalize:** HTML is sanitized to Markdown, summaries and bodies are capped, kinds are checked, stats are validated, duplicate slugs get a suffix, and warnings are collected.
 6. **Write:** the pack, its records and one audit entry, in a single transaction. Nothing is ever half-imported.
 
-**Sanitization.** Descriptions arrive as arbitrary third-party HTML, and Quest Board renders `body_md` as Markdown, which passes raw HTML through. So Quest Board cleans text that contains tags against a small allowlist, then converts it to Markdown. It removes `<script>`, `<style>` and `<iframe>` with their *contents*, and removes event handlers and `javascript:` URLs. Text with no tags is left exactly as written, because a converter would escape your `**bold**` and eat the blank lines between your paragraphs. On both paths, Quest Board strips `javascript:` and `data:` targets from Markdown links. A picture stored somewhere else becomes a link, so reading an entry never contacts another site. Very long text is cut before it's cleaned, and text with more than 100 tags inside each other keeps its words and loses its tags.
+**Sanitization.** Descriptions arrive as arbitrary third-party HTML, and Wayside Table renders `body_md` as Markdown, which passes raw HTML through. So Wayside Table cleans text that contains tags against a small allowlist, then converts it to Markdown. It removes `<script>`, `<style>` and `<iframe>` with their *contents*, and removes event handlers and `javascript:` URLs. Text with no tags is left exactly as written, because a converter would escape your `**bold**` and eat the blank lines between your paragraphs. On both paths, Wayside Table strips `javascript:` and `data:` targets from Markdown links. A picture stored somewhere else becomes a link, so reading an entry never contacts another site. Very long text is cut before it's cleaned, and text with more than 100 tags inside each other keeps its words and loses its tags.
 
-**Size.** A pack of 2 MiB or less imports inside the request, and the response carries the warnings. For a larger pack, Quest Board reads its metadata, gives it a pack row with `status: "importing"`, and hands it to a background worker. Poll `GET /api/admin/content-packs/{id}` (or the campaign equivalent) until `status` becomes `active` or `failed`. A failure leaves `status: "failed"`, the reason in `status_detail` and no records. It never leaves a partial pack.
+**Size.** A pack of 2 MiB or less imports inside the request, and the response carries the warnings. For a larger pack, Wayside Table reads its metadata, gives it a pack row with `status: "importing"`, and hands it to a background worker. Poll `GET /api/admin/content-packs/{id}` (or the campaign equivalent) until `status` becomes `active` or `failed`. A failure leaves `status: "failed"`, the reason in `status_detail` and no records. It never leaves a partial pack.
 
 Importing a large file over a pack that's already in use doesn't interrupt it. The old records stay in use while the worker reads the new file, and `pending_update` on the pack says `reading`. When the file has been read, the new records take their place and `pending_update` becomes `null`. If the file fails, `pending_update` says `failed` with the reason, and the pack carries on as it was.
 
 A zip can unpack to at most 256 MiB and hold at most 25,000 files.
 
-**Fetching a URL** has limits. Quest Board accepts only `http` and `https`, and no embedded credentials. It follows at most 3 redirects and re-checks **every hop**. It stops after 30 seconds, and enforces a 50 MiB cap while streaming. It refuses any host that resolves to a private, loopback, link-local or reserved address, and checks the address again as it connects. It connects directly, and doesn't use a proxy set in the server's environment. The response must be JSON, zip or `application/octet-stream`. Quest Board refuses an HTML sign-in page by its content type, so it doesn't turn into a confusing parse error. Upload a CSV instead of fetching one, because `text/csv` isn't an accepted content type.
+**Fetching a URL** has limits. Wayside Table accepts only `http` and `https`, and no embedded credentials. It follows at most 3 redirects and re-checks **every hop**. It stops after 30 seconds, and enforces a 50 MiB cap while streaming. It refuses any host that resolves to a private, loopback, link-local or reserved address, and checks the address again as it connects. It connects directly, and doesn't use a proxy set in the server's environment. The response must be JSON, zip or `application/octet-stream`. Wayside Table refuses an HTML sign-in page by its content type, so it doesn't turn into a confusing parse error. Upload a CSV instead of fetching one, because `text/csv` isn't an accepted content type.
 
 ## Searching
 
@@ -318,7 +318,7 @@ caller may see:
   a member;
 - records marked `gm` only for that campaign's GM.
 
-Results are ordered name-prefix first, then by full-text rank over name (weight A), traits and summary (B) and body (C), then by name. Where a campaign pack and an instance pack both define the same kind and slug, Quest Board keeps the two together with the campaign's first. It returns both, each with its `source`, because hiding one silently would leave "why can't I find it" unanswerable.
+Results are ordered name-prefix first, then by full-text rank over name (weight A), traits and summary (B) and body (C), then by name. Where a campaign pack and an instance pack both define the same kind and slug, Wayside Table keeps the two together with the campaign's first. It returns both, each with its `source`, because hiding one silently would leave "why can't I find it" unanswerable.
 
 A disabled pack disappears from search and from `GET /api/reference/{id}` at once.
 
@@ -364,7 +364,7 @@ range filters. Text is stored lower-case.
 
 **Facets.** The import writes each record's filter values to
 `reference_entries.facets` (JSONB, one GIN index) with `_v`, the definition's
-`version`. Raise `version` when a definition changes. The worker refills the stale rows at start (`app.tasks.content_pack_tasks.refill_facets`), and `python -m app.cli refill_facets [--system pf2e]` does the same by hand. Quest Board doesn't offer a filter that no visible record of the kind can fill.
+`version`. Raise `version` when a definition changes. The worker refills the stale rows at start (`app.tasks.content_pack_tasks.refill_facets`), and `python -m app.cli refill_facets [--system pf2e]` does the same by hand. Wayside Table doesn't offer a filter that no visible record of the kind can fill.
 
 **The API.** `GET /api/game-systems/{key}/reference/filters?kind=…` (and, for
 one pack, `GET /api/admin/content-packs/{id}/browse/filters`) returns the
@@ -409,7 +409,7 @@ not have is left out of the answer, never guessed. The facts
 
 ## Export, and what it withholds
 
-`GET …/content-packs/{id}/export` writes a native `.qbpack`. It isn't a backup. It answers "may I take this somewhere else?", and the default answer is no. Quest Board includes a record when:
+`GET …/content-packs/{id}/export` writes a native `.qbpack`. It isn't a backup. It answers "may I take this somewhere else?", and the default answer is no. Wayside Table includes a record when:
 
 - its **own** license says `redistributable: true`, or
 - it is in a **`questboard`-format** pack whose manifest license says `redistributable: true`.
@@ -425,7 +425,7 @@ Everything else goes in the manifest under `withheld`, with a reason:
 
 The three reasons are "the source declared no license, so there is no basis for redistributing it", "its license doesn't permit redistribution", and "its license doesn't say whether it may be redistributed". The export writes them exactly as quoted. The last one covers a record extracted from somebody else's file into a pack that declares itself shareable. The pack's word doesn't extend to that record.
 
-Quest Board copies every license notice that covers anything included into the manifest under `notices`, word for word, so a pack that leaves carries its attribution. In Quest Board, a record that carries its own license shows that license beside its text, and the pack lists each one. The response header `X-Content-Pack-Withheld` gives the withheld count without unpacking the zip.
+Wayside Table copies every license notice that covers anything included into the manifest under `notices`, word for word, so a pack that leaves carries its attribution. In Wayside Table, a record that carries its own license shows that license beside its text, and the pack lists each one. The response header `X-Content-Pack-Withheld` gives the withheld count without unpacking the zip.
 
 ## Disabling and removing
 

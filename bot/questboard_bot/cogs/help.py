@@ -46,8 +46,8 @@ COMMANDS: list[tuple[str, str]] = [
         "A note on a session, for you and the GM. Needs `/link`.",
     ),
     ("/ask <question>", "A question about what happened."),
-    ("/link", "Connect your Quest Board account."),
-    ("/unlink", "Disconnect your Quest Board account."),
+    ("/link", "Connect your Wayside Table account."),
+    ("/unlink", "Disconnect your Wayside Table account."),
     (
         "/record start <session>",
         "Start recording your voice channel for transcription. GMs only.",
@@ -64,7 +64,7 @@ _HELP_FOOTER = (
 def build_help_embed() -> discord.Embed:
     """The command list, one line each."""
     embed = discord.Embed(
-        title="Quest Board commands",
+        title="Wayside Table commands",
         description="\n".join(f"**{name}** — {desc}" for name, desc in COMMANDS),
         color=_COLOR_HELP,
     )
@@ -115,7 +115,7 @@ class HelpCog(commands.Cog, name="Help"):
 
     @app_commands.command(
         name="help",
-        description="List every Quest Board command.",
+        description="List every Wayside Table command.",
     )
     async def help_command(self, interaction: discord.Interaction) -> None:
         """Post the command list, visible only to whoever asked."""

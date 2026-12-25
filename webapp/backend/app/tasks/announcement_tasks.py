@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 def _archived_so_stays_quiet(campaign: Campaign, task_name: str, subject) -> bool:
     """True when *campaign* is archived, having logged why nothing was sent.
 
-    The six callers are the whole of Quest Board's unprompted outbound traffic
+    The six callers are the whole of Wayside Table's unprompted outbound traffic
     (#479) — the reminder poller, the at-risk warning, the three-day vote nudge,
     the vote that closes itself (#1592), the recap email and the attendance post. Everything else resolved through
     `get_live_campaign` keeps running on an archived campaign on purpose; see
@@ -165,15 +165,13 @@ def _send_calendar_invites_impl(
             # The number in the subject (D86, O8): a mailbox with several
             # campaigns' worth of "Session Confirmed" lines needs it at a
             # glance as much as the calendar grid does.
-            subject = f"[Quest Board] Session {session.number} {verb}: {title}"
+            subject = f"[Wayside Table] Session {session.number} {verb}: {title}"
             if withdrawn_from is not None:
-                subject = (
-                    f"[Quest Board] Session {session.number} is back to a vote: {title}"
-                )
+                subject = f"[Wayside Table] Session {session.number} is back to a vote: {title}"
                 heading = "🗳️ Back to a vote"
                 action = (
                     "The GM is asking for a new time. This email removes the old "
-                    "one from your calendar. Vote in Quest Board."
+                    "one from your calendar. Vote in Wayside Table."
                 )
             elif method == "CANCEL":
                 heading = "❌ Session canceled"
@@ -182,11 +180,11 @@ def _send_calendar_invites_impl(
                 heading = "📅 Calendar invite"
                 # No reply-asking here (O8): the invite's own RSVP=FALSE says
                 # the same thing to the calendar client. A "Yes" pressed in
-                # Gmail or Outlook would go to Quest Board's own from-address,
+                # Gmail or Outlook would go to Wayside Table's own from-address,
                 # which nothing reads.
                 action = (
                     "Add this session to your calendar with the attached invite. "
-                    "RSVP in Quest Board."
+                    "RSVP in Wayside Table."
                 )
             # HTML-escape the GM-controlled campaign name and session title
             # before interpolating them into the email body (they are free text).
@@ -217,8 +215,8 @@ def _send_calendar_invites_impl(
                     f"{why}"
                     f"<p>{action}</p>"
                     f"<p><a href='{html.escape(session_url, quote=True)}'>"
-                    f"Open it in Quest Board</a></p>"
-                    f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
+                    f"Open it in Wayside Table</a></p>"
+                    f"<hr><p style='color:#888;font-size:12px;'>Sent by Wayside Table · "
                     f"<a href='{html.escape(stop_url, quote=True)}'>"
                     f"Change what you get</a>.</p>"
                 )

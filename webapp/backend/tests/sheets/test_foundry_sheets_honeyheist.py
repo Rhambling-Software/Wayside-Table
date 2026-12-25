@@ -173,7 +173,7 @@ async def test_a_send_needs_the_53_module(api, world, db, redis):
     assert state["old_module"] is True
     r = await api("priya", "POST", url(world, character, "send"), json={})
     assert (
-        r.status_code == 409 and "Update the Quest Board module" in r.json()["detail"]
+        r.status_code == 409 and "Update the Wayside Table module" in r.json()["detail"]
     )
     assert foundry_sheets.module_ok("5.2.0", "pf2e")
     assert not foundry_sheets.module_ok("5.2.0", "honeyheist")

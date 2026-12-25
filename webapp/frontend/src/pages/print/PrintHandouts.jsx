@@ -39,7 +39,7 @@ export default function PrintHandouts() {
       (d) => live && setGot({ key, data: d, error: null }),
       (e) =>
         live &&
-        setGot({ key, data: null, error: e?.message || "Quest Board couldn’t load the handouts to print." }),
+        setGot({ key, data: null, error: e?.message || "Wayside Table couldn’t load the handouts to print." }),
     );
     return () => {
       live = false;
@@ -75,7 +75,7 @@ export default function PrintHandouts() {
       <main id="main" className="prh__main">
         <h1 className="sr-only">Handouts to print</h1>
         {error && (
-          <Banner kind="warn" title="Quest Board can’t print these">
+          <Banner kind="warn" title="Wayside Table can’t print these">
             {error}
           </Banner>
         )}

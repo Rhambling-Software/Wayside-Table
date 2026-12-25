@@ -1,4 +1,4 @@
-"""A moment's trouble at Discord or Quest Board does not lose a notification (#1617)."""
+"""A moment's trouble at Discord or Wayside Table does not lose a notification (#1617)."""
 
 import asyncio
 import json

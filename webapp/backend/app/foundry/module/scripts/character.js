@@ -149,7 +149,7 @@ export function classifyChange(change) {
  *   actors()              every Actor document in the world
  *   getActor(id)          one actor, or null
  *   getProperty(doc, p)   foundry.utils.getProperty
- *   send(frame)           send a frame to Quest Board
+ *   send(frame)           send a frame to Wayside Table
  *   isHolder()            true while this browser holds the link
  *   setTimeout, clearTimeout
  *   log                   { debug }: never given a name or a value

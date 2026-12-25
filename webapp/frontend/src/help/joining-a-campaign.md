@@ -1,6 +1,6 @@
 # Joining a campaign
 
-Quest Board is where your group agrees when you’re playing, and where it keeps a record of what happened last time. This is the players’ side of it.
+Wayside Table is where your group agrees when you’re playing, and where it keeps a record of what happened last time. This is the players’ side of it.
 
 If you’re the one running the game, read
 [Running your first campaign](/help/gm) instead.
@@ -10,11 +10,11 @@ If you’re the one running the game, read
 ## Getting in
 
 Your GM will send you a link that looks like
-`https://your-quest-board/join/xxxxxxxxx`.
+`https://your-wayside-table/join/xxxxxxxxx`.
 
 Open it. It shows which campaign you’re invited to and who invited you, with a button to join. If you aren’t signed in, it asks you to sign in first, then brings you back to the invite.
 
-Signing in uses your group’s OAuth provider. There’s no separate Quest Board password.
+Signing in uses your group’s OAuth provider. There’s no separate Wayside Table password.
 
 If your GM approves new members, joining sends them a request instead. The page
 says **Request sent**, and the campaign appears on Home once they let
@@ -35,18 +35,18 @@ Do this once, if your group uses Discord. In your server, run:
 
 The bot sends you a link. Follow it, and sign in if needed.
 
-Until you do, Quest Board can’t count your votes in Discord polls. Your reactions won’t count as votes or RSVPs, and `/note` has nowhere to put your note.
+Until you do, Wayside Table can’t count your votes in Discord polls. Your reactions won’t count as votes or RSVPs, and `/note` has nowhere to put your note.
 
-If it goes wrong, the page you land on says why. “Expired” means run `/link` again. “Already linked” means that Discord account is linked to a *different* Quest Board account. Sign in as that one, run `/unlink`, then link again.
+If it goes wrong, the page you land on says why. “Expired” means run `/link` again. “Already linked” means that Discord account is linked to a *different* Wayside Table account. Sign in as that one, run `/unlink`, then link again.
 
 `/unlink` disconnects it whenever you want.
 
 ## Say when you can play
 
-Quest Board will ask you twice about your availability. The first helps set a
+Wayside Table will ask you twice about your availability. The first helps set a
 time for the session, and the second confirms you plan to attend.
 
-**“Which of these times works?”** When your GM proposes a session with several possible times, the session page shows a voting grid. Answer each row: yes, maybe, no, or clear it again. Everyone can see the grid on purpose. Quest Board marks the time with the most support, and your GM confirms one of them.
+**“Which of these times works?”** When your GM proposes a session with several possible times, the session page shows a voting grid. Answer each row: yes, maybe, no, or clear it again. Everyone can see the grid on purpose. Wayside Table marks the time with the most support, and your GM confirms one of them.
 
 If Discord is connected you can react to the poll there instead, with the emoji
 next to each time. It’s the same vote either way, as long as you’ve run `/link`.
@@ -92,11 +92,11 @@ If your group records its sessions, the bot joins the voice channel and says so
 in the channel when recording starts. It records each speaker separately so the
 transcript can attribute lines correctly.
 
-If your GM records the room with one microphone, or uploads a recording, your GM names each voice before Quest Board writes the summary.
+If your GM records the room with one microphone, or uploads a recording, your GM names each voice before Wayside Table writes the summary.
 
-Your group has already agreed to this as a condition of playing. The announcement is a reminder, not a request. If you aren’t comfortable with it, talk to your GM. Quest Board has no setting for it.
+Your group has already agreed to this as a condition of playing. The announcement is a reminder, not a request. If you aren’t comfortable with it, talk to your GM. Wayside Table has no setting for it.
 
-Quest Board transcribes and summarizes each recording, and your GM reviews the result before Quest Board shares any of it. Your GM sets how long Quest Board keeps each campaign’s audio and transcripts.
+Wayside Table transcribes and summarizes each recording, and your GM reviews the result before Wayside Table shares any of it. Your GM sets how long Wayside Table keeps each campaign’s audio and transcripts.
 
 ## Finding out what happened
 
@@ -122,4 +122,4 @@ You can also link your character to a wiki page in the campaign’s encyclopedia
 
 **Leave** on the campaign page removes you from a campaign. You’ll need a working invite link to come back. The campaign’s **owner** is the one person who can’t leave: they transfer ownership to another member first.
 
-Deleting your Quest Board account entirely is under **Profile**. Quest Board won’t delete it while you own a campaign. Transfer ownership first. Being a campaign’s only GM doesn’t block it.
+Deleting your Wayside Table account entirely is under **Profile**. Wayside Table won’t delete it while you own a campaign. Transfer ownership first. Being a campaign’s only GM doesn’t block it.

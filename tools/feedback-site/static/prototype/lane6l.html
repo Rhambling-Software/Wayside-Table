@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — names in Prep</title>
+<title>Wayside Table — names in Prep</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -105,7 +105,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · v4.7.0 · Names in Prep (#1257)</span>
+      <span class="label">Wayside Table · v4.7.0 · Names in Prep (#1257)</span>
       <h1>Names in Prep</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -116,11 +116,11 @@
     </div>
   </header>
 
-  <p class="intro">Prep’s Names drawer stops asking an AI for names. Names come from Quest Board’s own lists, the ones rated on
+  <p class="intro">Prep’s Names drawer stops asking an AI for names. Names come from Wayside Table’s own lists, the ones rated on
     the names page: pick the kind of page, then a style, and get ten. An AI, if the campaign has one, only ever writes a line
     about a name you’ve picked.</p>
   <p class="intro">Reviewer’s note: a name is never offered twice in a campaign, and never one that is already a page’s title or
-    alias there (Quest Board remembers what it has shown; no tokens). Within a set, no two names share a first letter or an
+    alias there (Wayside Table remembers what it has shown; no tokens). Within a set, no two names share a first letter or an
     ending where it can help it. A Pathfinder 2e campaign; the names below are real draws from the generator.</p>
 
   <nav class="jump" aria-label="Sections">
@@ -228,7 +228,7 @@ SECTIONS.push(`<section class="screen" id="states">
     don’t cover yet says so, plainly, in place of the names.</p>
   <div class="grid grid--pair">
     ${shot('No AI in this campaign', 'Only Save to the wiki on each row.', drawer(pick('Settlement', 'Cities') + rows(D.city.slice(0, 6), { noAi: true }) + acts()))}
-    ${shot('A Concept', 'No lists for concepts yet.', drawer(pick('Concept') + `<p class="empty">Quest Board has no names for concepts yet.</p>`))}
+    ${shot('A Concept', 'No lists for concepts yet.', drawer(pick('Concept') + `<p class="empty">Wayside Table has no names for concepts yet.</p>`))}
   </div>
 </section>`);
 

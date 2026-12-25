@@ -42,7 +42,7 @@ marked **[FR1]**–**[FR4]** below.
   more, and the adapter's `is_system_message` says so. The server never stores
   that message as `chat`. The generic adapter has no markers.
 - **Audience is kept.** What Foundry showed only to the GMs (blind rolls,
-  whispers to a GM, GM-only rolls) is GM-only in Quest Board. A whisper is
+  whispers to a GM, GM-only rolls) is GM-only in Wayside Table. A whisper is
   `audience: gm`, and also readable on `GET /sessions/{id}/play` by the members
   who sent it or were sent it, through the Foundry users linked to them when it was sent (D368,
   "Foundry users" below). A blind roll, and a whisper whose people are not
@@ -218,7 +218,7 @@ add a beat validator that rewrites numbers.
 ±60 s of a bookmark is marked essential (#607's mechanism). When highlights are
 proposed, quotes within ±10 s of a bookmark go first.
 
-**Player bookmarks (D361).** The module registers a keybinding, "Quest Board:
+**Player bookmarks (D361).** The module registers a keybinding, "Wayside Table:
 Mark this moment" (no default key, set in Foundry's Configure Controls), and a
 small button in the chat panel's controls, visible to every user while capture
 is on. Both call `api.bookmark()`, which reaches the holder over the module

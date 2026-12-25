@@ -1,19 +1,19 @@
 """The party ledger, a linked character and Foundry (#1464, D373, D374).
 
 Contract: ``docs/design/foundry-sync.md`` §0 and §3. **Foundry is the source of
-truth** for what a character actually has: Quest Board sends *changes*, never
+truth** for what a character actually has: Wayside Table sends *changes*, never
 totals or whole inventories, and it removes only the items it added itself.
 
 Three flows, all for a character whose Foundry link is chosen (not pending):
 
-* **Quest Board → Foundry.** A ledger change is noted in the same transaction
+* **Wayside Table → Foundry.** A ledger change is noted in the same transaction
   as the change (:func:`note_gold`, :func:`note_loot`, called by
   ``loot_service``): gold as a signed amount in copper added to the link's
   outbox, loot as "this character's ledger items changed". After the commit a
   worker task (:func:`flush`) turns the outbox into one ``set_play`` command
   at :data:`LEDGER_INDEX`, coalesced while it waits for the world. The module
   adjusts the coins by the difference and reconciles only the items that carry
-  Quest Board's ledger flag.
+  Wayside Table's ledger flag.
 * **Coins changed in Foundry → the ledger.** Every ``character_build`` report
   carries the coins (``ledger_items.coins_of``). The link remembers the total
   the ledger expects Foundry to hold (``expected_cp``); a report that differs,
@@ -73,7 +73,7 @@ logger = logging.getLogger(__name__)
 #: The queue slot of a character's ledger command (0 the build, 1 the hero
 #: point reset, 2 the portrait).
 LEDGER_INDEX = 3
-#: The first Quest Board module that applies a ledger command.
+#: The first Wayside Table module that applies a ledger command.
 LEDGER_MIN_MODULE = "5.1.0-rc1"
 
 DESC_CHANGE = "Changed in Foundry"
@@ -797,7 +797,7 @@ def _norm(name: Any) -> str:
 async def _sheet_row_names(db: AsyncSession, character: CampaignCharacter) -> set[str]:
     """The names of the character's build rows (inventory, weapons, armour,
     consumables, and the rest of the sheet's entries): never treasure, whether
-    or not Foundry's item carries Quest Board's row flag (rc4 live check: after
+    or not Foundry's item carries Wayside Table's row flag (rc4 live check: after
     "Use Foundry's character" or Update from Foundry, the rows read in from
     Foundry are unflagged, and each became a "gained" suggestion)."""
     from app.models.reference_entry import ReferenceEntry
@@ -880,7 +880,7 @@ async def recompute(
             }
             continue
         if item.get("loot") or item.get("row"):
-            # Quest Board's own: a ledger line since removed (the next send
+            # Wayside Table's own: a ledger line since removed (the next send
             # takes it away), or one of the sheet's build rows. Not treasure.
             continue
         if _norm(item["name"]) in build_names:

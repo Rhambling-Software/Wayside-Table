@@ -44,7 +44,7 @@
  * Phone and desktop are one markup, as everything here is: `.nbox` is a
  * container, and under 32rem the kit's own stylesheet turns each row into a
  * block with its controls beneath and labels beside them, and hides the `In
- * Quest Board` column — which is why the note above the table (`note`) has to
+ * Wayside Table` column — which is why the note above the table (`note`) has to
  * say, in words, whatever that column would otherwise have shown per row.
  * Its default covers the ordinary case and is amended automatically for any
  * row whose `inApp` is a string, so a narrow phone is never told everything
@@ -99,17 +99,17 @@ const DASH = (
   </span>
 );
 
-/** The narrow-screen note's default: what the hidden "In Quest Board" column
+/** The narrow-screen note's default: what the hidden "In Wayside Table" column
  *  would have said, once, for the whole grid — amended for any row whose
  *  `inApp` is a string rather than left to say "always" when one row is not
  *  (D225/D232's "On Home"). */
 function defaultNote(rows) {
   const exceptions = rows.filter((row) => typeof row.inApp === "string");
   if (exceptions.length === 0) {
-    return "Everything also comes to the bell in Quest Board, always.";
+    return "Everything also comes to the bell in Wayside Table, always.";
   }
   const named = exceptions.map((row) => `${row.title} (${row.inApp})`).join(", ");
-  return `Everything also comes to the bell in Quest Board, except ${named}.`;
+  return `Everything also comes to the bell in Wayside Table, except ${named}.`;
 }
 
 export function NotifyGrid({
@@ -134,7 +134,7 @@ export function NotifyGrid({
 
   return (
     <div className={cx("nbox", className)} {...rest}>
-      {/* Drawn only on a narrow screen, where the In Quest Board column is
+      {/* Drawn only on a narrow screen, where the In Wayside Table column is
           hidden: the same fact, said once instead of once a row. */}
       <p className="ngrid__note">
         <Icon name="bell" />
@@ -149,7 +149,7 @@ export function NotifyGrid({
               <span className="sr-only">What happened</span>
             </th>
             <th scope="col" id={appId}>
-              In Quest Board
+              In Wayside Table
             </th>
             {email && (
               <th scope="col" id={emailId}>

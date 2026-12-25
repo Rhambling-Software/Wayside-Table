@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — the session, start to finish</title>
+<title>Wayside Table — the session, start to finish</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -135,7 +135,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 3 of 8</span>
+      <span class="label">Wayside Table · the redesign · lane 3 of 8</span>
       <h1>The session, start to finish</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -1523,7 +1523,7 @@ SECTIONS.push(`<section class="screen" id="review">
 
 /* ══ SESS-7 ══════════════════════════════════════════════════════════════ */
 /* ── #1382, v5.3.0 slice (D387–D390): the clock read only, time from Foundry,
-   handouts both ways, "Previously on…" as a Foundry journal page. Quest Board
+   handouts both ways, "Previously on…" as a Foundry journal page. Wayside Table
    never changes Foundry's clock (D387): it shows Foundry's date as Foundry's own
    calendar writes it, and offers a session's span when Foundry's clock moved. */
 const storyLine = (fdy) => `<p class="sess__meta">${ic('storyline')} In the story: the 3rd and 4th of Harvestmoon${fdy ? ` <span class="faint">&middot; In Foundry: Moonday, 14 Pharast 4725 AR</span>` : ''}</p>`;
@@ -1539,7 +1539,7 @@ const shownWithFoundry = `<section class="sec" id="shown2">
     </section>`;
 SECTIONS.push(`<section class="screen" id="foundryclock">
   <div class="screen__head"><span class="sid">#1382</span><h2>Foundry&rsquo;s clock and handouts, on the session page</h2></div>
-  <p class="screen__cap"><b>D387: Quest Board never changes Foundry&rsquo;s clock.</b> It shows Foundry&rsquo;s date beside its own, in
+  <p class="screen__cap"><b>D387: Wayside Table never changes Foundry&rsquo;s clock.</b> It shows Foundry&rsquo;s date beside its own, in
     Foundry&rsquo;s calendar&rsquo;s own words. <b>D388:</b> when Foundry&rsquo;s clock moved during the session, the review offers that span;
     with no movement it offers nothing. <b>D389:</b> a shelf reveal also shows in Foundry, and a handout shown in Foundry joins
     &ldquo;Shown at the table&rdquo;. <b>D390:</b> &ldquo;Previously on&hellip;&rdquo; is a journal page in Foundry, so nothing new is drawn here for it.</p>
@@ -1557,7 +1557,7 @@ SECTIONS.push(`<section class="screen" id="foundryclock">
 
 /* ── #1541: naming the voices from one microphone (v5.4.0) ────────────────
    D392, D393. A room recording comes back as voices, not people. The GM names
-   each one from short clips before Quest Board writes the summary, because who
+   each one from short clips before Wayside Table writes the summary, because who
    did what is the part a wrong name breaks (the #1541 measurement: the plot
    survived one microphone, the credit for actions didn't). No voiceprints: no
    name is suggested. Two voices can be the same person (the separation often
@@ -1594,7 +1594,7 @@ function voicesPanel(o) {
   const named = o.blank ? 0 : vs.filter(v => v.who).length;
   return `<div class="voices">
     <div class="spread"><h3 style="margin: 0">${ic('members')} Name the voices</h3><span class="faint">${named} of ${vs.length} named</span></div>
-    <p class="form__hint" style="margin: 0">Quest Board found ${vs.length} voices in the recording. It writes the summary once you&rsquo;ve named them.</p>
+    <p class="form__hint" style="margin: 0">Wayside Table found ${vs.length} voices in the recording. It writes the summary once you&rsquo;ve named them.</p>
     <ul class="vc__list">${vs.map(v => voiceCard(v, o)).join('')}</ul>
     <div class="form__acts">${b('Write the summary', { primary: true })}${b('Save for later', { ghost: true })}</div>
   </div>`;
@@ -1609,7 +1609,7 @@ function severalLines() {
 SECTIONS.push(`<section class="screen" id="voices">
   <div class="screen__head"><span class="sid">#1541</span><h2>Naming the voices</h2></div>
   <p class="screen__cap">v5.4.0, IS-170 redrawn (D392, D393). <b>A recording from one microphone comes back as voices.</b>
-    The GM names each from 2 short clips, then Quest Board writes the summary: the measurement on #1541 showed the
+    The GM names each from 2 short clips, then Wayside Table writes the summary: the measurement on #1541 showed the
     story survives one microphone, but credit for who did what follows the names. <b>Nothing is suggested</b> (no
     voiceprints, D393). <b>One person can have 2 voices</b>, because telling voices apart often splits one person, and
     choosing the same name joins their lines. <b>A voice that may be 2 people says so</b>, from how different its
@@ -1619,15 +1619,15 @@ SECTIONS.push(`<section class="screen" id="voices">
     ${shot('Naming, partway', 'Voice 5 is Tomás again, Voice 7 is a chair and laughter, and Voice 6 may be 2 people.',
       appPage({ viewer: 'gm' }, docBed(`<section class="sec sec--first" id="recording"><h2>${ic('record')} The recording</h2>
         <div class="tstate tstate--processing"><span class="tstate__i">${ic('edit')}</span><div><b>Waiting for Dana to name the voices</b>
-        <span class="form__hint">Transcribed Tuesday, 12:40 AM CDT. Quest Board writes the summary once the voices are named.</span></div></div>
+        <span class="form__hint">Transcribed Tuesday, 12:40 AM CDT. Wayside Table writes the summary once the voices are named.</span></div></div>
         ${voicesPanel({})}</section>`)), 'shot--page')}
   </div>
   <div class="grid grid--pair">
     ${shot('Before any are named', '', docBed(voicesPanel({ blank: true })))}
     ${shot('One voice is more than one person', 'Its lines are named in the transcript. Any left stay &ldquo;Voice 6&rdquo; in the summary.', docBed(voicesPanel({ several: true })))}
     ${shot('Naming a mixed voice&rsquo;s lines', 'In the transcript, only for that voice&rsquo;s lines.', docBed(severalLines()))}
-    ${shot('Writing the summary with a voice unnamed', 'Rule 8: what happens to the unnamed lines.', modal('Write the summary with 1 voice unnamed?', `<p style="margin: 0">Quest Board summarizes Voice 6&rsquo;s lines as &ldquo;someone&rdquo;. You can name it later and write the summary again.</p>`, b('Cancel') + b('Write the summary', { primary: true })))}
-    ${shot('Changing a name after the summary', 'The summary is written again with the new names. The old one stays in Versions (D51).', modal('Name the voices again?', `<p style="margin: 0">Quest Board writes a new summary with the names you choose. The current summary stays in Versions, and you can put it back.</p>`, b('Cancel') + b('Name the voices again', { primary: true })))}
+    ${shot('Writing the summary with a voice unnamed', 'Rule 8: what happens to the unnamed lines.', modal('Write the summary with 1 voice unnamed?', `<p style="margin: 0">Wayside Table summarizes Voice 6&rsquo;s lines as &ldquo;someone&rdquo;. You can name it later and write the summary again.</p>`, b('Cancel') + b('Write the summary', { primary: true })))}
+    ${shot('Changing a name after the summary', 'The summary is written again with the new names. The old one stays in Versions (D51).', modal('Name the voices again?', `<p style="margin: 0">Wayside Table writes a new summary with the names you choose. The current summary stays in Versions, and you can put it back.</p>`, b('Cancel') + b('Name the voices again', { primary: true })))}
     ${shot('On a phone', 'One voice per card; the clips stack.', `<div style="max-width: 360px">${docBed(`<ul class="vc__list">${voiceCard(VOICES[5], {})}</ul>`)}</div>`)}
   </div>
 </section>`);

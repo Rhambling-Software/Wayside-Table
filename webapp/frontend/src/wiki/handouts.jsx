@@ -214,7 +214,7 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
       onShown?.(reveal);
       onClose();
     } catch (err) {
-      setError(err?.message || "Quest Board couldn’t show it. Try again.");
+      setError(err?.message || "Wayside Table couldn’t show it. Try again.");
       onShown?.(null);
     } finally {
       setBusy(false);

@@ -1,6 +1,6 @@
 """Fallback map for Foundry documents from an unrecognised system (#553).
 
-Foundry has hundreds of game systems and Quest Board has stat schemas for two.
+Foundry has hundreds of game systems and Wayside Table has stat schemas for two.
 The rest still import: this map takes the fields every Foundry document shares
 — name, type, a description somewhere under ``system`` — and keeps the whole
 ``system`` block in ``extra`` so nothing is lost and an export can round-trip

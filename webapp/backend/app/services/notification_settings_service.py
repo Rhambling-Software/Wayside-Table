@@ -23,7 +23,7 @@ unless they have said otherwise (D153, ``wants``).
 
 The exception: ``(recaps, email)``
 ----------------------------------
-Quest Board already had exactly one per-user email opt-in —
+Wayside Table already had exactly one per-user email opt-in —
 ``users.recap_email_opt_in``, the post-session recap. The grid must not quietly
 unsubscribe those people, and it must not become a second place where the same
 fact is stored. So:
@@ -195,12 +195,12 @@ DM_FAILED_WARNING = (
     "members, or rejoin it."
 )
 DM_CLOSED_WARNING = (
-    "It refused the last direct message Quest Board sent you: your DMs are "
+    "It refused the last direct message Wayside Table sent you: your DMs are "
     "closed to the server’s members. Allow direct messages from that server "
     "in Discord’s Privacy Settings, and the next one gets through."
 )
 DM_NO_SERVER_WARNING = (
-    "You’re no longer in a Discord server with Quest Board’s bot, so it can’t "
+    "You’re no longer in a Discord server with Wayside Table’s bot, so it can’t "
     "message you. Rejoin your campaign’s server, and the next one gets "
     "through."
 )
@@ -440,7 +440,7 @@ async def verified_discord_link(
     """*user_id*'s verified Discord link, or ``None``.
 
     A link that exists but has not been verified is not enough. Verification is
-    the bot saying "this Discord account is that Quest Board account"; without
+    the bot saying "this Discord account is that Wayside Table account"; without
     it the id is something a person typed, and messaging it would be messaging
     a stranger.
     """

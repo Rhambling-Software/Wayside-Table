@@ -1,7 +1,7 @@
 /* From kit.css "App chrome" (259-268), shell.css 36-40 and 416-418, and the
    chrome colours in looks.css 163-165 and 241-244. The look's colours are
    folded straight into the rules rather than restated under a `[data-look]`
-   scope: Lapis Table is the one look Quest Board draws.
+   scope: Lapis Table is the one look Wayside Table draws.
 
    `--chrome-*`, not `--accent`: the bar is painted in `--chrome-bg`, and
    `--accent` (a dark blue) on it would be two dark blues on top of each other.

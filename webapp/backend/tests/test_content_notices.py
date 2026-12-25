@@ -591,7 +591,7 @@ async def test_the_notice_contact_is_empty_until_it_is_published(
     published = await admin_client.put(
         "/api/admin/content-notices/contact",
         json={
-            "name": "The operator of this Quest Board",
+            "name": "The operator of this Wayside Table",
             "email": " notices@example.invalid ",
             "instructions": "Say which pack, and how we can check.",
         },
@@ -602,7 +602,7 @@ async def test_the_notice_contact_is_empty_until_it_is_published(
     assert published.json()["published"] is True
 
     read_back = await admin_client.get("/api/content-packs/notice-contact")
-    assert read_back.json()["name"] == "The operator of this Quest Board"
+    assert read_back.json()["name"] == "The operator of this Wayside Table"
     assert read_back.json()["instructions"] == "Say which pack, and how we can check."
     assert read_back.json()["is_set"] is True
 
@@ -619,7 +619,7 @@ async def test_published_false_hides_the_address_from_the_public_read(
     saved = await admin_client.put(
         "/api/admin/content-notices/contact",
         json={
-            "name": "The operator of this Quest Board",
+            "name": "The operator of this Wayside Table",
             "email": "notices@example.invalid",
             "published": False,
         },
@@ -641,7 +641,7 @@ async def test_published_false_hides_the_address_from_the_public_read(
 
     admin_read = await admin_client.get("/api/admin/content-notices/contact")
     assert admin_read.status_code == 200
-    assert admin_read.json()["name"] == "The operator of this Quest Board"
+    assert admin_read.json()["name"] == "The operator of this Wayside Table"
     assert admin_read.json()["email"] == "notices@example.invalid"
     assert admin_read.json()["is_set"] is True
     assert admin_read.json()["published"] is False

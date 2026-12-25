@@ -1,7 +1,7 @@
 /**
  * ADMIN-9 · Import a campaign (AD-129 to AD-133).
  *
- * Restoring a Quest Board export on someone else's behalf — the same form as
+ * Restoring a Wayside Table export on someone else's behalf — the same form as
  * Home's New campaign → Import a file (D46), which is why its fields and its
  * success banner come from `components/ImportCampaignForm.jsx` rather than
  * being redrawn here. The one difference is what success offers next: an
@@ -97,7 +97,7 @@ export default function AdminImport() {
   return (
     <AdminDoc
       section="Import a campaign"
-      lead="A Quest Board export, brought in as a new campaign. Same as New campaign → Import a file on Home, but on someone else’s behalf."
+      lead="A Wayside Table export, brought in as a new campaign. Same as New campaign → Import a file on Home, but on someone else’s behalf."
     >
       <Section first>
         <Form onSubmit={() => file && !runImport.busy && runImport.run(file)}>
@@ -135,7 +135,7 @@ export default function AdminImport() {
         {limit.failed ? (
           <Banner
             kind="warn"
-            title="Quest Board couldn’t load the limit"
+            title="Wayside Table couldn’t load the limit"
             actions={
               <Button size="sm" onClick={limit.retry}>
                 Try again

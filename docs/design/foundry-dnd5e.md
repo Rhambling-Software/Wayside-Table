@@ -4,7 +4,7 @@ Status: design, 2026-11-28. Built against **dnd5e 6.0.6 on Foundry 14** (the
 system installed on foundry-dev), read from its `system.json`, `dnd5e.mjs` and
 its compendium packs. Nothing here comes from a real session.
 
-D357 (owner, 2026-11-13): every game system Quest Board supports gets a full
+D357 (owner, 2026-11-13): every game system Wayside Table supports gets a full
 Foundry adapter, Pathfinder being only one. Until this lands, a 5e campaign
 gets the generic fallback (#10): an NPC's name and picture in the world's own
 NPC type, and a GM-only journal with the rest.
@@ -35,7 +35,7 @@ fixtures; all four want a live check on a 5e world before release.
 
 ## 1. The NPC actor (`type: "npc"`)
 
-| Quest Board (dnd5e schema v1) | Actor path | Notes |
+| Wayside Table (dnd5e schema v1) | Actor path | Notes |
 |---|---|---|
 | `strength` … `charisma` | `system.abilities.{str,dex,con,int,wis,cha}.value` | **Scores**, not modifiers (pf2e writes `.mod`) |
 | `armor_class` | `system.attributes.ac.flat`, with `system.attributes.ac.calc = "flat"` | `ac.value` is derived: never written. `"flat"` so armour items do not override it |
@@ -68,7 +68,7 @@ the ref is `{pack: "dnd5e.<pack>", id}` from the path:
 - `monsters` for 2014;
 - `actors24` for 2024.
 
-Quest Board's own SRD 5.2.1 starter pack is not from Foundry, so its creatures
+Wayside Table's own SRD 5.2.1 starter pack is not from Foundry, so its creatures
 have no ref and are built from stats, which is fine: the stat block is the
 same. A by-name lookup in `actors24`, then `monsters`, as characters do on
 pf2e, is a later improvement and needs the module (section 5).
@@ -316,8 +316,8 @@ Where the build differs from the plan above:
   still waits for the warm-up (68 s).
 - **An item picked up in Foundry made a send crawl** (334 s), and would have
   been made a second time. "[test] Rope" was picked up in Foundry and brought
-  onto the sheet by Update from Foundry, so the actor held it without Quest
-  Board's flag. Each send still looked it up by name in both editions'
+  onto the sheet by Update from Foundry, so the actor held it without Wayside
+  Table's flag. Each send still looked it up by name in both editions'
   packs, and with no compendium entry it would have been created again as
   loot.
   - A row the actor already has is matched before any lookup

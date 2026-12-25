@@ -1,4 +1,4 @@
-# The journeys: Quest Board's end-to-end suite
+# The journeys: Wayside Table's end-to-end suite
 
 The brief's seven journeys are the acceptance bar for the redesign — "a build
 that makes one of them harder than today is a regression whatever else it

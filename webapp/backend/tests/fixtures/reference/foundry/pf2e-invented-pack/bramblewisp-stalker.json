@@ -59,7 +59,7 @@
       "title": "Invented Bestiary of the Tangle",
       "license": "ORC",
       "remaster": true,
-      "authors": "Quest Board fixtures"
+      "authors": "Wayside Table fixtures"
     },
     "resources": { "focus": { "value": 0, "max": 0 } }
   },

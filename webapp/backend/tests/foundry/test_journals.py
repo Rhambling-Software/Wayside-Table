@@ -582,7 +582,7 @@ async def test_a_valid_token_serves_the_bytes_with_the_headers(
     assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-NOT_FOUND = {"detail": "Quest Board can't find that picture."}
+NOT_FOUND = {"detail": "Wayside Table can't find that picture."}
 
 
 async def test_the_extension_must_be_the_files_real_type(

@@ -1,5 +1,5 @@
 /**
- * The Quest Board export import — the file picker and the imported banner,
+ * The Wayside Table export import — the file picker and the imported banner,
  * shared by Home's New campaign → Import a file (`pages/NewCampaign.jsx`,
  * D46) and Admin's Import a campaign (ADMIN-9, lane 9 page 4b), which the
  * drawing draws as the same form saying the same things
@@ -52,7 +52,7 @@ export function ImportFields({ onFile }) {
   return (
     <>
       <p className="muted" style={{ marginTop: 0 }}>
-        An import is a new campaign that you own. Its members arrive as names waiting to be claimed. Quest Board asks each of them to link their account when they next sign in.
+        An import is a new campaign that you own. Its members arrive as names waiting to be claimed. Wayside Table asks each of them to link their account when they next sign in.
       </p>
       <Field
         label="The export file"
@@ -83,7 +83,7 @@ export function ImportUnderWay({ phase, lost = false, onRetry }) {
     return (
       <Banner
         kind="warn"
-        title="Quest Board couldn’t check the import"
+        title="Wayside Table couldn’t check the import"
         actions={
           <Button size="sm" onClick={onRetry}>
             Try again
@@ -107,7 +107,7 @@ export function ImportUnderWay({ phase, lost = false, onRetry }) {
  * Why the file was not imported (IS-487). The server refuses a file in words written
  * for the person importing it: one over the import limit (a 413, #991 part 2)
  * and one it cannot read (a 422). Those are shown as they came. A 413 with no
- * words is a proxy in front of Quest Board refusing the upload before the
+ * words is a proxy in front of Wayside Table refusing the upload before the
  * server saw it. Anything else is ours, and says so.
  *
  * Since #1054 the worker reads the file, and what it refuses arrives as the
@@ -120,7 +120,7 @@ export function ImportFailedBanner({ error }) {
   const said = typeof error?.body?.detail === "string" ? error.body.detail : null;
   let why = "Something went wrong on our side. Nothing was saved — try again.";
   if (error?.status === 413) {
-    why = said ?? "The file is larger than this server accepts, so Quest Board imported nothing.";
+    why = said ?? "The file is larger than this server accepts, so Wayside Table imported nothing.";
   } else if (([422, 408, 429, 503].includes(error?.status) || error?.fromJob) && said) {
     // The server's own sentence: too large, unreadable, the server busy
     // (503), this user already importing (429), or the upload stalled (408).
@@ -128,7 +128,7 @@ export function ImportFailedBanner({ error }) {
     why = said;
   }
   return (
-    <Banner kind="warn" title="Quest Board didn’t import the file">
+    <Banner kind="warn" title="Wayside Table didn’t import the file">
       {why}
     </Banner>
   );
@@ -233,7 +233,7 @@ export function ruleLinksNote(links) {
         ? "It came over with its own copy of the rule, and reads as it did. It can’t open the pack’s entry."
         : "Each came over with its own copy of the rule, and reads as it did. They can’t open the pack’s entry.",
       noPack > 0 &&
-        `This server doesn’t have the content pack for ${noPack === alone ? (alone === 1 ? "it" : "them") : rules(noPack)}. Once an administrator has loaded it, import the file again and Quest Board links ${noPack === 1 ? "the rule" : "the rules"}.`,
+        `This server doesn’t have the content pack for ${noPack === alone ? (alone === 1 ? "it" : "them") : rules(noPack)}. Once an administrator has loaded it, import the file again and Wayside Table links ${noPack === 1 ? "the rule" : "the rules"}.`,
       noEntry > 0 &&
         `The content pack here has no entry by the name of ${noEntry === alone ? (alone === 1 ? "this rule" : "these rules") : rules(noEntry)}.`,
       linked > 0 &&
@@ -262,8 +262,8 @@ export function ImportedBanner({ imported, actions }) {
     <>
       <Banner kind="quiet" title={`Imported “${imported.name}”`} actions={actions}>
         {imported.unlinked_member_count === 1
-          ? "1 member is waiting to be claimed. Quest Board asks them to link their account when they next sign in."
-          : `${imported.unlinked_member_count ?? 0} members are waiting to be claimed. Quest Board asks each of them to link their account when they next sign in.`}
+          ? "1 member is waiting to be claimed. Wayside Table asks them to link their account when they next sign in."
+          : `${imported.unlinked_member_count ?? 0} members are waiting to be claimed. Wayside Table asks each of them to link their account when they next sign in.`}
       </Banner>
       {leftOut.length > 0 && (
         <>

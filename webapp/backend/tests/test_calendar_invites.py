@@ -320,7 +320,7 @@ async def test_confirm_emails_only_opted_in_members_with_email(engine):
             f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:{seed['opted_in_email']}"
             in body
         )
-        assert "ORGANIZER;CN=Quest Board:mailto:organizer@test.example" in body
+        assert "ORGANIZER;CN=Wayside Table:mailto:organizer@test.example" in body
         # The number, not the title, is what SUMMARY carries now (D86); the
         # title moved into DESCRIPTION.
         assert "SUMMARY:Session " in body

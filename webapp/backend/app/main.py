@@ -1,4 +1,4 @@
-"""FastAPI application factory and global configuration for Quest Board.
+"""FastAPI application factory and global configuration for Wayside Table.
 
 Startup order matters:
   1. Rate-limiting exception handler is registered first.
@@ -113,7 +113,7 @@ if settings.sentry_dsn:
 async def lifespan(app: FastAPI):
     """Application lifespan: configure logging on startup, flush DB pool on shutdown."""
     configure_logging()
-    logger.info("Quest Board starting up")
+    logger.info("Wayside Table starting up")
 
     # Verify DB connectivity at startup so a misconfigured DATABASE_URL fails fast.
     from sqlalchemy import text
@@ -187,7 +187,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    logger.info("Quest Board shutting down")
+    logger.info("Wayside Table shutting down")
     nudge_task.cancel()
     try:
         await nudge_task
@@ -197,7 +197,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Quest Board",
+    title="Wayside Table",
     description="Self-hosted TTRPG session scheduling tool.",
     version=APP_VERSION,
     lifespan=lifespan,
@@ -375,7 +375,7 @@ async def redis_unavailable_handler(request: Request, exc: Exception) -> JSONRes
     return JSONResponse(
         status_code=503,
         content={
-            "detail": "Quest Board is briefly unavailable. Try again in a moment."
+            "detail": "Wayside Table is briefly unavailable. Try again in a moment."
         },
         headers={"Retry-After": "2"},
     )
@@ -395,7 +395,7 @@ async def unstorable_text_handler(request: Request, exc: DBAPIError) -> JSONResp
     return JSONResponse(
         status_code=422,
         content={
-            "detail": "The text has a hidden character that Quest Board can’t save. "
+            "detail": "The text has a hidden character that Wayside Table can’t save. "
             "Paste it again as plain text."
         },
     )

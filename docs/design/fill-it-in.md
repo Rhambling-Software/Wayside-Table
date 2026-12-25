@@ -1,4 +1,4 @@
-# Fill it in, slice 2: the engine in Quest Board, the editor's dice, the company (v4.8.0)
+# Fill it in, slice 2: the engine in Wayside Table, the editor's dice, the company (v4.8.0)
 
 The build contract for #1328, slice 2. The decisions: D327 (one mechanism for every
 page type), D328 (one level deep, listed before saving), D329 (the company template:

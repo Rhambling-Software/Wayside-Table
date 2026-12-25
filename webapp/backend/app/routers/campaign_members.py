@@ -160,7 +160,7 @@ async def revoke_invite(
     if invite is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that invite. Check the link and try again.",
+            detail="Wayside Table can't find that invite. Check the link and try again.",
         )
     await invite_service.revoke_invite(db, invite)
     await audit_service.log_event(
@@ -235,7 +235,7 @@ async def _get_join_request_or_404(db, campaign_id, request_id):
     if join_request is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that join request. Check the link and try again.",
+            detail="Wayside Table can't find that join request. Check the link and try again.",
         )
     return join_request
 
@@ -532,7 +532,7 @@ async def set_member_role(
             return member
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail="Quest Board can't find that member. Check the link and try again.",
+        detail="Wayside Table can't find that member. Check the link and try again.",
     )
 
 
@@ -610,7 +610,7 @@ async def add_member(
     if person is None or person.is_system:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that person. Search for them again.",
+            detail="Wayside Table can't find that person. Search for them again.",
         )
     try:
         await campaign_service.add_member(
@@ -626,7 +626,7 @@ async def add_member(
             return m
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail="Quest Board added the member but can't load them. Reload the page.",
+        detail="Wayside Table added the member but can't load them. Reload the page.",
     )
 
 
@@ -750,7 +750,7 @@ async def assign_unlinked_member(
             return item
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail="Quest Board assigned the member but can't load them. Reload the page.",
+        detail="Wayside Table assigned the member but can't load them. Reload the page.",
     )
 
 
@@ -823,7 +823,7 @@ async def update_member(
     if member is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that member. Check the link and try again.",
+            detail="Wayside Table can't find that member. Check the link and try again.",
         )
     # Re-fetch with user info to build MemberResponse
     members = await campaign_service.list_members(
@@ -834,7 +834,7 @@ async def update_member(
             return m
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail="Quest Board can't find that member. Check the link and try again.",
+        detail="Wayside Table can't find that member. Check the link and try again.",
     )
 
 
@@ -947,7 +947,7 @@ async def _get_owned_character(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that character. Check the link and try again.",
+            detail="Wayside Table can't find that character. Check the link and try again.",
         )
     return character
 

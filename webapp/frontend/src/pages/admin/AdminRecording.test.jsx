@@ -418,7 +418,7 @@ describe("when the recordings can’t be read again (#1681)", () => {
     api.fetchAdminRecordings.mockRejectedValue(new Error("down"));
     await user.click(again);
 
-    expect(await screen.findByText("Quest Board couldn’t load the recordings")).toBeVisible();
+    expect(await screen.findByText("Wayside Table couldn’t load the recordings")).toBeVisible();
     expect(screen.getByText(/Session 8/)).toBeVisible();
   });
 });

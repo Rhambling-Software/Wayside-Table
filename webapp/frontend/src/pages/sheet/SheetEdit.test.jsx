@@ -386,9 +386,9 @@ describe("changed elsewhere (409)", () => {
     };
   };
   const conflict = () =>
-    Object.assign(new Error("This sheet changed somewhere else since you opened it. Quest Board didn't save over it."), {
+    Object.assign(new Error("This sheet changed somewhere else since you opened it. Wayside Table didn't save over it."), {
       status: 409,
-      body: { detail: "This sheet changed somewhere else since you opened it. Quest Board didn't save over it.", current: theirs() },
+      body: { detail: "This sheet changed somewhere else since you opened it. Wayside Table didn't save over it.", current: theirs() },
     });
 
   it("says who, and shows both versions of the field before anything is chosen", async () => {

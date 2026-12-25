@@ -532,7 +532,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch (e) {
       const theirs = e?.status === 409 ? e.body?.card : null;
       if (!theirs) {
-        failed(`Quest Board couldn’t save your notes on ${displayTitle(card)}`, () => saveNotes(card, notes));
+        failed(`Wayside Table couldn’t save your notes on ${displayTitle(card)}`, () => saveNotes(card, notes));
         return undefined;
       }
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...theirs, position: c.position } : c)));
@@ -554,7 +554,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       const updated = card.pinned ? await unpinShelfCard(sessionId, card.id) : await pinShelfCard(sessionId, card.id);
       took(updated, ["pinned", "pin_origin_session_id"]);
     } catch {
-      failed(`Quest Board couldn’t ${card.pinned ? "unpin" : "pin"} ${displayTitle(card)}`, () => togglePin(card));
+      failed(`Wayside Table couldn’t ${card.pinned ? "unpin" : "pin"} ${displayTitle(card)}`, () => togglePin(card));
     } finally {
       setPinBusyId(null);
     }
@@ -565,7 +565,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       const updated = await updateShelfCard(sessionId, card.id, { scene_id: sceneId });
       took(updated, ["scene_id"]);
     } catch {
-      failed(`Quest Board couldn’t file ${displayTitle(card)}`, () => file(card, sceneId));
+      failed(`Wayside Table couldn’t file ${displayTitle(card)}`, () => file(card, sceneId));
     }
   };
 
@@ -578,7 +578,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       // The name is taken: file into the scene that has it (PR 1's 409).
       if (e?.status === 409 && e.body?.scene) made = e.body.scene;
       else if (e?.status === 422) return e.message;
-      else return "Quest Board couldn’t make the scene. Try again.";
+      else return "Wayside Table couldn’t make the scene. Try again.";
     }
     setScenes((prev) => (prev.some((s) => s.id === made.id) ? prev : [...prev, made]));
     await file(card, made.id);
@@ -597,7 +597,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch {
       setNotice({
         kind: "warn",
-        title: `Quest Board couldn’t delete ${s.name}`,
+        title: `Wayside Table couldn’t delete ${s.name}`,
         text: "It’s still there, with its cards in it.",
         retry: () => removeScene(s),
         scenes: true,
@@ -631,7 +631,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch (e) {
       setNotice({
         kind: "warn",
-        title: `Quest Board couldn’t undo deleting ${s.name}`,
+        title: `Wayside Table couldn’t undo deleting ${s.name}`,
         text:
           e?.status === 409 && e.message
             ? `${e.message} Rename that one in Scenes…, then try again.`
@@ -673,7 +673,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch {
       setNotice({
         kind: "warn",
-        title: `Quest Board couldn’t put ${displayTitle(card)} back on the shelf`,
+        title: `Wayside Table couldn’t put ${displayTitle(card)} back on the shelf`,
         text: "It’s still off the shelf.",
         retry: () => undo(card),
       });
@@ -752,7 +752,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       setCards((prev) => [...prev, card]);
       return null;
     } catch (e) {
-      return e?.status === 422 ? e.message : "Quest Board couldn’t add the note. What you wrote is still here. Try again.";
+      return e?.status === 422 ? e.message : "Wayside Table couldn’t add the note. What you wrote is still here. Try again.";
     }
   };
 
@@ -762,7 +762,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       setCards(Array.isArray(merged) ? merged : []);
       return null;
     } catch (e) {
-      return e?.status === 422 ? e.message : "Quest Board couldn’t copy the cards. Try again.";
+      return e?.status === 422 ? e.message : "Wayside Table couldn’t copy the cards. Try again.";
     }
   };
 
@@ -905,7 +905,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch (e) {
       setNotice({
         kind: "warn",
-        title: linesUp ? "Quest Board couldn’t take the lines and veils down" : "Quest Board couldn’t show the lines and veils",
+        title: linesUp ? "Wayside Table couldn’t take the lines and veils down" : "Wayside Table couldn’t show the lines and veils",
         text: e?.status === 409 ? "No screen is paired." : "Try again.",
       });
     }
@@ -923,7 +923,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch {
       setNotice({
         kind: "warn",
-        title: onBreak ? "Quest Board couldn’t end the break" : "Quest Board couldn’t pause the table",
+        title: onBreak ? "Wayside Table couldn’t end the break" : "Wayside Table couldn’t pause the table",
         text: "The shared screen hasn’t changed. Try again.",
       });
     }
@@ -1146,7 +1146,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           {positionError && (
             <Banner
               kind="warn"
-              title={`Quest Board couldn’t save where you put ${positionCard ? displayTitle(positionCard) : "that card"}`}
+              title={`Wayside Table couldn’t save where you put ${positionCard ? displayTitle(positionCard) : "that card"}`}
               actions={
                 <Button size="sm" onClick={() => savePosition(positionError.cardId)}>
                   Try again

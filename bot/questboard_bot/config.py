@@ -1,4 +1,4 @@
-"""Pydantic Settings for the Quest Board Bot.
+"""Pydantic Settings for the Wayside Table Bot.
 
 All configuration is read from environment variables or a .env file.
 Whisper/LLM configuration is managed entirely by the backend (Admin → AI models);
@@ -21,15 +21,15 @@ class Settings(BaseSettings):
     # nothing here reads message text (#394).
     discord_bot_token: str = ""
 
-    # ── Quest Board API ───────────────────────────────────────────────────
-    # Public HTTPS URL of your Quest Board instance (no trailing slash).
+    # ── Wayside Table API ───────────────────────────────────────────────────
+    # Public HTTPS URL of your Wayside Table instance (no trailing slash).
     # Nginx proxies /api to the backend — use the root URL, not /api directly.
     questboard_api_url: str = "https://questboard.example.com"
-    # Copy from Quest Board Admin → Discord → Bot key.
+    # Copy from Wayside Table Admin → Discord → Bot key.
     bot_api_key: str
 
     # ── HTTP server ───────────────────────────────────────────────────────
-    # Incoming calls from Quest Board (POST /notify etc.)
+    # Incoming calls from Wayside Table (POST /notify etc.)
     # Loopback by default (secure-by-default for bare-metal installs); Docker
     # Compose overrides this to 0.0.0.0 via HTTP_HOST so the backend container
     # can reach it over the compose network.

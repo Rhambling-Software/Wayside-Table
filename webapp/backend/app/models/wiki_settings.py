@@ -1,7 +1,7 @@
 """A campaign's own wiki settings beyond who may edit (lane 8 PR 2a, CAMP-14).
 
 * :class:`WikiTemplate` — what a new page of one kind starts with (IS-046).
-  A kind with no row starts from Quest Board's own
+  A kind with no row starts from Wayside Table's own
   (``app.services.wiki_settings_service.DEFAULT_TEMPLATES``).
 * :class:`ReputationLevel` — the levels a group's standing with the party is
   counted in, best first (IS-088). A campaign with no rows uses Pathfinder's

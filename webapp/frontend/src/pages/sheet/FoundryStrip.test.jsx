@@ -71,7 +71,7 @@ test("a pending character is asked which is right, with no Send", async () => {
   draw();
   expect(await screen.findByText(SAYS.chooseTitle(null))).toBeInTheDocument();
   expect(SAYS.chooseTitle("Ossian Vale")).toBe(
-    "Ossian Vale is in Foundry as well, and the 2 versions may differ. Which version should Quest Board use?",
+    "Ossian Vale is in Foundry as well, and the 2 versions may differ. Which version should Wayside Table use?",
   );
   expect(screen.getByRole("button", { name: SAYS.useMine })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: SAYS.useTheirs })).toBeInTheDocument();
@@ -101,7 +101,7 @@ test("no waiting line when nothing is held", async () => {
   expect(screen.queryByText(SAYS.held)).toBeNull();
 });
 
-test("use Quest Board's sheet: the preview lists what Foundry will change, then confirms", async () => {
+test("use Wayside Table's sheet: the preview lists what Foundry will change, then confirms", async () => {
   ask({ state: "pending", can_send: false });
   api.chooseCharacterSource
     .mockResolvedValueOnce({ choice: "quest_board", committed: false, lines: [{ kind: "value", path: "level", from: 3, to: 5 }, { kind: "added", field: "feats", name: "Toughness" }] })
@@ -196,7 +196,7 @@ test("lines read as a person would say them", () => {
   expect(lineText({ kind: "lore", name: "Witch Cult", from: null, to: 1 })).toBe("Lore Witch Cult: none → 1");
 });
 
-test("the preview's notes say what Keep Quest Board's leaves as it is", async () => {
+test("the preview's notes say what Keep Wayside Table's leaves as it is", async () => {
   ask({ state: "pending", can_send: false });
   api.chooseCharacterSource.mockResolvedValueOnce({
     choice: "quest_board",
@@ -278,7 +278,7 @@ describe("Try again repeats what failed (#1747)", () => {
 
   test("a failed Update from Foundry is tried again as an update, never a send", async () => {
     ask(differs);
-    api.updateFromFoundry.mockRejectedValueOnce(new Error("Quest Board didn't answer.")).mockResolvedValue({ sheet: { version: 5 } });
+    api.updateFromFoundry.mockRejectedValueOnce(new Error("Wayside Table didn't answer.")).mockResolvedValue({ sheet: { version: 5 } });
     const onSheet = vi.fn();
     draw({ onSheet });
     await userEvent.click(await screen.findByRole("button", { name: SAYS.update }));
@@ -291,10 +291,10 @@ describe("Try again repeats what failed (#1747)", () => {
 
   test("the error stays when the page can't be read again either", async () => {
     ask(differs);
-    api.updateFromFoundry.mockRejectedValue(new Error("Quest Board didn't answer."));
+    api.updateFromFoundry.mockRejectedValue(new Error("Wayside Table didn't answer."));
     draw();
     const button = await screen.findByRole("button", { name: SAYS.update });
-    api.fetchPageFoundrySheet.mockRejectedValue(new Error("Quest Board didn't answer."));
+    api.fetchPageFoundrySheet.mockRejectedValue(new Error("Wayside Table didn't answer."));
     await userEvent.click(button);
     expect(await screen.findByRole("button", { name: SAYS.retry })).toBeEnabled();
   });
@@ -315,7 +315,7 @@ describe("Try again repeats what failed (#1747)", () => {
 
   test("a list that failed to load is asked for again", async () => {
     ask(differs);
-    api.fetchCharacterDiff.mockRejectedValueOnce(new Error("Quest Board didn't answer.")).mockResolvedValue({ hash: "h1", lines: [{ kind: "added", field: "feats", name: "Toughness" }] });
+    api.fetchCharacterDiff.mockRejectedValueOnce(new Error("Wayside Table didn't answer.")).mockResolvedValue({ hash: "h1", lines: [{ kind: "added", field: "feats", name: "Toughness" }] });
     draw();
     await userEvent.click(await screen.findByRole("button", { name: SAYS.seeDiff }));
     await userEvent.click(await screen.findByRole("button", { name: SAYS.retry }));

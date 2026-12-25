@@ -1,5 +1,5 @@
 // The play record: what happens in the world while a session is played, sent to
-// Quest Board in batches (#1382). Contract: docs/design/foundry-play-record.md,
+// Wayside Table in batches (#1382). Contract: docs/design/foundry-play-record.md,
 // "The socket". No Foundry globals in here: the world is reached through
 // injected functions, so the tests drive every path with fakes.
 //

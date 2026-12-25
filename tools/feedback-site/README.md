@@ -1,4 +1,4 @@
-# Quest Board redesign feedback site
+# Wayside Table redesign feedback site
 
 A small, self-hosted site for collecting feedback from beta testers. It began
 as the v4.4.0 design review (#361, #362, #535). It has round one's players' and
@@ -7,7 +7,7 @@ full-scale mockups with a much shorter reaction form, a page for rating the
 name generator and a page for rating the "Fill it in" company recipes. It also
 has an admin readout and a JSON-file store. It exists because the beta testers
 don't have claude.ai accounts and so can't open the review artifacts. It isn't
-part of Quest Board and shares nothing with it.
+part of Wayside Table and shares nothing with it.
 
 Round one asked people to rate eight wireframe concepts, and most didn't finish
 because the wireframes were too abstract. Round two replaces them with two
@@ -118,12 +118,12 @@ on the other pages.
 ## People names
 
 `/names-people` (#1376) is the rating round for gendered names: the names
-Quest Board's own generator makes for each of the 17 person styles, in three
+Wayside Table's own generator makes for each of the 17 person styles, in three
 columns, "Reads feminine", "Reads masculine" and "Reads either way". Unlike
 `/names`, nothing is generated in the browser: `static/names-people.js` is
 written by `scripts/export_people_names.py` from `webapp/backend/app/names`
-(a backend test fails if it is stale), so what is rated is exactly what Quest
-Board makes. Each reading is drawn with its family word, so Northmarch shows
+(a backend test fails if it is stale), so what is rated is exactly what Wayside
+Table makes. Each reading is drawn with its family word, so Northmarch shows
 -sdottir, -sson and -sbur.
 
 - **The link to send:** `https://<host>/names-people?k=<SHARE_KEY>`; under the
@@ -145,7 +145,7 @@ size (or "Surprise me" and "Any"), rolls a company, and marks the **trade** 👍
 a trade says its sizes, headcount, who runs it and which jobs it must have), and
 the roller is `static/fill-engine.js`. People's and places' names come from the
 names page's own generators, which now live in `static/name-engine.js` so both
-pages share them. Nothing here reaches Quest Board until the owner has rated it.
+pages share them. Nothing here reaches Wayside Table until the owner has rated it.
 
 - **The link to send:** `https://<host>/companies?k=<SHARE_KEY>` (or a labelled
   key from `SHARE_KEYS`).

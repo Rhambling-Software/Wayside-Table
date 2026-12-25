@@ -113,7 +113,7 @@ class ContentPack(Base):
     )
     format: Mapped[str] = mapped_column(Text, nullable=False)
     #: ``{"filename"|"url", "sha256", "bytes"}``. Never the bytes themselves —
-    #: Quest Board does not keep a copy of what was uploaded.
+    #: Wayside Table does not keep a copy of what was uploaded.
     source: Mapped[dict] = mapped_column(
         JSONB(astext_type=Text()),
         nullable=False,

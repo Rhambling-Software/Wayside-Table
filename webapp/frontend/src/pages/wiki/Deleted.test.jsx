@@ -99,7 +99,7 @@ describe("putting pages back one after another (#1723)", () => {
     show();
     await screen.findByText("The old mill");
     await userEvent.click(screen.getAllByRole("button", { name: "Put it back" })[0]);
-    expect(await screen.findByText("Quest Board couldn’t load deleted articles")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load deleted articles")).toBeInTheDocument();
     expect(screen.getByText("The ford")).toBeInTheDocument();
     expect(screen.queryByText("The old mill")).toBeNull();
   });

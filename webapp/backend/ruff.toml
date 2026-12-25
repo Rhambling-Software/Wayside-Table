@@ -1,4 +1,4 @@
-# Ruff configuration for the Quest Board backend.
+# Ruff configuration for the Wayside Table backend.
 #
 # Kept here (not at the repo root) so both CI (`ruff check webapp/backend/`)
 # and the pre-commit hook discover the same settings.

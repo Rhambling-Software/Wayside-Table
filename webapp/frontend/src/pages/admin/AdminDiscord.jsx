@@ -2,11 +2,11 @@
  * ADMIN-4 · Discord (AD-048 to AD-056, IS-394).
  *
  * The bot's half of Bot Settings, and only the bot: where it runs, its key
- * for Quest Board, and — since D139 dropped the token field (A2) — whether it
+ * for Wayside Table, and — since D139 dropped the token field (A2) — whether it
  * is actually signed in, asked of the *running* bot rather than typed and
  * saved here. Nothing on this page posts to Discord (D67): the fallback
  * webhook and the instance-wide test message are gone, not moved, because
- * Quest Board does not manage anyone's Discord server — each campaign has its
+ * Wayside Table does not manage anyone's Discord server — each campaign has its
  * own channel and its own test.
  *
  * **D139.** The drawing still draws "Its Discord token" and "Discord refused
@@ -130,7 +130,7 @@ function BotKey({ apiKeyConfigured, onRegenerated }) {
 
   return (
     <div className="form__row">
-      <span className="form__lab">Its key for Quest Board</span>
+      <span className="form__lab">Its key for Wayside Table</span>
       {newKey ? (
         <>
           <p style={{ margin: 0 }}>
@@ -144,7 +144,7 @@ function BotKey({ apiKeyConfigured, onRegenerated }) {
       ) : apiKeyConfigured ? (
         <div className="row-wrap">
           <Chip kind="on">Set</Chip>
-          <span className="faint">The bot sends this with everything it asks Quest Board. It is never shown again.</span>
+          <span className="faint">The bot sends this with everything it asks Wayside Table. It is never shown again.</span>
           <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(true)}>
             Make a new key…
           </Button>
@@ -152,7 +152,7 @@ function BotKey({ apiKeyConfigured, onRegenerated }) {
       ) : (
         <div className="row-wrap">
           <Icon name="warning" />
-          <span><b>No key yet.</b> The bot can’t talk to Quest Board until it has one.</span>
+          <span><b>No key yet.</b> The bot can’t talk to Wayside Table until it has one.</span>
           <Button type="button" variant="primary" size="sm" onClick={() => setConfirming(true)}>
             Make a key
           </Button>
@@ -254,10 +254,10 @@ export default function AdminDiscord() {
   return (
     <AdminDoc
       section="Discord"
-      lead="The Quest Board bot: where it runs, its key. It posts only where a campaign has set up a channel of its own; nothing here sends a message anywhere."
+      lead="The Wayside Table bot: where it runs, its key. It posts only where a campaign has set up a channel of its own; nothing here sends a message anywhere."
     >
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

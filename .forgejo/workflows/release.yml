@@ -172,16 +172,19 @@ jobs:
           fi
 
           for comp in backend frontend bot; do
-            image="${REGISTRY}/quest-board-${comp}"
-            tags=(-t "${image}:${version}")
-            if [ -n "$publish_latest" ]; then tags+=(-t "${image}:latest"); fi
+            # 5.5 is published under the old names too (#1800), so a host that
+            # still asks for quest-board-* gets it. From 5.6 only the new names are.
+            names=("wayside-table-${comp}")
+            case "$version" in 5.5.*) names+=("quest-board-${comp}") ;; esac
 
-            echo "Building ${comp}-prod -> ${image}:${version}"
-            docker build --target "${comp}-prod" "${tags[@]}" .
+            tags=()
+            for name in "${names[@]}"; do
+              tags+=("${REGISTRY}/${name}:${version}")
+              if [ -n "$publish_latest" ]; then tags+=("${REGISTRY}/${name}:latest"); fi
+            done
 
-            docker push "${image}:${version}"
-            # An `if`, not `[ … ] && …`: for a prerelease the test is false, and as
-            # the loop's last command that made the step exit 1 after every image
-            # had been pushed (v4.6.0-rc1).
-            if [ -n "$publish_latest" ]; then docker push "${image}:latest"; fi
+            echo "Building ${comp}-prod -> ${tags[*]}"
+            docker build --target "${comp}-prod" "${tags[@]/#/--tag=}" .
+
+            for tag in "${tags[@]}"; do docker push "$tag"; done
           done

@@ -160,7 +160,7 @@ export function ArticleMore({ campaignId, entry, sessions, currentDraft, onDelet
       await deleteLoreEntry(campaignId, entry.id);
       onDeleted();
     } catch (e) {
-      setDeleteError(e?.status && e.status < 500 ? e.message : "Quest Board couldn’t delete the page. Try again.");
+      setDeleteError(e?.status && e.status < 500 ? e.message : "Wayside Table couldn’t delete the page. Try again.");
     }
   };
 
@@ -269,7 +269,7 @@ export function DeletedBanner({ campaignId, entry, onUndo }) {
           Deleted articles
         </Link>
       </div>
-      {undo.failed && <InlineError>Quest Board couldn’t put it back. It is still in Deleted articles.</InlineError>}
+      {undo.failed && <InlineError>Wayside Table couldn’t put it back. It is still in Deleted articles.</InlineError>}
     </Banner>
   );
 }

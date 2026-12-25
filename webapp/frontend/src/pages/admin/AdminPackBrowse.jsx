@@ -74,7 +74,7 @@ export default function AdminPackBrowse() {
       await enablePack(packId);
       setAttempt((n) => n + 1);
     } catch (err) {
-      setOnError(err?.message || "Quest Board couldn’t switch it on. Try again.");
+      setOnError(err?.message || "Wayside Table couldn’t switch it on. Try again.");
     } finally {
       setTurningOn(false);
     }

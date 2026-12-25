@@ -18,19 +18,19 @@ def test_render_builds_html_and_a_text_fallback():
         heading="Session 14 is on",
         body_html="<p>Monday at 8:00 PM</p>",
         button=EmailButton("Open it", "https://example.test/sessions/1"),
-        footer_html="Sent by Quest Board.",
+        footer_html="Sent by Wayside Table.",
     )
 
     assert "Session 14 is on" in html
     assert "Monday at 8:00 PM" in html
     assert "https://example.test/sessions/1" in html
     assert "Open it" in html
-    assert "Sent by Quest Board." in html
+    assert "Sent by Wayside Table." in html
 
     assert "Session 14 is on" in text
     assert "Monday at 8:00 PM" in text
     assert "https://example.test/sessions/1" in text
-    assert "Sent by Quest Board." in text
+    assert "Sent by Wayside Table." in text
     assert "<" not in text  # no tags leaked into the fallback
 
 
@@ -43,7 +43,7 @@ def test_render_offers_several_buttons_instead_of_one():
             EmailButton("Maybe", "https://example.test/b"),
             EmailButton("I can't", "https://example.test/c"),
         ],
-        footer_html="Sent by Quest Board.",
+        footer_html="Sent by Wayside Table.",
     )
 
     for label, url in (
@@ -121,12 +121,12 @@ def test_notification_email_offers_answer_buttons_when_given_them():
         assert label in html
         assert label in text
     # The plain "Open it" button is not offered alongside the answer row.
-    assert "Open it in Quest Board" not in html
+    assert "Open it in Wayside Table" not in html
 
 
 def test_notification_email_says_quest_board_once_in_the_brand_line():
     # EX-040's drawing: the brand line, then the body. A heading repeating
-    # "Quest Board" under the brand said it twice (#945's review).
+    # "Wayside Table" under the brand said it twice (#945's review).
     html, text = build_notification_email(
         line="Session 14 is on", url="https://example.test/sessions/14"
     )

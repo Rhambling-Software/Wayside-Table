@@ -13,7 +13,7 @@ sheets and blocks across eight systems (Pathfinder 2e Remaster, D&D 5e SRD 5.2.1
 Cthulhu 7e, Blades in the Dark, Savage Worlds, Dungeon World, Cypher, Fate); how existing tools
 model sheets generically (Foundry VTT, Roll20, Fantasy Grounds, Alchemy, Let's Role, Kanka,
 World Anvil, Obsidian's Fantasy Statblocks, and the open data formats and dice libraries); and a
-read-only survey of what Quest Board has today. Their findings are summarised in §2; the full
+read-only survey of what Wayside Table has today. Their findings are summarised in §2; the full
 notes are on #720.
 
 ---
@@ -29,19 +29,19 @@ notes are on #720.
 6. **Any game system.** A system's sheet is a definition shipped in a content pack; adding a system means writing data, never code. A system with no definition still gets a usable sheet.
 7. Nothing on a sheet leaks: per-field visibility uses the one audience picker (#593), and a creature's block is the GM's until shown.
 
-**Out.** Rolling attacks, checks and saves during play — that is the table's own dice, or Foundry's, not Quest Board's (D85, the owner's call on review); a party or crew sheet as a third kind (allowed by the model, not drawn); anything that reproduces a system's rules text the licence does not allow (§8).
+**Out.** Rolling attacks, checks and saves during play — that is the table's own dice, or Foundry's, not Wayside Table's (D85, the owner's call on review); a party or crew sheet as a third kind (allowed by the model, not drawn); anything that reproduces a system's rules text the licence does not allow (§8).
 
 ## 2. What the research settled
 
-1. **Source and derived are different layers.** Every serious engine (Foundry, pf2e) stores only source values and computes the rest from the same definition; Roll20 materialises derived values and it is the root of its worst problems. Quest Board stores source values plus the definition version and computes on read, on server and client alike, from one definition. A published projection is kept only as a cache for the wiki page, search, the LLM and Discord.
+1. **Source and derived are different layers.** Every serious engine (Foundry, pf2e) stores only source values and computes the rest from the same definition; Roll20 materialises derived values and it is the root of its worst problems. Wayside Table stores source values plus the definition version and computes on read, on server and client alike, from one definition. A published projection is kept only as a cache for the wiki page, search, the LLM and Discord.
 2. **A creature is not a lighter character.** In PF2e and 5e alike an NPC is the same shape as a monster: a stored, precomputed block in a fixed canonical order, with creature-only fields (level or CR, rarity, immunities, senses, gear, limited-use notation) and none of the character's bookkeeping (XP, hero points, feats by level, bulk, the dying track). The model therefore has **two definitions per system** that share one vocabulary, and a one-way projection from a character to a block.
-3. **Things a character has are entries, not fields.** Foundry's owned items and Let's Role's repeater rows are the right model: a sheet carries embedded rows for its weapons, spells, feats and gear, each pointing at the pack entry it came from. Foundry copies without provenance and pays for it with mandatory migrations; Quest Board keeps the provenance.
+3. **Things a character has are entries, not fields.** Foundry's owned items and Let's Role's repeater rows are the right model: a sheet carries embedded rows for its weapons, spells, feats and gear, each pointing at the pack entry it came from. Foundry copies without provenance and pays for it with mandatory migrations; Wayside Table keeps the provenance.
 4. **Modifiers are declarative.** pf2e's rule elements and Foundry's active effects — target, mode, value, predicate, stacking type — let a pack say what a +1 longsword or the frightened condition does without code. That is what removes the last reason for code in packs.
 5. **Almost every number is a formula plus a lookup table**, and the conditional cases are only three kinds: a cap (armour's Dex cap, +4 at level 1), a threshold that switches a penalty on (armour's Str requirement, encumbrance), and a mode switch (finesse, prepared or spontaneous). A computed field needs a lookup primitive, a rounding rule and a typed bonus stack, so it can show its derivation the way the PF2e sheet prints `10 + Dex + Prof + Item`.
 6. **Rolling at creation is a per-field generator, not a mode.** Only 5e and Call of Cthulhu roll anything at creation, and both offer an array instead. Point buy, arrays, boosts and dice are four generator kinds on a field.
 7. **Two views over the same fields**: a full sheet and a compact block. Fantasy Statblocks' layout-as-JSON-blocks is a proven declarative vocabulary for the block view across five systems; its JavaScript block and string callbacks are the parts to leave out.
 8. **A tiny, total expression language** over `@a.b.c` paths, with no eval, no dice in computed fields, and cycles rejected at pack validation, is the formula layer; dice go through a dice library after path substitution. rpg-dice-roller (JS, MIT) and d20 (Python, MIT) exist for that.
-9. **What Quest Board has today** is twelve flat numbers per system with seven scalar field types, one version per system rather than per sheet kind, one visibility for the whole block, GM-only editing on `npc` and `creature` pages only, packs that can create a schema once and never revise it, no system-to-system conversion, and no Foundry actor import or export. Spells and items are prose. The pack format, the reference entries and their search are sound and are kept.
+9. **What Wayside Table has today** is twelve flat numbers per system with seven scalar field types, one version per system rather than per sheet kind, one visibility for the whole block, GM-only editing on `npc` and `creature` pages only, packs that can create a schema once and never revise it, no system-to-system conversion, and no Foundry actor import or export. Spells and items are prose. The pack format, the reference entries and their search are sound and are kept.
 10. **Licensing splits the pack list.** PF2e Remaster (ORC), 5e SRD 5.2.1 (CC BY 4.0, one subclass per class), Blades, Dungeon World and Fate (CC BY 3.0) and Cypher (its own open licence, with a mandatory notice) can ship as first-party packs with sheet definitions and content. Call of Cthulhu 7e and Savage Worlds have no open rules text, so they ship as a definition authored from the game's public vocabulary with the content loaded by the administrator. Even ORC and CC BY packs keep setting proper nouns (deities, places) as a separate optional list. 5etools data is DMCA'd verbatim text and is never imported; Pathbuilder's JSON is an importer, never a storage format.
 
 ## 3. Decisions
@@ -50,7 +50,7 @@ notes are on #720.
 |---|---|
 | **D74** | **A sheet is its own document.** It stores source values, embedded entries with provenance, and hot resources; derived values are computed from the definition on read, identically on server and client, and never stored as truth. The wiki page keeps the prose and shows a published projection of the sheet. The sheet has its own editor and its own autosave (as Prep does, D40); lane 6c's one Save covers the page's own parts. |
 | **D75** | **Two definitions per system**: the character sheet and the creature block, sharing one vocabulary of field types, traits, action costs and dice. A character can be projected to a block, one way. Today's `npc` and `creature` schemas become the block definition. |
-| **D76** | **Definitions are data, in packs.** A content pack ships a system's sheet and block definitions — fields, tables, entry schemas, modifiers, generators, views, imports, migrations — validated on upload, with no code. First-party packs for Pathfinder 2e Remaster and D&D 5e (SRD 5.2.1) ship with Quest Board; Blades in the Dark, Dungeon World, Fate and Cypher follow; Call of Cthulhu and Savage Worlds ship as definitions only. A system with no definition gets the **generic sheet**. |
+| **D76** | **Definitions are data, in packs.** A content pack ships a system's sheet and block definitions — fields, tables, entry schemas, modifiers, generators, views, imports, migrations — validated on upload, with no code. First-party packs for Pathfinder 2e Remaster and D&D 5e (SRD 5.2.1) ship with Wayside Table; Blades in the Dark, Dungeon World, Fate and Cypher follow; Call of Cthulhu and Savage Worlds ship as definitions only. A system with no definition gets the **generic sheet**. |
 | **D77** | **Visibility per field, with the audience picker.** A creature's block is GMs only until the GM shows it to the table, whole or by field; a character's sheet is the party's to read except fields its player marks "just you and the GM"; the GM sees everything. A character's own player edits their sheet; the GM edits any. |
 | **D78** | **Creation is the system's own.** Each field that the system fills at creation carries a generator — dice, an array to assign, point buy with a cost table, boosts, or a fixed value — and the sheet walks the steps in the system's order. Every roll is shown and kept with the sheet; re-rolling is allowed only where the method allows it. **Levelling up is the same machinery** (added on the owner's review): the definition's `levels` table says what each level brings — hit points, features, feats and choices, skill increases, boosts — and Level up walks it in order, shows What changes, keeps a version first, then applies (`IS-437`). |
 | **D79** | **Entries come from the loaded content with provenance.** A weapon, spell, feat or condition on a sheet is a row pointing at the pack entry (pack, entry, slug) with the entry's name and kind copied beside it, so a disabled or removed pack degrades the row to its name rather than breaking the sheet. "Make it mine" copies an entry's data into the campaign's own page (`IS-068`, `IS-123`). |
@@ -59,13 +59,13 @@ notes are on #720.
 | **D82** | **Foundry both ways, Pathbuilder in.** A pack's `imports` map turns an actor's Export Data into a sheet (`IS-062`) and a sheet back into an actor where the pack ships the reverse map; provenance is kept so a re-import updates rather than duplicates. Pathbuilder JSON is an importer for PF2e. |
 | **D83** | **Versioning per definition, migrations offered and never forced.** A sheet carries the version it was made under; a pack update ships migrations, the GM applies them when ready, and a sheet on an old version stays readable because definitions are deprecated, never deleted. |
 | **D84** | **At the table, the block is the card's face.** Find's preview and a shelf card show the block; the GM shows it to the table whole or by field through the reveal (D36's targets); HP, conditions and other resources change from the card, and those are hot writes with no version snapshot. |
-| **D85** | **Rolling during play is not Quest Board's.** Attacks, checks and saves during play are rolled at the table or in Foundry (the owner, on review, 2026-09-21). The sheet rolls only where creation and levelling roll (D78), shows every static number, and has no roll buttons; nor does the card at the table. |
+| **D85** | **Rolling during play is not Wayside Table's.** Attacks, checks and saves during play are rolled at the table or in Foundry (the owner, on review, 2026-09-21). The sheet rolls only where creation and levelling roll (D78), shows every static number, and has no roll buttons; nor does the card at the table. |
 
 ## 4. The model
 
 ### 4.1 Entities
 
-**Sheet definition** — one per `(system, entity_kind, version)`; `entity_kind` is `character`, `creature`, or later `group`. Columns: `system_id`, `entity_kind`, `version`, `status` (`draft | active | deprecated`), `pack_id` (the pack that owns it; null for a definition seeded by Quest Board before packs carried them), `licence`, `definition` (the JSON of §5), `created_at`. `UNIQUE (system_id, entity_kind, version)`. Today's `game_system_schemas` rows are migrated by exploding each into one row per entry type, `npc` and `creature` both becoming `creature`.
+**Sheet definition** — one per `(system, entity_kind, version)`; `entity_kind` is `character`, `creature`, or later `group`. Columns: `system_id`, `entity_kind`, `version`, `status` (`draft | active | deprecated`), `pack_id` (the pack that owns it; null for a definition seeded by Wayside Table before packs carried them), `licence`, `definition` (the JSON of §5), `created_at`. `UNIQUE (system_id, entity_kind, version)`. Today's `game_system_schemas` rows are migrated by exploding each into one row per entry type, `npc` and `creature` both becoming `creature`.
 
 **Sheet** — `character_sheets`: `id`, `campaign_id`, `subject_kind` (`lore_entry | campaign_character`), `subject_id`, `system_id`, `entity_kind`, `definition_version`, `data` (source values, keyed by field path), `entries` (the embedded rows, §4.3), `resources` (current values of every resource, track and condition — the hot half), `overrides` (manual values for computed fields the definition marks overridable, each with a reason), `field_visibility` (field path → audience), `rolls_log` (creation rolls, §5.6), `source_ref` (Foundry or Pathbuilder provenance), `updated_by`, timestamps. A player character's sheet hangs off `campaign_characters.id`; an NPC's or creature's off `lore_entries.id`; the wiki page is the prose half in both cases.
 
@@ -103,7 +103,7 @@ Content entries gain structured `fields` per kind, declared by the definition's 
 ### 4.6 Pipelines
 
 - **Foundry actor import** (`IS-062`): the pack's `imports.foundry` map (source paths to fields; item types to entry kinds) turns an actor's Export Data into a sheet; the existing `foundry_maps` are the seed. `source_ref` records the actor id, so importing again updates.
-- **Export**: a sheet exports as Quest Board's own JSON always, and as a Foundry actor where the pack ships `exports.foundry`.
+- **Export**: a sheet exports as Wayside Table's own JSON always, and as a Foundry actor where the pack ships `exports.foundry`.
 - **Drafts** (`generate_statblock`, `convert_stats`): unchanged in shape; the target is the block definition's fields, and a draft can carry entries. **Conversion between systems** becomes real: a sheet from another system is converted by the LLM into the campaign's definition and reviewed as a draft (D5).
 - **The summariser** reads the projection; the bot's card reads the projection's `block`.
 - **Search**: the projection's level, traits and names are indexed; "which characters carry a longsword" is a query over `entries`.
@@ -213,7 +213,7 @@ Level up keeps a version of the sheet, walks `levels[n]` in order (HP by its gen
 
 ### 5.6 Rolls: creation and levelling only
 
-The only dice the sheet rolls are the generators' (§5.5), at creation and at a new level, kept in `rolls_log`. Rolling during play — attacks, checks, saves — is the table's own dice or Foundry's, not Quest Board's (D85). The sheet shows every static number (a strike's +7, a save's total) and offers no button for it; nor does the card at the table.
+The only dice the sheet rolls are the generators' (§5.5), at creation and at a new level, kept in `rolls_log`. Rolling during play — attacks, checks, saves — is the table's own dice or Foundry's, not Wayside Table's (D85). The sheet shows every static number (a strike's +7, a save's total) and offers no button for it; nor does the card at the table.
 
 ### 5.7 Views
 
@@ -225,9 +225,9 @@ The only dice the sheet rolls are the generators' (§5.5), at creation and at a 
 
 ### 5.9 The generic definition
 
-Shipped with Quest Board for any system without a pack: name; concept; **attributes** as free rows of `{ label, value }`; **resources** as rows of `{ label, current, max }`; **tracks** as rows of `{ label, size }`; tags; inventory as rows of `{ name, qty, notes }`; a rolls list of free formulas; notes on the page. No computed fields, no modifiers. When a pack for the system arrives, its `imports.generic` map promotes the sheet.
+Shipped with Wayside Table for any system without a pack: name; concept; **attributes** as free rows of `{ label, value }`; **resources** as rows of `{ label, current, max }`; **tracks** as rows of `{ label, size }`; tags; inventory as rows of `{ name, qty, notes }`; a rolls list of free formulas; notes on the page. No computed fields, no modifiers. When a pack for the system arrives, its `imports.generic` map promotes the sheet.
 
-## 6. The design within Quest Board
+## 6. The design within Wayside Table
 
 Drawn on lane 9 (`lane9.html`, WIKI-19) and, where they change, on the surfaces they touch.
 

@@ -121,7 +121,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
     setClash(false);
   };
 
-  /* `what` finishes "Quest Board couldn’t …"; `after` is what follows once it
+  /* `what` finishes "Wayside Table couldn’t …"; `after` is what follows once it
      has worked, at the first try or at a later one (#1753). */
   const attempt = async (what, fn, after) => {
     setBusy(true);
@@ -212,7 +212,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
         <Banner
           kind="warn"
           className="prep__notice"
-          title={`Quest Board couldn’t ${failed.what}`}
+          title={`Wayside Table couldn’t ${failed.what}`}
           actions={
             <Button size="sm" onClick={failed.again}>
               Try again

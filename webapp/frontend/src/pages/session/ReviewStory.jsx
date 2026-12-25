@@ -10,7 +10,7 @@
  * When Foundry's clock moved at least an hour during the session (#1382, D388)
  * the same row says so instead, and offers that span: with no dates, saved from
  * the day the last session ended; with dates that say something else, "Make it"
- * Foundry's, or "Keep" ours (remembered, so it is not asked again). Quest Board
+ * Foundry's, or "Keep" ours (remembered, so it is not asked again). Wayside Table
  * never changes Foundry's clock.
  */
 

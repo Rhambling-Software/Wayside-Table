@@ -90,6 +90,6 @@ export function carriedOver(session, roster, now) {
 /** "The three answers you had while it was pencilled in carry over." */
 export function carriedWords(n) {
   return n === 1
-    ? "The 1 answer you had while it was penciled in carries over. Quest Board is asking everyone else now."
-    : `The ${n} answers you had while it was penciled in carry over. Quest Board is asking everyone else now.`;
+    ? "The 1 answer you had while it was penciled in carries over. Wayside Table is asking everyone else now."
+    : `The ${n} answers you had while it was penciled in carry over. Wayside Table is asking everyone else now.`;
 }

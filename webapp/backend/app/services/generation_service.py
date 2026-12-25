@@ -318,7 +318,7 @@ async def build_context(
     return "\n\n".join(blocks)
 
 
-NOTHING_USABLE = "The AI's answer had nothing Quest Board could use. Try again."
+NOTHING_USABLE = "The AI's answer had nothing Wayside Table could use. Try again."
 
 #: How a model says no in place of the JSON it was asked for.
 _REFUSAL = re.compile(

@@ -20,8 +20,9 @@ export default defineConfig({
       injectRegister: "auto",
       includeAssets: ["favicon.png", "apple-touch-icon.png"],
       manifest: {
-        name: "Quest Board",
-        short_name: "Quest Board",
+        name: "Wayside Table",
+        // Under a phone's icon there is room for about 12 characters.
+        short_name: "Wayside",
         description:
           "Session scheduling for tabletop RPG groups — vote on times, get reminders, keep the campaign wiki.",
         start_url: "/dashboard",

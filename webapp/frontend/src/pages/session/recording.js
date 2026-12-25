@@ -241,7 +241,7 @@ const unreachable = (e) => e?.status === 503 && /^Could not reach the bot/.test(
 export function startProblem(e) {
   const title = "The bot didn’t start recording";
   if (e?.status == null) {
-    return { title, text: "This page couldn’t reach Quest Board. Nothing is being recorded.", retry: true };
+    return { title, text: "This page couldn’t reach Wayside Table. Nothing is being recorded.", retry: true };
   }
   if (unreachable(e)) return { title, text: "The bot didn’t answer. Nothing is being recorded.", retry: true };
   // D123's refusal, D10's, "not connected to a Discord server", the bot's own
@@ -253,7 +253,7 @@ export function startProblem(e) {
 export function stopProblem(e) {
   const title = "The bot didn’t stop recording";
   if (e?.status == null) {
-    return { title, text: "This page couldn’t reach Quest Board. The bot may still be recording.", retry: true };
+    return { title, text: "This page couldn’t reach Wayside Table. The bot may still be recording.", retry: true };
   }
   if (unreachable(e)) return { title, text: "The bot didn’t answer. It may still be recording.", retry: true };
   return { title, text: e.message || "It may still be recording.", retry: true };
@@ -298,7 +298,7 @@ export function useRecordingActions(sessionId, { onChanged, onPaused } = {}) {
     } catch {
       setProblem({
         title: "The recording stopped, but the session is still open",
-        text: "Quest Board hasn’t marked it played.",
+        text: "Wayside Table hasn’t marked it played.",
         retry: "finish",
       });
     } finally {
@@ -332,7 +332,7 @@ export function useRecordingActions(sessionId, { onChanged, onPaused } = {}) {
         } catch {
           setProblem({
             title: "The recording stopped, but the session is still open",
-            text: "Quest Board hasn’t marked it played.",
+            text: "Wayside Table hasn’t marked it played.",
             retry: "finish",
           });
           setBusy(null);

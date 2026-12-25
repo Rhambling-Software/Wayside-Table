@@ -51,7 +51,7 @@ test("the allowlist grows by the journal kinds, the three character kinds and sh
   assert.deepEqual([...KINDS], ["create_actor", "update_actor", "create_journal", "update_journal", "create_character", "update_character", "set_play", "view_scene", "show_journal"]);
 });
 
-test("create_journal makes one journal in the Quest Board folder with both pages", async () => {
+test("create_journal makes one journal in the Wayside Table folder with both pages", async () => {
   const w = world();
   const r = await w.applier.apply(jcreate());
   assert.equal(r.ok, true);
@@ -206,7 +206,7 @@ test("an update without a document id is refused", async () => {
 
 // ── Pictures ─────────────────────────────────────────────────────────────────
 
-test("imgAllowed accepts this Quest Board's own picture links, and only those", () => {
+test("imgAllowed accepts this Wayside Table's own picture links, and only those", () => {
   assert.equal(imgAllowed(SIGNED, ORIGIN), true);
   for (const ext of ["webp", "png", "jpg", "jpeg", "gif", "avif"]) {
     assert.equal(imgAllowed(`${ORIGIN}/api/foundry/img/${"A".repeat(64)}.${ext}`, ORIGIN), true, ext);

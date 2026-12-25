@@ -44,7 +44,7 @@ describe("EmailStop", () => {
 
     expect(await screen.findByText("This link has run out")).toBeInTheDocument();
     expect(
-      screen.getByText("Change what you get in Quest Board → Notifications."),
+      screen.getByText("Change what you get in Wayside Table → Notifications."),
     ).toBeInTheDocument();
     expect(emailApi.stopEmail).not.toHaveBeenCalled();
   });
@@ -60,7 +60,7 @@ describe("EmailStop", () => {
     const user = userEvent.setup();
     renderAt("/email/stop?t=good");
 
-    expect(await screen.findByText("Quest Board couldn’t look up this link")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t look up this link")).toBeInTheDocument();
     expect(screen.queryByText("This link has run out")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Try again" }));

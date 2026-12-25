@@ -2,7 +2,7 @@
 
 These are the lists the feedback site's names page offered and the owner rated
 (``tools/feedback-site/static/names.html``), ported word for word. They were
-written for Quest Board; none is taken from another generator. Each block is an
+written for Wayside Table; none is taken from another generator. Each block is an
 ``ns`` (attribute access over lists), named as on that page.
 """
 

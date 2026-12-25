@@ -77,9 +77,9 @@ CLOSE_TOO_BIG = 1009
 CLOSE_GOING_AWAY = 1001
 CLOSE_SERVER_ERROR = 1011
 
-MSG_BAD_CODE = "That code didn't work. Make a new one in Quest Board."
-MSG_UNPAIRED = "This world isn't paired with Quest Board anymore. Pair it again from the campaign's settings."
-MSG_NOT_GM = "Only a Gamemaster can connect this world to Quest Board."
+MSG_BAD_CODE = "That code didn't work. Make a new one in Wayside Table."
+MSG_UNPAIRED = "This world isn't paired with Wayside Table anymore. Pair it again from the campaign's settings."
+MSG_NOT_GM = "Only a Gamemaster can connect this world to Wayside Table."
 
 
 def pair_key(code: str) -> str:
@@ -347,8 +347,8 @@ def build_manifest() -> dict:
     base = _app_url()
     return {
         "id": "quest-board",
-        "title": "Quest Board",
-        "description": "Connects this world to your Quest Board campaign.",
+        "title": "Wayside Table",
+        "description": "Connects this world to your Wayside Table campaign.",
         "version": APP_VERSION,
         "compatibility": {"minimum": "14", "verified": "14.369", "maximum": "14"},
         "url": base,
@@ -1696,5 +1696,5 @@ async def _token_authorised(
 def _other_world_message(title: str) -> str:
     return (
         f"This campaign is paired with another world ({title}). "
-        "Its owner can unpair it in Quest Board."
+        "Its owner can unpair it in Wayside Table."
     )

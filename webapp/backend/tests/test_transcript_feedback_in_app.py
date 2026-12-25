@@ -1,4 +1,4 @@
-"""The table's accuracy check, asked in Quest Board (D96).
+"""The table's accuracy check, asked in Wayside Table (D96).
 
 "Does this look right?" used to be 👍 / ⚠️ / ❌ on a draft the bot posted to
 the campaign's channel. Nothing reaches the channel before approval now, so the

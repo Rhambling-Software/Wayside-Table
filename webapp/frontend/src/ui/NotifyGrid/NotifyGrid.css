@@ -69,7 +69,7 @@
 }
 
 /* Both hidden on a wide screen: the per-control labels belong to the narrow
-   form, and the note repeats what the In Quest Board column already says. */
+   form, and the note repeats what the In Wayside Table column already says. */
 .ngrid__l,
 .ngrid__note {
   display: none;

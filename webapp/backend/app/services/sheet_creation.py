@@ -585,7 +585,7 @@ async def start(
     if entry_id is not None:
         entry = await S._readable_page(db, campaign_id, entry_id, viewer)
         if entry is None:
-            raise S.SheetError("Quest Board can't find that page.", 404)
+            raise S.SheetError("Wayside Table can't find that page.", 404)
         if getattr(entry.entry_type, "value", entry.entry_type) != "player_character":
             raise S.SheetError("A character is started on a character's page.", 422)
         if not (viewer.is_gm or roster.plays_page(user.id, entry.id)):

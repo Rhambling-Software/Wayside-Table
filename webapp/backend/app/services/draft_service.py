@@ -545,7 +545,7 @@ async def iterate_draft(
     """Send the current draft body back to the LLM with GM feedback."""
     if draft.status == LoreDraftStatus.generating:
         raise DraftNotReadyError(
-            "Quest Board is still writing this draft. Wait for it to finish."
+            "Wayside Table is still writing this draft. Wait for it to finish."
         )
     if is_suggestion(draft):
         raise ValueError(
@@ -579,7 +579,7 @@ async def patch_draft(
     """
     if draft.status == LoreDraftStatus.generating:
         raise DraftNotReadyError(
-            "Quest Board is still writing this draft. Wait for it to finish."
+            "Wayside Table is still writing this draft. Wait for it to finish."
         )
     allowed = {"current_title", "current_pronouns", "current_body"}
     for key, value in updates.items():
@@ -1032,7 +1032,7 @@ async def reset_stuck_draft(db: AsyncSession, draft: LoreEntryDraft) -> LoreEntr
         started = started.replace(tzinfo=timezone.utc)
     if datetime.now(timezone.utc) - started < DRAFT_STALE_AFTER:
         raise DraftNotStaleError(
-            "Quest Board may still be writing this draft. Give it a few more minutes."
+            "Wayside Table may still be writing this draft. Give it a few more minutes."
         )
 
     draft.status = LoreDraftStatus.failed

@@ -158,7 +158,7 @@ describe("failures and races (#1681, #1682)", () => {
     api.fetchBackupLogs.mockRejectedValue(new Error("down"));
     await user.click(screen.getByRole("button", { name: "Back up now" }));
 
-    expect(await screen.findByText("Quest Board couldn’t load the last runs")).toBeVisible();
+    expect(await screen.findByText("Wayside Table couldn’t load the last runs")).toBeVisible();
     expect(screen.getByRole("region", { name: "Backups that have run" })).toBeVisible();
   });
 

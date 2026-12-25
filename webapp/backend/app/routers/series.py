@@ -45,7 +45,7 @@ async def get_series_for_gm(
     if series is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that series. Check the link and try again.",
+            detail="Wayside Table can't find that series. Check the link and try again.",
         )
     await _reject_if_trashed(db, series.campaign_id)
     member = await db.scalar(
@@ -80,7 +80,7 @@ async def get_series_for_member(
     if series is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that series. Check the link and try again.",
+            detail="Wayside Table can't find that series. Check the link and try again.",
         )
     await _reject_if_trashed(db, series.campaign_id)
     member = await db.scalar(

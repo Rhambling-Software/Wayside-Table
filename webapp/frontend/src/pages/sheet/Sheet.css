@@ -1441,7 +1441,7 @@
 }
 
 /* ── The printed sheet's shapes on a paper page (#1513, Paper.jsx) ──────────
-   Shapes and places from the official sheets, colours and type Quest Board's
+   Shapes and places from the official sheets, colours and type Wayside Table's
    own: no artwork, no borrowed palette. */
 .charsheet .pp {
   display: flex;

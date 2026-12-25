@@ -812,7 +812,7 @@ async def source_snapshot(
             or entry.campaign_id != campaign_id
             or entry.deleted_at is not None
         ):
-            raise ValueError("Quest Board can't find that page in this campaign.")
+            raise ValueError("Wayside Table can't find that page in this campaign.")
         return _lore_snapshot(entry)
     if kind == SHELF_CARD_KIND_RULE:
         return await _rule_snapshot(db, campaign_id, reference_entry_id, user_id)
@@ -1050,7 +1050,7 @@ async def add_card(
     elif payload.card_kind == SHELF_CARD_KIND_LORE:
         entry = await db.get(LoreEntry, payload.lore_entry_id)
         if entry is None or entry.campaign_id != session.campaign_id:
-            raise ValueError("Quest Board can't find that page in this campaign.")
+            raise ValueError("Wayside Table can't find that page in this campaign.")
         if entry.deleted_at is not None:
             raise ValueError(IN_THE_TRASH)
         snapshot = _lore_snapshot(entry)
@@ -1865,7 +1865,7 @@ async def _dispatch_discord(
                 "campaign_name": campaign.name,
                 # The link points at the session the card was revealed in, not
                 # at the card: the GM-only side of a shelf card never leaves
-                # Quest Board, and a URL is not an enrichment of player_text.
+                # Wayside Table, and a URL is not an enrichment of player_text.
                 **session_url_extra(session.id),
                 # The bot echoes it straight back on
                 # ``POST /api/bot/reveals/{id}/message`` (O10, lane 10 PR 4b),
@@ -1901,7 +1901,7 @@ class RevealNotSent(Exception):
 
     def __init__(self) -> None:
         super().__init__(
-            "Quest Board couldn't send this to Discord, so nothing was shown. "
+            "Wayside Table couldn't send this to Discord, so nothing was shown. "
             "Try again."
         )
 
@@ -2121,7 +2121,7 @@ async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) ->
     DMs; the two images ship together, so that is only ever a mid-upgrade
     window.)
 
-    A reveal shown only in Quest Board has nothing to take back, and a
+    A reveal shown only in Wayside Table has nothing to take back, and a
     campaign that has since lost its guild has nowhere to send the deletion —
     both silent no-ops, because the reveal is already taken back in the one
     place that matters.

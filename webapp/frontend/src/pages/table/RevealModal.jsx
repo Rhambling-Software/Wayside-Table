@@ -62,7 +62,7 @@ export function RevealModal({ card, sessionId, campaign, screenPaired = false, o
       if (e?.status === 422) {
         setProblem(
           !text.trim()
-            ? "There’s nothing for the players to see yet. Write what they see, and Quest Board shows it instead of the card."
+            ? "There’s nothing for the players to see yet. Write what they see, and Wayside Table shows it instead of the card."
             : e.message,
         );
       } else {
@@ -128,7 +128,7 @@ export function RevealModal({ card, sessionId, campaign, screenPaired = false, o
         <legend className="form__lab">Show it on</legend>
         <Check
           label="Players’ screens"
-          hint="Everyone with Quest Board open at the table."
+          hint="Everyone with Wayside Table open at the table."
           checked={targets.includes(PLAYERS)}
           onChange={(on) => toggle(PLAYERS, on)}
         />

@@ -122,7 +122,7 @@ test.describe("J1 a GM's first campaign", () => {
     // address. It used to be no route at all — the catch-all sent a stranger
     // to `/dashboard`, which bounced them to a sign-in button for an account
     // they have not got — so the first thing to assert is that `/` is a page
-    // about Quest Board and stays one (D62).
+    // about Wayside Table and stays one (D62).
     await page.goto("/");
     await expect(page).toHaveURL(/\/$/);
     await expect(
@@ -582,7 +582,7 @@ test.describe("J1 a GM's first campaign", () => {
 
         // The table's zone, which is not the reader's: the field says so.
         await zone.selectOption(TABLE_ZONE);
-        await expect(page.getByText(/Session times are set in this time zone\. Quest Board shows each person the time in their own time zone\./)).toBeVisible();
+        await expect(page.getByText(/Session times are set in this time zone\. Wayside Table shows each person the time in their own time zone\./)).toBeVisible();
 
         const general = page.waitForResponse(
           (r) =>
@@ -666,7 +666,7 @@ test.describe("J1 a GM's first campaign", () => {
         await expect(send).not.toHaveAttribute("aria-disabled", "true");
 
         await send.press("Enter");
-        await expect(page.getByText("Quest Board sent the test. Check the channel you chose.")).toBeVisible();
+        await expect(page.getByText("Wayside Table sent the test. Check the channel you chose.")).toBeVisible();
         // The bot was actually asked, about these values, with the key — and
         // it was asked once: the press above, with no channel, asked nothing.
         const asked = await botRequests("/test-channel");
@@ -712,7 +712,7 @@ test.describe("J1 a GM's first campaign", () => {
         // address, because the checklist has let go of Discord now it is done.
         await page.goto(`/campaigns/${campaignId}/settings/discord`);
         await page.getByRole("button", { name: "Send a test message" }).press("Enter");
-        await expect(page.getByText("Quest Board sent the test. Check the channel you chose.")).toBeVisible();
+        await expect(page.getByText("Wayside Table sent the test. Check the channel you chose.")).toBeVisible();
         await goVia("This week", thisWeek);
         await expect(page.getByText("About the campaign")).toBeVisible();
         await expect(page.getByText("Discord isn’t receiving notices")).toHaveCount(0);
@@ -910,7 +910,7 @@ test.describe("J1 a GM's first campaign", () => {
 
         /* ── 6. The invitation, from the other side ──────────────────────── */
 
-        // Signed out — of Quest Board and of the issuer — and opening the
+        // Signed out — of Wayside Table and of the issuer — and opening the
         // link as a stranger would: it says what they are being asked to join
         // and who asked, before anybody has an account.
         await signOut(page);
@@ -924,7 +924,7 @@ test.describe("J1 a GM's first campaign", () => {
 
         // The issuer is told who is at the keyboard — its stand-in for a login
         // form — and sends them back to the invitation, still signed out of
-        // Quest Board. Then in by the invitation's own door, whose `next`
+        // Wayside Table. Then in by the invitation's own door, whose `next`
         // brings them back here.
         await page.goto(
           `${OIDC_ORIGIN}/pick?who=newcomer&next=${encodeURIComponent(inviteUrl)}`,

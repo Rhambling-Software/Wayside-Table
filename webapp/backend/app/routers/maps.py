@@ -170,7 +170,7 @@ async def _atlas_or_404(
     if atlas is None or atlas.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     return atlas
 
@@ -182,7 +182,7 @@ async def _map_or_404(
     if m is None or m.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     return m
 
@@ -195,7 +195,7 @@ async def _viewable_map(
     if not map_audience.may_view_map(viewer, m, atlas):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     return m, atlas
 
@@ -430,7 +430,7 @@ async def restore_atlas(
     if atlas is None or atlas.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     if atlas.deleted_at is None:
         raise HTTPException(
@@ -467,7 +467,7 @@ async def restore_map(
     if m is None or m.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     if m.deleted_at is None:
         raise HTTPException(
@@ -670,7 +670,7 @@ async def download_map_image(
     if not m.image_path:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     return _private_file(m.image_path, m, atlas)
@@ -695,7 +695,7 @@ async def download_map_tile(
     if m.tiles_status != "ready" or not (-16 <= z <= 0) or x < 0 or y < 0:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     relative = files_service.map_tile_relative(campaign_id, map_id, z, x, y)
@@ -721,7 +721,7 @@ async def download_map_thumb(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     relative = files_service.map_thumb_relative(campaign_id, map_id)
@@ -855,7 +855,7 @@ async def update_marker(
     if not map_audience.may_view_marker(viewer, marker, m, atlas):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     fields = body.model_fields_set
@@ -947,7 +947,7 @@ async def delete_marker(
     if not map_audience.may_view_marker(viewer, marker, m, atlas):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     if not viewer.is_gm and marker.created_by != current_user.id:
         raise HTTPException(
@@ -966,13 +966,13 @@ async def _marker_or_404(
     if marker is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     m = await map_service.get_map(db, marker.map_id)
     if m is None or m.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     return marker
 
@@ -1046,7 +1046,7 @@ async def list_page_markers(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     # A handout shown to this reader opens the page (#916), so it is a page she
     # may ask about too: the answer is its markers she can see, usually none,
@@ -1056,7 +1056,7 @@ async def list_page_markers(
     ) and not await handout_service.revealed_to(db, entry, viewer):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
 
     rows = await db.execute(
@@ -1215,7 +1215,7 @@ async def delete_link(
     if link is None or m is None or m.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     await db.delete(link)
     await db.commit()
@@ -1234,7 +1234,7 @@ async def _party_or_404(db: AsyncSession, campaign_id: uuid.UUID, party_id: uuid
     if party is None or party.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     return party
 
@@ -1383,7 +1383,7 @@ async def move_trail_stop(
     if stop is None or stop.party_id != party_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     try:
         group = await map_service.move_trail_stop(db, stop, body.direction)
@@ -1411,7 +1411,7 @@ async def delete_trail_stop(
     if stop is None or stop.party_id != party_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     await db.delete(stop)
     await db.commit()

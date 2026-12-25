@@ -473,7 +473,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       // pencilled in carried over, and everyone else is asked now.
       await expect(
         dana.page.getByText(
-          "The 1 answer you had while it was penciled in carries over. Quest Board is asking everyone else now.",
+          "The 1 answer you had while it was penciled in carries over. Wayside Table is asking everyone else now.",
         ),
       ).toBeVisible();
 
@@ -528,7 +528,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       });
       const label = `Session ${session.number}`;
 
-      // ── Priya is told in Quest Board, and votes ──────────────────────────
+      // ── Priya is told in Wayside Table, and votes ──────────────────────────
       await priya.page.goto("/dashboard");
       await followBellRow(priya.page, project, `A time vote opened for ${label}: 2 options`, name);
       await priya.page.waitForURL(new RegExp(`/sessions/${session.id}(#.*)?$`));
@@ -557,8 +557,8 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         })
         .toEqual(
           expect.arrayContaining([
-            `[Quest Board] A time vote opened for ${label}: 2 options`,
-            expect.stringMatching(new RegExp(`^\\[Quest Board\\] ${label} is confirmed: `)),
+            `[Wayside Table] A time vote opened for ${label}: 2 options`,
+            expect.stringMatching(new RegExp(`^\\[Wayside Table\\] ${label} is confirmed: `)),
           ]),
         );
       expect(
@@ -758,7 +758,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       expect(message.To.map((to) => to.Address)).toEqual([people.ines.email]);
       expect(message.Cc ?? []).toEqual([]);
       expect(message.Bcc ?? []).toEqual([]);
-      expect(message.Subject).toMatch(new RegExp(`^\\[Quest Board\\] ${label} is confirmed: `));
+      expect(message.Subject).toMatch(new RegExp(`^\\[Wayside Table\\] ${label} is confirmed: `));
       // "Mon 22 Sep, 8:00 PM BST" — the reader's zone, named (#736).
       expect(message.Text).toMatch(/\b\d{1,2}:\d{2} (AM|PM) (BST|GMT)\b/);
       // A mail app's own Unsubscribe (RFC 8058, D154): the backend's address,
@@ -798,7 +798,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await activate(project, ines.page.getByRole("button", { name: "Confirm", exact: true }));
       await expect(ines.page.getByText(`You're in for ${label}`, { exact: true })).toBeVisible();
       await expect(
-        ines.page.getByRole("link", { name: `Open ${label} in Quest Board` }),
+        ines.page.getByRole("link", { name: `Open ${label} in Wayside Table` }),
       ).toHaveAttribute("href", `/sessions/${session.id}`);
       await scan(ines.page);
 

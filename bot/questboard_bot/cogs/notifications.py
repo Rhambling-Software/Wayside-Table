@@ -1,4 +1,4 @@
-"""Notifications cog — receives POST /notify events from Quest Board.
+"""Notifications cog — receives POST /notify events from Wayside Table.
 
 The aiohttp /notify endpoint in main.py validates the X-Bot-Key header and
 dispatches on_bot_notify with the parsed payload dict. This cog handles that
@@ -7,9 +7,9 @@ event, formats a rich Discord embed, and posts it to the campaign's channel.
 For session_proposed events, seed emoji reactions (🇦–🇪) are added immediately
 after posting, and the message_id → session mapping is stored in Redis (with an
 in-memory dict as fallback) so the voting cog can resolve reactions back to
-time slots without a round-trip to Quest Board.
+time slots without a round-trip to Wayside Table.
 
-Payload shape from Quest Board (all events):
+Payload shape from Wayside Table (all events):
     {
         "event_id": "<UUID>",   # stamped by the backend; used for idempotency
         "event_type": "session_proposed" | "session_confirmed"
@@ -28,7 +28,7 @@ services/redis_bus.py) and the HTTP /notify fast path. Both dispatch
 on_bot_notify, which deduplicates on event_id so an event delivered by both
 routes (or redelivered after a crash) posts to Discord at most once.
 
-A call to Discord or Quest Board that fails for a moment is tried again for
+A call to Discord or Wayside Table that fails for a moment is tried again for
 about 40 seconds (``utils/retry.py``, #1617). The retry is per call, so a
 handler never runs twice and nothing already posted is posted again. What still
 fails after that is recorded against the campaign like a bad channel, and the
@@ -45,8 +45,8 @@ before the caller acks, so the campaign page can say so. The first successful
 post after a failure clears it again.
 
 Every session-scoped event also carries `session_url` in `extra` (#391) — the
-absolute URL of that session's page in Quest Board, which each template renders
-as an "Open in Quest Board" link. The backend omits the key when the instance
+absolute URL of that session's page in Wayside Table, which each template renders
+as an "Open in Wayside Table" link. The backend omits the key when the instance
 has no APP_URL configured rather than sending one that goes nowhere, so every
 template must render without it.
 
@@ -107,7 +107,7 @@ extra fields by event_type:
     vote_update             — (no extra fields required; bot fetches from API)
     shelf_reveal            — title: str, campaign_name: str, player_text: str
                               (the card's player-safe layer only — the GM-only
-                              side of a shelf card never leaves Quest Board),
+                              side of a shelf card never leaves Wayside Table),
                               reveal_id: str (optional; echoed back on
                               `POST /api/bot/reveals/{id}/message` once posted)
     reveal_taken_back        — messages: list of {channel_id, message_id}
@@ -116,7 +116,7 @@ extra fields by event_type:
                               post's own channel, not necessarily the
                               campaign's current one; empty when the reveal
                               was DMs only). O10/D157: the GM took a shelf
-                              card or a handout back down in Quest Board;
+                              card or a handout back down in Wayside Table;
                               this deletes every post or DM it made — a
                               channel post is one entry, a chosen audience's
                               DMs one per person. With ``messages`` it is
@@ -262,16 +262,16 @@ CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
         "The bot can post in that channel but can't add reactions, so players "
         "have nothing to press. Give its role Add Reactions permission there. "
         "Until then, players can add the reactions themselves or answer in "
-        "Quest Board."
+        "Wayside Table."
     ),
     "unknown": "Discord refused the request for that channel.",
     "not_posted": (
-        "Quest Board couldn't post its last message to this channel, because "
-        "Discord or Quest Board didn't answer. The next message that gets "
+        "Wayside Table couldn't post its last message to this channel, because "
+        "Discord or Wayside Table didn't answer. The next message that gets "
         "through clears this warning."
     ),
     "not_deleted": (
-        "Quest Board couldn't delete a post you took back, because Discord "
+        "Wayside Table couldn't delete a post you took back, because Discord "
         "didn't answer. If it's still there, delete it in Discord."
     ),
 }
@@ -319,7 +319,7 @@ async def _delete_message(channel, message_id: int, *, delays=None) -> None:
 
 
 class NotificationsCog(commands.Cog, name="Notifications"):
-    """Posts rich Discord embeds for Quest Board session events.
+    """Posts rich Discord embeds for Wayside Table session events.
 
     Also exposes get_message_mapping() for the voting cog to resolve
     reaction events back to session IDs and time slot IDs.
@@ -339,8 +339,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         # first is still retrying must not post as well.
         self._in_flight: set[str] = set()
         self._redis = None  # lazily initialised on first use
-        # campaign_id → the delivery state last successfully reported to Quest
-        # Board (#369). Purely a write-suppressor for the happy path: it starts
+        # campaign_id → the delivery state last successfully reported to Wayside
+        # Table (#369). Purely a write-suppressor for the happy path: it starts
         # empty every process, so the first success after a restart still
         # reports "ok" and clears a banner an earlier process raised.
         self._delivery_reported: dict[str, str] = {}
@@ -640,7 +640,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             # The silent black hole this used to be (#369). The event is still
             # acked by the stream consumer — a poison entry must not block the
             # group — so this record is the only thing standing between a wrong
-            # channel ID and a campaign that never hears from Quest Board again.
+            # channel ID and a campaign that never hears from Wayside Table again.
             # It is written *before* the ack because the caller awaits us.
             await self._report_delivery(
                 campaign_id,
@@ -725,7 +725,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 state="ok",
                 channel_id=channel_id_str,
                 event_type=event_type,
-                message="Quest Board posted to this channel successfully.",
+                message="Wayside Table posted to this channel successfully.",
             )
 
     # ── Direct messages (#736) ────────────────────────────────────────────────
@@ -733,7 +733,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     async def _handle_notification_dm(self, extra: dict) -> bool:
         """DM one person one notification (D152). Returns whether it is done.
 
-        "Done" includes Discord refusing it: that is recorded in Quest Board
+        "Done" includes Discord refusing it: that is recorded in Wayside Table
         and retrying cannot change it. False means Discord went on failing for
         as long as this tries.
 
@@ -788,7 +788,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         )
 
     async def _report_dm(self, discord_user_id: str, status: str) -> None:
-        """Tell Quest Board what Discord did with a DM to this person.
+        """Tell Wayside Table what Discord did with a DM to this person.
 
         The first success after a failure clears it; every success after that
         is not reported, the way the channel's delivery status works. Starts
@@ -798,7 +798,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             await self.bot.api.post_dm_status(discord_user_id, status=status)
         except Exception as exc:
             log.error(
-                "Could not record a DM outcome in Quest Board (status=%s): %s",
+                "Could not record a DM outcome in Wayside Table (status=%s): %s",
                 status,
                 exc,
             )
@@ -818,9 +818,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         event_type: str | None = None,
         message: str = "",
     ) -> bool:
-        """Record a delivery outcome against the campaign in Quest Board.
+        """Record a delivery outcome against the campaign in Wayside Table.
 
-        Returns True if Quest Board accepted the record. A failure here is the
+        Returns True if Wayside Table accepted the record. A failure here is the
         one case that must never be quiet: the event is about to be acked, so a
         failure that is *also* unrecorded leaves no trace anywhere at all. That
         is logged at error with the campaign, reason and event type.
@@ -841,7 +841,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             )
         except Exception as exc:
             log.error(
-                "Could not record Discord delivery status in Quest Board "
+                "Could not record Discord delivery status in Wayside Table "
                 "(campaign_id=%s state=%s reason=%s event_type=%s channel_id=%s): "
                 "%s — this failure is now recorded nowhere but here.",
                 campaign_id, state, reason, event_type, channel_id, exc,
@@ -867,7 +867,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         Returns ``(channel, None)`` on success and ``(None, failure)`` otherwise.
         The reason used to exist only as a log line (#369), which is no use to
-        the GM who typed the ID: the caller now sends it back to Quest Board so
+        the GM who typed the ID: the caller now sends it back to Wayside Table so
         the campaign page can say which of the four things went wrong.
         """
         try:
@@ -934,7 +934,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     # seeding reactions and remembering which message is which.
 
     async def _timeslots(self, session_id: str):
-        """The session's times and votes, as Quest Board has them now."""
+        """The session's times and votes, as Wayside Table has them now."""
         return await again(
             lambda: self.bot.api.get_session_timeslots(uuid.UUID(session_id)),
             what="read a session's times",
@@ -987,8 +987,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         extra = _with_session_facts(extra, timeslots)
 
         slot_map = {str(s.slot_id): s for s in timeslots.slots}
-        # Anything the caller named that Quest Board no longer has is gone
-        # (a GM removed it), and anything Quest Board has that the caller
+        # Anything the caller named that Wayside Table no longer has is gone
+        # (a GM removed it), and anything Wayside Table has that the caller
         # did not name is new. Both are normal after a slate edit, so the
         # order is taken from the *caller's* list first, then extended.
         ordered_slot_ids = [sid if sid in slot_map else "" for sid in slot_ids]
@@ -1349,7 +1349,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         """EX-032: a shelf card the GM has revealed to the table (#245).
 
         The backend sends only the card's player-safe layer — the GM-only side of
-        the card never leaves Quest Board — so this handler posts `player_text`
+        the card never leaves Wayside Table — so this handler posts `player_text`
         verbatim and must not try to enrich it from any other source.
         """
         player_text = extra.get("player_text") or ""
@@ -1368,7 +1368,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             len(player_text),
         )
         # So "take it back" (O10) knows which message to delete. Best-effort:
-        # a reveal already reads as shown in Quest Board either way, and an
+        # a reveal already reads as shown in Wayside Table either way, and an
         # older backend has no such route to call (it never sends reveal_id).
         reveal_id = extra.get("reveal_id")
         if reveal_id:
@@ -1391,7 +1391,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         """O10: the GM took a reveal back down — delete the bot's own post too.
 
         Silent when the message is already gone (a moderator deleted it, the
-        channel was cleared): the row in Quest Board is already the record of
+        channel was cleared): the row in Wayside Table is already the record of
         the reveal having happened and having been taken back. Discord not
         answering is raised, so the GM is told the post may still be up.
         """
@@ -1494,7 +1494,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             return None, "This handout is no longer available."
         make_file = self._handout_discord_file(*fetched)
         if make_file is None:
-            return None, "This file is too large to attach. Read it in Quest Board."
+            return None, "This file is too large to attach. Read it in Wayside Table."
         return make_file, None
 
     async def _handle_handout_shown(
@@ -1502,7 +1502,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     ) -> None:
         """Post a handout to the campaign's channel (D61, §3.8; EXT-2, #896).
 
-        Fetches the file from Quest Board rather than trusting anything in
+        Fetches the file from Wayside Table rather than trusting anything in
         the payload to be the file itself — the backend already decided this
         reveal is live; this only carries an id to fetch. A file over
         Discord's upload cap is announced with a link instead of attached.
@@ -1522,7 +1522,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         log.info("Posted handout_shown to channel (title=%r)", title)
 
         # So "take it back" (D157, #896) knows which message to delete.
-        # Best-effort: the reveal already reads as shown in Quest Board
+        # Best-effort: the reveal already reads as shown in Wayside Table
         # either way, and an older backend has no such route to call (it
         # never sends reveal_id).
         reveal_id = extra.get("reveal_id")

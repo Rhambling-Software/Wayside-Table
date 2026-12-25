@@ -3,7 +3,7 @@
 Contract: ``docs/design/foundry-push.md`` ("Adapters"). An adapter is pure: it
 turns an :class:`NpcSource` into the document a Foundry world can create, and
 touches no database, network or Redis. The service fills the source from any of
-Quest Board's three kinds of thing and adds the link flag; the adapter only
+Wayside Table's three kinds of thing and adds the link flag; the adapter only
 knows its own system's actor.
 
 Later slices add ``member_to_actor``, ``journal_entry`` and ``item`` to the

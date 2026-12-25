@@ -32,7 +32,7 @@ export default function PendingBanner({ pending, fresh, me, now, applied, onRewr
         className="sess-pending"
         title={`${applied} ${applied === 1 ? "change" : "changes"} applied`}
       >
-        Quest Board rewrote the summary from {applied === 1 ? "it" : "them"}. The version before
+        Wayside Table rewrote the summary from {applied === 1 ? "it" : "them"}. The version before
         is in Versions.
       </Banner>
     );

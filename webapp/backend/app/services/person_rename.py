@@ -1,7 +1,7 @@
 """Rewrite a person's old name in session data when they change it (#1377).
 
 Owner rule: real people's names must never be saved. When someone changes their
-Quest Board name, every stored copy of the old one in the data of the sessions
+Wayside Table name, every stored copy of the old one in the data of the sessions
 they spoke in becomes the new one, and nothing keeps the old one: the audit row
 this writes carries counts and the user id only, and nothing here logs a name.
 

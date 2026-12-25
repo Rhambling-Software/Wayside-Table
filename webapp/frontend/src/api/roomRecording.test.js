@@ -25,7 +25,7 @@ describe("roomRecording", () => {
     const failed = settled(putRoomPart("s-1", 1, new Blob(["x"]), { offset: 0, seconds: 5 }));
     await vi.advanceTimersByTimeAsync(21_000);
     const e = await failed;
-    expect(e.message).toBe("Quest Board took too long to answer.");
+    expect(e.message).toBe("Wayside Table took too long to answer.");
     expect(e.status).toBeUndefined();
   });
 

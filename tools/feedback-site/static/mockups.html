@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board redesign — round two</title>
+<title>Wayside Table redesign — round two</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 :root{
@@ -75,7 +75,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
 <body>
 <div class="wrap">
 <header class="block">
-  <div class="eyebrow">Quest Board · redesign · round two</div>
+  <div class="eyebrow">Wayside Table · redesign · round two</div>
   <h1>Two full designs. Which one would you actually use?</h1>
   <p class="dek">Round one's sketches were too abstract, so this time there are two complete, working-looking screens instead of seven rough ones. Open each, look around for a couple of minutes, then come back here and say which one you'd rather use and why. Most of the questions below are optional — the only things we really need are your name and your pick.</p>
   <p class="dek">New: each design now ends with six screens of the campaign wiki — an article, editing it, the map, the party and a quest. They're built from the same parts in both, so what differs is how you get to them and how they fit around everything else.</p>
@@ -227,7 +227,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   var BASE = location.pathname.replace(/\/mockups\/?$/, '');
   // The design links must stay under the same prefix as this page. A
   // root-relative href (/mockups/a) leaves /feedback/ entirely and lands in
-  // the Quest Board app, which sends a signed-out reader to its login page.
+  // the Wayside Table app, which sends a signed-out reader to its login page.
   // The static href is a relative fallback for the canonical URL; this
   // also covers the page being opened with a trailing slash.
   ['a','b'].forEach(function(d){ var el = document.getElementById('link-' + d); if(el){ el.href = BASE + '/mockups/' + d; } });
@@ -291,7 +291,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   saveBtn.addEventListener('click', function(){ save(true); });
   copyBtn.addEventListener('click', function(){
     var d = collect();
-    var lines = ['Quest Board redesign feedback (round two) — ' + (d.name||'(no name)')];
+    var lines = ['Wayside Table redesign feedback (round two) — ' + (d.name||'(no name)')];
     lines.push('Would rather use: ' + (d.choice || '(no choice)'));
     RATING_KEYS.forEach(function(k){ if(d.ratings[k]!=null) lines.push(k + ': ' + d.ratings[k] + '/5'); });
     ['a','b'].forEach(function(k){ if(d.comments[k]) lines.push(k.toUpperCase() + ' comments: ' + d.comments[k]); });

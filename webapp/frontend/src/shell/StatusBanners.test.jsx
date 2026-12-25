@@ -39,9 +39,9 @@ describe("StatusBanners", () => {
     // Unsaved work keeps the automatic update from getting there first.
     const withdraw = registerUnsavedWork();
     render(<StatusBanners />);
-    expect(screen.queryByText("Quest Board has been updated")).toBeNull();
+    expect(screen.queryByText("Wayside Table has been updated")).toBeNull();
     act(() => vi.advanceTimersByTime(BANNER_AFTER_MS));
-    expect(screen.getByText("Quest Board has been updated")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table has been updated")).toBeInTheDocument();
     expect(screen.getByText(/^Save what you’re writing, then reload/)).toBeInTheDocument();
     act(() => screen.getByRole("button", { name: "Reload the page" }).click());
     expect(update.reload).toHaveBeenCalled();
@@ -55,17 +55,17 @@ describe("StatusBanners", () => {
     render(<StatusBanners />);
     act(() => vi.advanceTimersByTime(BANNER_AFTER_MS));
     expect(screen.getByRole("alert")).toHaveTextContent("You’re offline");
-    expect(screen.getByText("Quest Board has been updated")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table has been updated")).toBeInTheDocument();
   });
 
   it("says it was updated once after an automatic reload, then goes (UP4)", () => {
     vi.useFakeTimers();
     window.sessionStorage.setItem(UPDATED_FLAG, "1");
     const { unmount } = render(<StatusBanners />);
-    expect(screen.getByRole("status")).toHaveTextContent("Quest Board was updated");
+    expect(screen.getByRole("status")).toHaveTextContent("Wayside Table was updated");
     expect(window.sessionStorage.getItem(UPDATED_FLAG)).toBeNull();
     act(() => vi.advanceTimersByTime(UPDATED_NOTICE_MS));
-    expect(screen.queryByText("Quest Board was updated")).toBeNull();
+    expect(screen.queryByText("Wayside Table was updated")).toBeNull();
     unmount();
     const again = render(<StatusBanners />);
     expect(again.container).toBeEmptyDOMElement();

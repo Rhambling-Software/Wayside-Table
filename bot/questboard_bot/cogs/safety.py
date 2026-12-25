@@ -6,8 +6,8 @@ the same queue the web's Table rules & safety flag writes to
 or in a DM with the bot, as a private Discord form (a modal). Nothing typed
 here is ever echoed into a channel, and the reply is always ephemeral.
 
-**Anonymous the same way the web route is.** The Discord id is sent to Quest
-Board only to resolve which campaign the concern belongs to and to check the
+**Anonymous the same way the web route is.** The Discord id is sent to Wayside
+Table only to resolve which campaign the concern belongs to and to check the
 sender is actually a member of it; the backend drops it before writing
 anything (``app.routers.bot.bot_safety_submission``), the same as the web
 form drops the signed-in user. Never log the id, the campaign, or the text
@@ -107,7 +107,7 @@ class SafetyCog(commands.Cog, name="Safety"):
         campaign: str | None = None,
         session_number: int | None = None,
     ) -> None:
-        """Open the private form. Nothing is sent to Quest Board until it is
+        """Open the private form. Nothing is sent to Wayside Table until it is
         submitted — an abandoned modal sends nothing at all.
 
         In a server, the campaign is ordinarily the one bound to it (or the

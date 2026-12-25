@@ -203,7 +203,7 @@ describe("useFileUpload, when it doesn't go to plan", () => {
     await act(async () => result.current.choose(file("a.wav", 5)));
     await act(async () => result.current.cancel());
     expect(result.current.status).toBe("paused");
-    expect(result.current.problem.title).toBe("Quest Board couldn’t cancel the upload");
+    expect(result.current.problem.title).toBe("Wayside Table couldn’t cancel the upload");
     await act(async () => result.current.resume());
     expect(result.current.status).toBe("done");
   });

@@ -170,7 +170,7 @@ describe("Plan & billing, hosted", () => {
     await user.click(await screen.findByRole("button", { name: "Add a slot" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("heading", { name: "Add your first slot" })).toBeInTheDocument();
-    expect(within(dialog).getByText(/Quest Board never sees or keeps your card/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Wayside Table never sees or keeps your card/)).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Continue to payment ↗" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.example/slot"));
@@ -232,7 +232,7 @@ describe("Plan & billing, hosted", () => {
     // 50-credit blocks, at $2 each: 250, 500 and 1,000 — not D49's 300/600/1,200.
     expect(within(dialog).getByRole("radio", { name: /250 credits/ })).toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: /1,000 credits/ })).toBeInTheDocument();
-    expect(within(dialog).getByText(/Quest Board never sees your card/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Wayside Table never sees your card/)).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("radio", { name: /1,000 credits/ }));
     await user.click(within(dialog).getByRole("button", { name: "Continue to payment ↗" }));

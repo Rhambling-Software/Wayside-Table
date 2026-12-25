@@ -21,7 +21,7 @@
  * shown by the query rather than by JavaScript.
  *
  * What the query does, in the kit's words:
- *   - the wordmark shrinks to its mark: "Quest Board" → "QB", by hiding the
+ *   - the wordmark shrinks to its mark: "Wayside Table" → "WT", by hiding the
  *     tails of the two words rather than swapping the text
  *   - the breadcrumb goes and `title`/`sub` take its place
  *   - the identity disc goes (the Contents sheet carries the account menu on a
@@ -42,7 +42,7 @@ import { Icon } from "../Icon/index.jsx";
 import "./AppBar.css";
 
 export function AppBar({
-  brand = "Quest Board",
+  brand = "Wayside Table",
   brandHref,
   crumb,
   title,
@@ -59,7 +59,7 @@ export function AppBar({
   const trail = crumb?.length ? crumb.length - 1 : 0;
   return (
     <header className={cx("appbar", className)} {...rest}>
-      {/* "Quest Board", and "QB" when the tails are hidden. The first letter of
+      {/* "Wayside Table", and "WT" when the tails are hidden. The first letter of
           each word is outside `.appbar__word`, so the mark is what is left. */}
       {/* With a `brandHref` it is the way back Home (#1020), named for where it
           goes since two letters of a logo do not say. Without one (`/design`,
@@ -77,8 +77,8 @@ export function AppBar({
         );
         return brandHref ? (
           // Named by its own text, not an aria-label: on a phone the words'
-          // tails are hidden and "QB" is what shows, and a label of "Quest
-          // Board, home" would not contain it (WCAG 2.5.3, #1302).
+          // tails are hidden and "WT" is what shows, and a label of "Wayside
+          // Table, home" would not contain it (WCAG 2.5.3, #1302).
           <a className="appbar__brand" href={brandHref}>
             {mark}
             <span className="sr-only">, home</span>

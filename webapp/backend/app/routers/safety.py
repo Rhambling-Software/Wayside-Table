@@ -72,7 +72,7 @@ async def _entry_or_404(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that line or veil. Check the link and try again.",
+            detail="Wayside Table can't find that line or veil. Check the link and try again.",
         )
     return entry
 
@@ -260,7 +260,7 @@ async def send_to_the_gms(
         ):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quest Board can't find that session. Check the link and try again.",
+                detail="Wayside Table can't find that session. Check the link and try again.",
             )
     campaign = await db.get(Campaign, campaign_id)
     await safety_service.submit(

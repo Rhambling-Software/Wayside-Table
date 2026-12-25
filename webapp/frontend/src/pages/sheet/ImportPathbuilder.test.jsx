@@ -1,6 +1,6 @@
 /**
  * Import from Pathbuilder (#958): the dialog, with the two servers it talks to
- * mocked: pathbuilder2e.com (the browser's own fetch) and Quest Board's routes.
+ * mocked: pathbuilder2e.com (the browser's own fetch) and Wayside Table's routes.
  */
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -232,14 +232,14 @@ describe("the preview", () => {
     await toPreview(
       withReport({
         not_read: [
-          { source: "pets", value: "Grim", reason: "Quest Board has no place for it." },
+          { source: "pets", value: "Grim", reason: "Wayside Table has no place for it." },
           { source: "mods", value: null, reason: "Not part of the sheet." },
         ],
         counts: { not_read: 2 },
       }),
     );
     const sec = screen.getByRole("region", { name: "Not read (2)" });
-    expect(within(sec).getByText(/Quest Board has no place for it\./)).toBeVisible();
+    expect(within(sec).getByText(/Wayside Table has no place for it\./)).toBeVisible();
     expect(within(sec).getByText(/Not part of the sheet\./)).toBeVisible();
   });
 
@@ -271,17 +271,17 @@ describe("the preview", () => {
     expect(screen.getByText(/Feats: Homebrew Trick/)).toBeInTheDocument();
   });
 
-  it("names a number that differs from Quest Board's, and leaves out the ones that agree", async () => {
+  it("names a number that differs from Wayside Table's, and leaves out the ones that agree", async () => {
     await toPreview(
       withReport({
         checks: [
           { path: "ac", label: "AC", theirs: 23, ours: 21, ok: false },
           { path: "hp.max", label: "Hit points maximum", theirs: 68, ours: 68, ok: true },
         ],
-        warnings: ["1 of 2 numbers Pathbuilder worked out differ from what Quest Board works out from this sheet: AC (23 against 21)."],
+        warnings: ["1 of 2 numbers Pathbuilder worked out differ from what Wayside Table works out from this sheet: AC (23 against 21)."],
       }),
     );
-    expect(screen.getByText("AC: Pathbuilder 23, Quest Board 21")).toBeInTheDocument();
+    expect(screen.getByText("AC: Pathbuilder 23, Wayside Table 21")).toBeInTheDocument();
     expect(screen.queryByText(/Hit points maximum: Pathbuilder/)).toBeNull();
     expect(screen.getByText(/Differences usually mean rules content/)).toBeInTheDocument();
     // The server's sentence about the same numbers is not said twice.
@@ -362,12 +362,12 @@ describe("saving", () => {
     expect(onImported).not.toHaveBeenCalled();
   });
 
-  it("says Quest Board is busy on a 503, and tries again on request", async () => {
+  it("says Wayside Table is busy on a 503, and tries again on request", async () => {
     const { onImported } = await toPreview(preview());
     api.importPathbuilderJson.mockRejectedValueOnce(new ApiError("busy", 503, {}));
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Quest Board is busy reading other files. Try again in a moment.");
+    expect(alert).toHaveTextContent("Wayside Table is busy reading other files. Try again in a moment.");
     api.importPathbuilderJson.mockResolvedValueOnce(preview({ committed: true, sheet: { id: "s-9" } }));
     await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(onImported).toHaveBeenCalled());

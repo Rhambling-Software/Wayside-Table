@@ -1,1 +1,1 @@
-- **[webapp] [bot] Votes, RSVPs, notes and ratings sent from Discord follow the same rules as the ones made in Quest Board.** They count only for members of the campaign, and an RSVP counts only while RSVPs are open. A reaction that can't count is taken off, with the reason (#1616).
+- **[webapp] [bot] Votes, RSVPs, notes and ratings sent from Discord follow the same rules as the ones made in Wayside Table.** They count only for members of the campaign, and an RSVP counts only while RSVPs are open. A reaction that can't count is taken off, with the reason (#1616).

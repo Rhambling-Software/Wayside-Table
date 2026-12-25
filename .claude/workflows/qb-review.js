@@ -1,6 +1,6 @@
 export const meta = {
   name: 'qb-review',
-  description: 'Review a Quest Board branch or PR by dimension on Sonnet, then have verifiers try to refute each finding (wrapper over the global review-branch workflow, plus the contract and frontend dimensions)',
+  description: 'Review a Wayside Table branch or PR by dimension on Sonnet, then have verifiers try to refute each finding (wrapper over the global review-branch workflow, plus the contract and frontend dimensions)',
   whenToUse: 'Before merging a non-trivial PR. args: {target?: "PR number or branch", base?: "origin/main", maxFindings?: number}',
   phases: [],
 }

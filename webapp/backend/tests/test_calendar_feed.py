@@ -251,8 +251,8 @@ async def test_feed_names_itself(gm_client: AsyncClient):
 
     lines = _unfold(body).split("\r\n")
     # RFC 7986's NAME, and the X-WR-CALNAME that Google and Apple read.
-    assert "NAME:Quest Board" in lines
-    assert "X-WR-CALNAME:Quest Board" in lines
+    assert "NAME:Wayside Table" in lines
+    assert "X-WR-CALNAME:Wayside Table" in lines
     assert any(line.startswith("X-WR-CALDESC:") for line in lines)
     # Calendar properties, not event ones: before the first VEVENT, if any.
     head = body.split("BEGIN:VEVENT", 1)[0]
@@ -281,7 +281,7 @@ async def test_session_download_is_named_for_its_campaign(
     body = (await gm_client.get(f"/api/sessions/{session.id}/calendar.ics")).text
     lines = _unfold(body).split("\r\n")
     # Backslash first, then comma, semicolon and newline (RFC 5545 §3.3.11).
-    name = r"Salt\, Sand\; and\nSea\\Shore · Quest Board"
+    name = r"Salt\, Sand\; and\nSea\\Shore · Wayside Table"
     assert f"NAME:{name}" in lines
     assert f"X-WR-CALNAME:{name}" in lines
 

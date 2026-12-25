@@ -15,7 +15,7 @@ const EXTENSIONS = new Set(ACCEPT.split(",").map((e) => e.slice(1)));
 
 /** The drawn refusal, for a file that is not audio. */
 export const wrongFile = (name) => ({
-  title: "Quest Board can’t use this file",
+  title: "Wayside Table can’t use this file",
   text: `${name} isn’t audio. Choose an .mp3, .m4a, .wav or .opus file.`,
 });
 
@@ -90,8 +90,8 @@ export const QUIET_AFTER_MS = 20_000;
 /** "1:12:40" for a part's end on the recording's clock. */
 export const stoppedAt = (seconds) => hms(Math.max(0, seconds) * 1000);
 
-/** "Sent to Quest Board up to 1:42:10." */
-export const sentLine = (seconds) => `Sent to Quest Board up to ${stoppedAt(seconds)}.`;
+/** "Sent to Wayside Table up to 1:42:10." */
+export const sentLine = (seconds) => `Sent to Wayside Table up to ${stoppedAt(seconds)}.`;
 
 /** "Sent up to 1:31:02. 11 minutes are waiting on this device." */
 export function waitingLine(sentSeconds, elapsedSeconds) {

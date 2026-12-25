@@ -253,9 +253,9 @@ def process_audio(
     timestamp before summarisation.
 
     On success the transcript and summary are saved to the session and the
-    campaign is told in Quest Board (the GMs have a transcript to review,
+    campaign is told in Wayside Table (the GMs have a transcript to review,
     everyone has a recap to read). On failure the error is stored and the GMs
-    are told, in Quest Board. Neither posts to Discord (D96): the summary
+    are told, in Wayside Table. Neither posts to Discord (D96): the summary
     reaches the channel when a GM approves it. ``guild_id`` and ``channel_id``
     are therefore unused. They stay in the signature because a task queued by
     an older backend, still sitting in the broker across an upgrade, carries
@@ -466,7 +466,7 @@ def process_audio(
                 except ValueError as exc:
                     logger.error("process_audio: unusable audio path: %s", exc)
                     raise RuntimeError(
-                        "Quest Board can't find this recording's files."
+                        "Wayside Table can't find this recording's files."
                     ) from exc
 
                 # ── Discover WAV tracks and speaker names ─────────────────────────────
@@ -486,7 +486,7 @@ def process_audio(
                         )
                     except (OSError, ValueError, TypeError) as exc:
                         raise RuntimeError(
-                            "Quest Board can't read this recording's list of speakers."
+                            "Wayside Table can't read this recording's list of speakers."
                         ) from exc
                 else:
                     speakers = {}
@@ -512,7 +512,7 @@ def process_audio(
                 campaign = await campaign_service.get_campaign_even_in_trash(
                     db, session.campaign_id
                 )
-                campaign_name = campaign.name if campaign else "Quest Board"
+                campaign_name = campaign.name if campaign else "Wayside Table"
                 game_system = (
                     await resolve_system_prompt_context(db, campaign)
                     if campaign
@@ -1245,7 +1245,7 @@ def process_audio(
 
                 await db.commit()
 
-                # The GMs hear about it, in Quest Board; the channel does not
+                # The GMs hear about it, in Wayside Table; the channel does not
                 # (D96). It used to be a notice to the whole table (#372), for
                 # a problem only a GM can act on. Not while another attempt is
                 # coming: the session is still processing until the last one.
@@ -1351,7 +1351,7 @@ def failure_message(exc: Exception) -> str:
 
     if isinstance(exc, SQLAlchemyError):
         return (
-            "Quest Board couldn't save this recording's results. The recording "
+            "Wayside Table couldn't save this recording's results. The recording "
             f"is safe. Try again. (Details: {type(exc).__name__})"
         )
     return str(exc)
@@ -1930,7 +1930,7 @@ async def _summarise_and_publish(
     # Nothing goes to Discord here (D96). The summary reaches the
     # campaign's channel when a GM approves it — the approve
     # endpoint is the first and only post — and until then the
-    # table reads it in Quest Board. The GMs were told above, by
+    # table reads it in Wayside Table. The GMs were told above, by
     # the transcript_ready row; Home's "Needs you" lists the same
     # summary until it is approved (`attention_service`).
     word_count = len(transcript.split())
@@ -1943,7 +1943,7 @@ async def _summarise_and_publish(
 
 
 async def _notify_gms_processing_failed(db, session) -> None:
-    """Tell each GM of the campaign, in Quest Board, that a recording failed (D96).
+    """Tell each GM of the campaign, in Wayside Table, that a recording failed (D96).
 
     Both of ``process_audio``'s failure paths end here — a run that raised, and
     one that never got a turn on the transcriber (#356). Until D96 they

@@ -255,7 +255,7 @@ async def test_record_status_includes_uncaptured_voice_members(client, mock_bot)
 
     captured_member = SimpleNamespace(id=111, display_name="Aster", bot=False)
     quiet_member = SimpleNamespace(id=222, display_name="Bryn", bot=False)
-    bot_member = SimpleNamespace(id=333, display_name="Quest Board", bot=True)
+    bot_member = SimpleNamespace(id=333, display_name="Wayside Table", bot=True)
     channel = SimpleNamespace(members=[captured_member, quiet_member, bot_member])
     rec = SimpleNamespace(
         session_id=uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),

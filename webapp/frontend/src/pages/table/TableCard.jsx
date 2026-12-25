@@ -221,7 +221,7 @@ export const TableCard = forwardRef(function TableCard(
             aria-pressed={Boolean(card.pinned)}
             aria-describedby={titleId}
             aria-busy={pinBusy || undefined}
-            title={card.pinned ? "Pinned: Quest Board carries it to later sessions" : "Pin to carry it to later sessions"}
+            title={card.pinned ? "Pinned: Wayside Table carries it to later sessions" : "Pin to carry it to later sessions"}
             onClick={() => !pinBusy && onTogglePin(card)}
           >
             {pinBusy && <span className="spin" aria-hidden="true" />} {card.pinned ? "Pinned" : "Pin"}

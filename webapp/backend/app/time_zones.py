@@ -1,4 +1,4 @@
-"""Time zone names people and files give Quest Board (#1637).
+"""Time zone names people and files give Wayside Table (#1637).
 
 A zone name reaches the server from a browser, an import file or a setup
 archive, and is read much later by a task nobody is watching. A name nothing
@@ -16,7 +16,7 @@ from __future__ import annotations
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 UNKNOWN_ZONE = (
-    "Quest Board doesn't know that time zone. "
+    "Wayside Table doesn't know that time zone. "
     "Choose one from the list, such as Europe/London."
 )
 

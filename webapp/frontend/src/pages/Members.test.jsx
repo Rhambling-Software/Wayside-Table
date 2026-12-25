@@ -1267,7 +1267,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     expect(await screen.findByText("Erasure queued")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Quest Board is removing Ade Bankole’s voice from every recorded session. It continues if you leave this page.",
+        "Wayside Table is removing Ade Bankole’s voice from every recorded session. It continues if you leave this page.",
       ),
     ).toBeInTheDocument();
   });
@@ -1281,7 +1281,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     await user.click(within(dialog).getByRole("button", { name: "Erase the recordings" }));
 
     expect(
-      await screen.findByText("Quest Board couldn’t start the erasure. Nothing has changed. Try again."),
+      await screen.findByText("Wayside Table couldn’t start the erasure. Nothing has changed. Try again."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Internal server error/)).toBeNull();
     expect(screen.queryByText("Erasure queued")).toBeNull();
@@ -1383,13 +1383,13 @@ describe("Members · when it does not work (CA-003)", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Remove Ade Bankole" }));
 
-    const banner = (await screen.findByText("Quest Board couldn’t remove Ade Bankole")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t remove Ade Bankole")).closest(".banner");
     expect(banner).toHaveTextContent("That member is the campaign's owner.");
     // Nothing has changed: she is still on the roster.
     expect(screen.getByText("Ade Bankole")).toBeInTheDocument();
 
     await user.click(within(banner).getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(screen.queryByText("Quest Board couldn’t remove Ade Bankole")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Wayside Table couldn’t remove Ade Bankole")).toBeNull());
   });
 
   it("says what it is waiting for", async () => {
@@ -1403,7 +1403,7 @@ describe("Members · when it does not work (CA-003)", () => {
     api.fetchMembers.mockRejectedValueOnce(broke());
     renderPage();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load who’s at this table")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t load who’s at this table")).closest(".banner");
     expect(banner).toHaveTextContent("Try again in a moment.");
 
     api.fetchMembers.mockResolvedValue(MEMBERS);
@@ -1682,7 +1682,7 @@ describe("Members · Foundry characters (#8)", () => {
   it("reloads the members after a refresh, so a newly linked character shows its line", async () => {
     api.fetchMembers.mockResolvedValueOnce(withFoundry(null));
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
-    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Quest Board asked the Foundry world for its characters." });
+    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Wayside Table asked the Foundry world for its characters." });
     renderPage();
     await screen.findByText("Ossian Vale");
     const button = await screen.findByRole("button", { name: "Refresh characters" });
@@ -1690,7 +1690,7 @@ describe("Members · Foundry characters (#8)", () => {
     try {
       api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
       fireEvent.click(button);
-      await screen.findByText("Quest Board asked the Foundry world for its characters.");
+      await screen.findByText("Wayside Table asked the Foundry world for its characters.");
       expect(screen.queryByText(/^Foundry: Level 8/)).toBeNull();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3500);
@@ -1727,10 +1727,10 @@ describe("Members · Foundry characters (#8)", () => {
   it("says the world was asked on a 202", async () => {
     api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
-    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Quest Board asked the Foundry world for its characters." });
+    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Wayside Table asked the Foundry world for its characters." });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Refresh characters" }));
-    expect(await screen.findByText("Quest Board asked the Foundry world for its characters.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table asked the Foundry world for its characters.")).toBeInTheDocument();
     expect(foundryApi.refreshFoundryActors).toHaveBeenCalledWith(CAMPAIGN);
   });
 
@@ -1861,7 +1861,7 @@ describe("Members · Foundry characters (#8)", () => {
       foundryApi.linkFoundryUser.mockRejectedValue(new Error("boom"));
       renderPage();
       await userEvent.click(await screen.findByRole("button", { name: "Unlink, annie" }));
-      expect(await screen.findByText(/boom|Quest Board couldn’t link the Foundry user/)).toBeInTheDocument();
+      expect(await screen.findByText(/boom|Wayside Table couldn’t link the Foundry user/)).toBeInTheDocument();
     });
   });
 });

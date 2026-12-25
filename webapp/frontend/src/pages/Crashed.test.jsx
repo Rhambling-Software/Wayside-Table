@@ -72,7 +72,7 @@ describe("a page that crashed", () => {
   });
 });
 
-describe("Quest Board could not start", () => {
+describe("Wayside Table could not start", () => {
   it("says the same words one layer out, and tries again rather than reloading", async () => {
     const onRetry = vi.fn();
     render(<Crashed boot said="the theme provider fell over" onRetry={onRetry} />);
@@ -80,7 +80,7 @@ describe("Quest Board could not start", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Quest Board did not make it through the door.",
+        name: "Wayside Table did not make it through the door.",
       }),
     ).toBeInTheDocument();
     expect(screen.getByText(/It could not start\./)).toHaveTextContent(

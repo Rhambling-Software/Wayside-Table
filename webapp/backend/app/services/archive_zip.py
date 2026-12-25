@@ -182,7 +182,7 @@ def too_slow_upload() -> HTTPException:
     return HTTPException(
         status_code=408,
         detail=(
-            "Quest Board stopped the upload because it was too slow. Nothing was imported. Try again on a faster connection, or later."
+            "Wayside Table stopped the upload because it was too slow. Nothing was imported. Try again on a faster connection, or later."
         ),
     )
 
@@ -337,7 +337,7 @@ def too_large(limit_bytes: int) -> HTTPException:
 def _unreadable_upload() -> HTTPException:
     return HTTPException(
         status_code=422,
-        detail="Quest Board couldn't read the upload. Choose the export's .zip file and try again.",
+        detail="Wayside Table couldn't read the upload. Choose the export's .zip file and try again.",
     )
 
 
@@ -615,7 +615,7 @@ _READING_COPY = re.compile(r"(?:sessions|wiki)/[^/]+\.md")
 def _too_many_entries() -> Refused:
     return Refused(
         f"This archive has more than {MAX_ENTRIES:,} files in it, which is "
-        "more than a Quest Board export holds. Nothing was imported."
+        "more than a Wayside Table export holds. Nothing was imported."
     )
 
 
@@ -666,12 +666,12 @@ class Archive:
                     continue
                 raise Refused(
                     f"This archive holds two files named '{info.filename}'. "
-                    "A Quest Board export never does. Nothing was imported."
+                    "A Wayside Table export never does. Nothing was imported."
                 )
             if info.flag_bits & 0x1:
                 raise Refused(
                     "This archive is password-protected, and an import cannot "
-                    "read it. Import the export as Quest Board made it."
+                    "read it. Import the export as Wayside Table made it."
                 )
             # Refused here, before any read (reviewer finding 1). ``zipfile``
             # decompresses a bzip2 or LZMA block whole before truncating to the
@@ -683,7 +683,7 @@ class Archive:
             if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                 raise Refused(
                     f"'{info.filename}' in this archive is compressed in a way "
-                    "a Quest Board export never uses. Nothing was imported."
+                    "a Wayside Table export never uses. Nothing was imported."
                 )
             self._entries[info.filename] = info
         for name in repeated:

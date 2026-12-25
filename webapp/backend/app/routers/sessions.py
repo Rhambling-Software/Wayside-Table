@@ -218,7 +218,7 @@ async def get_session(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     # The reader's role in the campaign: GM-only fields are stripped for anyone
     # else (transcript visibility gating), and the page draws from it (#730).
@@ -728,7 +728,7 @@ async def generate_lore_proposals(
         if fresh:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Quest Board is already generating lore for this session.",
+                detail="Wayside Table is already generating lore for this session.",
             )
 
     session.lore_generation_status = LoreGenerationStatus.pending
@@ -760,7 +760,7 @@ async def generate_lore_proposals(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Quest Board couldn't start lore generation. Nothing was lost. Try again in a few minutes."
+                "Wayside Table couldn't start lore generation. Nothing was lost. Try again in a few minutes."
             ),
         ) from exc
 
@@ -870,7 +870,7 @@ async def select_canonical_name(
     if refreshed is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     return await session_service.build_session_response(refreshed, is_gm=True)
 
@@ -1866,7 +1866,7 @@ async def restore_transcript(
     if await trash_service.lock_row(db, Session, session_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     if not transcript_in_bin(session):
         raise HTTPException(
@@ -2020,7 +2020,7 @@ async def update_session_highlight(
     if highlight is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that highlight. Check the link and try again.",
+            detail="Wayside Table can't find that highlight. Check the link and try again.",
         )
     if data.kind is not None:
         highlight.kind = data.kind
@@ -2058,7 +2058,7 @@ async def delete_session_highlight(
     if highlight is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that highlight. Check the link and try again.",
+            detail="Wayside Table can't find that highlight. Check the link and try again.",
         )
     await db.delete(highlight)
     await db.commit()
@@ -2100,7 +2100,7 @@ async def _approved_highlight_or_error(
     if highlight is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that highlight. Check the link and try again.",
+            detail="Wayside Table can't find that highlight. Check the link and try again.",
         )
     if not highlight.approved and not allow_draft:
         raise HTTPException(
@@ -2610,7 +2610,7 @@ async def session_record_stream(
 # channel: it can announce only in the campaign's channel, and there is none.
 NO_CHANNEL_FOR_AN_OLDER_BOT = (
     "The recording wasn't started: this campaign has no Discord channel to "
-    "announce it in, and this version of Quest Board's bot can't announce it "
+    "announce it in, and this version of Wayside Table's bot can't announce it "
     "anywhere else. Set the campaign's Discord channel, or update the bot."
 )
 
@@ -2705,7 +2705,7 @@ async def session_record_start(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Quest Board couldn't reach the bot. Check that the bot is running. Details: {exc}",
+            detail=f"Wayside Table couldn't reach the bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
     # The bot is recording: the session is being played (D116).
@@ -2759,7 +2759,7 @@ async def session_record_stop(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Quest Board couldn't reach the bot. Check that the bot is running. Details: {exc}",
+            detail=f"Wayside Table couldn't reach the bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
 
@@ -2917,7 +2917,7 @@ async def get_latest_summarisation_run(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
-                "Quest Board has no summarization run for this session. Sessions summarized before Quest Board kept these records have none."
+                "Wayside Table has no summarization run for this session. Sessions summarized before Wayside Table kept these records have none."
             ),
         )
     return session_beat_service.to_response(run, readable_transcript(session))
@@ -3026,7 +3026,7 @@ async def recompose_summary(
     if summary_recompose_service.is_in_flight(session):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Quest Board is already regenerating this session's summary.",
+            detail="Wayside Table is already regenerating this session's summary.",
         )
 
     pending_ids: list[str] | None = None
@@ -3116,7 +3116,7 @@ async def recompose_summary(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Quest Board couldn't start regenerating the summary. Nothing changed. Try again in a few minutes."
+                "Wayside Table couldn't start regenerating the summary. Nothing changed. Try again in a few minutes."
             ),
         ) from exc
 
@@ -3175,7 +3175,7 @@ async def restore_previous_summary(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "Quest Board is regenerating the summary. Wait for it to finish, then restore the earlier one."
+                "Wayside Table is regenerating the summary. Wait for it to finish, then restore the earlier one."
             ),
         )
     await audit_service.log_event(

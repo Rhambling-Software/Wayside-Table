@@ -1,7 +1,7 @@
 ---
 name: qb-preflight
 description: >-
-  Pre-PR invariant check for a Quest Board branch against main via the global
+  Pre-PR invariant check for a Wayside Table branch against main via the global
   preflight skill: changelog fragment, bot contract version sync, ruff,
   stray audio, migration heads, CATALOGUE coverage, and the CLAUDE.md "What NOT
   to do" list. Use before opening or merging a PR. Read-only.

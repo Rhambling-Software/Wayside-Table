@@ -282,7 +282,7 @@ async def test_answering_a_session_that_has_started_is_a_409_and_records_nothing
     assert resp.status_code == 409
     assert (
         resp.json()["detail"]
-        == f"Session {session.number} has started, so Quest Board didn't record your answer."
+        == f"Session {session.number} has started, so Wayside Table didn't record your answer."
     )
     row = await db.scalar(
         select(SessionAttendance).where(SessionAttendance.session_id == session.id)
@@ -328,7 +328,7 @@ async def test_answering_a_cancelled_session_is_a_409_and_records_nothing(
 
     assert resp.status_code == 409
     assert resp.json()["detail"] == (
-        f"The GM canceled session {confirmed_session.number}, so Quest Board didn't record your answer."
+        f"The GM canceled session {confirmed_session.number}, so Wayside Table didn't record your answer."
     )
     row = await db.scalar(
         select(SessionAttendance).where(

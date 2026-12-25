@@ -48,7 +48,7 @@ DOCKERFILE = REPO_ROOT / "Dockerfile"
 PACKAGE_JSON = REPO_ROOT / "webapp" / "frontend" / "package.json"
 
 _IMAGE_LINE_RE = re.compile(
-    r"^\s*image:\s*git\.rhoving\.com/rbrooks/quest-board-"
+    r"^\s*image:\s*git\.rhoving\.com/rbrooks/wayside-table-"
     r"(?P<component>[a-z]+):(?P<tag>\S+)\s*$",
     re.MULTILINE,
 )
@@ -114,14 +114,14 @@ def check_images_overlay(path: Path, app_version: object) -> list[str]:
     failures: list[str] = []
     if len(tags) != EXPECTED_IMAGE_LINES:
         failures.append(
-            f"{_rel(path)} has {len(tags)} quest-board image line(s); expected "
+            f"{_rel(path)} has {len(tags)} wayside-table image line(s); expected "
             f"exactly {EXPECTED_IMAGE_LINES}\n"
             "    (migrate, backend, worker, beat, frontend, bot)."
         )
     for component, tag in tags:
         if tag != app_version:
             failures.append(
-                f"{_rel(path)}: quest-board-{component} image tag is {tag}, "
+                f"{_rel(path)}: wayside-table-{component} image tag is {tag}, "
                 f"but APP_VERSION is {app_version}\n"
                 "    The release commit must set both: change every image tag in "
                 f"{path.name} to match APP_VERSION."

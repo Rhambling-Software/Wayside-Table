@@ -16,7 +16,7 @@ The alternative, deleting the row on failure, would mean an admin who uploaded
 a 30 MiB file, went away and came back found nothing at all and no way to learn
 why, which is precisely the silent-failure shape #380 was about.
 
-The staged file is deleted on both paths. It is somebody's content, Quest Board
+The staged file is deleted on both paths. It is somebody's content, Wayside Table
 does not keep a copy of it, and a staging directory that only ever grows is a
 disk-full incident waiting for the largest pack anyone ever imports.
 """

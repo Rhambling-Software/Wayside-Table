@@ -1,5 +1,5 @@
 - **[webapp]** The `/api/campaigns/{id}/npcs` routes (list, add, change, delete).
-  Nothing in Quest Board, the bot or the Foundry module called them: people a
+  Nothing in Wayside Table, the bot or the Foundry module called them: people a
   party meets have been wiki pages for a long time. NPCs already stored are
   still exported, imported and erased as before. (#1668)
 - **[repo]** About 80 functions, components and labels that nothing used, and

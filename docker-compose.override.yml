@@ -1,6 +1,6 @@
 # Intentionally empty.
 #
-# Quest Board now defaults to the production-safe compose stack in
+# Wayside Table now defaults to the production-safe compose stack in
 # `docker-compose.yml`. Development behavior lives in `docker-compose.dev.yml`
 # and must be opted into explicitly.
 

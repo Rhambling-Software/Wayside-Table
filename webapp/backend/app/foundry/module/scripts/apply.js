@@ -35,7 +35,7 @@ const OWN_IMG_REST = /^[A-Za-z0-9_-]{1,128}\.(webp|png|jpe?g|gif|avif)$/;
 
 /**
  * https: URLs and Foundry-relative systems/ and modules/ paths, and the
- * picture links of this module's own Quest Board: `origin` (no trailing slash)
+ * picture links of this module's own Wayside Table: `origin` (no trailing slash)
  * plus `/api/foundry/img/` and `{token}.{ext}` (Foundry wants an extension), which a plain-http install needs
  * (#150). Nothing else under the origin is allowed.
  */
@@ -50,8 +50,8 @@ export function imgAllowed(img, origin) {
 }
 
 const JOURNAL_HTML_MAX = 200 * 1024;
-const FOLDER_NAME = "Quest Board";
-const PAGE_NAME = "Quest Board";
+const FOLDER_NAME = "Wayside Table";
+const PAGE_NAME = "Wayside Table";
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -203,7 +203,7 @@ export function ownershipPatch(existing, wanted) {
  *   updateJournal(j, patch, options)  updates a JournalEntry, returns it;
  *                             options go to Foundry's update as they are
  *   updateJournalPage(j, patch)  updates the first text page of the journal
- *   journalFolder()           the id of the "Quest Board" JournalEntry folder,
+ *   journalFolder()           the id of the "Wayside Table" JournalEntry folder,
  *                             made on first use
  *   cleanHtml(html)           Foundry's own HTML cleaning, when the core has it
  * Send to the live scene (D384, #152), optional; without them a command that
@@ -215,7 +215,7 @@ export function ownershipPatch(existing, wanted) {
  * updateJournal and cleanHtml, and:
  *   createPage(journal, data)  adds a text page to a journal
  *   deletePage(page)           removes one
- *   origin                     this module's Quest Board origin, for picture links
+ *   origin                     this module's Wayside Table origin, for picture links
  * Handouts and "Previously on..." (D389, D390):
  *   showJournal(journal, users)  shows it to the players who may observe it, or
  *                              only to `users` (Journal.show; never `force`)
@@ -285,7 +285,7 @@ export function createApplier(deps) {
     return null;
   }
   const pagesOf = (journal) => Array.from(journal?.pages?.contents ?? journal?.pages ?? []);
-  /** A page Quest Board made, by its name: a page of the GM's own is not ours. */
+  /** A page Wayside Table made, by its name: a page of the GM's own is not ours. */
   const ourPage = (journal, name) => pagesOf(journal).find((p) => p?.name === name && qbFlags(p)?.page === true) ?? null;
   const pageData = (page) => ({
     name: page.name,
@@ -328,7 +328,7 @@ export function createApplier(deps) {
     let target = null;
     for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
     // A journal that is not ours is never touched (and not replaced).
-    if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "Quest Board didn't make that journal.");
+    if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "Wayside Table didn't make that journal.");
     target = target ?? findWikiJournalByLink(link);
     if (!target) return createWikiJournal(id, link, doc);
     await updateJournal(target, { name: doc.name, ownership: { default: doc.ownership.default } });
@@ -380,7 +380,7 @@ export function createApplier(deps) {
     let target = null;
     if (typeof payload.document_id === "string" && payload.document_id) {
       for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
-      if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "That journal was not made by Quest Board.");
+      if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "That journal was not made by Wayside Table.");
     }
     target = target ?? findJournalByLink(want.link);
     const page = { name: doc.name, type: "text", text: { format: 1, content: clean(doc.html) }, flags: { [FLAG_SCOPE]: { page: true } } };
@@ -584,13 +584,13 @@ export function createApplier(deps) {
     if (prior) return done(prior); // this very command already ran (created the replacement)
     let target = getActor(payload.document_id);
     if (target && !qbFlags(target)) {
-      throw new Refused("not_allowed", "Quest Board didn't make that actor.");
+      throw new Refused("not_allowed", "Wayside Table didn't make that actor.");
     }
     target = target ?? findByLink(link);
     if (!target) return create(id, payload, doc, link); // created: true; the server moves the link
     const patch = { name: doc.name };
     if (doc.img) patch.img = doc.img;
-    // The token's picture is the one token field Quest Board ever sets.
+    // The token's picture is the one token field Wayside Table ever sets.
     if (isObj(doc.prototypeToken)) patch["prototypeToken.texture.src"] = doc.prototypeToken.texture.src;
     if (isObj(doc.journal)) await syncJournal(id, target, link, doc.journal);
     let hpValue = null;

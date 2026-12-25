@@ -329,7 +329,7 @@ describe("Recording · the language list, as the server sends it (R1-5)", () => 
     api.fetchTranscriptionLanguages.mockResolvedValue({ languages: [null] });
     renderPage();
 
-    expect(await screen.findByText("Quest Board couldn’t show After a session")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t show After a session")).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "How long recordings are kept" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save recording settings" })).toBeInTheDocument();
     quiet.mockRestore();
@@ -419,7 +419,7 @@ describe("Recording · after a session", () => {
     renderPage();
     await settled();
     expect(
-      screen.getByText(/Quest Board skips this until a GM approves a session/),
+      screen.getByText(/Wayside Table skips this until a GM approves a session/),
     ).toBeInTheDocument();
   });
 
@@ -461,7 +461,7 @@ describe("Recording · after a session", () => {
     await user.click(await screen.findByLabelText("Email everyone a recap"));
     await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
-    expect(await screen.findByText("Quest Board saved the recording settings")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table saved the recording settings")).toBeInTheDocument();
     const [, body] = api.updateCampaign.mock.calls[0];
     expect(body.recap_email_enabled).toBe(false);
     expect(Object.keys(body).filter((k) => k.includes("retention"))).toEqual([]);
@@ -489,9 +489,9 @@ describe("Recording · after a session", () => {
     await waitFor(() => expect(land).toBeTypeOf("function"));
     await act(async () => land());
 
-    expect(await screen.findByText("Quest Board saved the recording settings")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table saved the recording settings")).toBeInTheDocument();
     await act(async () => {});
-    expect(screen.getByText("Quest Board saved the recording settings")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table saved the recording settings")).toBeInTheDocument();
   });
 
   it("asks nothing when nothing about retention changed", async () => {
@@ -727,7 +727,7 @@ describe("Recording · transcripts (CA-074)", () => {
     await settled();
     expect(
       screen.getByText(
-        /Quest Board moves a transcript to the trash first, as it does audio, and tells you 3 days before it deletes it permanently\./,
+        /Wayside Table moves a transcript to the trash first, as it does audio, and tells you 3 days before it deletes it permanently\./,
       ),
     ).toBeInTheDocument();
     // What it used to say, and is no longer true.
@@ -772,7 +772,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
       "3 sessions have audio older than that: Kettlebridge, The assayer’s ledger and The drowned road. It goes to the trash the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "It stays in the trash a week, and Quest Board tells you 3 days before it deletes it permanently. Quest Board doesn’t touch the transcripts.",
+      "It stays in the trash a week, and Wayside Table tells you 3 days before it deletes it permanently. Wayside Table doesn’t touch the transcripts.",
     );
     // The hedge is gone: the count is the sweep's, not "old enough".
     expect(ask.textContent).not.toContain("Any audio they still have");
@@ -872,7 +872,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     );
     expect(ask).toHaveTextContent("Recordings: 3 sessions’ audio goes to the trash as well.");
     expect(ask).toHaveTextContent(
-      "Both stay in the trash a week, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.",
+      "Both stay in the trash a week, and Wayside Table tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.",
     );
     expect(ask).not.toHaveTextContent("for good —");
     expect(ask).not.toHaveTextContent("There is no bin");
@@ -902,7 +902,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
       "3 sessions have transcripts older than that: Kettlebridge, The assayer’s ledger and The drowned road. They go to the trash the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "They stay in the trash a week, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search them, and a GM can restore one from its session’s Review tab. Quest Board doesn’t touch the summaries.",
+      "They stay in the trash a week, and Wayside Table tells you 3 days before it deletes them permanently. Until then nobody can read or search them, and a GM can restore one from its session’s Review tab. Wayside Table doesn’t touch the summaries.",
     );
     expect(ask).not.toHaveTextContent("A deleted transcript is gone");
     expect(ask).not.toHaveTextContent("There is no bin");
@@ -935,7 +935,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
       "1 session has a transcript older than that: Kettlebridge. It goes to the trash the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "It stays in the trash 14 days, and Quest Board tells you 3 days before it deletes it permanently. Until then nobody can read or search it, and a GM can restore it from its session’s Review tab. Quest Board doesn’t touch the summaries.",
+      "It stays in the trash 14 days, and Wayside Table tells you 3 days before it deletes it permanently. Until then nobody can read or search it, and a GM can restore it from its session’s Review tab. Wayside Table doesn’t touch the summaries.",
     );
   });
 
@@ -1235,7 +1235,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
       gaps: [
         {
           code: "schema_not_enforced",
-          title: "The model is not held to the format Quest Board asks for",
+          title: "The model is not held to the format Wayside Table asks for",
           consequence: "Wiki drafts are read back out of whatever the model wrote.",
         },
         {
@@ -1252,7 +1252,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
       await screen.findByText(/2 things this campaign asks for it can’t do/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("The model is not held to the format Quest Board asks for"),
+      screen.getByText("The model is not held to the format Wayside Table asks for"),
     ).toBeInTheDocument();
     expect(
       screen.getByText("A typical session is summarized in 2 passes, not one"),
@@ -1283,7 +1283,7 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
     expect(key).toHaveAttribute("type", "password");
     expect(key).toHaveValue("");
     expect(
-      screen.getByText(/A key is set\. Quest Board never shows it again, and nobody else can read it/),
+      screen.getByText(/A key is set\. Wayside Table never shows it again, and nobody else can read it/),
     ).toBeInTheDocument();
   });
 
@@ -1311,7 +1311,7 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
     renderPage();
     await screen.findByLabelText("Transcriber key");
     expect(screen.queryByRole("button", { name: "Remove the transcriber key" })).toBeNull();
-    expect(screen.getByText("Quest Board never shows it again once saved.")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table never shows it again once saved.")).toBeInTheDocument();
   });
 
   it("offers the transcriber its own remove once it has one (CA-086)", async () => {
@@ -1367,7 +1367,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     );
 
     release();
-    expect(await screen.findByText("Quest Board saved the models")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table saved the models")).toBeInTheDocument();
   });
 
   it("says it was not saved, and that nothing was changed", async () => {
@@ -1412,7 +1412,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     api.fetchCampaignAiSettings.mockRejectedValue(broke());
     renderPage();
 
-    const said = await screen.findByText(/Quest Board couldn’t read this campaign’s AI settings/);
+    const said = await screen.findByText(/Wayside Table couldn’t read this campaign’s AI settings/);
     expect(said).toHaveTextContent(/Anything set here is kept/);
     expect(said).toHaveTextContent(/the address, the model and the key are untouched/);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -1433,7 +1433,7 @@ describe("saving the recording settings (#1681, #1682)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Keep for 30 days" }));
 
     expect(
-      await within(dialog).findByText("Quest Board couldn’t save the recording settings. Nothing changed."),
+      await within(dialog).findByText("Wayside Table couldn’t save the recording settings. Nothing changed."),
     ).toBeVisible();
   });
 

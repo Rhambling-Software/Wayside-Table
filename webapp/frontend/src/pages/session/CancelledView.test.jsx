@@ -244,7 +244,7 @@ describe("the notes from it", () => {
     await within(dialog).findByText("Session 14 has no table note yet.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move the notes" }));
     expect(
-      await within(dialog).findByText(/Quest Board couldn’t move the notes. Nothing changed/),
+      await within(dialog).findByText(/Wayside Table couldn’t move the notes. Nothing changed/),
     ).toBeInTheDocument();
   });
 
@@ -269,7 +269,7 @@ describe("putting it back on the calendar", () => {
     await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
     const dialog = screen.getByRole("dialog", { name: "Put Session 9 back on the calendar?" });
     expect(dialog).toHaveTextContent(
-      "It goes back to Upcoming as it was, and Quest Board tells everyone. Why it was canceled stays in its history.",
+      "It goes back to Upcoming as it was, and Wayside Table tells everyone. Why it was canceled stays in its history.",
     );
     sessionsApi.fetchSession.mockResolvedValue(
       confirmedSession({ id: "s-9", number: 9, title: "A Civil Matter", my_role: "gm" }),
@@ -300,7 +300,7 @@ describe("putting it back on the calendar", () => {
     await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Put it back on the calendar" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Quest Board couldn’t put Session 9 back on the calendar");
-    expect(alert).toHaveTextContent("It’s still canceled, and Quest Board hasn’t told anyone. Try again.");
+    expect(alert).toHaveTextContent("Wayside Table couldn’t put Session 9 back on the calendar");
+    expect(alert).toHaveTextContent("It’s still canceled, and Wayside Table hasn’t told anyone. Try again.");
   });
 });

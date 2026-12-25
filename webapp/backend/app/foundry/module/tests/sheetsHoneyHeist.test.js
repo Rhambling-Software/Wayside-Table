@@ -113,10 +113,10 @@ test("an unchanged biography is not written again", async () => {
   assert.ok(!("system.biography" in log[0][1]));
 });
 
-test("a character Quest Board did not make is refused unless adopted", async () => {
+test("a character Wayside Table did not make is refused unless adopted", async () => {
   const { actors, characters } = world();
   actors.push({ id: "H900", type: "character", name: "Mine", flags: {}, system: { biography: "<p>x</p>" } });
-  await assert.rejects(characters.run("c", "update_character", payload({ document_id: "H900" })), /Quest Board didn't make that/);
+  await assert.rejects(characters.run("c", "update_character", payload({ document_id: "H900" })), /Wayside Table didn't make that/);
   await characters.run("c", "update_character", payload({ document_id: "H900", adopt: true }));
   assert.equal(actors[0].flags["quest-board"].link, "L1");
   assert.equal(actors[0].system.biography, `<p>x</p>${SECTION}`);
@@ -127,8 +127,8 @@ test("a path or value off the list is refused", () => {
   assert.throws(() => checkSystemHH({ hat2a: "roll-twice" }), /malformed/);
   assert.throws(() => checkSystemHH({ role: "wizard" }), /malformed/);
   assert.throws(() => checkSystemHH({ disguise: { top: 0.5 } }), /malformed/);
-  assert.throws(() => checkSystemHH({ attributes: { hp: { value: 1 } } }), /Quest Board can't write/);
-  assert.throws(() => checkSystemHH({ biography: "<p>x</p>" }), /Quest Board can't write/);
+  assert.throws(() => checkSystemHH({ attributes: { hp: { value: 1 } } }), /Wayside Table can't write/);
+  assert.throws(() => checkSystemHH({ biography: "<p>x</p>" }), /Wayside Table can't write/);
   assert.deepEqual(checkSystemHH({ hat: "", disguise: { top: 0 } }), { "system.hat": "", "system.disguise.top": 0 });
 });
 
@@ -191,8 +191,8 @@ test("an NPC is made as a character only where the world has no npc type", async
   assert.equal(made.length, 0);
 });
 
-test("a record of coins and loot alone doesn't make an actor Quest Board's (#1769)", async () => {
+test("a record of coins and loot alone doesn't make an actor Wayside Table's (#1769)", async () => {
   const { actors, characters } = world();
   actors.push({ id: "H900", type: "character", name: "Mine", flags: { "quest-board": { ledger: ["x"] } }, system: { biography: "" } });
-  await assert.rejects(characters.run("c", "update_character", payload({ document_id: "H900" })), /Quest Board didn't make that/);
+  await assert.rejects(characters.run("c", "update_character", payload({ document_id: "H900" })), /Wayside Table didn't make that/);
 });

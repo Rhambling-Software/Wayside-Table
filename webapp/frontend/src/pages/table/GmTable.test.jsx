@@ -345,7 +345,7 @@ describe("the board's cards", () => {
     renderBoard();
     await loaded();
     await userEvent.click(within(cardNamed("Odile Marsh")).getByRole("button", { name: /^Pin/ }));
-    expect(await screen.findByText("Quest Board couldn’t pin Odile Marsh")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t pin Odile Marsh")).toBeInTheDocument();
     shelfApi.pinShelfCard.mockResolvedValueOnce({ ...ODILE, pinned: true });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(shelfApi.pinShelfCard).toHaveBeenCalledTimes(2));
@@ -507,7 +507,7 @@ describe("Move and Resize without a mouse (D117)", () => {
     await loaded();
     await start("Odile Marsh", "Move card");
     await userEvent.keyboard("{ArrowRight}{Enter}");
-    expect(await screen.findByText("Quest Board couldn’t save where you put Odile Marsh")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t save where you put Odile Marsh")).toBeInTheDocument();
     expect(screen.getByText(/Reloading before it saves puts it back/)).toBeInTheDocument();
     shelfApi.updateShelfCard.mockResolvedValueOnce(ODILE);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -749,7 +749,7 @@ describe("the scenes panel", () => {
     scenesApi.deleteScene.mockRejectedValueOnce(new ApiError("Boom", 500));
     const panel = await openPanel();
     await userEvent.click(within(panel).getByRole("button", { name: "Delete Kettlebridge" }));
-    expect(await within(panel).findByText("Quest Board couldn’t delete Kettlebridge")).toBeInTheDocument();
+    expect(await within(panel).findByText("Wayside Table couldn’t delete Kettlebridge")).toBeInTheDocument();
     expect(within(panel).getByRole("textbox", { name: "Scene name: Kettlebridge" })).toBeInTheDocument();
     scenesApi.deleteScene.mockResolvedValueOnce({ ...SCENES[2], deleted_at: "2026-09-26T00:00:00Z" });
     await userEvent.click(within(panel).getByRole("button", { name: "Try again" }));
@@ -977,7 +977,7 @@ describe("a scene and its Foundry map", () => {
     const chooser = await screen.findByRole("dialog", { name: "Pair a Foundry map with Sallow Reach ferry" });
     await userEvent.click(within(chooser).getByRole("radio", { name: /Drowned Halls/ }));
     await userEvent.click(within(chooser).getByRole("button", { name: "Pair the map" }));
-    expect(await within(chooser).findByRole("alert")).toHaveTextContent("Quest Board couldn’t save the name. Try again.");
+    expect(await within(chooser).findByRole("alert")).toHaveTextContent("Wayside Table couldn’t save the name. Try again.");
     expect(within(chooser).getByRole("button", { name: "Pair the map" })).toBeEnabled();
   });
 });
@@ -1066,7 +1066,7 @@ describe("the quick note", () => {
     await loaded();
     const box = screen.getByRole("textbox", { name: "Quick note" });
     await userEvent.type(box, "Ines asked about the heron again{Enter}");
-    expect(await screen.findByText(/Quest Board couldn’t keep the note/)).toBeInTheDocument();
+    expect(await screen.findByText(/Wayside Table couldn’t keep the note/)).toBeInTheDocument();
     expect(box).toHaveValue("Ines asked about the heron again");
   });
 
@@ -1387,7 +1387,7 @@ describe("the sweep", () => {
       "href",
       "/campaigns/camp-1/wiki/e-odile/draft",
     );
-    expect(row).toHaveTextContent("Quest Board made a draft. Review it");
+    expect(row).toHaveTextContent("Wayside Table made a draft. Review it");
   });
 
   it("names the session a carried card rides to (TB-059)", async () => {
@@ -1427,11 +1427,11 @@ describe("the sweep", () => {
     shelfApi.promoteShelfCard.mockResolvedValueOnce({ entry_id: "e-1" });
     const sweep = await openSweep();
     await userEvent.click(within(rowOf(sweep, "Odile Marsh")).getByRole("button", { name: "Keep in the wiki" }));
-    expect(await within(sweep).findByText("Quest Board couldn’t reach the wiki")).toBeInTheDocument();
+    expect(await within(sweep).findByText("Wayside Table couldn’t reach the wiki")).toBeInTheDocument();
     expect(within(sweep).getByText("Nothing was changed. The cards are all still here.")).toBeInTheDocument();
     await userEvent.click(within(sweep).getByRole("button", { name: "Try again" }));
     expect(await within(sweep).findByRole("link", { name: "Review it" })).toBeInTheDocument();
-    expect(within(sweep).queryByText("Quest Board couldn’t reach the wiki")).not.toBeInTheDocument();
+    expect(within(sweep).queryByText("Wayside Table couldn’t reach the wiki")).not.toBeInTheDocument();
   });
 
   it("says when there is nothing to sweep (TB-062)", async () => {
@@ -1958,7 +1958,7 @@ describe("the turns button and the lines button", () => {
     renderBoard();
     await loaded();
     await userEvent.click(await screen.findByRole("button", { name: /Show lines and veils/ }));
-    expect(await screen.findByText("Quest Board couldn’t show the lines and veils")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t show the lines and veils")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Show lines and veils/ })).toBeInTheDocument();
   });
 
@@ -2011,7 +2011,7 @@ describe("the turns button and the lines button", () => {
     renderBoard();
     await loaded();
     await userEvent.click(await screen.findByRole("button", { name: "Pause for a break" }));
-    expect(await screen.findByText("Quest Board couldn’t pause the table")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t pause the table")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pause for a break" })).toBeInTheDocument();
   });
 

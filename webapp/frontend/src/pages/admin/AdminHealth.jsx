@@ -77,7 +77,7 @@ function Queue() {
   return (
     <Section first title={<><Icon name="live" /> Right now</>}>
       {load.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
       {!load.result ? (
         !load.failed && <Busy>Loading…</Busy>
@@ -120,7 +120,7 @@ function Queue() {
 }
 
 const SECRET_LABELS = {
-  bot_api_key: "The bot’s key for Quest Board",
+  bot_api_key: "The bot’s key for Wayside Table",
   whisper_config: "The transcriber’s key",
   llm_config: "The summarizer’s key",
   smtp_config: "The mail server’s password",
@@ -132,7 +132,7 @@ function Secrets() {
   if (load.failed) {
     return (
       <Section title={<><Icon name="lock" /> Secrets this server can read</>}>
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       </Section>
     );
   }

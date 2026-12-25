@@ -11,7 +11,7 @@ D2xx rows post-date the spec and override it where they differ), the drawing
 |---|---|---|
 | §4.1 `subject_kind lore_entry \| campaign_character` | **D202**: every sheet belongs to its wiki page; Start a character makes the page | `character_sheets.lore_entry_id` only; no `campaign_character` subject |
 | §4.1 `game_system_schemas` rows explode into definitions | **D220**: PF2e, 5e and generic definitions are **built in as data files**; a pack may ship a newer version, which wins | builtin rows self-heal from `app/sheets/builtin/`; only *non-builtin* schemas are exploded |
-| §7 puts Prep "Save with a block" and Rules "Add to a sheet" in phase 2 | **D200**: both are built now; Foundry, Pathbuilder, convert-another-system and Update-to-version-n are deferred | IS-423/424/427/429 deferred; IS-428 keeps Quest Board JSON + Print |
+| §7 puts Prep "Save with a block" and Rules "Add to a sheet" in phase 2 | **D200**: both are built now; Foundry, Pathbuilder, convert-another-system and Update-to-version-n are deferred | IS-423/424/427/429 deferred; IS-428 keeps Wayside Table JSON + Print |
 | §4.3 a gone row keeps "name and kind" | IS-411: "its name and **last numbers**" | entry rows carry a `snapshot` |
 
 Also binding: **D201** two waves (A: sheet/block/table/packs typed by hand; B: Start a character + Level up,
@@ -118,7 +118,7 @@ lane6c.py (IS-415), lane6d.py (IS-433), lane7.py (IS-430) — they point here.
 | → the generic sheet (Vasko, Mothership) | rows: attributes (Add a row), resources, saves & skills as tags, inventory, formulas as text | IS-425 | 9 (read) / 10 (edit) |
 | → a kind with no sheet (Kettlebridge) | says so | IS-426 | 9 |
 | → Import from Foundry / Pathbuilder | — | IS-427, 429 **deferred** | — |
-| → Export | Quest Board JSON; ~~Foundry actor~~; Print the sheet | IS-428 (split) | 9 |
+| → Export | Wayside Table JSON; ~~Foundry actor~~; Print the sheet | IS-428 (split) | 9 |
 | → Loading, would not load | spinner line; warn banner + Try again | IS-404 | 9 |
 | **Packs** → a pack with definitions | Player Core card: definitions + versions + sheets on each, content counts, fixtures verdict | IS-430 | 14 |
 | → the upload report | ok / error (with did-you-mean) / warnings / fixtures n of m | IS-430, 431 | 8 (server), 14 (UI) |
@@ -704,7 +704,7 @@ fragment (never `CHANGELOG.md`), runs `ruff==0.4.4 check` + `format --check`, th
 
 | PR | Title | Contents | Rows / tests | Depends on | Size |
 |---|---|---|---|---|---|
-| **0** | Drawing and coverage follow the decisions | lane9.html: draw **Actions** on Notes & actions and **Rest…** in the header menu (D209); remove D208 lines ("Quest Board does not roll these…", "Each opens its pack entry", "A field a player keeps…", "Sneak Attack… (D85)"), D210 recap line; Export menu without Foundry. `lane9.py`: IS-423/424/427/429 → deferred (D200), IS-428 note "JSON and Print; Foundry half deferred"; catalogue rows IS-459 Actions, IS-460 Rest…, IS-461 XP-or-milestone choice (CAMP-9/WIKI-19), IS-462 level milestone; rebuild (`sources/build.ps1`), render-check in headless Edge; prototype index tracker. Orchestrator also opens the **phase-2 issue** (D200: Foundry, Pathbuilder, conversion, version-update, CAMP-8/16 note → v5.0.0) | 0 build rows | — | S |
+| **0** | Drawing and coverage follow the decisions | lane9.html: draw **Actions** on Notes & actions and **Rest…** in the header menu (D209); remove D208 lines ("Wayside Table does not roll these…", "Each opens its pack entry", "A field a player keeps…", "Sneak Attack… (D85)"), D210 recap line; Export menu without Foundry. `lane9.py`: IS-423/424/427/429 → deferred (D200), IS-428 note "JSON and Print; Foundry half deferred"; catalogue rows IS-459 Actions, IS-460 Rest…, IS-461 XP-or-milestone choice (CAMP-9/WIKI-19), IS-462 level milestone; rebuild (`sources/build.ps1`), render-check in headless Edge; prototype index tracker. Orchestrator also opens the **phase-2 issue** (D200: Foundry, Pathbuilder, conversion, version-update, CAMP-8/16 note → v5.0.0) | 0 build rows | — | S |
 | **1** | Lane 0: the sheet's pieces (#364) | the 8 components above with states + tests; `/design` shows them | — | — | M |
 | **2** | The expression language and the evaluator (Python) | `app/sheets/{expr.py, evaluator.py, dice.py, definition_model.py, validator.py, definition.schema.json}`; `builtin/generic/*` + fixtures; `conformance/expr/*`, `conformance/sheet/*`; tests. **No DB** | IS-405 (server), IS-431 (validator), IS-425 (definition) | — | L |
 | **3** | Sheets on the server | migration `11a1b2c3d4e5`; models; `sheet_definitions_service` (builtin self-heal, active resolution, cache); `sheet_service` (access, visibility, filter, read, write/validate, entries resolve/snapshot, resources, versions+coalescing, projection, export, picker); router routes #1–12; `LoreEntryResponse.sheet`; `audience_to_json/from_json`; tests incl. visibility per role, 409, locks, hot writes create no version (IS-414), projection filtering for every reader | IS-407/408/414/435/419 (server) | 2 | XL |

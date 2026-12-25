@@ -1,7 +1,7 @@
 """Pathfinder 2e map for the Foundry adapter (#553).
 
 Reads the shapes the Foundry ``pf2e`` system stores its documents in and
-projects them onto the Quest Board record: ``kind`` from the document type,
+projects them onto the Wayside Table record: ``kind`` from the document type,
 ``stats.values`` keyed exactly by ``app/game_systems/pf2e/schema_v1.json``,
 and the parts of an actor's ``items[]`` a GM actually reads at the table
 (strikes, activated abilities, prepared spells) as Markdown sections.
@@ -33,7 +33,7 @@ from app.reference.slugs import slugify
 
 SYSTEM_KEY = "pf2e"
 
-# Foundry pf2e document type -> Quest Board kind. Types absent here fall to
+# Foundry pf2e document type -> Wayside Table kind. Types absent here fall to
 # "other", which imports as a text record rather than being dropped.
 KIND_BY_TYPE: dict[str, str] = {
     "npc": "creature",

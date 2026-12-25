@@ -39,7 +39,7 @@ caller's error handling is one refactor away from not having any.
 standing writes ``status_detail`` — the field the pack API already returns and
 the pack screens already show — naming the notice and pointing at the
 affirmation *that importer actually made*, by the version stored on their own
-pack row rather than whatever the current wording happens to be. Quest Board
+pack row rather than whatever the current wording happens to be. Wayside Table
 has no general per-user notification channel (its notification backends are
 session-scheduling shaped: a Discord webhook and scheduling email), so the
 in-app notice on the pack, plus an audit row that names the importer, is the

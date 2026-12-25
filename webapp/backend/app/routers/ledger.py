@@ -97,7 +97,7 @@ async def _loot_or_404(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that loot entry. Check the link and try again.",
+            detail="Wayside Table can't find that loot entry. Check the link and try again.",
         )
     return entry
 
@@ -256,7 +256,7 @@ async def list_item_page_custody(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if not wiki_audience.can_see_page(reader.viewer, entry):
         raise _not_shared()
@@ -278,7 +278,7 @@ async def _xp_or_404(db, campaign_id, xp_id, *, deleted: bool = False):
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that XP award. Check the link and try again.",
+            detail="Wayside Table can't find that XP award. Check the link and try again.",
         )
     return award
 
@@ -350,7 +350,7 @@ async def _gold_or_404(db, campaign_id, gold_id, *, deleted: bool = False):
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that gold entry. Check the link and try again.",
+            detail="Wayside Table can't find that gold entry. Check the link and try again.",
         )
     return entry
 

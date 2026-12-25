@@ -357,7 +357,7 @@ async def test_stop_wraps_the_tracks_and_hands_them_over_like_a_session(
     # IS-448: one line, and nothing of what was said.
     finished = channel.send.await_args.kwargs["embed"]
     assert finished.title == "Test finished · The Amberwake Accord"
-    assert finished.description == "The results are with Dana Whitlock in Quest Board."
+    assert finished.description == "The results are with Dana Whitlock in Wayside Table."
 
 
 async def test_a_short_stop_says_it_was_stopped_early(cog, bot, channel, tmp_path):
@@ -372,7 +372,7 @@ async def test_a_short_stop_says_it_was_stopped_early(cog, bot, channel, tmp_pat
 @pytest.mark.parametrize(
     "failure",
     [
-        QuestBoardApiError(SimpleNamespace(status_code=404, request=None), "Quest Board can't find that bot test. Check the link and try again."),
+        QuestBoardApiError(SimpleNamespace(status_code=404, request=None), "Wayside Table can't find that bot test. Check the link and try again."),
         ConnectionError("backend down"),
     ],
     ids=["closed-by-the-gm", "backend-down"],
@@ -452,7 +452,7 @@ async def test_record_stop_in_discord_stops_a_test_early(cog, interaction, chann
     stop.assert_awaited_once_with(interaction.guild.id, channel)
     message = interaction.followup.send.await_args.args[0]
     assert message == (
-        "⏹️ Stopped the test early. The results are with Dana Whitlock in Quest Board."
+        "⏹️ Stopped the test early. The results are with Dana Whitlock in Wayside Table."
     )
 
 

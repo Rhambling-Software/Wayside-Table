@@ -38,7 +38,7 @@ describe("Accessibility", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "How accessible Quest Board is, and where it is not",
+        name: "How accessible Wayside Table is, and where it is not",
       }),
     ).toBeInTheDocument();
     expect(screen.getByText(/WCAG 2.2 AA/)).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe("Accessibility", () => {
     const telling = screen.getByText(/Say what you were doing and what got in the way/);
     expect(within(telling).getByRole("link", { name: "the project" })).toHaveAttribute(
       "href",
-      expect.stringContaining("Quest-Board"),
+      expect.stringContaining("Wayside-Table"),
     );
     expect(within(telling).getByRole("link", { name: "privacy page" })).toHaveAttribute(
       "href",

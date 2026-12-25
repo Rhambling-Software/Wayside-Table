@@ -16,7 +16,7 @@ import { holderOf } from "./recordingMark.js";
 import "./RoomRecording.css";
 
 /**
- * What Quest Board holds of this session's room recording, and who is making it (`recordingMark.js`); read again on
+ * What Wayside Table holds of this session's room recording, and who is making it (`recordingMark.js`); read again on
  * `refresh`. With nothing read yet a failure is "nothing"; after that the last reading stays.
  */
 export function useRoomStatus(sessionId, on = true) {
@@ -62,7 +62,7 @@ export function useEndHere(sessionId, left, { endSession, onChanged, refresh }) 
     }
   };
   const banner = problem && (
-    <Banner kind="warn" title="Quest Board couldn’t end the recording">
+    <Banner kind="warn" title="Wayside Table couldn’t end the recording">
       {problem}
     </Banner>
   );
@@ -106,7 +106,7 @@ const Word = ({ live, spin, children }) =>
 export function Sent({ name }) {
   return (
     <Banner kind="quiet" title={name ? `${name} is uploaded` : "The recording is sent"}>
-      Quest Board is telling the voices apart; you’ll name them on the session page when it’s done.
+      Wayside Table is telling the voices apart; you’ll name them on the session page when it’s done.
     </Banner>
   );
 }
@@ -203,7 +203,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
       )}
 
       {(live || sending) && mic.offline && (
-        <Banner kind="warn" title="Quest Board can’t reach the server">
+        <Banner kind="warn" title="Wayside Table can’t reach the server">
           {live
             ? "This device keeps recording and sends the rest when the connection is back."
             : "The rest is sent when the connection is back."}
@@ -218,12 +218,12 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
 
       {elsewhere && canStart && !mic.elsewhere && (
         <Banner kind="warn" title={`Taking over stops the other ${elsewhere === "tab" ? "tab" : "device"}`}>
-          What it hasn’t sent yet is lost. Quest Board has everything up to {stoppedAt(others.seconds)}.
+          What it hasn’t sent yet is lost. Wayside Table has everything up to {stoppedAt(others.seconds)}.
         </Banner>
       )}
       {elsewhere && !canStart && (
         <Banner kind="quiet" title={`Stop the recording ${elsewhere === "tab" ? "in the other tab" : "on the other device"}`}>
-          Quest Board has everything up to {stoppedAt(others.seconds)}. The transcript starts when it stops.
+          Wayside Table has everything up to {stoppedAt(others.seconds)}. The transcript starts when it stops.
         </Banner>
       )}
 
@@ -245,7 +245,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
             <span className={`dot dot--${mic.offline ? "maybe" : "yes"}`} aria-hidden="true" />
             {mic.offline
               ? waitingLine(mic.sentSeconds, mic.elapsed)
-              : `${mic.sentSeconds > 0 ? `${sentLine(mic.sentSeconds)} ` : ""}Keep Quest Board open. You can use its other pages, and the screen stays on while it records.`}
+              : `${mic.sentSeconds > 0 ? `${sentLine(mic.sentSeconds)} ` : ""}Keep Wayside Table open. You can use its other pages, and the screen stays on while it records.`}
           </p>
         </>
       )}
@@ -254,7 +254,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
         <>
           {mic.progress != null && <Progress value={mic.progress} label="Sending the recording" />}
           <p className="form__hint recp__line">
-            {left_s >= 1 ? `${leftWords(left_s)} left to send. ` : ""}Keep Quest Board open until it’s done.
+            {left_s >= 1 ? `${leftWords(left_s)} left to send. ` : ""}Keep Wayside Table open until it’s done.
           </p>
         </>
       )}
@@ -266,7 +266,7 @@ export function MicPart({ mic, left, end, onEndHere, ending, routed, canStart = 
             title={`The recording ${stopped.here ? "on this device " : ""}stopped at ${stoppedAt(stopped.seconds)}`}
           >
             {stopped.here
-              ? "Quest Board was closed or the device went to sleep."
+              ? "Wayside Table was closed or the device went to sleep."
               : "Nothing has arrived since then from the device that was recording."}{" "}
             Everything up to {stoppedAt(stopped.seconds)} is saved.
           </Banner>
@@ -323,7 +323,7 @@ export function FilePart({ file, left, onChoose, onResumeOld }) {
       {wrong && (
         <Banner
           kind="warn"
-          title={file.problem?.title ?? "Quest Board can’t use this file"}
+          title={file.problem?.title ?? "Wayside Table can’t use this file"}
           actions={
             <Button size="sm" onClick={old ? onResumeOld : onChoose}>
               Choose a file
@@ -356,7 +356,7 @@ export function FilePart({ file, left, onChoose, onResumeOld }) {
             }
           >
             {file.status === "paused"
-              ? `Quest Board lost the connection. Resume upload continues from ${megabytes(at)}.`
+              ? `Wayside Table lost the connection. Resume upload continues from ${megabytes(at)}.`
               : `Choose ${name} again and Resume upload continues from ${megabytes(at)}.`}
           </Banner>
           {cancel}

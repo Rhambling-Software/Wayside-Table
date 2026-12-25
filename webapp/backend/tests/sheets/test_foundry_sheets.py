@@ -243,7 +243,7 @@ async def test_no_world_a_mismatched_world_and_an_old_module(api, world, db, red
     character = world.characters["Ossian Vale"]
     r = await api("priya", "POST", url(world, character, "send"), json={})
     assert (
-        r.status_code == 409 and "Update the Quest Board module" in r.json()["detail"]
+        r.status_code == 409 and "Update the Wayside Table module" in r.json()["detail"]
     )
     row.module_version = "5.0.0-rc2"
     await db.flush()
@@ -530,7 +530,7 @@ async def test_a_send_after_keeping_foundrys_may_take_the_actor_on(
     api, world, db, redis
 ):
     """#1765: "Keep Foundry's" writes nothing to Foundry, so the actor carries
-    no Quest Board flag and the module needs telling, on every later send."""
+    no Wayside Table flag and the module needs telling, on every later send."""
     page, sheet, row = await setup(db, world)
     character = world.characters["Ossian Vale"]
     await observe(db, row, character, level=5)
@@ -717,7 +717,7 @@ async def test_a_row_removed_in_foundry_goes_and_a_row_only_quest_board_has_stay
     )
     names = {e["name"] for e in s.entries}
     assert "Toughness" not in names  # was in Foundry, is not now
-    assert "Dagger" in names  # only Quest Board had it: kept
+    assert "Dagger" in names  # only Wayside Table had it: kept
 
 
 # ── The pull ─────────────────────────────────────────────────────────────────

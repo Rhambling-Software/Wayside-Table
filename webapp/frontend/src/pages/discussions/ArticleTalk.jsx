@@ -97,7 +97,7 @@ export default function ArticleTalk() {
     const gone = error.status === 404 || error.status === 403;
     return (
       <Doc className="qb qb-talk" label={WIKI}>
-        <h1>{gone ? "This article isn’t here" : "Quest Board couldn’t load this article"}</h1>
+        <h1>{gone ? "This article isn’t here" : "Wayside Table couldn’t load this article"}</h1>
         {gone ? (
           <Button variant="primary" {...routed(`/campaigns/${campaignId}/wiki`)}>
             Back to the wiki

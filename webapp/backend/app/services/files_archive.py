@@ -383,7 +383,7 @@ class Tally:
         if asset in self.claimed:
             raise J.Refused(
                 f"This archive names '{asset}' as more than one file. "
-                "A Quest Board export never does. Nothing was imported."
+                "A Wayside Table export never does. Nothing was imported."
             )
         self.claimed.add(asset)
 

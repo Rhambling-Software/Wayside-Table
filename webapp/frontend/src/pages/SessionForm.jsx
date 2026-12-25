@@ -97,9 +97,9 @@ const MODES = [
 
 const MODE_HINT = {
   vote: "2 to 5 options. Everyone picks what works, and the vote stays open until you confirm one.",
-  direct: "Confirmed right away. Quest Board asks everyone whether they’re in.",
+  direct: "Confirmed right away. Wayside Table asks everyone whether they’re in.",
   tentative:
-    "A time that isn’t final. People’s availability may change, and Quest Board won’t put the session on the calendar yet.",
+    "A time that isn’t final. People’s availability may change, and Wayside Table won’t put the session on the calendar yet.",
 };
 
 const CADENCES = [
@@ -500,7 +500,7 @@ export default function SessionForm({ editing = false }) {
       <Doc className="qb qb-sform" label={SESSIONS}>
         <Stop
           label={SESSIONS}
-          voice="Quest Board couldn’t load this page."
+          voice="Wayside Table couldn’t load this page."
           plain="Nothing has changed. Try again in a moment."
           said={(session.error ?? campaign.error ?? mine.error)?.message}
           actions={
@@ -630,7 +630,7 @@ export default function SessionForm({ editing = false }) {
           onChange={mark((e) => setTitle(e.target.value))}
           hint={
             series
-              ? "The series gives every session it makes this title. Without one, Quest Board names each by its number, like Session 16."
+              ? "The series gives every session it makes this title. Without one, Wayside Table names each by its number, like Session 16."
               : undefined
           }
         />
@@ -686,7 +686,7 @@ export default function SessionForm({ editing = false }) {
               <Toggle
                 className="qb-sform__series"
                 label="Make this a recurring series"
-                hint={`${ruleWords}, until you stop it. Quest Board adds each session by itself.`}
+                hint={`${ruleWords}, until you stop it. Wayside Table adds each session by itself.`}
                 checked={recurring}
                 onChange={mark(setRecurring)}
               />
@@ -845,7 +845,7 @@ export default function SessionForm({ editing = false }) {
           <p className="form__err" role="alert">
             <Icon name="warning" />{" "}
             {said ??
-              `${editing ? "Quest Board couldn’t save the session" : series ? "Quest Board couldn’t make the series" : "Quest Board couldn’t create the session"}: ${
+              `${editing ? "Wayside Table couldn’t save the session" : series ? "Wayside Table couldn’t make the series" : "Wayside Table couldn’t create the session"}: ${
                 plainClause(save.error, "the server didn’t answer")
               }.${editing ? "" : " Nothing was saved."} Try again.`}
           </p>

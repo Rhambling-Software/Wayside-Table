@@ -171,7 +171,7 @@ it("says on the row that failed that it was not added (WK-195)", async () => {
   renderIt();
   const row = (await screen.findByText("Hollow Tom")).closest("li");
   await userEvent.click(within(row).getByRole("button", { name: "Add it" }));
-  expect(await within(row).findByText("Quest Board couldn’t add it. The suggestion is still here. Try again.")).toBeInTheDocument();
+  expect(await within(row).findByText("Wayside Table couldn’t add it. The suggestion is still here. Try again.")).toBeInTheDocument();
   expect(screen.getByText("Hollow Tom")).toBeInTheDocument();
 });
 
@@ -216,7 +216,7 @@ it("says so when the edits were not saved", async () => {
   const row = (await screen.findByText("Hollow Tom")).closest("li");
   await userEvent.click(within(row).getByRole("button", { name: "Edit first" }));
   await userEvent.click(within(row).getByRole("button", { name: "Save" }));
-  expect(await within(row).findByText("Quest Board couldn’t save your changes. Try again.")).toBeInTheDocument();
+  expect(await within(row).findByText("Wayside Table couldn’t save your changes. Try again.")).toBeInTheDocument();
 });
 
 it("adds a relationship", async () => {

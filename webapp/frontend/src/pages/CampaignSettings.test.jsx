@@ -148,7 +148,7 @@ describe("Settings · waiting, and a read that failed", () => {
     api.fetchCampaign.mockRejectedValue(broke());
     renderIndex();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load this campaign")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t load this campaign")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing changed.");
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
@@ -158,7 +158,7 @@ it("offers Try again when the reader's role could not be read (#1722)", async ()
   api.fetchCampaigns.mockReset();
   api.fetchCampaigns.mockRejectedValueOnce(broke()).mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
   renderIndex();
-  expect(await screen.findByText("Quest Board couldn’t load this campaign")).toBeInTheDocument();
+  expect(await screen.findByText("Wayside Table couldn’t load this campaign")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("General")).toBeInTheDocument();
 });

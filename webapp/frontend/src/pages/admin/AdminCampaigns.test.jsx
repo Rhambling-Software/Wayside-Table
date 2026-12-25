@@ -231,7 +231,7 @@ describe("AdminCampaigns", () => {
     const user = userEvent.setup();
     const dialog = await openHandOn(user);
 
-    await within(dialog).findAllByText("Quest Board couldn’t load its members.");
+    await within(dialog).findAllByText("Wayside Table couldn’t load its members.");
     await user.click(within(dialog).getByRole("button", { name: "Hand it on" }));
     expect(api.reassignAdminCampaignOwner).not.toHaveBeenCalled();
 
@@ -272,11 +272,11 @@ describe("AdminCampaigns", () => {
   });
 
   it("says so, and tries again, when the campaigns would not load", async () => {
-    api.fetchAdminCampaigns.mockRejectedValueOnce(new Error("Quest Board couldn’t load the campaigns"));
+    api.fetchAdminCampaigns.mockRejectedValueOnce(new Error("Wayside Table couldn’t load the campaigns"));
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("Quest Board couldn’t load the campaigns")).toBeVisible();
+    expect(await screen.findByText("Wayside Table couldn’t load the campaigns")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The Amberwake Accord")).toBeVisible();
   });

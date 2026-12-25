@@ -1694,7 +1694,7 @@ async def summarise(
     if not transcript.strip():
         # The pipeline guards this upstream, but reaching a provider with an
         # empty transcript would spend a call to be told nothing came back.
-        raise RuntimeError("Quest Board can't summarize an empty transcript.")
+        raise RuntimeError("Wayside Table can't summarize an empty transcript.")
 
     # Before anything is generated, not after something goes wrong (#358).
     declare_capability_gaps(record, target)

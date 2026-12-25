@@ -103,5 +103,5 @@ async def charge_fetch(
         log.warning("Could not read the picture fetch counter", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Quest Board can't bring in pictures right now. Try again in a few minutes.",
+            detail="Wayside Table can't bring in pictures right now. Try again in a few minutes.",
         ) from None

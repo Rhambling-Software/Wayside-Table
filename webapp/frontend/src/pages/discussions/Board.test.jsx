@@ -174,7 +174,7 @@ it("says the board did not load, with Try again", async () => {
   const user = userEvent.setup();
   api.fetchThreads.mockRejectedValueOnce(new Error("boom"));
   renderBoard();
-  expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t load the discussions");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Wayside Table couldn’t load the discussions");
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("link", { name: "Did anyone actually keep the brass split-key?" })).toBeInTheDocument();
 });

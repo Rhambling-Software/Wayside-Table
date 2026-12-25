@@ -136,25 +136,25 @@ it("puts the sheet only on the address it declared, never on another page", () =
   expect(items.find((i) => i.id === "w-People").sub).toBeUndefined();
 });
 
-it("reads the sheet in the crumb, and 'Ossian Vale · Sheet · The Amberwake Accord · Quest Board' in the tab (WCAG 2.4.2)", () => {
+it("reads the sheet in the crumb, and 'Ossian Vale · Sheet · The Amberwake Accord · Wayside Table' in the tab (WCAG 2.4.2)", () => {
   const { bar } = sheetContents();
   expect(bar.crumb.map((c) => c.label)).toEqual(["The Amberwake Accord", "People", "Ossian Vale", "Sheet"]);
   expect(bar.crumb[2].href).toBe("/campaigns/c1/wiki/e1");
   expect(bar.title).toBe("Ossian Vale · Sheet");
-  expect(titleFor(bar.crumb)).toBe("Ossian Vale · Sheet · The Amberwake Accord · Quest Board");
+  expect(titleFor(bar.crumb)).toBe("Ossian Vale · Sheet · The Amberwake Accord · Wayside Table");
 });
 
 it("ends the crumb at the page when it has no sheet: there is no Sheet to be on", () => {
   const { bar } = sheetContents({ ...SHEET, has: false, pages: [] });
   expect(bar.crumb.map((c) => c.label)).toEqual(["The Amberwake Accord", "People", "Ossian Vale"]);
   expect(bar.crumb[2].href).toBeUndefined();
-  expect(titleFor(bar.crumb)).toBe("Ossian Vale · The Amberwake Accord · Quest Board");
+  expect(titleFor(bar.crumb)).toBe("Ossian Vale · The Amberwake Accord · Wayside Table");
 });
 
 it("says the count could not be read rather than showing nothing (WK-017)", () => {
   const entry = campaignItems({ wikiWaiting: "failed" }).find((i) => i.id === "suggestions");
   expect(entry.count).toBe("?");
-  expect(entry.countTitle).toMatch(/Quest Board couldn’t count the suggestions/);
+  expect(entry.countTitle).toMatch(/Wayside Table couldn’t count the suggestions/);
 });
 
 it("draws no list of pages for a sheet that has one (the generic sheet)", () => {
@@ -170,7 +170,7 @@ it("names the page of search results in the crumb and the tab, not as This week 
   const { contents, bar } = sheetContents(null, "/campaigns/c1/search");
   expect(bar.crumb.map((c) => c.label)).toEqual(["The Amberwake Accord", "Search"]);
   expect(bar.title).toBe("Search");
-  expect(titleFor(bar.crumb)).toBe("Search · The Amberwake Accord · Quest Board");
+  expect(titleFor(bar.crumb)).toBe("Search · The Amberwake Accord · Wayside Table");
   // Reached from the box, not from the rail: no entry in the Contents is it.
   const current = contents.groups.flatMap((g) => g.items).filter((i) => i.current);
   expect(current).toEqual([]);

@@ -23,10 +23,10 @@ from datetime import datetime, timezone
 AFFIRMATION_VERSION = "2026-12"
 
 AFFIRMATION_TEXT = (
-    "I confirm that I am allowed to load this content into Quest Board, "
+    "I confirm that I am allowed to load this content into Wayside Table, "
     "because I made it, because its license permits it, or because I am "
     "otherwise entitled to use it here, and that I am responsible for it. "
-    "I understand that the operator of this Quest Board may remove content in "
+    "I understand that the operator of this Wayside Table may remove content in "
     "response to a rightsholder's request."
 )
 
@@ -38,7 +38,7 @@ class AffirmationRequired(Exception):
 
     Carries the wording so the router can put it *beside* the message rather
     than the caller having to look it up — but beside it, not inside it.
-    Every error body in Quest Board is ``{"detail": "<human-readable>"}``
+    Every error body in Wayside Table is ``{"detail": "<human-readable>"}``
     (CLAUDE.md, "Error response format"), and clients rely on that: the web
     client's shared fetch wrapper puts ``detail`` straight into an ``Error``'s
     message, so an object there reads as "[object Object]" on screen. The text

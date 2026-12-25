@@ -49,7 +49,7 @@ test.describe("J8 a GM deletes an empty session", () => {
     await activate(project, page.getByRole("menuitem", { name: "Delete the session…" }));
 
     const dialog = page.getByRole("dialog", { name: /^Delete / });
-    await expect(dialog).toContainText("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
+    await expect(dialog).toContainText("Wayside Table deletes it permanently and tells nobody. This can’t be undone.");
     // Not in a series, so it says nothing of one.
     await expect(dialog).not.toContainText("series");
     await activate(project, dialog.getByRole("button", { name: "Delete the session" }));

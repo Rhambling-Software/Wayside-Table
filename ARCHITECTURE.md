@@ -1,6 +1,6 @@
-# Quest Board architecture
+# Wayside Table architecture
 
-This document describes how Quest Board is built: its services, data model and key design decisions. Quest Board is a self-hosted web app for running tabletop RPG campaigns, with a Discord bot.
+This document describes how Wayside Table is built: its services, data model and key design decisions. Wayside Table is a self-hosted web app for running tabletop RPG campaigns, with a Discord bot.
 
 ---
 
@@ -23,7 +23,7 @@ This document describes how Quest Board is built: its services, data model and k
 
 ## High-level overview
 
-Quest Board is a monorepo with two components that are always deployed together: a web app (a FastAPI backend and a React single-page frontend) and a Discord bot. Both run on the same Docker host and build from one root Dockerfile.
+Wayside Table is a monorepo with two components that are always deployed together: a web app (a FastAPI backend and a React single-page frontend) and a Discord bot. Both run on the same Docker host and build from one root Dockerfile.
 
 ```
 Browser
@@ -133,7 +133,7 @@ Route handler → Service layer → PostgreSQL
 
 ### User authentication (OIDC and session cookie)
 
-Quest Board uses OpenID Connect with PKCE. No passwords are stored.
+Wayside Table uses OpenID Connect with PKCE. No passwords are stored.
 
 ```
 1. User chooses Sign in on the front page
@@ -168,7 +168,7 @@ Because sessions live in Redis, deleting the key logs a user out at once. No JWT
 
 ### Discord account linking
 
-Players link their Discord account to Quest Board so that emoji reactions count as votes:
+Players link their Discord account to Wayside Table so that emoji reactions count as votes:
 
 ```
 1. Player runs /link in Discord
@@ -203,7 +203,7 @@ The backend calls the bot's HTTP server when a campaign has a `guild_id` and `QU
 | `GET /discord/guilds` | The Discord server picker in a campaign's Settings |
 | `GET /health` | The container health check |
 
-Every call includes `X-Bot-Key: <BOT_API_KEY>`, except `/health`. Events also travel over a durable Redis stream (`qb:bot:events`), so an event raised while the bot is down is delivered when it returns. If a call to the bot fails, the task falls back to the campaign's Discord webhook, so Quest Board never drops a notification without a trace.
+Every call includes `X-Bot-Key: <BOT_API_KEY>`, except `/health`. Events also travel over a durable Redis stream (`qb:bot:events`), so an event raised while the bot is down is delivered when it returns. If a call to the bot fails, the task falls back to the campaign's Discord webhook, so Wayside Table never drops a notification without a trace.
 
 ### Bot to backend
 
@@ -223,7 +223,7 @@ The bot calls the backend's REST API for all data. The table lists the main endp
 | `PUT /api/bot/sessions/{id}/timeslots/{slot}/vote` | Submit a reaction vote |
 | `PUT /api/bot/sessions/{id}/attendance/{discord_user_id}` | Record attendance via ✅/❌ reaction |
 | `GET /api/bot/campaigns/{id}/linked-users` | Discord-linked members for a campaign |
-| `GET /api/bot/platform-links/{platform}/{id}` | Resolve Discord ID → Quest Board user |
+| `GET /api/bot/platform-links/{platform}/{id}` | Resolve Discord ID → Wayside Table user |
 | `GET /api/bot/link-status/{token}` | Poll whether a linking token was consumed |
 | `POST /api/bot/linking-tokens` | Register a one-time linking token |
 | `GET /api/bot/settings` | Fetch admin-configured Whisper/LLM endpoints |
@@ -308,7 +308,7 @@ always a member, as a GM or a player, and owning grants **no content access**.
 Owner-only (`require_owner`): setting roles, archive, trash, untrash, transfer;
 un-archive is `require_owner_or_admin`. Membership management (invites, join
 approval, adding members) is "GM or owner", decided by
-`invite_service.can_manage_membership`. A campaign can have no GM, but it always has an owner. The owner can't leave or be removed, and Quest Board refuses to delete an account that owns a campaign.
+`invite_service.can_manage_membership`. A campaign can have no GM, but it always has an owner. The owner can't leave or be removed, and Wayside Table refuses to delete an account that owns a campaign.
 
 Every way into a campaign by invite (the dashboard Join box, `/join/<code>`, and signing up through one) goes through `invite_service.redeem_invite`. It locks the invite row, refuses a dead invite with one generic message, and uses up no invite use for someone who is already in or already waiting. Pending requesters live in their own table, so no membership check can let one in by forgetting a status filter.
 
@@ -538,12 +538,12 @@ GM runs /record stop  (or auto-stop after MAX_RECORDING_HOURS)
          segments into one attributed transcript, sorted by timestamp
       4. Summarize the merged transcript with the configured LLM
       5. Save transcript + summary to the sessions table
-      6. Notify in Quest Board: the GMs have a transcript to review, everyone
+      6. Notify in Wayside Table: the GMs have a transcript to review, everyone
          has a recap to read (on failure: the GMs only, that it failed)
           │
           ▼
     Nothing goes to Discord yet (D96). Members answer "Does this look right?"
-    in Quest Board; the GM reviews, with the tally, and approves
+    in Wayside Table; the GM reviews, with the tally, and approves
           │
           ▼
     Approve → session_summary_approved → bot posts the approved summary
@@ -577,7 +577,7 @@ GM stops, or the upload ends:
           ▼
     GM names each voice on the session page (GET and PUT /api/sessions/{id}/voices):
     a member, a guest or noise. A voice that holds more than one person can be
-    named line by line. Quest Board suggests no names
+    named line by line. Wayside Table suggests no names
           │
           ▼
     GM chooses "Write the summary" (POST /api/sessions/{id}/voices/write-summary)
@@ -605,7 +605,7 @@ Both belong to Table mode and were added in 5.4.0 (In-Person Tables).
 
 **The shared screen (#1552).** A TV or tablet opens `/screen`, which needs no sign-in. The backend makes a screen (`POST /api/screens`) and returns a secret token and a 6-character pairing code, valid for 10 minutes. The screen sends the token in `X-Screen-Token` and polls `GET /api/screens/me`. In Table mode the GM types the code (`POST /api/sessions/{id}/screens`), which pairs the screen to that session. Only a hash of the token is stored. The screen has no controls. It shows the newest card revealed to it, the turn order, and the table's lines and veils when the GM shows them (`POST /api/sessions/{id}/screens/lines`). An hourly `sweep_screens` task deletes screens that were never paired and unpairs screens 12 hours after their session is played or canceled. The contract is `docs/design/shared-screen.md`.
 
-**Turns (#1553).** One fight at a time for each session, stored in `session_fights`. The GM runs it in Quest Board (`/api/sessions/{id}/turns`: start, change, next, end), or follows Foundry. When the paired Foundry world runs a combat, the module reports it over the Foundry socket as a `combat` event. Only the connection's holder is trusted. The backend writes it into `session_fights` with `source = foundry` for the session being played, and then the write routes answer 409 so the GM changes it in Foundry. A creature marked hidden is left off what players and the shared screen get (D399). The contract is `docs/design/turns-and-lines.md`.
+**Turns (#1553).** One fight at a time for each session, stored in `session_fights`. The GM runs it in Wayside Table (`/api/sessions/{id}/turns`: start, change, next, end), or follows Foundry. When the paired Foundry world runs a combat, the module reports it over the Foundry socket as a `combat` event. Only the connection's holder is trusted. The backend writes it into `session_fights` with `source = foundry` for the session being played, and then the write routes answer 409 so the GM changes it in Foundry. A creature marked hidden is left off what players and the shared screen get (D399). The contract is `docs/design/turns-and-lines.md`.
 
 ---
 

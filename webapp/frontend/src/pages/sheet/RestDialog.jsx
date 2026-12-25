@@ -101,7 +101,7 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
         setRests(found);
         setKey((k) => k ?? found.find((r) => r.available)?.rest ?? found[0]?.rest ?? null);
       })
-      .catch((e) => live && setFailed(e?.message || "Quest Board couldn’t load the rests."));
+      .catch((e) => live && setFailed(e?.message || "Wayside Table couldn’t load the rests."));
     return () => {
       live = false;
     };
@@ -157,7 +157,7 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
       onHot(answer);
       onClose(answer);
     } catch (e) {
-      setRefused(e?.body?.errors?.[0]?.message ?? e?.message ?? "Quest Board couldn’t take the rest. Try again.");
+      setRefused(e?.body?.errors?.[0]?.message ?? e?.message ?? "Wayside Table couldn’t take the rest. Try again.");
     } finally {
       setBusy(false);
     }

@@ -1,4 +1,4 @@
-// The Quest Board connection state machine. No Foundry globals in here: the
+// The Wayside Table connection state machine. No Foundry globals in here: the
 // browser pieces (WebSocket, timers, clock, settings) are passed in, so the
 // tests can drive every path with fakes. See docs/design/foundry-connection.md,
 // "The socket".

@@ -1,4 +1,4 @@
-"""The Honey Heist character map: a Foundry actor ⇄ a Quest Board sheet (#1528).
+"""The Honey Heist character map: a Foundry actor ⇄ a Wayside Table sheet (#1528).
 
 Contract: ``docs/design/foundry-honeyheist.md``. The counterpart of
 :mod:`app.foundry.adapters.dnd5e_character`, with the same public names, so
@@ -15,7 +15,7 @@ plain values: no compendium lookups, no items, nothing granted.
 * The choice fields go as the system's keys ("Honey badger" is
   ``honey-badger``). Hats are free text on the sheet: text that is one of the
   system's hats (or two, joined by "and", for its Roll Twice) goes as its key,
-  and anything else stays in Quest Board only, said in the send's report.
+  and anything else stays in Wayside Table only, said in the send's report.
 * The disguise rolls go as their 1 to 6 index (0 is "not rolled").
 * The bear's relationships go into the biography under a "Relationships"
   heading, after what the GM wrote there. A pull never reads that section back:
@@ -377,7 +377,7 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     return {}
 
 
-# ── The documents Quest Board sends ──────────────────────────────────────────
+# ── The documents Wayside Table sends ──────────────────────────────────────────
 
 
 def character_payload(
@@ -413,7 +413,7 @@ def character_payload(
         hats = ("", "", "")
         text = _text(typed)
         if text:
-            # Quest Board keeps what Foundry has no hat for.
+            # Wayside Table keeps what Foundry has no hat for.
             notes.append({"kind": "hat_not_sent", "text": text})
     for key, value in zip(("hat", "hat2a", "hat2b"), hats):
         _set(system, key, value)
@@ -484,7 +484,7 @@ def sheet_projection(
 def what_a_send_changes(
     lines: list[dict[str, Any]], foundry_build: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """The first-link preview: "Keep Quest Board's" writes every value above to
+    """The first-link preview: "Keep Wayside Table's" writes every value above to
     the actor, and there is nothing it keeps back."""
     return list(lines), []
 

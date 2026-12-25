@@ -241,7 +241,7 @@ export default function NotesPanel({ sessionId, isGm, me, members = [], placehol
         <Banner
           kind="warn"
           className="notes__said"
-          title="Quest Board couldn’t save your note"
+          title="Wayside Table couldn’t save your note"
           actions={
             <Button size="sm" onClick={save.retry}>
               Try again

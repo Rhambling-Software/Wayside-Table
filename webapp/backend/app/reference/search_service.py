@@ -587,7 +587,7 @@ async def get_entry(
     GM without the caller having to name the campaign, because the record's
     pack already does.
 
-    ``extra`` is what the source said that Quest Board does not show, kept for
+    ``extra`` is what the source said that Wayside Table does not show, kept for
     export, so only someone who may see the pack's GM-only records gets it. The
     same goes for ``source_ref``'s ``path``: for a fetched pack that is the end
     of the address it came from.

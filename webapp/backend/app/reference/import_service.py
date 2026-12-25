@@ -25,7 +25,7 @@ disabled, and only an administrator may replace it.
 **The uploaded file is not kept.** ``source`` records the filename or URL, the
 sha256 and the byte count and nothing else. A large upload is staged on the
 volume the worker shares with the backend only for as long as the import runs,
-and is deleted whether it succeeded or failed. Quest Board is not a file host,
+and is deleted whether it succeeded or failed. Wayside Table is not a file host,
 and holding a copy of everyone's licensed PDF-adjacent JSON is exactly the
 liability the affirmation model exists to avoid.
 
@@ -1130,7 +1130,9 @@ async def import_pack(
     return pack, system_warnings, "queued"
 
 
-NOT_QUEUED = "Quest Board couldn't start reading this file. Try again in a few minutes."
+NOT_QUEUED = (
+    "Wayside Table couldn't start reading this file. Try again in a few minutes."
+)
 
 #: What a person is told when the failure is not one the importer wrote for
 #: them. The exception itself is in the server's log: a database error carries
@@ -1215,7 +1217,7 @@ async def _apply_system_json(
 ) -> list[str]:
     """Create the game system a ``.qbpack``'s ``system.json`` describes (§7).
 
-    Admin scope only. An uploaded file may bring a system Quest Board has never
+    Admin scope only. An uploaded file may bring a system Wayside Table has never
     heard of, and — from pack format v2 — may **update** one *that same pack*
     introduced (``game_systems.created_by_pack_id``, spec 4.5). It may not
     rewrite any other: the stat schema of a built-in or hand-made system is

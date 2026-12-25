@@ -1,4 +1,4 @@
-"""pytest configuration and shared fixtures for the Quest Board backend test suite.
+"""pytest configuration and shared fixtures for the Wayside Table backend test suite.
 
 Database strategy
 -----------------

@@ -225,7 +225,7 @@ async def test_a_file_the_worker_refuses_ends_the_job_with_the_sentence_and_422(
     assert body["status"] == "failed"
     assert body["status_code"] == 422
     assert body["detail"] == (
-        "data.json is not a Quest Board export: it must hold one object."
+        "data.json is not a Wayside Table export: it must hold one object."
     )
     assert body["result"] is None
     assert await _campaign_names(db) == before
@@ -1363,9 +1363,9 @@ async def test_a_refusal_after_a_stop_that_did_not_take_keeps_its_own_sentence(
             pass  # lost
         over["now"] = False  # and the memory is handed back
         await asyncio.sleep(0.05)
-        raise import_service.ImportError("data.json is not a Quest Board export.")
+        raise import_service.ImportError("data.json is not a Wayside Table export.")
 
-    with pytest.raises(import_service.ImportError, match="not a Quest Board export"):
+    with pytest.raises(import_service.ImportError, match="not a Wayside Table export"):
         await import_tasks._within_memory(the_import())
 
 

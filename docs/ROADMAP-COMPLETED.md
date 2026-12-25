@@ -4,7 +4,7 @@ This file keeps a short record of notable roadmap items that have shipped.
 
 It is intentionally selective.
 
-- Open work is tracked in [Forgejo milestones and issues](https://git.rhoving.com/rbrooks/Quest-Board/milestones).
+- Open work is tracked in [Forgejo milestones and issues](https://git.rhoving.com/rbrooks/Wayside-Table/milestones).
 - Use `CHANGELOG.md` for detailed release history.
 
 ---

@@ -122,14 +122,14 @@ describe("when it is not offered", () => {
     await waitFor(() => expect(api.previewSheetUpgrade).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText(/Saved against version/)).toBeNull();
-    expect(screen.queryByText("Quest Board couldn’t check the update")).toBeNull();
+    expect(screen.queryByText("Wayside Table couldn’t check the update")).toBeNull();
   });
 
   it("says it could not check, with Try again, when the read fails for any other reason", async () => {
     api.previewSheetUpgrade.mockRejectedValueOnce(Object.assign(new Error("Down."), { status: 500 }));
     const user = userEvent.setup();
     open();
-    expect(await screen.findByText("Quest Board couldn’t check the update")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t check the update")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Saved against version 1 of the Pathfinder 2e sheet")).toBeInTheDocument();
   });

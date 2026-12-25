@@ -57,7 +57,7 @@ def _write_overlay(path: Path, tags: list[str]) -> None:
     for i, (component, tag) in enumerate(zip(_COMPONENTS, tags)):
         lines.append(f"  svc{i}:")
         lines.append(
-            f"    image: git.rhoving.com/rbrooks/quest-board-{component}:{tag}"
+            f"    image: git.rhoving.com/rbrooks/wayside-table-{component}:{tag}"
         )
         lines.append("    build: !reset null")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -180,7 +180,7 @@ def test_overlay_tag_mismatch_fails_and_names_the_versions(checker, tmp_path, ca
     assert checker.main() == 1
     err = capsys.readouterr().err
     assert "overlay.yml" in err
-    assert "quest-board-bot image tag is 4.4.1" in err
+    assert "wayside-table-bot image tag is 4.4.1" in err
     assert "APP_VERSION is 4.5.0" in err
     assert "release commit must set both" in err
 
@@ -203,7 +203,7 @@ def test_overlay_with_the_wrong_number_of_images_fails(checker, tmp_path, capsys
     lines = overlay.read_text(encoding="utf-8").splitlines()
     overlay.write_text("\n".join(lines[:-3]) + "\n", encoding="utf-8")  # drop one
     assert checker.main() == 1
-    assert "has 5 quest-board image line(s)" in capsys.readouterr().err
+    assert "has 5 wayside-table image line(s)" in capsys.readouterr().err
 
 
 def test_missing_overlay_is_a_failure_not_a_silent_pass(checker, tmp_path, capsys):

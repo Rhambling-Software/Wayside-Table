@@ -660,7 +660,7 @@ async def test_a_successful_rsvp_is_acknowledged(
 async def test_a_lost_receipt_does_not_undo_a_recorded_vote(
     cog, bot, notifications_cog, platform_link_response
 ):
-    """The vote is already in Quest Board; a missing receipt must not raise."""
+    """The vote is already in Wayside Table; a missing receipt must not raise."""
     notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
     bot.api.get_platform_link.return_value = platform_link_response
     channel = _ack_channel(bot)
@@ -685,7 +685,7 @@ async def test_a_vote_on_a_closed_poll_is_rejected_and_the_reaction_removed(
     bot.api.get_platform_link.return_value = platform_link_response
     # Built exactly as the client builds it (#373's QuestBoardApiError shape):
     # the sentence a player reads is the response's `detail`, not str(exc),
-    # which is now "HTTP 409 from Quest Board: …".
+    # which is now "HTTP 409 from Wayside Table: …".
     closed = MagicMock()
     closed.status_code = 409
     bot.api.put_vote.side_effect = VotingClosedError(
@@ -710,7 +710,7 @@ async def test_a_vote_on_a_closed_poll_is_rejected_and_the_reaction_removed(
     assert "minute" not in said
 
 
-# ── Quest Board says no: not a member, or closed (#1616) ─────────────────────
+# ── Wayside Table says no: not a member, or closed (#1616) ─────────────────────
 
 
 def _says_no(status: int, detail: str):

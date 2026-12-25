@@ -290,7 +290,7 @@ describe("what happened", () => {
     });
     renderPage();
     const what = await section("What happened");
-    expect(within(what).getByText("Quest Board couldn’t transcribe the recording")).toBeInTheDocument();
+    expect(within(what).getByText("Wayside Table couldn’t transcribe the recording")).toBeInTheDocument();
     expect(
       within(what).getByText("The transcriber refused four of Ade’s spans. Dana can try again."),
     ).toBeInTheDocument();
@@ -417,7 +417,7 @@ describe("does this look right?", () => {
     renderPage();
     const group = await screen.findByRole("group", { name: "Does this look right?" });
     await userEvent.click(within(group).getByRole("button", { name: "Wrong" }));
-    const failed = await screen.findByText("Quest Board couldn’t save your answer");
+    const failed = await screen.findByText("Wayside Table couldn’t save your answer");
     expect(failed.closest(".banner")).toHaveTextContent("It still says what it said before.");
     expect(within(group).getByRole("button", { name: "Accurate" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(within(failed.closest(".banner")).getByRole("button", { name: "Try again" }));
@@ -438,7 +438,7 @@ describe("does this look right?", () => {
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: "Does this look right?" })).not.toBeInTheDocument(),
     );
-    expect(screen.queryByText("Quest Board couldn’t save your answer")).not.toBeInTheDocument();
+    expect(screen.queryByText("Wayside Table couldn’t save your answer")).not.toBeInTheDocument();
   });
 
   it("is gone once the summary is approved", async () => {
@@ -581,7 +581,7 @@ describe("highlights", () => {
     const hl = await section("Highlights");
     expect(within(hl).getByText("Loading highlights…")).toBeInTheDocument();
     fail(new ApiError("Server error", 500));
-    const banner = (await within(hl).findByText("Quest Board couldn’t load the highlights")).closest(".banner");
+    const banner = (await within(hl).findByText("Wayside Table couldn’t load the highlights")).closest(".banner");
     expect(banner).toHaveTextContent("The rest of the page is fine.");
     await userEvent.click(within(banner).getByRole("button", { name: "Try again" }));
     expect(await within(hl).findByText(/The rope was my idea/)).toBeInTheDocument();

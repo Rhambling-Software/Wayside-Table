@@ -78,7 +78,7 @@ beforeEach(() => {
 describe("AdminAi", () => {
   it("shows what the models can do, with no gaps", async () => {
     renderPage();
-    expect(await screen.findByText(/Everything Quest Board asks of them, they can do/)).toBeVisible();
+    expect(await screen.findByText(/Everything Wayside Table asks of them, they can do/)).toBeVisible();
   });
 
   it("names the campaign using its own models", async () => {
@@ -146,7 +146,7 @@ describe("AdminAi", () => {
         {
           code: "llm_schema_not_enforced",
           severity: "high",
-          title: "The model is not held to the format Quest Board asks for",
+          title: "The model is not held to the format Wayside Table asks for",
           consequence: "Events can be dropped, merged or mis-attributed with nothing failing.",
         },
         {
@@ -231,7 +231,7 @@ describe("AdminAi", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(screen.getByText("Not saved")).toBeVisible());
-    expect(screen.getByText(/Quest Board didn’t answer/)).toBeVisible();
+    expect(screen.getByText(/Wayside Table didn’t answer/)).toBeVisible();
     expect(screen.queryByText(/Server error/)).not.toBeInTheDocument();
   });
 });

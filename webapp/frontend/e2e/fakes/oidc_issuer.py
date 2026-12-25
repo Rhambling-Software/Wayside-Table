@@ -95,7 +95,7 @@ _codes: dict[str, dict[str, Any]] = {}
 #: access token -> identity key
 _access_tokens: dict[str, str] = {}
 
-app = FastAPI(title="Quest Board e2e fake OIDC issuer", docs_url=None, redoc_url=None)
+app = FastAPI(title="Wayside Table e2e fake OIDC issuer", docs_url=None, redoc_url=None)
 
 
 def _error(status: int, code: str, description: str) -> JSONResponse:

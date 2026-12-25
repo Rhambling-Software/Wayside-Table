@@ -15,7 +15,7 @@
  *               **See what's different** and **Update from Foundry**. With
  *               `held`, a change made here is waiting for that (D374).
  *
- * An old module reads as one line, "Update the Quest Board module in Foundry to
+ * An old module reads as one line, "Update the Wayside Table module in Foundry to
  * send characters." No button.
  *
  * Wording is in `SAYS`, in one place: it is proposed (Wording Review part "al").
@@ -58,11 +58,11 @@ export const SAYS = {
   checkAgain: "Check again",
   inFoundry: (name) => (name ? `In Foundry as ${name}` : "In Foundry"),
   heard: (when) => `From Foundry, ${when}`,
-  oldModule: "Update the Quest Board module in Foundry to send characters.",
+  oldModule: "Update the Wayside Table module in Foundry to send characters.",
   // Wording Review ao-007 (owner, 2026-11-23).
   chooseTitle: (name) =>
-    `${name || "This character"} is in Foundry as well, and the 2 versions may differ. Which version should Quest Board use?`,
-  useMine: "Keep Quest Board’s",
+    `${name || "This character"} is in Foundry as well, and the 2 versions may differ. Which version should Wayside Table use?`,
+  useMine: "Keep Wayside Table’s",
   useMineHelp: "Update Foundry to match.",
   useTheirs: "Keep Foundry’s",
   useTheirsHelp: "Update this sheet to match. The old sheet is kept as a version you can put back.",
@@ -101,7 +101,7 @@ export const SAYS = {
   // #1770: the sheet has one class, so how the levels are shared stays Foundry's.
   multiclass: "This character has more than one class in Foundry. Set the class levels and hit points there.",
   // #1528: a Honey Heist hat that is none of the system's hats stays here.
-  hatNotSent: (hat) => `Foundry has no hat called “${hat}”, so the hat wasn’t sent. It stays in Quest Board.`,
+  hatNotSent: (hat) => `Foundry has no hat called “${hat}”, so the hat wasn’t sent. It stays in Wayside Table.`,
 };
 
 const SINGLE_WORDS = { ancestry: "ancestry", heritage: "heritage", background: "background", class: "class", deity: "deity", species: "species" };

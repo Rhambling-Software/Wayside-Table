@@ -40,7 +40,7 @@ CLIP_MAX_SECONDS = 8.0
 CLIPS_PER_VOICE = 2
 
 # A microphone sends a piece every few seconds. Its audio this far behind the
-# clock means the device has gone, or can't reach Quest Board (#1728).
+# clock means the device has gone, or can't reach Wayside Table (#1728).
 LIVE_WITHIN = timedelta(minutes=2)
 
 ROOM_DIR = "room"
@@ -99,7 +99,7 @@ _MAGIC_MIMES = frozenset(
 )
 
 WRONG_FILE = (
-    "Quest Board can't use this file. Choose an .mp3, .m4a, .wav or .opus file."
+    "Wayside Table can't use this file. Choose an .mp3, .m4a, .wav or .opus file."
 )
 
 
@@ -199,7 +199,7 @@ def input_format(path: Path) -> str:
     fmt = INPUT_FORMATS.get(path.suffix.lstrip(".").lower())
     if fmt is None:
         raise RuntimeError(
-            "Quest Board couldn't read the recording. Check that it plays, then "
+            "Wayside Table couldn't read the recording. Check that it plays, then "
             "try again."
         )
     if fmt == "mp4" and _is_raw_aac(path):
@@ -245,7 +245,7 @@ def probe_part(path: Path) -> None:
     allowed set, or finds no audio stream.
     """
     unreadable = RuntimeError(
-        "Quest Board couldn't read the recording. Check that it plays, then "
+        "Wayside Table couldn't read the recording. Check that it plays, then "
         "try again."
     )
     fmt = input_format(path)
@@ -302,12 +302,12 @@ def check_can_record(session: Session, kind: str) -> None:
     """Whether *session* may take a new part of *kind* (409 when it may not)."""
     if session.transcript_updated_at is not None or (session.transcript or "").strip():
         raise conflict(
-            "This session already has a transcript. Quest Board can't add "
+            "This session already has a transcript. Wayside Table can't add "
             "another recording to it."
         )
     if session.audio_processing_status is not None:
         raise conflict(
-            "This session already has a recording. Quest Board is working on it "
+            "This session already has a recording. Wayside Table is working on it "
             "or has finished with it."
         )
     if session.audio_file_path and session.recording_source != "room":
@@ -315,7 +315,7 @@ def check_can_record(session: Session, kind: str) -> None:
     if kind == "mic":
         if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
             raise conflict(
-                "Quest Board can record the room once the session is confirmed "
+                "Wayside Table can record the room once the session is confirmed "
                 "or started."
             )
     elif session.status not in (
@@ -324,7 +324,7 @@ def check_can_record(session: Session, kind: str) -> None:
         SessionStatus.completed,
     ):
         raise conflict(
-            "Quest Board can take a recording once the session is confirmed, "
+            "Wayside Table can take a recording once the session is confirmed, "
             "started or played."
         )
 
@@ -470,7 +470,7 @@ def join_parts(inputs: list[Path], output: Path) -> None:
             "ffmpeg could not join the room recording: %s", proc.stderr[-500:]
         )
         raise RuntimeError(
-            "Quest Board couldn't read the recording. Check that it plays, then "
+            "Wayside Table couldn't read the recording. Check that it plays, then "
             "try again."
         )
 
@@ -751,7 +751,7 @@ async def save_assignments(
         if a.number not in by_number or a.number in seen:
             raise HTTPException(
                 status_code=422,
-                detail=f"Quest Board can't find Voice {a.number} in this recording.",
+                detail=f"Wayside Table can't find Voice {a.number} in this recording.",
             )
         seen.add(a.number)
         if a.assignment == "member":
@@ -762,7 +762,7 @@ async def save_assignments(
                 )
             if str(a.user_id) in erased:
                 raise conflict(
-                    "That member was erased from this session, so Quest Board "
+                    "That member was erased from this session, so Wayside Table "
                     "can't name a voice as them."
                 )
         elif a.user_id is not None:

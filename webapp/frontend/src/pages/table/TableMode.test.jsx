@@ -228,7 +228,7 @@ describe("/sessions/:id/table (D111)", () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
     renderAt("/sessions/s-14/table");
     await waitFor(() =>
-      expect(document.title).toBe("Session 14 · Table mode · The Amberwake Accord · Quest Board"),
+      expect(document.title).toBe("Session 14 · Table mode · The Amberwake Accord · Wayside Table"),
     );
   });
 
@@ -366,7 +366,7 @@ describe("the players' face (TABLE-2)", () => {
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
-    expect(await screen.findByText("Quest Board lost the connection and is trying again.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table lost the connection and is trying again.")).toBeInTheDocument();
     expect(screen.getByText(/What you see is from a few seconds ago/)).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(2);
   });
@@ -375,7 +375,7 @@ describe("the players' face (TABLE-2)", () => {
     shelfApi.fetchSessionReveals.mockRejectedValue(new ApiError("down", 502));
     renderAt("/sessions/s-14/table");
     expect(
-      await screen.findByText(/This page couldn’t reach Quest Board. Nothing has loaded yet, and it’s trying again./),
+      await screen.findByText(/This page couldn’t reach Wayside Table. Nothing has loaded yet, and it’s trying again./),
     ).toBeInTheDocument();
   });
 

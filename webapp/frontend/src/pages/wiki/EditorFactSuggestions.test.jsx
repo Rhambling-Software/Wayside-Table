@@ -188,7 +188,7 @@ describe("Editor — a fact a session may have changed", () => {
     setup();
     const s = await panel();
     await userEvent.click(within(s).getByRole("button", { name: "Use it: Status Dead" }));
-    expect(await within(s).findByText("Quest Board couldn’t write it. The suggestion is still here. Try again.")).toBeInTheDocument();
+    expect(await within(s).findByText("Wayside Table couldn’t write it. The suggestion is still here. Try again.")).toBeInTheDocument();
     expect(within(s).getByRole("group", { name: "Suggestion for Status" })).toBeInTheDocument();
     expect(within(s).getAllByRole("textbox", { name: /^Value/ })[1]).toHaveValue("Alive");
   });

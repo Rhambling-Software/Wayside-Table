@@ -253,7 +253,7 @@ class NotSent(Exception):
 
     def __init__(self) -> None:
         super().__init__(
-            "Quest Board couldn't send this to Discord, so nothing was shown. "
+            "Wayside Table couldn't send this to Discord, so nothing was shown. "
             "Try again."
         )
 

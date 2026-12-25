@@ -123,7 +123,7 @@ function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp }) {
           )}
         </div>
       )}
-      {roll.failed && <InlineError>{roll.error?.message ?? "Quest Board couldn’t roll the die."}</InlineError>}
+      {roll.failed && <InlineError>{roll.error?.message ?? "Wayside Table couldn’t roll the die."}</InlineError>}
       {step.done && (
         <p className="form__hint" role="status">
           {step.method === rolling?.id ? "Rolled" : "Taken"}: {signed(typeof step.gain === "number" ? step.gain : step.value)} HP.
@@ -511,7 +511,7 @@ export default function LevelUp() {
         {refused ? (
           <p className="muted">{error?.message ?? CANT_LEVEL}</p>
         ) : (
-          <Banner kind="warn" title="Quest Board couldn’t load the level" actions={<Button onClick={() => (load.failed ? load.retry() : ask())}>Try again</Button>}>
+          <Banner kind="warn" title="Wayside Table couldn’t load the level" actions={<Button onClick={() => (load.failed ? load.retry() : ask())}>Try again</Button>}>
             The sheet is as it was.
           </Banner>
         )}
@@ -544,7 +544,7 @@ export default function LevelUp() {
         onStep={(id) => setCurrent(id)}
       />
       {previewError && (
-        <InlineError onRetry={ask}>{previewError.message ?? "Quest Board couldn’t work out the level. Try again."}</InlineError>
+        <InlineError onRetry={ask}>{previewError.message ?? "Wayside Table couldn’t work out the level. Try again."}</InlineError>
       )}
       {step && (
         <section className="sc__step" aria-labelledby="lu-step-h">
@@ -617,7 +617,7 @@ export default function LevelUp() {
         <InlineError id="lu-apply-err" onRetry={apply.error?.status === 409 ? undefined : apply.retry}>
           {apply.error?.status === 409
             ? "This sheet changed elsewhere since you opened it. Nothing was changed. Open the sheet again, then level up."
-            : (apply.error?.message ?? "Quest Board couldn’t reach the level.")}
+            : (apply.error?.message ?? "Wayside Table couldn’t reach the level.")}
         </InlineError>
       )}
     </Doc>

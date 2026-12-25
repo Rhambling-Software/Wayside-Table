@@ -1,1 +1,1 @@
-- **[webapp]** **The database keeps a party that something is shown to.** Quest Board already refused to delete a party while a map, an atlas, a marker or something from the shelf was shown to it. The database now refuses too. (#1672)
+- **[webapp]** **The database keeps a party that something is shown to.** Wayside Table already refused to delete a party while a map, an atlas, a marker or something from the shelf was shown to it. The database now refuses too. (#1672)

@@ -1,4 +1,4 @@
-# Quest Board Operations
+# Wayside Table Operations
 
 This guide covers production deployment, updates, backups, migrations, and routine admin operations.
 
@@ -21,8 +21,8 @@ See [INTEGRATIONS.md](INTEGRATIONS.md) for OIDC and Discord setup.
 ### 1. Clone and configure
 
 ```bash
-git clone https://git.rhoving.com/rbrooks/Quest-Board.git quest-board
-cd quest-board
+git clone https://git.rhoving.com/rbrooks/Wayside-Table.git wayside-table
+cd wayside-table
 cp .env.example .env
 ```
 
@@ -86,10 +86,10 @@ nothing to do.
 
 ### 4. Configure reverse proxy
 
-TLS termination happens externally. Point your reverse proxy at the frontend HTTP port exposed by the Quest Board stack.
+TLS termination happens externally. Point your reverse proxy at the frontend HTTP port exposed by the Wayside Table stack.
 
-**Foundry needs WebSockets and TLS (v5.0, #5).** Quest Board's Foundry module
-connects from the GM's open world to `wss://<your Quest Board>/api/foundry/ws`
+**Foundry needs WebSockets and TLS (v5.0, #5).** Wayside Table's Foundry module
+connects from the GM's open world to `wss://<your Wayside Table>/api/foundry/ws`
 and holds that connection while the world is open. Your proxy must pass
 WebSocket upgrades on that path (Caddy and Traefik do by default; nginx needs
 `proxy_http_version 1.1` and the `Upgrade`/`Connection` headers, as
@@ -99,7 +99,7 @@ close an idle connection in under a minute. The module is served with your
 `https` can't open a plain `ws://` connection.
 
 **Foundry portraits on a home network (#1428).** A linked character's Foundry
-portrait becomes its wiki page's picture when the page has none. Quest Board
+portrait becomes its wiki page's picture when the page has none. Wayside Table
 fetches it only from the https origin the world was paired from, and refuses
 private and loopback addresses. If your Foundry is on your own network
 (`foundry.lan` and the like), an administrator opens Admin → Discord, goes to "Foundry
@@ -107,14 +107,14 @@ worlds on your network" and chooses Trust on that world: that one world's own
 host may then resolve to a private address, and nothing else may. The approval
 is per world, so another GM's world claiming the same host gets nothing. It
 names the address the administrator saw, so it never carries to another
-address, and Quest Board withdraws it whenever the world is paired again.
+address, and Wayside Table withdraws it whenever the world is paired again.
 Cloud-metadata addresses are refused even when trusted. A world paired before this release has no
 recorded origin until it is paired again.
 
 #### Anonymous submissions and your logs
 
 Table rules & safety lets anyone in a campaign send the GMs a suggestion or a
-concern **anonymously** (#121). Quest Board stores no sender and only the day it
+concern **anonymously** (#121). Wayside Table stores no sender and only the day it
 was sent, and keeps the one request that sends it out of every log it controls:
 
 - **uvicorn's access log** and **slowapi's rate-limit warning** drop it
@@ -156,16 +156,16 @@ log off.
 A load balancer, a CDN or a WAF in front of the server is one more log with the
 same line in it; check each of them. Error reporting (`SENTRY_DSN`) sends no
 client address unless you have turned on Sentry's `send_default_pii`, which
-Quest Board doesn't.
+Wayside Table doesn't.
 
 #### Campaign imports and your proxy's upload limit
 
-A campaign's export can be imported into another Quest Board (New campaign →
+A campaign's export can be imported into another Wayside Table (New campaign →
 Import a file, and Admin → Import a campaign). The file can be large: the limit
 is **1 GB unless an administrator changes it**, on Admin → Import a campaign,
 between 100 MB and 4 GB.
 
-Quest Board enforces that limit in one place, the backend, which counts the
+Wayside Table enforces that limit in one place, the backend, which counts the
 upload as it arrives and refuses one that is too large with a message the
 person importing can read. The frontend image's nginx therefore sets **no body
 limit on that one route** and passes the upload through without buffering it
@@ -174,7 +174,7 @@ other `/api/` route keeps nginx's own limit.
 
 **Your own reverse proxy has a limit too, and it is usually much smaller**
 (nginx: 1 MB; Cloudflare's free plan: 100 MB). An import larger than it is
-refused by the proxy with its own error page, before Quest Board sees it, and
+refused by the proxy with its own error page, before Wayside Table sees it, and
 the import form can only say that the file was too large for the server. For
 exactly this path, raise the proxy's limit to at least the import limit, and
 give it time: a gigabyte takes minutes to upload and then to read.
@@ -205,7 +205,7 @@ request_body @import {
 
 Traefik has no body limit unless a `buffering` middleware sets one
 (`maxRequestBodyBytes`); leave that middleware off this route. Behind a CDN or
-tunnel with a fixed upload cap, the cap is the real limit: set Quest Board's to
+tunnel with a fixed upload cap, the cap is the real limit: set Wayside Table's to
 match, so the refusal is the one in words.
 
 Exports go out through the same proxies as a download with a `Content-Length`.
@@ -238,14 +238,14 @@ The provider is detected from the endpoint's **host**, and only
 as the bundled server, which is what an unset provider has always meant, so
 **nothing changes for an existing deployment on upgrade**. If you run your own
 OpenAI-compatible transcription server on your own domain, select the provider
-explicitly; no URL can tell Quest Board that.
+explicitly; no URL can tell Wayside Table that.
 
 ### The thing to decide before you switch
 
 **With a managed provider, your session audio leaves your machine.** Every
 per-speaker track of every recording is uploaded to a third party, who
 transcribes it under their own retention and training policies. If you
-self-host Quest Board *because* your table's recordings shouldn't go to a
+self-host Wayside Table *because* your table's recordings shouldn't go to a
 cloud service, this is the setting that undoes that, and no amount of
 transcription accuracy is worth it. Nothing forces the change: the bundled
 server remains the default and is a fully tested path.
@@ -266,7 +266,7 @@ findings from it are worth knowing even without the file: ASR dominates a
 managed session's bill, so the silence-trimming pre-pass is the biggest cost
 lever you have; and every managed provider evaluated keeps your audio or its
 transcript for up to 30 days by default, with the cheapest headline rate in the
-market conditional on letting that provider train on it. Quest Board doesn't
+market conditional on letting that provider train on it. Wayside Table doesn't
 recommend or ship pointed at any managed provider, and the evaluation doesn't
 change that.
 
@@ -276,7 +276,7 @@ OpenAI and Groq both accept at most 25 MB in one request. That is about
 **13.6 minutes** of the 16 kHz mono audio the bot writes, so a per-speaker
 track from a 3-hour session is far too large to send whole.
 
-Quest Board handles this itself, and you don't need to configure anything:
+Wayside Table handles this itself, and you don't need to configure anything:
 
 - Each track is cut into its **speech spans** (the same silence-trimming
   machinery as the VAD option) and each span is transcribed on its own, with
@@ -316,7 +316,7 @@ the same either way.
 
 ### Pointing at Groq
 
-Groq's base URL contains its own `/openai/v1`, and Quest Board appends the rest
+Groq's base URL contains its own `/openai/v1`, and Wayside Table appends the rest
 of the path itself:
 
 - **Where it runs:** `https://api.groq.com/openai/v1`
@@ -345,11 +345,11 @@ Recording panel, **Record from** offers Discord, this device's microphone, or a
 file. After the audio arrives, a room recording follows the same path as a
 Discord recording (transcript, summary, highlights, notices, retention), with
 one difference. A room is one track, so the transcription server has to tell the
-voices apart. Quest Board writes the transcript as Voice 1, Voice 2 and so on,
+voices apart. Wayside Table writes the transcript as Voice 1, Voice 2 and so on,
 and the GM names each voice before the summary is written.
 
 **A transcription server that separates voices.** This is the one hard
-requirement, and Admin → AI models doesn't show it. Quest Board sends the
+requirement, and Admin → AI models doesn't show it. Wayside Table sends the
 whole recording in one `POST /transcribe` with `diarize=true` (and no `speaker`
 field) to the bundled WhisperX server, which must run its API version 3
 (iac-repo #1271). Check it:
@@ -365,11 +365,11 @@ An administrator can update it."
 
 The voice separation uses pyannote models, which Hugging Face serves only with
 a token, so the transcription server also needs a Hugging Face token. The token
-belongs to that server, not to Quest Board: nothing in Quest Board's `.env` or
+belongs to that server, not to Wayside Table: nothing in Wayside Table's `.env` or
 Admin settings holds it. Setting it up is part of that server's own deployment
 (iac-repo). A Discord recording doesn't need any of this.
 
-**Time and slots.** A room recording is one long request. Quest Board waits for
+**Time and slots.** A room recording is one long request. Wayside Table waits for
 the longer of `QB_ASR_TIMEOUT_SECONDS` and 1 hour for the server to answer (a
 3-hour recording takes about 10 minutes on the bundled server). It takes one
 transcription slot like any other session, so it queues behind the cap in "AI
@@ -424,7 +424,7 @@ The summarization and lore pipelines talk to whatever endpoint you set in
 | anything else | llama.cpp / vLLM (OpenAI-compatible) | required, no default |
 
 Self-hosted backends are a first-class target, not a fallback. Where the shape
-of a response is known, Quest Board sends a JSON schema with the request; on
+of a response is known, Wayside Table sends a JSON schema with the request; on
 llama.cpp and Ollama that becomes a decoding grammar, so a small local model
 can't emit malformed JSON at all. That is what makes the accuracy-critical
 paths (beat extraction and quote highlights) work on a 7B model rather than
@@ -466,7 +466,7 @@ session on each. Running without a GPU at all is a supported configuration, and
 `docs/examples/docker-compose.cpu-llm.yml` is a working one.
 
 **A note on Anthropic model ids.** Dated snapshots and current ids don't behave
-identically. Quest Board no longer uses the assistant-prefill trick to force JSON
+identically. Wayside Table no longer uses the assistant-prefill trick to force JSON
 (that was removed on Claude 4.6 and the 5-family and returns a 400) so both
 old and current ids work. If you pin an older snapshot for cost reasons, check
 its release notes rather than assuming parity.
@@ -475,7 +475,7 @@ its release notes rather than assuming parity.
 
 `Admin → AI models` opens with a panel of that name ("What your AI can and can't do"). It reads what your
 configured transcription and LLM providers *declare* they can do and lists
-anything Quest Board has to work around, with the consequence you will
+anything Wayside Table has to work around, with the consequence you will
 notice rather than the mechanism. It appears on the **Test it** results
 too: an endpoint can answer in 300 ms and still be unable to hold a session in
 one prompt.
@@ -508,10 +508,10 @@ summary.
 
 ### Upgrading the bundled transcription server
 
-The transcription server ships alongside Quest Board but is a separate image on
+The transcription server ships alongside Wayside Table but is a separate image on
 a separate host (typically the GPU box, not the Docker Compose stack) so it
-doesn't move when you update the app. Two versions are supported, and Quest
-Board works out which one you are running rather than assuming.
+doesn't move when you update the app. Two versions are supported, and Wayside
+Table works out which one you are running rather than assuming.
 
 **Which version am I on?** Ask it:
 
@@ -540,7 +540,7 @@ features are unavailable on it, and the capability panel says so.
 **What the panel shows until you update.** Both `No word timestamps` and
 `No vocabulary hints`, with the second naming the fix. The second one is worth
 explaining, because it looks like a regression and isn't: a version 1 server
-*accepts* the vocabulary field and silently ignores it. Quest Board used to send
+*accepts* the vocabulary field and silently ignores it. Wayside Table used to send
 it anyway. Declaring a capability the server doesn't have meant assembling a
 list of your campaign's proper nouns on every session for a request nothing
 read, and, worse, it hid the reason your NPC names kept coming back spelled
@@ -570,7 +570,7 @@ version of the same situation, and it stops the pointless work.
 **Nothing is reprocessed.** Both apply to sessions recorded *after* the update
 only. Existing transcripts keep the segment-level timings they were written
 with, and their stored word column stays empty: the words were never measured
-for those recordings, and Quest Board won't fill the column with estimates
+for those recordings, and Wayside Table won't fill the column with estimates
 when its whole purpose is to tell a measured timing from an estimated one.
 Existing quote-board captions are left alone for the same reason.
 
@@ -598,7 +598,7 @@ the same mechanism:
 
 They are alternatives, not layers: both occupy the same slot in the prompt, and
 a request carrying both is served as though only the initial prompt were there.
-Quest Board therefore sends exactly one.
+Wayside Table therefore sends exactly one.
 
 Which is better is a question about *your* audio, *your* model and *your*
 campaign's names, and nothing in the software can answer it. So it is a switch,
@@ -734,7 +734,7 @@ chronology 0.98 → 1.00, beat validation 0.97 → 0.90, attribution 0.73 → 0.
 
 That shape isn't luck, it is the architecture. Chronology comes from a
 **code-side sort** of validated beats and attribution from a **code-side
-validator** against the transcript (v4.0.0), and the JSON schema Quest Board
+validator** against the transcript (v4.0.0), and the JSON schema Wayside Table
 sends becomes a **decoding grammar** on llama.cpp, so a small model can't emit
 a malformed or unexpectedly-shaped beat at all. What a weaker model loses, it
 loses to *validation* (a beat that fails the check is dropped, and the beat
@@ -865,7 +865,7 @@ allowance for the bundled `whisper` / `ollama` / `llamacpp` compose hostnames,
 plus anything in `TRUSTED_INTERNAL_SERVICE_HOSTS`), and validation of the
 provider name against the adapter registry.
 
-A GM's address is checked a second time when Quest Board connects to it, by the
+A GM's address is checked a second time when Wayside Table connects to it, by the
 address its host name leads to. A name that leads to this machine or to a
 private address is refused, and the run fails with a message that says so. If a
 group's own server really is on your network, set
@@ -880,7 +880,7 @@ Admin aren't checked this second time.
 AES-256-GCM under a key derived from `SECRET_KEY`, exactly like the instance's
 Whisper, LLM and bot credentials. The API never returns a key in any form: only
 whether one is set. The corollary is the usual one: a database restored onto a
-host with a different `SECRET_KEY` can't read them, and Quest Board will log an
+host with a different `SECRET_KEY` can't read them, and Wayside Table will log an
 error naming the campaign and carry on calling that campaign's endpoint *without
 a credential* rather than quietly falling back to yours.
 
@@ -902,7 +902,7 @@ fanning out to endpoints you didn't expect.
 
 **An override that is in effect never falls back.** If a campaign's endpoint is
 rejected by URL policy, that campaign's summaries fail with a message naming its
-own settings: Quest Board doesn't silently substitute the instance's endpoint,
+own settings: Wayside Table doesn't silently substitute the instance's endpoint,
 because doing so would send a group's session audio somewhere they didn't
 choose. Failures here are visible and the GM can fix them without you.
 
@@ -932,7 +932,7 @@ separately paid for. Each row holds:
 | Retry count, status | **Failed runs are recorded.** Transcription completes long before most failures do, so a run that transcribed 3 hours and then fell over has already been paid for. |
 | Estimated cost, and the date of the rates | See below. |
 
-**The dollar figures are estimates, and dated.** No provider Quest Board bundles
+**The dollar figures are estimates, and dated.** No provider Wayside Table bundles
 reports what it charged: they return token counts, not prices. So
 costs are computed from a small table of published **list rates** held in
 `webapp/backend/app/services/ai_pricing.py`, and every row stores the date of
@@ -963,7 +963,7 @@ somebody else's rate. Add the host and model there if you want the figure.
 
 **On Groq the transcription figure is a floor.** Groq bills a minimum of ten
 seconds per request, and the silence-trimming pre-pass sends one request per
-speech span, most of which are shorter than that. Quest Board records seconds
+speech span, most of which are shorter than that. Wayside Table records seconds
 rather than request counts, so the correction can't be applied: expect a real
 Groq invoice to run appreciably above the estimate shown, while OpenAI's, which
 has no per-request minimum, should track it.
@@ -986,8 +986,8 @@ right way round.
 
 Session processing is bursty and correlated: most groups play Friday or
 Saturday evening, so a week's recordings arrive within a few hours of each
-other. Every AI endpoint has a limit, and they aren't the same limit. Quest
-Board caps how many requests it will have in flight against each one, and
+other. Every AI endpoint has a limit, and they aren't the same limit. Wayside
+Table caps how many requests it will have in flight against each one, and
 **queues the rest rather than failing them**.
 
 A burst therefore costs latency, not errors. Nobody needs their recap within
@@ -1002,7 +1002,7 @@ on its page instead of an unexplained spinner.
 | Ollama | 1 | `OLLAMA_NUM_PARALLEL` defaults to 1 for a model that doesn't fit twice in VRAM; a second generation halves both rather than doubling throughput |
 | llama.cpp / vLLM | 2 | matches the documented `--parallel 2` |
 | Bundled WhisperX ASR | 1 | one model on one GPU, serialized; a CPU deployment is more serial still |
-| Anthropic | none | published per-account rate limits Quest Board can't know: back off on the 429 instead |
+| Anthropic | none | published per-account rate limits Wayside Table can't know: back off on the 429 instead |
 | OpenAI | none | as above |
 
 The cap is per **endpoint**, not per adapter: two llama.cpp servers on different
@@ -1041,10 +1041,10 @@ you started your inference server, not a preference: same class of setting as
 - **`/ask` and Admin → AI models → Test it**: take a slot and never wait.
   Somebody is watching a spinner, so a full queue returns an immediate message
   saying that nothing was sent and the endpoint itself is fine.
-- **A provider that answers 429**: Quest Board's cap said there was room and the provider
+- **A provider that answers 429**: Wayside Table's cap said there was room and the provider
   disagreed, which is what a shared GPU box, a gateway in front of one, or a
   managed endpoint's per-account limit all look like. The slot is released
-  first, because sitting on one while a provider has told Quest Board to stop starves
+  first, because sitting on one while a provider has told Wayside Table to stop starves
   everyone else for nothing, and `Retry-After` is honored when the provider
   sends it (capped at 10 minutes: that number comes from someone else's
   server). An LLM call retries in place up to 3 times before the error
@@ -1091,13 +1091,13 @@ and instant when a provider is exactly what has gone wrong.
 A TV or tablet can show a table what the GM sends to it: handouts, the turn
 order, and the table's lines and veils (#1552, #1553). Nobody signs in on it.
 
-- **`/screen` is public.** Anyone who can reach your Quest Board can open it.
+- **`/screen` is public.** Anyone who can reach your Wayside Table can open it.
   The page makes a screen on the server and shows a 6-character pairing code,
   valid for 10 minutes (it shows a fresh one when the code lapses). The GM, in
   Table mode, chooses **Show on a screen** and types the code. Until then the
   screen can see nothing but the code. After pairing it sees only what the GM
   shows to it, for that session.
-- **The screen holds a secret, not an account.** Quest Board stores only a
+- **The screen holds a secret, not an account.** Wayside Table stores only a
   SHA-256 hash of the screen's token, and the screen keeps the token in its own
   browser storage.
 - **Making a screen is rate-limited.** `POST /api/screens` allows
@@ -1107,7 +1107,7 @@ order, and the table's lines and veils (#1552, #1553). Nobody signs in on it.
   limits for its other calls.
 - **Behind a reverse proxy, the client address comes from `X-Forwarded-For`.**
   When the request reaches the backend from a private address (your proxy and
-  the frontend image's nginx are), Quest Board counts it against the
+  the frontend image's nginx are), Wayside Table counts it against the
   **rightmost public** address in `X-Forwarded-For`. Each proxy in the chain
   appends the address it saw, so anything to the left of that could have been
   written by the client. Your proxy must therefore pass `X-Forwarded-For` on
@@ -1126,13 +1126,13 @@ order, and the table's lines and veils (#1552, #1553). Nobody signs in on it.
 
 ## Handling a rightsholder notice
 
-Quest Board ships no game content. Everything in a content pack was loaded by
+Wayside Table ships no game content. Everything in a content pack was loaded by
 someone on your instance, who affirmed at the point of import that they were
 entitled to and that **you** may remove it on a rightsholder's request. Sooner
 or later someone will make that request, and this section is what the software
 gives you to work with.
 
-> **This is not legal advice, and Quest Board is not making any of the
+> **This is not legal advice, and Wayside Table is not making any of the
 > decisions.** What follows describes buttons.
 
 ### What the software does
@@ -1150,7 +1150,7 @@ gives you to work with.
     can put it back.
   - **Removal is final.** `remove_pack` deletes the pack and its records;
     `remove_records` deletes the named records and recounts the pack. Neither
-    is undoable, and Quest Board keeps no copy of what was uploaded.
+    is undoable, and Wayside Table keeps no copy of what was uploaded.
   - A batch is all-or-nothing. If one action in it fails, none of them applied.
 - **Tells the importer, in the app.** Every action that leaves a pack standing
   writes the reason onto the pack itself, where its importer sees it: *"Disabled
@@ -1167,7 +1167,7 @@ gives you to work with.
 - **Publishes a contact.** One operator-set address for notices, shown to any
   signed-in user so a licences page can print it. Empty until you set it.
 
-There is no per-user notification channel in Quest Board (its notification
+There is no per-user notification channel in Wayside Table (its notification
 backends are session-scheduling shaped (a Discord webhook, scheduling email))
 so the in-app message on the pack and the audit row are the whole of the
 telling. If you want the importer emailed, do it yourself.
@@ -1183,7 +1183,7 @@ telling. If you want the importer emailed, do it yourself.
 - **The order of the statuses.** `received`, `reviewing`, `actioned`,
   `rejected`, `counter-noticed` can be set in any order, because no single
   order is right in every jurisdiction.
-- **What your obligations are.** Quest Board doesn't implement any notice
+- **What your obligations are.** Wayside Table doesn't implement any notice
   regime. Whether you must act, how fast, what you must tell whom, and what
   records you must keep are yours to establish, with a lawyer, if the notice
   is serious.
@@ -1200,8 +1200,8 @@ and only the first is one the software is entitled to record on its own.
    `GET /api/content-packs/notice-contact` for every signed-in user.
 2. **File the notice as it arrived.** `POST /api/admin/content-notices` with
    the reporter, the claim, whatever it names, and `received_at`. Keep the
-   original wherever you keep correspondence and say where in `notes`: Quest
-   Board stores your summary, not the letter.
+   original wherever you keep correspondence and say where in `notes`: Wayside
+   Table stores your summary, not the letter.
 3. **Find what it is about.** `GET /api/admin/content-packs/{id}` for a named
    pack, or search the system's reference content. The pack row carries the
    license it declared, who imported it, when, and which affirmation they made.
@@ -1434,7 +1434,7 @@ When a release should ship (or refresh) them:
    and `open5e-srd-2014.qbpack`. There
    is nothing to add to the code at release time: the fetch address is built
    from the running `APP_VERSION` (`starter_url()`), as
-   `<forge>/rbrooks/Quest-Board/releases/download/v<APP_VERSION>/<file>`, so a
+   `<forge>/rbrooks/Wayside-Table/releases/download/v<APP_VERSION>/<file>`, so a
    release candidate fetches from its own release and the final from its own.
    A release without the assets makes the fetch fail with a not-found error
    instead of offering the wrong pack, so upload them to the rc **and** to the
@@ -1444,10 +1444,10 @@ When a release should ship (or refresh) them:
 
    ```bash
    REL=$(curl -s -H "Authorization: token $FORGEJO_ACCESS_TOKEN" \
-     "$FORGEJO_URL/api/v1/repos/rbrooks/Quest-Board/releases/tags/v<version>" | jq .id)
+     "$FORGEJO_URL/api/v1/repos/rbrooks/Wayside-Table/releases/tags/v<version>" | jq .id)
    curl -s -H "Authorization: token $FORGEJO_ACCESS_TOKEN" \
      -F "attachment=@pf2e-orc.qbpack" \
-     "$FORGEJO_URL/api/v1/repos/rbrooks/Quest-Board/releases/$REL/assets?name=pf2e-orc.qbpack"
+     "$FORGEJO_URL/api/v1/repos/rbrooks/Wayside-Table/releases/$REL/assets?name=pf2e-orc.qbpack"
    ```
 
    The instance fetches anonymously, so the repository must be public. The ORC
@@ -1524,6 +1524,33 @@ Notes:
 
 ### Release notes for operators
 
+#### Upgrading to 5.5.0
+
+Quest Board is called **Wayside Table** from this release (#1798). An existing
+install updates as usual, and three things need care:
+
+- **Don't rename the directory the checkout is in**, unless you first add
+  `COMPOSE_PROJECT_NAME=` with the current project name to `.env`. Compose names
+  the volumes after the directory, so a renamed one starts with **empty
+  volumes**. The old ones still exist, and setting the name brings them back.
+  `docker compose ls` shows the current name, usually `quest-board`. The same
+  goes for a fresh clone meant to replace an old one.
+- **The images have new names**, `wayside-table-backend`, `-frontend` and
+  `-bot`. A host that checks out release tags gets them from
+  `docker-compose.images.yml`. If you wrote the image names somewhere yourself,
+  change them now: 5.5 is also published as `quest-board-*`, and 5.6 won't be.
+- **The repository moved** to `rbrooks/Wayside-Table`. The old address
+  redirects. To update a checkout: `git remote set-url origin
+  https://git.rhoving.com/rbrooks/Wayside-Table.git`.
+
+Names that only software reads stay as they were, so nothing has to be migrated
+and nobody is signed out: the `QUESTBOARD_*` and `QB_*` settings, the
+`questboard` database and roles, `/tmp/questboard-audio`, the Redis keys, the
+cookies, backup file names, `.qbpack` files, campaign exports and the Foundry
+module's id. A paired Foundry world stays paired, and goes on using a journal
+folder named "Quest Board" if it has one. Your address doesn't change either,
+unless you change it.
+
 #### Upgrading to 5.4.0
 
 5.4.0 (In-Person Tables) needs no change to `.env` or the Compose files. Update
@@ -1535,7 +1562,7 @@ together as usual. Then:
 - **Update the Foundry module** in each GM's Foundry (Setup → Add-on Modules,
   from the manifest link on the campaign's **Settings → Foundry**). Turns
   follows the connected world's combat only with the module from this release
-  (#1553). Without it, the GM runs turns by hand in Quest Board.
+  (#1553). Without it, the GM runs turns by hand in Wayside Table.
 - **Check your own reverse proxy** if you want microphone recording. A
   `Permissions-Policy` header you set must allow `microphone=(self)`, and the
   proxy must accept request bodies of at least 8 MB on `/api/`. See "Recording a
@@ -1839,7 +1866,7 @@ page.
 | | Recording (audio) | Transcript |
 |---|---|---|
 | Goes to the trash when | its campaign's audio window runs out, or a GM approves it under "Move it to the trash once approved". Under that setting a recording nobody approves goes when it reaches the longest a campaign may keep its own, if you set one in days | its campaign's transcript window runs out (#680) |
-| While it is in the trash | the files stay on the `audio_temp` volume | the words stay in the database, but nobody can read or search them, they are in no export and Quest Board sends them to no model |
+| While it is in the trash | the files stay on the `audio_temp` volume | the words stay in the database, but nobody can read or search them, they are in no export and Wayside Table sends them to no model |
 | Who can take it back | an administrator (Admin → Recording & retention) | a GM of the campaign (the session's Review tab) |
 | Warned about | 3 days before it is deleted, to the campaign's GMs. Nothing is deleted without that notice, so a shorter grace or a late restore delays the deletion rather than skipping the warning | the same, in the same notification when both are due together |
 | Deleted for good | once the trash's grace has passed. Every take of a session recorded more than once goes together | once the trash's grace has passed **and** the campaign's window still reaches it |
@@ -1857,7 +1884,7 @@ Three things to know before you change a window or the cap:
   new window keeps, however long it had been in the trash. Restoring one
   transcript by hand doesn't change the window, so the next night moves it to
   the trash again with a fresh grace.
-- **A campaign in the trash is left alone.** Quest Board moves, releases and
+- **A campaign in the trash is left alone.** Wayside Table moves, releases and
   deletes nothing of it until the campaign is restored or purged. That includes
   the wiki pages and maps in its own trash. The trash's clock keeps running
   meanwhile, so something moved to the trash before the campaign was trashed can
@@ -1950,7 +1977,7 @@ repository root, with `db` running:
    - swaps the two databases in one step
 
    Until the swap the live database is untouched, so if anything fails it says
-   what, and `docker compose up -d` starts Quest Board as it was. Afterwards the
+   what, and `docker compose up -d` starts Wayside Table as it was. Afterwards the
    database that was live is kept under another name, and the command that
    removes it is printed. The disk needs room for both.
 
@@ -1996,7 +2023,7 @@ scheduled backup copies each finished artefact there itself. `rclone` ships in
 the backend image; one binary covers S3, B2, Backblaze, SFTP, WebDAV and the
 rest, so this works the same for a homelab NAS and for hosted object storage.
 
-Credentials stay in **rclone's** own configuration, never in Quest Board's
+Credentials stay in **rclone's** own configuration, never in Wayside Table's
 database. The backup task runs on the `worker` service, which already reads
 `.env`, so the simplest route is to put rclone's own environment variables
 straight in there:
@@ -2038,11 +2065,11 @@ Three behaviors worth knowing before you rely on it:
   `pg_dump` succeeded. A dump sitting on the disk it was meant to protect is
   not a backup, and recording it as success is how an instance discovers it has
   none at the worst possible moment. The local dump is still kept.
-- **Quest Board runs `rclone copy`, never `rclone sync`.** `sync` mirrors, so a run whose
+- **Wayside Table runs `rclone copy`, never `rclone sync`.** `sync` mirrors, so a run whose
   local backup directory was empty (a fresh volume, a bad mount, the disk
   failure this exists for) would delete the entire off-host set at the moment
   it became the only copy.
-- **So Quest Board never prunes the remote.** Use a bucket lifecycle rule or a
+- **So Wayside Table never prunes the remote.** Use a bucket lifecycle rule or a
   scheduled `rclone delete --min-age 90d <remote>`. Unbounded storage is
   recoverable; a deleted backup set isn't.
 
@@ -2154,13 +2181,13 @@ missing shows the error rather than failing silently.
 Every tagged release (`vX.Y.Z`) builds and pushes 3 images to the Forgejo
 container registry (see `.forgejo/workflows/release.yml`):
 
-- `git.rhoving.com/rbrooks/quest-board-backend:{version}` and `:latest`
-- `git.rhoving.com/rbrooks/quest-board-frontend:{version}` and `:latest`
-- `git.rhoving.com/rbrooks/quest-board-bot:{version}` and `:latest`
+- `git.rhoving.com/rbrooks/wayside-table-backend:{version}` and `:latest`
+- `git.rhoving.com/rbrooks/wayside-table-frontend:{version}` and `:latest`
+- `git.rhoving.com/rbrooks/wayside-table-bot:{version}` and `:latest`
 
 `:latest` moves only for final releases; prereleases (`vX.Y.Z-rc1`) publish the
 version tag only. Building from source (`docker compose up -d --build`) still
-works and remains the default for a self-hoster. The Quest Board hosts, dev and
+works and remains the default for a self-hoster. The Wayside Table hosts, dev and
 production, run the published images (#1043): a host runs exactly what was
 tested, and an update or a rollback is a tag checkout.
 
@@ -2360,7 +2387,7 @@ This must return `t`.
 
 ## Alerting
 
-A failed scheduled backup notifies every administrator in Quest Board. For the
+A failed scheduled backup notifies every administrator in Wayside Table. For the
 rest, and to be told somewhere else, `/metrics` exposes Prometheus metrics for
 background jobs:
 
@@ -2389,7 +2416,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Quest Board: no successful backup in over 25 hours"
+          summary: "Wayside Table: no successful backup in over 25 hours"
 
       - alert: QuestBoardCeleryTaskFailures
         expr: sum(rate(celery_task_failed_total[15m])) > 0
@@ -2397,7 +2424,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Quest Board: Celery tasks have been failing for 15+ minutes"
+          summary: "Wayside Table: Celery tasks have been failing for 15+ minutes"
           description: "{{ $labels.task_name }} is failing — check `docker compose logs worker`."
 
       - alert: QuestBoardBotDeliveryFailures
@@ -2406,7 +2433,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Quest Board: bot notification delivery is failing"
+          summary: "Wayside Table: bot notification delivery is failing"
           description: "Check the bot's Redis stream consumer and BOT_API_KEY / bot URL configuration."
 ```
 
@@ -2420,7 +2447,7 @@ configured, so this is fully opt-in.
 
 ### The monthly provider canary
 
-Every provider call in Quest Board happens on a path a GM triggered, so a
+Every provider call in Wayside Table happens on a path a GM triggered, so a
 Whisper server that died in April is discovered by a failed session in July,
 with a recording already made. The `provider-canary` Celery beat task closes
 that gap: on the first of each month it makes the smallest possible round trip against
@@ -2624,7 +2651,7 @@ carries each page's picture and attachments and each map's original image
   import is making a campaign that account will own.
 
 **Rules and content packs in an import (export schema 19, #1070).** A campaign
-doesn't carry the content packs it used: Quest Board ships no game content,
+doesn't carry the content packs it used: Wayside Table ships no game content,
 and each server's administrator loads its own. What the export carries is the
 name of each rule's pack and record (the pack's key, the record's kind and
 slug), and an import links each rule again where this server has that pack in
@@ -2635,7 +2662,7 @@ use and the record in it. Three things follow for whoever runs the server.
   many did. Loading the pack afterwards doesn't link them: import the file
   again. The pack must be an **instance** pack (Admin → Content packs) with
   the **same key**, for the same game system. A pack's key comes from its
-  source (a Quest Board pack's manifest, otherwise the file's name), so load
+  source (a Wayside Table pack's manifest, otherwise the file's name), so load
   the same file under the same name as the old server did.
 - **Another version of the pack still links**, record by record, wherever a
   record of the same kind and slug is in it; the result screen says how many
@@ -3720,7 +3747,7 @@ so the container stays up rather than restart-looping.
 - confirm the transcription backend is reachable
 - reduce model size if local hardware is constrained
 
-### Bot commands can't reach Quest Board
+### Bot commands can't reach Wayside Table
 
 - check backend logs
 - confirm internal service URLs are correct

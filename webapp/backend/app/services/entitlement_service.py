@@ -5,7 +5,7 @@ provider every real instance runs.** No table, no column, no Stripe, no
 scheduled job — one seam, so that the UI HOME-7 draws and the checks the rest
 of the app will eventually make ("has this owner a free slot?", "are there
 credits left to record with?") have somewhere to ask, and so that the answer
-on a self-hosted Quest Board is a single honest ``None``.
+on a self-hosted Wayside Table is a single honest ``None``.
 
 The two questions
 -----------------
@@ -124,7 +124,7 @@ class Payment:
 class Provider:
     name: str
     #: Where payment details and invoices live. Always the provider's own page:
-    #: Quest Board never sees a card (IS-372, IS-374).
+    #: Wayside Table never sees a card (IS-372, IS-374).
     portal_url: str
 
 
@@ -167,8 +167,8 @@ class SelfHostedProvider:
     """No billing, no limits, nothing to show — the only provider that ships.
 
     Every answer here is "there is no such thing on this instance", and that is
-    the correct answer rather than a stub: a self-hosted Quest Board is not a
-    hosted one with the payments turned off, it is a Quest Board where slots
+    the correct answer rather than a stub: a self-hosted Wayside Table is not a
+    hosted one with the payments turned off, it is a Wayside Table where slots
     and credits do not exist as concepts. The four methods are the whole of it.
     """
 

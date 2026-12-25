@@ -23,7 +23,7 @@ export default function WhoWasThere({ read, members }) {
     return (
       <Banner
         kind="warn"
-        title="Quest Board couldn’t load who was there"
+        title="Wayside Table couldn’t load who was there"
         actions={
           <Button size="sm" onClick={read.retry}>
             Try again

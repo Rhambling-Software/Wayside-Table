@@ -77,8 +77,8 @@ export function approvalQuestion(session, { drafts = 0 } = {}) {
     const days = session.audio_bin_days;
     lines.push(
       days
-        ? `The audio moves to the trash. You can restore it for ${days} ${plural(days, "day", "days")}, then Quest Board deletes it permanently. The transcript and the summary stay.`
-        : "The audio moves to the trash. You can restore it until Quest Board deletes it permanently. The transcript and the summary stay.",
+        ? `The audio moves to the trash. You can restore it for ${days} ${plural(days, "day", "days")}, then Wayside Table deletes it permanently. The transcript and the summary stay.`
+        : "The audio moves to the trash. You can restore it until Wayside Table deletes it permanently. The transcript and the summary stay.",
     );
   }
   // A server from before the field is one that always posted.
@@ -90,7 +90,7 @@ export function approvalQuestion(session, { drafts = 0 } = {}) {
   else if (posts) lines.push("The summary is posted to Discord.");
   else if (hl) lines.push(`Its ${hl}.`);
   if (!session.lore_generation_status && (session.summary || session.transcript)) {
-    lines.push("Quest Board starts looking for suggested wiki updates from it.");
+    lines.push("Wayside Table starts looking for suggested wiki updates from it.");
   }
   lines.push("Players are no longer asked whether it looks right.");
   return {

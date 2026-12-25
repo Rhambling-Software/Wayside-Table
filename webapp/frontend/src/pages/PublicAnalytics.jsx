@@ -14,7 +14,7 @@
  *   `/dashboard` and from there to a sign-in page for an account they have not
  *   got. `/` is the front door now (PUB-11, D62), so the one link on this page
  *   out of it works, which for the reader most likely to be here — somebody
- *   who has never used Quest Board — is the whole point of having it.
+ *   who has never used Wayside Table — is the whole point of having it.
  * - **A rate is never the colour alone** (IS-295, #367). Every cell prints the
  *   percentage *and* the fraction, so the number is there whether or not the
  *   green is; the colour is redundant with text already on the page. The one
@@ -44,7 +44,7 @@ const EYEBROW = "Campaign analytics";
 /**
  * The wordmark, as a way home (SH-122, D109).
  *
- * The frame's own crumb head would say "Quest Board › Campaign analytics" and
+ * The frame's own crumb head would say "Wayside Table › Campaign analytics" and
  * take the eyebrow with it; the drawing keeps the eyebrow over the campaign's
  * name, where it names what you are reading. So this is the frame's wordmark,
  * which since D109 is a link on every public page rather than on this one.
@@ -194,7 +194,7 @@ export default function PublicAnalytics() {
         <span className="label">{EYEBROW}</span>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load this page"
+          title="Wayside Table couldn’t load this page"
           actions={
             <Button size="sm" onClick={load.retry}>
               Try again

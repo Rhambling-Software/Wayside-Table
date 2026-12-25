@@ -2,7 +2,7 @@
 
 Foundry documents are hand-edited JSON as often as they are machine-written,
 so a field that is an ``int`` in one pack is a ``"12"`` or a ``12.0`` in the
-next. Every value that reaches a Quest Board stat envelope goes through one of
+next. Every value that reaches a Wayside Table stat envelope goes through one of
 these, because ``game_system_service.validate_stats_values`` type-checks
 strictly: an ``int`` field holding ``"12"`` fails validation and costs the
 whole record its stats.

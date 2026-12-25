@@ -577,7 +577,7 @@ export default function TestTheBot({ campaignId, campaign }) {
       {active ? (
         <TestRun campaignId={campaignId} test={active} onClosed={closeActive} isAdmin={isAdmin} />
       ) : unread ? (
-        <InlineError onRetry={readAgain}>Quest Board couldn’t load this test run.</InlineError>
+        <InlineError onRetry={readAgain}>Wayside Table couldn’t load this test run.</InlineError>
       ) : (
         <Launch
           campaignId={campaignId}

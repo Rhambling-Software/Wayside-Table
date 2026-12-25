@@ -32,8 +32,8 @@ const dayAndClock = (d) =>
 export const remindedLine = (count, at) =>
   `Reminded ${count} ${count === 1 ? "person" : "people"} at ${clock(new Date(at))}.`;
 
-/** Nothing was posted: none of them has linked Discord, so Quest Board is the reminder. */
-export const NOBODY_LINKED = "None of them has linked Discord, so Quest Board reminded them in the app.";
+/** Nothing was posted: none of them has linked Discord, so Wayside Table is the reminder. */
+export const NOBODY_LINKED = "None of them has linked Discord, so Wayside Table reminded them in the app.";
 
 /** When the limit lets the next one go, or null if it already does. */
 export function nextAllowed(nudgedAt, now = Date.now()) {
@@ -77,7 +77,7 @@ export default function RemindUnanswered({
       setSentAt(result.at);
       await onSent?.();
     } catch (err) {
-      setFailure(err?.message || "Quest Board couldn’t send the reminder. Try again in 1 minute.");
+      setFailure(err?.message || "Wayside Table couldn’t send the reminder. Try again in 1 minute.");
     } finally {
       setBusy(false);
     }

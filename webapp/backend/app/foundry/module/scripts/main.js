@@ -1,4 +1,4 @@
-// Quest Board for Foundry VTT (v14 only). GMs only: a non-GM gets the settings
+// Wayside Table for Foundry VTT (v14 only). GMs only: a non-GM gets the settings
 // registered at init and nothing else, and never opens a socket.
 // Contract: docs/design/foundry-connection.md, "The socket" and "The module".
 //
@@ -192,7 +192,7 @@ function renderIndicator() {
     else host.appendChild(el);
   }
   el.querySelector(".qb-dot").className = `qb-dot qb-${lastState.status}`;
-  // The line says "Quest Board: Connected" (or Waiting, without who holds it);
+  // The line says "Wayside Table: Connected" (or Waiting, without who holds it);
   // the full sentence is the accessible name and the hover title.
   const full = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
   el.querySelector(".qb-label").textContent =
@@ -401,7 +401,7 @@ Hooks.once("ready", () => {
     updateItem: (item, patch) => item.update(patch),
     deleteItems: (actor, ids) => actor.deleteEmbeddedDocuments("Item", ids),
     readBuild: (actor, spec) => characters.readBuild(actor, spec),
-    // A linked character's portrait (#1464) is a picture link of this Quest Board.
+    // A linked character's portrait (#1464) is a picture link of this Wayside Table.
     origin: QB.origin,
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
     // D370: while a character is applied, a pf2e choice prompt (a rogue's
@@ -482,15 +482,17 @@ Hooks.once("ready", () => {
     updateJournal: (journal, patch, options) => journal.update(patch, options),
     // The folder is made once, by name, and only ever holds our journals.
     journalFolder: async () => {
-      const found = game.folders?.find((f) => f.type === "JournalEntry" && f.name === "Quest Board");
+      // A world paired before the rename has it as "Quest Board" (#1799): that one is used on.
+      const named = (name) => game.folders?.find((f) => f.type === "JournalEntry" && f.name === name);
+      const found = named("Wayside Table") ?? named("Quest Board");
       if (found) return found.id;
-      const made = await Folder.create({ name: "Quest Board", type: "JournalEntry" });
+      const made = await Folder.create({ name: "Wayside Table", type: "JournalEntry" });
       return made?.id ?? null;
     },
     // Wiki pages as journals (#13): a page added to, or removed from, our journal.
     createPage: (journal, data) => journal.createEmbeddedDocuments("JournalEntryPage", [data]),
     deletePage: (page) => page.delete(),
-    // This Quest Board's own address, for the picture links it sends (#150).
+    // This Wayside Table's own address, for the picture links it sends (#150).
     origin: QB.origin,
     // Handouts and "Previously on..." (D389, D390). CHECK: core 14's
     // foundry.documents.collections.Journal.show(doc, { users, force }),

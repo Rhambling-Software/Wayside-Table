@@ -11,7 +11,7 @@ The shape (the drawing's ``emb()``, ``lane8.html`` EXT-2):
 * **a title in words, the kind first**, then the session by number
   ("On: Session 14", "Cancelled: Session 14", "Recording saved · Session 14");
 * **the facts as fields** — When, Where, Who's in;
-* **one link** back to Quest Board, and none at all when the server has no
+* **one link** back to Wayside Table, and none at all when the server has no
   public address (never a broken one);
 * **Discord timestamps** for every time, so each reader sees their own zone
   (D17).
@@ -83,11 +83,11 @@ SEP = " · "
 #: The link is the last field, under a name Discord draws as nothing, so it
 #: reads as a line of its own under the facts, as drawn.
 LINK_FIELD_NAME = "​"
-LINK_TEXT = "Open in Quest Board"
+LINK_TEXT = "Open in Wayside Table"
 
 #: The bot's status line (D158). One status shows in every server the bot is
 #: in, so while recording it names no session and no time.
-STATUS_IDLE = "Quest Board · /help"
+STATUS_IDLE = "Wayside Table · /help"
 STATUS_RECORDING = "Recording · /help"
 
 _SLOT_EMOJIS = ["🇦", "🇧", "🇨", "🇩", "🇪"]
@@ -241,7 +241,7 @@ _APP_HOST: str | None = None
 
 
 def set_app_host(public_url: str | None) -> None:
-    """Tell the faces the host Quest Board's links must point at, if known."""
+    """Tell the faces the host Wayside Table's links must point at, if known."""
     global _APP_HOST
     try:
         host = (urlsplit(str(public_url or "")).hostname or "").lower()
@@ -464,7 +464,7 @@ def face(
 # ── A session, from proposed to played ────────────────────────────────────────
 
 POLL_FOOTER = (
-    "React with every time that works. Taking a reaction off means that time doesn't. Maybe? Answer in Quest Board."
+    "React with every time that works. Taking a reaction off means that time doesn't. Maybe? Answer in Wayside Table."
 )
 
 
@@ -543,11 +543,11 @@ def closed_poll(embed: discord.Embed, extra: dict) -> discord.Embed:
         if decided
         else "Voting has closed."
     )
-    description += " Quest Board no longer counts reactions here."
+    description += " Wayside Table no longer counts reactions here."
     # Every option stays, including on a poll posted before this shape (its
     # fields were named "🇦 Option A"); only the old instructions, the old
     # link and the link line go, and the link is added back once below.
-    dropped = {"How to vote", "Quest Board", "Voting is closed", LINK_FIELD_NAME}
+    dropped = {"How to vote", "Wayside Table", "Voting is closed", LINK_FIELD_NAME}
     slot_fields = [
         (f.name, f.value, not f.inline) for f in embed.fields if f.name not in dropped
     ]
@@ -697,7 +697,7 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
     line += " Which times work?"
     target = poll_url or link_of(extra)
     if target:
-        label = "The poll" if poll_url else "Vote in Quest Board"
+        label = "The poll" if poll_url else "Vote in Wayside Table"
         line += f" [{label}]({target})"
     text = f"{mentions} {line}" if mentions else line
     if unlinked:
@@ -793,7 +793,7 @@ def played(extra: dict, summary_status: str | None = None) -> discord.Embed:
     if length:
         parts.append(f"{_cap(length)}.")
     if summary_status == "approved":
-        parts.append("Its summary is in Quest Board.")
+        parts.append("Its summary is in Wayside Table.")
     elif length or summary_status == "awaiting_approval":
         parts.append("The summary follows once the GM has approved it.")
     paragraphs = [" ".join(parts)] if parts else []
@@ -831,9 +831,9 @@ def stars_wishes(ask) -> tuple[str | None, str | None]:
     line = f"**What went well, and what would you change?** Write 1 line each{who}."
     closes = epoch(ask.get("closes_at"))
     if closes is not None:
-        line += f" It’s on your Home page in Quest Board, and closes <t:{closes}:R>."
+        line += f" It’s on your Home page in Wayside Table, and closes <t:{closes}:R>."
     else:
-        line += " It’s on your Home page in Quest Board."
+        line += " It’s on your Home page in Wayside Table."
     return line, home
 
 
@@ -870,7 +870,7 @@ def audio_going(extra: dict) -> discord.Embed:
     """
     name = session_name(extra)
     t = epoch(extra.get("deletion_at"))
-    goes = f"Quest Board deletes it <t:{t}:R>, on <t:{t}:F>" if t is not None else "Quest Board deletes it soon"
+    goes = f"Wayside Table deletes it <t:{t}:R>, on <t:{t}:F>" if t is not None else "Wayside Table deletes it soon"
     description = f"{_cap(name)}'s audio is in the trash, and {goes}."
     if extra.get("processing_failed"):
         description += (
@@ -960,7 +960,7 @@ def connected(extra: dict) -> discord.Embed:
         if campaign
         else " Posts for this campaign will arrive here."
     )
-    return face("good", "Quest Board is connected", description=lead + tail)
+    return face("good", "Wayside Table is connected", description=lead + tail)
 
 
 def vote_counts(extra: dict, slots: list[tuple[str, object, int, int]]) -> discord.Embed:
@@ -981,12 +981,12 @@ def vote_counts(extra: dict, slots: list[tuple[str, object, int, int]]) -> disco
 
 # ── Direct messages (EXT-4, D152) ─────────────────────────────────────────────
 
-DM_FOOTER = "You get these here because you chose Discord DM in Quest Board → Notifications."
+DM_FOOTER = "You get these here because you chose Discord DM in Wayside Table → Notifications."
 
 
 def notification_dm(extra: dict) -> discord.Embed:
     """IS-167: the bell's line, the time, a link — never campaign content (D152)."""
-    line = str(extra.get("line") or "Something new in Quest Board")
+    line = str(extra.get("line") or "Something new in Wayside Table")
     campaign = _campaign(extra)
     title = f"{line}{SEP}{campaign}" if campaign and campaign not in line else line
     return face(
@@ -1012,7 +1012,7 @@ def welcome(guild_id: int) -> discord.Embed:
     """
     return face(
         "accent",
-        "Quest Board is here",
+        "Wayside Table is here",
         description=(
             "To post a campaign's sessions here, a GM connects this server in the "
             "campaign's Settings → Discord. Type `/help` for what I can do."
@@ -1074,7 +1074,7 @@ def test_finished(who: str | None, campaign: str) -> discord.Embed:
     return face(
         "muted",
         f"Test finished{SEP}{campaign}",
-        description=f"The results are with {plain_name(who) if who else 'the GM'} in Quest Board.",
+        description=f"The results are with {plain_name(who) if who else 'the GM'} in Wayside Table.",
     )
 
 
@@ -1112,7 +1112,7 @@ def recording_saved(
         "good" if damaged is None else "warn",
         f"Recording saved{SEP}{label}",
         description=(
-            f"{lead}. Quest Board has it, and I'll post the summary here once the GM approves it."
+            f"{lead}. Wayside Table has it, and I'll post the summary here once the GM approves it."
         ),
         fields=fields,
     )
@@ -1150,7 +1150,7 @@ def audio_not_saving(label: str) -> discord.Embed:
         f"The recording isn't being saved{SEP}{label}",
         description=(
             "I can hear the table, but I can't write the audio to the server's disk, which may be full. I'll keep trying, "
-            "and what I saved so far is kept. Tell whoever runs this Quest Board server."
+            "and what I saved so far is kept. Tell whoever runs this Wayside Table server."
         ),
     )
 
@@ -1217,9 +1217,9 @@ def not_sent_again(label: str, url: str | None = None) -> discord.Embed:
 
 
 def kept_not_sent(label: str) -> discord.Embed:
-    """EX-014: Quest Board did not answer; the bot retries by itself (#399).
+    """EX-014: Wayside Table did not answer; the bot retries by itself (#399).
 
-    The drawing says "as soon as Quest Board is back", but the retry runs
+    The drawing says "as soon as Wayside Table is back", but the retry runs
     when the bot next starts (``_retry_pending_handoffs``), so that is what
     this says.
     """
@@ -1227,7 +1227,7 @@ def kept_not_sent(label: str) -> discord.Embed:
         "warn",
         f"Recording kept, not yet sent{SEP}{label}",
         description=(
-            "Quest Board didn't answer. The audio is safe on the server, and I'll send it again the next time I start."
+            "Wayside Table didn't answer. The audio is safe on the server, and I'll send it again the next time I start."
         ),
     )
 
@@ -1238,7 +1238,7 @@ def recording_problem(label: str, hint: str) -> discord.Embed:
         "live",
         f"Recording problem{SEP}{label}",
         description=(
-            f"Something went wrong while I handed the audio to Quest Board. It's safe on the server. {hint}"
+            f"Something went wrong while I handed the audio to Wayside Table. It's safe on the server. {hint}"
         ),
     )
 
@@ -1249,7 +1249,7 @@ def recovered(label: str) -> discord.Embed:
         "good",
         f"Recovered{SEP}{label}",
         description=(
-            "I restarted during the session. The audio I captured before that is safe, and Quest Board is transcribing it now."
+            "I restarted during the session. The audio I captured before that is safe, and Wayside Table is transcribing it now."
         ),
     )
 
@@ -1260,7 +1260,7 @@ def recovered_not_sent(label: str) -> discord.Embed:
         "warn",
         f"Recovered, not yet sent{SEP}{label}",
         description=(
-            "I restarted during the session. The audio I captured before that is safe, but Quest Board hasn't taken it yet. I'll keep trying."
+            "I restarted during the session. The audio I captured before that is safe, but Wayside Table hasn't taken it yet. I'll keep trying."
         ),
     )
 

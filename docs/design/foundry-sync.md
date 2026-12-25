@@ -1,4 +1,4 @@
-# Quest Board → Foundry, automatically (v5.1, item 3)
+# Wayside Table → Foundry, automatically (v5.1, item 3)
 
 Status: design, 2026-11-29. It builds on `foundry-sheets.md` (D367, D369) and
 carries out what the owner decided there as **[S7]**:
@@ -18,7 +18,7 @@ Today none of this happens:
 ## What stays as it is
 
 - **Foundry owns play state** (D367): HP, conditions, slots, uses and
-  consumable counts are pulled whenever the world is open, and Quest Board
+  consumable counts are pulled whenever the world is open, and Wayside Table
   never pushes them. Hero points at session start are the one exception, as
   now.
 - **The first link** is still the one-time choice. Nothing is pushed for a
@@ -29,21 +29,21 @@ Today none of this happens:
 ## 0. Foundry is the source of truth (owner, 2026-11-29; D374)
 
 Many groups will have played in Foundry for a long time before they try
-Quest Board. **Nothing Quest Board does automatically may overwrite progress
+Wayside Table. **Nothing Wayside Table does automatically may overwrite progress
 made in Foundry.** In practice:
 
 - **The first link** of an existing character offers "Use Foundry's
-  character" first, as the recommended choice. "Use Quest Board's sheet"
-  stays for a group that built in Quest Board first. Its preview already
+  character" first, as the recommended choice. "Use Wayside Table's sheet"
+  stays for a group that built in Wayside Table first. Its preview already
   lists everything Foundry would lose.
-- **Coins and items are never replaced wholesale.** Quest Board sends
+- **Coins and items are never replaced wholesale.** Wayside Table sends
   *changes* to Foundry, such as "+50 gp" or "add Ring of Feather Falling",
   never totals or whole inventories. It removes only items it added itself.
 - **An automatic send never runs over unread Foundry changes.** If
-  Foundry's build has changed since Quest Board last read it, the send waits.
+  Foundry's build has changed since Wayside Table last read it, the send waits.
   The GM sees the suggested updates (section 3) first.
 
-## 1. Build changes in Quest Board go automatically (confirmed)
+## 1. Build changes in Wayside Table go automatically (confirmed)
 
 A new **sheet version** of a linked, chosen character queues the same
 `update_character` that Send to Foundry queues:
@@ -54,7 +54,7 @@ A new **sheet version** of a linked, chosen character queues the same
 It goes the moment the world is open, or waits as Send does today.
 - The unchanged short circuit (#1447) keeps an edit that changes nothing in
   Foundry from sending anything.
-- If Foundry's build differs from what Quest Board last read, the automatic
+- If Foundry's build differs from what Wayside Table last read, the automatic
   send waits (section 0). The sheet says "Waiting: Foundry has changes to
   look at first."
 - **Send to Foundry stays**, as "Send again", for a GM who wants to force a
@@ -77,7 +77,7 @@ and the sheet feeds Foundry, so there is one path into Foundry. **Foundry
 stays the truth for what a character actually has** (section 0). The ledger
 sends changes, and Foundry's changes come back.
 
-### Quest Board → Foundry
+### Wayside Table → Foundry
 
 - **Loot held by a character:** a loot entry whose holder is a character
   appears on that character's sheet as an inventory row, marked as from the
@@ -85,13 +85,13 @@ sends changes, and Foundry's changes come back.
   - **Assigning an entry** adds the item in Foundry.
   - **Changing the holder** moves it.
   - **Removing the entry, or giving it to the party,** removes it from
-    Foundry, but only the item Quest Board added. An item that was already
+    Foundry, but only the item Wayside Table added. An item that was already
     in Foundry is never removed.
 - **Gold given to a character** on the ledger goes to Foundry as a change to
   their coins ("+50 gp"), converted to the system's coins: pp/gp/sp/cp, plus
   ep for 5e. Foundry's total is never overwritten.
 
-### Foundry → Quest Board: suggested updates
+### Foundry → Wayside Table: suggested updates
 
 The GM decides. A **Suggested updates** card on the campaign's Foundry page,
 and on the character's sheet, lists what Foundry shows that the ledger
@@ -201,7 +201,7 @@ Nothing is counted twice, and nothing Foundry had is lost.
   the amount that makes the ledger match Foundry's coins, not the amount
   Foundry held.
 - **The sheet state's `has_sheet`** now says whether a sheet exists. It used
-  to mean "has a page", so a page with no sheet offered "Use Quest Board's".
+  to mean "has a page", so a page with no sheet offered "Use Wayside Table's".
   `can_send` follows it.
 
 ### After the rc2 live check (2026-11-30)
@@ -263,7 +263,7 @@ Nothing is counted twice, and nothing Foundry had is lost.
   surviving a held automatic send, a send's result and the follow-up.
 - **Build gear is never treasure (refines D374).** Foundry's items at the first
   link become suggestions only when they are not the sheet's build rows. A
-  carried item is skipped when it carries Quest Board's row flag, or its name
+  carried item is skipped when it carries Wayside Table's row flag, or its name
   is the name of one of the sheet's entries (the entry's own name, or its rules
   record's). "Use Foundry's character" and Update from Foundry read Foundry's
   items onto the sheet without stamping them, and each had become a "gained"

@@ -215,7 +215,7 @@ async def _deliver(notification_id: str) -> bool:
                     {
                         "channel": channel,
                         "to_address": reader.email or "",
-                        "subject": f"[Quest Board] {rendered.what}",
+                        "subject": f"[Wayside Table] {rendered.what}",
                         "line": rendered.what,
                         "url": url,
                         "when": (

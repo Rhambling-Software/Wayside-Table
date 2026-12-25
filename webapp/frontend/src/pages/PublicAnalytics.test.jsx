@@ -100,7 +100,7 @@ describe("PublicAnalytics", () => {
     renderPage();
 
     const said = await screen.findByRole("alert");
-    expect(said).toHaveTextContent("Quest Board couldn’t load this page");
+    expect(said).toHaveTextContent("Wayside Table couldn’t load this page");
     expect(said).toHaveTextContent("Ask whoever shared it");
 
     await user.click(within(said).getByRole("button", { name: "Try again" }));
@@ -123,7 +123,7 @@ describe("PublicAnalytics", () => {
     await screen.findByRole("heading", { name: "The Amberwake Accord" });
     // Until this lane `/` was not a route: it bounced a stranger holding a
     // share link to a sign-in page for an account they have not got.
-    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Wayside Table, home" })).toHaveAttribute("href", "/");
   });
 
   it("counts the sessions four ways (SH-123)", async () => {

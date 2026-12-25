@@ -824,7 +824,7 @@ async def test_export_is_quest_board_json_for_the_reader(api, world, db):
     r = await api("priya", "GET", url)
     assert r.status_code == 200
     assert r.headers["content-disposition"] == (
-        'attachment; filename="Ossian-Vale.questboard-sheet.json"'
+        'attachment; filename="Ossian-Vale.wayside-sheet.json"'
     )
     body = r.json()
     assert set(body) == {

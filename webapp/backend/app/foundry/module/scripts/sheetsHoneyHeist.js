@@ -57,7 +57,7 @@ export function checkSystemHH(system) {
   const patch = {};
   for (const [path, value] of leaves(system)) {
     const check = Object.hasOwn(CHECKS, path) ? CHECKS[path] : null;
-    if (!check) throw new Refused("not_allowed", "Quest Board can't write that part of an actor.");
+    if (!check) throw new Refused("not_allowed", "Wayside Table can't write that part of an actor.");
     if (!check(value)) throw new Refused("invalid", "A value of the character is malformed.");
     patch[`system.${path}`] = value;
   }
@@ -154,7 +154,7 @@ export function createHoneyHeistApplier(deps) {
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" } });
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     const ours = Boolean(qb(target)?.link);
-    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
+    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Wayside Table didn't make that actor.");
     const patch = { name: doc.name, ...checkSystemHH(doc.system), ...biographyPatch(target, checkSection(payload.biography)) };
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);

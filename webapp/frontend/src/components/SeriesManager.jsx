@@ -166,7 +166,7 @@ function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel
   const kept = could.filter((o) => o.rescheduled);
 
   const keepAll = unlisted
-    ? "The sessions it has already made stay as they are. Quest Board couldn’t list them."
+    ? "The sessions it has already made stay as they are. Wayside Table couldn’t list them."
     : could.length === 0
       ? "Nothing it has already made changes."
       : `${names(could)} stay${could.length === 1 ? "s" : ""} as ${could.length === 1 ? "it is" : "they are"}.`;
@@ -178,7 +178,7 @@ function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel
     ? ` ${names(kept)} ${kept.length === 1 ? "stays as you left it" : "stay as you left them"}.`
     : "";
   const moveSome = unlisted
-    ? "The ones you changed by hand stay as you left them. Quest Board couldn’t list which those are."
+    ? "The ones you changed by hand stay as you left them. Wayside Table couldn’t list which those are."
     : moves.length === 0
       ? "Nothing upcoming is left to move."
       : `${names(moves)} move${moves.length === 1 ? "s" : ""} too.${leftAlone}`;
@@ -268,7 +268,7 @@ function SeriesEdit({ series, occurrences, unlisted, timezone, onSaved, onCancel
 
       {save.failed && (
         <p className="form__err" role="alert">
-          <Icon name="warning" /> Quest Board didn’t save the change:{" "}
+          <Icon name="warning" /> Wayside Table didn’t save the change:{" "}
           {plainClause(save.error, reasonFor(save.error))}. The series is as it was.
         </p>
       )}
@@ -329,7 +329,7 @@ function StopSeries({ series, occurrences, unlisted, onClose, onDone }) {
         <Check
           label={
             unlisted
-              ? "Also cancel the upcoming sessions it made. Quest Board couldn’t list them."
+              ? "Also cancel the upcoming sessions it made. Wayside Table couldn’t list them."
               : `Also cancel the upcoming sessions it made (${names(could)})`
           }
           checked={alsoCancel}
@@ -339,7 +339,7 @@ function StopSeries({ series, occurrences, unlisted, onClose, onDone }) {
       )}
       {stop.failed && (
         <p className="form__err" role="alert">
-          <Icon name="warning" /> Quest Board didn’t stop the series:{" "}
+          <Icon name="warning" /> Wayside Table didn’t stop the series:{" "}
           {plainClause(stop.error, reasonFor(stop.error))}. The series is still running.
         </p>
       )}
@@ -380,7 +380,7 @@ export function TakeOut({ session, name, onClose, onDone }) {
       </p>
       {take.failed && (
         <p className="form__err" role="alert">
-          <Icon name="warning" /> Quest Board didn’t take it out of the series:{" "}
+          <Icon name="warning" /> Wayside Table didn’t take it out of the series:{" "}
           {plainClause(take.error, reasonFor(take.error))}. It’s still in the series.
         </p>
       )}

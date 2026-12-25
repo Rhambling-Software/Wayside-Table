@@ -170,7 +170,7 @@ it("says on the receipt when Undo is refused", async () => {
   renderIt();
   await userEvent.click(await screen.findByRole("button", { name: "Use it: Status Dead for Ysolde Marr" }));
   await userEvent.click(await screen.findByRole("button", { name: "Undo: Status Dead for Ysolde Marr" }));
-  expect(await screen.findByText("Quest Board couldn’t undo it. Try again. (That fact was edited since.)")).toBeInTheDocument();
+  expect(await screen.findByText("Wayside Table couldn’t undo it. Try again. (That fact was edited since.)")).toBeInTheDocument();
 });
 
 it("Change it… on Status offers the four values, prefilled, and sends the chosen one", async () => {
@@ -217,7 +217,7 @@ it("says on the row that failed, and every other button waits meanwhile", async 
   await userEvent.click(within(row).getByRole("button", { name: /^Use it/ }));
   for (const b of screen.getAllByRole("button", { name: /^Not this one/ })) expect(b).toBeDisabled();
   fail(Object.assign(new Error("down"), { status: 500 }));
-  expect(await within(row).findByText("Quest Board couldn’t write it. The suggestion is still here. Try again.")).toBeInTheDocument();
+  expect(await within(row).findByText("Wayside Table couldn’t write it. The suggestion is still here. Try again.")).toBeInTheDocument();
   expect(within(row).getByRole("button", { name: /^Use it/ })).toBeEnabled();
 });
 

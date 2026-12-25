@@ -45,10 +45,10 @@ export function nextSessionAfter(session, others) {
 }
 
 const FAILED = {
-  promote: "Quest Board couldn’t reach the wiki",
-  carry: "Quest Board couldn’t reach the shelf",
-  discard: "Quest Board couldn’t reach the shelf",
-  undo: "Quest Board couldn’t reach the shelf",
+  promote: "Wayside Table couldn’t reach the wiki",
+  carry: "Wayside Table couldn’t reach the shelf",
+  discard: "Wayside Table couldn’t reach the shelf",
+  undo: "Wayside Table couldn’t reach the shelf",
 };
 
 export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCards, onClose }) {
@@ -154,7 +154,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
               } else if (st.done === "promoted") {
                 acts = (
                   <span className="sw__done">
-                    <Icon name="good" /> Quest Board made a draft. {draftLink(st.entryId, "Review it")}
+                    <Icon name="good" /> Wayside Table made a draft. {draftLink(st.entryId, "Review it")}
                   </span>
                 );
               } else if (st.done === "carried") {

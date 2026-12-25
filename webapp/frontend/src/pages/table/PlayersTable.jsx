@@ -86,7 +86,7 @@ function Stale({ since }) {
       <Icon name="warning" />
       {/* Only the fact is a live region; the age ticks, and is not re-read. */}
       <span>
-        <span role="status">Quest Board lost the connection and is trying again.</span> What you see is from{" "}
+        <span role="status">Wayside Table lost the connection and is trying again.</span> What you see is from{" "}
         {agoWords(now * 1000 - since)}.
       </span>
     </div>
@@ -259,7 +259,7 @@ export function PlayersTable({ session, name, live, routed, title }) {
   } else if (reveals === null) {
     list = (
       <p className="stale stale--block" role="status">
-        <Icon name="warning" /> This page couldn’t reach Quest Board. Nothing has loaded yet, and it’s trying again.
+        <Icon name="warning" /> This page couldn’t reach Wayside Table. Nothing has loaded yet, and it’s trying again.
       </p>
     );
   } else if (reveals.length === 0) {

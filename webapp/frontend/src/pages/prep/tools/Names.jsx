@@ -1,6 +1,6 @@
 /**
  * The Names drawer (PR-103 to PR-112, IS-343, #1257): a kind, a style, and
- * ten names from Quest Board's own lists.
+ * ten names from Wayside Table's own lists.
  *
  * No AI makes the names. An AI, if the campaign has one, only writes a line
  * about a name the GM picks (Describe). The set is still a `names` run (#693),
@@ -205,7 +205,7 @@ export function NamesDrawer({ reopen }) {
         </Banner>
       )}
       {none ? (
-        <p className="names__empty">Quest Board has no names for {kindWord} yet.</p>
+        <p className="names__empty">Wayside Table has no names for {kindWord} yet.</p>
       ) : (
         <>
           <div className="drawer__acts">

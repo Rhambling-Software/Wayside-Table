@@ -133,7 +133,7 @@ async def _test_or_404(
     if test is None or test.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that bot test. Check the link and try again.",
+            detail="Wayside Table can't find that bot test. Check the link and try again.",
         )
     return test
 

@@ -315,7 +315,7 @@ function InviteLink({ campaignId, approval, compact = false }) {
 
   if (invites === null) {
     return load.failed ? (
-      <InlineError onRetry={load.retry}>Quest Board couldn’t load the invite links.</InlineError>
+      <InlineError onRetry={load.retry}>Wayside Table couldn’t load the invite links.</InlineError>
     ) : (
       <Busy>Fetching the invite links…</Busy>
     );
@@ -343,7 +343,7 @@ function InviteLink({ campaignId, approval, compact = false }) {
     return (
       <>
         {link}
-        {make.failed && <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>}
+        {make.failed && <InlineError onRetry={make.retry}>Wayside Table couldn’t make the link.</InlineError>}
       </>
     );
   }
@@ -368,7 +368,7 @@ function InviteLink({ campaignId, approval, compact = false }) {
           ? "Anyone with it can ask to join. You approve each person before they see anything."
           : "Anyone with it joins straight away."}
       </p>
-      {make.failed && <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>}
+      {make.failed && <InlineError onRetry={make.retry}>Wayside Table couldn’t make the link.</InlineError>}
       {url && (
         <div className="row-wrap">
           <Button size="sm" busy={make.busy} onClick={() => make.run()}>
@@ -494,8 +494,8 @@ const FOUNDRY_NOT_IN_WORLD = "Foundry: not in the world now";
 const FOUNDRY_BLOCK_TITLE = "Foundry characters";
 const FOUNDRY_NOT_REFRESHED = "not refreshed yet";
 const FOUNDRY_REFRESH = "Refresh characters";
-const FOUNDRY_ASKED = "Quest Board asked the Foundry world for its characters.";
-const FOUNDRY_REFRESH_FAILED = "Quest Board couldn’t ask the Foundry world.";
+const FOUNDRY_ASKED = "Wayside Table asked the Foundry world for its characters.";
+const FOUNDRY_REFRESH_FAILED = "Wayside Table couldn’t ask the Foundry world.";
 const FOUNDRY_LINK_TO = "Link to…";
 const FOUNDRY_LINK = "Link";
 const FOUNDRY_CHANGE = "Change";
@@ -503,7 +503,7 @@ const FOUNDRY_UNLINK = "Unlink";
 const FOUNDRY_CANCEL = "Cancel";
 const FOUNDRY_PICK_CHARACTER = "Choose a character";
 const FOUNDRY_PICK_ACTOR = "Choose a Foundry character";
-const FOUNDRY_LINK_FAILED = "Quest Board couldn’t change the link.";
+const FOUNDRY_LINK_FAILED = "Wayside Table couldn’t change the link.";
 /** "1 Foundry character isn't linked:" / "2 Foundry characters aren't linked:" */
 export const unlinkedLine = (n) =>
   n === 1 ? "1 Foundry character isn’t linked:" : `${n} Foundry characters aren’t linked:`;
@@ -512,7 +512,7 @@ export const FOUNDRY_USERS_TITLE = "Foundry users";
 export const FOUNDRY_USER_NOT_LINKED = "not linked to a member";
 export const FOUNDRY_USER_GM = "GM";
 export const FOUNDRY_PICK_MEMBER = "Choose a member";
-export const FOUNDRY_USER_LINK_FAILED = "Quest Board couldn’t link the Foundry user.";
+export const FOUNDRY_USER_LINK_FAILED = "Wayside Table couldn’t link the Foundry user.";
 /** How long to wait before asking again after a refresh was accepted. */
 const FOUNDRY_REFETCH_MS = 3000;
 export const FOUNDRY_NO_CHARACTERS =
@@ -729,7 +729,7 @@ function CharacterForm({ fields, setFields, entries, own, whose, existing, save,
             </>
           )
         )}
-        {save.failed && <InlineError>{plainError(save.error, "Quest Board couldn’t save the character.")}</InlineError>}
+        {save.failed && <InlineError>{plainError(save.error, "Wayside Table couldn’t save the character.")}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={save.busy}>
             {save.busy ? "Saving…" : "Save character"}
@@ -858,7 +858,7 @@ export default function Members() {
         );
       },
       role === "gm"
-        ? `Quest Board couldn’t make ${member.display_name} GM`
+        ? `Wayside Table couldn’t make ${member.display_name} GM`
         : `${member.display_name} is still GM`,
     );
 
@@ -870,7 +870,7 @@ export default function Members() {
         await removeMember(campaignId, member.user_id);
         patchMembers((list) => list.filter((m) => m.user_id !== member.user_id));
       },
-      `Quest Board couldn’t remove ${member.display_name}`,
+      `Wayside Table couldn’t remove ${member.display_name}`,
     );
 
   const answer = async (request, approve) => {
@@ -886,8 +886,8 @@ export default function Members() {
         return true;
       },
       approve
-        ? `Quest Board couldn’t approve ${request.display_name}`
-        : `Quest Board couldn’t decline ${request.display_name}`,
+        ? `Wayside Table couldn’t approve ${request.display_name}`
+        : `Wayside Table couldn’t decline ${request.display_name}`,
     );
     if (!answered || !approve) return;
     try {
@@ -897,7 +897,7 @@ export default function Members() {
     } catch {
       setFailure({
         said: `${request.display_name} is in, but isn’t in the list below yet`,
-        detail: "Quest Board couldn’t load the members again. Refresh the page to see them.",
+        detail: "Wayside Table couldn’t load the members again. Refresh the page to see them.",
       });
     }
   };
@@ -911,7 +911,7 @@ export default function Members() {
         patchMembers((list) => [...list, member]);
         setPanel(null);
       },
-      `Quest Board couldn’t add ${displayName}`,
+      `Wayside Table couldn’t add ${displayName}`,
     );
 
   const attach = (stub, userId, displayName) =>
@@ -927,7 +927,7 @@ export default function Members() {
         );
         setAsking(null);
       },
-      `Quest Board couldn’t attach ${stub.display_name} to ${displayName}`,
+      `Wayside Table couldn’t attach ${stub.display_name} to ${displayName}`,
     );
 
   /* One form at a time: opening another over unsaved changes asks first. */
@@ -1559,7 +1559,7 @@ export default function Members() {
                 changes until they do.
               </p>
               {offer.failed && (
-                <InlineError>{plainError(offer.error, "Quest Board couldn’t make the offer.")}</InlineError>
+                <InlineError>{plainError(offer.error, "Wayside Table couldn’t make the offer.")}</InlineError>
               )}
               <FormActions>
                 <Button
@@ -1600,7 +1600,7 @@ export default function Members() {
       id: "queued",
       kind: "quiet",
       title: "Erasure queued",
-      desc: `Quest Board is removing ${queued}’s voice from every recorded session. It continues if you leave this page.`,
+      desc: `Wayside Table is removing ${queued}’s voice from every recorded session. It continues if you leave this page.`,
     });
   }
   if (failure) {
@@ -1685,7 +1685,7 @@ export default function Members() {
       {load.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load who’s at this table"
+          title="Wayside Table couldn’t load who’s at this table"
           actions={
             <Button size="sm" onClick={load.retry}>
               Try again
@@ -1991,7 +1991,7 @@ export default function Members() {
         onConfirm={() => drop.run(asking.member, asking.character)}
       >
         {drop.failed && (
-          <InlineError>{plainError(drop.error, "Quest Board couldn’t delete the character.")}</InlineError>
+          <InlineError>{plainError(drop.error, "Wayside Table couldn’t delete the character.")}</InlineError>
         )}
       </Modal>
       )}
@@ -2061,7 +2061,7 @@ export default function Members() {
         </p>
         {erase.failed && (
           <InlineError>
-            {plainError(erase.error, "Quest Board couldn’t start the erasure. Nothing has changed. Try again.")}
+            {plainError(erase.error, "Wayside Table couldn’t start the erasure. Nothing has changed. Try again.")}
           </InlineError>
         )}
       </Modal>

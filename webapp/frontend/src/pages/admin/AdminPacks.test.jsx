@@ -45,7 +45,7 @@ vi.mock("../../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
 }));
 
-const AFFIRMATION = { version: "3", text: "I confirm this is Quest Board's own." };
+const AFFIRMATION = { version: "3", text: "I confirm this is Wayside Table's own." };
 
 function renderPage() {
   render(
@@ -196,7 +196,7 @@ describe("sheet definitions", () => {
     sheetsApi.fetchAdminSheetDefinitions.mockRejectedValueOnce(new Error("boom")).mockResolvedValue(DEFINITIONS);
     const user = userEvent.setup();
     renderPage();
-    expect(await screen.findByText("Quest Board couldn’t load the sheet definitions.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load the sheet definitions.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Try again/ }));
     expect(await screen.findByText("Built in")).toBeInTheDocument();
   });

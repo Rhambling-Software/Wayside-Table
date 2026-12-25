@@ -41,7 +41,7 @@ function Waiting({ isGm, gmName, session, routed }) {
   if (isGm) {
     return (
       <>
-        {session.has_summary && <p>Quest Board has transcribed the recording, and the summary is ready for you.</p>}
+        {session.has_summary && <p>Wayside Table has transcribed the recording, and the summary is ready for you.</p>}
         <Button variant="primary" size="sm" className="qb-week__after" {...routed(`/sessions/${session.session_id}`)}>
           <Icon name="suggestions" />
           Review the session

@@ -1,4 +1,4 @@
-// The world's player characters, sent to Quest Board on request (#8).
+// The world's player characters, sent to Wayside Table on request (#8).
 // Contract: docs/design/foundry-members.md, "The socket". No Foundry globals in
 // here: the world is reached through injected functions, so the tests drive
 // every path with fakes.
@@ -108,7 +108,7 @@ export function createMembers(deps) {
       const id = actor.id;
       if (typeof id !== "string" || !id || id.length > ID_MAX) continue;
       const { names, ids } = owners(actor, byId);
-      // An actor Quest Board made is the GM's until someone gives its player
+      // An actor Wayside Table made is the GM's until someone gives its player
       // Owner (the module never writes ownership): it is still the table's.
       if (names.length === 0 && !actor.flags?.["quest-board"]?.link) continue;
       const values = {};

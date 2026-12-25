@@ -2,7 +2,7 @@
 
 Two rules (security review of #5): pairing cannot revoke a colleague's token by
 claiming their Foundry user id, and a token stops working when its campaign is
-deleted or the Quest Board GM who paired it is no longer a GM.
+deleted or the Wayside Table GM who paired it is no longer a GM.
 """
 
 from datetime import datetime, timezone

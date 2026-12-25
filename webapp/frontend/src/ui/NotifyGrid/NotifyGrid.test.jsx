@@ -84,13 +84,13 @@ describe("NotifyGrid", () => {
   });
 
   it("amends the narrow-screen note for a row whose in-app column is not \"Always\" (D232)", () => {
-    // The hidden-on-phone "In Quest Board" column says "Always" for every
+    // The hidden-on-phone "In Wayside Table" column says "Always" for every
     // ordinary row and "On Home" for the star-and-wish one; the note that
     // stands in for that column on a narrow screen has to say so too, or a
     // phone reads "always" for a row that plainly is not.
     const { rerender } = render(<NotifyGrid rows={ROWS} />);
     expect(
-      screen.getByText("Everything also comes to the bell in Quest Board, always."),
+      screen.getByText("Everything also comes to the bell in Wayside Table, always."),
     ).toBeInTheDocument();
 
     const rows = [
@@ -106,7 +106,7 @@ describe("NotifyGrid", () => {
     ];
     rerender(<NotifyGrid rows={rows} />);
     expect(
-      screen.getByText("Everything also comes to the bell in Quest Board, except One star, one wish (On Home)."),
+      screen.getByText("Everything also comes to the bell in Wayside Table, except One star, one wish (On Home)."),
     ).toBeInTheDocument();
 
     // An explicit `note` always wins.

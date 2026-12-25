@@ -1,4 +1,4 @@
-"""What a pack file may hold that Quest Board can't store (#1744).
+"""What a pack file may hold that Wayside Table can't store (#1744).
 
 PostgreSQL refuses a NUL in text and JSON, a lone surrogate can't be encoded at
 all, and NaN and Infinity aren't JSON. Python's own reader accepts all four, so
@@ -41,7 +41,7 @@ MAX_FILENAME_BYTES = 200
 _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 DAMAGED = (
-    "This file is damaged, or holds something Quest Board can't read. Check that "
+    "This file is damaged, or holds something Wayside Table can't read. Check that "
     "it opens on your own computer, then upload it again."
 )
 LOCKED = (

@@ -30,7 +30,7 @@ async def _run_session_or_404(
     if owner != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session in this campaign.",
+            detail="Wayside Table can't find that session in this campaign.",
         )
     return session_id
 

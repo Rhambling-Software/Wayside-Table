@@ -1,7 +1,7 @@
 // The part of a piece of Foundry HTML the players can read. Foundry keeps text
 // for the GM inside otherwise public HTML and leaves it out only when it draws
 // the page: a secret block that has not been revealed, and an element marked
-// with who may see it. Text sent to Quest Board is read from the source, so it
+// with who may see it. Text sent to Wayside Table is read from the source, so it
 // goes through here before its tags are stripped. No Foundry globals and no
 // DOM: the tests run it as it is.
 //

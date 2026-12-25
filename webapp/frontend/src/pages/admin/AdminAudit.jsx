@@ -246,7 +246,7 @@ export default function AdminAudit() {
       </Section>
       <Section>
         {load.failed ? (
-          <Banner kind="warn" title="Quest Board couldn’t load the log" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+          <Banner kind="warn" title="Wayside Table couldn’t load the log" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
         ) : load.status !== "done" ? (
           <Busy>Loading the log…</Busy>
         ) : entries.length === 0 ? (

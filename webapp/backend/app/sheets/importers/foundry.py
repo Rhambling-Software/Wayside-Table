@@ -1,4 +1,4 @@
-"""Reading a Foundry pf2e actor's build into a Quest Board sheet (#1249).
+"""Reading a Foundry pf2e actor's build into a Wayside Table sheet (#1249).
 
 Pure, like the Pathbuilder importer beside it: the build projection the
 module reported (``app.foundry.adapters.pf2e_character.project_build``) and

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — redesign prototype</title>
+<title>Wayside Table — redesign prototype</title>
 <style>
 :root{
   --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
@@ -55,9 +55,9 @@ span.card{color:var(--ink-2);border-style:dashed}
 </head>
 <body>
 <div class="wrap">
-  <div class="eyebrow">Quest Board · redesign</div>
+  <div class="eyebrow">Wayside Table · redesign</div>
   <h1>The prototype area</h1>
-  <p>This is where the redesign gets built up screen by screen, ahead of it becoming the real app. It shares nothing with Quest Board itself and holds no real session data. Every catalogued surface is drawn: 107 surfaces across seventeen pages, lane 9 the last of them.</p>
+  <p>This is where the redesign gets built up screen by screen, ahead of it becoming the real app. It shares nothing with Wayside Table itself and holds no real session data. Every catalogued surface is drawn: 107 surfaces across seventeen pages, lane 9 the last of them.</p>
 
   <h2 id="standing">Where the review stands</h2>
   <p>As of 26 September. <span class="chip chip--ok">Reviewed</span> means you have looked and any changes you asked for are in. <span class="chip chip--wait">Not started</span> means there is nothing to look at yet. <span class="chip chip--open">Question open</span> means there is something below with your name on it — right now, nothing.</p>
@@ -68,10 +68,10 @@ span.card{color:var(--ink-2);border-style:dashed}
       <tr><td><a href="prototype/lane6e">6e · Browsing the rules (v4.7.0)</a></td><td><span class="chip">Built, 30 Oct</span> Stage 1 of 4 of browsing the rules (#1240): the kinds with counts, a kind as an A&ndash;Z list with its filters, a phone, and the empty and failed states.</td><td class="soft">Everything: it is new. Four questions at the bottom.</td></tr>
       <tr><td><a href="prototype/lane6f">6f · The rules library (v4.7.0)</a></td><td><span class="chip">Decided, 31 Oct</span> Stage 2 of 4 (#1241): the server&rsquo;s rules library outside any campaign, a record opened, Browse on each pack in Admin, a phone, and nothing loaded.</td><td class="soft">Decided (D305&ndash;D309); being built.</td></tr>
       <tr><td><a href="prototype/lane6g">6g · Each system’s filters (v4.7.0)</a></td><td><span class="chip">Decided, 2 Nov</span> Stage 3 of 4 (#1242): PF2e spells, creatures and equipment, 5e spells and equipment, and a phone.</td><td class="soft">Decided (D310&ndash;D313); being built.</td></tr>
-      <tr><td><a href="prototype/lane6l">6l · Names in Prep (v4.7.0)</a></td><td><span class="chip chip--warn">New, 3 Nov</span> #1257: Prep’s Names drawer draws from Quest Board’s own lists, by kind and style, never repeating a name in a campaign; an AI only describes a name you pick.</td><td class="soft">For review: three questions.</td></tr>
+      <tr><td><a href="prototype/lane6l">6l · Names in Prep (v4.7.0)</a></td><td><span class="chip chip--warn">New, 3 Nov</span> #1257: Prep’s Names drawer draws from Wayside Table’s own lists, by kind and style, never repeating a name in a campaign; an AI only describes a name you pick.</td><td class="soft">For review: three questions.</td></tr>
       <tr><td><a href="prototype/lane6j">6j · Facts the session may have changed (v4.7.0)</a></td><td><span class="chip chip--warn">New, 3 Nov</span> #1280: after a session, the self-hosted model suggests changes to a page’s Status, Allegiances, Ruler, Leader or Owner, each with the words from the recording, for the GM to use, change or turn down.</td><td class="soft">For review: four questions.</td></tr>
       <tr><td><a href="prototype/lane6k">6k · Fill it in (after 4.7.0)</a></td><td><span class="chip chip--warn">New, 3 Nov</span> #1328: roll a page’s empty facts offline, and the people and places they point to; a whole company from its size and trade; from the editor, the names page and the table.</td><td class="soft">For review: four questions.</td></tr>
-      <tr><td><a href="prototype/lane6i">6i · The page’s infobox (v4.7.0)</a></td><td><span class="chip chip--warn">New, 3 Nov</span> #1279: a title bar, a picture or map with a caption, suggested facts by page type and game system, and facts Quest Board already knows filled in.</td><td class="soft">For review: the field lists and four questions.</td></tr>
+      <tr><td><a href="prototype/lane6i">6i · The page’s infobox (v4.7.0)</a></td><td><span class="chip chip--warn">New, 3 Nov</span> #1279: a title bar, a picture or map with a caption, suggested facts by page type and game system, and facts Wayside Table already knows filled in.</td><td class="soft">For review: the field lists and four questions.</td></tr>
       <tr><td><a href="prototype/lane6h">6h · Browse where it’s used (v4.7.0)</a></td><td><span class="chip">Decided, 2 Nov</span> Stage 4 of 4 (#1243): the sheet’s pickers open on what fits, Prep’s drawer browses, and Find at the table.</td><td class="soft">Decided (D314&ndash;D317); being built.</td></tr>
       <tr><td><a href="prototype/lane1c">1c · The public pages</a></td><td><span class="chip chip--ok">Reviewed 20–21 Sep</span> Second look applied: Licences &amp; notices reworded; the numbers, the themed stops and the setup reminder confirmed; every proposal accepted.</td><td class="soft">Nothing. The reworded licences page is worth a glance.</td></tr>
       <tr><td><a href="prototype/lane8">8 · Outside the app</a></td><td><span class="chip chip--ok">Reviewed 20 and 26 Sep</span> On 26 Sep the build of lane 10 (#736) drew what D124 and D149 to D171 added; its questions, O18 to O29, were answered the same day as D221 to D232, and the Discord settings redrawn with pickers (D226).</td><td class="soft">Nothing. The pickers are new since your answer.</td></tr>
@@ -94,12 +94,12 @@ span.card{color:var(--ink-2);border-style:dashed}
 
   <h2 id="questions">Questions for you</h2>
   <div class="note">
-    <p><b>None open.</b> Your answers of 21 September are all recorded: Q1 to Q10 as D68 to D73, Q11 to Q14 as the confirmation of D74, D76 and D77, and Q15 as D85 amended (rolling during play is Foundry's, not Quest Board's). Every proposal made while drawing is accepted, and every lane is reviewed.</p>
+    <p><b>None open.</b> Your answers of 21 September are all recorded: Q1 to Q10 as D68 to D73, Q11 to Q14 as the confirmation of D74, D76 and D77, and Q15 as D85 amended (rolling during play is Foundry's, not Wayside Table's). Every proposal made while drawing is accepted, and every lane is reviewed.</p>
     <p><b>From the build, answered 23 September:</b> B1 to B13, the questions the first three build lanes left open. Three change what the product does and are recorded as decisions: <b>D91</b> (a played session's row in the sessions list carries one line of recap, and the list's filter covers it), <b>D92</b> (an invite link can be set never to expire; the default stays 7 days) and <b>D93</b> (the owner sees Settings even as a plain player, with only the sections that are theirs). The rest &mdash; what to build when, and the departures made while building, all ratified &mdash; are on #729.</p>
     <p><b>From the build, answered 24 September:</b> <b>D94</b> (erasing a member never regenerates summaries; recaps stay as written) and L1 to L10, the questions lane 4's survey raised about the session pages, recorded as <b>D95</b> to <b>D104</b>:</p>
     <ul style="margin:.4em 0 .6em 1.2em;padding:0">
         <li>one approval;</li>
-        <li>the summary reaches Discord only once it is approved, and the table's accuracy check moves into Quest Board;</li>
+        <li>the summary reaches Discord only once it is approved, and the table's accuracy check moves into Wayside Table;</li>
         <li>no note is ever hidden from the GMs, and the table note keeps its history;</li>
         <li>the automatic journal entry stops;</li>
         <li>a moved session re-asks everyone, and moves the series' later sessions with it (#804);</li>
@@ -137,7 +137,7 @@ span.card{color:var(--ink-2);border-style:dashed}
   <p>The twelve pages anyone can reach without an account: the front door, sign in, an invitation, a shared analytics page, Help, licences and notices, not found and the crash screens, setting up a new server, the Discord link pages, the accessibility statement, and privacy.</p>
 
   <p class="lane"><a class="card" href="prototype/lane8">Lane 8 — outside the app</a><span class="chip chip--ok">Reviewed 26 Sep</span></p>
-  <p>Everything Quest Board says where it doesn't own the screen: the campaign's Discord channel, slash commands, reactions and direct messages, email, calendars, and the installed app. Since 26 September it also draws lane 10's additions: Test the bot, the pages an email opens, Discord DMs on the notification grid, the voice channel, and an announcement nobody could post.</p>
+  <p>Everything Wayside Table says where it doesn't own the screen: the campaign's Discord channel, slash commands, reactions and direct messages, email, calendars, and the installed app. Since 26 September it also draws lane 10's additions: Test the bot, the pages an email opens, Discord DMs on the notification grid, the voice channel, and an announcement nobody could post.</p>
 
   <p class="lane"><a class="card" href="prototype/lane7">Lane 7 — Admin</a><span class="chip chip--ok">Reviewed 20–21 Sep</span></p>
   <p>The server itself: what the public pages say about it, accounts and its owner, every campaign, retention and recordings, backups, content packs and rightsholder notices, the AI models, Discord and email, the hosted service's prices, the instance's health, and the audit log.</p>
@@ -174,7 +174,7 @@ span.card{color:var(--ink-2);border-style:dashed}
   <p>One page through five lives: proposed while people vote on a time, confirmed, cancelled, and afterwards the transcript, summary and record of what happened — plus the notes three different audiences keep on it.</p>
 
   <p class="lane"><a class="card" href="prototype/lane2c">Lane 2c — the rest of a campaign</a><span class="chip chip--ok">Reviewed 18–21 Sep</span></p>
-  <p>The series, the storyline, the highlights and the analytics, and the patterns every page shares when something goes wrong — including how errors sound and how Quest Board talks.</p>
+  <p>The series, the storyline, the highlights and the analytics, and the patterns every page shares when something goes wrong — including how errors sound and how Wayside Table talks.</p>
 
   <p class="lane"><a class="card" href="prototype/lane2b">Lane 2b — the rest of Settings</a><span class="chip chip--ok">Settled 17 Sep</span></p>
   <p>The seven settings sections lane 2 did not draw — invites, ownership, recording and AI, the wiki's permissions, content packs, Foundry, and archiving or deleting the campaign — plus how you move between all nine, and the parts of General lane 2 left out.</p>

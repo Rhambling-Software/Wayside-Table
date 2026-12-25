@@ -177,7 +177,7 @@ export default function ConfirmedView({
           <Banner
             kind="warn"
             className="sess__said"
-            title="Quest Board couldn’t load who is coming"
+            title="Wayside Table couldn’t load who is coming"
             actions={
               <Button size="sm" onClick={() => load.retry().then((r) => r && setRsvps(r))}>
                 Try again

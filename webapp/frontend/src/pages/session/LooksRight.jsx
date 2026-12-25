@@ -75,7 +75,7 @@ export default function LooksRight({ session, gmName, onChanged }) {
         <Banner
           kind="warn"
           className="sess__said"
-          title="Quest Board couldn’t save your answer"
+          title="Wayside Table couldn’t save your answer"
           actions={
             <Button size="sm" onClick={answer.retry}>
               Try again

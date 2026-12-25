@@ -249,7 +249,7 @@ async def test_a_stale_save_is_a_409_carrying_the_other_windows_sheet(
     assert "another window" in body["detail"]
     assert body["current"]["version"] == 2
     assert body["current"]["want"] == "From the phone."
-    # Quest Board didn't save over it.
+    # Wayside Table didn't save over it.
     sheet = await db.scalar(
         select(PrepSheet).where(PrepSheet.session_id == confirmed_session.id)
     )

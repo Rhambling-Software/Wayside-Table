@@ -354,7 +354,7 @@ async def take_back_reveal(
 def validate_shown(data: Any) -> dict | None:
     """``{kind, title, text, image}`` from a ``handout_shown`` event, or None.
     The text is plain and cut; an image is kept only as an ``https:`` address
-    (anything else, such as a path inside the world, is dropped: Quest Board
+    (anything else, such as a path inside the world, is dropped: Wayside Table
     cannot open it and never fetches it)."""
     if not isinstance(data, dict) or data.get("kind") not in ("journal", "image"):
         return None

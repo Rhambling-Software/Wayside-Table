@@ -83,7 +83,7 @@ DOC_ACTOR = "Actor"
 DOC_JOURNAL = "JournalEntry"
 #: What a page, a creature or a generated NPC is sent as.
 SEND_KINDS = ("create_actor", "update_actor", "create_journal", "update_journal")
-#: Failures that are only Quest Board giving up waiting (#1443, #1776).
+#: Failures that are only Wayside Table giving up waiting (#1443, #1776).
 GAVE_UP = ("no_answer", "expired")
 JOURNAL_KINDS = ("create_journal", "update_journal", "show_journal")
 RESULT_ERROR_CODES = ("invalid", "not_allowed", "foundry_error")
@@ -92,7 +92,7 @@ ACTIVE = ("queued", "sent")
 MSG_NO_WORLD = "Pair a Foundry world in Settings first."
 MSG_CANT = "Foundry can't take this as an actor."
 MSG_TOO_BIG = "This is too large to send to Foundry."
-MSG_NOT_FOUND = "Quest Board can't find that in this campaign."
+MSG_NOT_FOUND = "Wayside Table can't find that in this campaign."
 MSG_ONLY_QUEUED = "You can cancel only something that's still waiting."
 MSG_PAGE_GONE = "The page is gone, so it wasn't sent."
 MSG_NEWER = "The page changed, so the newer one was sent."
@@ -874,7 +874,7 @@ async def _unanswered_link(
 
 
 def _gave_up(cmd: FoundryCommand) -> bool:
-    """Whether *cmd* went to Foundry and failed only because Quest Board
+    """Whether *cmd* went to Foundry and failed only because Wayside Table
     stopped waiting for the answer."""
     return (
         cmd.status == "failed" and cmd.error_code in GAVE_UP and (cmd.attempts or 0) > 0
@@ -882,7 +882,7 @@ def _gave_up(cmd: FoundryCommand) -> bool:
 
 
 def _as_update(built: Built) -> tuple[str, dict[str, Any]]:
-    """*built* for a source that may be in Foundry without Quest Board knowing.
+    """*built* for a source that may be in Foundry without Wayside Table knowing.
     The module does nothing for a create whose link it holds; an update finds
     the document by its link, and makes it if there is none."""
     payload = dict(built.payload)
@@ -1436,7 +1436,7 @@ async def apply_result(
     campaign's, or is not waiting for an answer.
 
     A command failed for ``no_answer``, or that expired after it went out, still
-    takes its answer: that failure is only Quest Board giving up waiting, and
+    takes its answer: that failure is only Wayside Table giving up waiting, and
     the work may well have landed in Foundry (#1443: a character send that
     outlasted five waits; #1776)."""
     cmd = (

@@ -269,7 +269,7 @@ function NewHandoutDialog({ open, onClose, onMade, campaignId, gm }) {
       onMade?.(entry);
       onClose();
     } catch (err) {
-      setError(err?.message || "Quest Board couldn’t add it. Try again.");
+      setError(err?.message || "Wayside Table couldn’t add it. Try again.");
     } finally {
       setBusy(false);
     }
@@ -349,7 +349,7 @@ export default function Handouts() {
       await run();
       taking.moveOn();
     } catch (err) {
-      setTakeError(err?.message || "Quest Board couldn’t take it back. Try again.");
+      setTakeError(err?.message || "Wayside Table couldn’t take it back. Try again.");
     } finally {
       setTakeBusy(false);
     }

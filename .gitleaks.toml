@@ -1,4 +1,4 @@
-# gitleaks configuration for Quest Board.
+# gitleaks configuration for Wayside Table.
 #
 # Extends the default ruleset rather than replacing it — every built-in rule
 # still applies. This file exists only to silence findings that are provably
@@ -13,7 +13,7 @@
 # Add to this file ONLY when the value is demonstrably not a live credential,
 # and say why in the description. If in doubt, rotate instead of allowlisting.
 
-title = "Quest Board"
+title = "Wayside Table"
 
 [extend]
 useDefault = true
@@ -54,7 +54,7 @@ paths = ['''^\.env\.e2e$''']
 description = """
 Rules-pack record keys and pack keys (#132).
 
-Open5e and Quest Board's own content packs identify each record with a slug,
+Open5e and Wayside Table's own content packs identify each record with a slug,
 written as `"key": "srd-2024_javelin"` or `"key": "qb-pf2e-characters"`.
 The generic-api-key rule reads any long value after a field named `key` as a
 credential. These are public identifiers printed in the SRD data and in our

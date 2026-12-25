@@ -5,7 +5,7 @@ import { Crashed } from "../pages/Crashed.jsx";
  * Catches unhandled render errors above the router and shows the crash screen.
  *
  * Wrapped round `<App />` in `main.jsx`, which is above `RouterProvider`, so
- * what it catches is a Quest Board that never started: `ThemeProvider`, the
+ * what it catches is a Wayside Table that never started: `ThemeProvider`, the
  * router's own construction, anything at module scope that threw on the way
  * in. A route's own render error does not reach here at all — a data router
  * catches that first and hands it to `RouteError` in App.jsx (#464).

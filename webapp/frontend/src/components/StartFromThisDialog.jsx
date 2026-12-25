@@ -47,7 +47,7 @@ function sayWhy(error, mode) {
   }
   if (error?.status === 403) return "Only a GM of this campaign can do this.";
   if (typeof error?.message === "string" && error.fromJob) return error.message;
-  return mode === "clone" ? "Quest Board didn’t start the campaign and changed nothing. Try again." : "Quest Board didn’t make the file. Try again.";
+  return mode === "clone" ? "Wayside Table didn’t start the campaign and changed nothing. Try again." : "Wayside Table didn’t make the file. Try again.";
 }
 
 export function StartFromThisDialog({ open, onClose, campaign, mode }) {
@@ -233,7 +233,7 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
         </div>
       )}
       {!setup && !loadFailed && <Busy>Loading the choices…</Busy>}
-      {loadFailed && <InlineError>Quest Board couldn’t load the choices. Close this and try again.</InlineError>}
+      {loadFailed && <InlineError>Wayside Table couldn’t load the choices. Close this and try again.</InlineError>}
       {setup && !made && (
         <div className="qb-start__body">
           {clone && (

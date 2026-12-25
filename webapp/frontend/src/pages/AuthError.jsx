@@ -18,7 +18,7 @@ import { PublicPage } from "../shell/PublicPage.jsx";
 /* Said when the provider said nothing we were given. "We were not told what"
    is the honest version: the flow failed somewhere neither side narrated. */
 const NO_REASON =
-  "Sign-in failed, and Quest Board doesn’t know why. Try again. If it keeps happening, tell " +
+  "Sign-in failed, and Wayside Table doesn’t know why. Try again. If it keeps happening, tell " +
   "whoever runs this server.";
 
 export default function AuthError() {

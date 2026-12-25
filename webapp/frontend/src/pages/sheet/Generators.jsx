@@ -369,7 +369,7 @@ export function RollMethod({ campaignId, definition, generator, paths, method, m
           {last ? "Roll again" : method.kind === "fixed" ? "Take it" : "Roll the dice"}
         </Button>
       )}
-      {roll.failed && <InlineError onRetry={roll.error?.status === 409 ? undefined : roll.retry}>{roll.error?.message ?? "Quest Board couldn’t roll the dice."}</InlineError>}
+      {roll.failed && <InlineError onRetry={roll.error?.status === 409 ? undefined : roll.retry}>{roll.error?.message ?? "Wayside Table couldn’t roll the dice."}</InlineError>}
       {last && (
         <div className="sc__scroll">
           <table className="tbl cs__tbl">

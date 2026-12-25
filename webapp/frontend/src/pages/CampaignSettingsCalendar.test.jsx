@@ -69,7 +69,7 @@ describe("Settings → Calendar, with no calendar", () => {
   it("says your campaigns didn't load, not that you run none (#1687)", async () => {
     renderPage();
     api.fetchCampaigns.mockRejectedValue(new Error("lost"));
-    expect(await screen.findByText("Quest Board couldn’t load your campaigns.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load your campaigns.")).toBeInTheDocument();
     expect(screen.queryByText("You run no other campaign.")).toBeNull();
   });
 
@@ -116,7 +116,7 @@ describe("Settings → Calendar, with no calendar", () => {
   });
 
   it("reads a calendar file, and refuses anything else", () => {
-    expect(readCalendarFile("nope").error).toMatch(/isn’t a Quest Board calendar/);
+    expect(readCalendarFile("nope").error).toMatch(/isn’t a Wayside Table calendar/);
     expect(readCalendarFile(JSON.stringify({ format: "other", definition: {} })).error).toBeTruthy();
     const doc = { format: "questboard-calendar", version: 1, definition: HARPTOS };
     expect(readCalendarFile(JSON.stringify(doc)).document.definition.name).toBe("Test Harptos");

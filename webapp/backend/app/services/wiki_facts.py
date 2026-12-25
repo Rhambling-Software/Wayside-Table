@@ -1,4 +1,4 @@
-"""A page's suggested facts, and the values Quest Board already knows (#1279).
+"""A page's suggested facts, and the values Wayside Table already knows (#1279).
 
 ``suggested_facts.json`` lists, per game system (``pf2e``, ``dnd5e``,
 ``generic``) and per page type, the facts a page of that type starts with

@@ -73,7 +73,7 @@ async def submit_vote(
     if slot is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that time. Check the link and try again.",
+            detail="Wayside Table can't find that time. Check the link and try again.",
         )
     vote = await vote_service.upsert_vote(db, slot, current_user.id, body.availability)
     # Committed before the notification is queued: the bot reads the tally
@@ -113,6 +113,6 @@ async def remove_vote(
     if slot is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that time. Check the link and try again.",
+            detail="Wayside Table can't find that time. Check the link and try again.",
         )
     await vote_service.delete_vote(db, slot, current_user.id)

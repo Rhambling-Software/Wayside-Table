@@ -38,7 +38,7 @@ def vote_opened_at(session: Session) -> datetime:
 
 
 def vote_closes_at(session: Session) -> datetime | None:
-    """When Quest Board is due to close the vote, or None when it won't.
+    """When Wayside Table is due to close the vote, or None when it won't.
 
     None too once that time has passed: a vote still open then had nobody free
     and waits for the GM (D405). The time is settled when the vote opens, so

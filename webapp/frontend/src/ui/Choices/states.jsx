@@ -16,7 +16,7 @@ const START = [
   {
     value: "import",
     title: "Import a file",
-    description: "A campaign exported from this or another Quest Board.",
+    description: "A campaign exported from this or another Wayside Table.",
   },
 ];
 

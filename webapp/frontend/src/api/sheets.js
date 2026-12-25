@@ -30,7 +30,7 @@ export const fetchSheetResources = (campaignId, sheetId, { sinceRev, ...options 
     { cache: false, ...options },
   );
 
-/** Route #11: where the Quest Board JSON export is (an attachment, so a plain link). */
+/** Route #11: where the Wayside Table JSON export is (an attachment, so a plain link). */
 export const sheetExportUrl = (campaignId, sheetId) =>
   `${campaignBase(campaignId)}/sheets/${sheetId}/export?format=questboard`;
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board · company roller</title>
+<title>Wayside Table · company roller</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 :root{
@@ -99,7 +99,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
 <div class="wrap">
 <header>
   <h1>Rate generated companies</h1>
-  <p>Quest Board is getting a “fill it in” button: roll a whole business offline, from tables, without AI. Each trade is a recipe: its sizes, who runs it, which jobs it needs, what it does. Your ratings decide which recipes are kept.</p>
+  <p>Wayside Table is getting a “fill it in” button: roll a whole business offline, from tables, without AI. Each trade is a recipe: its sizes, who runs it, which jobs it needs, what it does. Your ratings decide which recipes are kept.</p>
   <h2 class="steps-h">How to review</h2>
   <ol class="steps">
     <li>Enter your name below.</li>
@@ -362,7 +362,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   $("savebtn").addEventListener("click", function () { clearTimeout(timer); save(true); });
   copyBtn.addEventListener("click", function () {
     var d = collect();
-    var lines = ["Quest Board company roller — " + (d.name || "(no name)")];
+    var lines = ["Wayside Table company roller — " + (d.name || "(no name)")];
     D.TRADES.forEach(function (t) {
       if (d.marks[t.id]) lines.push(t.label + (d.marks[t.id] === "up" ? " rings true" : " does not ring true"));
       if (d.notes[t.id]) lines.push(t.label + " note: " + d.notes[t.id]);

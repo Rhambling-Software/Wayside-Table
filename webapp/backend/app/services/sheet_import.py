@@ -14,8 +14,8 @@ the database and the campaign:
   sheet or updates it. Re-importing updates the same sheet when the
   provenance (``source_ref``) matches (D82); a sheet that is not from this
   tool is replaced only on the person's say-so, and its history keeps it;
-* the numbers the other tool worked out (AC, saves…), held against what Quest
-  Board works out from the imported sheet, so a difference is said, not hidden.
+* the numbers the other tool worked out (AC, saves…), held against what Wayside
+  Table works out from the imported sheet, so a difference is said, not hidden.
 
 Nothing here calls the other tool: its server answers servers with a challenge
 page, so the player's browser fetches the JSON and posts it.
@@ -67,7 +67,7 @@ READ_TIMEOUT = 30
 #: request is told to try again (503) instead of queueing without bound.
 READ_WORKERS = 2
 MAX_READS = 4
-BUSY = "Quest Board is busy reading other files. Try again in a moment."
+BUSY = "Wayside Table is busy reading other files. Try again in a moment."
 HAS_A_PAGE = "That character already has a page. Open its sheet and import from there."
 _reads_lock = threading.Lock()
 _reads = 0
@@ -116,9 +116,7 @@ async def _read_off_loop(read, mapping):
 NOT_PF2E = "Pathbuilder builds are for Pathfinder 2e, and this campaign plays {system}."
 #: The systems whose character definition reads a Foundry build projection.
 FOUNDRY_SYSTEMS = frozenset({"pf2e", "dnd5e", "honeyheist"})
-NOT_READ = (
-    "Quest Board couldn’t read that character file. Export it again and try once more."
-)
+NOT_READ = "Wayside Table couldn’t read that character file. Export it again and try once more."
 NOT_A_PC = "Only a player character's page takes a Pathbuilder character."
 NOT_ALLOWED = "Only a GM or the character's player can import a character."
 REPLACE_FIRST = (
@@ -466,7 +464,7 @@ def _foundry_removed(
     locked: Callable[[str], bool],
 ) -> int:
     """Rows that were in Foundry at the last sync and are not now go from the
-    sheet; a row only Quest Board has (not yet sent) stays."""
+    sheet; a row only Wayside Table has (not yet sent) stays."""
     fields = {d.field for d in result.entries} | set(baseline)
     keep: list[dict] = []
     gone = 0
@@ -609,7 +607,7 @@ async def run(
     else:
         entry = await sheet_service._readable_page(db, campaign_id, entry_id, viewer)
         if entry is None:
-            raise SheetError("Quest Board can't find that page.", 404)
+            raise SheetError("Wayside Table can't find that page.", 404)
         entry_type = getattr(entry.entry_type, "value", entry.entry_type)
         if defs.PAGE_KINDS.get(str(entry_type)) != "character":
             raise SheetError(NOT_A_PC, 422)
@@ -728,11 +726,11 @@ async def run(
     if off:
         result.report.warn(
             f"{len(off)} of {len(checks)} numbers Pathbuilder worked out differ "
-            "from what Quest Board works out from this sheet: "
+            "from what Wayside Table works out from this sheet: "
             + ", ".join(
                 f"{c['label']} ({c['theirs']} against {c['ours']})" for c in off[:8]
             )
-            + ". Items and feats Quest Board has no rules for, or bonuses it "
+            + ". Items and feats Wayside Table has no rules for, or bonuses it "
             "doesn't model, are the usual cause."
         )
 

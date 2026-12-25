@@ -96,7 +96,7 @@ function SaveWithBlock({ npc }) {
   if (state.step === "draft_failed") {
     return (
       <Failed onRetry={() => draft(state.entry)}>
-        {page} is in the wiki; Quest Board couldn’t draft the block{state.why ? `: ${state.why.replace(/\.?\s*$/, ".")}` : "."}
+        {page} is in the wiki; Wayside Table couldn’t draft the block{state.why ? `: ${state.why.replace(/\.?\s*$/, ".")}` : "."}
       </Failed>
     );
   }

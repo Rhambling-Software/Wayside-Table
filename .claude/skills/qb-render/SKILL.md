@@ -1,7 +1,7 @@
 ---
 name: qb-render
 description: >-
-  Render Quest Board UI to screenshots and look at them: prototype lane pages
+  Render Wayside Table UI to screenshots and look at them: prototype lane pages
   (static HTML under tools/feedback-site/static/prototype/) via headless Edge,
   or the built React app via the seeded journeys stack and Playwright. Use
   after any prototype or frontend change, before showing the owner. Forks to the
@@ -15,7 +15,7 @@ Target: `$ARGUMENTS`
 
 Follow the `render-check` skill with this project's `### UI` (CLAUDE.md,
 `## Project profile`) for what it covers: viewports, themes, evidence format,
-scratchpad output. Quest Board needs two recipes the global skill cannot
+scratchpad output. Wayside Table needs two recipes the global skill cannot
 express; they follow.
 
 ## A. Prototype lane pages (no build step, headless Edge)

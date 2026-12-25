@@ -1,4 +1,4 @@
-"""The pf2e character map: a Foundry actor ⇄ a Quest Board sheet (#1249).
+"""The pf2e character map: a Foundry actor ⇄ a Wayside Table sheet (#1249).
 
 Contract: ``docs/design/foundry-sheets.md``. Everything here is **pure**: dicts
 in, dicts out. The module sends an actor in the shape a Foundry document has
@@ -745,7 +745,7 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-# ── The documents Quest Board sends ──────────────────────────────────────────
+# ── The documents Wayside Table sends ──────────────────────────────────────────
 
 
 def _set(doc: dict, path: str, value: Any) -> None:

@@ -127,7 +127,7 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
       } catch (e) {
         if (r.over || abort.signal.aborted) return;
         if (e?.status === 415) {
-          setView({ ...FILE_INITIAL, status: "wrong", name: r.file.name, problem: { title: "Quest Board can’t use this file", text: e.message } });
+          setView({ ...FILE_INITIAL, status: "wrong", name: r.file.name, problem: { title: "Wayside Table can’t use this file", text: e.message } });
           run.current = null;
           return;
         }
@@ -135,7 +135,7 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
         setView((v) => ({
           ...v,
           status: "paused",
-          problem: e?.status == null || e.status >= 500 ? null : { title: "Quest Board couldn’t take the upload", text: e.message },
+          problem: e?.status == null || e.status >= 500 ? null : { title: "Wayside Table couldn’t take the upload", text: e.message },
         }));
         return;
       }
@@ -213,8 +213,8 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
           status: type ? "wrong" : "idle",
           name: file.name,
           problem: type
-            ? { title: "Quest Board can’t use this file", text: e.message }
-            : { title: "Quest Board couldn’t start the upload", text: e?.message || "Try again." },
+            ? { title: "Wayside Table can’t use this file", text: e.message }
+            : { title: "Wayside Table couldn’t start the upload", text: e?.message || "Try again." },
         });
         return;
       }
@@ -266,7 +266,7 @@ export function useFileUpload(sessionId, { onChanged, onSettled, endSession = fa
               status: r ? "paused" : "idle",
               cancelling: false,
               problem: {
-                title: "Quest Board couldn’t cancel the upload",
+                title: "Wayside Table couldn’t cancel the upload",
                 text:
                   e?.status == null || e.status >= 500
                     ? "What was sent is still saved. Check your connection, then cancel it again."

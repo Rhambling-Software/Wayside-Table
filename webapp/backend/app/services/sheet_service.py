@@ -101,8 +101,8 @@ ENTRIES_MAX = 2_000
 ENTRY_OVERRIDES_MAX = 50
 
 NO_SHEET = "This page has no sheet."
-SHEET_NOT_FOUND = "Quest Board can't find that sheet."
-MOVED_ON = "This sheet changed somewhere else since you opened it. Quest Board didn't save over it."
+SHEET_NOT_FOUND = "Wayside Table can't find that sheet."
+MOVED_ON = "This sheet changed somewhere else since you opened it. Wayside Table didn't save over it."
 NOT_YOURS = "You can't edit this sheet."
 NOT_IN_RULES = "That isn't in this campaign's rules."
 
@@ -2169,7 +2169,7 @@ async def create_sheet(
     viewer = roster.viewer(user.id)
     entry = await _readable_page(db, campaign_id, entry_id, viewer)
     if entry is None:
-        raise SheetError("Quest Board can't find that page.", 404)
+        raise SheetError("Wayside Table can't find that page.", 404)
     entry_type = getattr(entry.entry_type, "value", entry.entry_type)
     kind = defs.PAGE_KINDS.get(str(entry_type))
     if kind is None:
@@ -2505,7 +2505,7 @@ async def read_resources(db: AsyncSession, ctx: Ctx) -> dict:
 
 
 async def export(db: AsyncSession, ctx: Ctx) -> dict[str, Any]:
-    """Route #11: Quest Board JSON, as this reader may read the sheet."""
+    """Route #11: Wayside Table JSON, as this reader may read the sheet."""
     state = _state(ctx.sheet)
     part = filter_for(
         ctx.reader(),

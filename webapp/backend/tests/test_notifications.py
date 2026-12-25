@@ -429,7 +429,7 @@ async def test_marking_somebody_elses_row_read_is_a_404(
     assert response.status_code == 404
     assert (
         response.json()["detail"]
-        == "Quest Board can't find that notification. Check the link and try again."
+        == "Wayside Table can't find that notification. Check the link and try again."
     )
 
 
@@ -790,7 +790,7 @@ async def test_every_kind_renders_a_sentence(
     assert hrefs["transcript_ready"] == f"/sessions/{session.id}/review"
     assert hrefs["summary_ready"] == f"/sessions/{session.id}"
     assert sentences["transcript_failed"] == (
-        "Quest Board couldn't transcribe a recording · Session 14"
+        "Wayside Table couldn't transcribe a recording · Session 14"
     )
     # Try again lives on the Review tab (#730, lane 4).
     assert hrefs["transcript_failed"] == f"/sessions/{session.id}/review"

@@ -29,7 +29,7 @@
  * screen. `mic` is one that is being captured; the other five are the ways it
  * can need somebody, and each is said in the bold line like the rest:
  *
- *   mic-failing  still recording, and Quest Board isn't saving it
+ *   mic-failing  still recording, and Wayside Table isn't saving it
  *   mic-muted    still recording, and hearing nothing: a phone call has the microphone
  *   mic-sending  stopped, and the end is still being sent
  *   mic-unsent   stopped, and the end couldn't be sent

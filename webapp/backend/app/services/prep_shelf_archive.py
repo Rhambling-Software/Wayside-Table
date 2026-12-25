@@ -2,7 +2,7 @@
 import (#830; export schema 15).
 
 Three sections of ``data.json``, each marked ``"audience": {"kind": "gm"}``:
-they are the GMs' in every Quest Board (every route that reads them is a GM's),
+they are the GMs' in every Wayside Table (every route that reads them is a GM's),
 and the mark says so to whoever opens the file. The importer does not read the
 mark, because there is no audience column for it to set: what it writes can
 only ever be read by a GM. The one exception is a **reveal**, which is what the
@@ -68,7 +68,7 @@ table was shown, so each reveal carries the audience it was shown to.
 
 * Discord message and channel ids (``shelf_reveals.discord_*``,
   ``shelf_reveal_messages``): they name posts on another server. A reveal
-  comes back shown in Quest Board only, so "discord" is dropped from its
+  comes back shown in Wayside Table only, so "discord" is dropped from its
   ``targets`` and a later showing can post to the new channel.
 * Workbench runs, the plan's run (``plan_result_id``) and History.
 * Removed prep items, deleted arcs and deleted scenes: each is an undo, and
@@ -903,7 +903,7 @@ async def import_sections(
             player_text=raw.get("player_text")
             if isinstance(raw.get("player_text"), str)
             else "",
-            # Quest Board's own surfaces only: the Discord post and Foundry's
+            # Wayside Table's own surfaces only: the Discord post and Foundry's
             # copy belong to the campaign the file came from.
             targets=[
                 target

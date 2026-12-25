@@ -176,12 +176,12 @@ def _fold(line: str) -> str:
 
 # What a calendar that holds every campaign's sessions is called (R1-2), and
 # the suffix a single campaign's calendar wears after its own name.
-APP_CALENDAR_NAME = "Quest Board"
-FEED_DESCRIPTION = "Your sessions from every Quest Board campaign you are in."
+APP_CALENDAR_NAME = "Wayside Table"
+FEED_DESCRIPTION = "Your sessions from every Wayside Table campaign you are in."
 
 
 def campaign_calendar_name(campaign_name: str) -> str:
-    """The name of a calendar that holds one campaign: "<campaign> · Quest Board"."""
+    """The name of a calendar that holds one campaign: "<campaign> · Wayside Table"."""
     return f"{campaign_name} · {APP_CALENDAR_NAME}"
 
 
@@ -210,7 +210,7 @@ def build_ics_document(
     return (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
-        "PRODID:-//Quest Board//Quest Board//EN\r\n"
+        "PRODID:-//Wayside Table//Wayside Table//EN\r\n"
         "CALSCALE:GREGORIAN\r\n"
         "METHOD:PUBLISH\r\n"
         + _calendar_names(name, description)
@@ -259,9 +259,9 @@ def build_itip_invite(
     status for the read-only feed/download), a CANCEL invite always carries
     ``STATUS:CANCELLED`` regardless of the session's current status.
 
-    ``RSVP=FALSE`` (O8, lane 10): a reply here goes to Quest Board's own
+    ``RSVP=FALSE`` (O8, lane 10): a reply here goes to Wayside Table's own
     from-address, which nothing reads (headline 10 of the survey) — the email
-    body says "Answer in Quest Board" instead, and asking Gmail/Outlook to
+    body says "Answer in Wayside Table" instead, and asking Gmail/Outlook to
     solicit a reply that vanishes would be worse than not asking.
 
     It carries no calendar name (R1-2), unlike the feed and the download: an
@@ -293,7 +293,7 @@ def build_itip_invite(
         f"STATUS:{ics_status}\r\n"
         f"SEQUENCE:{sequence}\r\n"
         f"LAST-MODIFIED:{_fmt(updated)}\r\n"
-        f"ORGANIZER;CN=Quest Board:mailto:{organizer_email}\r\n"
+        f"ORGANIZER;CN=Wayside Table:mailto:{organizer_email}\r\n"
         f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=FALSE:mailto:{attendee_email}\r\n"
         "END:VEVENT\r\n"
     )
@@ -301,7 +301,7 @@ def build_itip_invite(
     return (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
-        "PRODID:-//Quest Board//Quest Board//EN\r\n"
+        "PRODID:-//Wayside Table//Wayside Table//EN\r\n"
         "CALSCALE:GREGORIAN\r\n"
         f"METHOD:{method}\r\n"
         f"{vevent}"

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board · people names</title>
+<title>Wayside Table · people names</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 :root{
@@ -76,7 +76,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
 <div class="wrap">
 <header>
   <h1>Rate people's names</h1>
-  <p>Quest Board will give the people it makes up pronouns as well as names. A name usually suits its person's pronouns, so the generator now knows whether a name reads feminine, masculine or either way. These are its names, sorted that way.</p>
+  <p>Wayside Table will give the people it makes up pronouns as well as names. A name usually suits its person's pronouns, so the generator now knows whether a name reads feminine, masculine or either way. These are its names, sorted that way.</p>
   <h2 class="steps-h">How to review</h2>
   <ol class="steps">
     <li>Enter your name below.</li>
@@ -123,9 +123,9 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
 <script src="names-people.js"></script>
 <script>
 (function () {
-  /* The people round (#1376): names drawn ahead of time from Quest Board's own
+  /* The people round (#1376): names drawn ahead of time from Wayside Table's own
      generator (scripts/export_people_names.py), so what is rated is what
-     Quest Board makes. Marks save into the same document as the names page
+     Wayside Table makes. Marks save into the same document as the names page
      (audience "names"), under ids like "hearth-feminine"; each page re-sends
      the other's marks untouched. */
   var STYLES = window.QB_PEOPLE_NAMES;
@@ -290,7 +290,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   $("savebtn").addEventListener("click", function () { clearTimeout(timer); save(true); });
   copyBtn.addEventListener("click", function () {
     var d = collect();
-    var lines = ["Quest Board people names — " + (d.name || "(no name)")];
+    var lines = ["Wayside Table people names — " + (d.name || "(no name)")];
     (window.QB_PEOPLE_ROUND || []).forEach(function (s) {
       var up = d.votes.filter(function (v) { return v.style === s.id && v.vote === "up"; }).map(function (v) { return v.name; });
       var down = d.votes.filter(function (v) { return v.style === s.id && v.vote === "down"; }).map(function (v) { return v.name; });

@@ -1,6 +1,6 @@
 # The Foundry push (v5.0.0, slice 2: Push)
 
-The build contract for sending things from Quest Board to a paired Foundry world:
+The build contract for sending things from Wayside Table to a paired Foundry world:
 the command queue (D335), applied once each, GM whispers in Foundry's chat
 (D342), document links so a second send updates instead of duplicating (#146),
 the adapter package keyed by the campaign's one game system (#7, #151), the pf2e
@@ -74,14 +74,14 @@ journals (#13), the live scene (#152) and sheets as actors (#1249) come later.
 One migration, revising `f5001a1b2c3d`. Plain text columns with CHECK
 constraints, not PG enums.
 
-**`foundry_commands`**: what Quest Board has asked the world to do.
+**`foundry_commands`**: what Wayside Table has asked the world to do.
 - `id` uuid pk. This is also the command id on the wire.
 - `campaign_id` fk → campaigns `ON DELETE CASCADE`, indexed with `status`.
 - `kind` text, CHECK `kind IN ('create_actor', 'update_actor')`.
 - `payload` jsonb: the built document, at most 256 KiB, checked before insert.
 - `source_type` text, CHECK `IN ('generation_result', 'lore_entry', 'reference_entry')`, and `source_id` uuid (no FK; the source may be deleted while the command waits). Plus `source_index` int, default 0: which NPC of a run.
 - `link_id` fk → foundry_links `ON DELETE SET NULL`, null on a first send.
-- `label` text: the name shown in Quest Board and in the whisper, at most 200 characters.
+- `label` text: the name shown in Wayside Table and in the whisper, at most 200 characters.
 - `status` text, CHECK `IN ('queued', 'sent', 'done', 'failed', 'cancelled')`.
 - `attempts` int, default 0; `sent_at`, `done_at` timestamptz null.
 - `result` jsonb null: what the module returned.
@@ -89,7 +89,7 @@ constraints, not PG enums.
 - `created_by_user_id` fk → users `ON DELETE SET NULL`; `created_at`.
 - `expires_at` timestamptz: created plus 14 days.
 
-**`foundry_links`** (#146): which Foundry document a Quest Board thing became.
+**`foundry_links`** (#146): which Foundry document a Wayside Table thing became.
 - `id` uuid pk; `campaign_id` fk `ON DELETE CASCADE`; `world_id` fk → foundry_worlds `ON DELETE CASCADE`. Unpairing drops the links, because a new world shares none of the old world's documents.
 - `source_type`, `source_id`, `source_index`: as above.
 - `document_type` text, CHECK `IN ('Actor')` (more in later slices); `document_id` text, the Foundry id.
@@ -108,7 +108,7 @@ payload, and never touches a document type other than `Actor`.
 
 `compendium` is set only for a rules-library creature whose `source_ref.path`
 names a pf2e system pack (Open question 1). The module tries
-`pack.getDocument(id)` first and imports it, then applies Quest Board's name
+`pack.getDocument(id)` first and imports it, then applies Wayside Table's name
 over it. If the pack or entry isn't in this world, it falls back to `document`.
 
 ## States
@@ -178,16 +178,16 @@ A result commits the command and the link in one transaction:
 `ChatMessage.create({content, whisper: ChatMessage.getWhisperRecipients("GM")})`,
 sent only by the holder's browser, so one message reaches all GMs. Never sent to
 players. The strings are `QUESTBOARD.Whisper.*` in `lang/en.json`:
-- **Arrived:** "{name} was added from Quest Board." (create_actor done)
-- **Updated:** "{name} was updated from Quest Board." (update_actor done)
-- **Backlog:** "{count} things from Quest Board arrived while the world was closed." When the holder drains more than one command that waited longer than a minute, those get this one whisper instead of one each.
-- **Failed:** "{name} couldn't be added from Quest Board: {error}"
+- **Arrived:** "{name} was added from Wayside Table." (create_actor done)
+- **Updated:** "{name} was updated from Wayside Table." (update_actor done)
+- **Backlog:** "{count} things from Wayside Table arrived while the world was closed." When the holder drains more than one command that waited longer than a minute, those get this one whisper instead of one each.
+- **Failed:** "{name} couldn't be added from Wayside Table: {error}"
 - **By what was done (#1776):** a handout taken back, an update that failed, a
   map that couldn't be shown and a handout that couldn't be hidden each have a
   line of their own, and a command answered a second time says nothing.
-- **Paired:** "This world is now paired with Quest Board ({campaign})." (after `paired`)
-- **Unpaired:** "This world is no longer paired with Quest Board." (on 4401 `unpaired`)
-- **Down:** "Quest Board has been out of reach for {minutes} minutes. Things sent from it will wait until it's back." Once, after 5 minutes of not connected while this browser was the holder; not repeated until it reconnects.
+- **Paired:** "This world is now paired with Wayside Table ({campaign})." (after `paired`)
+- **Unpaired:** "This world is no longer paired with Wayside Table." (on 4401 `unpaired`)
+- **Down:** "Wayside Table has been out of reach for {minutes} minutes. Things sent from it will wait until it's back." Once, after 5 minutes of not connected while this browser was the holder; not repeated until it reconnects.
 
 Not whispered: reconnects, handoffs, standby, and events going out.
 
@@ -219,7 +219,7 @@ class FoundryAdapter(Protocol):
 
 ### pf2e `npc_actor`
 
-| Quest Board | Actor path | Notes |
+| Wayside Table | Actor path | Notes |
 |---|---|---|
 | name | `name` | at most 200 characters |
 | (always) | `type: "npc"` | |
@@ -382,7 +382,7 @@ New user-facing features get CATALOGUE rows: IS-277 and IS-285 move from
 
 ## Generic fallback (#10, D357)
 
-**The rule (owner, Q265, D357):** every game system Quest Board supports gets a
+**The rule (owner, Q265, D357):** every game system Wayside Table supports gets a
 full adapter (NPCs with stats, member sync, sheet import and export); pf2e is
 the first, D&D 5e is #1399. The **generic** adapter is only for a campaign whose
 system has no adapter yet. It sends what every Foundry system shares: an actor
@@ -416,8 +416,8 @@ entry** with the description, linked from the actor, so nothing is lost.
   document must not carry `system` (refused `invalid` if it does).
 - `journal`, when present, must be `{title: string 1–200, html: string up to
   200 KiB}`. The module creates a `JournalEntry` named `title`, with
-  `ownership: {default: 0}` (GMs only), in a folder named "Quest Board" (made
-  once, type JournalEntry), one text page named "Quest Board" with `html`, and
+  `ownership: {default: 0}` (GMs only), in a folder named "Wayside Table" (made
+  once, type JournalEntry), one text page named "Wayside Table" with `html`, and
   `flags["quest-board"] = {link, command}`. It passes `html` through Foundry's
   own HTML cleaning when the core offers it. The actor gets
   `flags["quest-board"].journal = <journal uuid>`.
@@ -436,7 +436,7 @@ a journal page with the description." (wording part "ai").
 
 ## Wiki links (#1415, D365)
 
-Quest Board's `[[Page]]` links used to reach Foundry as the raw brackets. Owner
+Wayside Table's `[[Page]]` links used to reach Foundry as the raw brackets. Owner
 decision Q273 (a), 2026-11-23:
 
 - A link to a page that **the same world already holds** (a `foundry_links`
@@ -469,7 +469,7 @@ players' map.
 
 ## A scene and its Foundry map (#689, D383, D386)
 
-Pairing a Quest Board scene with a Foundry Scene document. **Nothing here moves a
+Pairing a Wayside Table scene with a Foundry Scene document. **Nothing here moves a
 player.** Contract in `app/services/foundry_scenes.py`.
 
 - **The world's maps.** The holder's module sends `event scenes` with
@@ -533,7 +533,7 @@ seconds. `date_label` is, in order: pf2e's `game.pf2e.worldClock.dateAsString`
 {month}, {year} {era}"`; null when `playersCanView` is false); else core's
 `game.time.calendar` as `"{weekday}, {day} {month} {year}"` when a system or module
 configured one (not the default "Simplified Gregorian"); else null. Stored on
-`foundry_worlds` (`world_time`, `date_label`, `clock_reported_at`). Quest Board
+`foundry_worlds` (`world_time`, `date_label`, `clock_reported_at`). Wayside Table
 sends nothing that sets the time. `foundry_session_clock` keeps the world time
 when a session went in progress and when it completed, from which the review
 offers the span (≥ 1 h; whole hours under a day, else whole days);
@@ -548,7 +548,7 @@ exactly that ownership (users no longer named are removed), writes its one page
 and, when `show`, calls core's `Journal.show(journal, {force: false, users})`.
 `revoke` only takes the ownership back. Only an open world is sent a reveal
 (it waits 10 minutes at most); a take-back waits as long as any command.
-Foundry → Quest Board: `event handout_shown` `{kind: journal|image, title, text,
+Foundry → Wayside Table: `event handout_shown` `{kind: journal|image, title, text,
 image}`, reported only for a show to everyone, only for pages whose effective
 default ownership is at least OBSERVER, never for a journal carrying our link,
 and without the parts of a page the players can't see (an unrevealed secret

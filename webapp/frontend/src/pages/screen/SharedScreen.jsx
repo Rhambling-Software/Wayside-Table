@@ -94,7 +94,7 @@ export default function SharedScreen() {
   const alive = useRef(true);
 
   useEffect(() => {
-    document.title = "Quest Board";
+    document.title = "Wayside Table";
   }, []);
 
   useEffect(() => {
@@ -230,10 +230,10 @@ export default function SharedScreen() {
         ref={inner}
       >
         {view === null ? (
-          <span className="ss__brand">Quest Board</span>
+          <span className="ss__brand">Wayside Table</span>
         ) : !view.paired ? (
           <>
-            <span className="ss__brand">Quest Board</span>
+            <span className="ss__brand">Wayside Table</span>
             <p className="ss__lead">Type this on your device to show things here</p>
             <div className="ss__code" role="img" aria-label={`Pairing code ${code.replace("-", "").split("").join(" ")}`}>
               {code}
@@ -295,7 +295,7 @@ export default function SharedScreen() {
           )}
           {lost && (
             <div className="ss__lostbar" role="status">
-              <Icon name="warning" /> Lost contact with Quest Board. Still showing the last thing.
+              <Icon name="warning" /> Lost contact with Wayside Table. Still showing the last thing.
             </div>
           )}
         </div>

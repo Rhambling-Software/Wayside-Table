@@ -3,7 +3,7 @@
  *
  * Until now `/` was not a route at all: the catch-all sent whoever typed the
  * bare address to `/dashboard`, which bounced them to a sign-in page for an
- * account they have not got. D62 made it a page about Quest Board — what it
+ * account they have not got. D62 made it a page about Wayside Table — what it
  * is, how a night runs, what you get — with a few live numbers from this
  * server and who runs it. Sign in is a page behind it (PUB-1).
  *
@@ -151,7 +151,7 @@ function OnThisServer({ numbers }) {
  * Who runs this server, and how to reach them (IS-388).
  *
  * Three clauses, each drawn only when the server has actually said the thing
- * it is about — who runs it, how to write to them, and that Quest Board is
+ * it is about — who runs it, how to write to them, and that Wayside Table is
  * free software. The drawing shows the two ends of that (Amberwake, run by
  * Dana, with an address; and a server that has said nothing at all) because a
  * still shows ends; the states between are ordinary and the page composes
@@ -193,7 +193,7 @@ function ThisServer({ site }) {
         ) : (
           "Whoever runs it hasn’t said how to reach them yet."
         )}{" "}
-        Quest Board itself is <a href={PROJECT_URL}>free software</a>.
+        Wayside Table itself is <a href={PROJECT_URL}>free software</a>.
       </p>
     </section>
   );
@@ -233,7 +233,7 @@ export default function Front() {
       <div className="front__hero">
         <h1>Play the game. Keep the story.</h1>
         <p className="pub__lead">
-          Quest Board is for tabletop groups that play over Discord. It finds a night everyone
+          Wayside Table is for tabletop groups that play over Discord. It finds a night everyone
           can make, records the session, and turns it into a summary, a transcript and a wiki
           the whole table can read.
         </p>

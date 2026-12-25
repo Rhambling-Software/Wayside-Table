@@ -110,7 +110,7 @@ async def put_pending_corrections(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "Quest Board is regenerating the summary. Wait for it to finish, then correct its events."
+                "Wayside Table is regenerating the summary. Wait for it to finish, then correct its events."
             ),
         )
     try:
@@ -342,7 +342,7 @@ async def put_back_summary_version(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "Quest Board is regenerating the summary. Wait for it to finish, then restore an earlier version."
+                "Wayside Table is regenerating the summary. Wait for it to finish, then restore an earlier version."
             ),
         )
     require_unmodified_since(
@@ -497,7 +497,7 @@ async def put_back_transcript_version(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "Quest Board is processing the recording. Wait for it to finish, then restore an earlier transcript."
+                "Wayside Table is processing the recording. Wait for it to finish, then restore an earlier transcript."
             ),
         )
     require_unmodified_since(

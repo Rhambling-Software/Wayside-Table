@@ -9,7 +9,7 @@ person who ran `/link`.
 two dead ends used to answer that browser with raw JSON:
 
     {"detail":"Link token is invalid or expired"}
-    {"detail":"This Discord account is already linked to a different Questboard user"}
+    {"detail":"This Discord account is already linked to a different Wayside Table user"}
 
 The first is unhelpful and the second is worse — a player who reads it has no
 idea that the fix is to sign in as the other account and run `/unlink`, so they
@@ -87,7 +87,7 @@ def _page(title: str, heading: str, body: str, status_code: int) -> HTMLResponse
         "<!DOCTYPE html>"
         '<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{title} — Quest Board</title>"
+        f"<title>{title} — Wayside Table</title>"
         f"<style>{_STYLE}</style></head>"
         f"<body><main><h1>{heading}</h1>{body}</main></body></html>"
     )
@@ -97,7 +97,7 @@ def _page(title: str, heading: str, body: str, status_code: int) -> HTMLResponse
 def link_confirm_page(
     token: str, discord_name: str, account_name: str, *, replaces: bool
 ) -> HTMLResponse:
-    """Ask before linking, naming the Discord account and the Quest Board one.
+    """Ask before linking, naming the Discord account and the Wayside Table one.
 
     *replaces* says this person already has another Discord account linked,
     which this one takes the place of.
@@ -116,7 +116,7 @@ def link_confirm_page(
         "Link Discord account",
         "Link this Discord account?",
         (
-            f"<p>{who} will be linked to your Quest Board account, "
+            f"<p>{who} will be linked to your Wayside Table account, "
             f"<strong>{escape(account_name)}</strong>. What it does in Discord "
             "will count as you.</p>"
             f"{replaced}"
@@ -146,7 +146,7 @@ def link_expired_page() -> HTMLResponse:
 
 
 def link_conflict_page() -> HTMLResponse:
-    """The Discord account is already bound to a different Quest Board user.
+    """The Discord account is already bound to a different Wayside Table user.
 
     Names `/unlink` explicitly. Without it the reader has no route out: running
     `/link` again produces this same page for ever, because the conflict is on
@@ -156,7 +156,7 @@ def link_conflict_page() -> HTMLResponse:
         "Already linked",
         "That Discord account is already linked",
         (
-            "<p>It belongs to a different Quest Board account. Sign in as "
+            "<p>It belongs to a different Wayside Table account. Sign in as "
             "that one, run <code>/unlink</code> in Discord, then run "
             "<code>/link</code> again here.</p>"
         ),

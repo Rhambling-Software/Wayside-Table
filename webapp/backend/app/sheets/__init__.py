@@ -7,6 +7,6 @@
 - ``dice`` — generator dice (creation and levelling only, D85).
 - ``definition_model`` / ``definition.schema.json`` — the document's shape.
 - ``validator`` — everything a definition must satisfy before it is stored.
-- ``builtin/`` — the definitions Quest Board ships (D220); ``conformance/`` —
+- ``builtin/`` — the definitions Wayside Table ships (D220); ``conformance/`` —
   the fixtures both evaluators must pass.
 """

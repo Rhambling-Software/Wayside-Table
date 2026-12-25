@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — Admin</title>
+<title>Wayside Table — Admin</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -164,7 +164,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 7 of 8</span>
+      <span class="label">Wayside Table · the redesign · lane 7 of 8</span>
       <h1>Admin</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -832,7 +832,7 @@ function packsDoc(o) {
       lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
     { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin, bad: true,
       what: 'Unknown system · nothing imported',
-      detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+      detail: `${ic('warning')} The file is not any format Wayside Table reads. It looks like a spreadsheet saved as JSON.`,
       lic: null, by: 'Dana', on: '1 September', exportable: false },
     ...(admin ? [{ name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', admin, state: 'disabled',
       what: 'Pathfinder 2e · 600 spells',
@@ -862,7 +862,7 @@ function affirmBox(st) {
           ${st === 'changed' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The wording changed while this page was open. Read it again and tick it again &mdash; nothing was loaded.</p>` : ''}
           <label class="choice"><input type="checkbox">
             <span class="choice__body"><span class="choice__t">I have the right to load this</span>
-            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Quest Board records that I
+            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Wayside Table records that I
               said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
         </div>`;
 }
@@ -886,16 +886,16 @@ function loadForm(o) {
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
         ${url ? `<div class="form__row"><label class="form__lab" for="pu">The address</label>
           <input class="field" id="pu" value="https://packs.example/sallow-reach-gazetteer.zip">
-          <div class="form__hint">Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
+          <div class="form__hint">Wayside Table fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
             It has to be reachable from the server, which is not always the same as from your desk.</div></div>`
         : `<div class="form__row"><label class="form__lab" for="pf">The file</label>
           <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
-          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+          <div class="form__hint">A Wayside Table pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
         <div class="form__two">
           <div class="form__row"><label class="form__lab" for="ps">Game system</label>
             <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
           <div class="form__row"><label class="form__lab" for="pfm">Format</label>
-            <select class="field" id="pfm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
+            <select class="field" id="pfm"><option selected>Work it out</option><option>Wayside Table pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
         </div>
         <div class="form__row"><span class="form__lab">Who can look things up in it</span>
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
@@ -931,7 +931,7 @@ function licenceModal() {
   ];
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>What may Amberwake house rules be used for?</h3>
-    <p style="margin: 0">This pack did not say, so nothing in it can leave Quest Board. If you wrote it, say so and
+    <p style="margin: 0">This pack did not say, so nothing in it can leave Wayside Table. If you wrote it, say so and
       it exports like anything else.</p>
     <fieldset class="choices" style="margin-top: var(--sp-3)">
       <legend class="vh">Licence</legend>
@@ -954,15 +954,15 @@ function licenceModal() {
 function foundryDoc(o) {
   o = o || {};
   return setDoc('foundry',
-    'If you run a Foundry server, Quest Board can talk to it &mdash; so a monster you look up here is the one on the map there.',
+    'If you run a Foundry server, Wayside Table can talk to it &mdash; so a monster you look up here is the one on the map there.',
     `<section class="sec sec--first">
       <form class="form" onsubmit="return false">
         <div class="form__row"><label class="form__lab" for="fu">Your Foundry</label>
           <input class="field" id="fu" value="${o.blank ? '' : 'https://foundry.amberwake.example'}" placeholder="https://foundry.example.com">
-          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Quest Board runs, which is not always the same as from your desk.</div></div>
+          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Wayside Table runs, which is not always the same as from your desk.</div></div>
         <div class="form__row"><label class="form__lab" for="fk">Key</label>
           <input class="field" id="fk" type="password" value="${o.blank ? '' : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;'}" placeholder="No key set">
-          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Quest Board module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
+          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Wayside Table module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
           ${o.blank ? '' : `<div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`}</div>
         <div class="form__row"><label class="form__lab" for="fs">System over there</label>
           <select class="field" id="fs" style="max-width: 24rem"><option selected>Pathfinder 2e (pf2e)</option><option>D&amp;D 5e (dnd5e)</option></select>
@@ -970,7 +970,7 @@ function foundryDoc(o) {
         <div class="row-wrap">
           <button type="button" class="btn btn--sm">Test it</button>
           ${o.fail
-            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Quest Board module&rsquo;s key and not a user&rsquo;s.</span>`
+            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Wayside Table module&rsquo;s key and not a user&rsquo;s.</span>`
             : o.blank ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered · Foundry v12 · world &ldquo;Amberwake&rdquo; · pf2e</span>`}
         </div>
         <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
@@ -1006,7 +1006,7 @@ function archiveDoc(o) {
     `<section class="sec sec--first">
       <h2>${ic('lore')} A copy of everything</h2>
       <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
-        and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
+        and ledger entry. Yours to keep, and what you would load into another Wayside Table.</p>
       <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
       <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
         is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
@@ -1205,7 +1205,7 @@ function serverRow(o) {
 function channelRow(o) {
   const id = o.id || '';
   const verdict = o.chanTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
-    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Quest Board role access to #amberwake, then try again.</span>`
+    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Wayside Table role access to #amberwake, then try again.</span>`
     : o.chanErr ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>`;
   return `<div class="form__row"><label class="form__lab" for="dc${id}">Channel</label>
         <input class="field" id="dc${id}" value="${o.chanErr ? '81277403928546100l' : '812774039285461001'}"${o.chanErr ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
@@ -1220,7 +1220,7 @@ function hookRow(o) {
     : o.hookTest === 'sent' ? `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>` : '';
   return `<div class="form__row"><label class="form__lab" for="dw${id}">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
         <input class="field" id="dw${id}" type="password" value="................................">
-        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Wayside Table. It is never shown again once saved, and only you can see that one is set.</div>
         <div class="row-wrap">${b('Test it', { disabled: o.hookTest === 'busy' })}${b('Remove it', { ghost: true })}${verdict}</div></div>`;
 }
 function discordDoc(o) {
@@ -1265,7 +1265,7 @@ const ADM = [
   ['a-email',   'Email',                   'invite',      'The mail server the instance sends from.'],
   ['a-health',  'Instance health',         'live',        'Whether anything is stuck, and whether the instance can read its own secrets.'],
   ['a-audit',   'Audit log',               'recap',       'Who did what, and when.'],
-  ['a-import',  'Import a campaign',       'add',         'Bring in a Quest Board export as a new campaign.'],
+  ['a-import',  'Import a campaign',       'add',         'Bring in a Wayside Table export as a new campaign.'],
 ];
 const ASUB = ADM.map(([k, n]) => [k, n.replace(/&amp;/g, '&')]);
 const admName = key => (ADM.find(x => x[0] === key) || [0, 'Admin'])[1];
@@ -1343,11 +1343,11 @@ function aboutDoc(o) {
   return admDoc('a-about', 'What the public pages say about this server, and where its administrator&rsquo;s guide is. The retention lines on the privacy page are not here: they follow Recording &amp; retention.',
     `<section class="sec sec--first"><h2>${ic('home')} This server</h2>
       <form class="form" onsubmit="return false">
-        <div class="form__row"><label class="form__lab" for="sn">Its name</label><input class="field" id="sn" value="${fresh ? 'Quest Board' : 'Amberwake'}"><div class="form__hint">On the front door, in the browser tab, and at the foot of every email.</div></div>
+        <div class="form__row"><label class="form__lab" for="sn">Its name</label><input class="field" id="sn" value="${fresh ? 'Wayside Table' : 'Amberwake'}"><div class="form__hint">On the front door, in the browser tab, and at the foot of every email.</div></div>
         <div class="form__two"><div class="form__row"><label class="form__lab" for="sr">Run by</label><input class="field" id="sr" value="${fresh ? '' : 'Dana'}" placeholder="A name people can write to"></div>
           <div class="form__row"><label class="form__lab" for="sc">How to reach them</label><input class="field" id="sc" value="${fresh ? '' : 'dana@amberwake.example'}" placeholder="An email address, or a link"></div></div>
         <div class="form__row"><label class="form__lab" for="sb">What it is for</label><input class="field" id="sb" value="${fresh ? '' : 'for a few groups of friends'}" placeholder="for a few groups of friends">
-          <div class="form__hint">Optional, and one line. It finishes the sentence on the front door: &ldquo;<b>${fresh ? 'Quest Board' : 'Amberwake'}</b> is run by ${fresh ? 'you' : 'Dana'}<span class="faint">, &hellip;</span>&rdquo;. Left empty, the sentence simply ends after who runs it (<code>IS-438</code>).</div></div>
+          <div class="form__hint">Optional, and one line. It finishes the sentence on the front door: &ldquo;<b>${fresh ? 'Wayside Table' : 'Amberwake'}</b> is run by ${fresh ? 'you' : 'Dana'}<span class="faint">, &hellip;</span>&rdquo;. Left empty, the sentence simply ends after who runs it (<code>IS-438</code>).</div></div>
         ${fresh ? `<p class="form__hint">${ic('warning')} <b>No contact yet.</b> The front door, the privacy page and Licences &amp; notices say so until there is one.</p>` : ''}
         ${tog('Show this server&rsquo;s numbers on the front door', 'Campaigns running, sessions played, and how long it has run. Never a campaign&rsquo;s name or a person&rsquo;s.', !o.numsOff)}
       </form></section>
@@ -1525,7 +1525,7 @@ function retForm(o) {
       <div class="ret"><div class="ret__h"><b>A new campaign starts by</b><span class="faint">the default</span></div>
         ${pick([['bin', 'Binning it once approved'], ['days', 'Keeping it for'], ['forever', 'Keeping it']], audio)}
         ${audio === 'days' ? `<div class="row-wrap"><input class="field" value="30" style="max-width: 5.5rem" aria-label="Days"><span class="faint">days</span></div>` : ''}
-        ${audio === 'bin' ? `<div class="infobox">${ic('clock')} <span>Once a session&rsquo;s summary is approved its audio goes to the bin, and waits there before it goes for good, in case the transcript needs doing again. Until then it stays, however long that takes. Recommended: audio is the most personal thing Quest Board holds.</span></div>` : ''}</div>
+        ${audio === 'bin' ? `<div class="infobox">${ic('clock')} <span>Once a session&rsquo;s summary is approved its audio goes to the bin, and waits there before it goes for good, in case the transcript needs doing again. Until then it stays, however long that takes. Recommended: audio is the most personal thing Wayside Table holds.</span></div>` : ''}</div>
       <div class="ret"><div class="ret__h"><b>No campaign may keep it longer than</b><span class="faint">the cap</span></div>
         <div class="row-wrap"><input class="field" value="180" style="max-width: 5.5rem" aria-label="Days"><span class="faint">days</span>${b('No limit', { ghost: true, pressed: false })}</div>
         <div class="form__hint">A GM sees both numbers in their campaign&rsquo;s settings, so they know the room they have. Two campaigns keep their own today; neither is over.</div></div>
@@ -1646,7 +1646,7 @@ SECTIONS.push(`<section class="screen" id="backup">
 /* ══ ADMIN-9 · Import a campaign ═════════════════════════════════════════ */
 function importDoc(o) {
   o = o || {};
-  return admDoc('a-import', 'A Quest Board export, brought in as a new campaign. It is the same as <b>New campaign &rarr; Import a file</b> on Home (D46), here for restoring one on someone else&rsquo;s behalf.',
+  return admDoc('a-import', 'A Wayside Table export, brought in as a new campaign. It is the same as <b>New campaign &rarr; Import a file</b> on Home (D46), here for restoring one on someone else&rsquo;s behalf.',
     `<section class="sec sec--first"><form class="form" onsubmit="return false">
       <div class="form__row"><span class="form__lab">The export</span>
         <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">${o.none ? 'A .zip, as Settings &rarr; Export makes it' : 'the-salt-crown-2026-01-14.zip &middot; 48 MB'}</span></div></div>
@@ -1666,7 +1666,7 @@ SECTIONS.push(`<section class="screen" id="import">
     ${shot('In', 'AD-130: how many players are still to match, and where.', docBed(bare(importDoc({ done: true }))))}
   </div>
   <div class="grid grid--pair">
-    ${shot('Not a Quest Board export', 'AD-132', docBed(bare(importDoc({ err: 'That zip is not a Quest Board export: it has no <code>manifest.json</code>. Nothing was imported.' }))))}
+    ${shot('Not a Wayside Table export', 'AD-132', docBed(bare(importDoc({ err: 'That zip is not a Wayside Table export: it has no <code>manifest.json</code>. Nothing was imported.' }))))}
     <div></div>
   </div>
 </section>`);
@@ -1742,7 +1742,7 @@ const IPACKS = [
     lic: `${ic('good')} <b>OGL 1.0a</b> &middot; <a href="#">terms</a>`, by: 'Dana', on: 'July 2026' },
   { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin: true, bad: true,
     what: 'Unknown system · nothing imported',
-    detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+    detail: `${ic('warning')} The file is not any format Wayside Table reads. It looks like a spreadsheet saved as JSON.`,
     lic: null, by: 'Tomás', on: '1 September', exportable: false },
 ];
 function offForm() {
@@ -1760,21 +1760,21 @@ function instLoad(o) {
       ${url ? `<div class="form__row"><label class="form__lab" for="iu">The address</label><input class="field" id="iu" value="https://packs.example/coastal-hazards.zip">
           <div class="form__hint">Fetched by the server, over http or https: a JSON file or a zip, up to 50&nbsp;MB.</div></div>`
         : `<div class="form__row"><label class="form__lab" for="if">The file</label><div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">coastal-hazards-1.2.zip &middot; 31 MB</span></div>
-          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+          <div class="form__hint">A Wayside Table pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
       <div class="form__two">
         <div class="form__row"><label class="form__lab" for="is">Game system</label><select class="field" id="is"><option selected>The pack says</option><option>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option></select></div>
-        <div class="form__row"><label class="form__lab" for="ifm">Format</label><select class="field" id="ifm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div></div>
+        <div class="form__row"><label class="form__lab" for="ifm">Format</label><select class="field" id="ifm"><option selected>Work it out</option><option>Wayside Table pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div></div>
       <div class="form__row"><span class="form__lab">Who can look things up in it</span>
         <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Every member</button><button type="button" class="btn btn--sm" aria-pressed="false">Only GMs</button></div>
         <div class="form__hint">In every campaign whose game system matches. A campaign&rsquo;s own pack wins where both have something by the same name.</div></div>
       ${affirmBox(o.affirm)}${instFoot(o)}</form></section>`;
 }
 function starters(st) {
-  const list = st === 'loading' ? busyLine('Loading the starter packs&hellip;') : st === 'error' ? warn('The starter packs would not load', 'They come from Quest Board&rsquo;s releases, which this server could not reach.', b('Try again'))
+  const list = st === 'loading' ? busyLine('Loading the starter packs&hellip;') : st === 'error' ? warn('The starter packs would not load', 'They come from Wayside Table&rsquo;s releases, which this server could not reach.', b('Try again'))
     : `<ul class="pks">${[['Pathfinder 2e Core', 'pf2e', 'ORC', 'The Remaster core rules, creatures and spells.', true], ['SRD 5.1', 'dnd5e', 'CC BY 4.0', 'The 2014 System Reference Document.', false], ['SRD 5.2.1', 'dnd5e', 'CC BY 4.0', 'The 2024 System Reference Document.', true]].map(([n, k, l, d, has]) =>
       `<li class="pk"><div class="pk__main"><div class="pk__top"><span class="pk__name">${n}</span><span class="faint">${k}</span><span class="chip">${l}</span></div><div class="pk__meta">${d}</div></div><div class="pk__acts">${has ? '<span class="faint">Added</span>' : b('Add', { primary: true })}</div></li>`).join('')}</ul>`;
   return `<section class="sec"><h2>${ic('rules')} Starter packs</h2>
-    <p class="muted" style="max-width: 64ch; margin-top: 0">Published with Quest Board&rsquo;s releases, not inside it, under licences that let them be shared. Adding one fetches it.</p>
+    <p class="muted" style="max-width: 64ch; margin-top: 0">Published with Wayside Table&rsquo;s releases, not inside it, under licences that let them be shared. Adding one fetches it.</p>
     ${list}${st ? '' : affirmBox()}</section>`;
 }
 function packsInst(o) {
@@ -1815,7 +1815,7 @@ SECTIONS.push(`<section class="screen" id="packs">
   <div class="grid">
     ${shot('The list, loading', 'AD-103', docBed(busyLine('Loading content packs&hellip;')))}
     ${shot('The list would not load', 'AD-103', docBed(warn('The packs would not load', 'Nothing has changed: every pack is still in use.', b('Try again'))))}
-    ${shot('It would not import', 'AD-124', docBed(instFoot({ err: 'That file is not a pack Quest Board reads: it is a PDF. Nothing was imported.' })))}
+    ${shot('It would not import', 'AD-124', docBed(instFoot({ err: 'That file is not a pack Wayside Table reads: it is a PDF. Nothing was imported.' })))}
   </div>
 </section>`);
 
@@ -1903,7 +1903,7 @@ SECTIONS.push(`<section class="screen" id="plans">
         <div class="form__hint">Plan &amp; billing shows these. A change applies from each owner&rsquo;s next bill; credits already bought keep their value.</div></div>
       <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div></form>`))}
     ${shot('On the hosted service, one owner', 'A placeholder until #642 has rows.', docBed(`<span class="label">Admin &middot; Plans &amp; entitlements</span><h2 style="margin-top: 0">Tomás</h2>
-      <dl class="kv"><dt>Campaign slots</dt><dd>2 paid &middot; 1 in use (Hollow &amp; Ash)</dd><dt>AI credits</dt><dd>140 left &middot; 60 used this month</dd><dt>Paid through</dt><dd>The payment provider&rsquo;s page. Quest Board holds no card details.</dd></dl>
+      <dl class="kv"><dt>Campaign slots</dt><dd>2 paid &middot; 1 in use (Hollow &amp; Ash)</dd><dt>AI credits</dt><dd>140 left &middot; 60 used this month</dd><dt>Paid through</dt><dd>The payment provider&rsquo;s page. Wayside Table holds no card details.</dd></dl>
       <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Add credits as a courtesy')}${b('Open in the payment provider', { ghost: true })}</div>`))}
     ${shot('On a self-hosted server', 'Nothing to show, so no section.', docBed(`<p class="muted" style="margin: 0">There is no Plans &amp; entitlements section on a self-hosted server: nobody is billed.</p>`))}
   </div>
@@ -1924,7 +1924,7 @@ function capPanel(st) {
     <dl class="kv" style="margin-top: var(--sp-3)"><dt>Turning speech into text</dt><dd>${st === 'many' ? '<span class="faint">Nothing set</span>' : 'Whisper &middot; <code>large-v3</code>'}</dd>
       <dt>Summaries, recaps and drafts</dt><dd>llama.cpp &middot; <code>qwen3.5-32b</code> &middot; reads 32,768 tokens at once</dd></dl>
     ${gaps.length ? `<ul class="gaps">${gaps.map(([s, t, d]) => `<li class="gap gap--${s}"><span class="chip ${SEV[s][1]}">${SEV[s][0]}</span><span><b>${t}</b><span class="gap__d">${d}</span></span></li>`).join('')}</ul>`
-      : `<p style="margin: var(--sp-3) 0 0">${ic('good')} Everything Quest Board asks of them, they can do.</p>`}</div>`;
+      : `<p style="margin: var(--sp-3) 0 0">${ic('good')} Everything Wayside Table asks of them, they can do.</p>`}</div>`;
 }
 function testRow(kind, st) {
   const ok = kind === 'asr' ? `${ic('good')} Answered in 1.4&nbsp;s &middot; &ldquo;&hellip;and the tide came in over the stones.&rdquo; &middot; Whisper (worked out from the address)`
@@ -2065,10 +2065,10 @@ SECTIONS.push(`<section class="screen" id="usage">
 
 /* ══ ADMIN-4 · Discord (+ ADMIN-3's fallback webhook) ════════════════════ */
 function botKey(st) {
-  if (st === 'none') return `<p style="margin: 0">${ic('warning')} <b>No key yet.</b> The bot cannot talk to Quest Board until it has one.</p>${b('Make a key', { primary: true })}`;
+  if (st === 'none') return `<p style="margin: 0">${ic('warning')} <b>No key yet.</b> The bot cannot talk to Wayside Table until it has one.</p>${b('Make a key', { primary: true })}`;
   if (st === 'new') return `<div class="keyshow"><code>qb_9f3e1c7a52d04b8e8a61f0c2d7b93a44</code>${b('Copy')}</div>
     <p class="form__hint">${ic('warning')} <b>Shown this once.</b> Put it in the bot&rsquo;s <code>BOT_API_KEY</code> now; it cannot be shown again.</p>`;
-  return `<div class="row-wrap"><span class="chip chip--on">Set</span><span>The bot sends this with everything it asks Quest Board. It is never shown again.</span>${b('Make a new key&hellip;', { ghost: true })}</div>`;
+  return `<div class="row-wrap"><span class="chip chip--on">Set</span><span>The bot sends this with everything it asks Wayside Table. It is never shown again.</span>${b('Make a new key&hellip;', { ghost: true })}</div>`;
 }
 function adDiscordDoc(o) {
   o = o || {};
@@ -2076,7 +2076,7 @@ function adDiscordDoc(o) {
   const who = o.ident === 'refused' ? `<span class="bad">${ic('warning')} Discord refused the token. It may have been reset in the developer portal; paste the new one above.</span>`
     : o.ident === 'checking' ? `<span class="faint"><span class="spin" aria-hidden="true"></span> Asking Discord&hellip;</span>`
     : `<span>${ic('good')} Signed in as <b>@QuestBoard</b> &middot; in 2 servers &middot; just now</span>`;
-  return admDoc('a-discord', 'The Quest Board bot: where it runs, its token, and its key. It posts only where a campaign has set up a channel of its own; nothing on this page sends a message anywhere.',
+  return admDoc('a-discord', 'The Wayside Table bot: where it runs, its token, and its key. It posts only where a campaign has set up a channel of its own; nothing on this page sends a message anywhere.',
     `<section class="sec sec--first"><h2>${ic('discussions')} The bot</h2>
       <div class="form__row"><label class="form__lab" for="bu">Where it runs</label><input class="field" id="bu" value="http://bot:8081">
         <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Check it')}${conn}</div>
@@ -2084,14 +2084,14 @@ function adDiscordDoc(o) {
       <div class="form__row"><label class="form__lab" for="bt">Its Discord token</label><input class="field" id="bt" type="password" placeholder="A token is set. Leave blank to keep it.">
         <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Check the token')}${who}</div>
         <div class="form__hint">Asks Discord who the token belongs to and which servers the bot is in. It posts nothing; a campaign tests its own channel from its Settings.</div></div>
-      <div class="form__row"><span class="form__lab">Its key for Quest Board</span>${botKey(o.key)}</div></section>
+      <div class="form__row"><span class="form__lab">Its key for Wayside Table</span>${botKey(o.key)}</div></section>
     <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>`, o);
 }
 const newKeyConfirm = () => modal('Make a new key?', `<p style="margin: 0"><b>The bot stops working the moment you do</b>, until its <code>BOT_API_KEY</code> is changed to the new one and it is restarted. A session being recorded now would lose its audio.</p>`, b('Cancel') + b('Make a new key', { danger: true }));
 SECTIONS.push(`<section class="screen" id="discord">
   <div class="screen__head"><span class="sid">ADMIN-4</span><h2>Discord</h2></div>
   <p class="screen__cap">The bot&rsquo;s half of Bot Settings, and only the bot. Nothing on this page posts to Discord
-    (D67): the fallback webhook is gone rather than moved, and the test message with it, because Quest Board does not
+    (D67): the fallback webhook is gone rather than moved, and the test message with it, because Wayside Table does not
     manage anyone&rsquo;s Discord server &mdash; each campaign has its own channel and its own test. What replaces the
     test is a check that asks Discord who the token belongs to (<code>IS-394</code>).</p>
   <div class="grid grid--full">
@@ -2113,14 +2113,14 @@ function emailDoc(o) {
   o = o || {};
   if (o.loading) return admDoc('a-email', '', busyLine('Loading&hellip;'), o);
   const set = !o.unset;
-  return admDoc('a-email', 'The mail server Quest Board sends from: invites, reminders and recaps. Without one, nobody gets email and the option does not appear for them.',
+  return admDoc('a-email', 'The mail server Wayside Table sends from: invites, reminders and recaps. Without one, nobody gets email and the option does not appear for them.',
     `<section class="sec sec--first"><div class="spread"><h2>${ic('invite')} The mail server</h2>${set ? '<span class="chip chip--on">Set up</span>' : '<span class="chip">Not set up</span>'}</div>
       <form class="form" onsubmit="return false">
         <div class="form__two"><div class="form__row"><label class="form__lab" for="sh">Server</label><input class="field" id="sh" ${set ? 'value="smtp.fastmail.example"' : 'placeholder="smtp.example.com"'}></div>
           <div class="form__row"><label class="form__lab" for="sp">Port</label><input class="field" id="sp" value="587" style="max-width: 7rem"></div></div>
         <div class="form__two"><div class="form__row"><label class="form__lab" for="su">User name</label><input class="field" id="su" ${set ? 'value="quests@amberwake.example"' : ''}></div>
           <div class="form__row"><label class="form__lab" for="spw">Password</label><input class="field" id="spw" type="password" placeholder="${set ? 'A password is set. Leave blank to keep it.' : ''}"></div></div>
-        <div class="form__row"><label class="form__lab" for="sf">Sent from</label><input class="field" id="sf" ${set ? 'value="Quest Board &lt;quests@amberwake.example&gt;"' : ''}></div>
+        <div class="form__row"><label class="form__lab" for="sf">Sent from</label><input class="field" id="sf" ${set ? 'value="Wayside Table &lt;quests@amberwake.example&gt;"' : ''}></div>
         <label class="row-wrap"><input type="checkbox" checked> Use STARTTLS</label>
         ${o.msg === 'sent' ? quiet('Sent', 'Check dana@amberwake.example.') : o.msg === 'failed' ? warn('Not sent', 'The server said: 535 authentication failed. Check the user name and password.') : o.msg === 'saved' ? quiet('Saved', '') : ''}
         <div class="form__acts"><button type="button" class="btn btn--primary"${o.busy === 'save' ? ' disabled' : ''}>${o.busy === 'save' ? 'Saving&hellip;' : 'Save'}</button>

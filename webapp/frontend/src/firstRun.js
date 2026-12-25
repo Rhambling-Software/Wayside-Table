@@ -190,7 +190,7 @@ function markOffered() {
  * set up.
  *
  * **Why two conditions and not one.** The wizard's own state being pristine is
- * the obvious signal, and on its own it is wrong: every Quest Board that
+ * the obvious signal, and on its own it is wrong: every Wayside Table that
  * predates the wizard is pristine too, so an instance that has been running
  * for a year would bounce its administrator into "Setting up this server" on
  * the day it upgraded. So the offer also asks whether this administrator has

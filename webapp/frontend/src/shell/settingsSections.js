@@ -118,7 +118,7 @@ export const SETTINGS_SECTIONS = [
     icon: "table",
     summary: "The Foundry world this campaign is paired with.",
     who: "GM",
-    // Built in #5 and #6: the Quest Board module and a pairing code (D333),
+    // Built in #5 and #6: the Wayside Table module and a pairing code (D333),
     // no address and no key.
     built: true,
   },

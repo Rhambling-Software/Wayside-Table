@@ -419,7 +419,7 @@ function AudioRetention({ form, set, caps, fallback, binDays }) {
           </>
         ) : null}
         {form.audioMode === "retain_indefinitely" ? null : (
-          <>Quest Board moves audio to the trash for {binStay(binDays)} first, and tells you 3 days before it deletes it permanently.</>
+          <>Wayside Table moves audio to the trash for {binStay(binDays)} first, and tells you 3 days before it deletes it permanently.</>
         )}
       </p>
     </div>
@@ -495,7 +495,7 @@ function TranscriptRetention({ form, set, caps, fallback }) {
         ) : (
           <>It sets no limit on how long a campaign may keep its own.{" "}</>
         )}
-        Quest Board moves a transcript to the trash first, as it does audio, and tells you 3 days before it deletes it permanently.
+        Wayside Table moves a transcript to the trash first, as it does audio, and tells you 3 days before it deletes it permanently.
       </p>
     </div>
   );
@@ -587,7 +587,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
             <b>Recordings: {sessionsOf(audioN).toLowerCase()} audio goes to the trash</b> as well.
           </p>
           <p>
-            Both stay in the trash {stay}, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.
+            Both stay in the trash {stay}, and Wayside Table tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.
           </p>
         </>
       ) : transcripts ? (
@@ -601,10 +601,10 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
             next time the nightly clean-up runs.
           </p>
           <p>
-            {trN === 1 ? "It stays" : "They stay"} in the trash {stay}, and Quest Board tells you 3 days
+            {trN === 1 ? "It stays" : "They stay"} in the trash {stay}, and Wayside Table tells you 3 days
             before it deletes {trN === 1 ? "it" : "them"} permanently. Until then nobody can read or
             search {trN === 1 ? "it" : "them"}, and a GM can restore{" "}
-            {trN === 1 ? "it" : "one"} from its session’s Review tab. Quest Board doesn’t touch
+            {trN === 1 ? "it" : "one"} from its session’s Review tab. Wayside Table doesn’t touch
             the summaries.
           </p>
         </>
@@ -615,7 +615,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
             {days ? "It goes to the trash" : "It goes"} the next time the nightly clean-up runs.
           </p>
           <p>
-            It stays in the trash {stay}, and Quest Board tells you 3 days before it deletes it permanently. Quest Board doesn’t touch the transcripts.
+            It stays in the trash {stay}, and Wayside Table tells you 3 days before it deletes it permanently. Wayside Table doesn’t touch the transcripts.
           </p>
         </>
       )}
@@ -634,7 +634,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
       )}
       {exporting.failed && (
         <InlineError onRetry={exporting.retry}>
-          Quest Board couldn’t start the export. Nothing changed.
+          Wayside Table couldn’t start the export. Nothing changed.
         </InlineError>
       )}
       {error && <InlineError>{whyNot(error, "save the recording settings")} Nothing changed.</InlineError>}
@@ -911,8 +911,8 @@ function AiPanel({ campaignId, loaded, wasOff }) {
               <>
                 <Icon name="lock" />{" "}
                 {keys.llm
-                  ? "A key is set. Quest Board never shows it again, and nobody else can read it: not another member, not an administrator."
-                  : "Quest Board never shows it again once saved."}
+                  ? "A key is set. Wayside Table never shows it again, and nobody else can read it: not another member, not an administrator."
+                  : "Wayside Table never shows it again once saved."}
               </>
             }
           />
@@ -1014,7 +1014,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
             hint={
               <>
                 <Icon name="lock" />{" "}
-                {keys.asr ? "A key is set. Quest Board never shows it again." : "Quest Board never shows it again once saved."}
+                {keys.asr ? "A key is set. Wayside Table never shows it again." : "Wayside Table never shows it again once saved."}
               </>
             }
           />
@@ -1056,7 +1056,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
         </InlineError>
       )}
       {!failed && !dirty && (save.status === "done" || clearBoth.status === "done") && (
-        <Banner kind="quiet" title="Quest Board saved the models">
+        <Banner kind="quiet" title="Wayside Table saved the models">
           The next session this campaign records uses these.
         </Banner>
       )}
@@ -1097,8 +1097,8 @@ function AiPanel({ campaignId, loaded, wasOff }) {
       >
         <p style={{ margin: 0 }}>
           {asking === "both"
-            ? "Both addresses, models and keys go. Quest Board can’t bring a key back; you would type it in again."
-            : "Quest Board can’t bring it back; you would type it in again. Nothing else on this page is saved."}
+            ? "Both addresses, models and keys go. Wayside Table can’t bring a key back; you would type it in again."
+            : "Wayside Table can’t bring it back; you would type it in again. Nothing else on this page is saved."}
         </p>
         {asked.failed && (
           <InlineError>{whyNot(asked.error, asking === "both" ? "clear the models" : "remove the key")}</InlineError>
@@ -1166,7 +1166,7 @@ function Models({ campaignId, ai, wasOff }) {
           </Button>
         </div>
         <p className="muted qb-set__say">
-          Quest Board couldn’t read this campaign’s AI settings. <b>Anything set here is kept</b>:{" "}
+          Wayside Table couldn’t read this campaign’s AI settings. <b>Anything set here is kept</b>:{" "}
           the address, the model and the key are untouched, and this campaign goes on using
           whatever is configured.
         </p>
@@ -1388,7 +1388,7 @@ function AfterSession({ form, set, languages }) {
         />
         <Toggle
           label="Open the next session with “previously on”"
-          hint="Quest Board skips this until a GM approves a session."
+          hint="Wayside Table skips this until a GM approves a session."
           checked={form.previously}
           onChange={(previously) => set({ previously })}
         />
@@ -1408,7 +1408,7 @@ function AfterSession({ form, set, languages }) {
             onChange={(attendance) => set({ attendance })}
           />
           <p className="form__hint">
-            Quest Board works it out from who spoke. “Fill it in” never overwrites attendance you set yourself.
+            Wayside Table works it out from who spoke. “Fill it in” never overwrites attendance you set yourself.
           </p>
         </div>
 
@@ -1628,7 +1628,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
               {(numberError ?? refusal) && <InlineError>{numberError ?? refusal}</InlineError>}
               {policies.failed && (
                 <p className="form__hint">
-                  <Icon name="warning" /> Quest Board couldn’t read this server’s own retention, so the lines above name the limit but not what it keeps by default.
+                  <Icon name="warning" /> Wayside Table couldn’t read this server’s own retention, so the lines above name the limit but not what it keeps by default.
                 </p>
               )}
             </div>
@@ -1642,11 +1642,11 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
         )}
         {submit.failed && !save.failed && (
           <InlineError onRetry={submit.retry}>
-            Nothing changed: the server didn’t say what this would take, so Quest Board didn’t save it.
+            Nothing changed: the server didn’t say what this would take, so Wayside Table didn’t save it.
           </InlineError>
         )}
         {save.status === "done" && !dirty && (
-          <Banner kind="quiet" title="Quest Board saved the recording settings">
+          <Banner kind="quiet" title="Wayside Table saved the recording settings">
             {nothingWent ?? "The next session this campaign records uses these."}
           </Banner>
         )}

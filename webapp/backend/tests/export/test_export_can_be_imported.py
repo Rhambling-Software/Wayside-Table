@@ -133,7 +133,7 @@ async def test_the_oldest_versions_make_way_and_the_readme_says_so(
     assert kept == ["The Bridge take 2", ""]  # the newest; the last is the text showing
     readme = archive.read("README.md").decode()
     assert "The Bridge: 2 older transcript versions" in readme
-    assert "can be imported back into Quest Board" in readme
+    assert "can be imported back into Wayside Table" in readme
 
     new = await _import(api, content)
     moved = await db.scalar(

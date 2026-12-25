@@ -67,7 +67,7 @@ function OwnTitle({ onUse }) {
       await onUse(title.trim(), line.trim());
       setState({ busy: false, error: null, done: true });
     } catch (err) {
-      setState({ busy: false, error: err?.message || "Quest Board couldn’t save it. Try again.", done: false });
+      setState({ busy: false, error: err?.message || "Wayside Table couldn’t save it. Try again.", done: false });
     }
   };
   return (

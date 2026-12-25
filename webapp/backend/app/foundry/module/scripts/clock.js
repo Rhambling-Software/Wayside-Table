@@ -1,9 +1,9 @@
-// The world's clock, sent to Quest Board (#1382, D387). Contract:
+// The world's clock, sent to Wayside Table (#1382, D387). Contract:
 // docs/design/foundry-push.md, "The clock". No Foundry globals in here: the
 // world is reached through injected functions, so the tests drive every path.
 //
 // READ ONLY. Nothing here, or anywhere in this module, sets the world's time:
-// Quest Board shows what this reports and offers a session's span from it.
+// Wayside Table shows what this reports and offers a session's span from it.
 //
 // What is always there is core's world time (game.time.worldTime, seconds). The
 // date on screen comes from whichever system or module displays it, so the
@@ -36,7 +36,7 @@ export function readDate(deps) {
     if (systemId === "pf2e") {
       const clock = typeof pf2e === "function" ? pf2e() : null;
       if (clock) {
-        // The GM hid the clock from players in pf2e: Quest Board's members are
+        // The GM hid the clock from players in pf2e: Wayside Table's members are
         // players too, so it is not passed on.
         if (clock.playersCanView === false) return null;
         const label = clean(clock.dateAsString);

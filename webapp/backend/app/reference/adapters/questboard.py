@@ -1,7 +1,7 @@
 """The native content-pack format (#553 §7).
 
 Three shapes, all read by this one adapter, because all three are "content
-somebody wrote for Quest Board" rather than three different products:
+somebody wrote for Wayside Table" rather than three different products:
 
 ``.qbpack``
     A zip holding ``manifest.json`` and ``records.jsonl`` (one record per
@@ -517,7 +517,7 @@ def _first_array_element(head: bytes) -> bytes | None:
 
 
 def _array_starts_with_a_native_record(prefix: bytes) -> bool:
-    """Does this bare JSON array hold Quest Board records rather than someone else's?
+    """Does this bare JSON array hold Wayside Table records rather than someone else's?
 
     Three answers, because the evidence comes in three strengths:
 
@@ -533,8 +533,8 @@ def _array_starts_with_a_native_record(prefix: bytes) -> bool:
       told it contains no records.
 
     **The constraint that makes the truncated case work: a native record must
-    carry ``kind`` within the first 512 bytes of the array.** Everything Quest
-    Board writes does — :func:`app.reference.export_service._record_json` emits
+    carry ``kind`` within the first 512 bytes of the array.** Everything Wayside
+    Table writes does — :func:`app.reference.export_service._record_json` emits
     ``kind`` first, and the documented hand-written shape leads with it — so
     this is a promise about our own format rather than a guess about someone
     else's.
@@ -577,7 +577,7 @@ class QuestboardAdapter:
     """Reads the three native shapes."""
 
     format_id = FORMAT_ID
-    display_name = "Quest Board pack"
+    display_name = "Wayside Table pack"
     extensions = (".qbpack", ".json", ".csv")
 
     def sniff(self, filename: str, head: bytes) -> bool:
@@ -627,7 +627,7 @@ class QuestboardAdapter:
         if b"," in head.split(b"\n", 1)[0]:
             return _read_csv(path, system_hint)
         raise AdapterError(
-            "This file is not a Quest Board pack: it is neither a .qbpack zip, "
+            "This file is not a Wayside Table pack: it is neither a .qbpack zip, "
             "a JSON array of records, nor a CSV with a header row."
         )
 

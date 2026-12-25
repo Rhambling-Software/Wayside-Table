@@ -54,7 +54,7 @@ def _refused(exc: prep_service.Refused) -> HTTPException:
 def _not_here(what: str) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail=f"Quest Board can't find that {what}. Check the link and try again.",
+        detail=f"Wayside Table can't find that {what}. Check the link and try again.",
     )
 
 

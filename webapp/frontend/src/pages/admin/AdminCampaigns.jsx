@@ -78,7 +78,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
       busy={reassign.busy}
       confirmWhy={
         members.failed
-          ? "Quest Board couldn’t load its members."
+          ? "Wayside Table couldn’t load its members."
           : members.status !== "done"
             ? "Loading its members…"
             : pickable.length === 0
@@ -92,7 +92,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
         offered: whoever you choose owns it straight away. {campaign.owner.display_name} stays a member.
       </p>
       {members.failed ? (
-        <InlineError onRetry={members.retry}>Quest Board couldn’t load its members.</InlineError>
+        <InlineError onRetry={members.retry}>Wayside Table couldn’t load its members.</InlineError>
       ) : members.status !== "done" ? (
         <Busy>Loading its members…</Busy>
       ) : (
@@ -133,7 +133,7 @@ export default function AdminCampaigns() {
       lead="Every campaign on this server, whether you’re in it or not. What’s in each is its members’ business: this is who and how, never what."
     >
       {load.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t load the campaigns" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load the campaigns" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
       {!load.rows ? (
         !load.failed && <Busy>Loading every campaign…</Busy>

@@ -57,7 +57,7 @@ PATH_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.]{0,99}$")
 MSG_NOT_OPEN = (
     "The Foundry world isn't open. Open it, and the characters refresh by themselves."
 )
-MSG_ASKED = "Quest Board asked the Foundry world for its characters."
+MSG_ASKED = "Wayside Table asked the Foundry world for its characters."
 MSG_UNSUPPORTED = "This campaign's game system can't list its Foundry characters yet."
 
 

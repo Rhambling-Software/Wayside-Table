@@ -34,8 +34,8 @@ describe("plainError (CA-003, IS-370)", () => {
   });
 
   it("blames the connection only when there was no answer (#1681)", () => {
-    expect(whyNot(err("Failed to fetch"), "save")).toBe("Quest Board didn’t answer, so it didn’t save.");
-    expect(whyNot(err("Internal server error", 500), "save")).toBe("Quest Board couldn’t save.");
+    expect(whyNot(err("Failed to fetch"), "save")).toBe("Wayside Table didn’t answer, so it didn’t save.");
+    expect(whyNot(err("Internal server error", 500), "save")).toBe("Wayside Table couldn’t save.");
     expect(whyNot(err("That name is taken", 409), "save")).toBe("That name is taken.");
   });
 

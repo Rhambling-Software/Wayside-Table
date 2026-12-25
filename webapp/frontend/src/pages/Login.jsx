@@ -2,7 +2,7 @@
  * Sign in — a page behind the front door (PUB-1; D62, IS-386).
  *
  * One button, because signing in happens somewhere else: the provider's, and
- * Quest Board never sees the password. What the page adds is the reason you
+ * Wayside Table never sees the password. What the page adds is the reason you
  * are here.
  *
  *   SH-074  Checking, while the session probe is in flight — and no footer,
@@ -66,13 +66,13 @@ export default function Login() {
       )}
       {reason === DELETED && (
         <Banner kind="quiet" title="Your account is gone">
-          Quest Board deleted everything of yours and kept nothing.
+          Wayside Table deleted everything of yours and kept nothing.
         </Banner>
       )}
 
       <h1>{SIGN_IN}</h1>
       <p className="pub__lead">
-        Sign in with your OAuth provider. Quest Board never sees your password.
+        Sign in with your OAuth provider. Wayside Table never sees your password.
       </p>
       <div className="row-wrap">
         {/* The server's, not a route: it leaves for the provider. */}

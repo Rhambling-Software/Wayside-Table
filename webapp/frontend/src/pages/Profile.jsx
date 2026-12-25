@@ -212,10 +212,10 @@ function YouSection({ user, refreshUser }) {
           onChange={set("display_name_override")}
         />
         {/* #1377: a person's old name is never kept. Said before they save,
-            with the two copies Quest Board can't reach. */}
+            with the two copies Wayside Table can't reach. */}
         {form.display_name_override !== initial.display_name_override && (
           <p className="form__hint" role="note">
-            Your new name replaces the old one everywhere in Quest Board, past transcripts and summaries
+            Your new name replaces the old one everywhere in Wayside Table, past transcripts and summaries
             included. Posts the bot already made in Discord and emails already sent keep the old name.
           </p>
         )}
@@ -300,7 +300,7 @@ function WeeklyTimes() {
   });
 
   if (load.failed) {
-    return <InlineError onRetry={load.retry}>Quest Board couldn’t load your weekly times.</InlineError>;
+    return <InlineError onRetry={load.retry}>Wayside Table couldn’t load your weekly times.</InlineError>;
   }
   if (!windows) return <Busy>Loading your times…</Busy>;
 
@@ -428,7 +428,7 @@ function Away() {
   });
 
   if (load.failed) {
-    return <InlineError onRetry={load.retry}>Quest Board couldn’t load your time away.</InlineError>;
+    return <InlineError onRetry={load.retry}>Wayside Table couldn’t load your time away.</InlineError>;
   }
   const absences = changed ?? load.result;
   if (!absences) return <Busy>Loading your time away…</Busy>;
@@ -559,7 +559,7 @@ function AccountsSection() {
   };
 
   if (load.failed) {
-    return <InlineError onRetry={load.retry}>Quest Board couldn’t load your accounts.</InlineError>;
+    return <InlineError onRetry={load.retry}>Wayside Table couldn’t load your accounts.</InlineError>;
   }
   if (!load.result) return <Busy>Loading…</Busy>;
 
@@ -584,7 +584,7 @@ function AccountsSection() {
           sub={
             state === "none" ? (
               <>
-                Run <code>/link</code> in any server with the Quest Board bot; it sends
+                Run <code>/link</code> in any server with the Wayside Table bot; it sends
                 you a link to finish here.
               </>
             ) : (
@@ -686,7 +686,7 @@ function CalendarSection({ mail }) {
       {load.failed ? (
         // Not the button that makes one: a new link stops the old one, and
         // there may be an old one (#1680).
-        <InlineError onRetry={load.retry}>Quest Board couldn’t load your calendar link.</InlineError>
+        <InlineError onRetry={load.retry}>Wayside Table couldn’t load your calendar link.</InlineError>
       ) : url === undefined ? (
         <Busy>Loading…</Busy>
       ) : url ? (
@@ -724,12 +724,12 @@ function CalendarSection({ mail }) {
       )}
       {remakeFailed && (
         <InlineError>
-          <b>Quest Board couldn’t make a new link.</b> The old one still works.
+          <b>Wayside Table couldn’t make a new link.</b> The old one still works.
         </InlineError>
       )}
       {make.failed && !remakeFailed && (
         <InlineError onRetry={() => make.run({})}>
-          Quest Board couldn’t make a calendar link. Nothing has changed.
+          Wayside Table couldn’t make a calendar link. Nothing has changed.
         </InlineError>
       )}
       <p className="form__hint">
@@ -828,7 +828,7 @@ function DataSection({ displayName, load }) {
     <>
       <h3>Download your data first</h3>
       {load.failed ? (
-        <InlineError onRetry={load.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+        <InlineError onRetry={load.retry}>Wayside Table couldn’t load your campaigns.</InlineError>
       ) : !load.result ? (
         <Busy>Loading your campaigns…</Busy>
       ) : gm.length === 0 ? (
@@ -854,7 +854,7 @@ function DataSection({ displayName, load }) {
         </List>
       )}
       <p className="muted" style={{ maxWidth: "60ch" }}>
-        Deleting your account removes you from every campaign. What you said in recorded sessions stays in their transcripts. Quest Board doesn’t delete your sign-in account itself: signing in again starts a new, empty Quest Board account.
+        Deleting your account removes you from every campaign. What you said in recorded sessions stays in their transcripts. Wayside Table doesn’t delete your sign-in account itself: signing in again starts a new, empty Wayside Table account.
       </p>
       <Button
         size="lg"
@@ -872,7 +872,7 @@ function DataSection({ displayName, load }) {
           actions={<Button onClick={close}>Close</Button>}
         >
           <p>
-            Quest Board can’t delete an account that owns a campaign, or the campaign would have no owner. Hand it on first:
+            Wayside Table can’t delete an account that owns a campaign, or the campaign would have no owner. Hand it on first:
           </p>
           <List>
             {blocked.map((c) => (
@@ -916,7 +916,7 @@ function DataSection({ displayName, load }) {
           onConfirm={() => run.run()}
         >
           {failed && (
-            <Banner kind="warn" title="Quest Board couldn’t delete your account">
+            <Banner kind="warn" title="Wayside Table couldn’t delete your account">
               Something went wrong on our side. Nothing has changed.
             </Banner>
           )}

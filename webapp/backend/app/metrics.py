@@ -1,4 +1,4 @@
-"""Prometheus metrics for Quest Board.
+"""Prometheus metrics for Wayside Table.
 
 Exposes a /metrics endpoint (text/plain Prometheus exposition format).
 Private-network scrapes are allowed by default. Public scrapes require a

@@ -86,8 +86,8 @@ export function unnamedQuestion(voices) {
     title: `Write the summary with ${open.length} ${plural(open.length, "voice", "voices")} unnamed?`,
     body:
       open.length === 1
-        ? `Quest Board summarizes ${voiceList(open)}’s lines as “someone”. You can name ${ones} later and write the summary again.`
-        : `Quest Board summarizes ${voiceList(open)} as “someone”. You can name ${ones} later and write the summary again.`,
+        ? `Wayside Table summarizes ${voiceList(open)}’s lines as “someone”. You can name ${ones} later and write the summary again.`
+        : `Wayside Table summarizes ${voiceList(open)} as “someone”. You can name ${ones} later and write the summary again.`,
     its,
   };
 }

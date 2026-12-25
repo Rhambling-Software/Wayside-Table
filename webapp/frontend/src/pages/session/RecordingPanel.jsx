@@ -257,12 +257,12 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
 
       {!rec.known && (
         <p className="form__hint recp__line">
-          Quest Board hasn’t heard from the recorder yet. This message clears when it answers.
+          Wayside Table hasn’t heard from the recorder yet. This message clears when it answers.
         </p>
       )}
 
       {rec.lost && rec.known && (
-        <Banner kind="warn" title="Quest Board lost the connection and is retrying">
+        <Banner kind="warn" title="Wayside Table lost the connection and is retrying">
           <LastReading at={rec.lastGoodAt} /> This page lost its connection to the recorder. Stopping it here may not
           work until the connection is back.
         </Banner>
@@ -312,7 +312,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
       {rec.notSaving && (
         <Banner kind="warn" title="The recording isn’t being saved">
           The bot can’t write the audio to the server’s disk, which may be full. It keeps trying, and what it saved so
-          far is kept. Tell whoever runs this Quest Board server.
+          far is kept. Tell whoever runs this Wayside Table server.
         </Banner>
       )}
 

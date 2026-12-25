@@ -290,7 +290,7 @@ export default function RulesLibrary() {
         <PackLicences packs={licence} />
         {lib.packsFailed && (
           <InlineError onRetry={() => setAttempt((n) => n + 1)}>
-            Quest Board couldn’t load the packs’ licenses, so they aren’t shown here.
+            Wayside Table couldn’t load the packs’ licenses, so they aren’t shown here.
           </InlineError>
         )}
         <UseInCampaign entry={useIt} system={system} onClose={() => setUseIt(null)} />

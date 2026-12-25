@@ -1,6 +1,6 @@
 """Foundry's clock, handouts both ways, and "Previously on..." (#1382, D387-D390).
 
-The clock is read only: the module reports it, Quest Board stores it, shows it
+The clock is read only: the module reports it, Wayside Table stores it, shows it
 beside its own date and offers a session's span from it. A shelf reveal becomes
 a journal in an open world (and goes back to none when taken back); what the GM
 shows in Foundry becomes a reveal row while a session is in progress; the

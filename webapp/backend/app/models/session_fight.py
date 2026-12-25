@@ -2,7 +2,7 @@
 
 ``docs/design/turns-and-lines.md`` is the contract. One row per session, only
 while a fight runs: ending it deletes the row. ``source`` says who keeps it,
-Quest Board's GM or the connected Foundry world (D398). ``entries`` is a list
+Wayside Table's GM or the connected Foundry world (D398). ``entries`` is a list
 of ``{id, name, initiative, hidden, kind, character_id?}`` in turn order.
 """
 

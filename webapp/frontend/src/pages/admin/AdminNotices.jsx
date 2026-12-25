@@ -166,7 +166,7 @@ function RecordNoticeModal({ open, onClose, onRecorded }) {
       <Textarea label="What they say" value={form.claim} onChange={set("claim")} rows={3} required />
       <Field label="About" value={form.about} onChange={set("about")} placeholder="A pack, or which records" />
       <Field label="Received" type="date" value={form.received_at} onChange={set("received_at")} />
-      {save.failed && <InlineError>{plainError(save.error, "Quest Board couldn’t record it. Nothing changed. Try again.")}</InlineError>}
+      {save.failed && <InlineError>{plainError(save.error, "Wayside Table couldn’t record it. Nothing changed. Try again.")}</InlineError>}
     </Modal>
   );
 }
@@ -349,7 +349,7 @@ export default function AdminNotices() {
     >
       <Section first title="Where they write to">
         {contact.failed ? (
-          <InlineError onRetry={contact.retry}>Quest Board couldn’t load this.</InlineError>
+          <InlineError onRetry={contact.retry}>Wayside Table couldn’t load this.</InlineError>
         ) : contact.status !== "done" ? (
           <Busy>Loading…</Busy>
         ) : (
@@ -374,7 +374,7 @@ export default function AdminNotices() {
         </div>
 
         {list.failed ? (
-          <Banner kind="warn" title="Quest Board couldn’t load the notices" actions={<Button size="sm" onClick={list.retry}>Try again</Button>} />
+          <Banner kind="warn" title="Wayside Table couldn’t load the notices" actions={<Button size="sm" onClick={list.retry}>Try again</Button>} />
         ) : list.status !== "done" ? (
           <Busy>Loading…</Busy>
         ) : shown.length === 0 ? (

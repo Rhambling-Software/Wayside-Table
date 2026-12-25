@@ -111,10 +111,10 @@ test("a read that failed says so and is asked again; a refusal draws nothing (#1
   api.fetchFoundrySuggestions.mockRejectedValueOnce(Object.assign(new Error("x"), { status: 502 }));
   api.fetchFoundrySuggestions.mockResolvedValue([gained]);
   const { unmount } = render(<SuggestedUpdates campaignId="c1" />);
-  expect(await screen.findByText("Quest Board couldn’t load the suggested updates.")).toBeInTheDocument();
+  expect(await screen.findByText("Wayside Table couldn’t load the suggested updates.")).toBeInTheDocument();
   await click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Wren picked up Potion of Healing ×2 in Foundry.")).toBeInTheDocument();
-  expect(screen.queryByText("Quest Board couldn’t load the suggested updates.")).toBeNull();
+  expect(screen.queryByText("Wayside Table couldn’t load the suggested updates.")).toBeNull();
   unmount();
   api.fetchFoundrySuggestions.mockRejectedValue(Object.assign(new Error("x"), { status: 403 }));
   const { container } = render(<SuggestedUpdates campaignId="c2" />);

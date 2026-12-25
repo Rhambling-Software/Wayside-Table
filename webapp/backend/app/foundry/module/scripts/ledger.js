@@ -4,7 +4,7 @@
 //
 // Foundry is the source of truth. A ledger command carries *changes*: coins
 // to add or take away (never a total), and the ledger's items for this
-// character. Only items carrying Quest Board's ledger flag
+// character. Only items carrying Wayside Table's ledger flag
 // (`flags.quest-board.loot`) are ever removed; nothing else on the actor is
 // touched, except that an item the GM added to the ledger from Foundry is
 // given the flag.
@@ -37,7 +37,7 @@ const isInt = (v) => Number.isInteger(v);
 export function checkLedger(ledger) {
   if (!isObj(ledger)) throw new Refused("invalid", "The ledger change is malformed.");
   const rates = COIN_RATES[ledger.system];
-  if (!rates) throw new Refused("not_allowed", "Quest Board doesn't support that game system's coins.");
+  if (!rates) throw new Refused("not_allowed", "Wayside Table doesn't support that game system's coins.");
   const out = { system: ledger.system, coins: null, loot: null };
   if (ledger.coins !== undefined) {
     if (!isObj(ledger.coins)) throw new Refused("invalid", "The coins are malformed.");

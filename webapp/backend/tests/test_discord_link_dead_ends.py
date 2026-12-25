@@ -6,7 +6,7 @@ the URL can reach someone other than the person who ran `/link`.
 `GET /auth/link` is opened by a **browser**, from a link the bot DMs, and two
 of its outcomes answered that browser with raw JSON — including the one a
 player cannot reason their way out of, where the Discord account is already
-bound to a different Quest Board user. Running `/link` again produces the same
+bound to a different Wayside Table user. Running `/link` again produces the same
 refusal for ever, and nothing said so.
 
 Also covers the `state` field the bot's poller reads, which is what stopped it

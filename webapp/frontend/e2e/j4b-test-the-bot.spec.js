@@ -145,7 +145,7 @@ test.describe("J4b Dana tests the bot before the evening", () => {
     await expect(stages.getByRole("listitem").first()).toContainText(/Recording · \d+:\d{2}/);
     // Priya by her name, because her Discord is linked and she is a member;
     // Dana's is not linked, so she is counted and never named.
-    await expect(stages).toContainText(`Hears ${people.priya.name} · someone not linked to Quest Board`);
+    await expect(stages).toContainText(`Hears ${people.priya.name} · someone not linked to Wayside Table`);
     await scan(page);
 
     // ── The result: every stage ✓, the lines, the summary ────────────────

@@ -327,7 +327,7 @@ describe("Home", () => {
     expect(await screen.findByText("Home page")).toBeInTheDocument();
     // No banner, anywhere: a frame is on every screen.
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Quest Board 4\.5\.0/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Wayside Table 4\.5\.0/)).not.toBeInTheDocument();
   });
 
   // The same six the public pages carry, from the same array (lane 2): the
@@ -341,7 +341,7 @@ describe("Home", () => {
     // and then reading the version raced that request.
     const foot = await waitFor(() => {
       const footer = screen.getByRole("contentinfo");
-      expect(footer).toHaveTextContent("Quest Board 4.5.0");
+      expect(footer).toHaveTextContent("Wayside Table 4.5.0");
       return footer;
     });
     expect(within(foot).getAllByRole("link").map((a) => a.textContent)).toEqual([
@@ -354,7 +354,7 @@ describe("Home", () => {
     expect(within(foot).getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
     expect(within(foot).getByRole("link", { name: "The project" })).toHaveAttribute(
       "href",
-      "https://git.rhoving.com/rbrooks/Quest-Board",
+      "https://git.rhoving.com/rbrooks/Wayside-Table",
     );
     expect(within(foot).getByRole("link", { name: "Privacy" })).toHaveAttribute(
       "href",
@@ -481,7 +481,7 @@ describe("inside a campaign", () => {
     renderAt("/campaigns/c1/safety");
     await waitFor(() =>
       expect(within(rail()).getByRole("link", { name: /Suggested wiki updates/ })).toHaveTextContent(
-        "Quest Board couldn’t count the suggestions",
+        "Wayside Table couldn’t count the suggestions",
       ),
     );
   });
@@ -727,10 +727,10 @@ describe("inside a campaign", () => {
     const user = userEvent.setup();
     const router = renderAt("/campaigns/c1/highlights");
 
-    const brand = await screen.findByRole("link", { name: /^Quest ?Board, home$/ });
+    const brand = await screen.findByRole("link", { name: /^Wayside ?Table, home$/ });
     expect(brand).toHaveAttribute("href", "/dashboard");
     // The two letters of the mark are what the phone shows; the name is the same.
-    expect(brand).toHaveTextContent("Quest Board");
+    expect(brand).toHaveTextContent("Wayside Table");
     await user.click(brand);
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
@@ -739,7 +739,7 @@ describe("inside a campaign", () => {
 
   it("carries the same wordmark link on Home itself", async () => {
     renderAt("/dashboard");
-    expect(await screen.findByRole("link", { name: /^Quest ?Board, home$/ })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: /^Wayside ?Table, home$/ })).toHaveAttribute(
       "href",
       "/dashboard",
     );
@@ -768,7 +768,7 @@ describe("the footer's place", () => {
     expect(main.querySelector("footer, .foot, [role=contentinfo]")).toBeNull();
     expect(foot).not.toHaveAttribute("role");
     expect(document.querySelectorAll(".foot")).toHaveLength(1);
-    await waitFor(() => expect(foot).toHaveTextContent("Quest Board 4.5.0"));
+    await waitFor(() => expect(foot).toHaveTextContent("Wayside Table 4.5.0"));
   });
 
   it("is under the page's column only: the Contents rail is beside the scroller, not above it", async () => {
@@ -945,7 +945,7 @@ describe("the search box and the page of results", () => {
     // The page is named in the bar and in the tab, not left as This week.
     const crumb = await crumbToCampaign();
     expect(within(crumb).getByText("Search")).toHaveAttribute("aria-current", "page");
-    expect(document.title).toBe("Search · The Amberwake Accord · Quest Board");
+    expect(document.title).toBe("Search · The Amberwake Accord · Wayside Table");
   });
 
   it("Enter in the box goes to the page for what was typed", async () => {
@@ -1377,7 +1377,7 @@ describe("the bell", () => {
       const panel = await openBell(user);
       await user.click(await within(panel).findByRole("button", { name: "Show older" }));
       expect(await within(panel).findByRole("alert")).toHaveTextContent(
-        "Quest Board couldn’t load the older notifications. Select Show older to try again.",
+        "Wayside Table couldn’t load the older notifications. Select Show older to try again.",
       );
       expect(within(panel).getByText("Note 20")).toBeInTheDocument();
       await user.click(within(panel).getByRole("button", { name: "Show older" }));
@@ -1423,7 +1423,7 @@ describe("the bell", () => {
     renderAt("/dashboard");
 
     await user.click(await screen.findByRole("button", { name: "Notifications" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t load your notifications.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wayside Table couldn’t load your notifications.");
   });
 });
 
@@ -1471,7 +1471,7 @@ describe("the account menu", () => {
     await user.click(await screen.findByRole("button", { name: "Your account" }));
     await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t sign you out. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wayside Table couldn’t sign you out. Try again.");
     const calls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/auth/logout"));
     expect(calls).toHaveLength(1);
     expect(calls[0][1].method).toBe("POST");
@@ -1565,7 +1565,7 @@ describe("this device's recording, on another page", () => {
     renderAt("/dashboard");
     await user.click(await screen.findByRole("button", { name: "Your account" }));
     await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
-    await screen.findByText("Quest Board couldn’t sign you out. Try again.");
+    await screen.findByText("Wayside Table couldn’t sign you out. Try again.");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/auth/logout"))).toBe(true);
   });
 });
@@ -1775,7 +1775,7 @@ describe("the pages inside it", () => {
       "page",
     );
     await waitFor(() =>
-      expect(document.title).toBe("Session 14 · Review · The Amberwake Accord · Quest Board"),
+      expect(document.title).toBe("Session 14 · Review · The Amberwake Accord · Wayside Table"),
     );
   });
 
@@ -1796,7 +1796,7 @@ describe("the pages inside it", () => {
     await crumbToCampaign();
 
     await waitFor(() =>
-      expect(document.title).toBe("Session 14 · Editing it · The Amberwake Accord · Quest Board"),
+      expect(document.title).toBe("Session 14 · Editing it · The Amberwake Accord · Wayside Table"),
     );
   });
 
@@ -1888,7 +1888,7 @@ describe("the pages inside it", () => {
     await crumbToCampaign();
 
     await waitFor(() =>
-      expect(document.title).toBe("Session 14 · The Amberwake Accord · Quest Board"),
+      expect(document.title).toBe("Session 14 · The Amberwake Accord · Wayside Table"),
     );
   });
 
@@ -2202,21 +2202,21 @@ describe("the browser tab's title", () => {
   it("names Home, plain, before anything else has a name to add", async () => {
     renderAt("/dashboard");
     await screen.findByText("Home page");
-    expect(document.title).toBe("Home · Quest Board");
+    expect(document.title).toBe("Home · Wayside Table");
   });
 
   it("names This week under the campaign it belongs to", async () => {
     renderAt("/campaigns/c1");
     await screen.findByText("This week page");
     await crumbToCampaign();
-    expect(document.title).toBe("This week · The Amberwake Accord · Quest Board");
+    expect(document.title).toBe("This week · The Amberwake Accord · Wayside Table");
   });
 
   it("names Sessions the same way", async () => {
     renderAt("/campaigns/c1/sessions");
     await screen.findByText("Sessions page");
     await crumbToCampaign();
-    expect(document.title).toBe("Sessions · The Amberwake Accord · Quest Board");
+    expect(document.title).toBe("Sessions · The Amberwake Accord · Wayside Table");
   });
 
   // The grouping word first, the specific section second — the same order the
@@ -2225,7 +2225,7 @@ describe("the browser tab's title", () => {
     renderAt("/campaigns/c1/settings/invites");
     await screen.findByText("Invites page");
     await crumbToCampaign();
-    expect(document.title).toBe("Settings · Invites & joining · The Amberwake Accord · Quest Board");
+    expect(document.title).toBe("Settings · Invites & joining · The Amberwake Accord · Wayside Table");
   });
 
   // The campaign's name arrives with the campaign list, a request later than
@@ -2235,9 +2235,9 @@ describe("the browser tab's title", () => {
     renderAt("/campaigns/c1");
     await screen.findByText("This week page");
     expect(document.title).not.toMatch(/undefined/);
-    expect(document.title).toBe("This week · Campaign · Quest Board");
+    expect(document.title).toBe("This week · Campaign · Wayside Table");
     await crumbToCampaign();
-    expect(document.title).toBe("This week · The Amberwake Accord · Quest Board");
+    expect(document.title).toBe("This week · The Amberwake Accord · Wayside Table");
   });
 });
 
@@ -2351,7 +2351,7 @@ describe("Prep in the frame", () => {
     );
     expect(within(crumb).getByText("Prep")).toHaveAttribute("aria-current", "page");
     await waitFor(() =>
-      expect(document.title).toBe("Session 14 · Prep · The Amberwake Accord · Quest Board"),
+      expect(document.title).toBe("Session 14 · Prep · The Amberwake Accord · Wayside Table"),
     );
   });
 

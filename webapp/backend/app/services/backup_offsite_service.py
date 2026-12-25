@@ -16,8 +16,8 @@ Two pieces live here:
 **Why rclone rather than an S3 SDK.** One mechanism covers S3, B2, SFTP,
 WebDAV and the rest, so a self-hoster with a NAS is served as well as a hosted
 instance on object storage; `docs/OPERATIONS.md` already recommended it for the
-manual version of this job; and rclone keeps its own credentials, so Quest
-Board never stores another secret it would have to encrypt, rotate, and leak.
+manual version of this job; and rclone keeps its own credentials, so Wayside
+Table never stores another secret it would have to encrypt, rotate, and leak.
 """
 
 import logging

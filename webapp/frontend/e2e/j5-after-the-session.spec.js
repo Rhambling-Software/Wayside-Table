@@ -347,13 +347,13 @@ test.describe("J5 after the session", () => {
     await expect(ask).toBeVisible();
     // Every consequence, in its real numbers: the bin, the post, the
     // highlights, the wiki run — and the question the table stops being asked.
-    await expect(ask.getByText(/^The audio moves to the trash\. You can restore it for \d+ days?, then Quest Board deletes it permanently\. The transcript and the summary stay\.$/)).toBeVisible();
+    await expect(ask.getByText(/^The audio moves to the trash\. You can restore it for \d+ days?, then Wayside Table deletes it permanently\. The transcript and the summary stay\.$/)).toBeVisible();
     await expect(
       ask.getByText(
         `The summary is posted to Discord and its ${HIGHLIGHT_COUNT} highlights are published to the players.`,
       ),
     ).toBeVisible();
-    await expect(ask.getByText("Quest Board starts looking for suggested wiki updates from it.")).toBeVisible();
+    await expect(ask.getByText("Wayside Table starts looking for suggested wiki updates from it.")).toBeVisible();
     await expect(ask.getByText("Players are no longer asked whether it looks right.")).toBeVisible();
     await scan(page);
 

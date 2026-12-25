@@ -32,7 +32,7 @@ describe("Show on a screen", () => {
 
   it("says what the server said when the code is wrong", async () => {
     api.pairScreen.mockRejectedValue(
-      new ApiError("Quest Board can’t find a screen showing that code. Check the code on the screen.", 404),
+      new ApiError("Wayside Table can’t find a screen showing that code. Check the code on the screen.", 404),
     );
     open();
     await userEvent.type(screen.getByLabelText(/Code on the screen/), "AAAAAA");

@@ -32,7 +32,7 @@ NOW = datetime(2026, 9, 21, 12, 0, tzinfo=timezone.utc)
 SESSION_AT = int(datetime(2026, 9, 24, 19, 0, tzinfo=timezone.utc).timestamp())
 CLOSES = int(datetime(2026, 9, 23, 0, 0, tzinfo=timezone.utc).timestamp())
 WHERE = f"<#{VOICE_CHANNEL_ID}>"
-LINK = f"[Open in Quest Board]({SESSION_URL})"
+LINK = f"[Open in Wayside Table]({SESSION_URL})"
 C = CAMPAIGN
 T = "The Amberwake Council"
 
@@ -57,9 +57,9 @@ GOLDEN = {
     "handout": ("reveal", "📎 A torn letter", [], C),
     "approved": ("good", f"The summary · Session 14 · {T}", [], f"Approved by Dana Whitlock. · {C}"),
     "votes-so-far": ("accent", f"Votes so far · Session 14 · {T}", ["🇦", "🇧", "🇨"], C),
-    "connected": ("good", "Quest Board is connected", [], None),
+    "connected": ("good", "Wayside Table is connected", [], None),
     "welcome": (
-        "accent", "Quest Board is here", ["This server's ID"],
+        "accent", "Wayside Table is here", ["This server's ID"],
         "Everyone runs /link so their reactions count. New commands can take up to "
         "1 hour to appear in Discord.",
     ),
@@ -91,7 +91,7 @@ DESCRIPTIONS = {
         "Votes already cast still count."
     ),
     "poll-closed": (
-        f"Voting has closed: Session 14 is **<t:{SESSION_AT}:F>**. Quest Board no "
+        f"Voting has closed: Session 14 is **<t:{SESSION_AT}:F>**. Wayside Table no "
         "longer counts reactions here."
     ),
     "cancelled": (
@@ -101,7 +101,7 @@ DESCRIPTIONS = {
     "played": "3 hours 40 minutes. The summary follows once the GM has approved it.",
     "played-ask": (
         "**What went well, and what would you change?** Write 1 line each for Dana Whitlock. "
-        f"It’s on your Home page in Quest Board, and closes <t:{CLOSES}:R>."
+        f"It’s on your Home page in Wayside Table, and closes <t:{CLOSES}:R>."
     ),
     "short-handed": (
         "2 expected, and the campaign needs 3. The GM decides whether it goes ahead."
@@ -114,7 +114,7 @@ DESCRIPTIONS = {
         "own track."
     ),
     "saved": (
-        "Five voices, 3 hours 40 minutes. Quest Board has it, and "
+        "Five voices, 3 hours 40 minutes. Wayside Table has it, and "
         "I'll post the summary here once the GM approves it."
     ),
     "limit": (
@@ -125,7 +125,7 @@ DESCRIPTIONS = {
         f"Dana Whitlock is testing the bot in {WHERE} for 30 seconds. Nothing from a "
         "test reaches the table."
     ),
-    "test-finished": "The results are with Dana Whitlock in Quest Board.",
+    "test-finished": "The results are with Dana Whitlock in Wayside Table.",
 }
 
 
@@ -153,7 +153,7 @@ def test_each_face(by_key, key):
     assert (embed.footer.text if embed.footer else None) == footer
     # One link, and only on the faces drawn with one. Home's when the post
     # asks for a star and a wish, since that is where they are answered.
-    expected = f"[Open in Quest Board]({HOME_URL})" if key == "played-ask" else LINK
+    expected = f"[Open in Wayside Table]({HOME_URL})" if key == "played-ask" else LINK
     assert link_in(embed) == (expected if specimen.linked else None)
     if key in DESCRIPTIONS:
         assert embed.description == DESCRIPTIONS[key]
@@ -213,7 +213,7 @@ def test_the_approved_post_carries_the_summary(by_key):
 
 def test_played_never_carries_a_summary():
     embed = faces.played({"number": 14, "summary": "S"}, "approved")
-    assert embed.description == "Its summary is in Quest Board."
+    assert embed.description == "Its summary is in Wayside Table."
 
 
 def test_a_session_played_without_the_bot_promises_nothing():
@@ -233,7 +233,7 @@ def test_played_asks_for_a_star_and_a_wish_after_what_it_says_of_the_summary():
     first, second = embed.description.split("\n\n")
     assert first == "1 hour. The summary follows once the GM has approved it."
     assert second.startswith("**What went well, and what would you change?** Write 1 line each for Dana Whitlock.")
-    assert link_in(embed) == f"[Open in Quest Board]({HOME_URL})"
+    assert link_in(embed) == f"[Open in Wayside Table]({HOME_URL})"
 
 
 def test_no_ask_without_somewhere_to_answer_it():
@@ -260,14 +260,14 @@ def test_the_gm_name_in_the_ask_is_a_plain_name():
 
 def test_an_unreadable_closing_time_drops_only_the_time():
     line, _home = faces.stars_wishes({**ASK, "closes_at": "soon"})
-    assert line.endswith("It’s on your Home page in Quest Board.")
+    assert line.endswith("It’s on your Home page in Wayside Table.")
     assert "<t:" not in line
 
 
 def test_a_handout_says_why_nothing_is_attached_and_still_links_last():
     """#896: the one thing the handler adds to a handout's face is why the
     file is missing — and the link stays the last line even then."""
-    note = "This file is too large to attach. Read it in Quest Board."
+    note = "This file is too large to attach. Read it in Wayside Table."
     embed = faces.handout({"title": "A torn letter", "url": SESSION_URL}, note=note)
     assert embed.title == "📎 A torn letter"
     assert embed.description.startswith(note)
@@ -284,7 +284,7 @@ def test_the_nudge_is_a_line_of_mentions_not_an_embed(by_key):
     stamp = int(datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc).timestamp())
     assert post.content == (
         "<@100000000000000101> <@100000000000000102> Voting on Session 14 closes "
-        f"<t:{stamp}:R>. Which times work? [Vote in Quest Board]({SESSION_URL})\n"
+        f"<t:{stamp}:R>. Which times work? [Vote in Wayside Table]({SESSION_URL})\n"
         "1 other hasn't linked Discord: `/link` connects your account, so your reactions count."
     )
 

@@ -593,7 +593,7 @@ async def link_mention(
     from app.services import lore_service
 
     if from_id == to_id:
-        raise LinkMentionError(404, "Quest Board can't find that page.")
+        raise LinkMentionError(404, "Wayside Table can't find that page.")
     # Both pages must be this campaign's before anything is locked.
     mentioner = await lore_service.get_lore_entry(db, from_id, campaign_id)
     target = await lore_service.get_lore_entry(db, to_id, campaign_id)
@@ -603,7 +603,7 @@ async def link_mention(
         or mentioner.proposed_by_bot
         or target.proposed_by_bot
     ):
-        raise LinkMentionError(404, "Quest Board can't find that page.")
+        raise LinkMentionError(404, "Wayside Table can't find that page.")
     if wiki_audience.is_unidentified(target) or not wiki_audience.can_see_page(
         wiki_text.TABLE_VIEWER, target
     ):
@@ -617,7 +617,7 @@ async def link_mention(
     )
     mentioner = await lore_service.get_lore_entry(db, from_id, campaign_id, fresh=True)
     if mentioner is None:
-        raise LinkMentionError(404, "Quest Board can't find that page.")
+        raise LinkMentionError(404, "Wayside Table can't find that page.")
 
     already = await db.scalar(
         select(LoreLink.id)
@@ -788,7 +788,7 @@ async def bring_pictures_in(
 
     page = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if page is None or page.proposed_by_bot:
-        raise LinkMentionError(404, "Quest Board can't find that page.")
+        raise LinkMentionError(404, "Wayside Table can't find that page.")
     addresses = list(dict.fromkeys(a for _s, _e, a in outside_pictures(page.body)))
     if url is not None:
         if url not in addresses:
@@ -828,7 +828,7 @@ async def bring_pictures_in(
     page = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
     if page is None:
         await take_back(list(stored))
-        raise LinkMentionError(404, "Quest Board can't find that page.")
+        raise LinkMentionError(404, "Wayside Table can't find that page.")
     body = page.body or ""
     new_body = body
     used: set[str] = set()

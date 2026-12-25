@@ -398,7 +398,7 @@ async def test_process_success(cog, bot, channel, tmp_path):
     assert embed is not None
     # EX-014: "Recording saved · …: One voice, 2 minutes."
     assert embed.title == "Recording saved · Test Session"
-    assert embed.description.startswith("One voice, 2 minutes. Quest Board has it")
+    assert embed.description.startswith("One voice, 2 minutes. Wayside Table has it")
 
     # Handoff marker written so the bot's own audio_temp sweep never touches
     # this now backend-owned directory.
@@ -1456,7 +1456,7 @@ async def test_record_start_refuses_a_session_that_does_not_exist(
 ):
     """A wrong-but-well-formed UUID used to surface as a 404 at stop, hours later."""
     bot.settings.audio_temp_dir = str(tmp_path)
-    bot.api.get_session_timeslots.side_effect = _api_error(404, "Quest Board can't find that session. Check the link and try again.")
+    bot.api.get_session_timeslots.side_effect = _api_error(404, "Wayside Table can't find that session. Check the link and try again.")
 
     await _start_via_slash(cog, member_in_voice, mock_voice_client)
 
@@ -1607,7 +1607,7 @@ async def test_record_start_refuses_another_servers_session(
 ):
     """The backend's 404 for a session not bound to this server."""
     bot.settings.audio_temp_dir = str(tmp_path)
-    bot.api.post_recording_started.side_effect = _api_error(404, "Quest Board can't find that session. Check the link and try again.")
+    bot.api.post_recording_started.side_effect = _api_error(404, "Wayside Table can't find that session. Check the link and try again.")
 
     await _start_via_slash(cog, member_in_voice, mock_voice_client)
 
@@ -1674,7 +1674,7 @@ async def test_record_stop_answers_the_deferred_interaction(
     cog, interaction, mock_voice_client, tmp_path, channel
 ):
     """It deferred and then only posted to the channel, so the GM was left
-    looking at "Quest Board is thinking…" for ever."""
+    looking at "Wayside Table is thinking…" for ever."""
     rec = _RecordingSession(
         session_id=SESSION_UUID,
         session_title="The Sunken Tower",
@@ -1828,7 +1828,7 @@ async def test_the_retry_advice_points_at_the_session_page_not_a_console(
 
     message = _said(channel.send.call_args)
     assert "console" not in message
-    # Nothing on the session page can send audio Quest Board never received;
+    # Nothing on the session page can send audio Wayside Table never received;
     # the bot sends it again itself at its next start (#399), and says so.
     assert "I'll send it again the next time I start" in message
 
@@ -2093,7 +2093,7 @@ async def test_slash_start_records_anyway_and_warns_privately_when_nobody_could_
 
 
 def test_the_upload_embed_does_not_promise_the_summary_in_discord():
-    """D96: the GMs are told in Quest Board, and Discord hears only once a GM
+    """D96: the GMs are told in Wayside Table, and Discord hears only once a GM
     approves the summary (EX-014, "Recording saved")."""
     from questboard_bot import faces
 
@@ -2102,7 +2102,7 @@ def test_the_upload_embed_does_not_promise_the_summary_in_discord():
     assert "notified here" not in embed.description
     assert "when it is ready" not in embed.description
     assert embed.description == (
-        "Five voices, 3 hours 40 minutes. Quest Board has it, and "
+        "Five voices, 3 hours 40 minutes. Wayside Table has it, and "
         "I'll post the summary here once the GM approves it."
     )
 

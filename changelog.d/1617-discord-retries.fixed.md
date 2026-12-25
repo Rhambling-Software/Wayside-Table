@@ -1,1 +1,1 @@
-- **[bot] A brief Discord outage no longer loses a post.** The bot tries again for a short while before giving up, never posts the same thing twice, and tells Quest Board when a post did not get through (#1617).
+- **[bot] A brief Discord outage no longer loses a post.** The bot tries again for a short while before giving up, never posts the same thing twice, and tells Wayside Table when a post did not get through (#1617).

@@ -630,7 +630,7 @@ export function LoadOne({ campaignId = null, systems, onLoaded, whoOptions = CAM
             setUrl(e.target.value);
             setSaid(null);
           }}
-          hint="Quest Board can download a JSON or Zip file from a URL, up to 50 MB. The URL must be reachable from the server, not just from your computer."
+          hint="Wayside Table can download a JSON or Zip file from a URL, up to 50 MB. The URL must be reachable from the server, not just from your computer."
         />
       )}
 

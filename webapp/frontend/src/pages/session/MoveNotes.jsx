@@ -93,7 +93,7 @@ export default function MoveNotes({ source, note, onClose, onMoved }) {
 
   const why = !target
     ? list.busy || list.status === "idle"
-      ? "Quest Board is still loading the sessions."
+      ? "Wayside Table is still loading the sessions."
       : "There’s no other session to move it into."
     : !text.trim()
       ? "There’s nothing to move."
@@ -119,7 +119,7 @@ export default function MoveNotes({ source, note, onClose, onMoved }) {
       {list.failed ? (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the other sessions"
+          title="Wayside Table couldn’t load the other sessions"
           actions={
             <Button size="sm" onClick={() => list.retry()}>
               Try again
@@ -165,7 +165,7 @@ export default function MoveNotes({ source, note, onClose, onMoved }) {
         ))}
       {move.failed && (
         <p className="form__err">
-          <Icon name="warning" /> Quest Board couldn’t move the notes. Nothing changed. Try again.
+          <Icon name="warning" /> Wayside Table couldn’t move the notes. Nothing changed. Try again.
         </p>
       )}
     </Modal>

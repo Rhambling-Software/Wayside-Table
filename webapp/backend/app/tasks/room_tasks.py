@@ -135,7 +135,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             missing = [p for p in inputs if not p.exists()]
             if not inputs or missing:
                 raise RuntimeError(
-                    "Quest Board no longer has the audio of this recording. "
+                    "Wayside Table no longer has the audio of this recording. "
                     "Record or add it again."
                 )
             wav = rr.joined_path(session.id)
@@ -603,7 +603,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
                 db,
                 session,
                 campaign=campaign,
-                campaign_name=campaign.name if campaign else "Quest Board",
+                campaign_name=campaign.name if campaign else "Wayside Table",
                 game_system=game_system,
                 whisper_cfg=whisper_cfg,
                 llm_cfg=llm_cfg,

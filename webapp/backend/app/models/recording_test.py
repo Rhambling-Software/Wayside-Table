@@ -28,8 +28,8 @@ transcribe and nothing went wrong.
 ``stages`` is ``{stage: {"started_at", "finished_at"}}`` in ISO strings, so the
 page can put a time against each tick without a column per stage.
 ``heard`` is ``{"speakers": [{"name", "seconds"}], "silent": [name, ...],
-"unlinked": n}``: members named by their Quest Board name, and anyone not
-linked to Quest Board counted rather than named.
+"unlinked": n}``: members named by their Wayside Table name, and anyone not
+linked to Wayside Table counted rather than named.
 
 TEXT + CHECK for the enumerations, per the house rule (see
 ``app.models.content_pack``).

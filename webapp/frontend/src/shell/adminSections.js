@@ -77,7 +77,7 @@ export const ADMIN_SECTIONS = [
     id: "files",
     label: "Files",
     icon: "handouts",
-    summary: "Every picture and file stored on this server, by size. Quest Board records who looks inside one.",
+    summary: "Every picture and file stored on this server, by size. Wayside Table records who looks inside one.",
     oldTabs: [],
     // #1181: the list only; previewing or opening another campaign's file is a
     // deliberate act and goes in the audit log (Q181).
@@ -161,7 +161,7 @@ export const ADMIN_SECTIONS = [
     id: "import",
     label: "Import a campaign",
     icon: "add",
-    summary: "Bring in a Quest Board export as a new campaign.",
+    summary: "Bring in a Wayside Table export as a new campaign.",
     oldTabs: ["import"],
     built: true,
   },

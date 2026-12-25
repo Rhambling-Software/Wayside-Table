@@ -1,4 +1,4 @@
-# Quest Board — Web App
+# Wayside Table — Web App
 
 Self-hosted TTRPG session scheduling tool. Players vote on proposed time slots,
 the GM confirms the winner, and the group gets reminded via Discord before every

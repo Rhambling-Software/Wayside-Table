@@ -109,7 +109,7 @@ describe("General · what is on the form", () => {
   it("says the zone is the table's, not yours (CA-059, D17)", async () => {
     renderPage();
     expect(
-      await screen.findByText(/Session times are set in this time zone\. Quest Board shows each person the time in their own time zone\./),
+      await screen.findByText(/Session times are set in this time zone\. Wayside Table shows each person the time in their own time zone\./),
     ).toBeInTheDocument();
   });
 
@@ -275,7 +275,7 @@ describe("General · how characters level (IS-461, D204)", () => {
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advancement: "milestone" })),
     );
-    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table saved the settings")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Levels by milestone/ })).toBeChecked();
   });
 
@@ -314,7 +314,7 @@ describe("General · which D&D rules a 5e game uses (D371)", () => {
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ dnd5e_rules: "2014" })),
     );
-    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table saved the settings")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /2014 rules/ })).toBeChecked();
   });
 
@@ -407,7 +407,7 @@ describe("General · saving (CA-075)", () => {
     expect(busy).toHaveAttribute("aria-busy", "true");
 
     release();
-    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table saved the settings")).toBeInTheDocument();
   });
 
   it("says it was not saved, and that the changes are still here", async () => {
@@ -421,7 +421,7 @@ describe("General · saving (CA-075)", () => {
 
     expect(
       await screen.findByText(
-        "Quest Board couldn’t save the settings. Your changes are still here.",
+        "Wayside Table couldn’t save the settings. Your changes are still here.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("The Amberwake Accord!");
@@ -474,7 +474,7 @@ describe("General · written for another system (CA-099, CA-100, CA-101)", () =>
     api.fetchConvertStatsQueue.mockRejectedValue(broke());
     renderPage();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load the list")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t load the list")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing has changed, and anything already converting carries on.");
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });

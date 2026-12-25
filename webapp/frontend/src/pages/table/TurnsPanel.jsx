@@ -90,7 +90,7 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
         show(await call());
         return true;
       } catch (e) {
-        setError(e?.message || "Quest Board couldn’t save that. Nothing changed. Try again.");
+        setError(e?.message || "Wayside Table couldn’t save that. Nothing changed. Try again.");
         return false;
       } finally {
         waiting.current--;
@@ -176,7 +176,7 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
   if (fight === null) {
     body = failed ? (
       <p className="stale stale--block" role="status">
-        <Icon name="warning" /> Quest Board couldn’t load the turns. It’s trying again.
+        <Icon name="warning" /> Wayside Table couldn’t load the turns. It’s trying again.
       </p>
     ) : (
       <Busy>Loading…</Busy>

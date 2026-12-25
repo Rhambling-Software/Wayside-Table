@@ -148,7 +148,7 @@ export default function History() {
       {read.status === "error" && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load history"
+          title="Wayside Table couldn’t load history"
           actions={
             <Button size="sm" onClick={load}>
               Try again

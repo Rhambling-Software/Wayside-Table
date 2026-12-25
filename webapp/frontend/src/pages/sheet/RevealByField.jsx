@@ -179,7 +179,7 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
       {load.state === "failed" && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load this"
+          title="Wayside Table couldn’t load this"
           actions={
             <Button size="sm" onClick={read}>
               Try again
@@ -217,7 +217,7 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
               <legend className="form__lab">Where</legend>
               <Check
                 label="Players’ screens"
-                hint="Everyone with Quest Board open at the table."
+                hint="Everyone with Wayside Table open at the table."
                 checked={targets.includes(PLAYERS)}
                 onChange={(on) => toggleTarget(PLAYERS, on)}
               />

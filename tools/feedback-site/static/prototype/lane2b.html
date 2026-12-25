@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — the nine settings sections</title>
+<title>Wayside Table — the nine settings sections</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -120,7 +120,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 2b of 8</span>
+      <span class="label">Wayside Table · the redesign · lane 2b of 8</span>
       <h1>The rest of Settings</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -265,7 +265,7 @@
         positioned against the app, so on a page drawn at its natural height the panel landed at the foot of a
         two-thousand-pixel document instead of over the screen.</li>
       <li><b>Two desktop pages side by side wrap their app bar at a width no desktop has.</b> Exactly the fault lane 1
-        found and I reintroduced: "Quest Board" broke across two lines in a 740px column. Full-width, one per row.</li>
+        found and I reintroduced: "Wayside Table" broke across two lines in a 740px column. Full-width, one per row.</li>
       <li><b>The Contents sub-list was headed "Settings", one line under the row that says "Settings".</b> The wiki
         needs that heading because its parent row is a group; this one repeated itself.</li>
       <li><b>Every content pack said "Pathfinder 2e &amp;middot; 214 creatures".</b> The string was written with an
@@ -844,7 +844,7 @@ function packsDoc(o) {
       lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
     { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin, bad: true,
       what: 'Unknown system · nothing imported',
-      detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+      detail: `${ic('warning')} The file is not any format Wayside Table reads. It looks like a spreadsheet saved as JSON.`,
       lic: null, by: 'Dana', on: '1 September', exportable: false },
     ...(admin ? [{ name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', admin, state: 'disabled',
       what: 'Pathfinder 2e · 600 spells',
@@ -874,7 +874,7 @@ function affirmBox(st) {
           ${st === 'changed' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The wording changed while this page was open. Read it again and tick it again &mdash; nothing was loaded.</p>` : ''}
           <label class="choice"><input type="checkbox">
             <span class="choice__body"><span class="choice__t">I have the right to load this</span>
-            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Quest Board records that I
+            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Wayside Table records that I
               said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
         </div>`;
 }
@@ -898,16 +898,16 @@ function loadForm(o) {
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
         ${url ? `<div class="form__row"><label class="form__lab" for="pu">The address</label>
           <input class="field" id="pu" value="https://packs.example/sallow-reach-gazetteer.zip">
-          <div class="form__hint">Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
+          <div class="form__hint">Wayside Table fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
             It has to be reachable from the server, which is not always the same as from your desk.</div></div>`
         : `<div class="form__row"><label class="form__lab" for="pf">The file</label>
           <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
-          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+          <div class="form__hint">A Wayside Table pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
         <div class="form__two">
           <div class="form__row"><label class="form__lab" for="ps">Game system</label>
             <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
           <div class="form__row"><label class="form__lab" for="pfm">Format</label>
-            <select class="field" id="pfm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
+            <select class="field" id="pfm"><option selected>Work it out</option><option>Wayside Table pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
         </div>
         <div class="form__row"><span class="form__lab">Who can look things up in it</span>
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
@@ -943,7 +943,7 @@ function licenceModal() {
   ];
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>What may Amberwake house rules be used for?</h3>
-    <p style="margin: 0">This pack did not say, so nothing in it can leave Quest Board. If you wrote it, say so and
+    <p style="margin: 0">This pack did not say, so nothing in it can leave Wayside Table. If you wrote it, say so and
       it exports like anything else.</p>
     <fieldset class="choices" style="margin-top: var(--sp-3)">
       <legend class="vh">Licence</legend>
@@ -961,16 +961,16 @@ function licenceModal() {
 
 /* ══ CAMP-16 · Foundry ═══════════════════════════════════════════════════ */
 /* Redrawn 2026-11-07 for the module design (D333-D337, #5, #6): no address and
-   no key. The GM installs Quest Board's own Foundry module from this server's
+   no key. The GM installs Wayside Table's own Foundry module from this server's
    manifest link, and pairs the world with a code; the module connects out, so
    nothing here has to reach Foundry. States: o.state = 'new' | 'code' |
    'connected' | 'closed'. o.player draws what a GM who is not the owner sees
    (no Unpair). Scenes and maps (IS-321) wait for v5.1 (#689, D113). */
 function fdyInstall(open) {
   return `<section class="sec sec--first">
-      <h2>${ic('add')} 1. Add the Quest Board module to Foundry</h2>
+      <h2>${ic('add')} 1. Add the Wayside Table module to Foundry</h2>
       <p class="muted" style="max-width: 62ch">In Foundry&rsquo;s setup screen, open Add-on Modules, choose Install Module,
-        and paste this link into Manifest URL. It is this server&rsquo;s own copy, so it always matches this version of Quest Board.</p>
+        and paste this link into Manifest URL. It is this server&rsquo;s own copy, so it always matches this version of Wayside Table.</p>
       <div class="row-wrap" style="margin-top: var(--sp-2)">
         <input class="field" readonly value="https://questboard.example/api/foundry/module.json" aria-label="Manifest URL" style="max-width: 30rem; font-family: var(--mono); font-size: var(--step--1)">
         ${b('Copy')}</div>
@@ -981,7 +981,7 @@ function fdyCode(made, again) {
   return `<section class="sec">
       <h2>${ic('invite')} ${again ? 'Pair another GM' : '2. Pair your world'}</h2>
       ${made
-        ? `<p class="muted" style="max-width: 62ch">In Foundry, open Game Settings, then Quest Board, and type this code.</p>
+        ? `<p class="muted" style="max-width: 62ch">In Foundry, open Game Settings, then Wayside Table, and type this code.</p>
            <p style="font: 600 var(--step-2)/1.2 var(--mono); letter-spacing: .12em; margin: var(--sp-3) 0" aria-label="Pairing code A B C D, E F G H">ABCD-EFGH</p>
            <p class="faint" style="font-size: var(--step--1)">It works once, for the next 10 minutes. Each GM who opens the world pairs once, with their own code.</p>
            <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Copy')}${b('Make a new code', { ghost: true })}</div>`
@@ -1013,7 +1013,7 @@ function fdyWorld(o) {
     ${fdyCode(false, true)}
     ${o.player ? '' : `<section class="sec sec--danger">
       <h2>${ic('warning')} Unpair this world</h2>
-      <p class="muted" style="max-width: 62ch">Every GM&rsquo;s pairing goes, and Foundry stops hearing from Quest Board until
+      <p class="muted" style="max-width: 62ch">Every GM&rsquo;s pairing goes, and Foundry stops hearing from Wayside Table until
         the world is paired again. Nothing in Foundry is deleted.</p>
       <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Unpair&hellip;', { danger: true })}</div>
     </section>`}`;
@@ -1053,7 +1053,7 @@ function archiveDoc(o) {
     `<section class="sec sec--first">
       <h2>${ic('lore')} A copy of everything</h2>
       <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
-        and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
+        and ledger entry. Yours to keep, and what you would load into another Wayside Table.</p>
       <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
       <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
         is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
@@ -1252,7 +1252,7 @@ function serverRow(o) {
 function channelRow(o) {
   const id = o.id || '';
   const verdict = o.chanTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
-    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Quest Board role access to #amberwake, then try again.</span>`
+    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Wayside Table role access to #amberwake, then try again.</span>`
     : o.chanErr ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>`;
   return `<div class="form__row"><label class="form__lab" for="dc${id}">Channel</label>
         <input class="field" id="dc${id}" value="${o.chanErr ? '81277403928546100l' : '812774039285461001'}"${o.chanErr ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
@@ -1267,7 +1267,7 @@ function hookRow(o) {
     : o.hookTest === 'sent' ? `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>` : '';
   return `<div class="form__row"><label class="form__lab" for="dw${id}">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
         <input class="field" id="dw${id}" type="password" value="................................">
-        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Wayside Table. It is never shown again once saved, and only you can see that one is set.</div>
         <div class="row-wrap">${b('Test it', { disabled: o.hookTest === 'busy' })}${b('Remove it', { ghost: true })}${verdict}</div></div>`;
 }
 function discordDoc(o) {
@@ -1591,7 +1591,7 @@ SECTIONS.push(`<section class="screen" id="camp15">
     (GM only), Everyone, GM only &mdash; but at campaign scope the default <i>is</i> GM only, so the third would be a
     second name for one of the other two.</p>
   <div class="grid grid--pair">
-    ${shot('From a web address', 'Quest Board fetches it itself, so the limits are the server’s, and the form says so.', docBed(loadForm({ url: true, first: true })))}
+    ${shot('From a web address', 'Wayside Table fetches it itself, so the limits are the server’s, and the form says so.', docBed(loadForm({ url: true, first: true })))}
     ${shot('The wording changed', 'A 422: the affirmation was reworded while the page was open. It re-arms with the new words instead of asking for a reload.', docBed(loadForm({ affirm: 'changed', first: true })))}
   </div>
   <div class="grid grid--pair">
@@ -1606,7 +1606,7 @@ SECTIONS.push(`<section class="screen" id="camp15">
 /* ══ CAMP-16 ═════════════════════════════════════════════════════════════ */
 SECTIONS.push(`<section class="screen" id="camp16">
   <div class="screen__head"><span class="sid">CAMP-16</span><h2>Foundry</h2></div>
-  <p class="screen__cap"><b>Redrawn for v5.0 (#5, #6), 7 Nov.</b> There is no address or key any more (D333): Quest Board&rsquo;s
+  <p class="screen__cap"><b>Redrawn for v5.0 (#5, #6), 7 Nov.</b> There is no address or key any more (D333): Wayside Table&rsquo;s
     own Foundry module connects out from the GM&rsquo;s open world, paired with a code. It worked on The Amberwake Accord
     in the D337 test (#4). Scenes and maps (IS-321) come in v5.1 (#689).</p>
   <div class="grid grid--wide">

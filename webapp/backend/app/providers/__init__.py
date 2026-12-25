@@ -1,6 +1,6 @@
 """Swappable ASR and LLM providers behind a normalised contract (#350, #351).
 
-Quest Board must run on self-hosted CPU, self-hosted GPU, or any of several
+Wayside Table must run on self-hosted CPU, self-hosted GPU, or any of several
 managed APIs without a rewrite. That is the whole of the v4.2.0 milestone, and
 this package is its foundation: everything else in the milestone hangs off
 having a provider *object* that declares what it can do.

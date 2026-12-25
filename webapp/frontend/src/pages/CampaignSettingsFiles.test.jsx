@@ -305,6 +305,6 @@ describe("Settings → Files", () => {
     await userEvent.click(screen.getByText("Filters"));
     await userEvent.selectOptions(screen.getByLabelText("Kind"), "pdf");
     // The list on screen stays, and says it may be out of date.
-    expect(await screen.findByText("Quest Board couldn’t refresh the list")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t refresh the list")).toBeInTheDocument();
   });
 });

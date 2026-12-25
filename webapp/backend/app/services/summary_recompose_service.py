@@ -535,7 +535,7 @@ async def _compose(
     # The same assembly as process_audio, in the same order (see
     # recording_tasks, "campaign = await campaign_service.get_live_campaign").
     campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-    campaign_name = campaign.name if campaign else "Quest Board"
+    campaign_name = campaign.name if campaign else "Wayside Table"
     game_system = (
         await resolve_system_prompt_context(db, campaign) if campaign else None
     )

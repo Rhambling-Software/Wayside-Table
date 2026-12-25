@@ -11,7 +11,7 @@ Husband, wife and partner follow each person's own pronouns, so a same-gender
 couple rolls as naturally as any.
 
 The feedback site's companies page (``fill-engine.js``) keeps the neutral
-words; this is Quest Board's side only.
+words; this is Wayside Table's side only.
 """
 
 from __future__ import annotations

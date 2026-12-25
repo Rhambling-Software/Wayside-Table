@@ -1,4 +1,4 @@
-# Quest Board - production-safe default stack
+# Wayside Table - production-safe default stack
 #
 # Running `docker compose up` now starts the production-oriented deployment:
 # pre-built frontend assets, no source bind mounts, no backend port published,

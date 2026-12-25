@@ -2,9 +2,9 @@
 
 The build contract for #7 (`actor_to_member`) and #8 (Members shows each
 character's Foundry actor). It replaces those issues' original plan, which
-assumed Quest Board calling a Foundry REST API with a server URL and key. Since
+assumed Wayside Table calling a Foundry REST API with a server URL and key. Since
 D333 the connection runs the other way: our module, in the GM's browser, holds a
-socket to Quest Board (`docs/design/foundry-connection.md`), and Quest Board
+socket to Wayside Table (`docs/design/foundry-connection.md`), and Wayside Table
 sends it commands (`docs/design/foundry-push.md`). Member sync rides on the same
 socket, as a request and an event, not as a queued command.
 
@@ -15,10 +15,10 @@ They are marked **[FM1]** and **[FM2]** below.
 ## What it does
 
 - The holder's module sends the world's **player characters** (actors of type
-  `character` with at least one non-GM owner) to Quest Board: id, name, the
+  `character` with at least one non-GM owner) to Wayside Table: id, name, the
   names of their Foundry owners, and a few values the campaign's adapter asked
   for.
-- Quest Board keeps the latest snapshot per world, and links each actor to a
+- Wayside Table keeps the latest snapshot per world, and links each actor to a
   `campaign_characters` row: automatically when exactly one character's name (or
   one of its "heard as" names) matches the actor's name, ignoring case and
   surrounding spaces; otherwise by the GM's choice.
@@ -26,7 +26,7 @@ They are marked **[FM1]** and **[FM2]** below.
   HP and AC, and when it was refreshed. **[FM1]** GMs and the character's own
   player see it; nobody else does.
 - **[FM2]** The module sends the snapshot when it becomes the holder (the world
-  opens) and when the GM presses **Refresh** in Quest Board.
+  opens) and when the GM presses **Refresh** in Wayside Table.
 
 ## Not in this slice
 
@@ -169,7 +169,7 @@ out of the summary, never an error.
 
 ## Foundry users (#1427, D368)
 
-Quest Board did not know which Foundry user is which member. Now it does, and
+Wayside Table did not know which Foundry user is which member. Now it does, and
 a GM can correct it (D368, Q278 (a)).
 
 **The snapshot** gains the world's users: `users: [{id, name, isGM}]` (the id a
@@ -257,7 +257,7 @@ modules keep the fetch, unchanged.
   "token", "reason"}}` with `reason` one of `not_linked`, `no_image`,
   `off_origin`, `changed`, `not_image`, `unreadable`, `too_large`, `bad_type`.
 - **The module** answers only for an actor it listed in its last `actors`
-  snapshot, is watching, or that carries Quest Board's link flag. It reads
+  snapshot, is watching, or that carries Wayside Table's link flag. It reads
   **only the address the server sent**, only while it is still the actor's
   picture (the decoded paths compared; otherwise `changed`, so the stored
   source always names what was read), only with a picture extension (the

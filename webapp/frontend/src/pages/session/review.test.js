@@ -52,7 +52,7 @@ describe("one approval (D95)", () => {
     const q = approvalQuestion(reviewSession(), { drafts: 3 });
     expect(q.title).toBe("Approve this session?");
     expect(q.lines).toEqual([
-      "The audio moves to the trash. You can restore it for 7 days, then Quest Board deletes it permanently. The transcript and the summary stay.",
+      "The audio moves to the trash. You can restore it for 7 days, then Wayside Table deletes it permanently. The transcript and the summary stay.",
       "The summary is posted to Discord and its 3 highlights are published to the players.",
       "Players are no longer asked whether it looks right.",
     ]);
@@ -70,7 +70,7 @@ describe("one approval (D95)", () => {
     );
     expect(q.lines).toEqual([
       "Its 1 highlight is published to the players.",
-      "Quest Board starts looking for suggested wiki updates from it.",
+      "Wayside Table starts looking for suggested wiki updates from it.",
       "Players are no longer asked whether it looks right.",
     ]);
     expect(q.confirm).toBe("Approve session");

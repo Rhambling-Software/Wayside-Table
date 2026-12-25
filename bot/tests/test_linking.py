@@ -202,7 +202,7 @@ async def test_unlink_defers_first(cog, bot, interaction):
 # ── The poller says the right thing, and says it in time (#392) ───────────────
 #
 # `linked` alone had two values and the flow has four outcomes, so a *conflict*
-# — this Discord account already belongs to another Quest Board account — was
+# — this Discord account already belongs to another Wayside Table account — was
 # indistinguishable from "hasn't clicked yet". The player waited out the full
 # ten minutes and was then told the link had expired, ran `/link` again, and
 # found a loop that no amount of running `/link` could break.
@@ -227,7 +227,7 @@ async def test_a_conflict_says_so_and_names_unlink(cog, bot):
     await _poll_once(cog, user, "conflict")
 
     message = user.send.call_args.args[0]
-    assert "already linked to a different Quest Board account" in message
+    assert "already linked to a different Wayside Table account" in message
     assert "/unlink" in message
     assert "expired" not in message.lower()
 

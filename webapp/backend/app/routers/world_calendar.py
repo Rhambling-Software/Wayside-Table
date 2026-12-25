@@ -68,7 +68,7 @@ async def _out(db: AsyncSession, cal: WorldCalendar) -> CalendarOut:
 
 @router.get("/calendar-presets", response_model=list[CalendarPreset])
 async def list_presets(_: User = Depends(get_current_user)) -> list[dict]:
-    """The calendars Quest Board ships (Q183 a): generic shapes, no setting's names."""
+    """The calendars Wayside Table ships (Q183 a): generic shapes, no setting's names."""
     return svc.presets()
 
 
@@ -202,7 +202,7 @@ async def copy_calendar(
         # One answer for "no such campaign" and "not yours", so ids are not probed.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     source = await svc.get_definition(db, other_id)
     if source is None:
@@ -256,7 +256,7 @@ async def load_calendar_file(
     if data.format != FILE_FORMAT or data.version != FILE_VERSION:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="That isn't a Quest Board calendar file. Choose a calendar file exported from Quest Board.",
+            detail="That isn't a Wayside Table calendar file. Choose a calendar file exported from Wayside Table.",
         )
     try:
         definition = svc.validate_definition(data.definition)

@@ -1,7 +1,7 @@
 ---
 name: qb-deploy-dev
 description: >-
-  Deploy a Quest Board release or prerelease tag to the dev host (docker-test)
+  Deploy a Wayside Table release or prerelease tag to the dev host (docker-test)
   from the published images (git checkout of the tag, compose pull and up), then
   verify version and health, via the global dev-server skill. Run it when the
   owner asks for a dev deploy, by command or in words. Never prod.
@@ -11,7 +11,7 @@ argument-hint: "[version to deploy, e.g. 4.5.0-rc1; default the newest prereleas
 Follow the `dev-server` skill, section "update the dev stack", with this
 project's `### Deploy` (CLAUDE.md, `## Project profile`). The model is `image`.
 
-Quest Board specifics the global skill does not cover:
+Wayside Table specifics the global skill does not cover:
 
 1. `$ARGUMENTS` is the version to deploy (without the `v`). Empty means the
    newest prerelease or release tag (`git fetch --tags`, then

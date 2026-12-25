@@ -183,7 +183,7 @@ export default {
       name: "…and the account menu at its foot",
       note: "The same entries as the desktop disc's menu, under Dana's own name and pronouns.",
       width: "phone",
-      render: () => sheet({ title: "Quest Board", groups: HOME_GROUPS, you: YOU }),
+      render: () => sheet({ title: "Wayside Table", groups: HOME_GROUPS, you: YOU }),
     },
   ],
 };

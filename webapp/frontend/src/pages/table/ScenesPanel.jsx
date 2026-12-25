@@ -28,7 +28,7 @@ const tonight = (n) => (n === 0 ? "Empty" : `${n} ${n === 1 ? "card" : "cards"} 
 /** Why a name was refused, in the server's words where it has them. */
 function refused(e) {
   if ((e?.status === 409 || e?.status === 422) && e.message) return e.message;
-  return "Quest Board couldn’t save the name. Try again.";
+  return "Wayside Table couldn’t save the name. Try again.";
 }
 
 /**
@@ -385,8 +385,8 @@ export function ScenesPanel({
       setScenes(Array.isArray(now) ? now : before);
       setMoveError(
         Array.isArray(now)
-          ? `Quest Board couldn’t finish moving ${scene.name}. This is the order now. Try again.`
-          : `Quest Board couldn’t move ${scene.name}. Reload the page to see the order it has now.`,
+          ? `Wayside Table couldn’t finish moving ${scene.name}. This is the order now. Try again.`
+          : `Wayside Table couldn’t move ${scene.name}. Reload the page to see the order it has now.`,
       );
     }
   };
@@ -427,7 +427,7 @@ export function ScenesPanel({
         </Banner>
       )}
       {moveError && (
-        <Banner kind="warn" title="Quest Board couldn’t reorder the scenes">
+        <Banner kind="warn" title="Wayside Table couldn’t reorder the scenes">
           {moveError}
         </Banner>
       )}

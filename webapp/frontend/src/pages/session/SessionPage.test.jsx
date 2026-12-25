@@ -224,7 +224,7 @@ describe("the dispatcher", () => {
       voteSession({ status: "archived", scheduling_mode: "direct", confirmed_time: MON }),
     );
     renderPage();
-    expect(await screen.findByRole("heading", { level: 1, name: "Quest Board couldn’t load this session" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Wayside Table couldn’t load this session" })).toBeInTheDocument();
     expect(screen.getByText("Nothing in it has changed.")).toBeInTheDocument();
     expect(screen.queryByText("Finding a time")).not.toBeInTheDocument();
   });
@@ -645,7 +645,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
-    expect(dialog).toHaveTextContent("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
+    expect(dialog).toHaveTextContent("Wayside Table deletes it permanently and tells nobody. This can’t be undone.");
     expect(dialog).toHaveTextContent("The series won’t make it again.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete the session" }));
 
@@ -697,7 +697,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Start the vote again" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
-    expect(dialog).toHaveTextContent("Quest Board deletes the 4 answers you already have");
+    expect(dialog).toHaveTextContent("Wayside Table deletes the 4 answers you already have");
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
 
     await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalled());
@@ -754,7 +754,7 @@ describe("a GM action that failed", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Confirm Monday" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Quest Board couldn’t confirm Session 14");
+    expect(alert).toHaveTextContent("Wayside Table couldn’t confirm Session 14");
     expect(alert).toHaveTextContent(
       "Something went wrong on our side. The vote is still open, and nothing changed. Try again.",
     );

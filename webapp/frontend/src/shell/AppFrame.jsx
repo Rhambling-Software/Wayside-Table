@@ -658,7 +658,7 @@ function liveBar(live, gm = false) {
       state: "stale",
       meta: live.recording.last_heard_at
         ? `Last heard from the bot ${minutesAgo(live.recording.last_heard_at)} ago`
-        : "Quest Board hasn’t heard from the bot in a while",
+        : "Wayside Table hasn’t heard from the bot in a while",
     };
   }
   if (state === "mic") {
@@ -986,7 +986,7 @@ export default function AppFrame() {
           role="alert"
           className="qb fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-red-700 px-4 py-2 text-sm text-white shadow-lg"
         >
-          Quest Board couldn’t sign you out. Try again.
+          Wayside Table couldn’t sign you out. Try again.
         </p>
       )}
 

@@ -1,7 +1,7 @@
 ---
 name: qb-test
 description: >-
-  Run Quest Board's test suites (backend pytest, synthetic harness, ruff lint
+  Run Wayside Table's test suites (backend pytest, synthetic harness, ruff lint
   and format, frontend eslint and vitest, frontend prod build, bot tests, and
   changelog/version checks) via the global run-tests skill, using the recipes in
   this project's profile. Use before pushing, when asked to run or verify

@@ -965,7 +965,7 @@ async def acquire_waiting(
 def _busy_message(kind: str, provider: str, host: str, limit: int | None) -> str:
     return (
         f"Every {kind.upper()} slot for {provider} at {host} is in use "
-        f"(Quest Board's own cap is {limit}). The endpoint was not contacted — "
+        f"(Wayside Table's own cap is {limit}). The endpoint was not contacted — "
         f"this is a queue here, not a fault there. Try again shortly, or raise "
         f"QB_{kind.upper()}_CONCURRENCY_LIMIT if your endpoint really does serve "
         f"more than {limit} at once."

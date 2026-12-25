@@ -160,7 +160,7 @@ describe("the GM", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Move the session" }));
     const form = screen.getByRole("form", { name: "Move it to" });
-    expect(form).toHaveTextContent("The answers so far were about the old time, so Quest Board clears them.");
+    expect(form).toHaveTextContent("The answers so far were about the old time, so Wayside Table clears them.");
     fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-09-22" } });
     await userEvent.click(within(form).getByRole("button", { name: "Move the session" }));
 

@@ -34,7 +34,7 @@ TOUCH_EVERY = timedelta(minutes=1)
 MAX_UNPAIRED_PER_HOUR = 5000
 
 WRONG_CODE = (
-    "Quest Board can't find a screen showing that code. Check the code on the screen."
+    "Wayside Table can't find a screen showing that code. Check the code on the screen."
 )
 SCREEN_GONE = "This screen is not paired any more."
 NO_SCREEN = "No screen is paired with this session."
@@ -74,7 +74,7 @@ async def _assign_code(db: AsyncSession, screen: TableScreen, now: datetime) -> 
             screen.code = code
             screen.code_expires_at = now + CODE_LIFETIME
             return
-    raise ScreenError(503, "Quest Board could not make a pairing code. Try again.")
+    raise ScreenError(503, "Wayside Table could not make a pairing code. Try again.")
 
 
 async def create_screen(db: AsyncSession) -> tuple[TableScreen, str]:
@@ -90,7 +90,7 @@ async def create_screen(db: AsyncSession) -> tuple[TableScreen, str]:
     if (waiting or 0) >= MAX_UNPAIRED_PER_HOUR:
         raise ScreenError(
             429,
-            "Quest Board has too many screens waiting to be paired. "
+            "Wayside Table has too many screens waiting to be paired. "
             "Try again in a few minutes.",
         )
     token = secrets.token_urlsafe(32)

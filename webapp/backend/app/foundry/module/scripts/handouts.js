@@ -1,4 +1,4 @@
-// What the GM shows the players in Foundry, reported to Quest Board (#1382,
+// What the GM shows the players in Foundry, reported to Wayside Table (#1382,
 // D389). Contract: docs/design/foundry-push.md, "Handouts". No Foundry globals
 // in here.
 //
@@ -9,7 +9,7 @@
 // and reports only after the original succeeded.
 //
 // Only a show to EVERYONE is reported: a handout shown to one or two players was
-// not shown at the table. A journal Quest Board made (it carries our link flag)
+// not shown at the table. A journal Wayside Table made (it carries our link flag)
 // is never reported back: that would loop. An image goes as an `https:` address
 // only; a path inside the world is dropped and the image goes by its title.
 
@@ -57,7 +57,7 @@ const isOurs = (doc) => Boolean(doc?.flags?.[FLAG_SCOPE]?.link || doc?.parent?.f
  * at least OBSERVER. Core's "Show players" dialog passes `force: true`, which
  * shows the document whatever its ownership; whether that also opens a page
  * with no default observer is not something core's code settles, so it is not
- * relied on: GM-only text never reaches Quest Board.
+ * relied on: GM-only text never reaches Wayside Table.
  *
  * deps: send(frame), isHolder(), log { debug }, observer (the level of
  * CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER, 2 when not given), playerIds()

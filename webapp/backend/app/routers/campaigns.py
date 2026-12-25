@@ -210,7 +210,7 @@ async def import_campaign_endpoint(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ImportJobResponse:
-    """Import a campaign from a Quest Board export zip (any authenticated user or admin).
+    """Import a campaign from a Wayside Table export zip (any authenticated user or admin).
 
     Always creates a brand-new campaign; never overwrites existing data.
     The importing user becomes the owner and the GM (#644).  Existing campaign members are
@@ -400,7 +400,7 @@ async def get_import_job(
     if job is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that import. Check the link and try again.",
+            detail="Wayside Table can't find that import. Check the link and try again.",
         )
     return ImportJobResponse(**import_jobs.view(job))
 
@@ -451,7 +451,7 @@ async def get_campaign(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     out = await campaign_service.to_campaign_response(db, campaign, current_user)
     from app.services import world_calendar_service
@@ -471,7 +471,7 @@ async def update_campaign(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     try:
         campaign = await campaign_service.update_campaign(db, campaign, data)
@@ -523,7 +523,7 @@ async def retention_preview(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     try:
         catch = await campaign_service.preview_retention(
@@ -601,7 +601,7 @@ async def campaign_discord_test(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
 
     if data.target == "webhook":
@@ -621,7 +621,7 @@ async def campaign_discord_test(
                     webhook_url,
                     json={
                         "content": (
-                            f"✅ Quest Board test message for **{campaign.name}** — "
+                            f"✅ Wayside Table test message for **{campaign.name}** — "
                             "this webhook is working."
                         )
                     },
@@ -692,7 +692,7 @@ async def campaign_discord_test(
         return {
             "ok": False,
             "error": (
-                "The running bot is older than this Quest Board and has no "
+                "The running bot is older than this Wayside Table and has no "
                 "channel test. Upgrade the bot image, or send a real "
                 "notification to check the channel."
             ),
@@ -783,14 +783,14 @@ async def campaign_discord_guilds(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Quest Board couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
+            detail=f"Wayside Table couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
     if resp.status_code == 404:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=(
-                "The bot is older than this Quest Board instance, and has no server "
+                "The bot is older than this Wayside Table instance, and has no server "
                 "picker. Upgrade it, or manually specify the server ID."
             ),
         )
@@ -850,7 +850,7 @@ async def campaign_discord_channels(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Quest Board couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
+            detail=f"Wayside Table couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
     if resp.status_code == 404:
@@ -904,7 +904,7 @@ async def delete_campaign(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     # Exact match, only outer whitespace forgiven — a name differing by case or
     # inner spacing means the GM is looking at a different campaign than the one
@@ -989,7 +989,7 @@ async def undelete_campaign(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     if not (current_user.is_admin or is_campaign_owner(campaign, current_user)):
         raise HTTPException(
@@ -1036,7 +1036,7 @@ async def archive_campaign(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     silenced = await campaign_service.count_future_sessions(db, campaign_id)
     try:
@@ -1078,7 +1078,7 @@ async def restore_campaign(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     try:
         restored = await campaign_service.restore_campaign(db, campaign)
@@ -1409,7 +1409,7 @@ async def get_campaign_availability(
     if len(times) > 50:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Quest Board checks at most 50 times at once.",
+            detail="Wayside Table checks at most 50 times at once.",
         )
     verdicts = await availability_service.availability_for_times(db, campaign_id, times)
     return AvailabilityGridResponse(
@@ -1515,7 +1515,7 @@ async def generate_share_token(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
 
     campaign.analytics_share_token = secrets.token_urlsafe(24)
@@ -1537,7 +1537,7 @@ async def revoke_share_token(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
 
     campaign.analytics_share_token = None
@@ -1568,7 +1568,7 @@ async def get_this_week(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     role = await _member_role(db, campaign_id, current_user.id)
     return await this_week_service.get_this_week(

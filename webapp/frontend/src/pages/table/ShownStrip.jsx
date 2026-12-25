@@ -25,7 +25,7 @@ export function ShownStrip({ reveals, cardIds, cardTitles, takingId, failed, onT
         </span>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load what’s shown"
+          title="Wayside Table couldn’t load what’s shown"
           actions={
             <Button size="sm" onClick={onRetry}>
               Try again

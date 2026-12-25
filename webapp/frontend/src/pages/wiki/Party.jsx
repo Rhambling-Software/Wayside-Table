@@ -495,7 +495,7 @@ function Ledger({ campaignId, party, rows, failed, retry, characters, sessions, 
       }
     >
       {failed && (
-        <Banner kind="warn" title="Quest Board couldn’t load what the party carries" actions={<Button onClick={retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load what the party carries" actions={<Button onClick={retry}>Try again</Button>}>
           Nothing in it has changed.
         </Banner>
       )}
@@ -1207,7 +1207,7 @@ function Standing({ campaignId, data, failed, retry, party, sessions, gm, reload
       <Removed items={removal.removed} onUndo={removal.undo} />
       {removal.error && <InlineError>{removal.error}</InlineError>}
       {failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load where the party stands" actions={<Button onClick={retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load where the party stands" actions={<Button onClick={retry}>Try again</Button>}>
           Nothing in it has changed.
         </Banner>
       ) : tracks.length === 0 ? (

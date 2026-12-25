@@ -15,7 +15,7 @@ expiry, no repeat-infringer counter, and nothing here changes ``status`` by
 itself. ``status`` moves because a person moved it, ``actions_taken`` grows
 because a person applied an action, and the two are deliberately independent:
 applying a takedown does not close the notice, because whether a claim has been
-answered is a judgement Quest Board is in no position to make.
+answered is a judgement Wayside Table is in no position to make.
 
 ``counter_notice`` is one nullable JSONB rather than a second table. A notice
 has at most one, it is written once and read as a whole, and a table would buy

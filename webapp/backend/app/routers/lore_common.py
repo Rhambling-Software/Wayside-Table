@@ -1125,7 +1125,7 @@ async def _readable_entry(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if not wiki_audience.can_see_page(reader.viewer, entry):
         if via_reveal and await handout_service.revealed_to(db, entry, reader.viewer):

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — stat blocks and character sheets</title>
+<title>Wayside Table — stat blocks and character sheets</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -162,7 +162,7 @@
 <div class="page">
   <header class="pagehead">
     <div>
-      <div class="label">Quest Board · the redesign · lane 9 of 9</div>
+      <div class="label">Wayside Table · the redesign · lane 9 of 9</div>
       <h1>Stat blocks and character sheets</h1>
     </div>
     <div class="themebar" role="group" aria-label="Theme">
@@ -177,7 +177,7 @@
     &mdash; every field of the standard and extended sheet, for NPCs and player characters; items, weapons and spells
     from the loaded content; a backstory kept on the page; rolling at creation &mdash; and it must work for <b>any game
     system</b>, the way rules and bestiary packs already do. The shape is in
-    <code>docs/design/character-sheets-spec.md</code>; this page draws it inside Quest Board. One surface, WIKI-19, and
+    <code>docs/design/character-sheets-spec.md</code>; this page draws it inside Wayside Table. One surface, WIKI-19, and
     the seams into the article, the table, Prep, the rules and Content packs.</p>
   <p class="intro">Ossian Vale is Priya&rsquo;s rogue, level 6; The Amberwake Accord plays Pathfinder 2e. Odile Marsh is
     an NPC with a block. Hollow &amp; Ash plays D&amp;D 5e, for the second definition.</p>
@@ -240,7 +240,7 @@
       <li><b>D82 &mdash; Foundry both ways, Pathbuilder in</b>, through the pack&rsquo;s maps, with provenance.</li>
       <li><b>D83 &mdash; versioning per definition; migrations offered, never forced</b>; nothing becomes unreadable.</li>
       <li><b>D84 &mdash; at the table the block is the card&rsquo;s face</b>; HP and conditions change from the card; the
-        GM shows it whole or by field. <b>D85 &mdash; rolling during play is not Quest Board&rsquo;s</b>: attacks, checks and
+        GM shows it whole or by field. <b>D85 &mdash; rolling during play is not Wayside Table&rsquo;s</b>: attacks, checks and
         saves are rolled at the table or in Foundry; the sheet rolls only where creation and levelling roll, and has no
         roll buttons (amended on review).</li>
     </ul>
@@ -251,12 +251,12 @@
       <li><b>Q12</b> A player edits their own sheet; the GM can lock a field &mdash; <b>yes</b> (D77).</li>
       <li><b>Q13</b> A character sheet is the party&rsquo;s to read; a creature block is GMs only until shown &mdash; <b>yes</b> (D77).</li>
       <li><b>Q14</b> The sheet is its own document with its own autosave, outside lane 6c&rsquo;s one Save &mdash; <b>yes</b> (D74).</li>
-      <li><b>Q15</b> Rolling at the table &mdash; <b>Foundry&rsquo;s, not Quest Board&rsquo;s</b>; D85 amended and the roll buttons gone.</li>
+      <li><b>Q15</b> Rolling at the table &mdash; <b>Foundry&rsquo;s, not Wayside Table&rsquo;s</b>; D85 amended and the roll buttons gone.</li>
     </ul>
 
     <h3 style="margin-top: var(--sp-5)">After the build survey (D200, D208 to D210)</h3>
     <ul class="prose">
-      <li><b>D200</b> &mdash; Foundry, Pathbuilder, converting between systems and Update to version n wait for #958; Export keeps Quest Board JSON and Print the sheet.</li>
+      <li><b>D200</b> &mdash; Foundry, Pathbuilder, converting between systems and Update to version n wait for #958; Export keeps Wayside Table JSON and Print the sheet.</li>
       <li><b>D208</b> &mdash; the sheet page carries no product explanations; the game&rsquo;s own printed reminders stay.</li>
       <li><b>D209</b> &mdash; Notes &amp; actions lists Actions with their cost and full text, and the header gains Rest…; hero points refill when a session starts.</li>
       <li><b>D210</b> &mdash; reaching a level adds a milestone; the promise about the recap is gone.</li>
@@ -643,9 +643,9 @@ const foundryImport = () => modal('Import from Foundry', `<div class="drop"><spa
   <p style="margin: var(--sp-2) 0 0"><b>Read:</b> 61 fields and 14 items through the Player Core pack&rsquo;s map. <b>Not mapped, and why:</b></p>
   <ul class="vr"><li class="warn">${ic('warning')} <code>details.privateNotes</code> &mdash; kept on the page as GM notes, not on the sheet.</li><li class="warn">${ic('warning')} <code>flags.pf2e</code> &mdash; Foundry&rsquo;s own; ignored.</li><li class="ok">${ic('good')} <code>items[]</code>: 3 weapons, 1 armor, 9 gear, 1 feat not in the loaded content (kept by name).</li></ul>
   <p class="form__hint">This actor was imported before (14 Sep): importing again updates the sheet rather than making a second one.</p>`, b('Cancel') + b('Import, updating the sheet', { primary: true }));
-const exportMenu = () => docBed(`<div class="menu" role="menu" style="max-width: 22rem"><ul class="menu__list"><li><button type="button" role="menuitem">Quest Board JSON&nbsp;<span class="rem">everything, with provenance</span></button></li><li><button type="button" role="menuitem">Print the sheet</button></li></ul></div>`);
+const exportMenu = () => docBed(`<div class="menu" role="menu" style="max-width: 22rem"><ul class="menu__list"><li><button type="button" role="menuitem">Wayside Table JSON&nbsp;<span class="rem">everything, with provenance</span></button></li><li><button type="button" role="menuitem">Print the sheet</button></li></ul></div>`);
 const pathbuilder = () => modal('Import from Pathbuilder', `<div class="form__row"><label class="form__lab" for="pb">Paste the export</label><textarea class="field" id="pb" rows="3">{"success":true,"build":{"name":"Ossian Vale","class":"Rogue","level":6,…</textarea></div>
-  <p style="margin: 0"><b>Pathbuilder 2e: Ossian Vale, Rogue 6.</b> 23 fields matched; feats, lores and equipment come as entries where the loaded content has them. Pathbuilder&rsquo;s format is undocumented, so this is an importer only: the sheet is Quest Board&rsquo;s afterwards.</p>`, b('Cancel') + b('Import', { primary: true }));
+  <p style="margin: 0"><b>Pathbuilder 2e: Ossian Vale, Rogue 6.</b> 23 fields matched; feats, lores and equipment come as entries where the loaded content has them. Pathbuilder&rsquo;s format is undocumented, so this is an importer only: the sheet is Wayside Table&rsquo;s afterwards.</p>`, b('Cancel') + b('Import', { primary: true }));
 
 /* ── Packs and the definition (D76) ────────────────────────────────────── */
 const packCard = () => docBed(`<span class="label">Admin &middot; Content packs</span><h2 style="margin-top: 0">Pathfinder Player Core <span class="chip">first-party</span><span class="chip chip--on">ORC</span></h2>
@@ -821,8 +821,8 @@ SECTIONS.push(`<section class="screen" id="table">
   <div class="screen__head"><span class="sid">TABLE-1 &middot; WIKI-19</span><h2>At the table</h2></div>
   <p class="screen__cap">Find&rsquo;s preview and a shelf card show the block (D53, D84). HP and conditions change from
     the card &mdash; hot writes, no version snapshot (IS-414, IS-422). The player side of the card carries what Show the
-    table ticked. There are no roll buttons: rolling attacks and checks during play is Foundry&rsquo;s, not Quest
-    Board&rsquo;s (D85).</p>
+    table ticked. There are no roll buttons: rolling attacks and checks during play is Foundry&rsquo;s, not Wayside
+    Table&rsquo;s (D85).</p>
   <div class="grid grid--full">
     ${shot('Find, with the block in the preview', 'IS-422: one search, the card beside it, the GM side.', findPreview())}
   </div>
@@ -848,7 +848,7 @@ SECTIONS.push(`<section class="screen" id="states">
   <div class="grid">
     ${shot('A kind with no sheet', 'IS-426', noSheetKind())}
     ${shot('Import from Foundry', 'IS-062, IS-427: the pack&rsquo;s map, a report of what was read and what was not, and an update rather than a duplicate.', foundryImport())}
-    ${shot('Export', 'IS-428: Quest Board JSON and Print the sheet. The Foundry actor is deferred (D200, #958).', exportMenu())}
+    ${shot('Export', 'IS-428: Wayside Table JSON and Print the sheet. The Foundry actor is deferred (D200, #958).', exportMenu())}
   </div>
   <div class="grid grid--pair">
     ${shot('Import from Pathbuilder', 'IS-429: an importer only.', pathbuilder())}
@@ -861,7 +861,7 @@ SECTIONS.push(`<section class="screen" id="packs">
   <p class="screen__cap">A pack ships its system&rsquo;s sheet and block definitions as data: fields, tables, entries,
     modifiers, generators, views, imports, migrations (IS-431, D76). Content packs lists them with their versions and
     which sheets are on which; the upload report shows the validator&rsquo;s result and the pack&rsquo;s own fixtures
-    before anything is activated (IS-430). Two first-party packs ship with Quest Board; a community can add a system
+    before anything is activated (IS-430). Two first-party packs ship with Wayside Table; a community can add a system
     with one JSON file and no code.</p>
   <div class="grid grid--pair">
     ${shot('A pack with definitions', 'IS-430: Pathfinder Player Core, first-party.', packCard())}

@@ -72,14 +72,14 @@ describe("is it ready? — the nine states", () => {
     );
   });
 
-  it("Quest Board couldn’t transcribe the recording: the reason, and who can try again", () => {
+  it("Wayside Table couldn’t transcribe the recording: the reason, and who can try again", () => {
     const failed = {
       audio_processing_status: "failed",
       audio_processing_error: "The transcriber refused four of Ade’s spans",
       summary: null,
       content_approved_at: null,
     };
-    expect(state(failed).title).toBe("Quest Board couldn’t transcribe the recording");
+    expect(state(failed).title).toBe("Wayside Table couldn’t transcribe the recording");
     expect(state(failed).body).toBe("The transcriber refused four of Ade’s spans. Dana can try again.");
     expect(state(failed, asGm).body).toBe(
       "The transcriber refused four of Ade’s spans. The recording is safe; try again, or ask an admin to look at the transcriber.",
@@ -106,7 +106,7 @@ describe("is it ready? — the nine states", () => {
       content_approved_at: null,
       audio_permanent_deletion_at: "2026-09-21T15:00:00Z",
     });
-    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash");
+    expect(s.title).toBe("Wayside Table couldn’t transcribe it. The recording is in the trash");
     expect(s.body).toBe(
       "It’s deleted permanently on Mon, Sep 21, and it’s the only copy of what was said. An admin can restore it before then.",
     );
@@ -142,7 +142,7 @@ describe("is it ready? — the nine states", () => {
     const s = state({ pre_timeline_fix: true, audio_processing_status: "approved" });
     expect(s.title).toBe("Recorded before a timeline fix");
     expect(s.body).toBe(
-      "Some lines may be slightly out of order. The audio is deleted, so Quest Board can’t transcribe it again.",
+      "Some lines may be slightly out of order. The audio is deleted, so Wayside Table can’t transcribe it again.",
     );
   });
 

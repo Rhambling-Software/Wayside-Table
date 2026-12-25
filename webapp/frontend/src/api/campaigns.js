@@ -30,7 +30,7 @@ const LIST_WRITE =
 export const changesCampaignList = (path) => LIST_WRITE.test(path);
 
 /**
- * Send a Quest Board export zip to be imported (#1054). The server takes the
+ * Send a Wayside Table export zip to be imported (#1054). The server takes the
  * file and answers at once with the import's job, `{ id, status, ... }`; its
  * worker reads the file in the background, and `fetchImportJob` follows it.
  * A file the server will not take at all (too large, not a zip, the server

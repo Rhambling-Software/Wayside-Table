@@ -60,7 +60,7 @@ export default function PickedFold({ session, members, me }) {
       <div className="log__body">
         {load.failed && votes == null && (
           <p className="form__hint">
-            <Icon name="warning" /> Quest Board couldn’t load the answers. The times are below.
+            <Icon name="warning" /> Wayside Table couldn’t load the answers. The times are below.
           </p>
         )}
         <List>

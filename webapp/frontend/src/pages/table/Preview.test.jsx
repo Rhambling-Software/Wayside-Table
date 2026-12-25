@@ -251,6 +251,6 @@ describe("Add another (D318)", () => {
     addShelfCard.mockRejectedValue(new Error("no"));
     renderPreview({ target: { kind: "rule", id: "ref-gob" }, cards: [GOBLIN] });
     await userEvent.click(screen.getByRole("button", { name: "Add another Goblin" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t add it to the shelf");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wayside Table couldn’t add it to the shelf");
   });
 });

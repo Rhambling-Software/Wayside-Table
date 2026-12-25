@@ -1,7 +1,7 @@
-"""Shared fixtures for the Quest Board bot test suite.
+"""Shared fixtures for the Wayside Table bot test suite.
 
 All tests are pure unit tests — no Discord gateway, no real HTTP connections.
-Discord objects and the Quest Board API client are replaced with mocks.
+Discord objects and the Wayside Table API client are replaced with mocks.
 """
 
 import uuid

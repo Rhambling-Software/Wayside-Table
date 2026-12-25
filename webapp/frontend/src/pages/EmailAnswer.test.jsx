@@ -52,13 +52,13 @@ describe("EmailAnswer", () => {
     renderAt("/email/answer?t=bad");
 
     expect(await screen.findByText("This link has run out")).toBeInTheDocument();
-    expect(screen.getByText("Answer in Quest Board instead.")).toBeInTheDocument();
+    expect(screen.getByText("Answer in Wayside Table instead.")).toBeInTheDocument();
   });
 
   it("never calls a good link run out because the server did not answer (#1733)", async () => {
     emailApi.describeAnswer.mockRejectedValueOnce(new Error("network down")).mockResolvedValue(lookup());
     renderAt("/email/answer?t=good");
-    expect(await screen.findByText("Quest Board couldn’t load this page.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load this page.")).toBeInTheDocument();
     expect(screen.queryByText("This link has run out")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Are you in for Session 14?" })).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe("EmailAnswer", () => {
     renderAt("/email/answer?t=good&a=yes");
 
     await user.click(await screen.findByRole("button", { name: "Confirm" }));
-    const link = await screen.findByRole("link", { name: "Open Session 14 in Quest Board" });
+    const link = await screen.findByRole("link", { name: "Open Session 14 in Wayside Table" });
     expect(link).toHaveAttribute("href", "/sessions/abc-123");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
   });

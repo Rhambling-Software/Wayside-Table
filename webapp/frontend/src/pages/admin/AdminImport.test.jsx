@@ -95,7 +95,7 @@ describe("AdminImport", () => {
     await user.upload(screen.getByLabelText("The export file"), file);
     await user.click(screen.getByRole("button", { name: "Import it" }));
 
-    await waitFor(() => expect(screen.getByText("Quest Board didn’t import the file")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Wayside Table didn’t import the file")).toBeVisible());
     expect(screen.getByText(/Something went wrong on our side/)).toBeVisible();
     expect(screen.getByLabelText("The export file")).toBeVisible();
   });
@@ -111,7 +111,7 @@ describe("AdminImport", () => {
     await user.click(screen.getByRole("button", { name: "Import it" }));
 
     expect(await screen.findByText(detail)).toBeVisible();
-    expect(screen.getByText("Quest Board didn’t import the file")).toBeVisible();
+    expect(screen.getByText("Wayside Table didn’t import the file")).toBeVisible();
     expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
     expect(screen.getByLabelText("The export file")).toBeVisible();
   });
@@ -151,7 +151,7 @@ describe("AdminImport — the file is read after the upload (#1054, IS-492)", ()
     await user.click(screen.getByRole("button", { name: "Import it" }));
 
     expect(await screen.findByText(detail, {}, { timeout: 4000 })).toBeVisible();
-    expect(screen.getByText("Quest Board didn’t import the file")).toBeVisible();
+    expect(screen.getByText("Wayside Table didn’t import the file")).toBeVisible();
     expect(screen.getByLabelText("The export file")).toBeVisible();
   });
 
@@ -256,7 +256,7 @@ describe("AdminImport — the largest import (IS-486)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("Quest Board couldn’t load the limit")).toBeVisible();
+    expect(await screen.findByText("Wayside Table couldn’t load the limit")).toBeVisible();
     expect(screen.getByLabelText("The export file")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Largest import")).toHaveValue(1024);

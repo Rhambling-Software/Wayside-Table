@@ -34,7 +34,7 @@ export default function TalkTab({ campaignId, about, noun, routed }) {
       {list.status === "failed" && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the threads"
+          title="Wayside Table couldn’t load the threads"
           actions={
             <Button size="sm" onClick={list.retry}>
               Try again

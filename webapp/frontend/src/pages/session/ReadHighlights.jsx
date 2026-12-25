@@ -25,7 +25,7 @@ export default function ReadHighlights({ read, sessionId }) {
     return (
       <Banner
         kind="warn"
-        title="Quest Board couldn’t load the highlights"
+        title="Wayside Table couldn’t load the highlights"
         actions={
           <Button size="sm" onClick={read.retry}>
             Try again
@@ -72,7 +72,7 @@ export default function ReadHighlights({ read, sessionId }) {
           Vote for the line of the night · closes {closesText(lotn.closes_at)}
         </p>
       )}
-      {failed && <InlineError>Quest Board couldn’t save your vote. Try again.</InlineError>}
+      {failed && <InlineError>Wayside Table couldn’t save your vote. Try again.</InlineError>}
       {bestFirst(items, bestId).map((h) => {
         const draft = h.approved === false;
         const mark = h.id === bestId ? <BestMark votes={closed ? lotn.vote_counts?.[h.id] : undefined} /> : null;

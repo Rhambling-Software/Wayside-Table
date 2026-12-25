@@ -208,7 +208,7 @@ describe("when something fails", () => {
     const user = userEvent.setup();
     await renderPage();
 
-    const said = "Quest Board couldn’t check whether you’ve offered this server to someone.";
+    const said = "Wayside Table couldn’t check whether you’ve offered this server to someone.";
     expect(screen.getByText(said)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByText(said)).toBeNull());
@@ -248,9 +248,9 @@ describe("when something fails", () => {
     const user = userEvent.setup();
     await renderPage();
 
-    expect(await screen.findByText("Quest Board couldn’t load this setting.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load this setting.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText("Quest Board couldn’t load this setting.")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Wayside Table couldn’t load this setting.")).toBeNull());
     expect(admin.fetchMemberSearchScope).toHaveBeenCalledTimes(2);
   });
 

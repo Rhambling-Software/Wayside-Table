@@ -166,9 +166,9 @@ export const LICENCES_AND_NOTICES = "Licenses & notices";
 /** From a page to its sheet, and back (D202: a sheet belongs to its page). */
 export const OPEN_THE_SHEET = "Open the sheet";
 export const OPEN_THE_PAGE = "Open the page";
-/** The sheet's export menu (IS-428): Quest Board JSON, and paper. */
+/** The sheet's export menu (IS-428): Wayside Table JSON, and paper. */
 export const EXPORT_THE_SHEET = "Export the sheet…";
-export const QUEST_BOARD_JSON = "Quest Board JSON";
+export const QUEST_BOARD_JSON = "Wayside Table JSON";
 export const PRINT_THE_SHEET = "Print the sheet";
 /** The sheet while it loads, and when it will not (IS-404). */
 export const LOADING_THE_SHEET = "Loading the sheet…";
@@ -372,7 +372,7 @@ export const WHY = "Why";
 export const NOTE_VERSION_WORDS = {
   edit: "An edit",
   put_back: "Put back",
-  legacy: "From before Quest Board kept versions",
+  legacy: "From before Wayside Table kept versions",
   migrated: "Brought together from the old notes",
   moved: "Moved from a canceled session",
   quick_note: "Quick notes at the table",
@@ -431,16 +431,16 @@ export const ANSWER_WORDS = { yes: "Yes", maybe: "Maybe", no: "No" };
 // ── The browser tab (#796, WCAG 2.4.2 Page Titled) ────────────────────────────
 
 /** The name every title ends in. */
-export const BRAND = "Quest Board";
+export const BRAND = "Wayside Table";
 
 /**
  * A document title from its segments, most specific first, brand last.
  *
- * `pageTitle("Sign in")` → "Sign in · Quest Board". `pageTitle()` — no
+ * `pageTitle("Sign in")` → "Sign in · Wayside Table". `pageTitle()` — no
  * segments, the front door's own tab — is the brand alone. Falsy segments
  * (a campaign name that has not loaded yet) are dropped rather than printed
  * as an empty slot, which is what keeps a loading page's title sensible
- * instead of reading "undefined" or "· Quest Board".
+ * instead of reading "undefined" or "· Wayside Table".
  */
 export function pageTitle(...segments) {
   const parts = segments.flat().filter(Boolean);

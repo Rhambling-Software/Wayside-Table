@@ -82,7 +82,7 @@ def _content_response(f: StoredFile) -> Response:
     if relative is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     return _serve(relative)
 
@@ -92,7 +92,7 @@ async def _thumbnail_response(f: StoredFile) -> Response:
     if relative is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     return _serve(relative)
 
@@ -182,7 +182,7 @@ async def get_campaign_file(
     if found is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     base = f"/api/campaigns/{campaign_id}/stored-files"
     out = stored_files.describe(found, with_content_links=True, base=base)
@@ -253,7 +253,7 @@ async def remove_campaign_file(
     if f is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     if f.in_use and not confirm:
         return JSONResponse(
@@ -371,7 +371,7 @@ async def open_campaign_file(
     except Exception:  # noqa: BLE001 - no token, no open, and no audit row
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Quest Board can't open the file right now. Try again in a few minutes.",
+            detail="Wayside Table can't open the file right now. Try again in a few minutes.",
         ) from None
     await audit_service.log_event(
         db,
@@ -410,12 +410,12 @@ async def _opened(
     except Exception:  # noqa: BLE001
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Quest Board can't open the file right now. Try again in a few minutes.",
+            detail="Wayside Table can't open the file right now. Try again in a few minutes.",
         ) from None
     if raw is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     grant = json.loads(raw)
     if grant.get("admin") != str(admin.id) or (
@@ -423,7 +423,7 @@ async def _opened(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that. Check the link and try again.",
+            detail="Wayside Table can't find that. Check the link and try again.",
         )
     try:
         return await stored_files.resolve(

@@ -1,6 +1,6 @@
 /**
  * Fetching a character from Pathbuilder 2e (#958). Its server answers other servers
- * with a challenge page, so the person's own browser asks and Quest Board's server
+ * with a challenge page, so the person's own browser asks and Wayside Table's server
  * is only handed what came back. The code is a short run of digits (Pathbuilder →
  * Menu → Export → Export JSON).
  */

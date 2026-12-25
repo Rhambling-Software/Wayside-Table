@@ -270,7 +270,7 @@ class SessionListItem(BaseModel):
 class TranscriptFeedbackCounts(BaseModel):
     """The table's answers to "Does this look right?" about a summary (D96).
 
-    Each member's latest answer counts once. Answers given in Quest Board and
+    Each member's latest answer counts once. Answers given in Wayside Table and
     the older 👍 / ⚠️ / ❌ reactions on a Discord draft land in the same rows,
     so this is one tally whichever way people answered.
     """

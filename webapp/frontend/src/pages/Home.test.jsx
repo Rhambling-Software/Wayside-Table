@@ -203,7 +203,7 @@ describe("Home · Needs you", () => {
     });
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Don’t archive it" }));
-    expect(await screen.findByText("Quest Board couldn’t save that. Try again.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t save that. Try again.")).toBeInTheDocument();
     expect(screen.getByText(/was a one-shot/)).toBeInTheDocument();
   });
 
@@ -435,7 +435,7 @@ describe("Home · Needs you", () => {
     api.fetchHome.mockResolvedValue({ ...EMPTY, campaigns: [AMBERWAKE] });
     renderAt();
 
-    expect(await screen.findByText("Quest Board couldn’t load what needs you")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load what needs you")).toBeInTheDocument();
     expect(screen.getByText("Your campaigns are below.")).toBeInTheDocument();
     expect(
       within(doc()).getByRole("heading", { name: "The Amberwake Accord" }),
@@ -630,7 +630,7 @@ describe("Home · your campaigns", () => {
     api.fetchHome.mockRejectedValueOnce(new Error("nope"));
     renderAt();
 
-    expect(await screen.findByText("Quest Board couldn’t load your campaigns")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load your campaigns")).toBeInTheDocument();
     expect(screen.getByText("Nothing has changed in them.")).toBeInTheDocument();
 
     api.fetchHome.mockResolvedValue({ ...EMPTY, campaigns: [AMBERWAKE] });
@@ -702,8 +702,8 @@ describe("Home · joining a campaign", () => {
 
   it.each([
     [400, "That link is no longer valid"],
-    [429, "Quest Board couldn’t use that link"],
-    [undefined, "Quest Board couldn’t use that link"],
+    [429, "Wayside Table couldn’t use that link"],
+    [undefined, "Wayside Table couldn’t use that link"],
   ])("calls a link dead only when the server refused it (%s, #1764)", async (status, title) => {
     api.joinCampaign.mockRejectedValue(Object.assign(new Error("Too many tries."), { status }));
     const field = await openJoin();
@@ -880,7 +880,7 @@ describe("Home · the campaigns put away", () => {
     renderAt();
 
     await userEvent.click(await screen.findByRole("button", { name: /Restore/ }));
-    expect(await screen.findByText("Quest Board couldn’t restore the campaign")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t restore the campaign")).toBeInTheDocument();
     expect(screen.getByText("Nothing in it has been lost.")).toBeInTheDocument();
   });
 
@@ -890,7 +890,7 @@ describe("Home · the campaigns put away", () => {
     renderAt();
 
     await userEvent.click(await screen.findByRole("button", { name: /Un-archive/ }));
-    expect(await screen.findByText("Quest Board couldn’t un-archive the campaign")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t un-archive the campaign")).toBeInTheDocument();
   });
 
   it("keeps the page while it reads again, and moves on to the campaign brought back (#1761)", async () => {
@@ -1008,7 +1008,7 @@ describe("Home · one star, one wish", () => {
     await userEvent.type(await screen.findByLabelText("A star: what shone"), "The gate.");
     await userEvent.click(screen.getByRole("button", { name: "Send star and wish" }));
 
-    expect(await screen.findByText("Quest Board couldn’t send your star and wish.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t send your star and wish.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
@@ -1018,7 +1018,7 @@ describe("Home · one star, one wish", () => {
     api.dismissStarWish.mockRejectedValue(new Error("network down"));
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Skip the star and wish" }));
-    expect(await screen.findByText("Quest Board couldn’t skip this. Try again.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t skip this. Try again.")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("A star: what shone"), "The gate.");
     await userEvent.click(screen.getByRole("button", { name: "Send star and wish" }));
     expect(await screen.findByText("Thank you")).toBeInTheDocument();

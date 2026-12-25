@@ -126,15 +126,15 @@ def stamp_event_id(payload: dict) -> str:
 
 # ── Deep links (#391) ─────────────────────────────────────────────────────────
 #
-# Every notification the bot posts is about something with a page in Quest
-# Board, and until now only one of thirteen templates said where. These build
+# Every notification the bot posts is about something with a page in Wayside
+# Table, and until now only one of thirteen templates said where. These build
 # that URL in one place so the answer cannot drift between call sites, and they
 # live next to the publish helpers because the URL is part of the event payload
 # rather than part of any one task.
 
 
 def app_url_for(path: str) -> str | None:
-    """Absolute Quest Board URL for *path*, or ``None`` when ``app_url`` is unset.
+    """Absolute Wayside Table URL for *path*, or ``None`` when ``app_url`` is unset.
 
     ``None`` rather than a relative path on purpose: a Discord embed can only
     carry an absolute URL, and a half-built one renders as literal text in the

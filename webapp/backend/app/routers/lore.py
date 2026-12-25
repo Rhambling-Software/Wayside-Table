@@ -811,7 +811,7 @@ async def list_lore_entry_owners(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if entry.entry_type != LoreType.player_character:
         raise HTTPException(
@@ -867,7 +867,7 @@ async def replace_lore_entry_owners(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if entry.entry_type != LoreType.player_character:
         raise HTTPException(
@@ -889,7 +889,7 @@ async def replace_lore_entry_owners(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Quest Board doesn't recognize that owner role.",
+                detail="Wayside Table doesn't recognize that owner role.",
             )
         normalized.append((item.user_id, owner_role))
 
@@ -952,14 +952,12 @@ async def _conflict(
     elif latest == reader.viewer.user_id:
         detail = (
             "You saved this page somewhere else while you were editing. "
-            "Quest Board didn't save over it."
+            "Wayside Table didn't save over it."
         )
     elif name:
-        detail = f"{name} saved this page while you were editing. Quest Board didn't save over it."
+        detail = f"{name} saved this page while you were editing. Wayside Table didn't save over it."
     else:
-        detail = (
-            "This page changed while you were editing. Quest Board didn't save over it."
-        )
+        detail = "This page changed while you were editing. Wayside Table didn't save over it."
     content: dict = {"detail": detail, "current": None}
     if current is not None and wiki_audience.can_see_page(reader.viewer, current):
         out = _lore_response(current, reader=reader)
@@ -1409,7 +1407,7 @@ async def get_someone_elses_lore_personal_note(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     note = await wiki_notes.get_note(db, user_id, entry_id)
     return _note_out(note)
@@ -1461,7 +1459,7 @@ async def restore_lore_version(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if if_version_id is not None and entry.version_id != if_version_id:
         raise HTTPException(
@@ -1480,7 +1478,7 @@ async def restore_lore_version(
     if version is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that version. Check the link and try again.",
+            detail="Wayside Table can't find that version. Check the link and try again.",
         )
 
     if reader.is_gm:
@@ -1552,7 +1550,7 @@ async def delete_lore_entry(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     await lore_service.delete_lore_entry(db, entry, deleted_by=current_user.id)
 
@@ -1624,7 +1622,7 @@ async def restore_lore_entry(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that page. Check the link and try again.",
+            detail="Wayside Table can't find that page. Check the link and try again.",
         )
     if entry.deleted_at is None:
         raise HTTPException(
@@ -1689,7 +1687,7 @@ async def approve_lore_entry(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that suggestion. Check the link and try again.",
+            detail="Wayside Table can't find that suggestion. Check the link and try again.",
         )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     try:

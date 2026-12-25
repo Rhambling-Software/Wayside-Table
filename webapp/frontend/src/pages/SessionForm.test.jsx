@@ -171,7 +171,7 @@ describe("the session form · a page of its own", () => {
         <SessionForm />
       </MemoryRouter>,
     );
-    expect(await screen.findByText("Quest Board couldn’t load this page.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load this page.")).toBeInTheDocument();
 
     campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -187,7 +187,7 @@ describe("the session form · a page of its own", () => {
         <SessionForm />
       </MemoryRouter>,
     );
-    expect(await screen.findByText("Quest Board couldn’t load this page.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load this page.")).toBeInTheDocument();
     campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: "gm" }]);
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "A new session" })).toBeInTheDocument();
@@ -224,13 +224,13 @@ describe("the session form · how the time gets picked", () => {
 
     await user.click(mode("I know the time"));
     expect(
-      screen.getByText("Confirmed right away. Quest Board asks everyone whether they’re in."),
+      screen.getByText("Confirmed right away. Wayside Table asks everyone whether they’re in."),
     ).toBeInTheDocument();
 
     await user.click(mode("Pencil it in"));
     expect(
       screen.getByText(
-        "A time that isn’t final. People’s availability may change, and Quest Board won’t put the session on the calendar yet.",
+        "A time that isn’t final. People’s availability may change, and Wayside Table won’t put the session on the calendar yet.",
       ),
     ).toBeInTheDocument();
   });
@@ -504,7 +504,7 @@ describe("the session form · creating one", () => {
 
     expect(
       await screen.findByText(
-        /Quest Board couldn’t create the session: the server didn’t answer\. Nothing was saved\. Try again\./,
+        /Wayside Table couldn’t create the session: the server didn’t answer\. Nothing was saved\. Try again\./,
       ),
     ).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -532,7 +532,7 @@ describe("the session form · making a series", () => {
 
     expect(screen.queryByLabelText(/What it’s about/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title template")).toBeInTheDocument();
-    expect(screen.getByText(/^The series gives every session it makes this title\. Without one, Quest Board names each by its number, like Session 16\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^The series gives every session it makes this title\. Without one, Wayside Table names each by its number, like Session 16\.$/)).toBeInTheDocument();
   });
 
   it("offers the three cadences, the day, the length and the three ways of ending", async () => {
@@ -721,7 +721,7 @@ describe("the session form · making a series", () => {
 
     expect(
       await screen.findByText(
-        /Quest Board couldn’t make the series: the server didn’t answer\. Nothing was saved\. Try again\./,
+        /Wayside Table couldn’t make the series: the server didn’t answer\. Nothing was saved\. Try again\./,
       ),
     ).toBeInTheDocument();
   });
@@ -835,7 +835,7 @@ describe("the session form · editing one", () => {
 
     expect(
       await screen.findByText(
-        /Quest Board couldn’t save the session: the server didn’t answer\. Try again\./,
+        /Wayside Table couldn’t save the session: the server didn’t answer\. Try again\./,
       ),
     ).toBeInTheDocument();
   });

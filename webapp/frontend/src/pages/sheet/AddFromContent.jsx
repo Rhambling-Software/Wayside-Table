@@ -135,7 +135,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
       onAdded(sheet);
       onClose();
     } catch (e) {
-      setRefused(e?.body?.errors?.[0]?.message ? `${e.message} ${capitalise(e.body.errors[0].message)}.` : (e?.message ?? "Quest Board couldn’t add it. Try again."));
+      setRefused(e?.body?.errors?.[0]?.message ? `${e.message} ${capitalise(e.body.errors[0].message)}.` : (e?.message ?? "Wayside Table couldn’t add it. Try again."));
     } finally {
       setBusy(false);
     }

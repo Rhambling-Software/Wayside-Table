@@ -1,4 +1,4 @@
-"""Management CLI for Quest Board.
+"""Management CLI for Wayside Table.
 
 Usage (from the project root):
     docker compose exec backend python -m app.cli set_admin --email user@example.com

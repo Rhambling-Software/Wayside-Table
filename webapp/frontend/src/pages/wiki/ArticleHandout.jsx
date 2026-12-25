@@ -53,7 +53,7 @@ export function ArticleHandout({ campaignId, entry, isGm, sessions }) {
       setTaking(null);
       run();
     } catch (err) {
-      setError(err?.message || "Quest Board couldn’t take it back. Try again.");
+      setError(err?.message || "Wayside Table couldn’t take it back. Try again.");
     } finally {
       setBusy(false);
     }

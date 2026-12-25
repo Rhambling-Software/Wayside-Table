@@ -5094,10 +5094,10 @@ class RecordingTestDef:
     seconds: int = 30
     failed_stage: str | None = None
     error: str | None = None
-    #: Who was heard, by Quest Board name, and for how long.
+    #: Who was heard, by Wayside Table name, and for how long.
     speakers: tuple[tuple[str, float], ...] = ()
     silent: tuple[str, ...] = ()
-    #: Voices not linked to Quest Board, counted rather than named.
+    #: Voices not linked to Wayside Table, counted rather than named.
     unlinked: int = 0
     transcript: str | None = None
     summary: str | None = None
@@ -5160,7 +5160,7 @@ RECORDING_TESTS: tuple[RecordingTestDef, ...] = (
         transcript="Dana: Testing, before Monday.\nMarcus: Hearing you fine.\n"
         "Someone: Is this the bot? Hi, bot.\nDana: That's my flatmate. Ignore him.",
         summary="Dana tested the bot before Monday's session. Marcus could hear "
-        "her, and someone not linked to Quest Board said hello.",
+        "her, and someone not linked to Wayside Table said hello.",
         usage="succeeded",
     ),
     RecordingTestDef("stopped", 1, "stopped", seconds=8),

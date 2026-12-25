@@ -11,7 +11,7 @@ told what the branch cost them.
 That matters because of who hits it. A self-hoster picks a model on VRAM and
 price, gets segment-only timestamps and a 32k window, and sees quote citations
 land a second late and a summary written in four passes. With nothing naming
-the cause, the reasonable conclusion is "Quest Board is bad at this" rather than
+the cause, the reasonable conclusion is "Wayside Table is bad at this" rather than
 "this endpoint cannot do that, and here is the setting that changes it".
 
 ## A gap is a consequence, not a mechanism
@@ -110,7 +110,7 @@ class CapabilityGap:
 # "Does this window need chunking?" only has an answer relative to a transcript
 # size, so one is fixed here and stated rather than left implicit.
 #
-# The reference session is 3.5 hours with five speakers — the shape Quest Board
+# The reference session is 3.5 hours with five speakers — the shape Wayside Table
 # was built for, and the one every self-hoster's first real recording is. Its
 # size is derived, not measured, because a measurement from one campaign would
 # be no more honest and would look authoritative:
@@ -197,7 +197,7 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
             CapabilityGap(
                 code=GAP_SCHEMA_NOT_ENFORCED,
                 severity=SEVERITY_HIGH,
-                title="The model is not held to the format Quest Board asks for",
+                title="The model is not held to the format Wayside Table asks for",
                 consequence=(
                     "Beats, highlights and wiki suggestions are read back out of "
                     "whatever the model happened to write, so events can be "
@@ -242,7 +242,7 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
             CapabilityGap(
                 code=GAP_NO_PROMPT_TOKEN_REPORTING,
                 severity=SEVERITY_MEDIUM,
-                title="Quest Board cannot tell whether the whole transcript arrived",
+                title="Wayside Table cannot tell whether the whole transcript arrived",
                 consequence=(
                     "This provider does not say how much of each prompt it read, "
                     "so the check that warns when a transcript was cut on its way "
@@ -271,7 +271,7 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
                     "sit. The result is a confident summary of the last part of "
                     "a session, with the players named wrongly. "
                     + (
-                        "Quest Board warns in the logs when it detects this; "
+                        "Wayside Table warns in the logs when it detects this; "
                         "set 'Context window' to what your server actually "
                         "serves and it stops happening."
                         if detectable
@@ -287,7 +287,7 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
             CapabilityGap(
                 code=GAP_PROVIDER_GUESSED,
                 severity=SEVERITY_LOW,
-                title="Quest Board guessed the provider from the URL",
+                title="Wayside Table guessed the provider from the URL",
                 consequence=(
                     "No provider is chosen in Admin → AI models, so Quest "
                     f"Board read the endpoint as {caps.name!r} by matching its URL. That guess is right "
@@ -313,7 +313,7 @@ def _asr_gaps(caps: AsrCapabilities) -> list[CapabilityGap]:
                 title="Quote timings are estimated rather than measured",
                 consequence=(
                     "This transcription service returns a time for each "
-                    "sentence, not for each word, so Quest Board spreads the "
+                    "sentence, not for each word, so Wayside Table spreads the "
                     "words across the sentence to fill the gap. Jumping to a "
                     "quote lands within a few seconds rather than on it, and a "
                     "beat's cited range is approximate — accurate enough to "

@@ -3,7 +3,7 @@ IS-424, D5 as amended by lane 9).
 
 A sheet is saved for the system its definition belongs to. When a campaign
 changes system (or a page's sheet was made before it did) the page holds a
-sheet for the *other* game. Quest Board offers to convert it: the campaign's
+sheet for the *other* game. Wayside Table offers to convert it: the campaign's
 own AI reads the old sheet's values and the new definition's fields and
 proposes a sheet for the new system, which is a **draft** the person reviews.
 

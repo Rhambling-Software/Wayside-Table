@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — prep</title>
+<title>Wayside Table — prep</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -122,7 +122,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 5 of 8</span>
+      <span class="label">Wayside Table · the redesign · lane 5 of 8</span>
       <h1>Prep</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -842,7 +842,7 @@ function arcsSection(kind) {
   const head = `<div class="sec__head"><h2>Story arcs</h2><span class="grow"></span>${b('Suggest arcs', { ghost: true })}${b(`${ic('add')} Add an arc`)}</div>`;
   const row = (t, st, note) => `<li><span class="grip" aria-label="Drag to reorder" role="img"></span><div class="list__main"><div class="list__title">${esc(t)}</div><div class="list__sub">${esc(note)}</div></div><span class="chip">${st}</span></li>`;
   if (kind === 'empty') return `<section class="sec sec--first">${head}<p class="muted" style="margin: 0">No arcs yet.</p></section>`;
-  if (kind === 'failed') return arcsSection('edit').replace('<ul class="list">', `<div class="banner banner--warn" style="margin-bottom: var(--sp-3)">${ic('warning')}<span class="banner__body"><span class="banner__t">The arc was not saved</span><span class="banner__d">Quest Board did not answer. What you changed is still here.</span></span><span class="banner__acts">${b('Try again')}</span></div><ul class="list">`);
+  if (kind === 'failed') return arcsSection('edit').replace('<ul class="list">', `<div class="banner banner--warn" style="margin-bottom: var(--sp-3)">${ic('warning')}<span class="banner__body"><span class="banner__t">The arc was not saved</span><span class="banner__d">Wayside Table did not answer. What you changed is still here.</span></span><span class="banner__acts">${b('Try again')}</span></div><ul class="list">`);
   if (kind === 'deleted') return `<section class="sec sec--first">${head}
     <div class="banner banner--quiet" style="margin-bottom: var(--sp-3)">${ic('good')}<span class="banner__body"><span class="banner__t">Deleted &ldquo;The Drowned Halls&rdquo;</span><span class="banner__d">Its notes went with it.</span></span><span class="banner__acts">${b('Undo')}</span></div>
     <ul class="list">${row('The Tidewatch ledger', 'Active', 'Since Session 6.')}${row('The split key', 'Planned', 'Who stamps with half a key.')}</ul></section>`;
@@ -893,7 +893,7 @@ const freshTop = () => docBed(`${sheetHead({ n: 1, when: 'Sat 4 Oct, 7:00 PM', t
     <section class="sec"><div class="sec__head"><h2>Carried forward</h2><span class="faint">Pinned in earlier sessions</span></div><p class="muted" style="margin: 0">Nothing is carried forward. Pin something on a sheet and it rides along from then on.</p></section>
     <section class="sec"><h2>What I want from this session</h2><textarea class="field" rows="2" placeholder="One line is enough. It steers the plan and the tools." aria-label="What I want from this session"></textarea></section>
     <section class="sec"><div class="sec__head"><h2>Beats</h2>${b('Suggest the next beat')}</div><p class="muted" style="margin: 0">No beats yet.</p></section>`);
-const leaveDlg = () => `<div class="panelbed panelbed--pad"><div class="modal"><h3>Leave with changes unsaved?</h3><p style="margin: 0">Quest Board cannot be reached, so what you wrote since 09:12 is not saved yet. Stay, and it saves as soon as the connection is back.</p>
+const leaveDlg = () => `<div class="panelbed panelbed--pad"><div class="modal"><h3>Leave with changes unsaved?</h3><p style="margin: 0">Wayside Table cannot be reached, so what you wrote since 09:12 is not saved yet. Stay, and it saves as soon as the connection is back.</p>
     <div class="modal__acts">${b('Stay', { primary: true })}${b('Leave anyway', { ghost: true })}</div></div></div>`;
 function planningEmpty() {
   const sec = (h, sub, body, acts) => `<section class="sec"><div class="sec__head"><h2>${h}</h2>${sub ? `<span class="faint">${sub}</span>` : ''}${acts ? `<span class="grow"></span>${acts}` : ''}</div><p class="muted" style="margin: 0">${body}</p></section>`;
@@ -983,7 +983,7 @@ SECTIONS.push(`<section class="screen" id="saving">
     ${shot('Saved', 'The usual state, and the quietest.', topOf('saved'))}
     ${shot('Saving', 'A second or so after typing stops.', topOf('saving'))}
     ${shot('Could not save', 'The text stays where it is and it keeps trying. Leaving now is the one time it asks first.',
-      topOf('failed', warnBanner('Not saved yet', 'Quest Board cannot be reached. What you have written is still here, and it saves as soon as the connection is back.')))}
+      topOf('failed', warnBanner('Not saved yet', 'Wayside Table cannot be reached. What you have written is still here, and it saves as soon as the connection is back.')))}
     ${shot('Changed in another window', 'Saving pauses rather than overwriting. It asks, once, which version wins.',
       topOf('conflict', warnBanner('This sheet changed in another window at 08:40', 'Your edits since then are still here, and not saved.', `${b('Keep mine')}${b('Use the other window’s', { ghost: true })}`)))}
     ${shot('Leaving with text unsaved', 'The one time the sheet asks first (PR-067).', leaveDlg())}

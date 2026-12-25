@@ -55,7 +55,7 @@ export function infoboxRows(entry) {
 
 /* ── The editor ─────────────────────────────────────────────────────────── */
 
-/** An empty row for a suggested fact; `_sugg` is the label it came from, `_known` where Quest Board can fill it in. */
+/** An empty row for a suggested fact; `_sugg` is the label it came from, `_known` where Wayside Table can fill it in. */
 export function suggestedRow(s) {
   return { id: newId(), label: s.label, value: "", audience: { kind: "table" }, _sugg: s.label, _known: s.known ?? null };
 }

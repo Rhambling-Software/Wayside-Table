@@ -38,7 +38,7 @@ const stop = () => within(screen.getByRole("alert"));
 describe("NotFound", () => {
   it("names itself in the tab (#796)", () => {
     renderPage();
-    expect(document.title).toBe("Not found · Quest Board");
+    expect(document.title).toBe("Not found · Wayside Table");
   });
 
   it("opens in the world's voice, then says the plain thing", async () => {
@@ -48,7 +48,7 @@ describe("NotFound", () => {
     expect(screen.getByText(LOST_TEXT)).toBeInTheDocument();
     // D65's stop, not a banner and not a redirect.
     expect(screen.getByRole("alert")).toHaveTextContent(LOST_VOICE);
-    await screen.findByText("Quest Board 4.5.0");
+    await screen.findByText("Wayside Table 4.5.0");
   });
 
   it("sends a signed-out visitor to the front door, not to a sign-in page", () => {

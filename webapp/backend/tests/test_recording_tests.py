@@ -418,7 +418,7 @@ async def test_while_it_records_the_page_hears_who_the_bot_hears(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):
     """ "Hears Dana, Priya · Marcus is in the channel but silent · someone not
-    linked to Quest Board": members by their Quest Board names, the rest
+    linked to Wayside Table": members by their Wayside Table names, the rest
     counted and never named."""
     await _bot_ready(db, campaign)
     await _member(db, campaign, gm_user, "d-dana", role=None)

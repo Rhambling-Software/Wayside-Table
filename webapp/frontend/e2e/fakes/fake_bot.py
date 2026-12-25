@@ -1,4 +1,4 @@
-"""A fake Quest Board bot for the journeys harness (#726).
+"""A fake Wayside Table bot for the journeys harness (#726).
 
 It stands in for ``bot/questboard_bot/main.py``: the same HTTP routes with
 the same ``X-Bot-Key`` check and response shapes, **and** the same Redis stream
@@ -452,7 +452,7 @@ async def lifespan(application: FastAPI):
 
 
 app = FastAPI(
-    title="Quest Board e2e fake bot",
+    title="Wayside Table e2e fake bot",
     docs_url=None,
     redoc_url=None,
     lifespan=lifespan,
@@ -525,7 +525,7 @@ async def health(request: Request) -> Any:
     # Recorded only when it carries the key, and that is a real distinction
     # rather than a convenience: the container's own healthcheck probes this
     # every five seconds with no key, and logging those would bury the events a
-    # journey cares about and roll the buffer over within an hour. Quest Board's
+    # journey cares about and roll the buffer over within an hour. Wayside Table's
     # admin "ping the bot" button *does* send the key, so the one /health worth
     # asserting on is still recorded.
     if _authorised(request):

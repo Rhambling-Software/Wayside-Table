@@ -238,8 +238,8 @@ async def to_campaign_response(
     **Four fields are GM-only and come back None for everyone else (#671):**
     `discord_webhook_url`, `analytics_share_token`, `guild_id` and
     `notification_channel_id`. A Discord webhook URL is a credential rather
-    than a setting — anyone holding it can post to the group's channel as Quest
-    Board, unauthenticated and with nothing tying the message back to them —
+    than a setting — anyone holding it can post to the group's channel as Wayside
+    Table, unauthenticated and with nothing tying the message back to them —
     and the share token hands out a link carrying every member's name and
     attendance rate. Both are *written* behind `require_gm`, but until #671
     both were *readable* by every member, because `GET /campaigns/{id}` is

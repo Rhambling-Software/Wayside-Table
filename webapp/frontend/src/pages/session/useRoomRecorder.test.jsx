@@ -178,7 +178,7 @@ describe("useRoomRecorder", () => {
   it("resumes from the server's count after a 409", async () => {
     await started();
     api.putRoomPart.mockRejectedValueOnce(
-      new ApiError("Quest Board has 6 bytes of this part. Send from 6.", 409, { part: { bytes_received: 6 } }),
+      new ApiError("Wayside Table has 6 bytes of this part. Send from 6.", 409, { part: { bytes_received: 6 } }),
     );
     await act(async () => {
       recorder.emit(10);
@@ -259,7 +259,7 @@ describe("useRoomRecorder", () => {
 });
 
 /* The recorder belongs to the app, not to the page (#1726): `panel.id` is the
-   session whose panel is on screen, or null on any other page of Quest Board. */
+   session whose panel is on screen, or null on any other page of Wayside Table. */
 describe("the app's recorder", () => {
   const seen = {};
   function Panel({ id, ...opts }) {
@@ -363,7 +363,7 @@ describe("the app's recorder", () => {
     expect(seen.bar.stopped).toBe(false);
   });
 
-  it("warns before Quest Board closes while it records, with everything sent, and not after", async () => {
+  it("warns before Wayside Table closes while it records, with everything sent, and not after", async () => {
     const closing = () => {
       const ev = new Event("beforeunload", { cancelable: true });
       window.dispatchEvent(ev);

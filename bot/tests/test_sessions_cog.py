@@ -416,7 +416,7 @@ async def test_ask_returns_embed_with_answer(cog, bot, interaction):
     assert "What happened" in embed.title
     assert "The party defeated Tiamat." in embed.description
     # "From Sessions 12 and 13. It can be wrong: check the session if it
-    # matters." (EX-007, O16) — worked out by Quest Board, not the AI.
+    # matters." (EX-007, O16) — worked out by Wayside Table, not the AI.
     assert "From Sessions 12 and 13." in embed.footer.text
     assert "It can be wrong" in embed.footer.text
 
@@ -574,7 +574,7 @@ async def test_next_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.next_session(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "isn't connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Wayside Table campaign" in msg
     assert "Settings → Discord" in msg
 
 
@@ -585,7 +585,7 @@ async def test_quests_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.quests(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "isn't connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Wayside Table campaign" in msg
 
 
 async def test_history_names_the_missing_campaign_binding(cog, bot, interaction):
@@ -595,7 +595,7 @@ async def test_history_names_the_missing_campaign_binding(cog, bot, interaction)
     await cog.history(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "isn't connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Wayside Table campaign" in msg
 
 
 async def test_a_linked_campaign_still_says_nothing_is_scheduled(cog, bot, interaction):
@@ -641,11 +641,11 @@ async def test_ask_surfaces_the_llm_not_configured_detail(cog, bot, interaction)
 
 
 async def test_recap_surfaces_a_404_detail(cog, bot, interaction):
-    bot.api.get_session_summary.side_effect = _api_error(404, "Quest Board can't find that session. Check the link and try again.")
+    bot.api.get_session_summary.side_effect = _api_error(404, "Wayside Table can't find that session. Check the link and try again.")
 
     await cog.recap(interaction, session_id=str(uuid.uuid4()))
 
-    assert interaction.followup.send.call_args.args[0] == "Quest Board can't find that session. Check the link and try again."
+    assert interaction.followup.send.call_args.args[0] == "Wayside Table can't find that session. Check the link and try again."
 
 
 async def test_a_500_stays_generic(cog, bot, interaction):

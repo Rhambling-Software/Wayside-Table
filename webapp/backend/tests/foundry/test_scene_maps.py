@@ -686,7 +686,7 @@ async def test_another_campaigns_scene_is_not_found(
     r = await gm_client.post(view_url(session), json={"scene_id": str(foreign.id)})
     assert r.status_code == 404
     assert r.json() == {
-        "detail": "Quest Board can't find that scene. Check the link and try again."
+        "detail": "Wayside Table can't find that scene. Check the link and try again."
     }
     assert await commands(db, campaign) == []
     assert await commands(db, other) == []

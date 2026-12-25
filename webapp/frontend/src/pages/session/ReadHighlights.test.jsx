@@ -31,7 +31,7 @@ it("says it is loading", () => {
 it("says when they wouldn’t load, that the rest is fine, and tries again", async () => {
   const retry = vi.fn();
   render(<ReadHighlights read={{ status: "failed", retry }} />);
-  expect(screen.getByRole("alert")).toHaveTextContent("Quest Board couldn’t load the highlightsThe rest of the page is fine.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Wayside Table couldn’t load the highlightsThe rest of the page is fine.");
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalled();
 });

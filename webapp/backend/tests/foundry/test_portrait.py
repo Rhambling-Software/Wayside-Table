@@ -660,7 +660,7 @@ async def test_sent_bytes_become_the_picture_marked_as_from_foundry(
             select(FoundryWorld).where(FoundryWorld.campaign_id == pf2e_campaign.id)
         )
     ).scalar_one()
-    # Never sent back to Foundry as a Quest Board picture.
+    # Never sent back to Foundry as a Wayside Table picture.
     assert foundry_sheets._from_foundry(row, world)
     assert staged_files(media_root) == []
 

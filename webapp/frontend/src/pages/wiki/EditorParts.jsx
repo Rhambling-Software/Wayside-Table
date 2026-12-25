@@ -93,7 +93,7 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                           <span className="ed-rows__lab">{c.label}</span>
                           {withKnown && (
                             <span className="ed-rows__src" id={tagId}>
-                              {SOURCE_TAG[known.source] ?? "from Quest Board"}
+                              {SOURCE_TAG[known.source] ?? "from Wayside Table"}
                             </span>
                           )}
                           {ci === 1 && valueNote?.(row)}

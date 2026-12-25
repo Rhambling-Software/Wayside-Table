@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — home and you</title>
+<title>Wayside Table — home and you</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -119,7 +119,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 1b</span>
+      <span class="label">Wayside Table · the redesign · lane 1b</span>
       <h1>Home, and you</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -174,7 +174,7 @@
     <h3 style="margin-top: var(--sp-6)">Changed after your review</h3>
     <ul class="prose">
       <li><b>No card details, anywhere.</b> Paying happens on the payment provider&rsquo;s own page &mdash; Stripe is drawn
-        as the stand-in &mdash; so Quest Board never sees or keeps a card and card data stays out of its PCI scope. The plan
+        as the stand-in &mdash; so Wayside Table never sees or keeps a card and card data stays out of its PCI scope. The plan
         page links out for payment details and invoices; buying credits goes to Stripe and back, with what the page says
         while it waits, when credits land, and when someone leaves without paying; a failed payment is fixed on
         Stripe&rsquo;s page. Adding a slot to a plan that already pays only asks. Patreon for extra perks is noted as an
@@ -392,7 +392,7 @@ function awayFold(st) {
 const START = [['blank', 'Start from nothing', 'A name, a game, and you are in.'],
   ['template', 'From a template', 'A campaign already set up for how your group plays.'],
   ['oneshot', 'A one-shot', 'One session, pencilled in, with lighter reminders and no arcs.'],
-  ['import', 'Import a file', 'A campaign exported from this or another Quest Board.']];
+  ['import', 'Import a file', 'A campaign exported from this or another Wayside Table.']];
 function startChoice(on) {
   return `<fieldset class="choices"><legend class="form__lab">How do you want to start?</legend><div class="choice-grid">
     ${START.map(([k, t, d]) => `<label class="choice ${k === on ? 'choice--on' : ''}"><input type="radio" name="start-${on}" ${k === on ? 'checked' : ''}>
@@ -445,7 +445,7 @@ function profileSections(o) {
   const disco = {
     verified: `<div class="list__main"><div class="list__title">Discord <span class="chip">${ic('good')} verified</span></div><div class="list__sub"><code>184 552 903 117 440 512</code> &middot; Linked and verified through the Discord bot.</div></div>${b('Unlink', { ghost: true })}`,
     unverified: `<div class="list__main"><div class="list__title">Discord <span class="chip chip--warn">not verified yet</span></div><div class="list__sub"><code>184 552 903 117 440 512</code> &middot; Linked. Bot features stay off until the bot has confirmed it is you.</div></div>${b('Unlink', { ghost: true })}`,
-    none: `<div class="list__main"><div class="list__title">Discord <span class="chip">not linked</span></div><div class="list__sub">Run <code>/link</code> in any server with the Quest Board bot; it sends you a link to finish here. An ID cannot be typed in by hand.</div></div>`,
+    none: `<div class="list__main"><div class="list__title">Discord <span class="chip">not linked</span></div><div class="list__sub">Run <code>/link</code> in any server with the Wayside Table bot; it sends you a link to finish here. An ID cannot be typed in by hand.</div></div>`,
   }[o.discord || 'verified'];
   return `
     <section class="sec sec--first" id="p-you"><h2>You</h2>
@@ -484,7 +484,7 @@ function profileSections(o) {
       <h3>Download your data first</h3>
       <ul class="list" style="max-width: 40rem"><li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">You run it</div></div>${b('Export')}</li></ul>
       <p class="muted" style="max-width: 60ch">Deleting your account removes you from every campaign. What you said in recorded sessions stays in their
-        transcripts. Your sign-in account itself is not deleted: signing in again starts a new, empty Quest Board account.</p>
+        transcripts. Your sign-in account itself is not deleted: signing in again starts a new, empty Wayside Table account.</p>
       ${bLg('Delete my account…')}</section>`;
 }
 function profileDoc(o) {
@@ -528,8 +528,8 @@ function notifyGrid(o) {
     ['Calendar invites', 'a calendar file that updates itself when a session moves', 'Each one', null, true]].filter(r => mail || !r[4]);
   /* On a phone the table becomes a row per kind with its controls beneath,
      and the in-app column, the same on every row, is said once above. */
-  return `<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Quest Board, always.</p>
-    <table class="ngrid"><thead><tr><th></th><th>In Quest Board</th>${mail ? '<th>Email</th>' : ''}${dm ? '<th>Discord DM</th>' : ''}</tr></thead>
+  return `<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Wayside Table, always.</p>
+    <table class="ngrid"><thead><tr><th></th><th>In Wayside Table</th>${mail ? '<th>Email</th>' : ''}${dm ? '<th>Discord DM</th>' : ''}</tr></thead>
     <tbody>${rows.map(([t, d, e, x, mailOnly]) => `<tr><th>${t}<span class="sub">${d}</span></th><td class="ngrid__app">${mailOnly ? '<span class="faint">—</span>' : `<span class="always">${ic('good')} Always</span>`}</td>${mail ? `<td>${email(e)}</td>` : ''}${dm ? `<td>${mailOnly ? '<span class="faint">—</span>' : sw(x)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
     ${!dm ? `<p class="form__hint" style="margin-top: var(--sp-2)">Discord DMs become a choice here once your Discord is linked, under Connected accounts.</p>` : ''}
     <h3 style="margin-top: var(--sp-4)">Per campaign</h3>
@@ -563,7 +563,7 @@ function planDoc(o) {
         <li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">You own it and run it</div></div><span class="chip">In use</span></li>
         <li><div class="list__main"><div class="list__title faint">A free slot</div><div class="list__sub">Ready for a new campaign</div></div></li></ul>
       <div class="row-wrap" style="margin-top: var(--sp-3)">${b(`${ic('add')} Add a slot`)}${b('Remove a slot', { ghost: true })}${b('Payment details and invoices ↗', { ghost: true })}</div>`}
-      <p class="form__hint">Payments are handled by Stripe. Quest Board never sees or keeps your card.</p></section>`}
+      <p class="form__hint">Payments are handled by Stripe. Wayside Table never sees or keeps your card.</p></section>`}
     ${slotsOnly ? '' : `<section class="sec${creditsOnly ? ' sec--first' : ''}"><div class="sec__head"><h2>AI credits</h2><span class="faint">$1 for 60</span></div>
       <p style="margin: 0"><span class="price">${credits} credits</span> <span class="muted">&middot; ${credits ? `about ${credits >= 60 ? (Math.round(credits / 60 * 2) / 2) + ' hours' : Math.round(credits) + ' minutes'} of recording` : 'none left'}</span></p>
       <div class="meter" style="margin-top: var(--sp-2)" role="img" aria-label="${credits} credits left"><span style="width: ${Math.min(100, Math.round(credits / 900 * 100))}%"></span></div>
@@ -578,9 +578,9 @@ function planDoc(o) {
 const BILLING = {
   buy: modal('Buy AI credits', `<fieldset class="choices">${[['300 credits', '$5 · about 5 hours of recording'], ['600 credits', '$10 · about 10 hours'], ['1,200 credits', '$20 · about 20 hours']]
     .map(([t, d], i) => `<label class="choice ${i === 1 ? 'choice--on' : ''}"><input type="radio" name="buy" ${i === 1 ? 'checked' : ''}><span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span></label>`).join('')}</fieldset>
-    <p class="form__hint" style="margin: 0">You pay on Stripe’s page, then come back here. Quest Board never sees your card.</p>`, b('Cancel') + b('Continue to payment ↗', { primary: true })),
+    <p class="form__hint" style="margin: 0">You pay on Stripe’s page, then come back here. Wayside Table never sees your card.</p>`, b('Cancel') + b('Continue to payment ↗', { primary: true })),
   first: modal('Add your first slot', `<p style="margin: 0">$4 a month. There is nothing at Stripe for you yet, so this goes to its page to pay; the slot is ready as soon as the payment is confirmed, and you come back here.</p>
-    <p class="form__hint" style="margin: var(--sp-2) 0 0">Quest Board never sees or keeps your card.</p>`, b('Cancel') + b('Continue to payment ↗', { primary: true })),
+    <p class="form__hint" style="margin: var(--sp-2) 0 0">Wayside Table never sees or keeps your card.</p>`, b('Cancel') + b('Continue to payment ↗', { primary: true })),
   add: modal('Add a slot?', `<p style="margin: 0">$4 a month more, from today: $12 a month in all. Stripe charges the payment details it holds for you, and
     this month only for the days left in it.</p>`, b('Cancel') + b('Add the slot', { primary: true })),
   down: modal('Remove a slot', `<p style="margin: 0">Both your slots are in use, so one campaign has to stop being active. It becomes read-only: nothing is deleted,
@@ -740,7 +740,7 @@ SECTIONS.push(`<section class="screen" id="notify">
 SECTIONS.push(`<section class="screen" id="billing">
   <div class="screen__head"><span class="sid">HOME-7</span><h2>Plan &amp; billing</h2></div>
   <p class="screen__cap"><b>D49, confirmed 21 September.</b> Hosted instances only (#642): a campaign needs a slot on
-    its owner&rsquo;s plan, players never pay, and a self-hosted Quest Board shows none of this. Every price shown is
+    its owner&rsquo;s plan, players never pay, and a self-hosted Wayside Table shows none of this. Every price shown is
     read from Admin &rarr; Plans &amp; entitlements (D71), where the operator can change it.</p>
   <div class="grid grid--wide">
     ${shot('Dana’s plan', 'Two slots, one in use. Credits shared by the campaigns she owns, with each one’s use shown.',
@@ -749,7 +749,7 @@ SECTIONS.push(`<section class="screen" id="billing">
   <div class="grid">
     ${shot('The account menu, hosted', 'Plan & billing sits under Profile.', `<div class="panelbed panelbed--full">${accountMenu({ viewer: 'gm', open: 'account', billing: true })}</div>`)}
     ${shot('The same menu, self-hosted', 'No billing entry at all.', `<div class="panelbed panelbed--full">${accountMenu({ viewer: 'gm', open: 'account' })}</div>`)}
-    ${shot('Buying credits', 'In blocks. Paying happens on the provider’s own page, so Quest Board never holds card details. Stripe stands in for whichever provider is chosen (#642).', BILLING.buy)}
+    ${shot('Buying credits', 'In blocks. Paying happens on the provider’s own page, so Wayside Table never holds card details. Stripe stands in for whichever provider is chosen (#642).', BILLING.buy)}
     ${shot('No slots yet', 'A new account on a hosted instance: nothing to pay until the first slot (IS-362).', docBed(planDoc({ noSlots: true, part: 'slots' })))}
     ${shot('The first slot', 'Nothing at Stripe yet, so it goes to the provider’s page like buying credits (IS-376).', BILLING.first)}
     ${shot('Adding a later slot', 'The plan already has a payment method at Stripe, so this only asks.', BILLING.add)}
@@ -765,7 +765,7 @@ SECTIONS.push(`<section class="screen" id="billing">
   <div class="grid grid--pair">
     ${shot('Running low', 'Under an hour left, with a session on Monday.', docBed(planDoc({ low: true, part: 'credits' })))}
     ${shot('Out of credits', 'Recording and summaries pause; everything else carries on (IS-365).', docBed(planDoc({ out: true, part: 'credits' })))}
-    ${shot('A payment that failed', 'Stripe retries and emails; Quest Board gives a grace period, then read-only — the two clocks #642 says must agree. It is fixed on Stripe’s page.', docBed(planDoc({ failed: true, part: 'slots' })))}
+    ${shot('A payment that failed', 'Stripe retries and emails; Wayside Table gives a grace period, then read-only — the two clocks #642 says must agree. It is fixed on Stripe’s page.', docBed(planDoc({ failed: true, part: 'slots' })))}
     ${shot('Where the GM sees it', 'Out of credits, in the recording panel (TABLE-4), naming who can fix it.',
       docBed(`<div class="recp"><div class="recp__head"><span class="chip">Not recording</span><span class="grow"></span>${b(`${ic('record')} Start recording`, { primary: true, disabled: true })}</div>
         <p class="form__hint">${ic('warning')} <b>This campaign is out of AI credits.</b> Dana, who owns it, can add more under Plan &amp; billing.</p></div>`))}

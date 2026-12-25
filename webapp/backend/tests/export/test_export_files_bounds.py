@@ -200,7 +200,7 @@ async def test_an_entry_named_as_two_files_refuses_the_import(
     assert response.json() == {
         "detail": (
             "This archive names 'media/x.png' as more than one file. "
-            "A Quest Board export never does. Nothing was imported."
+            "A Wayside Table export never does. Nothing was imported."
         )
     }
     assert _campaign_dirs(media_root) == before and queued == [] and walks == []

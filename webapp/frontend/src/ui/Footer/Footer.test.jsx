@@ -16,7 +16,7 @@ describe("Footer", () => {
   it("names the version first, in tabular figures", () => {
     const { container } = render(<Footer version="4.5.0" links={LINKS} />);
     const v = container.querySelector(".foot__v");
-    expect(v).toHaveTextContent("Quest Board 4.5.0");
+    expect(v).toHaveTextContent("Wayside Table 4.5.0");
     expect(container.querySelector(".foot").firstElementChild).toBe(v);
   });
 
@@ -29,13 +29,16 @@ describe("Footer", () => {
   it("separates the links with dots nobody has to hear", () => {
     const { container } = render(<Footer version="4.5.0" links={LINKS} />);
     const seps = container.querySelectorAll(".foot__sep");
-    expect(seps).toHaveLength(3); // one before each link, the version being first
+    // One before the old name and one before each link, the version being first.
+    expect(seps).toHaveLength(4);
     seps.forEach((s) => expect(s).toHaveAttribute("aria-hidden", "true"));
   });
 
   it("keeps each dot in one unit with the link after it, so a wrapped row never ends in one (#1023)", () => {
     const { container } = render(<Footer version="4.5.0" links={LINKS} />);
-    const items = container.querySelectorAll(".foot__item");
+    const [was, ...items] = container.querySelectorAll(".foot__item");
+    expect(was).toHaveTextContent("Formerly Quest Board");
+    expect(was.firstElementChild).toHaveClass("foot__sep");
     expect(items).toHaveLength(3);
     items.forEach((item) => {
       expect(item.firstElementChild).toHaveClass("foot__sep");

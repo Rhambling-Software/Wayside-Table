@@ -147,7 +147,7 @@ def test_a_name_is_kept_whole(term):
 def test_an_uncased_script_is_not_mistaken_for_a_dictionary_word():
     """ "No capital letter" says nothing about a language that has no capitals.
 
-    Quest Board transcribes whatever the table speaks (#419/#347), so the
+    Wayside Table transcribes whatever the table speaks (#419/#347), so the
     lowercase rule has to be scoped to scripts where case exists at all.
     """
     assert clean_term("東京") == "東京"

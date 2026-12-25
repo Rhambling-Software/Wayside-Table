@@ -13,10 +13,10 @@ process.env.TZ = "America/Chicago";
 describe("removing a time", () => {
   it("says what it costs, in numbers", () => {
     expect(removeCost(4)).toBe(
-      "Quest Board deletes the 4 answers already given for it. The other times keep theirs.",
+      "Wayside Table deletes the 4 answers already given for it. The other times keep theirs.",
     );
     expect(removeCost(1)).toBe(
-      "Quest Board deletes the 1 answer already given for it. The other times keep theirs.",
+      "Wayside Table deletes the 1 answer already given for it. The other times keep theirs.",
     );
     expect(removeCost(0)).toBe("Nobody has answered for it yet. The other times keep their answers.");
   });

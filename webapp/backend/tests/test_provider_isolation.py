@@ -1,7 +1,7 @@
 """Vendor identity stays inside the adapters (#360).
 
-The provider-evaluation milestone rests on a claim about the code: that Quest
-Board can be pointed at a different ASR or LLM vendor by changing configuration,
+The provider-evaluation milestone rests on a claim about the code: that Wayside
+Table can be pointed at a different ASR or LLM vendor by changing configuration,
 not by changing the application. ``docs/.internal/ai-provider-evaluation-2026-09.md``
 spends its length comparing candidates on that assumption. This module is the
 assumption made checkable, so the day it stops being true, something says so

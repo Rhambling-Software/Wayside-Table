@@ -294,7 +294,7 @@ describe("You", () => {
     await user.click(within(section).getByRole("button", { name: "Save profile" }));
 
     expect(
-      await within(section).findByText(/Quest Board didn’t answer, so it didn’t save/),
+      await within(section).findByText(/Wayside Table didn’t answer, so it didn’t save/),
     ).toBeInTheDocument();
     expect(within(section).getByText(/Your changes are still here/)).toBeInTheDocument();
     expect(name).toHaveValue("Dana W");
@@ -616,7 +616,7 @@ describe("Calendar", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Make a new link" }));
 
-    expect(await within(section).findByText("Quest Board couldn’t make a new link.")).toBeInTheDocument();
+    expect(await within(section).findByText("Wayside Table couldn’t make a new link.")).toBeInTheDocument();
     expect(within(section).getByText(/The old one still works/)).toBeInTheDocument();
   });
 
@@ -735,7 +735,7 @@ describe("Your data and leaving", () => {
     await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
 
     expect(
-      await within(dialog).findByText("Quest Board couldn’t delete your account"),
+      await within(dialog).findByText("Wayside Table couldn’t delete your account"),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByText("Something went wrong on our side. Nothing has changed."),

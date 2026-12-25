@@ -175,7 +175,7 @@ async def test_a_5e_send_needs_the_51_module(api, world, db, redis):
     assert state["old_module"] is True
     r = await api("priya", "POST", url(world, character, "send"), json={})
     assert (
-        r.status_code == 409 and "Update the Quest Board module" in r.json()["detail"]
+        r.status_code == 409 and "Update the Wayside Table module" in r.json()["detail"]
     )
     assert foundry_sheets.module_ok("5.0.1", "pf2e")
     assert not foundry_sheets.module_ok("5.0.1", "dnd5e")
@@ -386,7 +386,7 @@ async def test_5e_update_from_foundry_reads_a_level_in_and_releases_a_held_send(
     assert await _observe5e(db, row, _wren_at(4))
     state = (await api("priya", "GET", url(world, character, "sheet"))).json()
     assert state["state"] == "differs"
-    # A change made in Quest Board now waits for Foundry's (D374).
+    # A change made in Wayside Table now waits for Foundry's (D374).
     out = await foundry_sheets.auto_send(
         db, redis, uuid.UUID(str(sheet["id"])), world.users["priya"].id, now=NOW
     )

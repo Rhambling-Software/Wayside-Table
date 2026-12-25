@@ -249,7 +249,7 @@ export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, no
       {failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the shelf"
+          title="Wayside Table couldn’t load the shelf"
           actions={
             <Button size="sm" onClick={on.reload}>
               Try again

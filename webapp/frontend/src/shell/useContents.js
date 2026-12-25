@@ -291,7 +291,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
       : [live.length === 1 ? "1 campaign" : `${live.length} campaigns`];
 
   return {
-    title: name || "Quest Board",
+    title: name || "Wayside Table",
     metaLines,
     groups: toGroups(defs, pathname, section),
     defs,
@@ -507,7 +507,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
               label: SUGGESTED_WIKI_UPDATES,
               href: at("/wiki/proposals"),
               count: wikiWaiting === "failed" ? "?" : wikiWaiting || undefined,
-              ...(wikiWaiting === "failed" ? { countTitle: "Quest Board couldn’t count the suggestions. They’re still there." } : {}),
+              ...(wikiWaiting === "failed" ? { countTitle: "Wayside Table couldn’t count the suggestions. They’re still there." } : {}),
             },
           ]
         : [],
@@ -574,7 +574,7 @@ function isSheetAddress(pathname, sheet, campaignId) {
  * The trail a character's sheet gets — the wiki group, the person, then the
  * sheet — or null. The group is a place in the crumb and not a word in the
  * tab, as Sessions is above a session: "Ossian Vale · Sheet · The Amberwake
- * Accord · Quest Board".
+ * Accord · Wayside Table".
  */
 function sheetTrail(pathname, sheet, campaignId) {
   if (!isSheetAddress(pathname, sheet, campaignId)) return null;
@@ -757,8 +757,8 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null, s
  * this keeps the trail in the crumb's own order (`Settings` before its
  * section reads the same way whichever end you start from) and only moves
  * the root past it, to sit just before the brand — "Settings · Invites &
- * joining · The Amberwake Accord · Quest Board", "This week · The Amberwake
- * Accord · Quest Board", "Home · Quest Board" for the one-item crumb Home
+ * joining · The Amberwake Accord · Wayside Table", "This week · The Amberwake
+ * Accord · Wayside Table", "Home · Wayside Table" for the one-item crumb Home
  * itself gets, where there is no root to move.
  *
  * A step marked `inTitle: false` is a place in the crumb and not a word in the

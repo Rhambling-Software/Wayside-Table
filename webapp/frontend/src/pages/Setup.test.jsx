@@ -539,7 +539,7 @@ describe("Ready", () => {
     api.fetchSetupState.mockResolvedValue(state(SETUP_STEPS.map((s) => s.id), []));
     renderSetup("/setup?step=ready");
     expect(
-      await screen.findByText("Quest Board is running, and nothing was left out."),
+      await screen.findByText("Wayside Table is running, and nothing was left out."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/waiting in Admin/)).toBeNull();
   });

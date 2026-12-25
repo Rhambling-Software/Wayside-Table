@@ -2,7 +2,7 @@
 
 Imported content is arbitrary third-party HTML — Foundry stores creature
 descriptions as HTML, 5etools ships its own markup, and a hand-written pack can
-contain anything at all. Quest Board renders `body_md` as Markdown, and every
+contain anything at all. Wayside Table renders `body_md` as Markdown, and every
 Markdown renderer worth using passes raw HTML through, so "it is only
 Markdown" is not a defence. The text is therefore cleaned on the way *in*, once,
 and what is stored is what is rendered.

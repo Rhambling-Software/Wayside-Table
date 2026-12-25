@@ -12,7 +12,7 @@ answer is decided per record, from the licence the source declared:
 
 The default is to withhold. A pack whose licence is unknown — which is what an
 uploaded JSON array with no manifest always is — exports as a manifest full of
-reasons and no records, and that is the correct outcome: Quest Board has no
+reasons and no records, and that is the correct outcome: Wayside Table has no
 basis on which to hand that content to someone else, and quietly including it
 would make the export a laundering step.
 
@@ -209,7 +209,7 @@ async def export_pack(db: AsyncSession, pack: ContentPack) -> tuple[bytes, dict]
         "language": pack.language,
         "licence": pack.licence or {},
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "generator": f"Quest Board {APP_VERSION}",
+        "generator": f"Wayside Table {APP_VERSION}",
         "counts": {"records": len(included), "by_kind": dict(sorted(by_kind.items()))},
         "withheld": withheld,
         "notices": notices,

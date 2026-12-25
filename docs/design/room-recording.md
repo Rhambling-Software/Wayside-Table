@@ -13,10 +13,10 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
    have** (a file). Microphone recording needs a confirmed or in-progress session,
    as Discord does (D10). A file can also be added to a played session that has no
    transcript yet.
-2. The browser sends the audio to Quest Board **in pieces as it records** (mic),
+2. The browser sends the audio to Wayside Table **in pieces as it records** (mic),
    or in pieces as it uploads (file). The microphone recording belongs to
-   the app, not to the session page (#1726): the GM can use Quest Board's other
-   pages, and every page says it is running. Closing Quest Board or losing the
+   the app, not to the session page (#1726): the GM can use Wayside Table's other
+   pages, and every page says it is running. Closing Wayside Table or losing the
    connection loses only what was not yet sent. "Record the rest" starts a new part
    of the same recording. The session isn't completed by the clock while a
    microphone part is still being fed.
@@ -25,7 +25,7 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
    one; that one hears of it on its next piece, and says what it hadn't sent.
    `pages/session/recordingMark.js` tells this browser's own recording from
    another device's. A muted microphone (a phone call, another app) is said.
-3. When the GM stops (or the upload completes), Quest Board joins the parts into
+3. When the GM stops (or the upload completes), Wayside Table joins the parts into
    one 16 kHz mono WAV and sends it to the ASR server with `diarize=true`
    (iac-repo #1271, ASR API v3). The transcript is written with the labels
    **Voice 1, Voice 2, …** (Voice 1 talked most).
@@ -89,7 +89,7 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
 
 - `chunk_bytes` = 8 MiB; `max_bytes` (whole recording) = 2 GiB. Over either: 413.
 - `PUT` appends only when `offset == bytes_received`; otherwise 409 with
-  `detail` "Quest Board has N bytes of this part. Send from N." and the part in
+  `detail` "Wayside Table has N bytes of this part. Send from N." and the part in
   the body under `part`, so a client resumes from the server's count. A repeated
   chunk (offset already passed) is therefore refused, never doubled.
 - A `PUT` to a closed part is 409 with the part too; its `closed_at` tells the
@@ -101,7 +101,7 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
   session that is confirmed, in progress or played. Either is 409 when the
   session already has a transcript, or Discord audio is processing.
 - A file's type is checked on its first chunk (libmagic: `audio/*`, or
-  `video/webm`/`video/mp4` audio-only containers): 415 "Quest Board can't use
+  `video/webm`/`video/mp4` audio-only containers): 415 "Wayside Table can't use
   this file. Choose an .mp3, .m4a, .wav or .opus file." The extension is checked
   when the part is created, with the same message.
 - `finish` closes any open part, needs at least 1 part with bytes, sets
@@ -220,7 +220,7 @@ typed by hand stays as it is (#1610).
 ## The session page
 
 `transcriptState` gains **`naming`**: a GM sees "Waiting for {GM} to name the
-voices" / "Transcribed {when}. Quest Board writes the summary once the voices
+voices" / "Transcribed {when}. Wayside Table writes the summary once the voices
 are named." Players see the summary is on its way, as today. The checklist row
 says the same. The naming panel sits in the recording section of the review, as
 drawn. After a summary exists, "Name the voices again" reopens it, behind the

@@ -1779,7 +1779,7 @@ async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert f"version {newest + 1}" in detail and f"up to version {newest}" in detail
-    assert "Update this Quest Board" in detail
+    assert "Update this Wayside Table" in detail
     # Anything else that is not a version this one reads: a word, a digit
     # that is not a number ("²" is one to ``str.isdigit``), digits of another
     # script, nothing at all.

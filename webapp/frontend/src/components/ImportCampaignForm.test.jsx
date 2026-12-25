@@ -42,7 +42,7 @@ describe("ImportedBanner", () => {
     // The import itself is still said to have worked.
     expect(
       screen.getByText(
-        "4 members are waiting to be claimed. Quest Board asks each of them to link their account when they next sign in.",
+        "4 members are waiting to be claimed. Wayside Table asks each of them to link their account when they next sign in.",
       ),
     ).toBeInTheDocument();
 
@@ -224,21 +224,21 @@ describe("ImportFailedBanner (#991 part 2)", () => {
     const detail =
       "This file is larger than the 1,024 MB limit on imports. An administrator can raise it in Admin → Import a campaign.";
     render(<ImportFailedBanner error={new ApiError(detail, 413, { detail })} />);
-    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table didn’t import the file")).toBeInTheDocument();
     expect(screen.getByText(detail)).toBeInTheDocument();
     expect(screen.queryByText(OURS)).toBeNull();
   });
 
   it("has words of its own for a 413 that came with none", () => {
-    // A proxy in front of Quest Board answers with a page, not with JSON.
+    // A proxy in front of Wayside Table answers with a page, not with JSON.
     render(<ImportFailedBanner error={new ApiError("Import failed", 413, {})} />);
     expect(
-      screen.getByText("The file is larger than this server accepts, so Quest Board imported nothing."),
+      screen.getByText("The file is larger than this server accepts, so Wayside Table imported nothing."),
     ).toBeInTheDocument();
   });
 
   it("says what the server said about a file it would not read", () => {
-    const detail = "This archive is password-protected, and an import cannot read it. Import the export as Quest Board made it.";
+    const detail = "This archive is password-protected, and an import cannot read it. Import the export as Wayside Table made it.";
     render(<ImportFailedBanner error={new ApiError(detail, 422, { detail })} />);
     expect(screen.getByText(detail)).toBeInTheDocument();
   });
@@ -261,7 +261,7 @@ describe("ImportFailedBanner (#991 part 2)", () => {
       "This file has 80,000 sessions; the most taken in one import is 5,000. Nothing was imported.";
     const error = Object.assign(new Error(detail), { status: 422, body: { detail }, fromJob: true });
     render(<ImportFailedBanner error={error} />);
-    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table didn’t import the file")).toBeInTheDocument();
     expect(screen.getByText(detail)).toBeInTheDocument();
     expect(screen.queryByText(OURS)).toBeNull();
   });
@@ -331,7 +331,7 @@ describe("what became of the rules (#1070, IS-491)", () => {
     expect(within(alert).getByText("1 rule isn’t linked to a content pack")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "It came over with its own copy of the rule, and reads as it did. It can’t open the pack’s entry. This server doesn’t have the content pack for it. Once an administrator has loaded it, import the file again and Quest Board links the rule.",
+        "It came over with its own copy of the rule, and reads as it did. It can’t open the pack’s entry. This server doesn’t have the content pack for it. Once an administrator has loaded it, import the file again and Wayside Table links the rule.",
       ),
     ).toBeInTheDocument();
     // The import itself is still said to have worked.
@@ -362,7 +362,7 @@ describe("what became of the rules (#1070, IS-491)", () => {
     expect(within(alert).getByText("4 rules aren’t linked to a content pack")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "Each came over with its own copy of the rule, and reads as it did. They can’t open the pack’s entry. This server doesn’t have the content pack for 3 rules. Once an administrator has loaded it, import the file again and Quest Board links the rules. The content pack here has no entry by the name of 1 rule. 5 other rules are linked to their content packs again. 2 linked rules found a pack that isn’t known to be the version this campaign used, so their entries may read differently.",
+        "Each came over with its own copy of the rule, and reads as it did. They can’t open the pack’s entry. This server doesn’t have the content pack for 3 rules. Once an administrator has loaded it, import the file again and Wayside Table links the rules. The content pack here has no entry by the name of 1 rule. 5 other rules are linked to their content packs again. 2 linked rules found a pack that isn’t known to be the version this campaign used, so their entries may read differently.",
       ),
     ).toBeInTheDocument();
   });
@@ -415,7 +415,7 @@ describe("ImportUnderWay — the server stopped answering (#1054)", () => {
     const onRetry = vi.fn();
     render(<ImportUnderWay phase="reading" lost onRetry={onRetry} />);
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("Quest Board couldn’t check the import")).toBeInTheDocument();
+    expect(within(alert).getByText("Wayside Table couldn’t check the import")).toBeInTheDocument();
     expect(
       within(alert).getByText("The server didn’t answer. The import carries on without this page."),
     ).toBeInTheDocument();

@@ -1,13 +1,13 @@
-// The active combat, sent to Quest Board as the turn order (#1553, D398).
+// The active combat, sent to Wayside Table as the turn order (#1553, D398).
 // Contract: docs/design/turns-and-lines.md, "Foundry". No Foundry globals in
 // here: the world is reached through injected functions, so the tests drive
 // every path with fakes.
 //
-// READ ONLY. Nothing here starts, advances or ends a combat: Quest Board shows
+// READ ONLY. Nothing here starts, advances or ends a combat: Wayside Table shows
 // what this reports. Only the holder's browser sends. A burst of hooks (a
 // whole initiative roll is one update per combatant) sends once.
 //
-// Quest Board leaves a combatant Foundry marks `hidden` off the players' view
+// Wayside Table leaves a combatant Foundry marks `hidden` off the players' view
 // (D399), and shows the players "A creature" for one whose token keeps its name
 // from them (`name_hidden`, D366). Both names still travel, because the GM's own
 // view lists them.
@@ -35,7 +35,7 @@ function initiativeOf(value) {
 
 /**
  * One Combat document as the report's `data`, or null when there is nothing to
- * report (no combat, or no id Quest Board can keep). The combatants are in turn
+ * report (no combat, or no id Wayside Table can keep). The combatants are in turn
  * order. CHECK: combat.turns is the sorted array of Combatants in Foundry 14
  * (combat.combatants, an EmbeddedCollection, is the unsorted fallback);
  * combat.round and combat.turn (an index into turns, null before the first);

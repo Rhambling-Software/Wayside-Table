@@ -79,7 +79,7 @@ export function checkSystem5e(system) {
     else if (path === "traits.weaponProf.value") ok = codes(value, WEAPONS);
     else if (path === "traits.armorProf.value") ok = codes(value, ARMOR);
     else if (path === "attributes.spellcasting") ok = ABILITIES.includes(value);
-    else throw new Refused("not_allowed", "Quest Board can't write that part of an actor.");
+    else throw new Refused("not_allowed", "Wayside Table can't write that part of an actor.");
     if (!ok) throw new Refused("invalid", "A value of the character is malformed.");
     patch[`system.${path}`] = value;
   }
@@ -111,7 +111,7 @@ export function checkItem5e(it) {
     for (const [k, v] of Object.entries(it.system)) {
       if (k === "quantity" && isInt(v) && v >= 0 && v <= 100000) overlay.quantity = v;
       else if ((k === "equipped" || k === "attuned") && typeof v === "boolean") overlay[k] = v;
-      else throw new Refused("not_allowed", "Quest Board can't write that part of an item.");
+      else throw new Refused("not_allowed", "Wayside Table can't write that part of an item.");
     }
   }
   let spell = null;
@@ -234,7 +234,7 @@ export function createDnd5eApplier(deps) {
   const TYPES_OF = { item: GEAR, spell: ["spell"], feat: ["feat"], race: ["race"], background: ["background"] };
 
   /** An item the actor already has for this row: made for it by an earlier
-   *  send (the row flag), or one of the same name and type that Quest Board
+   *  send (the row flag), or one of the same name and type that Wayside Table
    *  didn't make (picked up in Foundry, then brought onto the sheet). Such a
    *  row needs no compendium at all. Never the ledger's item, never a feature's
    *  spell for anything but a spell row. */
@@ -566,7 +566,7 @@ export function createDnd5eApplier(deps) {
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" }, play_init: undefined });
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     const ours = Boolean(qb(target)?.link);
-    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
+    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Wayside Table didn't make that actor.");
     const patch = { name: doc.name, ...keepFoundrys(checkSystem5e(doc.system), target.system) };
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);

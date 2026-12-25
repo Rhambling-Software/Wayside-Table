@@ -240,7 +240,7 @@ function Said({ ok, children }) {
 /** Next on a step whose settings never arrived: there is nothing to save, and
  *  recording the step as done would say there had been (#1680). */
 const NOT_LOADED =
-  "Quest Board hasn’t loaded this step’s settings, so there is nothing to save. Wait for them to appear, or skip this step.";
+  "Wayside Table hasn’t loaded this step’s settings, so there is nothing to save. Wait for them to appear, or skip this step.";
 
 /** A call that failed, with the only thing worth offering: another go. */
 function Failed({ title, run }) {
@@ -486,12 +486,12 @@ function KeyStep({ foot }) {
   return (
     <>
       <p className="pub__lead">
-        Quest Board encrypts the bot’s token, the AI keys and the mail password with this
+        Wayside Table encrypts the bot’s token, the AI keys and the mail password with this
         key. <b>A backup restored without it cannot read any of them.</b>
       </p>
       <p>
         The key is <code>SECRET_KEY</code> in this server’s environment — the <code>.env</code>{" "}
-        file beside <code>docker-compose.yml</code>. You set it; Quest Board never shows it
+        file beside <code>docker-compose.yml</code>. You set it; Wayside Table never shows it
         back, here or anywhere else, because it is the key everything else is encrypted with.
       </p>
       <p className="pub__small">
@@ -953,8 +953,8 @@ function ReadyStep({ state, finish }) {
     <>
       <p className="pub__lead">
         {waiting.length === 0
-          ? "Quest Board is running, and nothing was left out."
-          : `Quest Board is running. ${count(waiting.length)} ${
+          ? "Wayside Table is running, and nothing was left out."
+          : `Wayside Table is running. ${count(waiting.length)} ${
               waiting.length === 1 ? "was" : "were"
             } skipped, and ${waiting.length === 1 ? "it is" : "they are"} waiting in Admin.`}
       </p>
@@ -1141,7 +1141,7 @@ export default function Setup() {
 
   /* The drawing's head is the plain wordmark, and its body carries the eyebrow
      "Setting up this server" above each step's title. Here the head is the
-     frame's crumb instead — `Quest Board › Setting up this server`, whose
+     frame's crumb instead — `Wayside Table › Setting up this server`, whose
      wordmark is a real link to `/`, which for a signed-in administrator is
      Home. That is D70 in one link: this has to be a page somebody can walk
      away from, and under the plain wordmark the only doors on it were the

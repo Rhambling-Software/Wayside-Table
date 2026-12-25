@@ -27,7 +27,7 @@ MAX_LEVEL_NAME = 40
 
 _SECRETS = ":::gm\n## Secrets\n\n:::"
 
-#: Quest Board's own starting text for each kind (IS-046: "a new NPC starts
+#: Wayside Table's own starting text for each kind (IS-046: "a new NPC starts
 #: with Appearance, Personality, Wants and a Secrets GM block").
 DEFAULT_TEMPLATES: dict[str, str] = {
     "npc": f"## Appearance\n\n## Personality\n\n## Wants\n\n{_SECRETS}",
@@ -79,7 +79,7 @@ async def templates(db: AsyncSession, campaign_id: uuid.UUID) -> dict[str, str]:
 async def set_template(
     db: AsyncSession, campaign_id: uuid.UUID, entry_type: str, text: str | None
 ) -> None:
-    """Store a kind's template, or (``None``) go back to Quest Board's. The
+    """Store a kind's template, or (``None``) go back to Wayside Table's. The
     caller commits."""
     await db.execute(
         delete(WikiTemplate).where(

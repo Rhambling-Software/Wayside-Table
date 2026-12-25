@@ -3,7 +3,7 @@
 ``campaigns.rsvp_nudge_minutes`` is in the file's ``campaign`` object. ``null``
 is "turned off" and round-trips as off; a file from before the key existed has
 no key and imports with the default. Export schema version is unchanged: like
-the campaign's other settings it is an optional scalar an older Quest Board
+the campaign's other settings it is an optional scalar an older Wayside Table
 ignores.
 """
 

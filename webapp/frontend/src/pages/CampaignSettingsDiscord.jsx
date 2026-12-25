@@ -8,7 +8,7 @@
  * knows, and the server left blank on purpose.
  *
  * **D67: there is no server-wide fallback.** An instance's own Discord
- * settings never post for a campaign — Quest Board does not manage anyone's
+ * settings never post for a campaign — Wayside Table does not manage anyone's
  * Discord server. So a campaign with neither a server nor a webhook of its own
  * gets *nothing* on Discord, and this page says so out loud (`IS-395`) rather
  * than letting a GM assume the instance is covering for them. That is the one
@@ -22,8 +22,8 @@
  * `disabled` attribute is where it would have crept back in.
  *
  * **The webhook is a credential, not a setting.** #671 made it GM-only for
- * that reason: anyone holding the URL can post to the group's channel as Quest
- * Board, with no authentication and no audit trail. The wire *does* hand a GM
+ * that reason: anyone holding the URL can post to the group's channel as Wayside
+ * Table, with no authentication and no audit trail. The wire *does* hand a GM
  * the stored URL back, and this page deliberately does not draw it: the field
  * is empty, "a webhook is set" is said beside it, blank on save preserves what
  * is stored, and removing one is its own gesture — the same convention the
@@ -166,7 +166,7 @@ function PickerSelect({ label, value, onChange, list, noneLabel, hint, gone }) {
       hint={value && !known ? undefined : hint}
       error={
         value && !known
-          ? `The bot can’t see that ${gone} anymore, so it isn’t being used. Choose another, or give the Quest Board role access to it again.`
+          ? `The bot can’t see that ${gone} anymore, so it isn’t being used. Choose another, or give the Wayside Table role access to it again.`
           : undefined
       }
     />
@@ -190,7 +190,7 @@ function Verdict({ state, busy }) {
   if (state.ok) {
     return (
       <span className="faint qb-set__verdict">
-        <Icon name="good" /> Quest Board sent the test. Check the channel you chose.
+        <Icon name="good" /> Wayside Table sent the test. Check the channel you chose.
       </span>
     );
   }
@@ -331,13 +331,13 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
         {!guilds.busy && !linked && !guilds.failed && (
           <p className="form__hint qb-set__discord-link">
             <Icon name="discussions" /> Link your Discord to pick from a list: run{" "}
-            <code>/link</code> in any server with the Quest Board bot. Until then, type the IDs
+            <code>/link</code> in any server with the Wayside Table bot. Until then, type the IDs
             below.
           </p>
         )}
         {guilds.failed && (
           <InlineError onRetry={guilds.retry}>
-            Quest Board couldn’t get your server list from the bot. Type the IDs below, or try again.
+            Wayside Table couldn’t get your server list from the bot. Type the IDs below, or try again.
           </InlineError>
         )}
         {linked && guildList.length === 0 && !guilds.busy && (
@@ -407,7 +407,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
 
         {showPicker && guildKnown && channels.failed && (
           <InlineError onRetry={channels.retry}>
-            Quest Board couldn’t get that server’s channels from the bot. Type the IDs below, or try again.
+            Wayside Table couldn’t get that server’s channels from the bot. Type the IDs below, or try again.
           </InlineError>
         )}
         {showPicker && guildKnown && channels.busy ? (
@@ -467,7 +467,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
         </div>
 
         {/* D159: "Where" — the voice channel posts, DMs and calendar events
-            name, and the channel a recording started from Quest Board joins.
+            name, and the channel a recording started from Wayside Table joins.
             Left at None, Where is left out rather than guessed, and the bot
             joins whichever voice channel has the most people in it, as it
             does today. */}
@@ -478,7 +478,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             onChange={(e) => set({ voice: e.target.value })}
             list={voiceChannelList}
             noneLabel="None"
-            hint="Where you play. Posts, DMs and calendar events name it, and a recording started from Quest Board joins it."
+            hint="Where you play. Posts, DMs and calendar events name it, and a recording started from Wayside Table joins it."
             gone="voice channel"
           />
         ) : (
@@ -491,7 +491,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             hint={
               form.voice.trim() === "" ? (
                 <>
-                  Blank: a recording started from Quest Board joins whichever voice channel has the
+                  Blank: a recording started from Wayside Table joins whichever voice channel has the
                   most people in it, and posts and calendar events leave out Where.
                 </>
               ) : (
@@ -526,7 +526,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           }}
           hint={
             <>
-              <Icon name="lock" /> Anyone with the webhook can post to your channel as Quest Board. Quest Board doesn’t show it again once saved, and only you can see that one is set.
+              <Icon name="lock" /> Anyone with the webhook can post to your channel as Wayside Table. Wayside Table doesn’t show it again once saved, and only you can see that one is set.
             </>
           }
         />
@@ -583,7 +583,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           </InlineError>
         )}
         {save.status === "done" && !dirty && (
-          <Banner kind="quiet" title="Quest Board saved the Discord settings">
+          <Banner kind="quiet" title="Wayside Table saved the Discord settings">
             The next reminder this campaign sends goes here.
           </Banner>
         )}

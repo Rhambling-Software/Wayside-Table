@@ -222,7 +222,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       key: "failed",
       look: "failed",
       icon: "warning",
-      title: "Quest Board couldn’t transcribe the recording",
+      title: "Wayside Table couldn’t transcribe the recording",
       body: isGm
         ? `${error ? `${error} ` : ""}The recording is safe; try again, or ask an admin to look at the transcriber.`
         : `${error ? `${error} ` : ""}${gmName} can try again.`,
@@ -235,7 +235,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       look: "gone",
       icon: "lock",
       title: "Recorded before a timeline fix",
-      body: "Some lines may be slightly out of order. The audio is deleted, so Quest Board can’t transcribe it again.",
+      body: "Some lines may be slightly out of order. The audio is deleted, so Wayside Table can’t transcribe it again.",
     };
   }
 
@@ -248,7 +248,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       key: "trashFailed",
       look: "failed",
       icon: "warning",
-      title: "Quest Board couldn’t transcribe it. The recording is in the trash",
+      title: "Wayside Table couldn’t transcribe it. The recording is in the trash",
       body: `It’s ${until}, and it’s the only copy of what was said. An admin can restore it before then.`,
     };
   }
@@ -263,7 +263,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       title: `Waiting for ${gmName} to name the voices`,
       body: `${
         session.transcript_updated_at ? `Transcribed ${lateWhen(session.transcript_updated_at, now)}. ` : ""
-      }Quest Board writes the summary once the voices are named.`,
+      }Wayside Table writes the summary once the voices are named.`,
     };
   }
 

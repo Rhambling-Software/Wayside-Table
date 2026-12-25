@@ -1,6 +1,6 @@
 /**
  * An id made on this page: a random UUID. `randomUUID` is only there on an
- * https page, and a self-hosted Quest Board may not be one, so without it the
+ * https page, and a self-hosted Wayside Table may not be one, so without it the
  * same thing is put together from random bytes.
  */
 export function newId() {

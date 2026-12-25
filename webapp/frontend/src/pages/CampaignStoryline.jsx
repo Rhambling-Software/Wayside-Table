@@ -479,7 +479,7 @@ function StoryPart({
       <Section title={THE_STORY} first>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the storyline"
+          title="Wayside Table couldn’t load the storyline"
           actions={
             <Button size="sm" onClick={story.retry}>
               Try again
@@ -520,7 +520,7 @@ function StoryPart({
             onChange={(e) => setDraft(e.target.value)}
           />
           {save.failed && (
-            <Banner kind="warn" title="Quest Board couldn’t save the story">
+            <Banner kind="warn" title="Wayside Table couldn’t save the story">
               {whyItFailed(save.error, "What you wrote is still here — save again.")}
             </Banner>
           )}
@@ -569,7 +569,7 @@ function StoryPart({
         {write.failed && (
           <Banner
             kind="warn"
-            title="Quest Board couldn’t write the story"
+            title="Wayside Table couldn’t write the story"
             actions={
               <Button size="sm" onClick={write.retry}>
                 Try again
@@ -648,7 +648,7 @@ function StoryPart({
       {write.failed && (
         <Banner
           kind="warn"
-          title={`Quest Board couldn’t write chapter ${nextChapter}`}
+          title={`Wayside Table couldn’t write chapter ${nextChapter}`}
           actions={
             <Button size="sm" onClick={write.retry}>
               Try again
@@ -950,7 +950,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
               <li key={entry.id}>
                 <div className="list__main">
                   {edit.failed && (
-                    <Banner kind="warn" title="Quest Board couldn’t save the milestone">
+                    <Banner kind="warn" title="Wayside Table couldn’t save the milestone">
                       {whyItFailed(edit.error, "What you typed is still here — save again.")}
                     </Banner>
                   )}
@@ -1043,7 +1043,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
       {adding && (
         <Card className="qb-tl__add">
           {add.failed && (
-            <Banner kind="warn" title="Quest Board couldn’t add the milestone">
+            <Banner kind="warn" title="Wayside Table couldn’t add the milestone">
               {whyItFailed(add.error, "What you typed is still here — add it again.")}
             </Banner>
           )}
@@ -1067,7 +1067,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
       {timeline.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the timeline"
+          title="Wayside Table couldn’t load the timeline"
           actions={
             <Button size="sm" onClick={timeline.retry}>
               Try again
@@ -1106,7 +1106,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
       {remove.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t remove the milestone"
+          title="Wayside Table couldn’t remove the milestone"
           actions={
             <Button size="sm" onClick={remove.retry}>
               Try again
@@ -1128,7 +1128,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
             </Button>
           }
         >
-          {undo.failed ? "Quest Board couldn’t put it back. Try again." : null}
+          {undo.failed ? "Wayside Table couldn’t put it back. Try again." : null}
         </Banner>
       )}
     </Section>

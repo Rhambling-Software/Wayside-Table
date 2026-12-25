@@ -4,7 +4,7 @@ Fantasy proper nouns are exactly what a generic speech model gets wrong, and
 nothing downstream can repair a name the ASR never heard: the summariser, the
 beat extractor and the wiki proposer all read a transcript that already says
 "Quill Feather" or "Bramble Wick", and none of them has the audio to know
-better. Quest Board already holds every player character, NPC, place and
+better. Wayside Table already holds every player character, NPC, place and
 faction for the campaign, so the fix is to hand that list to the model before
 it listens rather than to repair its output afterwards.
 

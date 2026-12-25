@@ -1,4 +1,4 @@
-"""Reading another tool's character into a Quest Board sheet (#958, D82).
+"""Reading another tool's character into a Wayside Table sheet (#958, D82).
 
 An importer is **pure**: it takes what the other tool gave (a parsed JSON
 document, a PDF's form fields) and the pack's ``imports.<tool>`` map, and
@@ -10,7 +10,7 @@ result against the campaign's definition, matches names to rules records, and
 saves — or only shows it.
 
 Pathbuilder's format is undocumented, so this is an importer and never a
-storage format: the sheet is Quest Board's afterwards.
+storage format: the sheet is Wayside Table's afterwards.
 """
 
 from __future__ import annotations

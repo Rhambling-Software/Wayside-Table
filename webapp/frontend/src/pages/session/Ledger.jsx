@@ -44,7 +44,7 @@ export default function Ledger({ read, members, campaignId, routed }) {
     return (
       <Banner
         kind="warn"
-        title="Quest Board couldn’t load loot and XP"
+        title="Wayside Table couldn’t load loot and XP"
         actions={
           <Button size="sm" onClick={read.retry}>
             Try again

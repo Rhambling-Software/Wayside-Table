@@ -237,7 +237,7 @@ describe("for how long, read from the server", () => {
 
     const list = await howLong();
     expect(list).toHaveTextContent(
-      "Recordings — kept until somebody removes them. Quest Board doesn’t remove them on a timer.",
+      "Recordings — kept until somebody removes them. Wayside Table doesn’t remove them on a timer.",
     );
     expect(list).not.toHaveTextContent("binned once");
   });

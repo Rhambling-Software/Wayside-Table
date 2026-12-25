@@ -77,11 +77,11 @@ class SheetChanged(Exception):
 
     moved_on = (
         "This sheet changed in another window since you opened it. "
-        "Quest Board didn't save over it."
+        "Wayside Table didn't save over it."
     )
     redrafted = (
         "A new draft of the plan arrived while you were editing it. "
-        "Quest Board didn't save over it."
+        "Wayside Table didn't save over it."
     )
 
     def __init__(self, detail: str | None = None):
@@ -837,7 +837,7 @@ async def draft_plan(db: AsyncSession, session: Session, user_id: uuid.UUID) -> 
             db, run.id, error="The draft could not be queued."
         )
         raise PlanUnavailable(
-            "Quest Board could not start drafting the plan. Try again."
+            "Wayside Table could not start drafting the plan. Try again."
         ) from None
 
 

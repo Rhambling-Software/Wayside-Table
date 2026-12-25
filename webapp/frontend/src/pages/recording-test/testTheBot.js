@@ -74,11 +74,11 @@ export function stageDuration(stages, key) {
 
 /**
  * "Hears Dana and Priya · Marcus is in the channel but silent · one not linked
- * to Quest Board" — what the bot is hearing right now, or has heard, from
+ * to Wayside Table" — what the bot is hearing right now, or has heard, from
  * `heard` (`{speakers: [{name, seconds}], silent: [name], unlinked: n}`).
  *
  * Unlinked people are counted, never named (the model's own rule: nobody with
- * no Quest Board account has a name Quest Board may show). `verb` switches
+ * no Wayside Table account has a name Wayside Table may show). `verb` switches
  * between the running tense ("Hears") and the finished one ("Heard").
  */
 export function heardSentence(heard, { verb = "Heard" } = {}) {
@@ -95,7 +95,7 @@ export function heardSentence(heard, { verb = "Heard" } = {}) {
     parts.push(`${listWords(silent)} ${silent.length === 1 ? "is" : "are"} in the channel but silent`);
   }
   if (unlinked > 0) {
-    parts.push(`${unlinked === 1 ? "someone" : unlinked} not linked to Quest Board`);
+    parts.push(`${unlinked === 1 ? "someone" : unlinked} not linked to Wayside Table`);
   }
   return parts.join(" · ");
 }

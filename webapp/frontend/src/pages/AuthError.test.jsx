@@ -40,13 +40,13 @@ describe("Sign-in failed", () => {
     renderAt("?message=The+sign-in+provider+said%3A+access_denied.");
 
     expect(screen.getByText("The sign-in provider said: access_denied.")).toBeInTheDocument();
-    expect(screen.queryByText(/Quest Board doesn’t know why/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Wayside Table doesn’t know why/)).not.toBeInTheDocument();
   });
 
   it("says the plain thing when it did not", () => {
     renderAt();
 
-    expect(screen.getByText(/Quest Board doesn’t know why/)).toBeInTheDocument();
+    expect(screen.getByText(/Wayside Table doesn’t know why/)).toBeInTheDocument();
     expect(screen.getByText(/tell whoever runs this server/)).toBeInTheDocument();
   });
 

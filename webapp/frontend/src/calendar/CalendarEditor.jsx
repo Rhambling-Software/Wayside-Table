@@ -555,7 +555,7 @@ export function CalendarEditor({ campaignId, calendar = null, start = null, onSa
     } catch (err) {
       setConfirm(null);
       if (err?.body?.blocked_by) setRefusal(err.body.blocked_by);
-      else setError(err?.message ?? "Quest Board couldn’t save the calendar. Try again.");
+      else setError(err?.message ?? "Wayside Table couldn’t save the calendar. Try again.");
     } finally {
       setBusy(false);
     }
@@ -579,7 +579,7 @@ export function CalendarEditor({ campaignId, calendar = null, start = null, onSa
         return undefined;
       }
     } catch (err) {
-      setError(err?.message ?? "Quest Board couldn’t save the calendar. Try again.");
+      setError(err?.message ?? "Wayside Table couldn’t save the calendar. Try again.");
       setBusy(false);
       return undefined;
     }
@@ -593,7 +593,7 @@ export function CalendarEditor({ campaignId, calendar = null, start = null, onSa
       const doc = await fetchCalendarFile(campaignId);
       downloadJson(fileName(definition?.name || calendar.definition.name), doc);
     } catch (err) {
-      setError(err?.message ?? "Quest Board couldn’t download the calendar. Try again.");
+      setError(err?.message ?? "Wayside Table couldn’t download the calendar. Try again.");
     }
   };
 
@@ -605,7 +605,7 @@ export function CalendarEditor({ campaignId, calendar = null, start = null, onSa
       setRemoving(false);
       onRemoved?.();
     } catch (err) {
-      setRemoveError(err?.message ?? "Quest Board couldn’t remove the calendar. Try again.");
+      setRemoveError(err?.message ?? "Wayside Table couldn’t remove the calendar. Try again.");
     } finally {
       setBusy(false);
     }

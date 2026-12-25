@@ -1,6 +1,6 @@
 """ORM model for user platform account links.
 
-Stores Discord/Matrix account IDs linked to a Questboard user.
+Stores Discord/Matrix account IDs linked to a Wayside Table user.
 Used in v2.0 by the Discord bot for reaction-based voting and
 attendance detection.  The table exists in v1.0 but has no UI or
 endpoints yet — v2.0 bot integration will populate it.

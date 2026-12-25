@@ -202,7 +202,7 @@ function SaveBanners({ state, onRetry, onKeepMine, onTheirs }) {
         }
       >
         {state.retryable
-          ? "Quest Board can’t be reached. What you’ve written is still here and saves when the connection is back."
+          ? "Wayside Table can’t be reached. What you’ve written is still here and saves when the connection is back."
           : `${state.failure ?? "It was refused."} What you have written is still here.`}
       </Banner>
     );
@@ -252,7 +252,7 @@ function CouldNotLoad({ onRetry }) {
     <Doc className="qb qb-prep" label={PREP_LABEL} title={PREP_LABEL}>
       <Banner
         kind="warn"
-        title="Quest Board couldn’t load this sheet"
+        title="Wayside Table couldn’t load this sheet"
         actions={
           <Button size="sm" onClick={onRetry}>
             Try again
@@ -747,7 +747,7 @@ function Sheet({ sessionId }) {
       setNotice({
         where: "shelf",
         kind: "warn",
-        title: `Quest Board couldn’t delete ${scene.name}`,
+        title: `Wayside Table couldn’t delete ${scene.name}`,
         body: "It is still there, with its cards in it.",
         retry: () => removeScene(scene, n),
       });

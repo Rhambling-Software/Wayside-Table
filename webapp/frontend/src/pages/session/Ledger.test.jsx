@@ -41,7 +41,7 @@ it("draws only the tables that have something in them", () => {
 it("says when it wouldn’t load, and tries again", async () => {
   const retry = vi.fn();
   render(<Ledger read={{ status: "failed", retry }} members={MEMBERS} campaignId="c-1" routed={routed} />);
-  expect(screen.getByText("Quest Board couldn’t load loot and XP")).toBeInTheDocument();
+  expect(screen.getByText("Wayside Table couldn’t load loot and XP")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalled();
 });

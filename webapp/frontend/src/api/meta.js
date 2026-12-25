@@ -3,7 +3,7 @@
  *
  *   GET /api/meta → { version }
  *
- * One call, for the footer. People run Quest Board themselves, and "what are
+ * One call, for the footer. People run Wayside Table themselves, and "what are
  * you running?" is the first question any bug report needs answered — which is
  * the whole reason the version is in the footer at all (SH-1, round two).
  *

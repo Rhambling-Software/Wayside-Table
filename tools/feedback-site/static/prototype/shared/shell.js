@@ -1,4 +1,4 @@
-/* Quest Board app shell (#661): the runtime pieces behind the Book (rail +
+/* Wayside Table app shell (#661): the runtime pieces behind the Book (rail +
  * document), the phone Contents sheet, and the appbar.
  *
  * Extracted verbatim from look.html's inline <script> (#661), which keeps
@@ -118,7 +118,7 @@
     return `<div class="sheet" data-sheet-panel hidden>
       <button type="button" class="sheet__scrim" data-sheet="close" aria-label="Close contents"></button>
       <nav class="sheet__panel" aria-label="Contents"><div class="sheet__grip" aria-hidden="true"></div>
-        <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Quest Board' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
+        <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Wayside Table' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
         ${tocBody(active, o)}
         ${window.QBS.youGroup(o)}
       </nav></div>`;
@@ -156,7 +156,7 @@
     </div>`;
   }
   function appbar(o, crumb) {
-    const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
+    const brand = `<span class="appbar__brand">Wayside <span>Table</span></span>`;
     const bell = `<button type="button" class="btn btn--sm btn--ghost appbar__bell" aria-label="Notifications" data-bell>${ic('bell')}<span class="appbar__badge" aria-hidden="true">2</span></button>`;
     if (o.phone) return `<header class="appbar">${brand}<div class="grow" style="min-width:0"><div class="appbar__title">${crumb}</div><div class="appbar__sub" data-phone-sub>${o.pane === 'home' ? '' : esc(QB.campaign.name)}</div></div>${bell}<button type="button" class="btn btn--sm" data-sheet="open" aria-expanded="false" aria-haspopup="dialog">${ic('contents')} Contents</button></header>`;
     return `<header class="appbar">${brand}<span class="crumb">${crumb}</span><span class="grow"></span>${bell}<span class="who" title="${esc(o.viewer === 'player' ? 'Priya' : QB.gm.name)}">${disc(o.viewer === 'player' ? 'P' : QB.gm.initial, 'who__disc--gm', o.viewer === 'player' ? { player: 'Priya' } : { name: QB.gm.name })}</span></header>`;
@@ -203,7 +203,7 @@
     const me = viewerOf(o);
     const inCampaign = o.pane !== 'home' && o.pane !== 'public';
     const unread = o.unread == null ? 3 : o.unread;
-    const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
+    const brand = `<span class="appbar__brand">Wayside <span>Table</span></span>`;
     const bell = `<button type="button" class="btn btn--sm btn--ghost appbar__bell" aria-label="Notifications${unread ? `, ${unread} unread` : ''}" data-bell aria-expanded="${o.open === 'bell' ? 'true' : 'false'}" aria-haspopup="dialog">${ic('bell')}${unread ? `<span class="appbar__badge">${unread}</span>` : ''}</button>`;
     const me_ = `<button type="button" class="appbar__me" data-account aria-expanded="${o.open === 'account' ? 'true' : 'false'}" aria-haspopup="menu" aria-label="${esc(me.name)} — account menu">${disc(me.initial, me.runs ? 'who__disc--gm' : '', { name: me.name, player: me.name })}</button>`;
 
@@ -448,7 +448,7 @@
     o = o || {};
     const sep = '<span class="foot__sep" aria-hidden="true">·</span>';
     return `<footer class="foot">
-      <span class="foot__v">Quest Board ${esc(o.version || '4.4.0')}</span>${sep}
+      <span class="foot__v">Wayside Table ${esc(o.version || '4.4.0')}</span>${sep}
       <a href="#">The project</a>${sep}
       <a href="#">Help</a>${sep}
       <a href="#">Accessibility</a>${sep}

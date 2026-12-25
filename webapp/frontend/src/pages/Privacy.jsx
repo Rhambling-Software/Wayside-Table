@@ -2,7 +2,7 @@
  * Privacy, and who runs this server — `/privacy` (PUB-12; D63, `IS-387`,
  * `IS-388`).
  *
- * Quest Board records people. That is the point of it, which is why this page
+ * Wayside Table records people. That is the point of it, which is why this page
  * is not boilerplate and is not optional: every server starts from the same
  * text, because every server does the same things with the same data, and the
  * two places they differ are both read from the server rather than written
@@ -30,7 +30,7 @@
  *
  * **Recording is standing consent by joining a campaign** (repo `CLAUDE.md`).
  * The page says so, in the sentence about recordings, and adds no gate — there
- * is no per-session opt-in in Quest Board and inventing a control here would
+ * is no per-session opt-in in Wayside Table and inventing a control here would
  * promise one.
  *
  * Unlike the licences page, a server that cannot answer leaves a hole here:
@@ -82,7 +82,7 @@ export function audioLine(retention) {
         : null;
     }
     case "retain_indefinitely":
-      return "kept until somebody removes them. Quest Board doesn’t remove them on a timer.";
+      return "kept until somebody removes them. Wayside Table doesn’t remove them on a timer.";
     default:
       return null;
   }
@@ -252,7 +252,7 @@ export default function Privacy() {
       <span className="label">{PRIVACY}</span>
       <h1>What this server keeps, and who can see it</h1>
       <p className="pub__lead">
-        Quest Board records people, so this page says exactly what this server keeps, for how
+        Wayside Table records people, so this page says exactly what this server keeps, for how
         long, and who can see it.
       </p>
 
@@ -304,8 +304,8 @@ export default function Privacy() {
         </li>
         {/* What goes to a model (#999). Stated because it is true of every
             server and because the service may not be this server: an
-            administrator, or a GM for their own campaign, can point Quest
-            Board at a company's. Pronouns are named on their own — they are
+            administrator, or a GM for their own campaign, can point Wayside
+            Table at a company's. Pronouns are named on their own — they are
             the one thing here a member typed about themselves, and they are
             sent only for people who set some. */}
         <li>

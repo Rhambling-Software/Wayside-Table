@@ -1,12 +1,12 @@
-"""Async httpx client for the Quest Board API.
+"""Async httpx client for the Wayside Table API.
 
-All bot → Quest Board calls go through this module.
-Auth: X-Bot-Key header (shared secret, must match Quest Board's bot_api_key
+All bot → Wayside Table calls go through this module.
+Auth: X-Bot-Key header (shared secret, must match Wayside Table's bot_api_key
 app_setting).
 
-Quest Board base URL: QUESTBOARD_API_URL (e.g. https://questboard.example.com)
+Wayside Table base URL: QUESTBOARD_API_URL (e.g. https://questboard.example.com)
 Nginx proxies /api to the FastAPI backend; use the root URL, not /api directly.
-All bot endpoints are mounted at /api/bot/ in Quest Board.
+All bot endpoints are mounted at /api/bot/ in Wayside Table.
 """
 
 import re
@@ -45,7 +45,7 @@ class AudioAlreadySubmittedError(RuntimeError):
 
     Deliberately distinct from a transport failure. The GM's existing transcript,
     summary and curated highlights were preserved rather than overwritten (#397),
-    so this needs a different message from "Quest Board is unreachable" — and a
+    so this needs a different message from "Wayside Table is unreachable" — and a
     different action, since retrying will not help.
     """
 
@@ -60,11 +60,11 @@ def _detail_of(resp) -> str:
 
 
 class QuestBoardApiError(httpx.HTTPStatusError):
-    """An error response from the Quest Board API, with the backend's own words.
+    """An error response from the Wayside Table API, with the backend's own words.
 
     Every call in this module used to end in ``resp.raise_for_status()``, and
-    every cog caught a bare ``Exception`` and printed "Could not reach Quest
-    Board right now" (#373). The backend was frequently saying something far
+    every cog caught a bare ``Exception`` and printed "Could not reach Wayside
+    Table right now" (#373). The backend was frequently saying something far
     more useful in the response body — "LLM endpoint not configured. Set it in
     Admin → AI models." is an instruction a GM can follow — and the bot threw
     it away and told the table the service was down instead.
@@ -79,7 +79,7 @@ class QuestBoardApiError(httpx.HTTPStatusError):
         # layers away as misleading copy in a channel (#522). Passing a string
         # or a detail where the response belongs used to give status_code 0 and
         # an empty detail, which user_message_for renders as the generic "Could
-        # not reach Quest Board right now. Please try again shortly." — the bot
+        # not reach Wayside Table right now. Please try again shortly." — the bot
         # reporting an outage because the bot got its own arguments wrong.
         # VotingClosedError was raised that way during the #373 rebase, and the
         # only reason it was caught is that a test happened to cover that path.
@@ -91,7 +91,7 @@ class QuestBoardApiError(httpx.HTTPStatusError):
             )
         self.status_code: int = response.status_code
         self.detail: str = detail or ""
-        message = f"HTTP {self.status_code} from Quest Board"
+        message = f"HTTP {self.status_code} from Wayside Table"
         if self.detail:
             message = f"{message}: {self.detail}"
         try:
@@ -101,7 +101,7 @@ class QuestBoardApiError(httpx.HTTPStatusError):
         super().__init__(message, request=request, response=response)
 
 
-#: What the bot says if Quest Board refuses a vote without explaining itself.
+#: What the bot says if Wayside Table refuses a vote without explaining itself.
 #: The backend always sends a `detail` naming the confirmed time, so this is a
 #: floor rather than the expected copy.
 _VOTING_CLOSED_FALLBACK = "Voting on this session is closed."
@@ -118,7 +118,7 @@ class AmbiguousCampaignError(QuestBoardApiError):
 
 
 class VotingClosedError(QuestBoardApiError):
-    """Quest Board refused the vote because the poll is no longer open (#371).
+    """Wayside Table refused the vote because the poll is no longer open (#371).
 
     A subclass of :class:`QuestBoardApiError` rather than a sibling, so it
     carries ``status_code`` and ``detail`` like every other API error and
@@ -141,7 +141,7 @@ def _raise_for_status(resp) -> None:
 
 #: What a cog says when it has nothing better. Kept here so the fallback and the
 #: exception that may replace it live together.
-API_UNREACHABLE = "I couldn't reach Quest Board. Try again in a few minutes."
+API_UNREACHABLE = "I couldn't reach Wayside Table. Try again in a few minutes."
 
 
 def user_message_for(exc: Exception, fallback: str = API_UNREACHABLE) -> str:
@@ -168,7 +168,7 @@ def user_message_for(exc: Exception, fallback: str = API_UNREACHABLE) -> str:
 
 
 class BotMeta(BaseModel):
-    """Returned by GET /api/bot/meta (added in Quest Board v3.4.0)."""
+    """Returned by GET /api/bot/meta (added in Wayside Table v3.4.0)."""
 
     app_version: str
     bot_contract_version: int
@@ -357,7 +357,7 @@ class LinkStatusResponse(BaseModel):
     user_id: uuid.UUID | None = None
     #: pending | linked | expired | conflict (#392). ``linked`` alone could not
     #: tell "not clicked yet" apart from "refused because that Discord account
-    #: belongs to another Quest Board user", so the poller waited out the full
+    #: belongs to another Wayside Table user", so the poller waited out the full
     #: window and then said the link had expired — which was false, and sent
     #: the player round a loop `/link` could never resolve. Defaults to
     #: ``pending`` so a backend that predates the field behaves as before.
@@ -367,7 +367,7 @@ class LinkStatusResponse(BaseModel):
 class BotSettingsResponse(BaseModel):
     """Returned by GET /api/bot/settings (added in v0.2.0).
 
-    Mirrors the shape Quest Board returns from its whisper_config and
+    Mirrors the shape Wayside Table returns from its whisper_config and
     llm_config app_settings rows. All fields are optional.
     """
 
@@ -400,7 +400,7 @@ def _filename_of(disposition: str) -> str | None:
 
 
 class QuestBoardClient:
-    """Typed async client for all bot → Quest Board API calls.
+    """Typed async client for all bot → Wayside Table API calls.
 
     Usage:
         client = QuestBoardClient(settings.questboard_api_url, settings.bot_api_key)
@@ -428,7 +428,7 @@ class QuestBoardClient:
     async def __aexit__(self, *_: object) -> None:
         await self.close()
 
-    # ── Version handshake (Quest Board v3.4.0) ────────────────────────────────
+    # ── Version handshake (Wayside Table v3.4.0) ────────────────────────────────
 
     async def get_meta(self) -> BotMeta:
         """Return the backend's app version and bot API contract version.
@@ -441,7 +441,7 @@ class QuestBoardClient:
         _raise_for_status(resp)
         return BotMeta.model_validate(resp.json())
 
-    # ── Existing Quest Board endpoints (available from Quest Board v0.1.1) ─────
+    # ── Existing Wayside Table endpoints (available from Wayside Table v0.1.1) ─────
 
     async def get_upcoming_sessions(self) -> list[UpcomingSession]:
         """Return confirmed sessions in the next 7 days."""
@@ -529,7 +529,7 @@ class QuestBoardClient:
     ) -> None:
         """Store the Discord message a shelf reveal was posted as (O10).
 
-        So Quest Board knows what to delete when the GM takes the card back
+        So Wayside Table knows what to delete when the GM takes the card back
         down (``revoke_reveal``). The same pattern as
         :meth:`post_summary_message_id`.
         """
@@ -569,9 +569,9 @@ class QuestBoardClient:
         message: str | None = None,
         timeout: float = 5.0,
     ) -> None:
-        """Tell Quest Board whether this campaign's channel is reachable (#369).
+        """Tell Wayside Table whether this campaign's channel is reachable (#369).
 
-        Additive endpoint (Quest Board v4.3.0) — the contract version is
+        Additive endpoint (Wayside Table v4.3.0) — the contract version is
         unchanged, so this is the one call that may legitimately 404 against a
         backend older than the bot. The caller treats any failure as "could not
         record" and logs it; nothing here retries.
@@ -592,8 +592,8 @@ class QuestBoardClient:
             timeout=timeout,
         )
         # Same helper as every other call (#373): a 404 from a backend that
-        # predates this endpoint should reach the log as "HTTP 404 from Quest
-        # Board", not as a bare status error with the reason discarded.
+        # predates this endpoint should reach the log as "HTTP 404 from Wayside
+        # Table", not as a bare status error with the reason discarded.
         _raise_for_status(resp)
 
     async def post_dm_status(
@@ -603,7 +603,7 @@ class QuestBoardClient:
         status: Literal["ok", "closed", "no_shared_server"],
         timeout: float = 5.0,
     ) -> None:
-        """Tell Quest Board what Discord did with the last DM to this person (#736).
+        """Tell Wayside Table what Discord did with the last DM to this person (#736).
 
         Additive route, like the delivery status — the contract version is
         unchanged — so it may 404 against an older backend; the caller logs.
@@ -781,7 +781,7 @@ class QuestBoardClient:
         _raise_for_status(resp)
         return resp.json()
 
-    # ── Endpoints added in Quest Board v0.2.0 ─────────────────────────────────
+    # ── Endpoints added in Wayside Table v0.2.0 ─────────────────────────────────
 
     async def get_session_timeslots(
         self, session_id: uuid.UUID
@@ -794,7 +794,7 @@ class QuestBoardClient:
     async def get_platform_link(
         self, platform: str, platform_user_id: str
     ) -> PlatformLinkResponse | None:
-        """Resolve a platform user ID to a Quest Board user.
+        """Resolve a platform user ID to a Wayside Table user.
 
         Returns None if not linked (404 response).
         """
@@ -816,12 +816,12 @@ class QuestBoardClient:
         return LinkStatusResponse.model_validate(resp.json())
 
     async def get_bot_settings(self) -> BotSettingsResponse:
-        """Return admin-configured Whisper/LLM settings from Quest Board."""
+        """Return admin-configured Whisper/LLM settings from Wayside Table."""
         resp = await self._http.get("/api/bot/settings")
         _raise_for_status(resp)
         return BotSettingsResponse.model_validate(resp.json())
 
-    # ── Endpoints added in Quest Board v0.9.0 ─────────────────────────────────
+    # ── Endpoints added in Wayside Table v0.9.0 ─────────────────────────────────
 
     async def get_next_session(
         self,
@@ -905,11 +905,11 @@ class QuestBoardClient:
         return [GuildQuestItem.model_validate(q) for q in resp.json()]
 
     async def get_guild_campaigns(self, guild_id: str) -> list[GuildCampaignItem]:
-        """Return the Quest Board campaigns bound to this Discord guild.
+        """Return the Wayside Table campaigns bound to this Discord guild.
 
         An empty list means no campaign names this server, which is what lets
         a cog say "no campaign is linked here" instead of "nothing is
-        scheduled" (#373). Added in Quest Board v4.3.0; an older backend 404s,
+        scheduled" (#373). Added in Wayside Table v4.3.0; an older backend 404s,
         which the callers treat as "cannot tell" rather than "none".
         """
         resp = await self._http.get(f"/api/bot/guilds/{guild_id}/campaigns")
@@ -962,7 +962,7 @@ class QuestBoardClient:
         _raise_for_status(resp)
         return resp.json()
 
-    # ── Endpoints added in Quest Board v0.10.0 ────────────────────────────────
+    # ── Endpoints added in Wayside Table v0.10.0 ────────────────────────────────
 
     async def get_session_list(
         self,
@@ -1004,7 +1004,7 @@ class QuestBoardClient:
         Confirmed sessions from the recent past onwards plus anything already
         in progress — what `/record start`'s autocomplete offers, so that the
         command stops requiring a UUID no other command could supply. Added in
-        Quest Board v4.3.0; an older backend 404s and the picker is simply
+        Wayside Table v4.3.0; an older backend 404s and the picker is simply
         empty, which is what the command did before.
         """
         resp = await self._http.get(
@@ -1017,7 +1017,7 @@ class QuestBoardClient:
     async def post_recording_started(
         self, session_id: uuid.UUID, guild_id: str, *, dry_run: bool = False
     ) -> RecordingStarted | None:
-        """Tell Quest Board a recording of this session is about to start (#731).
+        """Tell Wayside Table a recording of this session is about to start (#731).
 
         The backend refuses (409, its own sentence in ``detail``) a session
         that is not confirmed or being played (D10), and makes a confirmed one
@@ -1091,10 +1091,10 @@ class QuestBoardClient:
     async def post_linking_token(
         self, token: str, discord_user_id: str, discord_name: str = ""
     ) -> dict:
-        """Register a one-time linking token in Quest Board's Redis.
+        """Register a one-time linking token in Wayside Table's Redis.
 
         The token is stored as discord_link:<token> with a 10-minute TTL.
-        Quest Board's /auth/link page names *discord_name* and asks the user to confirm, which
+        Wayside Table's /auth/link page names *discord_name* and asks the user to confirm, which
         consumes the token.
         """
         resp = await self._http.post(
@@ -1121,7 +1121,7 @@ class QuestBoardClient:
     ) -> None:
         """Send a `/concern` to the GMs, anonymously (IS-211).
 
-        What a player sends here reaches only the GMs, and Quest Board never
+        What a player sends here reaches only the GMs, and Wayside Table never
         stores who sent it — see ``app.routers.safety.send_to_the_gms`` for
         the same web flow. *guild_id* is set when run in a server; a DM sends
         neither it nor *campaign_id* unless a prior campaign pick resolved

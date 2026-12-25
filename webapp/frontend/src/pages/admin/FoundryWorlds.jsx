@@ -1,6 +1,6 @@
 /**
  * Foundry worlds on your network (#1428): each paired world, with a button to
- * let Quest Board fetch character portraits from it on a private address (a
+ * let Wayside Table fetch character portraits from it on a private address (a
  * Foundry on the home network). The decision is per world: trusting one world
  * lets no other, whatever host it claims. The server clears it when the world
  * is paired again.
@@ -13,7 +13,7 @@ import { fetchFoundryWorlds, setFoundryWorldTrust } from "../../api/admin.js";
 /** Strings for the Wording Review. */
 export const FOUNDRY_WORLDS_TITLE = "Foundry worlds on your network";
 export const FOUNDRY_WORLDS_HINT =
-  "Let Quest Board fetch character portraits from this Foundry server on your own network.";
+  "Let Wayside Table fetch character portraits from this Foundry server on your own network.";
 
 function WorldRow({ world, onChange, onStale }) {
   const toggle = useAsync(async () => {
@@ -79,7 +79,7 @@ export default function FoundryWorlds() {
         </Banner>
       )}
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load the worlds" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load the worlds" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

@@ -15,7 +15,7 @@ carry, where, and how fast they can be queried.
 **A browse definition** sits beside each system's sheet definitions:
 `app/sheets/builtin/<system>/browse.json`. It is data, not code, for the same
 reason D76 gave for sheets: a third system then needs a file, not a release.
-A pack may carry one for a system Quest Board ships none for, and it is
+A pack may carry one for a system Wayside Table ships none for, and it is
 validated on upload like a sheet definition.
 
 ```json

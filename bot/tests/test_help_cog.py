@@ -114,7 +114,7 @@ async def test_welcome_names_the_campaign_linking_step(cog):
     embed = channel.send.await_args.kwargs["embed"]
     # EX-017, in the one shape: the drawn sentence, and the id quoted for a GM
     # who connects the campaign by typing it (D226).
-    assert embed.title == "Quest Board is here"
+    assert embed.title == "Wayside Table is here"
     assert "Settings → Discord" in embed.description
     body = " ".join(f.value for f in embed.fields)
     assert str(guild.id) in body

@@ -1,4 +1,4 @@
-"""Celery application instance for Quest Board.
+"""Celery application instance for Wayside Table.
 
 Workers are launched by the `worker` Docker service:
     celery -A app.tasks.celery_app worker --loglevel=info

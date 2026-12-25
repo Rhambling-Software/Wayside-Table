@@ -92,7 +92,7 @@ it("says so when the page won’t load, and tries again", async () => {
   const user = userEvent.setup();
   renderPage();
 
-  expect(await screen.findByText("Quest Board couldn’t load this page")).toBeInTheDocument();
+  expect(await screen.findByText("Wayside Table couldn’t load this page")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByLabelText("A campaign slot")).toBeInTheDocument();
 });

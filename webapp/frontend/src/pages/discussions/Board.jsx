@@ -72,7 +72,7 @@ export default function Board() {
       {list.status === "failed" && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the discussions"
+          title="Wayside Table couldn’t load the discussions"
           actions={
             <Button size="sm" onClick={list.retry}>
               Try again

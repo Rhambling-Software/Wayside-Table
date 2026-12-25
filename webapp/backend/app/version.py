@@ -1,4 +1,4 @@
-"""Single source of truth for the Quest Board backend version.
+"""Single source of truth for the Wayside Table backend version.
 
 ``APP_VERSION`` is the human-facing semantic version of the backend, surfaced
 in the OpenAPI schema and the ``/api/bot/meta`` handshake endpoint.

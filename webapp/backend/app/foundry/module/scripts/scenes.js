@@ -1,10 +1,10 @@
-// The world's maps, sent to Quest Board (#689, D383). Contract:
+// The world's maps, sent to Wayside Table (#689, D383). Contract:
 // docs/design/foundry-push.md, "Scenes". No Foundry globals in here: the world
 // is reached through injected functions, so the tests drive every path.
 //
 // Only a Scene's id and name leave the world. They go on connect and when a
 // Scene is made, renamed or deleted, and only from the holder's browser. Nothing
-// here ever activates, views or moves a Scene: Quest Board only reads the list.
+// here ever activates, views or moves a Scene: Wayside Table only reads the list.
 
 export const MAX_SCENES = 500;
 export const ID_MAX = 64;

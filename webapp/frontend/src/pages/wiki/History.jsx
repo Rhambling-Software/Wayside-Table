@@ -94,7 +94,7 @@ export default function History() {
   const type = ENTRY_TYPE_LABELS[entry.entry_type];
 
   const notLoaded = versionsLoad.failed && (
-    <Banner kind="warn" title="Quest Board couldn’t load history" actions={<Button onClick={versionsLoad.retry}>Try again</Button>}>
+    <Banner kind="warn" title="Wayside Table couldn’t load history" actions={<Button onClick={versionsLoad.retry}>Try again</Button>}>
       {versionsLoad.error?.status === 403
         ? "You can’t view edit history for this page."
         : versionsLoad.result
@@ -119,7 +119,7 @@ export default function History() {
         <ArticleTabs campaignId={campaignId} entryId={entryId} active="history" talk={talkCount} history routed={routed} />
       </div>
       {restoreError && (
-        <Banner kind="warn" title="Quest Board couldn’t restore that version">
+        <Banner kind="warn" title="Wayside Table couldn’t restore that version">
           {restoreError}
         </Banner>
       )}

@@ -163,7 +163,7 @@ async def save_setup_file(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """ "Save the setup as a file" (GM of the campaign only): a zip that any
-    Quest Board 4.6 or later starts a campaign from with "Start from a file"
+    Wayside Table 4.6 or later starts a campaign from with "Start from a file"
     (the ordinary import).
 
     It holds the settings, the game system, the calendar, the wiki's templates

@@ -103,7 +103,7 @@ async def update_shelf_card(
     if card is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
     return await shelf_service.card_view(db, card)
 
@@ -120,7 +120,7 @@ async def pin_shelf_card(
     if card is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
     return await shelf_service.card_view(db, card)
 
@@ -138,7 +138,7 @@ async def unpin_shelf_card(
     if card is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
     return await shelf_service.card_view(db, card)
 
@@ -194,7 +194,7 @@ async def promote_shelf_card(
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
     return result
 
@@ -260,7 +260,7 @@ async def reveal_shelf_card(
     if reveal is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
     return reveal
 
@@ -286,7 +286,7 @@ async def change_card_resources(
     if out is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
     return out
 
@@ -327,7 +327,7 @@ async def revoke_session_reveal(
     if reveal is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that reveal. Check the link and try again.",
+            detail="Wayside Table can't find that reveal. Check the link and try again.",
         )
     return reveal
 
@@ -349,7 +349,7 @@ async def delete_shelf_card(
     if not await shelf_service.delete_card(db, session.id, card_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
 
 
@@ -367,6 +367,6 @@ async def restore_shelf_card(
     if card is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that shelf card. Check the link and try again.",
+            detail="Wayside Table can't find that shelf card. Check the link and try again.",
         )
     return await shelf_service.card_view(db, card)

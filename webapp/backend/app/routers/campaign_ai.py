@@ -164,7 +164,7 @@ def _validated_ai_provider(submitted: str, known: dict, label: str) -> str:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                f"Quest Board doesn't know the {label} provider “{choice}”. Choose one of: {', '.join(sorted(known))}, or leave it blank to detect it from the endpoint URL."
+                f"Wayside Table doesn't know the {label} provider “{choice}”. Choose one of: {', '.join(sorted(known))}, or leave it blank to detect it from the endpoint URL."
             ),
         )
     return choice
@@ -404,7 +404,7 @@ async def test_campaign_llm(
     if llm is None:
         return {
             "ok": False,
-            "error": "Quest Board refused this campaign's LLM endpoint. Check the URL.",
+            "error": "Wayside Table refused this campaign's LLM endpoint. Check the URL.",
             "gaps": [],
         }
 

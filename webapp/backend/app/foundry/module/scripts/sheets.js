@@ -28,7 +28,7 @@ const PLAY_ITEMS = ["consumable", "ammo"];
 const CARRY = ["worn", "held", "stowed", "dropped"];
 const TRADITIONS = ["arcane", "divine", "occult", "primal"];
 
-/** Where a row Quest Board has no compendium reference for is looked up by
+/** Where a row Wayside Table has no compendium reference for is looked up by
  *  name (#1440): the system's own packs, by item type. */
 export const LOOKUP_PACKS = Object.freeze({
   ancestry: ["pf2e.ancestries"],
@@ -89,7 +89,7 @@ function leaves(obj, prefix = "", out = []) {
 
 /** The system data of a payload, checked leaf by leaf; returns a patch of
  *  dotted paths. Throws Refused for a path off the list. *manual* says
- *  whether the target takes typed ability modifiers (an actor Quest Board made
+ *  whether the target takes typed ability modifiers (an actor Wayside Table made
  *  in manual mode): for any other, abilities are dropped, not refused. */
 export function checkSystem(system, manual) {
   if (system === undefined) return {};
@@ -98,7 +98,7 @@ export function checkSystem(system, manual) {
   const makingManual = system.build?.attributes?.manual === true;
   for (const [path, value] of leaves(system)) {
     if (path.startsWith("abilities.") && !(manual || makingManual)) continue;
-    if (!systemPathAllowed(path, manual || makingManual)) throw new Refused("not_allowed", "Quest Board can't write that part of an actor.");
+    if (!systemPathAllowed(path, manual || makingManual)) throw new Refused("not_allowed", "Wayside Table can't write that part of an actor.");
     if (path.endsWith(".rank") && !(isInt(value) && value >= 0 && value <= 4)) throw new Refused("invalid", "A proficiency rank is malformed.");
     if (path.endsWith(".mod") && !(typeof value === "number" && Number.isFinite(value) && value >= -10 && value <= 20)) throw new Refused("invalid", "An ability modifier is malformed.");
     if (path === "details.level.value" && !(isInt(value) && value >= 1 && value <= 20)) throw new Refused("invalid", "The level is malformed.");
@@ -146,9 +146,9 @@ export function checkItem(it) {
           if (!(isInt(v[rk]) && v[rk] >= 0 && v[rk] <= top)) throw new Refused("invalid", "A rune is malformed.");
           r[rk] = v[rk];
         }
-        if (Object.keys(v).some((rk) => !["potency", "striking", "resilient"].includes(rk))) throw new Refused("not_allowed", "Quest Board can't write that part of an item.");
+        if (Object.keys(v).some((rk) => !["potency", "striking", "resilient"].includes(rk))) throw new Refused("not_allowed", "Wayside Table can't write that part of an item.");
         overlay.runes = r;
-      } else throw new Refused("not_allowed", "Quest Board can't write that part of an item.");
+      } else throw new Refused("not_allowed", "Wayside Table can't write that part of an item.");
     }
   }
   if (it.entry !== undefined && !["main", "focus"].includes(it.entry)) throw new Refused("invalid", "A spell's entry is malformed.");
@@ -518,7 +518,7 @@ export function createCharacterApplier(deps) {
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" }, play_init: undefined });
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     const ours = Boolean(qb(target)?.link);
-    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
+    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Wayside Table didn't make that actor.");
     const manual = target.system?.build?.attributes?.manual === true;
     const patch = { name: doc.name, ...checkSystem(doc.system, manual && ours) };
     // Adopted (the first-link choice said so): it gets our link flag, nothing else.
@@ -543,13 +543,13 @@ export function createCharacterApplier(deps) {
     if (!Array.isArray(values) || values.length < least || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");
     const patch = {};
     for (const v of values) {
-      if (!isObj(v) || !PLAY_PATHS.includes(v.path)) throw new Refused("not_allowed", "Quest Board can't write that part of play state.");
+      if (!isObj(v) || !PLAY_PATHS.includes(v.path)) throw new Refused("not_allowed", "Wayside Table can't write that part of play state.");
       if (!(isInt(v.value) && v.value >= 0 && v.value <= 3)) throw new Refused("invalid", "A play value is malformed.");
       patch[v.path] = v.value;
     }
     if (picture !== undefined) {
       // Only the portrait and the token's picture, and only a picture link this
-      // module would take on an NPC (https, or this Quest Board's own link).
+      // module would take on an NPC (https, or this Wayside Table's own link).
       if (!isObj(picture) || Object.keys(picture).some((k) => k !== "img") || !imgAllowed(picture.img, deps.origin)) {
         throw new Refused("invalid", "The picture isn't allowed.");
       }
@@ -559,11 +559,11 @@ export function createCharacterApplier(deps) {
     const target = getActor(payload.document_id);
     if (!target) throw new Refused("invalid", "That actor isn't in this world.");
     if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
-    // A portrait goes only to an actor Quest Board made or adopted (its link flag).
+    // A portrait goes only to an actor Wayside Table made or adopted (its link flag).
     // An actor the GM linked by hand has no flag until something is sent with
     // `adopt`: it gets our link flag, as an update's does (#1765).
     if (picture !== undefined && !qb(target)?.link) {
-      if (payload.adopt !== true || typeof payload.link !== "string" || !payload.link) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
+      if (payload.adopt !== true || typeof payload.link !== "string" || !payload.link) throw new Refused("not_allowed", "Wayside Table didn't make that actor.");
       patch[`flags.${FLAG_SCOPE}.link`] = payload.link;
     }
     if (Object.keys(patch).length) await updateActor(target, patch);
@@ -592,7 +592,7 @@ export function createCharacterApplier(deps) {
         honeyheist ??= createHoneyHeistApplier(held);
         return honeyheist.run(id, kind, payload);
       }
-      if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "Quest Board doesn't support that game system's characters.");
+      if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "Wayside Table doesn't support that game system's characters.");
       return kind === "create_character" ? create(id, payload) : update(id, payload);
     },
   };

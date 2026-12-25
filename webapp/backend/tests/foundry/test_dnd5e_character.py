@@ -20,7 +20,7 @@ def wren() -> dict:
     return json.loads((FIXTURE / "wren3.json").read_text())
 
 
-#: Wren as a Quest Board 5e sheet.
+#: Wren as a Wayside Table 5e sheet.
 DATA = {
     "name": "[test] Wren Ashby",
     "level": 3,

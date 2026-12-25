@@ -135,7 +135,7 @@ export default function AdminPlans() {
       lead="The slot and the credits: what every owner on this server pays for them."
     >
       {plan.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={plan.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={plan.retry}>Try again</Button>} />
       ) : plan.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : !hosted ? (
@@ -143,7 +143,7 @@ export default function AdminPlans() {
           There is no Plans &amp; entitlements section on a self-hosted server: nobody is billed.
         </p>
       ) : pricing.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={pricing.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={pricing.retry}>Try again</Button>} />
       ) : pricing.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : (

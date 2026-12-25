@@ -103,7 +103,7 @@ describe("JoinCampaign", () => {
     invitesApi.fetchInvite.mockReturnValue(new Promise(() => {}));
     const looking = renderPage();
 
-    expect(document.title).toBe("An invitation · Quest Board");
+    expect(document.title).toBe("An invitation · Wayside Table");
     expect(document.title).not.toMatch(/undefined/);
     looking.unmount();
 
@@ -113,7 +113,7 @@ describe("JoinCampaign", () => {
     // The title is written by an effect, which can land a tick after the
     // heading does; asserting it synchronously raced under CI load.
     await waitFor(() =>
-      expect(document.title).toBe("An invitation · The Amberwake Accord · Quest Board"),
+      expect(document.title).toBe("An invitation · The Amberwake Accord · Wayside Table"),
     );
   });
 
@@ -277,7 +277,7 @@ describe("JoinCampaign", () => {
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     const said = await screen.findByRole("alert");
-    expect(said).toHaveTextContent("Quest Board couldn’t add you to the campaign.");
+    expect(said).toHaveTextContent("Wayside Table couldn’t add you to the campaign.");
     expect(said).toHaveTextContent("This invite link is no longer valid.");
     expect(said).toHaveTextContent("Nothing has changed");
     expect(screen.getByRole("button", { name: "Join the campaign" })).toBeEnabled();
@@ -295,7 +295,7 @@ describe("JoinCampaign", () => {
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Quest Board didn’t answer, so you haven’t joined the campaign. Try again.",
+      "Wayside Table didn’t answer, so you haven’t joined the campaign. Try again.",
     );
   });
 
@@ -328,7 +328,7 @@ describe("JoinCampaign", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("Quest Board couldn’t check this invitation")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t check this invitation")).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "This invitation no longer works." }),
     ).not.toBeInTheDocument();

@@ -716,7 +716,7 @@ async def test_the_email_reaches_smtp_from_inside_the_delivery_tasks_loop(
     from_address, to_address, message = server.sendmail.call_args.args
     assert from_address == "noreply@test.example"
     assert to_address == player_user.email
-    assert "Subject: [Quest Board] " in message
+    assert "Subject: [Wayside Table] " in message
     assert " is confirmed: " in message
     assert await _claims(db, notification) == {"email"}
 
@@ -991,7 +991,7 @@ def test_the_email_body_carries_the_when_line():
     ):
         backend.send_notification(
             to_address="priya@example.com",
-            subject="[Quest Board] Session 14 is on",
+            subject="[Wayside Table] Session 14 is on",
             line="Session 14 is on",
             url="https://quest.example/sessions/x",
             when="Mon 6 Jul, 8:00 PM BST",

@@ -191,7 +191,7 @@ async def store_discord_link_failure(token: str, reason: str) -> None:
 
     The bot polls a token until it is linked or the window closes, and had only
     two states to work with: linked, or not yet. So a *conflict* — this Discord
-    account already belongs to another Quest Board user — looked identical to
+    account already belongs to another Wayside Table user — looked identical to
     "not clicked yet", and after ten minutes the player was DMed that their
     link had expired. It had not; it had been refused, for a reason no amount
     of running `/link` again would change.

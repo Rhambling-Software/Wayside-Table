@@ -209,7 +209,7 @@ async def test_ask_resolves_by_explicit_campaign_id(
 async def test_ask_returns_the_sessions_it_drew_on(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):
-    """O16: the sources are worked out by Quest Board from what was actually
+    """O16: the sources are worked out by Wayside Table from what was actually
     fed to the model, not claimed by the AI."""
     from unittest.mock import AsyncMock, patch
 

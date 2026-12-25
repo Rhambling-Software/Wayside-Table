@@ -474,7 +474,7 @@ describe("a draft, ready", () => {
     api.approveLoreDraft.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Replace the page with this" }));
-    expect(await screen.findByText("Quest Board didn’t change the page")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table didn’t change the page")).toBeInTheDocument();
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
   });
 

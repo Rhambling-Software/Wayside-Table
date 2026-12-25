@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 
 class ProviderInfo(BaseModel):
-    """Who takes the money. Quest Board never sees a card (IS-372)."""
+    """Who takes the money. Wayside Table never sees a card (IS-372)."""
 
     name: str
     #: Payment details and invoices, on the provider's own page (IS-374).

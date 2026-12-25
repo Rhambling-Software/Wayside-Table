@@ -35,5 +35,5 @@ export const useRecorderStatus = () => useContext(RecorderStatusContext);
 export const holdsAudio = (recorder) =>
   recorder.status === "starting" ||
   recorder.status === "recording" ||
-  // An end Quest Board refused can't be waited for, so it holds nobody here.
+  // An end Wayside Table refused can't be waited for, so it holds nobody here.
   (recorder.status === "stopping" && !recorder.problem);

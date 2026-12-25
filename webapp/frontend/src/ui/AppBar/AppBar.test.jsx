@@ -16,25 +16,25 @@ describe("AppBar", () => {
     expect(screen.getByRole("banner")).toHaveClass("appbar");
   });
 
-  it("says Quest Board, with its mark inside it", () => {
+  it("says Wayside Table, with its mark inside it", () => {
     const { container } = render(<AppBar />);
     const brand = container.querySelector(".appbar__brand");
-    expect(brand).toHaveTextContent("Quest Board");
-    // The tails are what the container query hides; what is left is "QB".
+    expect(brand).toHaveTextContent("Wayside Table");
+    // The tails are what the container query hides; what is left is "WT".
     const tails = [...brand.querySelectorAll(".appbar__word")].map((n) => n.textContent);
-    expect(tails).toEqual(["uest ", "oard"]);
+    expect(tails).toEqual(["ayside ", "able"]);
   });
 
   it("is a link home, named for where it goes, when it is given an address (#1020)", () => {
     const { container } = render(<AppBar brandHref="/dashboard" />);
     // Named by its own text now, not an aria-label (#1302). A browser keeps
-    // the space at the end of "uest "; jsdom's name computation drops it, so
-    // the space is optional here. On a phone the name is "QB, home".
-    const brand = screen.getByRole("link", { name: /^Quest ?Board, home$/ });
+    // the space at the end of "ayside "; jsdom's name computation drops it, so
+    // the space is optional here. On a phone the name is "WT, home".
+    const brand = screen.getByRole("link", { name: /^Wayside ?Table, home$/ });
     expect(brand).toHaveAttribute("href", "/dashboard");
     expect(brand).toHaveClass("appbar__brand");
     // Still the same mark inside it, for the container query to shrink.
-    expect([...brand.querySelectorAll(".appbar__word")].map((n) => n.textContent)).toEqual(["uest ", "oard"]);
+    expect([...brand.querySelectorAll(".appbar__word")].map((n) => n.textContent)).toEqual(["ayside ", "able"]);
     expect(container.querySelectorAll("a.appbar__brand")).toHaveLength(1);
   });
 

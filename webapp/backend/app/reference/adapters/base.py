@@ -67,7 +67,7 @@ class NormalizedRecord:
     summary: str = ""  # one line, plain text, <= 200 chars
     body_md: str = ""  # Markdown, already sanitised, <= 64 KiB
     stats: dict | None = (
-        None  # a Quest Board stat envelope {"system","schema_version","values"} when a schema exists
+        None  # a Wayside Table stat envelope {"system","schema_version","values"} when a schema exists
     )
     extra: dict = field(
         default_factory=dict
@@ -108,7 +108,7 @@ def check_archive(archive: zipfile.ZipFile, name: str) -> None:
     members = archive.infolist()
     if any(info.compress_type not in _BOUNDED for info in members):
         raise AdapterError(
-            f"'{name}' uses a kind of compression Quest Board doesn't read. "
+            f"'{name}' uses a kind of compression Wayside Table doesn't read. "
             "Zip it again with the standard compression (Deflate)."
         )
     if len(members) > MAX_ARCHIVE_MEMBERS:

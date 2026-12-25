@@ -190,7 +190,7 @@ async def update_milestone(
     if milestone is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that milestone. Check the link and try again.",
+            detail="Wayside Table can't find that milestone. Check the link and try again.",
         )
     updates = data.model_dump(exclude_unset=True)
     if not updates:
@@ -223,7 +223,7 @@ async def delete_milestone(
     if milestone is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that milestone. Check the link and try again.",
+            detail="Wayside Table can't find that milestone. Check the link and try again.",
         )
     await milestone_service.delete_milestone(db, milestone)
 
@@ -476,7 +476,7 @@ async def get_session_title_suggestions(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     return SessionTitleSuggestionsResponse(
         suggestions=campaign.next_session_title_suggestions or [],
@@ -600,7 +600,7 @@ async def create_arc(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Quest Board doesn't recognize the status “{data.status}”.",
+            detail=f"Wayside Table doesn't recognize the status “{data.status}”.",
         )
     # Place new arc at end
     max_order = await db.scalar(
@@ -641,7 +641,7 @@ async def update_arc(
     if arc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that arc. Check the link and try again.",
+            detail="Wayside Table can't find that arc. Check the link and try again.",
         )
     require_unmodified_since(arc.updated_at, data.expected_updated_at, what="story arc")
     if data.title is not None:
@@ -652,7 +652,7 @@ async def update_arc(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Quest Board doesn't recognize the status “{data.status}”.",
+                detail=f"Wayside Table doesn't recognize the status “{data.status}”.",
             )
     if "notes" in data.model_fields_set:  # null clears them
         arc.notes = data.notes
@@ -712,7 +712,7 @@ async def _arc_or_404(db: AsyncSession, campaign_id: uuid.UUID, arc_id: uuid.UUI
     if arc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that arc. Check the link and try again.",
+            detail="Wayside Table can't find that arc. Check the link and try again.",
         )
     return arc
 
@@ -758,7 +758,7 @@ async def get_beat_notes(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     return {"beat_notes": session.beat_notes, "updated_at": session.updated_at}
 
@@ -782,7 +782,7 @@ async def update_beat_notes(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     require_unmodified_since(
         session.updated_at, data.expected_updated_at, what="session's beat notes"

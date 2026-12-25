@@ -1,4 +1,4 @@
-/* Quest Board redesign — threads and the audience picker (lane 6, #659).
+/* Wayside Table redesign — threads and the audience picker (lane 6, #659).
  *
  * Built once, here, because the catalogue says so twice over: CAMP-20's
  * "build the who-can-see-this picker once and reuse it everywhere" (GM

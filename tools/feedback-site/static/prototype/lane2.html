@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — the campaign core</title>
+<title>Wayside Table — the campaign core</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -116,7 +116,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · the redesign · lane 2 of 8</span>
+      <span class="label">Wayside Table · the redesign · lane 2 of 8</span>
       <h1>The campaign core</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -1698,7 +1698,7 @@ function settingsDiscordDoc() {
         <div class="row-wrap"><button type="button" class="btn btn--sm">Send a test message</button><span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent — check #amberwake.</span></div></div>
       <div class="form__row"><label class="form__lab" for="dw">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
         <input class="field" id="dw" type="password" value="................................">
-        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Wayside Table. It is never shown again once saved, and only you can see that one is set.</div>
         <div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button><button type="button" class="btn btn--ghost btn--sm">Remove it</button></div></div>
       <div class="form__row">
         <span class="form__lab">Post when someone votes on a time</span>
@@ -1746,7 +1746,7 @@ SECTIONS.push(`<section class="screen" id="set">
       a Settings link, I found that <code>GET /campaigns/{id}</code> — which any member may call — returns the
       Discord webhook URL, the guild and channel ids, and the analytics share token in full. The <i>form</i> is
       GM-only; the <i>data</i> is not.</p>
-    <p>A webhook URL is a credential. Anyone holding it can post to the group's Discord as Quest Board, with no
+    <p>A webhook URL is a credential. Anyone holding it can post to the group's Discord as Wayside Table, with no
       authentication and no trace — a fake cancellation, a fake reminder. That is filed as <b>#671</b>, and it is
       being fixed on its own branch rather than waiting for the rebuild; the drawing above is what it should have
       looked like all along.</p>

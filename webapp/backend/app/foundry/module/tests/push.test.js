@@ -144,7 +144,7 @@ test("update creates a new actor when the id and link are both gone", async () =
   assert.equal(w.creates.length, 1);
 });
 
-test("update refuses an actor Quest Board did not make", async () => {
+test("update refuses an actor Wayside Table did not make", async () => {
   const w = world();
   w.actors.push({ id: "MINE", flags: {} });
   const r = await w.applier.apply({ id: "u1", kind: "update_actor", payload: { document_id: "MINE", document: doc() } });

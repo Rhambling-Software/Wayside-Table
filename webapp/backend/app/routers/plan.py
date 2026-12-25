@@ -10,7 +10,7 @@ and the page — on the answer, so a self-hoster is never shown a price, a slot
 or a credit anywhere in the product (D49). The three actions answer ``501``
 there, with a sentence saying why.
 
-Quest Board never sees a card. Paying happens on the provider's own page: the
+Wayside Table never sees a card. Paying happens on the provider's own page: the
 two actions that cost money hand back a ``checkout_url`` to navigate to, and
 payment details and invoices are a link into the provider's portal (IS-372,
 IS-374). There is no card field anywhere in this codebase and there should

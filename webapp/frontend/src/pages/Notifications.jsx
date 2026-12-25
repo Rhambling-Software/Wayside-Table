@@ -60,7 +60,7 @@ export const CATEGORIES = [
   { id: "sessions", title: "Sessions", sub: "times, votes, reminders, changes" },
   // D232 (O29): the star-and-wish ask, split out of Sessions so wanting one
   // says nothing about wanting the other, and drawn as its own indented line
-  // under it. D225: Home asks it, not the bell, so its In Quest Board cell
+  // under it. D225: Home asks it, not the bell, so its In Wayside Table cell
   // says where rather than "Always".
   {
     id: "session_feedback",
@@ -345,7 +345,7 @@ export function NotificationsSection({ state }) {
 
       <h2>Per campaign</h2>
       {campaigns.failed ? (
-        <InlineError onRetry={campaigns.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+        <InlineError onRetry={campaigns.retry}>Wayside Table couldn’t load your campaigns.</InlineError>
       ) : !campaigns.result ? (
         <Busy>Loading your campaigns…</Busy>
       ) : live.length === 0 ? (

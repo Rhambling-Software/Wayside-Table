@@ -78,7 +78,7 @@ dump_stream() {
 confirm() {
     [ "${YES:-}" = "1" ] && return 0
     [ -t 0 ] || fail "nobody to ask. Set YES=1 to restore without the question."
-    printf 'Everything saved since that backup will no longer be in Quest Board.\nType restore to go on: '
+    printf 'Everything saved since that backup will no longer be in Wayside Table.\nType restore to go on: '
     read -r answer
     [ "$answer" = "restore" ] || fail "not confirmed"
 }

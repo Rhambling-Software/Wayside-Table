@@ -22,7 +22,7 @@ seed read the same files rather than keeping copies. The backend image carries
 `tests/`, so the journeys' seed (which runs in an image built from it) can too.
 
 **What may go in.** Rules mechanics under their open licence, with names from
-the rules and short descriptions written for Quest Board — never a book's
+the rules and short descriptions written for Wayside Table — never a book's
 prose, and **no setting proper nouns** (no deities, places or organisations;
 `test_a_mini_pack_names_no_setting` keeps a list of the likely ones). A diff to
 `records.jsonl` is reviewed as code.

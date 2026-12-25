@@ -172,7 +172,7 @@ function NotNow({ item, onGone }) {
       <Button size="sm" variant="ghost" busy={dismiss.busy} onClick={() => dismiss.run()}>
         Don’t archive it
       </Button>
-      {dismiss.failed && <InlineError>Quest Board couldn’t save that. Try again.</InlineError>}
+      {dismiss.failed && <InlineError>Wayside Table couldn’t save that. Try again.</InlineError>}
     </>
   );
 }
@@ -187,7 +187,7 @@ function NeedsYou({ items: all, failed, onRetry, routed, now }) {
         <h1 id="needs-you">{NEEDS_YOU}</h1>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load what needs you"
+          title="Wayside Table couldn’t load what needs you"
           actions={
             <Button size="sm" onClick={onRetry}>
               Try again
@@ -322,9 +322,9 @@ function StarWish({ prompt, many = false, onDone }) {
         hint={`When this is off, ${gm} can’t see who wrote them.`}
       />
       {send.failed && (
-        <InlineError onRetry={send.retry}>Quest Board couldn’t send your star and wish.</InlineError>
+        <InlineError onRetry={send.retry}>Wayside Table couldn’t send your star and wish.</InlineError>
       )}
-      {dismiss.failed && <InlineError>Quest Board couldn’t skip this. Try again.</InlineError>}
+      {dismiss.failed && <InlineError>Wayside Table couldn’t skip this. Try again.</InlineError>}
       <FormActions>
         <Button
           variant="primary"
@@ -409,7 +409,7 @@ function JoinForm({ onClose, onJoined, routed }) {
           {join.failed && (
             <Banner
               kind="warn"
-              title={refused ? "That link is no longer valid" : "Quest Board couldn’t use that link"}
+              title={refused ? "That link is no longer valid" : "Wayside Table couldn’t use that link"}
               actions={
                 <Button size="sm" onClick={join.retry}>
                   Try again
@@ -697,8 +697,8 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
           kind="warn"
           title={
             tried === "unarchive"
-              ? "Quest Board couldn’t un-archive the campaign"
-              : "Quest Board couldn’t restore the campaign"
+              ? "Wayside Table couldn’t un-archive the campaign"
+              : "Wayside Table couldn’t restore the campaign"
           }
           actions={
             <Button size="sm" onClick={work.retry}>
@@ -839,7 +839,7 @@ export default function Home() {
           {home.failed && (
             <Banner
               kind="warn"
-              title="Quest Board couldn’t load your campaigns"
+              title="Wayside Table couldn’t load your campaigns"
               actions={
                 <Button size="sm" onClick={home.retry}>
                   Try again

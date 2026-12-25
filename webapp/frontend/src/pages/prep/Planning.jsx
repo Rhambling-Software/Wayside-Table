@@ -251,7 +251,7 @@ export default function Planning() {
       <Doc className="qb qb-prep" label="Planning" title="Planning">
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load Planning"
+          title="Wayside Table couldn’t load Planning"
           actions={
             <Button size="sm" onClick={load}>
               Try again

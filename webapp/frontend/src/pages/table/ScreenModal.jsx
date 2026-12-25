@@ -2,7 +2,7 @@
  * "Show on a screen" (#1552, TABLE-3): the GM types the code a TV or tablet is
  * showing at /screen, and it becomes a place to show cards. The paired
  * screens are listed with Unpair. The code is single use, so a wrong or
- * expired one is just an answer from the server ("Quest Board can't find a
+ * expired one is just an answer from the server ("Wayside Table can't find a
  * screen showing that code…"), shown beside the field.
  */
 
@@ -31,7 +31,7 @@ export function ScreenModal({ sessionId, screens, timeZone, onChanged, onClose }
       setCode("");
       await onChanged();
     } catch (err) {
-      setError(err?.message || "Quest Board couldn’t pair that screen. Try again.");
+      setError(err?.message || "Wayside Table couldn’t pair that screen. Try again.");
     }
     setBusy(false);
   };
@@ -43,7 +43,7 @@ export function ScreenModal({ sessionId, screens, timeZone, onChanged, onClose }
       await unpairScreen(sessionId, screen.id);
       await onChanged();
     } catch (err) {
-      setError(err?.message || "Quest Board couldn’t unpair that screen. Try again.");
+      setError(err?.message || "Wayside Table couldn’t unpair that screen. Try again.");
     }
     setRemoving(null);
   };

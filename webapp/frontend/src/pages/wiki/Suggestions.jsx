@@ -160,7 +160,7 @@ function EditFirst({ proposal, onSaved, onCancel, campaignId }) {
       });
       onSaved(updated);
     } catch (err) {
-      setFailed(err?.status && err.status < 500 ? err.message : "Quest Board couldn’t save your changes. Try again.");
+      setFailed(err?.status && err.status < 500 ? err.message : "Wayside Table couldn’t save your changes. Try again.");
     } finally {
       setSaving(false);
     }
@@ -337,12 +337,12 @@ export default function Suggestions() {
     const f = failures[id];
     if (!f) return null;
     const words = {
-      add: "Quest Board couldn’t add it. The suggestion is still here. Try again.",
+      add: "Wayside Table couldn’t add it. The suggestion is still here. Try again.",
       merge: "The merge didn’t start. The suggestion is still here. Try again.",
-      discard: "Quest Board couldn’t discard it. Try again.",
-      use: "Quest Board couldn’t write it. The suggestion is still here. Try again.",
-      undo: "Quest Board couldn’t undo it. Try again.",
-      dismiss: "Quest Board couldn’t set it aside. Try again.",
+      discard: "Wayside Table couldn’t discard it. Try again.",
+      use: "Wayside Table couldn’t write it. The suggestion is still here. Try again.",
+      undo: "Wayside Table couldn’t undo it. Try again.",
+      dismiss: "Wayside Table couldn’t set it aside. Try again.",
     }[f.action];
     return (
       <InlineError>

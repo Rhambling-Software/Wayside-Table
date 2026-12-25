@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quest Board — the page’s infobox</title>
+<title>Wayside Table — the page’s infobox</title>
 <script>
 /* Set the look and theme before first paint, as the other pages do. */
 (function () {
@@ -150,7 +150,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board · v4.7.0 · The wiki page’s infobox (#1279)</span>
+      <span class="label">Wayside Table · v4.7.0 · The wiki page’s infobox (#1279)</span>
       <h1>The page’s infobox</h1>
     </div>
     <div class="themebar" role="group" aria-label="Page theme">
@@ -164,7 +164,7 @@
   <p class="intro">The margin already holds a picture and free facts, but nothing asks for them, so pages go without.
     This makes the margin an infobox, as on Wikipedia: the page’s name in a bar, the picture or a map with a caption,
     and the facts that matter for that kind of page. The editor starts each page with its type’s facts, empty; an
-    empty fact is never shown. Where Quest Board already knows a fact (from sessions, a sheet, a map or a rules
+    empty fact is never shown. Where Wayside Table already knows a fact (from sessions, a sheet, a map or a rules
     entry), it fills it in until the GM writes their own.</p>
   <p class="intro">A Pathfinder 2e campaign, the same coast as the other lanes. Names and facts are made up.</p>
 
@@ -383,7 +383,7 @@ SECTIONS.push(`<section class="screen" id="editor">
   <div class="screen__head"><span class="sid">WIKI-9</span><h2>Editing it</h2></div>
   <p class="screen__cap">The Picture panel can hold a picture or one of the campaign’s maps, and both take a caption. The facts
     start with the page type’s suggested facts, empty. Each row keeps today’s controls: the fact’s name, its value, who sees
-    it and Remove. Where Quest Board knows a value, it shows greyed in the box with where it came from; typing replaces it.</p>
+    it and Remove. Where Wayside Table knows a value, it shows greyed in the box with where it came from; typing replaces it.</p>
   <div class="grid grid--pair">
     ${shot('Picture: a picture', '', `<div class="bed">${picturePanel('pic')}</div>`)}
     ${shot('Picture: a map', 'The campaign’s maps, as thumbnails.', `<div class="bed">${picturePanel('map')}</div>`)}
@@ -396,7 +396,7 @@ SECTIONS.push(`<section class="screen" id="editor">
 
 SECTIONS.push(`<section class="screen" id="fields">
   <div class="screen__head"><span class="sid">WIKI-9</span><h2>The facts for each type</h2></div>
-  <p class="screen__cap">Suggested by the campaign’s game system, using that system’s own words. A tag says where Quest Board
+  <p class="screen__cap">Suggested by the campaign’s game system, using that system’s own words. A tag says where Wayside Table
     can fill a fact in by itself. Anything already on the page elsewhere (pronouns, Also called, stat blocks and sheets, an
     artifact’s holder, timeline events, On the map) is not repeated as a fact.</p>
   <div class="grid grid--full">${shot('Suggested facts by type and system', '', fieldTable())}</div>

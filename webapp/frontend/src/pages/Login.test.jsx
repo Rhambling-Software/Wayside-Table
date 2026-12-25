@@ -47,10 +47,10 @@ afterEach(() => {
 describe("Sign in", () => {
   it("names itself in the tab (#796)", () => {
     renderLogin();
-    expect(document.title).toBe("Sign in · Quest Board");
+    expect(document.title).toBe("Sign in · Wayside Table");
   });
 
-  it("is Quest Board › Sign in, with one button (SH-075, SH-076)", () => {
+  it("is Wayside Table › Sign in, with one button (SH-075, SH-076)", () => {
     renderLogin();
 
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Sign in");
@@ -122,7 +122,7 @@ describe("Sign in", () => {
 
     const note = screen.getByRole("status");
     expect(note).toHaveTextContent("Your account is gone");
-    expect(note).toHaveTextContent("Quest Board deleted everything of yours and kept nothing.");
+    expect(note).toHaveTextContent("Wayside Table deleted everything of yours and kept nothing.");
   });
 
   it("says it once: a reload is a fresh visit", () => {

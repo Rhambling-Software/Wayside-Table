@@ -446,7 +446,7 @@ export default function ReviewEvents({ sessionId, log, run, pending, blocked, ca
         [row.key]: said
           ? { message: e.message }
           : {
-              message: "Quest Board couldn’t save that, and nothing changed.",
+              message: "Wayside Table couldn’t save that, and nothing changed.",
               again: () => save(row, next, { done }),
             },
       }));

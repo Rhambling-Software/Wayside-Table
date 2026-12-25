@@ -84,7 +84,7 @@ def _ogl(publisher: str | None) -> Licence:
     # The OGL 1.0a obliges a redistributor to reproduce the licence text and
     # the full Section 15 copyright chain of everything they build on. Neither
     # travels with an Open5e record, so the notice says where to get them
-    # rather than pretending we have them. Quest Board never redistributes
+    # rather than pretending we have them. Wayside Table never redistributes
     # these on its own initiative — the flag only permits an operator's export
     # of a pack they loaded themselves.
     who = f" published by {publisher}" if publisher else ""
@@ -1640,7 +1640,7 @@ def _warnings(
     for key, count in sorted(unlicensed.items()):
         messages.append(
             f"{count} record(s) come from the Open5e document {key!r}, which "
-            "Quest Board has no license record for; they import without a "
+            "Wayside Table has no license record for; they import without a "
             "license and are withheld from export."
         )
     if len({licence for licence in licences if licence is not None}) > 1:

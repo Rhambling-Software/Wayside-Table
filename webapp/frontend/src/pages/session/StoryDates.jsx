@@ -82,7 +82,7 @@ function StoryForm({ definition, session, suggest, onClose, onSaved }) {
     try {
       await updateSession(session.id, patch);
     } catch (err) {
-      setFailed(err?.message ?? "Quest Board couldn’t save the story dates.");
+      setFailed(err?.message ?? "Wayside Table couldn’t save the story dates.");
       return false;
     }
     await onSaved?.();
@@ -168,7 +168,7 @@ function StoryForm({ definition, session, suggest, onClose, onSaved }) {
         </p>
       )}
       {failed && (
-        <Banner kind="warn" title="Quest Board couldn’t save the story dates">
+        <Banner kind="warn" title="Wayside Table couldn’t save the story dates">
           {failed}
         </Banner>
       )}
@@ -199,7 +199,7 @@ export function StoryDates({ session, suggest, onClose, onSaved }) {
           </>
         }
       >
-        <Banner kind="warn" title="Quest Board couldn’t load the calendar">
+        <Banner kind="warn" title="Wayside Table couldn’t load the calendar">
           Nothing has changed.
         </Banner>
       </Modal>

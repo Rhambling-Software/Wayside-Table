@@ -554,7 +554,7 @@ export default function Editor() {
     } catch (err) {
       setFactErr((m) => ({
         ...m,
-        [s.id]: `Quest Board couldn’t write it. The suggestion is still here. Try again.${err?.status && err.status < 500 && err.message ? ` (${err.message})` : ""}`,
+        [s.id]: `Wayside Table couldn’t write it. The suggestion is still here. Try again.${err?.status && err.status < 500 && err.message ? ` (${err.message})` : ""}`,
       }));
     } finally {
       setFactWork(null);
@@ -570,7 +570,7 @@ export default function Editor() {
       setFactSugg((list) => list.filter((x) => x.id !== s.id));
       setFocusRow({ row: rowId, col: "value" });
     } catch {
-      setFactErr((m) => ({ ...m, [s.id]: "Quest Board couldn’t set it aside. Try again." }));
+      setFactErr((m) => ({ ...m, [s.id]: "Wayside Table couldn’t set it aside. Try again." }));
     } finally {
       setFactWork(null);
     }
@@ -905,7 +905,7 @@ export default function Editor() {
       const fresh = made.page;
       setCreatedId(fresh.id);
     } catch (err) {
-      setCreateError(err?.status && err.status < 500 ? err.message : "Quest Board couldn’t create the page. Nothing you wrote is lost. Try again.");
+      setCreateError(err?.status && err.status < 500 ? err.message : "Wayside Table couldn’t create the page. Nothing you wrote is lost. Try again.");
     } finally {
       setCreating(false);
     }
@@ -946,7 +946,7 @@ export default function Editor() {
       setCreatedId(created.id);
     } catch (err) {
       if (err?.status === 409 && err.body?.clash) setClash(err.body.clash);
-      else setCreateError(err?.status && err.status < 500 ? err.message : "Quest Board couldn’t create the page. Nothing you wrote is lost. Try again.");
+      else setCreateError(err?.status && err.status < 500 ? err.message : "Wayside Table couldn’t create the page. Nothing you wrote is lost. Try again.");
     } finally {
       setCreating(false);
     }

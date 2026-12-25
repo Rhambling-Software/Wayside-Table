@@ -1,6 +1,6 @@
 /**
  * The editor's infobox parts (#1279, D319 to D321): a kind's suggested facts,
- * what Quest Board already knows, setting a suggestion aside, changing the
+ * what Wayside Table already knows, setting a suggestion aside, changing the
  * kind, and the picture's caption and map.
  */
 

@@ -659,7 +659,7 @@ class CampaignResponse(BaseModel):
     description: str | None
     # GM-only, and None for every other member (#671). A webhook URL is a
     # credential, not a setting: anyone holding it can post to the group's
-    # channel as Quest Board with no authentication and no audit trail. The two
+    # channel as Wayside Table with no authentication and no audit trail. The two
     # Discord ids go with it because nothing member-facing reads them. The
     # redaction lives in `campaign_service.to_campaign_response`, the only
     # place this model is built.

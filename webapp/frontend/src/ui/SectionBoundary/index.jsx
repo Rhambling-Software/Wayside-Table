@@ -35,7 +35,7 @@ export class SectionBoundary extends Component {
     const { name = "This part", children } = this.props;
     if (!error) return children;
     return (
-      <Banner kind="warn" title={`Quest Board couldn’t show ${name}`} actions={<Button size="sm" onClick={this.retry}>Try again</Button>}>
+      <Banner kind="warn" title={`Wayside Table couldn’t show ${name}`} actions={<Button size="sm" onClick={this.retry}>Try again</Button>}>
         The rest of the page is unaffected.
       </Banner>
     );

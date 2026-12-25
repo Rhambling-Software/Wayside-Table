@@ -93,7 +93,7 @@ class FoundryWorld(Base):
     Only read as an offer to a GM's table, never acted on."""
     world_time: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     """Foundry core's world time in seconds (``game.time.worldTime``) as the
-    holder's module last reported it (#1382, D387). Read only: Quest Board never
+    holder's module last reported it (#1382, D387). Read only: Wayside Table never
     writes Foundry's clock."""
     date_label: Mapped[str | None] = mapped_column(Text, nullable=True)
     """The date as the world's own clock writes it (pf2e's World Clock, or core's
@@ -176,7 +176,7 @@ class FoundryToken(Base):
 
 
 class FoundryCommand(Base):
-    """What Quest Board has asked a paired world to do (D335, #9).
+    """What Wayside Table has asked a paired world to do (D335, #9).
 
     Contract: ``docs/design/foundry-push.md``. The id is also the command id on
     the wire. The payload is a whole document the adapter built on the server.
@@ -266,7 +266,7 @@ class FoundryCommand(Base):
 
 
 class FoundryLink(Base):
-    """Which Foundry document a Quest Board thing became (#146)."""
+    """Which Foundry document a Wayside Table thing became (#146)."""
 
     __tablename__ = "foundry_links"
     __table_args__ = (

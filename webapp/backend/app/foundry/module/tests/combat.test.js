@@ -52,7 +52,7 @@ test("combatData strips markup from a name and caps the list", () => {
   assert.equal(d.combatants[0].name, "Bold one");
 });
 
-test("combatData is null for no combat or an id Quest Board cannot keep", () => {
+test("combatData is null for no combat or an id Wayside Table cannot keep", () => {
   assert.equal(combatData(null), null);
   assert.equal(combatData({ id: "no spaces", turns: [] }), null);
 });

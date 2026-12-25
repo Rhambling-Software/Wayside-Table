@@ -1,6 +1,6 @@
 """The Foundry connection's HTTP and WebSocket surface (#5, #6).
 
-Mounted at ``/api``. The campaign routes are Quest Board's own pages; the three
+Mounted at ``/api``. The campaign routes are Wayside Table's own pages; the three
 ``/foundry/...`` routes are the module's: its manifest and zip are public (a
 Foundry server downloads them with no cookie), and the socket authenticates by
 token, not by cookie. Contract: ``docs/design/foundry-connection.md``.
@@ -99,7 +99,7 @@ async def create_pairing_code(
     except (RedisError, RuntimeError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Quest Board couldn't make a pairing code. Try again in a minute.",
+            detail="Wayside Table couldn't make a pairing code. Try again in a minute.",
         )
     return {"code": code, "expires_at": expires.isoformat()}
 
@@ -114,7 +114,7 @@ async def remove_foundry_gm(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
-    """The campaign's owner, or the Quest Board user whose code paired this GM."""
+    """The campaign's owner, or the Wayside Table user whose code paired this GM."""
     await _reject_if_trashed(db, campaign_id)
     campaign = await db.get(Campaign, campaign_id)
     owner = is_campaign_owner(campaign, user)
@@ -314,7 +314,7 @@ async def refresh_foundry_actors(
     except RedisError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Quest Board couldn't reach the Foundry world. Try again in a minute.",
+            detail="Wayside Table couldn't reach the Foundry world. Try again in a minute.",
         )
     return {"detail": foundry_members.MSG_ASKED}
 
@@ -552,7 +552,7 @@ async def foundry_zip() -> Response:
 
 #: One body for every reason a picture is not served, so a caller cannot tell a
 #: wrong token from a binned page or an unpaired campaign.
-_NO_PICTURE = "Quest Board can't find that picture."
+_NO_PICTURE = "Wayside Table can't find that picture."
 
 
 def _no_picture() -> HTTPException:
@@ -701,7 +701,7 @@ async def view_foundry_scene(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that scene. Check the link and try again.",
+            detail="Wayside Table can't find that scene. Check the link and try again.",
         )
     try:
         queued = await foundry_scenes.queue_view(

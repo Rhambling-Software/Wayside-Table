@@ -112,7 +112,7 @@ test("ledger items: made with the ledger flag, from the compendium or as plain l
   assert.deepEqual(Object.keys(out.result.loot.items).sort(), [E1, E2]);
 });
 
-test("only Quest Board's ledger items are removed; Foundry's own are never touched", async () => {
+test("only Wayside Table's ledger items are removed; Foundry's own are never touched", async () => {
   const w = world();
   const a = w.makeActor({ items: [
     { id: "I1", name: "Rope", type: "loot", flags: { "quest-board": { loot: E1 } }, system: { quantity: 1 } },

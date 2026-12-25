@@ -235,7 +235,7 @@ describe("Invites · two tiers (D12)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Remove Summer one-shot" }));
     expect(
-      await screen.findByText("Quest Board couldn’t remove that link. It’s still listed."),
+      await screen.findByText("Wayside Table couldn’t remove that link. It’s still listed."),
     ).toBeInTheDocument();
     expect(screen.getByText("Summer one-shot")).toBeInTheDocument();
   });
@@ -264,7 +264,7 @@ describe("Invites · nothing yet, loading, and would not load (CA-224, CA-226)",
     api.listCampaignInvites.mockRejectedValueOnce(broke());
     renderPage();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load the links")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t load the links")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing has changed: the links that were working still work.");
 
     api.listCampaignInvites.mockResolvedValue([LIVE]);
@@ -349,7 +349,7 @@ describe("Invites · making one (CA-223)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Make the link" }));
     expect(
-      await screen.findByText("Quest Board couldn’t make the link."),
+      await screen.findByText("Wayside Table couldn’t make the link."),
     ).toBeInTheDocument();
   });
 });
@@ -376,7 +376,7 @@ describe("Invites · who may join (CA-218, CA-032)", () => {
     await user.click(toggle);
     await waitFor(() => expect(api.setJoinApproval).toHaveBeenCalledWith(CAMPAIGN, false));
     expect(
-      await screen.findByText("Quest Board couldn’t save that. Joining works as before."),
+      await screen.findByText("Wayside Table couldn’t save that. Joining works as before."),
     ).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-checked", "true");
   });

@@ -74,7 +74,7 @@ async def test_a_success_clears_the_failure(
             "state": "ok",
             "channel_id": "123456789012345678",
             "event_type": "session_reminder",
-            "message": "Quest Board posted to this channel successfully.",
+            "message": "Wayside Table posted to this channel successfully.",
         },
     )
 
@@ -327,7 +327,7 @@ async def test_an_older_bot_says_so_rather_than_blaming_the_channel(
 
     body = resp.json()
     assert body["ok"] is False
-    assert "older than this Quest Board" in body["error"]
+    assert "older than this Wayside Table" in body["error"]
     # An unreachable/old bot says nothing about the channel ID, so the stored
     # verdict is left alone rather than blamed on the GM.
     await db.refresh(campaign)

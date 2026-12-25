@@ -2,7 +2,7 @@
 
 Whisper and the LLM have been instance-global since the beginning: one
 ``app_settings`` row each, set by an admin, used by every campaign on the box.
-That is the right default and it is the wrong *only* option. One Quest Board
+That is the right default and it is the wrong *only* option. One Wayside Table
 instance routinely hosts several groups who have nothing to do with each other
 beyond sharing a host, and "whose OpenAI bill is this" is a question those
 groups have to be able to answer separately. It is also the groundwork for a

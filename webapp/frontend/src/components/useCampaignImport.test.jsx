@@ -121,7 +121,7 @@ describe("useCampaignImport", () => {
   });
 
   it("ends on the server's sentence and status when the file is refused", async () => {
-    const detail = "data.json is not a Quest Board export: it must hold one object.";
+    const detail = "data.json is not a Wayside Table export: it must hold one object.";
     api.importCampaign.mockResolvedValue(job("waiting"));
     api.fetchImportJob.mockResolvedValue(job("failed", { status_code: 422, detail }));
     const { result } = renderHook(() => useCampaignImport());

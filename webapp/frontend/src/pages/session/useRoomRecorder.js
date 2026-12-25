@@ -2,7 +2,7 @@
  * Recording the room from this device's microphone (#1541, D392; the drawing's
  * `micPanel`).
  *
- * The browser records and sends the audio to Quest Board **in pieces as it
+ * The browser records and sends the audio to Wayside Table **in pieces as it
  * goes**, so a closed page, a sleeping screen or a lost connection costs
  * minutes, not the evening:
  *
@@ -21,11 +21,11 @@
  *   closes that device's part. The other device hears of it on its next piece,
  *   stops, and says what it hadn't sent.
  * - A Screen Wake Lock while it records, taken again when the page comes back
- *   (skipped where the browser has none); and a warning before Quest Board is
+ *   (skipped where the browser has none); and a warning before Wayside Table is
  *   closed or reloaded while it records or is still sending.
  *
  * **It belongs to the app, not to the page (#1726).** `RoomRecorderProvider`
- * holds one recorder above the routes, so opening another page of Quest Board
+ * holds one recorder above the routes, so opening another page of Wayside Table
  * leaves it running; the panel attaches to it and lets go again. A recorder is
  * for the session it was started on, whichever page is open. With no provider
  * above it (a test of the panel alone) the hook keeps a recorder of its own,
@@ -209,7 +209,7 @@ export function useRecorderEngine() {
             publish();
             await sleep(backoff(attempt++));
           } else {
-            r.fatal = refusal("Quest Board couldn’t save the recording", e);
+            r.fatal = refusal("Wayside Table couldn’t save the recording", e);
             publish({ problem: r.fatal });
           }
         }
@@ -235,7 +235,7 @@ export function useRecorderEngine() {
     [pump],
   );
 
-  /** A call that is tried again while Quest Board can't be reached. */
+  /** A call that is tried again while Wayside Table can't be reached. */
   const persistently = useCallback(
     async (r, fn) => {
       let attempt = 0;
@@ -283,7 +283,7 @@ export function useRecorderEngine() {
         await persistently(r, () => finishRoomRecording(r.sessionId, { endSession: r.endSession }));
       }
     } catch (e) {
-      if (!r.dead && !e?.shown) publish({ problem: refusal("Quest Board couldn’t finish the recording", e) });
+      if (!r.dead && !e?.shown) publish({ problem: refusal("Wayside Table couldn’t finish the recording", e) });
       return;
     } finally {
       r.wrapping = false;
@@ -313,7 +313,7 @@ export function useRecorderEngine() {
         ...mine,
         problem: {
           title: "This browser can’t record",
-          text: "Quest Board needs a browser that can record from the microphone. Record from Discord or upload a file instead.",
+          text: "Wayside Table needs a browser that can record from the microphone. Record from Discord or upload a file instead.",
         },
       });
       return;
@@ -336,7 +336,7 @@ export function useRecorderEngine() {
       } else {
         setView({
           ...mine,
-          problem: { title: "Quest Board can’t find a microphone", text: "Connect a microphone, then start recording." },
+          problem: { title: "Wayside Table can’t find a microphone", text: "Connect a microphone, then start recording." },
         });
       }
       return;
@@ -368,7 +368,7 @@ export function useRecorderEngine() {
       letGo();
       if (attempt.dead) return;
       starting.current = null;
-      setView({ ...mine, problem: refusal("Quest Board couldn’t start the recording", e) });
+      setView({ ...mine, problem: refusal("Wayside Table couldn’t start the recording", e) });
       return;
     }
     if (attempt.dead) {

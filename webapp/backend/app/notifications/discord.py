@@ -64,7 +64,7 @@ class DiscordNotificationBackend:
                             "inline": True,
                         },
                     ],
-                    "footer": {"text": "Quest Board"},
+                    "footer": {"text": "Wayside Table"},
                 }
             ]
         }
@@ -95,7 +95,7 @@ class DiscordNotificationBackend:
                     "title": f"❌ Session Canceled — {session_title}",
                     "color": self._COLOR_CANCELED,
                     "fields": fields,
-                    "footer": {"text": "Quest Board"},
+                    "footer": {"text": "Wayside Table"},
                 }
             ]
         }
@@ -124,7 +124,7 @@ class DiscordNotificationBackend:
                             "inline": True,
                         },
                     ],
-                    "footer": {"text": "Quest Board"},
+                    "footer": {"text": "Wayside Table"},
                 }
             ]
         }

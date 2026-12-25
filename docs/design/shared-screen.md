@@ -9,7 +9,7 @@ contract between the backend and the frontend. Wording follows
 ## What happens
 
 1. On the TV or tablet, someone opens **`/screen`**. It works without signing
-   in. Quest Board makes a screen and shows its **pairing code** (6 characters,
+   in. Wayside Table makes a screen and shows its **pairing code** (6 characters,
    shown as `K7Q-4MX`), large enough to read across a room, with "Type this on
    your device to show things here" and "Table mode → Show on a screen".
 2. The GM, in Table mode, chooses **Show on a screen** and types the code. The
@@ -19,8 +19,8 @@ contract between the backend and the frontend. Wording follows
    screens and Discord, while a screen is paired (D36: no option for nothing).
    The screen shows the newest reveal to it. Taking that back clears the
    screen: the one before it doesn't come up again (D410).
-4. A screen that can't reach Quest Board keeps the last thing up and, after
-   30 s, adds "Lost contact with Quest Board. Still showing the last thing."
+4. A screen that can't reach Wayside Table keeps the last thing up and, after
+   30 s, adds "Lost contact with Wayside Table. Still showing the last thing."
 5. The GM sees each paired screen in the Show on a screen dialog ("Screen 1,
    paired at 9:02 PM CST") with **Unpair**. A screen is unpaired automatically
    12 hours after its session is marked played or canceled.
@@ -68,7 +68,7 @@ more than a day ago, and revokes screens 12 h after their session ended.
 
 - Pairing: the code is matched case-insensitively, without its dash, against
   unexpired, unpaired screens; it is single use. A wrong or expired code is
-  404 "Quest Board can't find a screen showing that code. Check the code on the
+  404 "Wayside Table can't find a screen showing that code. Check the code on the
   screen." Pairing attempts are rate-limited per GM (10 a minute).
 - Pairing needs a confirmed or in-progress session (D10), like recording.
 - `POST /api/sessions/{id}/shelf/.../reveal` (the existing reveal route)

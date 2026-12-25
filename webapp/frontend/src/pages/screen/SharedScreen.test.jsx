@@ -90,7 +90,7 @@ describe("the shared screen", () => {
     await advance(PAIRED_POLL_MS * 5);
     expect(screen.queryByText(/Lost contact/)).not.toBeInTheDocument();
     await advance(PAIRED_POLL_MS * 7);
-    expect(screen.getByRole("status")).toHaveTextContent("Lost contact with Quest Board. Still showing the last thing.");
+    expect(screen.getByRole("status")).toHaveTextContent("Lost contact with Wayside Table. Still showing the last thing.");
     expect(screen.getByRole("heading", { name: "Surveyor’s Warrant" })).toBeInTheDocument();
   });
 });

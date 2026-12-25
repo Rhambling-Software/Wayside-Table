@@ -80,7 +80,7 @@ describe("AdminHealth", () => {
     renderPage();
     expect(await screen.findByText("The transcriber’s key")).toBeVisible();
     expect(screen.getByText("The summarizer’s key")).toBeVisible();
-    expect(screen.getByText("The bot’s key for Quest Board")).toBeVisible();
+    expect(screen.getByText("The bot’s key for Wayside Table")).toBeVisible();
   });
 
   it("warns when a secret cannot be read", async () => {
@@ -135,7 +135,7 @@ describe("AdminHealth", () => {
   it("says nothing about campaign keys when no campaign has brought its own", async () => {
     api.fetchAiQueue.mockResolvedValue([]);
     renderPage();
-    await screen.findByText("The bot’s key for Quest Board");
+    await screen.findByText("The bot’s key for Wayside Table");
     expect(screen.queryByText(/Campaigns’ own keys/)).not.toBeInTheDocument();
   });
 });

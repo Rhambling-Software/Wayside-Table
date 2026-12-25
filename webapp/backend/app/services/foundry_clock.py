@@ -1,6 +1,6 @@
 """Foundry's clock, read only (#1382, D387, D388).
 
-Quest Board **never writes Foundry's clock.** The holder's module reports the
+Wayside Table **never writes Foundry's clock.** The holder's module reports the
 world's time (``game.time.worldTime``, seconds, in every world) and the date as
 the world's own display writes it (pf2e's World Clock, or core's calendar when a
 system or module configured one; null when neither can be read, never a guessed
@@ -11,7 +11,7 @@ date). This module:
 * keeps the world time when a session went in progress and when it completed
   (``foundry_session_clock``), from which the post-session review is offered the
   span Foundry's clock moved (D388);
-* says which date a session page shows beside Quest Board's own (D387).
+* says which date a session page shows beside Wayside Table's own (D387).
 
 Nothing in here logs a date or a label: only counts.
 """
@@ -152,7 +152,7 @@ async def on_play_changed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     await db.commit()
 
 
-# ── The date beside Quest Board's own (D387) ────────────────────────────────
+# ── The date beside Wayside Table's own (D387) ────────────────────────────────
 
 
 async def latest_played(db: AsyncSession, campaign_id: uuid.UUID) -> Session | None:

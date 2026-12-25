@@ -292,7 +292,7 @@ describe("Bell", () => {
     const onRetry = vi.fn();
     render(<Demo items={[]} error="The server did not answer." onRetry={onRetry} />);
     await openIt("Notifications");
-    expect(screen.getByRole("alert")).toHaveTextContent("Quest Board couldn’t load your notifications.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Wayside Table couldn’t load your notifications.");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });

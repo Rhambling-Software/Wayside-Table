@@ -155,8 +155,8 @@ export function RippleNote({ preview }) {
 
 /** What a move costs, said under the time (D99). */
 const MOVE_COST = {
-  pencilled: "The answers so far were about the old time, so Quest Board clears them.",
-  confirmed: "Quest Board tells everyone who has answered and asks them again.",
+  pencilled: "The answers so far were about the old time, so Wayside Table clears them.",
+  confirmed: "Wayside Table tells everyone who has answered and asks them again.",
 };
 
 /**
@@ -308,7 +308,7 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
         </Banner>
       )}
       {save.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t save your changes">
+        <Banner kind="warn" title="Wayside Table couldn’t save your changes">
           What you typed is still here. Try Save again.
         </Banner>
       )}
@@ -321,8 +321,8 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
 /** What removing a time costs, in numbers. */
 export function removeCost(answers) {
   if (answers === 0) return "Nobody has answered for it yet. The other times keep their answers.";
-  if (answers === 1) return "Quest Board deletes the 1 answer already given for it. The other times keep theirs.";
-  return `Quest Board deletes the ${answers} answers already given for it. The other times keep theirs.`;
+  if (answers === 1) return "Wayside Table deletes the 1 answer already given for it. The other times keep theirs.";
+  return `Wayside Table deletes the ${answers} answers already given for it. The other times keep theirs.`;
 }
 
 export function RemoveTime({ slot, answers, busy, onKeep, onRemove }) {
@@ -368,7 +368,7 @@ export function CancelSession({ open, day, label, busy, onKeep, onCancel }) {
       }
     >
       <p>
-        Quest Board tells everyone at the table, on Discord and by email if they asked for it. The
+        Wayside Table tells everyone at the table, on Discord and by email if they asked for it. The
         notes and times stay, so you can put it back on the calendar later.
       </p>
       <Field
@@ -406,7 +406,7 @@ export function DeleteSession({ open, label, inSeries, busy, error, onKeep, onDe
       }
     >
       <p>
-        Quest Board deletes it permanently and tells nobody. This can’t be undone.
+        Wayside Table deletes it permanently and tells nobody. This can’t be undone.
         {inSeries ? " The series won’t make it again." : ""}
       </p>
       {error && (
@@ -462,7 +462,7 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
       ? null
       : from === "pencilled"
         ? `The vote replaces the ${answers === 1 ? "answer" : `${answers} answers`} so far.`
-        : `Quest Board deletes the ${answers === 1 ? "answer" : `${answers} answers`} you already have`;
+        : `Wayside Table deletes the ${answers === 1 ? "answer" : `${answers} answers`} you already have`;
 
   return (
     <Modal
@@ -481,7 +481,7 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
     >
       {from === "pencilled" ? (
         <p>
-          {lost ? <b className="modal__danger">{lost}</b> : "Nobody has answered yet."} Quest Board
+          {lost ? <b className="modal__danger">{lost}</b> : "Nobody has answered yet."} Wayside Table
           asks everyone to vote on the times below.
         </p>
       ) : (
@@ -489,10 +489,10 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
           <p>
             {lost ? (
               <>
-                <b className="modal__danger">{lost}</b>, and Quest Board asks everyone again.
+                <b className="modal__danger">{lost}</b>, and Wayside Table asks everyone again.
               </>
             ) : (
-              "Nobody has answered yet. Quest Board asks everyone again."
+              "Nobody has answered yet. Wayside Table asks everyone again."
             )}
           </p>
           {/* Only where there is a vote to add a time to: a confirmed
@@ -574,7 +574,7 @@ export function MarkPlayed({ open, label, busy, onKeep, onMark }) {
       }
     >
       <p>
-        It moves to Played, and Quest Board stops asking who’s in. Quest Board processes any
+        It moves to Played, and Wayside Table stops asking who’s in. Wayside Table processes any
         recording as usual.
       </p>
     </Modal>
@@ -600,7 +600,7 @@ export function PutBack({ open, label, busy, onKeep, onPutBack }) {
       }
     >
       <p>
-        It goes back to Upcoming as it was, and Quest Board tells everyone. Why it was canceled stays
+        It goes back to Upcoming as it was, and Wayside Table tells everyone. Why it was canceled stays
         in its history.
       </p>
     </Modal>

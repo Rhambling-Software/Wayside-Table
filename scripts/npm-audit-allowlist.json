@@ -1,7 +1,7 @@
 {
   "$comment": [
     "Advisories that npm audit reports but which have been reviewed and judged",
-    "not to apply to Quest Board. Read by scripts/check_npm_audit.mjs, which",
+    "not to apply to Wayside Table. Read by scripts/check_npm_audit.mjs, which",
     "fails on anything NOT listed here.",
     "",
     "Adding an entry is a security decision. Each one needs a reason that says",

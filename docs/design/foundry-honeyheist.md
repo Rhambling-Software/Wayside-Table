@@ -6,7 +6,7 @@ foundryvtt-honeyheist, MIT, v1.80, Foundry 13 to 14), read from its
 live world yet**: the fixture (`tests/fixtures/foundry_honeyheist/boris.json`)
 is hand-built from the data model, and a live check on foundry-dev is pending.
 
-D357 (owner): every game system Quest Board supports gets a full Foundry
+D357 (owner): every game system Wayside Table supports gets a full Foundry
 adapter. Until this, a Honey Heist campaign got the generic fallback.
 
 The adapter mirrors 5e's (`adapters/honeyheist.py`, `adapters/honeyheist_character.py`)
@@ -38,7 +38,7 @@ would carry `stats.bear` and `stats.criminal = 6 - bear`. The module accepts a
 
 ## 4. Character sheets
 
-| Quest Board | Actor path | Notes |
+| Wayside Table | Actor path | Notes |
 |---|---|---|
 | `name` | `name` | |
 | `bear` | `system.stats.bear` | 0 to 6; a sheet with none sends the definition's default, 3 |
@@ -60,7 +60,7 @@ would carry `stats.bear` and `stats.criminal = 6 - bear`. The module accepts a
 "hat" ignored) goes as its key (Trilby is the system's `tribly`). Two hats
 joined by "and" go as `roll-twice` with `hat2a` and `hat2b`, which is what a
 pull of a Roll Twice makes ("Fez and Crown"), so a pull then a send is stable.
-Anything else is sent as `hat: ""` and stays in Quest Board; the report says so
+Anything else is sent as `hat: ""` and stays in Wayside Table; the report says so
 ("hat_not_sent").
 
 **Disguise.** The sheet keeps the outfit behind the campaign option, so an
@@ -91,7 +91,7 @@ sheet and not part of the build hash. The module reads it up to 8,000 characters
 is `honeyheist`. It checks every leaf of the document's system data against the
 system's key lists, accepts the biography section only if it is the four tags
 the server writes (`h2`, `ul`, `li`, `strong`), makes or updates a `character`
-(adopting one Quest Board did not make only when told to), and reports no
+(adopting one Wayside Table did not make only when told to), and reports no
 missing items. `character.js` classifies a change to the system's own keys as a
 build change, and a read path may carry a `max` (up to 16,000) for one text.
 

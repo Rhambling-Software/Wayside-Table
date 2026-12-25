@@ -64,7 +64,7 @@ function TakeACopy({ campaign }) {
       }
     >
       <p className="muted qb-set__lead">
-        1 file with the wiki, the timeline, the ledger, who played, and every session’s transcript, summary and notes. You can keep it, or import it into another Quest Board.
+        1 file with the wiki, the timeline, the ledger, who played, and every session’s transcript, summary and notes. You can keep it, or import it into another Wayside Table.
       </p>
       <div className="row-wrap qb-set__acts">
         <Button busy={copy.busy} onClick={() => copy.run()}>
@@ -72,7 +72,7 @@ function TakeACopy({ campaign }) {
         </Button>
       </div>
       {copy.failed && (
-        <InlineError onRetry={copy.retry}>Quest Board couldn’t export the campaign. Nothing changed.</InlineError>
+        <InlineError onRetry={copy.retry}>Wayside Table couldn’t export the campaign. Nothing changed.</InlineError>
       )}
       <p className="form__hint">
         <Icon name="warning" /> Recordings and content packs aren’t in it. Export a pack on its own from Content packs.
@@ -150,7 +150,7 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
             </Button>
           </div>
           {restore.failed && (
-            <InlineError onRetry={restore.retry}>Quest Board couldn’t restore the campaign. It’s still archived.</InlineError>
+            <InlineError onRetry={restore.retry}>Wayside Table couldn’t restore the campaign. It’s still archived.</InlineError>
           )}
         </>
       ) : (
@@ -179,7 +179,7 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
         <p>
           It leaves everyone’s active list, nobody can schedule anything more in it, and its reminders stop. Nothing is deleted, everyone can still read it, and you can restore it any time.
         </p>
-        {archive.failed && <InlineError>Quest Board couldn’t archive the campaign. Nothing changed. Try again.</InlineError>}
+        {archive.failed && <InlineError>Wayside Table couldn’t archive the campaign. Nothing changed. Try again.</InlineError>}
       </Modal>
     </Section>
   );
@@ -242,7 +242,7 @@ function EndIt({ campaign }) {
         </p>
         <p>
           <b>You have {trashDays} days to change your mind.</b> Until then it stays in the trash on Home, and you can
-          restore it. After that, Quest Board deletes it permanently.
+          restore it. After that, Wayside Table deletes it permanently.
         </p>
         {/* `CA-200`: the one moment the offer of a copy is actually useful. */}
         <div className="modal__take">
@@ -260,11 +260,11 @@ function EndIt({ campaign }) {
             )}
           </Button>
         </div>
-        {copy.failed && <InlineError onRetry={copy.retry}>Quest Board couldn’t export the campaign.</InlineError>}
+        {copy.failed && <InlineError onRetry={copy.retry}>Wayside Table couldn’t export the campaign.</InlineError>}
         {del.failed && (
           <InlineError>
             {del.error?.status === 400
-              ? "Quest Board didn’t delete the campaign: the name didn’t match. Nothing changed."
+              ? "Wayside Table didn’t delete the campaign: the name didn’t match. Nothing changed."
               : `${whyNot(del.error, "delete the campaign")} Nothing changed.`}
           </InlineError>
         )}

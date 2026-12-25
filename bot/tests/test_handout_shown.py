@@ -101,7 +101,7 @@ async def test_a_url_is_offered_alongside_the_attachment(cog, bot, channel):
     )
 
     embed = channel.send.call_args.kwargs["embed"]
-    assert link_in(embed) == "[Open in Quest Board](https://quest.example/wiki/abc)"
+    assert link_in(embed) == "[Open in Wayside Table](https://quest.example/wiki/abc)"
 
 
 async def test_the_bot_reports_the_channel_message_id_back(cog, bot, channel):

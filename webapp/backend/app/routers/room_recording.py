@@ -126,7 +126,7 @@ async def create_part(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     if body.size is not None and body.size > rr.MAX_BYTES:
-        raise rr.too_large("This recording is too large for Quest Board to take.")
+        raise rr.too_large("This recording is too large for Wayside Table to take.")
     if body.kind == "file" and body.filename:
         suffix = (
             "." + body.filename.rsplit(".", 1)[-1].lower()
@@ -141,7 +141,7 @@ async def create_part(
             detail=(
                 rr.WRONG_FILE
                 if body.kind == "file"
-                else "This browser records in a format Quest Board can't use."
+                else "This browser records in a format Wayside Table can't use."
             ),
         )
     # Locked, so a Discord recording can't be handed over between the check and
@@ -152,7 +152,7 @@ async def create_part(
     if any(p.closed_at is None for p in parts):
         raise rr.conflict("A part of this recording is still open. Close it first.")
     if sum(int(p.bytes_received or 0) for p in parts) >= rr.MAX_BYTES:
-        raise rr.too_large("This recording is too large for Quest Board to take.")
+        raise rr.too_large("This recording is too large for Wayside Table to take.")
     part = RoomRecordingPart(
         session_id=session.id,
         seq=await rr.next_part_seq(db, session.id),
@@ -193,7 +193,8 @@ async def _locked_part(
     )
     if part is None:
         raise HTTPException(
-            status_code=404, detail="Quest Board can't find that part of the recording."
+            status_code=404,
+            detail="Wayside Table can't find that part of the recording.",
         )
     return part
 
@@ -241,11 +242,11 @@ async def append_chunk(
     have = int(part.bytes_received or 0)
     if offset != have:
         return _part_conflict(
-            f"Quest Board has {have} bytes of this part. Send from {have}.", part
+            f"Wayside Table has {have} bytes of this part. Send from {have}.", part
         )
     parts = await rr.list_parts(db, session.id)
     if sum(int(p.bytes_received or 0) for p in parts) + len(data) > rr.MAX_BYTES:
-        raise rr.too_large("This recording is too large for Quest Board to take.")
+        raise rr.too_large("This recording is too large for Wayside Table to take.")
     path = rr.part_path(session.id, part)
     if data and have == 0 and not rr.looks_like_audio(data):
         await db.delete(part)
@@ -256,7 +257,7 @@ async def append_chunk(
             detail=(
                 rr.WRONG_FILE
                 if part.kind == "file"
-                else "This browser records in a format Quest Board can't use."
+                else "This browser records in a format Wayside Table can't use."
             ),
         )
     if data:
@@ -264,7 +265,7 @@ async def append_chunk(
             await asyncio.to_thread(_write_chunk, path, have, data)
         except FileNotFoundError:
             raise rr.conflict(
-                "Quest Board lost part of this recording. Start a new part."
+                "Wayside Table lost part of this recording. Start a new part."
             )
         part.bytes_received = have + len(data)
     if seconds is not None:
@@ -445,7 +446,7 @@ def _require_nameable(session: Session, voices: list[SessionVoice]) -> None:
             "This session is approved, so its voices can't be named any more."
         )
     if session.audio_processing_status == AudioProcessingStatus.processing:
-        raise rr.conflict("Quest Board is still working on this session.")
+        raise rr.conflict("Wayside Table is still working on this session.")
     if not rr.can_name(session):
         raise rr.conflict("This session's voices can't be named yet.")
 
@@ -538,10 +539,12 @@ async def get_clip(
     )
     clips = list(voice.clips or []) if voice else []
     if voice is None or not 0 <= index < len(clips):
-        raise HTTPException(status_code=404, detail="Quest Board can't find that clip.")
+        raise HTTPException(
+            status_code=404, detail="Wayside Table can't find that clip."
+        )
     gone = HTTPException(
         status_code=404,
-        detail="The audio for this session is gone, so Quest Board can't play the clip.",
+        detail="The audio for this session is gone, so Wayside Table can't play the clip.",
     )
     if session.transcript_trashed_at is not None:
         raise gone
@@ -659,7 +662,7 @@ async def name_line(
             "This session is approved, so its lines can't be changed any more."
         )
     if session.audio_processing_status == AudioProcessingStatus.processing:
-        raise rr.conflict("Quest Board is still working on this session.")
+        raise rr.conflict("Wayside Table is still working on this session.")
     if not rr.can_name(session):
         raise rr.conflict("This session's lines can't be named now.")
     row = await db.scalar(
@@ -668,7 +671,9 @@ async def name_line(
         )
     )
     if row is None:
-        raise HTTPException(status_code=404, detail="Quest Board can't find that line.")
+        raise HTTPException(
+            status_code=404, detail="Wayside Table can't find that line."
+        )
     voice = (
         await db.scalar(
             select(SessionVoice).where(
@@ -708,7 +713,7 @@ async def name_line(
         if str(body.user_id) in erased:
             raise HTTPException(
                 status_code=409,
-                detail="That member was erased from this session, so Quest Board "
+                detail="That member was erased from this session, so Wayside Table "
                 "can't name a line as them.",
             )
         idents = await resolve_member_identities(

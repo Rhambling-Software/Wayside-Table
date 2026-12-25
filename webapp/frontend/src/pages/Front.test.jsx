@@ -78,10 +78,10 @@ describe("running since", () => {
 describe("the front page", () => {
   it("names itself in the tab (#796)", () => {
     renderFront();
-    expect(document.title).toBe("Quest Board");
+    expect(document.title).toBe("Wayside Table");
   });
 
-  it("says what Quest Board is, how a night runs, and what you get (IS-384)", () => {
+  it("says what Wayside Table is, how a night runs, and what you get (IS-384)", () => {
     renderFront();
 
     expect(
@@ -237,7 +237,7 @@ describe("the front page", () => {
 
     const who = await screen.findByRole("region", { name: "This server" });
     expect(who).toHaveTextContent("Run privately. Whoever runs it hasn’t said how to reach them yet.");
-    expect(who).toHaveTextContent("Quest Board itself is free software.");
+    expect(who).toHaveTextContent("Wayside Table itself is free software.");
   });
 
   it("is whole when the server cannot answer at all", async () => {

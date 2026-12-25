@@ -837,7 +837,7 @@ describe("More: the exports", () => {
     await openMore();
     const menu = screen.getByRole("menu", { name: "More" });
     const names = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
-    expect(names).toContain("Export as Quest Board JSON");
+    expect(names).toContain("Export as Wayside Table JSON");
     expect(names).toContain("Print the sheet");
     expect(names.some((n) => /foundry/i.test(n))).toBe(false);
   });
@@ -850,7 +850,7 @@ describe("More: the exports", () => {
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
       "Open the page",
       "Versions",
-      "Export as Quest Board JSON",
+      "Export as Wayside Table JSON",
       "Print the sheet",
       "Import from Pathbuilder…",
       "Make a block…",
@@ -889,7 +889,7 @@ describe("More: the exports", () => {
     const menu = screen.getByRole("menu", { name: "More" });
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
       "Open the page",
-      "Export as Quest Board JSON",
+      "Export as Wayside Table JSON",
       "Print the sheet",
     ]);
   });
@@ -903,14 +903,14 @@ describe("More: the exports", () => {
     }
   });
 
-  it("downloads the Quest Board JSON from the export route", async () => {
+  it("downloads the Wayside Table JSON from the export route", async () => {
     const clicked = [];
     const spy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function click() {
       clicked.push({ href: this.getAttribute("href"), download: this.hasAttribute("download") });
     });
     open();
     await openMore();
-    await userEvent.click(screen.getByRole("menuitem", { name: "Export as Quest Board JSON" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Export as Wayside Table JSON" }));
     expect(clicked).toEqual([{ href: "/api/campaigns/campaign-1/sheets/sheet-ossian-vale-level-6/export?format=questboard", download: true }]);
     spy.mockRestore();
   });
@@ -1097,7 +1097,7 @@ describe("the Export menu and the tables", () => {
   it("uses the library's menu list, so the items have padding, hover and focus", async () => {
     open();
     await openMore();
-    const item = screen.getByRole("menuitem", { name: "Export as Quest Board JSON" });
+    const item = screen.getByRole("menuitem", { name: "Export as Wayside Table JSON" });
     expect(item.closest("ul.menu__list")).not.toBeNull();
   });
 

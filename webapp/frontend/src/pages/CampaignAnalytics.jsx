@@ -179,7 +179,7 @@ function Share({ campaignId, token, setToken }) {
             {make.busy ? "Making it…" : "Make a link"}
           </Button>
           {make.failed && (
-            <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>
+            <InlineError onRetry={make.retry}>Wayside Table couldn’t make the link.</InlineError>
           )}
         </>
       ) : (
@@ -278,7 +278,7 @@ export default function CampaignAnalytics() {
       {load.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the numbers"
+          title="Wayside Table couldn’t load the numbers"
           actions={
             <Button size="sm" onClick={load.retry}>
               Try again
@@ -320,7 +320,7 @@ export default function CampaignAnalytics() {
             <Section title={gm ? "Who comes" : "You"}>
               {(gm ? members : mine).length === 0 ? (
                 <p className="muted">
-                  {gm ? "Nobody has been in a session yet." : "Quest Board hasn’t counted you yet."}
+                  {gm ? "Nobody has been in a session yet." : "Wayside Table hasn’t counted you yet."}
                 </p>
               ) : (
                 <WhoComes members={gm ? members : mine} label={gm ? "Who comes" : "You"} />

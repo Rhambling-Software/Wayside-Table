@@ -1,7 +1,7 @@
 /**
  * PersonDisc — the initial disc used in rosters and speaker lists
  * (kit.css "Person"; the person-colour rules and the hexagon clip-path are
- * looks.css's Lapis Table block — the one look Quest Board draws, so it is
+ * looks.css's Lapis Table block — the one look Wayside Table draws, so it is
  * baked in rather than switched).
  *
  * One colour per member (`pc`, 1-6, carried as `data-pc`); `gm` draws the

@@ -143,7 +143,7 @@ def test_the_native_writer_puts_kind_first():
     """The guarantee `_array_starts_with_a_native_record` relies on.
 
     A truncated first element is judged on whether ``kind`` reached the
-    512-byte sniff window. That is only safe while everything Quest Board
+    512-byte sniff window. That is only safe while everything Wayside Table
     writes leads with it, so the export writer is asserted here rather than
     trusted: if a future edit reorders `_record_json`, this fails long before
     a self-hoster's re-import of their own export stops being detected.

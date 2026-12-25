@@ -239,7 +239,7 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
 
     release();
     expect(
-      await screen.findByText(/Quest Board sent the test\. Check the channel you chose\./),
+      await screen.findByText(/Wayside Table sent the test\. Check the channel you chose\./),
     ).toBeInTheDocument();
   });
 
@@ -247,7 +247,7 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
     const user = userEvent.setup();
     api.testCampaignDiscord.mockResolvedValue({
       ok: false,
-      error: "The bot cannot see that channel. Give the Quest Board role access to it, then try again.",
+      error: "The bot cannot see that channel. Give the Wayside Table role access to it, then try again.",
     });
     renderPage();
 
@@ -299,7 +299,7 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
     // …and once it has landed, the verdict is drawn and nothing was undone.
     await act(async () => land());
     expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
-    expect(screen.getByText(/Quest Board sent the test\. Check the channel you chose\./)).toBeInTheDocument();
+    expect(screen.getByText(/Wayside Table sent the test\. Check the channel you chose\./)).toBeInTheDocument();
   });
 
   it("tests what is typed, not only what is stored", async () => {
@@ -323,10 +323,10 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Send a test message" }));
-    await screen.findByText(/Quest Board sent the test/);
+    await screen.findByText(/Wayside Table sent the test/);
 
     await user.type(screen.getByLabelText("Channel"), "1");
-    expect(screen.queryByText(/Quest Board sent the test/)).toBeNull();
+    expect(screen.queryByText(/Wayside Table sent the test/)).toBeNull();
   });
 });
 
@@ -476,9 +476,9 @@ describe("Discord · saving (CA-061)", () => {
     await act(async () => land());
     // "Saved" once the campaign has been re-read behind it (J1, #729): it used
     // to be taken down with the form the re-read replaced, before it was seen.
-    expect(await screen.findByText("Quest Board saved the Discord settings")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table saved the Discord settings")).toBeInTheDocument();
     await act(async () => {});
-    expect(screen.getByText("Quest Board saved the Discord settings")).toBeInTheDocument();
+    expect(screen.getByText("Wayside Table saved the Discord settings")).toBeInTheDocument();
   });
 
   it("says it was not saved, and keeps what was typed", async () => {
@@ -492,7 +492,7 @@ describe("Discord · saving (CA-061)", () => {
     await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     // A 500's own words never reach the page (SH-7, CA-003); the plain sentence does.
-    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Wayside Table couldn’t save the Discord settings\./)).toBeInTheDocument();
     expect(screen.queryByText(/Server error/)).toBeNull();
     expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
   });
@@ -512,7 +512,7 @@ describe("Discord · the campaign itself would not load", () => {
     api.fetchCampaign.mockRejectedValue(broke());
     renderPage();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load this campaign")).closest(
+    const banner = (await screen.findByText("Wayside Table couldn’t load this campaign")).closest(
       ".banner",
     );
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -601,7 +601,7 @@ describe("Discord · the three pickers (D226)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/Quest Board couldn’t get your server list from the bot/),
+      await screen.findByText(/Wayside Table couldn’t get your server list from the bot/),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Server").tagName).toBe("INPUT");
   });

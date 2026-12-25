@@ -32,7 +32,7 @@ async function within(ms, call, signal) {
   try {
     return await call(own.signal);
   } catch (e) {
-    if (late) throw new Error("Quest Board took too long to answer.", { cause: e });
+    if (late) throw new Error("Wayside Table took too long to answer.", { cause: e });
     throw e;
   } finally {
     clearTimeout(timer);

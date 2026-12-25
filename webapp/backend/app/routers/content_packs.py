@@ -76,7 +76,7 @@ router = APIRouter()
 #: files are uploaded to each tag's release (docs/OPERATIONS.md, "Building the
 #: starter packs"); a release without them answers the fetch with a 404, which
 #: the import reports as a failed fetch.
-STARTER_RELEASE_BASE = "https://git.rhoving.com/rbrooks/Quest-Board/releases/download"
+STARTER_RELEASE_BASE = "https://git.rhoving.com/rbrooks/Wayside-Table/releases/download"
 
 _ORC_STARTER_LICENCE = {
     "id": "orc",
@@ -665,7 +665,7 @@ async def _get_pack_or_404(
     if pack is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that content pack. Check the link and try again.",
+            detail="Wayside Table can't find that content pack. Check the link and try again.",
         )
     return pack
 
@@ -788,7 +788,7 @@ async def get_affirmation(
 async def list_formats(
     _: User = Depends(get_current_user),
 ) -> list[FormatResponse]:
-    """The formats this Quest Board can read, in detection order."""
+    """The formats this Wayside Table can read, in detection order."""
     return [FormatResponse(**entry) for entry in adapter_registry.list_formats()]
 
 
@@ -1126,7 +1126,7 @@ async def get_reference_entry(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that reference entry. Check the link and try again.",
+            detail="Wayside Table can't find that reference entry. Check the link and try again.",
         )
     return ReferenceEntryResponse(**entry)
 
@@ -1166,7 +1166,7 @@ async def make_reference_entry_ours(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that reference entry. Check the link and try again.",
+            detail="Wayside Table can't find that reference entry. Check the link and try again.",
         )
 
     title = body.title.strip()
@@ -1397,7 +1397,7 @@ async def admin_browse_entry(
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that reference entry. Check the link and try again.",
+            detail="Wayside Table can't find that reference entry. Check the link and try again.",
         )
     return ReferenceEntryResponse(**entry)
 

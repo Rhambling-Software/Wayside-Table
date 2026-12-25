@@ -153,7 +153,7 @@ class Settings(BaseSettings):
     # URL of the questboard-bot HTTP server. When set, campaigns with guild_id
     # configured will route notifications to the bot instead of the webhook.
     questboard_bot_url: str = ""
-    # Shared secret sent as X-Bot-Key in outbound calls from Quest Board to the bot.
+    # Shared secret sent as X-Bot-Key in outbound calls from Wayside Table to the bot.
     # In a co-hosted deployment both sides read this from the same .env file.
     bot_api_key: str = ""
     # Self-hosted compatibility flag for outbound bot/AI endpoints. When false,
@@ -175,7 +175,7 @@ class Settings(BaseSettings):
     # ── Off-host backups ───────────────────────────────────────────────────────
     # Path to an rclone config file, if the operator mounts one (#414). The
     # remote itself is an admin setting; the *credentials* stay here, in
-    # rclone's own file, so Quest Board never becomes another place a storage
+    # rclone's own file, so Wayside Table never becomes another place a storage
     # key can leak from. Blank uses rclone's own defaults, which includes its
     # RCLONE_CONFIG_* environment variables — the natural choice for Compose.
     rclone_config_path: str = ""
@@ -222,7 +222,7 @@ class Settings(BaseSettings):
     bot_events_maxlen: int = 10000
 
     # ── Provider concurrency caps (#356) ──────────────────────────────────────
-    # How many requests Quest Board will have in flight against the configured
+    # How many requests Wayside Table will have in flight against the configured
     # LLM / ASR endpoint at once. Unset (the default) uses the figure the
     # provider adapter declares — Ollama 1, llama.cpp 2, the bundled WhisperX
     # server 1, and no cap at all for Anthropic/OpenAI, which police themselves

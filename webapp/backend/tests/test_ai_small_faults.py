@@ -210,7 +210,7 @@ async def test_an_answer_with_nothing_in_it_is_a_failure(db, campaign, tool, ans
         patch.object(generation_service, "build_context", quiet),
         patch.object(generation_service.pronoun_context, "notes", quiet),
     ):
-        with pytest.raises(RuntimeError, match="nothing Quest Board could use"):
+        with pytest.raises(RuntimeError, match="nothing Wayside Table could use"):
             await generation_service.run_tool(db, made, campaign, {}, CFG)
 
 

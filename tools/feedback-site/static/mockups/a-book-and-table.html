@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quest Board v4.4.0 — Design A: Book &amp; Table</title>
+<title>Wayside Table v4.4.0 — Design A: Book &amp; Table</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
@@ -325,7 +325,7 @@
 <div class="page">
   <header class="masthead">
     <div>
-      <span class="label">Quest Board v4.4.0 · Design A</span>
+      <span class="label">Wayside Table v4.4.0 · Design A</span>
       <h1>Book &amp; Table</h1>
       <p class="intro">
         This design gives the app two faces. Between games it is a <b>book</b>: calm pages you read
@@ -697,12 +697,12 @@ function sheet(active, o) {
   return `<div class="sheet" data-sheet-panel hidden>
     <button type="button" class="sheet__scrim" data-sheet="close" aria-label="Close contents"></button>
     <nav class="sheet__panel" aria-label="Contents"><div class="sheet__grip" aria-hidden="true"></div>
-      <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Quest Board' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
+      <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Wayside Table' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
       ${tocBody(active, o)}
     </nav></div>`;
 }
 function appbar(o, crumb) {
-  const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
+  const brand = `<span class="appbar__brand">Wayside <span>Table</span></span>`;
   if (o.phone) return `<header class="appbar">${brand}<div class="grow" style="min-width:0"><div class="appbar__title">${crumb}</div><div class="appbar__sub" data-phone-sub>${o.pane === 'home' ? '' : esc(QB.campaign.name)}</div></div><button type="button" class="btn btn--sm" data-sheet="open" aria-expanded="false" aria-haspopup="dialog">Contents</button></header>`;
   return `<header class="appbar">${brand}<span class="crumb">${crumb}</span><span class="grow"></span><span class="who" title="${esc(o.viewer === 'player' ? 'Priya' : QB.gm.name)}">${disc(o.viewer === 'player' ? 'P' : QB.gm.initial, 'who__disc--gm')}</span></header>`;
 }

@@ -1,4 +1,4 @@
-"""Voting cog — reaction add/remove → Quest Board vote and attendance APIs.
+"""Voting cog — reaction add/remove → Wayside Table vote and attendance APIs.
 
 Handles three types of reaction messages, distinguished by the "type" field in
 the message mapping stored by NotificationsCog:
@@ -102,8 +102,8 @@ _EMOJIS_BY_TYPE: dict[str, frozenset[str]] = {
 # fallback. Distinct from a backend failure because the remedy is different:
 # nothing will make this poll work again.
 _LOST_MAPPING_MSG = (
-    "Quest Board couldn't match that reaction to a poll, so **it didn't record it**. The poll is probably old enough that Quest Board has stopped tracking it, or the bot restarted after it posted the poll. Ask your GM to "
-    "re-post it, or vote in Quest Board directly."
+    "Wayside Table couldn't match that reaction to a poll, so **it didn't record it**. The poll is probably old enough that Wayside Table has stopped tracking it, or the bot restarted after it posted the poll. Ask your GM to "
+    "re-post it, or vote in Wayside Table directly."
 )
 
 
@@ -111,7 +111,7 @@ _LOST_MAPPING_MSG = (
 # account is not linked. Wording from #392, which introduced it; it now goes
 # straight to the channel rather than being tried as a DM first (#371).
 _LINK_PROMPT = (
-    "I saw your reaction, but your Discord account isn't linked to Quest Board, so Quest Board didn't record your vote.\n\n"
+    "I saw your reaction, but your Discord account isn't linked to Wayside Table, so Wayside Table didn't record your vote.\n\n"
     "Run `/link` in the server to connect your accounts."
 )
 
@@ -121,7 +121,7 @@ _LINK_PROMPT_DELETE_AFTER = 120
 
 
 def _refused(exc: Exception) -> bool:
-    """Quest Board answered, and the answer is no: trying again won't help."""
+    """Wayside Table answered, and the answer is no: trying again won't help."""
     return isinstance(exc, QuestBoardApiError) and exc.status_code in (403, 404, 409)
 
 
@@ -154,7 +154,7 @@ def _yes_slate(your_answers: dict, slot_order: list[str]) -> str:
 
 
 class VotingCog(commands.Cog, name="Voting"):
-    """Translates Discord emoji reactions into Quest Board availability votes."""
+    """Translates Discord emoji reactions into Wayside Table availability votes."""
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
@@ -247,7 +247,7 @@ class VotingCog(commands.Cog, name="Voting"):
             if str(payload.emoji) in _EMOJIS_BY_TYPE.get(map_type, _EMOJI_TO_INDEX):
                 await self._notify_failure(
                     payload,
-                    "Quest Board couldn't record that. Try again in a minute, or answer in Quest Board.",
+                    "Wayside Table couldn't record that. Try again in a minute, or answer in Wayside Table.",
                 )
             return
 
@@ -315,7 +315,7 @@ class VotingCog(commands.Cog, name="Voting"):
                 return
             await self._notify_failure(
                 payload,
-                "Quest Board couldn't record your RSVP. Try again in a minute, or set it in Quest Board.",
+                "Wayside Table couldn't record your RSVP. Try again in a minute, or set it in Wayside Table.",
             )
             return
 
@@ -348,8 +348,8 @@ class VotingCog(commands.Cog, name="Voting"):
         """Take back an RSVP when its own reaction is removed (#1615).
 
         Discord reports the reactions the bot clears after a changed answer the
-        same way as one the player took off, so the answer is named and Quest
-        Board clears it only if it is still the one standing. The bot's own
+        same way as one the player took off, so the answer is named and Wayside
+        Table clears it only if it is still the one standing. The bot's own
         clean-up then changes nothing and says nothing.
         """
         try:
@@ -365,7 +365,7 @@ class VotingCog(commands.Cog, name="Voting"):
             )
             await self._notify_failure(
                 payload,
-                "Quest Board couldn't take back your RSVP. Try again in a minute, or change it in Quest Board.",
+                "Wayside Table couldn't take back your RSVP. Try again in a minute, or change it in Wayside Table.",
             )
             return
         if result.get("withdrawn"):
@@ -477,7 +477,7 @@ class VotingCog(commands.Cog, name="Voting"):
             # knowing a vote was missing.
             await self._notify_failure(
                 payload,
-                f"Quest Board couldn't record your vote for **{option}**. Try reacting again in a minute, or vote in Quest Board before voting closes.",
+                f"Wayside Table couldn't record your vote for **{option}**. Try reacting again in a minute, or vote in Wayside Table before voting closes.",
             )
             return
 
@@ -537,7 +537,7 @@ class VotingCog(commands.Cog, name="Voting"):
                     return
                 await self._notify_failure(
                     payload,
-                    "Quest Board couldn't record your feedback on that summary. Try reacting again in a minute.",
+                    "Wayside Table couldn't record your feedback on that summary. Try reacting again in a minute.",
                 )
         else:
             # Remove feedback regardless of which emoji was un-reacted.
@@ -559,7 +559,7 @@ class VotingCog(commands.Cog, name="Voting"):
                 )
                 await self._notify_failure(
                     payload,
-                    "Quest Board couldn't withdraw your feedback on that summary, so **it's still recorded**. Try again in a minute.",
+                    "Wayside Table couldn't withdraw your feedback on that summary, so **it's still recorded**. Try again in a minute.",
                 )
 
     async def _ack(
@@ -593,7 +593,7 @@ class VotingCog(commands.Cog, name="Voting"):
     ) -> None:
         """Confirm a reaction that *was* recorded.
 
-        Swallows its own failure on purpose: the vote is already in Quest Board
+        Swallows its own failure on purpose: the vote is already in Wayside Table
         by the time this runs, and turning a missing receipt into an exception
         would make a working vote look broken. ``_ack`` has already logged it.
         """
@@ -647,10 +647,10 @@ class VotingCog(commands.Cog, name="Voting"):
         *,
         reaction_added: bool = True,
     ) -> None:
-        """Quest Board said no: take the reaction off and say why, in its words.
+        """Wayside Table said no: take the reaction off and say why, in its words.
 
         ``user_message_for``, not ``str(exc)``: the exception's own text is
-        "HTTP 409 from Quest Board: …", and only the backend's ``detail`` is
+        "HTTP 409 from Wayside Table: …", and only the backend's ``detail`` is
         written for a player to read (#373).
         """
         if reaction_added:
@@ -660,7 +660,7 @@ class VotingCog(commands.Cog, name="Voting"):
     async def _remove_reaction(
         self, payload: discord.RawReactionActionEvent
     ) -> None:
-        """Take a reaction Quest Board turned down back off the post (#371).
+        """Take a reaction Wayside Table turned down back off the post (#371).
 
         Leaving it there is the whole problem in miniature: the reaction is the
         only visible record of the vote, so one sitting under a rejected vote

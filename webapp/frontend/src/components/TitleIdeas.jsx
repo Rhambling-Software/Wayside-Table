@@ -91,7 +91,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   if (quiet && !kept && ideas.length === 0 && (!isGm || read.status !== "done")) return null;
 
   const said = read.failed
-    ? "Quest Board couldn’t fetch title ideas."
+    ? "Wayside Table couldn’t fetch title ideas."
     : rewriting
       ? "Generating title ideas. Check back in a moment."
       : kept && read.busy

@@ -8,7 +8,7 @@ campaign would ever send vanished, permanently, with no error anywhere.
 
 The ack stays — a poison entry must not block the consumer group forever — but
 it is no longer the whole story: the reason is now recorded against the campaign
-in Quest Board first, and the campaign page shows it. These lock in that the
+in Wayside Table first, and the campaign page shows it. These lock in that the
 record happens, that it says *why*, that it clears itself, and that a failure to
 record is itself loud.
 """
@@ -44,8 +44,8 @@ def _payload(channel_id: str = CHANNEL_ID, event_type: str = "session_reminder")
 
 
 def _http_error() -> Exception:
-    """What api_client raises when Quest Board itself is unreachable."""
-    return RuntimeError("Quest Board unreachable")
+    """What api_client raises when Wayside Table itself is unreachable."""
+    return RuntimeError("Wayside Table unreachable")
 
 
 @pytest.fixture
@@ -236,7 +236,7 @@ async def test_an_unreachable_channel_is_acked_only_after_it_is_recorded(cog, bo
 async def test_a_failure_that_cannot_even_be_recorded_is_logged_at_error(
     cog, bot, caplog
 ):
-    """Quest Board down *and* the channel wrong: the one case with no record.
+    """Wayside Table down *and* the channel wrong: the one case with no record.
 
     It is still acked, so the log line is the only trace that will ever exist —
     which is exactly why it is an error and names the campaign and reason.

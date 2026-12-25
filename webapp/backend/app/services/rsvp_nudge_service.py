@@ -14,7 +14,7 @@ means nothing is sent, and nothing is claimed.
 **Where it goes.** A campaign with a Discord channel gets one post there naming
 only those people (``rsvp_nudge``, to a bot that says it can, see
 ``bot_features``): a mention for each linked account. Somebody with no linked
-account is counted in that line and is reminded in Quest Board instead, by a
+account is counted in that line and is reminded in Wayside Table instead, by a
 ``session_reminder`` notification in their bell; when nobody is linked nothing
 is posted at all. A campaign with no Discord at all gets the same by email, as a
 ``session_reminder`` notification to each unanswered member who has an address
@@ -85,7 +85,7 @@ class NudgeResult:
     reminded: int
     # "discord", "email", or "app" when the campaign posts to Discord but none
     # of the unanswered has linked it: nothing was posted, and the reminder
-    # they already get in Quest Board is the nudge.
+    # they already get in Wayside Table is the nudge.
     via: str
     at: datetime
 
@@ -254,7 +254,7 @@ async def send_nudge(
             if bot_features.FEATURE_RSVP_NUDGE not in features:
                 raise NudgeRefused(
                     "The bot is an older version and can't post this yet. "
-                    "Ask whoever runs Quest Board to update it."
+                    "Ask whoever runs Wayside Table to update it."
                 )
         payload = {
             "event_type": "rsvp_nudge",
@@ -283,7 +283,7 @@ async def send_nudge(
         }
         if not linked:
             payload = {}
-        # Whoever cannot be pinged is reminded in Quest Board instead, so the
+        # Whoever cannot be pinged is reminded in Wayside Table instead, so the
         # line's "have not linked Discord" is followed by something that
         # reaches them. A mute already left the audience, and in-app is not a
         # channel a person can turn off (NotificationChannel), so there is no
@@ -311,7 +311,7 @@ async def send_nudge(
             ):
                 recipients.append(user.id)
         if not recipients:
-            raise NudgeRefused("Quest Board can't email anyone who hasn't answered.")
+            raise NudgeRefused("Wayside Table can't email anyone who hasn't answered.")
         reminded, via = len(recipients), "email"
 
     # Claim it: one conditional UPDATE, committed before anything leaves.

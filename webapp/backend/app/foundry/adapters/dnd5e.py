@@ -190,7 +190,7 @@ CARRIED = (
 )
 
 LACKS_ATTACKS_NOTE = (
-    "Imported from Quest Board's rules library without its attacks, "
+    "Imported from Wayside Table's rules library without its attacks, "
     "actions or spells."
 )
 
@@ -708,7 +708,7 @@ class Dnd5eAdapter:
                 continue
             # A GM-only row may still fill the actor's stats and traits:
             # Foundry needs them (an NPC's AC decides hits), and the sheet is
-            # GM-only unless the GM shares it, since Quest Board never sets
+            # GM-only unless the GM shares it, since Wayside Table never sets
             # ownership. What it must never reach is the public biography,
             # which players with Limited access read (#1458).
             gm_row = row.get("visibility") == "gm"

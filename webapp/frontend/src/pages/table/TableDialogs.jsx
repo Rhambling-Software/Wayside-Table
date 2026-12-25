@@ -97,7 +97,7 @@ export function CopyFromModal({ sessions, onCopy, onClose }) {
       <Select
         label="From"
         value={source}
-        hint="Quest Board adds its cards to this shelf and replaces nothing here."
+        hint="Wayside Table adds its cards to this shelf and replaces nothing here."
         error={error}
         onChange={(e) => setSource(e.target.value)}
         options={sessions.map((s) => ({

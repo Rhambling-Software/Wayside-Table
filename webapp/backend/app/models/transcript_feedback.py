@@ -3,7 +3,7 @@
 Party members say whether the summary looks accurate — "accurate", "minor
 issues" or "wrong" — and the GM sees the tally before deciding to approve it.
 
-Since D96 the question is asked in Quest Board, under the summary
+Since D96 the question is asked in Wayside Table, under the summary
 (``PUT/DELETE /api/sessions/{id}/transcript-feedback``), and closes when the
 GM approves. It used to be 👍 / ⚠️ / ❌ reactions on a draft the bot posted
 to the campaign's channel; the bot's reaction endpoints still write here for

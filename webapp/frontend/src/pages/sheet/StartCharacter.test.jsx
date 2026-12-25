@@ -166,7 +166,7 @@ describe("opening a character being started", () => {
     serve(built);
     sheets.fetchCreation.mockRejectedValueOnce(Object.assign(new Error("boom"), { status: 500 }));
     open();
-    expect(await screen.findByText("Quest Board couldn’t load the character")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load the character")).toBeInTheDocument();
     sheets.fetchCreation.mockImplementation(async () => ({ sheet: built.sheet, steps: [] }));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Attributes" })).toBeInTheDocument();
@@ -891,7 +891,7 @@ describe("starting one", () => {
     serve(built);
     sheets.startCharacter.mockRejectedValueOnce(new Error("They aren't at this table."));
     open("/campaigns/campaign-1/characters/new");
-    expect(await screen.findByText("Quest Board couldn’t start the character")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t start the character")).toBeInTheDocument();
     expect(screen.getByText("They aren't at this table.")).toBeInTheDocument();
     sheets.startCharacter.mockResolvedValue({ sheet: built.sheet, steps: [] });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));

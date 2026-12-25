@@ -1,6 +1,6 @@
 # Character sheets and Foundry (#1249, #14; pf2e first)
 
-The design for a linked character: what travels between a Quest Board pf2e
+The design for a linked character: what travels between a Wayside Table pf2e
 sheet and its Foundry actor, in which direction, when, and what never moves.
 It builds on member sync (`foundry-members.md`: the link from a character to an
 actor), the push queue (`foundry-push.md`: commands, links, the holder), the
@@ -17,20 +17,20 @@ to **[S7]** where a section depends on one):
   no versions: current and temporary HP, conditions, hero points, spell slots,
   focus, expended items. (3) *Party ledgers* (gold, loot, XP), outside the
   sheet.
-- **[S2] Foundry to Quest Board is automatic, for play state only,** whenever
+- **[S2] Foundry to Wayside Table is automatic, for play state only,** whenever
   the world is open (not only in session). For a linked character Foundry owns
   play state: it is written to the sheet's `resources` with no version and
   bumps `resources_rev` (`app/services/sheet_rest.py`, "the hot half").
 - **[S3] A build change in Foundry is not pulled.** The sheet says "Foundry's
   build differs" and offers "Update from Foundry", which saves a **new sheet
   version** (undoable), a level-up done in Foundry included.
-- **[S4] Quest Board to Foundry is a button,** "Send to Foundry", for the
+- **[S4] Wayside Table to Foundry is a button,** "Send to Foundry", for the
   character's own player or a GM. The first send **creates** the actor; later
   sends update its build and **never touch play state**.
-- **[S5] First link of an existing character:** a one-time choice, "Use Quest
-  Board's sheet" (send) or "Use Foundry's character" (read in as a new version).
+- **[S5] First link of an existing character:** a one-time choice, "Use Wayside
+  Table's sheet" (send) or "Use Foundry's character" (read in as a new version).
 - **[S6] Session start (D209):** pf2e hero points reset to 1. For a linked
-  character Quest Board **sends** that reset and the pull brings it back.
+  character Wayside Table **sends** that reset and the pull brings it back.
 - **[S7] Later (v5.1+), designed for, not built:** automatic push of
   inventory, effects, resources, weapons, gold, level and picture; the party
   ledger as the source of truth for treasure, mirrored into Foundry as
@@ -38,7 +38,7 @@ to **[S7]** where a section depends on one):
 
 ## What exists today (read from the code and the live data, 2026-11-23)
 
-**In Quest Board.**
+**In Wayside Table.**
 - A sheet (`character_sheets`) has a **source half** (`data`, `entries`,
   `overrides`, versioned in `character_sheet_versions`) and a **hot half**
   (`resources`, with `resources_rev`, never versioned). The hot half of the
@@ -72,7 +72,7 @@ to **[S7]** where a section depends on one):
   `exports.foundry` yet; the model accepts both keys already
   (`definition_model.py`: `imports`, `exports`). `sheet_levelup.py` applies
   `advancement.on_level` (pf2e spends the 1,000 XP) and writes the milestone
-  "reached level n" when a level is taken in Quest Board.
+  "reached level n" when a level is taken in Wayside Table.
 - **The link and the snapshot** (member sync, D355/D356):
   `campaign_characters.foundry_document_id` + `foundry_link_source`
   (`auto | gm`), and `foundry_actors` (the world's player characters, replaced
@@ -164,17 +164,17 @@ deleted. What the data showed:
 
 ## Rules that hold everywhere
 
-- **One owner of each kind of data** ([S1]–[S4]): build is Quest Board's
+- **One owner of each kind of data** ([S1]–[S4]): build is Wayside Table's
   (versioned, Foundry's differences are *offered*); play state is Foundry's
   (written, never versioned); ledgers are neither's yet.
 - **A change in Foundry is read, never executed:** the module reads declared
   paths from actor documents and sends numbers, strings and slugs. Nothing
   from Foundry is rendered as HTML. The server validates every value against
   the sheet's definition before it is written.
-- **Send never deletes what it did not make.** An item Quest Board created in
+- **Send never deletes what it did not make.** An item Wayside Table created in
   Foundry carries `flags["quest-board"].row = <entry id>`. Items without it (added
-  in Foundry, or on an actor Quest Board adopted) are matched, updated in the
-  few properties Quest Board owns, and otherwise left alone; only a flagged
+  in Foundry, or on an actor Wayside Table adopted) are matched, updated in the
+  few properties Wayside Table owns, and otherwise left alone; only a flagged
   item whose row left the sheet is deleted.
 - **Send never writes play state after the first send,** and never writes
   ownership, folders, macros or another module's flags (the module's standing
@@ -258,9 +258,9 @@ when something changed, so a quiet table does not bump the poll.
 
 ### 1c. Neither: what has no counterpart, and what happens to it
 
-| Thing | Quest Board → Foundry | Foundry → Quest Board |
+| Thing | Wayside Table → Foundry | Foundry → Wayside Table |
 |---|---|---|
-| **Derived numbers** (AC, saves totals, HP max, class DC, spell DC, bulk) | not sent (Foundry derives them) | not read; **compared** after a send and in the differs check: "Quest Board works out AC 23, Foundry 21" is shown in the send report, never written |
+| **Derived numbers** (AC, saves totals, HP max, class DC, spell DC, bulk) | not sent (Foundry derives them) | not read; **compared** after a send and in the differs check: "Wayside Table works out AC 23, Foundry 21" is shown in the send report, never written |
 | **Spell rows past the first entry** (an item's staff spells, a second tradition) | not sent | listed in the read-in report: "Mentalist's Staff Spells: an item's, not on the sheet" |
 | **Runes, materials, specific magic items** | the compendium item is sent as is; a rune the sheet does not record is not added | kept on the sheet row's `notes` as text ("+1 striking") on a read-in; never written back |
 | **Actions** (`action` items), **effects**, **rules elements**, **`flags.pf2e.*`** | not sent | not read; a feat's actions come with the feat from the compendium |
@@ -286,7 +286,7 @@ payload is a whole document the adapter built; the browser builds nothing).
 | `set_play` | `{document_id, values: [{path, value}…]}` | writes a short allow-listed set of play paths (v5.0: only `system.resources.heroPoints.value`); the module re-checks the path against its own list |
 
 `ItemSpec` is `{row, type, compendium: {pack, id} | null, name, system?}`:
-- **By compendium reference** (the NPC push's rule, D344). Quest Board's rules
+- **By compendium reference** (the NPC push's rule, D344). Wayside Table's rules
   records imported from Foundry keep `source_ref = {format: "foundry", id,
   path}`; the adapter's `compendium_ref` already turns that into `{pack:
   "pf2e.<pack>", id}`. For a character's rows it does so for **feats, spells,
@@ -298,7 +298,7 @@ payload is a whole document the adapter built; the browser builds nothing).
   `ownership`, `_stats`, `sort`, `flags` except ours (the NPC code's list),
   then overlays only what the sheet owns (below), and creates it embedded.
   Pack and id must match the existing `PACK_RE` and `ID_RE`.
-- **By name, when Quest Board has no reference (#1440).** A row, or a class,
+- **By name, when Wayside Table has no reference (#1440).** A row, or a class,
   ancestry, heritage, background or deity, that the campaign's rules records
   don't cover (a hand-built sheet, a campaign without the pf2e rules pack) is
   sent as `{compendium: null, lookup: true, type, name}`. The module looks for
@@ -334,19 +334,19 @@ payload is a whole document the adapter built; the browser builds nothing).
 member link: no actor id → `create_character`; an actor id with a link row →
 `update_character`; an actor id with **no** link row is the first-link case
 (section 5), which ends in `update_character` with `adopt: true`. Every later
-build and portrait for an actor Quest Board did not make carries `adopt` too,
+build and portrait for an actor Wayside Table did not make carries `adopt` too,
 because the choice may have been "Keep Foundry's" (which writes nothing to
 Foundry) and the one adopting command may have failed (#1765). If the
 actor has vanished in Foundry, `update` falls back to the link flag, then to a
 create and answers `created: true` (the existing fall-through), and the server
 moves the link.
 
-**Abilities.** An actor Quest Board **created** is `build.attributes.manual:
+**Abilities.** An actor Wayside Table **created** is `build.attributes.manual:
 true` with `abilities.<k>.mod` typed (the sheet stores only modifiers, and
 pf2e's boost-tracking cannot be reconstructed from modifiers). On an actor
 that is **not** manual (made in Foundry's builder, or adopted), Send **does not
 write abilities**: a difference between the sheet and the prepared modifiers
-is a report line ("Strength: Quest Board +4, Foundry +3; change it in
+is a report line ("Strength: Wayside Table +4, Foundry +3; change it in
 Foundry's builder"), because writing `system.abilities` onto a boost-built
 actor is silently ignored by pf2e. Open question 5 asks whether to flip an
 adopted actor to manual.
@@ -423,7 +423,7 @@ a failure.
 **The module's version.** The hello frame already carries `module_version`
 (`foundry_worlds.module_version`). A constant `CHARACTER_MIN_MODULE` in
 `app/foundry/` is the first module that speaks `create_character`; below it
-every route in this document answers 409 "Update the Quest Board module in
+every route in this document answers 409 "Update the Wayside Table module in
 Foundry to send characters." and the UI shows that one line (not a greyed
 button).
 
@@ -503,7 +503,7 @@ lengths), map through the adapter (`play_ops(values) -> ops`), take the
 sheet's row lock, and call `apply_resources`. A bad actor is dropped and
 counted, never the socket (the #1398 lesson); the log line is counts only.
 
-**Conflicts with Quest Board's own hot writes.** Foundry wins for a linked
+**Conflicts with Wayside Table's own hot writes.** Foundry wins for a linked
 character, at two levels:
 1. **UI:** while the character is linked, its actor is in the latest snapshot
    and **a holder is connected**, the sheet's and the table card's hot
@@ -517,13 +517,13 @@ character, at two levels:
    write is not wrong, it is superseded. Open question 2.
 
 The pull is a **last-writer** per resource: it sets values, it does not diff
-against Quest Board's. `resources_rev` bumps only when a value changed.
+against Wayside Table's. `resources_rev` bumps only when a value changed.
 
 **While the world is closed.** Nothing flows, and the last reported state
 stays on the sheet. `foundry_links.play_at` (the time of the last accepted
 frame) shows as "From Foundry, 3 days ago" under the hot block of a linked
 character. On the next holder the full snapshot arrives and replaces
-everything the pull covers, including whatever was typed in Quest Board
+everything the pull covers, including whatever was typed in Wayside Table
 meanwhile. Commands queued meanwhile (a hero reset, a Send) are delivered
 first, then the watch request: the order is the holder's `hello` handling
 (drain, then `watch`), and a pull that lands before a queued `set_play`
@@ -541,9 +541,9 @@ module's latest report), `foundry_build_hash`, `foundry_build_at`, and
 `baseline_build` / `baseline_hash` (the projection at the last sync, either
 direction). The sheet **differs** when `foundry_build_hash != baseline_hash`.
 Comparing Foundry's projection with Foundry's earlier projection (never with
-Quest Board's own derivations) means a rule difference between the two
+Wayside Table's own derivations) means a rule difference between the two
 evaluators cannot make the banner permanent: after a Send, the read-back
-becomes the baseline, and the *disagreements* (Quest Board AC 23, Foundry 21)
+becomes the baseline, and the *disagreements* (Wayside Table AC 23, Foundry 21)
 are shown once, as the send report.
 
 **How the module reports.** `character_build` events, one actor per frame
@@ -597,11 +597,11 @@ choice "Keep Foundry's" still reads the whole build, as it says.
    Pathbuilder file today.
 3. **Lists are merged three ways** (baseline, observed, sheet), because
    `source == foundry` alone cannot tell "removed in Foundry" from "added in
-   Quest Board and not sent yet": a row in the baseline and not in the observed
-   projection is **removed**; a row in neither that Quest Board has is
+   Wayside Table and not sent yet": a row in the baseline and not in the observed
+   projection is **removed**; a row in neither that Wayside Table has is
    **kept** (it goes at the next Send); a row in the observed projection and
    not on the sheet is **added**; a changed row is updated. Scalars are
-   simple: **Foundry's value wins** (a conflicting edit made in Quest Board
+   simple: **Foundry's value wins** (a conflicting edit made in Wayside Table
    since the last sync is in the version that is saved first, and Put back
    restores it).
 4. The save is a **new version**, kind `foundry` (summary "From Foundry: level
@@ -630,13 +630,13 @@ it by name (`auto`), or a GM linked it (`gm`), or a Send created the actor
 "linked on Members, no choice yet" is an explicit state: **pending**.
 
 While pending: nothing is pulled, nothing is sent, the hot controls stay
-Quest Board's (the pull is off until the choice, [S2] applies to a *linked
+Wayside Table's (the pull is off until the choice, [S2] applies to a *linked
 character*, and a character is linked for this purpose when its choice is
 made), and the sheet page shows the choice card in place of the Foundry
 strip:
 
 > **This character is in Foundry as {actor}.** Which one is right?
-> **Use Quest Board's sheet** · Foundry's actor will be changed to match it.
+> **Use Wayside Table's sheet** · Foundry's actor will be changed to match it.
 > **Use Foundry's character** · The sheet will be updated from Foundry. It
 > keeps the old sheet as a version you can put back.
 
@@ -644,11 +644,11 @@ Both show **what would change** before anything does, from the observed
 snapshot (so it works with the world closed; the server requests a fresh
 `character_build` first when a holder is connected, and says "as of 2 days
 ago" when not):
-- **Use Quest Board's sheet:** the server dry-runs `update_character` against
+- **Use Wayside Table's sheet:** the server dry-runs `update_character` against
   the observed build and lists "Foundry will change: level 3 → 5; 4 feats
-  added; Dagger → …". Nothing is removed that Quest Board did not make.
+  added; Dagger → …". Nothing is removed that Wayside Table did not make.
   Confirm queues the command with `adopt: true` (the module may then update an
-  actor that carries no Quest Board flag **only when the command says so and
+  actor that carries no Wayside Table flag **only when the command says so and
   the actor is type `character`**, and puts the link flag on it); the link row
   is created `done` when the result arrives.
 - **Use Foundry's character:** `sheet_import.run` preview with the Foundry
@@ -716,7 +716,7 @@ linked is reset locally, as today.
   built from the build projection **as the reading user may read the sheet**:
   a field the GM keeps GM-only is not named to the player (the diff is
   computed on the visible paths).
-- **Foundry's side:** Quest Board never writes ownership. A created actor is
+- **Foundry's side:** Wayside Table never writes ownership. A created actor is
   the GM's until the GM gives the player Owner. The module whispers that to
   GMs ("{character} was added to Foundry. Give {player} Owner so they can play
   it.", GM whisper only, the existing channel). Member sync learns a flagged
@@ -729,9 +729,9 @@ linked is reset locally, as today.
   observed and baseline projections hold names of feats and items of that
   character) and cancels its queued `character_sheet` commands. Erasing a
   member's recordings keeps their character and its sheet, so it keeps the
-  link too. **The actor in Foundry is the table's, not Quest Board's, and is
+  link too. **The actor in Foundry is the table's, not Wayside Table's, and is
   left in place**; the erasure confirmation says so for a linked character
-  (the existing rule: Quest Board does not reach into Foundry to delete).
+  (the existing rule: Wayside Table does not reach into Foundry to delete).
   `foundry_actors` rows already go with the world.
 - **Logging.** Counts, ids, kinds and error *codes* only: never a character
   or item name, never a value, never a projection. The module logs `quest-board |
@@ -852,10 +852,10 @@ in the path's campaign):
 - Strip: "Send to Foundry" · "Adds this character to the Foundry world." ·
   "Sending…" · "Sent to Foundry." · "Waiting for Foundry. It goes when a GM opens
   the world." · "Foundry couldn't take it: {error}" · "Try again" · "In
-  Foundry as {name}" · "From Foundry, {when}" · "Update the Quest Board
+  Foundry as {name}" · "From Foundry, {when}" · "Update the Wayside Table
   module in Foundry to send characters."
 - Choice: "This character is in Foundry as {name}. Which one is right?" · "Use
-  Quest Board's sheet" · "Foundry's actor will be changed to match it." ·
+  Wayside Table's sheet" · "Foundry's actor will be changed to match it." ·
   "Use Foundry's character" · "The sheet will be updated from Foundry. The old
   sheet is kept as a version you can put back." · "Make this character's sheet
   from Foundry's" · "Foundry will change:" · "As of {when}, the last time
@@ -866,12 +866,12 @@ in the path's campaign):
   milestone, as for a level-up).
 - Locked controls: "Foundry keeps this up to date." · "Foundry will replace
   this when the world opens."
-- Send report: "Foundry works this out differently: {label}. Quest Board {a},
+- Send report: "Foundry works this out differently: {label}. Wayside Table {a},
   Foundry {b}." · "Not sent: {name} isn't in Foundry's compendium." ·
   "{name} is an item's spells, not on the sheet."
-- Module whispers (GMs only): "{name} was added to Foundry from Quest Board. Give
+- Module whispers (GMs only): "{name} was added to Foundry from Wayside Table. Give
   {player} Owner permission so they can play it." · "{name} was updated from
-  Quest Board." · "{name} couldn't be sent: {error}"
+  Wayside Table." · "{name} couldn't be sent: {error}"
 - Erasure: "This character's actor stays in Foundry. Delete it there if it
   should go."
 
@@ -927,7 +927,7 @@ existing `## Synthetic audio fixtures` rule is untouched; these are JSON.
   dying/wounded as conditions) and bounds; a frame with a foreign actor id, a
   pending-choice character, another campaign's id; `apply_play` bumps
   `resources_rev` only on change; a write for a locked path; "Foundry wins"
-  (a Quest Board write, then a frame, then the Foundry value).
+  (a Wayside Table write, then a frame, then the Foundry value).
 - Socket: `watch` and `build` on becoming the holder and after a link change;
   a `character_play` from a non-holder is ignored; oversize and malformed
   frames are refused without storing and without closing the socket.
@@ -952,7 +952,7 @@ paths re-checked; a value that is not a primitive is dropped. `apply.js`:
 create order, applied once and a resumed half-done create, the update
 allow-list (a `system.attributes.hp` path is refused), removal of flagged
 items only, `adopt` only for type `character`, `set_play` with a path off the
-list refused, an actor not made by Quest Board refused without `adopt`,
+list refused, an actor not made by Wayside Table refused without `adopt`,
 `manual` flag only on our own actors, never logs a payload.
 
 **Frontend (vitest).** The strip's every state; the choice card (both
@@ -961,11 +961,11 @@ controls with and without a holder; the phone layout; singular and plural.
 
 **Live, on foundry-dev with the owner** (the D337 pattern; the dev bot has no
 Discord, and the dev host has real users and nothing outbound): create Seelah 5
-from a Quest Board sheet and compare the actor with the compendium's;
+from a Wayside Table sheet and compare the actor with the compendium's;
 send again (no changes); damage her in Foundry and watch the sheet follow;
 spend a slot and a potion; level her up in Foundry and see the banner,
 update, and put back; the first-link choice both ways on an existing actor;
-close the world, change HP in Quest Board, open it; start a session and see
+close the world, change HP in Wayside Table, open it; start a session and see
 hero points come back to 1. **The CHECK list** (things this document reads
 from pf2e's code but has not seen run, each confirmed on foundry-dev before
 the build is called done): that adding a class item grants its features and a
@@ -982,7 +982,7 @@ The seven questions below were answered exactly as recommended, and are recorded
 as **D369**; the requirements at the top of this document are **D367**. The text
 is kept as it was asked.
 
-1. **Who owns the actor Quest Board creates?** The module never writes
+1. **Who owns the actor Wayside Table creates?** The module never writes
    ownership (a standing rule), so a created character is the GM's until
    someone gives the player Owner in Foundry.
    - (a) **Recommended:** keep the rule; whisper the GM "Give {player} Owner",
@@ -990,8 +990,8 @@ is kept as it was asked.
    - (b) Let the module give Owner to the Foundry user whose name equals the
      member's display name, when exactly one matches (and say so in the
      whisper). Faster, and it writes ownership, which this module has never done.
-2. **Quest Board's own hot controls for a linked character.** Foundry owns
-   play state, so a write in Quest Board is overwritten by the next pull.
+2. **Wayside Table's own hot controls for a linked character.** Foundry owns
+   play state, so a write in Wayside Table is overwritten by the next pull.
    - (a) **Recommended:** read-only while a holder is connected and the actor
      is in the world; usable (and overwritten when the world next opens) when
      it is closed, with a line saying so.
@@ -1014,14 +1014,14 @@ is kept as it was asked.
    actor in manual mode (pf2e ignores them otherwise).
    - (a) **Recommended:** never flip it; a difference is a report line and the
      player changes it in Foundry's builder.
-   - (b) Flip it to manual on adoption: Quest Board's modifiers win, and
+   - (b) Flip it to manual on adoption: Wayside Table's modifiers win, and
      Foundry's boost builder stops working for that actor.
 6. **A level taken in Foundry and the XP ledger.** "Update from Foundry" with a
    higher level spends the XP and writes a milestone, as a level-up does.
    - (a) **Recommended:** yes, so the sheet does not claim a waiting level it
      already has, and the campaign's story shows the level.
    - (b) Change only the level: XP and milestones are the GM's to set by hand.
-7. **Version limits.** The sheet side needs the first Quest Board module that
+7. **Version limits.** The sheet side needs the first Wayside Table module that
    speaks these frames (`CHARACTER_MIN_MODULE`). Recommended: ship it with
    v5.0.x's module and let a campaign on an older one see the one-line "Update
    the module"; no compatibility shim for the NPC-only module.
@@ -1095,10 +1095,10 @@ Where the build differs from the design above, and what was confirmed.
   (Versatile Human's general feat), is left for the GM. This saves the GM's
   clicks, not pf2e's list-building, so under 10 s for a class with choices
   stays out of reach.
-- **Foundry's questions (D370, Q280 (a)).** The module answers what the sheet records where it can (`answerSubclass`, a class's own single ChoiceSet; it does not reach the rogue's racket, above). Foundry asks the GM the rest, behind the notice "Quest Board is adding {name}'s build. Foundry may ask you a few questions." While it applies, the module sends `{type: "progress", id}` every 15 s and the server restarts that command's 60 s wait (`touch_command`), so a long apply is neither resent nor failed. A result that arrives after a `no_answer` failure is still taken.
+- **Foundry's questions (D370, Q280 (a)).** The module answers what the sheet records where it can (`answerSubclass`, a class's own single ChoiceSet; it does not reach the rogue's racket, above). Foundry asks the GM the rest, behind the notice "Wayside Table is adding {name}'s build. Foundry may ask you a few questions." While it applies, the module sends `{type: "progress", id}` every 15 s and the server restarts that command's 60 s wait (`touch_command`), so a long apply is neither resent nor failed. A result that arrives after a `no_answer` failure is still taken.
 - **`CHARACTER_MIN_MODULE` is `"5.0.0-rc3"`**: the name lookup (#1440) is in the
   rc3 module, and an rc2 module would refuse a payload that carries one.
-- **The first-link preview says only what "Keep Quest Board's" writes**
+- **The first-link preview says only what "Keep Wayside Table's" writes**
   (#1440, `what_a_send_changes`): abilities of a boost-built actor (D369), a
   class, ancestry, heritage, background or deity Foundry already has, and
   Foundry's own items are left out of the list, each with a note.
@@ -1114,9 +1114,9 @@ Sheet page, the Foundry strip (`pages/sheet/FoundryStrip.jsx`, `SAYS`):
 "Send to Foundry" · "Adds this character to the Foundry world." · "Sending…" ·
 "Sent to Foundry." · "Waiting for Foundry. It goes when a GM opens the world." ·
 "Foundry couldn't take it: {error}" · "Try again" · "In Foundry" ·
-"From Foundry, {when}" · "Update the Quest Board module in Foundry to send
+"From Foundry, {when}" · "Update the Wayside Table module in Foundry to send
 characters." · "{name} is in Foundry as well, and the two may differ. Which
-version should be used?" · "Keep Quest Board's" · "Update Foundry to match." ·
+version should be used?" · "Keep Wayside Table's" · "Update Foundry to match." ·
 "Keep Foundry's" · "Update this sheet to match. The old sheet is kept as a
 version you can put back." · "Make this character's sheet from Foundry's" ·
 "Foundry will change:" · "As of {when}, the last time Foundry was open." ·
@@ -1130,8 +1130,8 @@ changed". Diff lines: "{Label}: {from} → {to}", "Feats added: {name}", "Items
 removed: {name}", "Lore {name}: {from} → {to}".
 
 Server refusals (`foundry_sheets.py`): "Pair a Foundry world in Settings first." ·
-"Foundry sheets are currently only supported for Pathfinder 2e." · "Update the Quest Board module
-in Foundry to send characters." · "Choose first: which one is right, Quest Board's
+"Foundry sheets are currently only supported for Pathfinder 2e." · "Update the Wayside Table module
+in Foundry to send characters." · "Choose first: which one is right, Wayside Table's
 sheet or Foundry's?" · "That choice is made already." · "This character isn't
 linked to a Foundry actor." · "Only a GM or the character's player can do that." ·
 "This character has no sheet to send yet." · "Foundry hasn't reported this
@@ -1139,9 +1139,9 @@ character yet. Open the world and try again." · "Foundry's build changed. Look 
 what's different again." · "That character is too large to send."
 
 Module whisper to GMs (`lang/en.json`, `QUESTBOARD.Whisper.CharacterArrived`):
-"{name} was added to Foundry from Quest Board. Give its player Owner permission so
-they can play it." An update reads the existing "{name} was updated from Quest
-Board."; a hero point reset is silent.
+"{name} was added to Foundry from Wayside Table. Give its player Owner permission so
+they can play it." An update reads the existing "{name} was updated from Wayside
+Table."; a hero point reset is silent.
 
 Version label ("From Foundry") and the milestone ("{name} reached level {n}") are
 the version kind `foundry` and the existing level-up milestone.

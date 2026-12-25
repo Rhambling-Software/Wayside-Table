@@ -34,12 +34,12 @@ router = APIRouter()
 
 # 11 (D97): a session's notes carry their audience — ``mine``, ``table`` or
 # ``gm`` — in ``visibility``, and the session has no ``session_notes`` any more;
-# its text is the ``table`` note. An older Quest Board would read the new values
+# its text is the ``table`` note. An older Wayside Table would read the new values
 # as private notes, so the version says so rather than letting it guess. The
 # import still takes 2–10's private/public notes and ``session_notes``.
 #
 # 12 (#121): ``table_rules``, the campaign's lines and veils. Additive — an
-# older Quest Board ignores the key — but it is bumped so an archive says it
+# older Wayside Table ignores the key — but it is bumped so an archive says it
 # carries them. Nothing waiting in the anonymous queue is ever exported.
 #
 # 13 (#654, lane 7): ``discussions``, the campaign's threads and posts with
@@ -50,13 +50,13 @@ router = APIRouter()
 # 14 (lane 8, #734): a wiki page's ``body`` holds its GM notes and private
 # notes as blocks (``:::gm``, ``:::for``), ``gm_notes`` and
 # ``player_private_notes`` are empty, and each page carries its ``audience``.
-# Not additive: an older Quest Board would show the blocks to everyone as
+# Not additive: an older Wayside Table would show the blocks to everyone as
 # text, so it must refuse the archive. The import still takes 2–13's notes,
 # and escapes their bodies' ``:::`` lines so nothing old becomes a block.
 #
 # 15 (#830): ``story_arcs``, ``prep`` (each session's sheet, its beats and its
 # items) and ``shelf`` (scenes, pins, cards and reveals). Additive — an older
-# Quest Board ignores the keys — and each section says it is the GMs'. A
+# Wayside Table ignores the keys — and each section says it is the GMs'. A
 # reveal carries the audience it was shown to and whether it was taken back;
 # nothing of Discord's, and no Workbench run. See ``prep_shelf_archive``.
 #
@@ -72,7 +72,7 @@ router = APIRouter()
 # sheets use, a story arc has a ``key``, and the campaign says which game
 # system it is linked to and how its characters level. A sheet's printed block
 # (``stats``) names the people a line is for by member key, where 16 wrote the
-# old server's account ids. An older Quest Board would show nothing wider for
+# old server's account ids. An older Wayside Table would show nothing wider for
 # any of it, but it would bring the pages in without their quests and sheets
 # and say nothing, so the version says the file carries them and an older
 # one refuses it. See ``quest_archive`` and ``sheet_archive``.
@@ -84,7 +84,7 @@ router = APIRouter()
 # original image under ``media/maps/``. Tiles do not travel. A file that would
 # take the archive past this server's import limit is left out: its object
 # keeps its place with no path and ``left_out`` (``image_left_out`` for a
-# picture), and the README lists it. An older Quest Board would bring the
+# picture), and the README lists it. An older Wayside Table would bring the
 # pages in without their files and the campaign without its map and say
 # nothing, so the version says the file carries them and an older one refuses
 # it. See ``files_archive`` and ``atlas_archive``.
@@ -94,14 +94,14 @@ router = APIRouter()
 # record carries ``based_on_rule``: the pack by its key and the record by its
 # kind and slug, never an id. An import makes the link again where this
 # server has the pack and the record, and says how many it made. An older
-# Quest Board would bring every one of them in standing alone and say
+# Wayside Table would bring every one of them in standing alone and say
 # nothing, so the version says the file carries them and an older one refuses
 # it. See ``rules_archive``.
 #
 # 20 (#1095): a sheet holds no id of a pack or a record. A row from content,
 # a condition, a choice made from content and what creation and a level-up
 # kept each carry ``rule_ref`` where the two ids were, in the same words as
-# 19's. Not additive: an older Quest Board would store a row with no ids and
+# 19's. Not additive: an older Wayside Table would store a row with no ids and
 # no link and say nothing, where this one links it. See ``sheet_archive``.
 #
 # 21 (#126): the in-world calendar. ``world_calendar`` (name, source and the
@@ -109,23 +109,23 @@ router = APIRouter()
 # ``world_span_amount``, ``world_span_unit`` and ``world_past_midnight``; on
 # each wiki timeline event ``world_date`` and ``named_age``. No sort number
 # travels: an import works them out from the calendar it carries. Not
-# additive: an older Quest Board would import the campaign with no calendar and
+# additive: an older Wayside Table would import the campaign with no calendar and
 # no dates and say nothing, so the version says the file carries them and an
 # older one refuses it.
 #
 # Still 21, additively (#1491, Q286): each session's ``summary_versions`` and
 # ``transcript_versions``, every version oldest first (``text``, ``source``,
-# ``created_at``, ``author_member_key``). An older Quest Board ignores them and
+# ``created_at``, ``author_member_key``). An older Wayside Table ignores them and
 # imports the texts showing, as it always did. A version that is the text
 # showing carries ``current: true`` in place of ``text`` (#1652), which an older
-# Quest Board leaves unread: it records the text showing itself.
+# Wayside Table leaves unread: it records the text showing itself.
 #
 # Still 21, additively (#1653): ``campaign.setup_settings`` (every setting a
 # copy takes; a setup file always had it), ``is_one_shot``,
 # ``join_requires_approval`` and ``media_add_mode``; on a loot entry
 # ``holder_kind``, ``holder_entry_key``, ``holder_character``, ``party_key``
 # and ``entry_key``; on a gold entry ``party_key`` and ``character``. An older
-# Quest Board ignores them and imports what it always did.
+# Wayside Table ignores them and imports what it always did.
 EXPORT_SCHEMA_VERSION = "21"
 
 
@@ -275,7 +275,7 @@ async def build_campaign_export(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
 
     # ── Fetch all data ────────────────────────────────────────────────────────
@@ -769,7 +769,7 @@ async def build_campaign_export(
                 "character_sheet_notes": member.character_sheet_notes,
                 # Every character this member runs (#330). The flat
                 # character_* keys above stay populated from the active one so
-                # a v9 export still restores into an older Quest Board.
+                # a v9 export still restores into an older Wayside Table.
                 "characters": [
                     {
                         "name": c.name,
@@ -1295,7 +1295,7 @@ async def build_campaign_export(
             readme_lines += ["", campaign.description, ""]
         readme_lines += [
             "",
-            f"Exported from Quest Board — {len(non_cancelled)} session(s), "
+            f"Exported from Wayside Table — {len(non_cancelled)} session(s), "
             f"{len(approved_lore)} wiki entry/entries, {len(milestones)} milestone(s), "
             f"{len(npcs)} NPC(s).",
         ]
@@ -1305,7 +1305,7 @@ async def build_campaign_export(
         warning = versions_archive.readme_too_large(data)
         readme_lines += warning or [
             "",
-            "_This archive contains a `data.json` file that can be imported back into Quest Board._",
+            "_This archive contains a `data.json` file that can be imported back into Wayside Table._",
         ]
         entry_name = _entry_namer()
         if binned_pages:

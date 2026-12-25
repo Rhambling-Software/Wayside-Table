@@ -254,7 +254,7 @@ export function Preview({
       onAdded(card);
       setSaid(`${displayTitle(card)} added to the shelf.`);
     } catch {
-      setActError("Quest Board couldn’t add it to the shelf. Try again.");
+      setActError("Wayside Table couldn’t add it to the shelf. Try again.");
     } finally {
       setBusy(null);
     }
@@ -267,7 +267,7 @@ export function Preview({
       const card = await ensure();
       after?.(card);
     } catch {
-      setActError("Quest Board couldn’t add it to the shelf. Try again.");
+      setActError("Wayside Table couldn’t add it to the shelf. Try again.");
     } finally {
       setBusy(null);
     }

@@ -9,7 +9,7 @@ email option, ``users.digest_email_opt_in``).
 
 **Titles and links only.** A digest never carries a session's summary,
 transcript, description or any other content (D96: nothing of a session's
-content leaves Quest Board before a GM approves it, and even after approval
+content leaves Wayside Table before a GM approves it, and even after approval
 the digest is a pointer, not a copy — D152's rule for notification email,
 applied here too). A session is read for a title, a number, a time and a
 status; a test holds the line with a session that has a summary.
@@ -63,19 +63,19 @@ DIGEST_LOOKBACK = timedelta(days=7)
 #: The zone for someone who never set one.
 DIGEST_FALLBACK_ZONE = "UTC"
 
-SUBJECT = "[Quest Board] Your week ahead"
+SUBJECT = "[Wayside Table] Your week ahead"
 #: Where the footer sends somebody who wants out: the notification settings.
 SETTINGS_PATH = "/profile/notifications"
 
 H_UPCOMING = "Coming up"
 H_PLAYED = "Played this week"
 H_VOTE = "Waiting for your vote"
-BUTTON_LABEL = "Open Quest Board"
+BUTTON_LABEL = "Open Wayside Table"
 STOP_TEXT = "Stop these emails"
 UNSUBSCRIBE_TEXT = (
     "Change the day or turn the weekly digest off in Settings → Notifications"
 )
-WHY = "Sent by Quest Board because you asked for a weekly digest."
+WHY = "Sent by Wayside Table because you asked for a weekly digest."
 
 _RSVP_WORDS = {
     "yes": "you're in",

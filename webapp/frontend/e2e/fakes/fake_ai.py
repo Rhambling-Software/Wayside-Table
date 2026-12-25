@@ -1,6 +1,6 @@
 """Deterministic stand-ins for the Whisper server and the LLM (#726).
 
-The AI pipeline is the one part of Quest Board that is neither in this repo nor
+The AI pipeline is the one part of Wayside Table that is neither in this repo nor
 runnable on a CI runner: Whisper and the LLM live on a GPU box (repo
 ``CLAUDE.md``). A journey that ends "and the summary appeared" therefore needs
 something on the other end of those two HTTP calls, and this is it — one small
@@ -127,7 +127,7 @@ PREP = _load_fiction("prep")
 _MAX_RECORDED = 500
 _requests: list[dict[str, Any]] = []
 
-app = FastAPI(title="Quest Board e2e fake AI", docs_url=None, redoc_url=None)
+app = FastAPI(title="Wayside Table e2e fake AI", docs_url=None, redoc_url=None)
 
 
 def _record(kind: str, detail: dict[str, Any]) -> None:

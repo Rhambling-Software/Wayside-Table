@@ -570,17 +570,17 @@ def has_captured_audio(path: Path) -> bool:
         return True
 
 # Denial messages for /record start|stop. They are deliberately distinct: a
-# member must be able to tell "Quest Board says you're not the GM" apart from
-# "Quest Board couldn't be asked", because the second one is a fail-closed deny
+# member must be able to tell "Wayside Table says you're not the GM" apart from
+# "Wayside Table couldn't be asked", because the second one is a fail-closed deny
 # that a retry may resolve.
 DENIED_NOT_AUTHORIZED = (
     "Only the campaign GM or a member with **Manage Server** can start or stop "
     "a recording.\n\n"
-    "If you *are* the GM: Quest Board recognizes you here only once your Discord account is linked to your Quest Board account. Run `/link`, "
+    "If you *are* the GM: Wayside Table recognizes you here only once your Discord account is linked to your Wayside Table account. Run `/link`, "
     "finish it in the browser, then try again."
 )
 DENIED_UNVERIFIABLE = (
-    "I couldn't check your permission: either I can't reach Quest Board, or no campaign is linked to this server.\n\nIf this server is new, a GM needs to put this server's ID into the campaign's **Discord Server ID / Guild ID** field in Quest Board. Otherwise, try again in a minute."
+    "I couldn't check your permission: either I can't reach Wayside Table, or no campaign is linked to this server.\n\nIf this server is new, a GM needs to put this server's ID into the campaign's **Discord Server ID / Guild ID** field in Wayside Table. Otherwise, try again in a minute."
 )
 
 
@@ -606,7 +606,7 @@ def _unannounced_warning(session_title: str) -> str:
 # upload was attempted — hours later, with the audio already captured against
 # an id nothing would accept.
 SESSION_NOT_FOUND = (
-    "I couldn't find that session in Quest Board, so I haven't started recording.\n\n"
+    "I couldn't find that session in Wayside Table, so I haven't started recording.\n\n"
     "Pick the session from the list that appears as you type: `/record start` "
     "offers this server's upcoming and in-progress sessions."
 )
@@ -629,7 +629,7 @@ def retry_hint(bot, session_id) -> str:
     url = session_url(bot, session_id)
     if url:
         return f"A GM can retry processing from the session page: {url}"
-    return "A GM can retry processing from the session's page in Quest Board."
+    return "A GM can retry processing from the session's page in Wayside Table."
 
 
 def _started_at_stamp(state: dict) -> str:
@@ -1332,15 +1332,15 @@ class RecordingCog(commands.Cog, name="Recording"):
                 return SESSION_NOT_FOUND
             if exc.status_code == 409:
                 return user_message_for(exc)
-            log.warning("Could not tell Quest Board recording started for %s: %s", session_id, exc)
+            log.warning("Could not tell Wayside Table recording started for %s: %s", session_id, exc)
             return None
         except Exception as exc:
-            log.warning("Could not tell Quest Board recording started for %s: %s", session_id, exc)
+            log.warning("Could not tell Wayside Table recording started for %s: %s", session_id, exc)
             return None
         if started is None and not RecordingCog._told_old_backend:
             RecordingCog._told_old_backend = True
             log.info(
-                "Quest Board has no recording-started endpoint (an older backend): "
+                "Wayside Table has no recording-started endpoint (an older backend): "
                 "/record start will not mark sessions as being played."
             )
         return None
@@ -1351,7 +1351,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         """Return None if the invoker may control recording, else a denial message.
 
         Manage Server is checked first: it is local and free.  Otherwise the
-        invoker must be the verified-linked Quest Board GM of a campaign in this
+        invoker must be the verified-linked Wayside Table GM of a campaign in this
         guild, which costs one API call.  Any failure to resolve that — network
         error, no campaign linked — denies.
         """
@@ -1453,7 +1453,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             await interaction.response.defer(ephemeral=True, thinking=True)
 
             session_title = "Unknown session"
-            campaign_name = "Quest Board"
+            campaign_name = "Wayside Table"
             game_system: str | None = None
             session_number: int | None = None
             try:
@@ -1639,7 +1639,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # #843: the announcement itself now goes through
                 # ``interaction.channel`` rather than ``interaction.followup``,
                 # so this ephemeral defer would otherwise never be answered and
-                # Discord would leave "Quest Board is thinking…" on the GM's
+                # Discord would leave "Wayside Table is thinking…" on the GM's
                 # screen indefinitely (the same fix as record_stop, #393).
                 await self._tell_privately(
                     interaction, f"🔴 Recording **{session_title}** has started."
@@ -1725,7 +1725,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 raise RuntimeError(f"I couldn't join the voice channel. Details: {exc}") from exc
 
             session_title = "Unknown session"
-            campaign_name = "Quest Board"
+            campaign_name = "Wayside Table"
             game_system: str | None = None
             session_number: int | None = None
             try:
@@ -2163,13 +2163,13 @@ class RecordingCog(commands.Cog, name="Recording"):
             who = rec.started_by or "the GM"
             await self._stop_recording(guild.id, rec.text_channel)
             await interaction.followup.send(
-                f"⏹️ Stopped the test early. The results are with {who} in Quest Board.",
+                f"⏹️ Stopped the test early. The results are with {who} in Wayside Table.",
                 ephemeral=True,
             )
             return
         await self._stop_recording(guild.id, interaction.channel)
-        # A deferred interaction has to be answered or Discord leaves "Quest
-        # Board is thinking…" on screen for ever (#393). Only Discord's receipt:
+        # A deferred interaction has to be answered or Discord leaves "Wayside
+        # Table is thinking…" on screen for ever (#393). Only Discord's receipt:
         # the table hears what happened in the post that follows the handoff
         # (EX-012, EX-014), so this does not say it twice.
         await interaction.followup.send(STOPPING_RECEIPT, ephemeral=True)
@@ -2196,7 +2196,7 @@ class RecordingCog(commands.Cog, name="Recording"):
     async def _update_presence(self) -> None:
         """The bot's status line (D158): "Recording · /help" while any
         recording runs here, with no session and no time, since one status is
-        shown in every server the bot is in; otherwise "Quest Board · /help".
+        shown in every server the bot is in; otherwise "Wayside Table · /help".
 
         Best-effort: a status that failed to change must never stop a
         recording from starting or ending.
@@ -2555,7 +2555,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         await clear_active_recording(self._redis_url(), guild_id)
         title = state.get("session_title") or "that session"
         return (
-            f"No recording is running now. The recording of **{title}**{_started_at_stamp(state)} stopped when Quest Board's bot restarted.\n\nWhen the bot comes back, it picks up and processes any audio it already captured, so nothing is lost. {retry_hint(self.bot, state.get('session_id'))}"
+            f"No recording is running now. The recording of **{title}**{_started_at_stamp(state)} stopped when Wayside Table's bot restarted.\n\nWhen the bot comes back, it picks up and processes any audio it already captured, so nothing is lost. {retry_hint(self.bot, state.get('session_id'))}"
         )
 
     def _start_status_publisher(self, guild_id: int) -> None:
@@ -3093,7 +3093,7 @@ class _RecordingSession:
 #: /record stop's private reply: only Discord's receipt. The table hears what
 #: happened in the post that follows the handoff (EX-012).
 STOPPING_RECEIPT = (
-    "Stopping. I'll post in the channel once I've handed the audio to Quest Board."
+    "Stopping. I'll post in the channel once I've handed the audio to Wayside Table."
 )
 
 

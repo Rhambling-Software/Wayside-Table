@@ -2,10 +2,10 @@
   "format": "questboard-pack",
   "format_version": 1,
   "key": "qb-dnd5e-characters",
-  "name": "D&D 5e character essentials (Quest Board sample, SRD 5.2.1)",
+  "name": "D&D 5e character essentials (Wayside Table sample, SRD 5.2.1)",
   "version": "1",
   "system_key": "dnd5e",
-  "publisher": "Quest Board",
+  "publisher": "Wayside Table",
   "description": "A small, mechanics-only sample of SRD 5.2.1 character content — three classes, species and backgrounds, a handful of feats, equipment, spells and conditions — for tests, the journeys and the demo. Not the SRD starter: that is the pack a release builds.",
   "language": "en",
   "licence": {

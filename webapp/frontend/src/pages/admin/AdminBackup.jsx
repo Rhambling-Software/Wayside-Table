@@ -53,7 +53,7 @@ function LastRuns({ load }) {
   return (
     <Section title={<><Icon name="recap" /> The last runs</>}>
       {load.failed && (
-        <Banner kind="warn" title="Quest Board couldn’t load the last runs" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Wayside Table couldn’t load the last runs" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
       {!logs ? (
         !load.failed && <Busy>Loading…</Busy>
@@ -189,7 +189,7 @@ function BackupForm({ config: initial }) {
                 {form.remote && config.rclone_available === false && (
                   <>
                     {" "}
-                    <Icon name="warning" /> rclone isn’t installed in this image, so nothing will reach it. Quest Board is
+                    <Icon name="warning" /> rclone isn’t installed in this image, so nothing will reach it. Wayside Table is
                     making only the copy on this machine.
                   </>
                 )}
@@ -255,7 +255,7 @@ export default function AdminBackup() {
       lead="A copy of everything, made on a schedule. A backup that only lives on this machine dies with it."
     >
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

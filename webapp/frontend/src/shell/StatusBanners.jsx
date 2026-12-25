@@ -22,7 +22,7 @@ import { useAppUpdate } from "../pwaUpdate.js";
 import { hasTypedText, hasUnsavedWork } from "../hooks/unsavedWork.js";
 import { clearUpdatedFlag, peekUpdatedFlag, useAutoUpdate } from "./autoUpdate.js";
 
-/** UP4: how long "Quest Board was updated." stays after an automatic update. */
+/** UP4: how long "Wayside Table was updated." stays after an automatic update. */
 export const UPDATED_NOTICE_MS = 5000;
 
 /**
@@ -52,15 +52,15 @@ export function StatusBanners({ className, pathname, liveSessionId }) {
     <div className={className}>
       {!online && (
         <Banner kind="warn" title="You’re offline">
-          Quest Board can’t load or save anything until you’re back online. What you see was already on
+          Wayside Table can’t load or save anything until you’re back online. What you see was already on
           screen.
         </Banner>
       )}
-      {justUpdated && <Banner kind="quiet" title="Quest Board was updated" />}
+      {justUpdated && <Banner kind="quiet" title="Wayside Table was updated" />}
       {showBanner && (
         <Banner
           kind="quiet"
-          title="Quest Board has been updated"
+          title="Wayside Table has been updated"
           actions={
             <Button size="sm" onClick={reload}>
               Reload the page

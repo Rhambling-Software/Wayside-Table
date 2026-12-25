@@ -263,7 +263,7 @@ function MergeNotes({ source, targets, onClose, onDone }) {
   const loading = note.status === "idle" || note.busy;
   const into = targets.find((t) => t.id === target);
   const why = loading
-    ? "Quest Board is still loading the note."
+    ? "Wayside Table is still loading the note."
     : !target
       ? "Choose a session to move it into."
       : !text.trim()
@@ -315,7 +315,7 @@ function MergeNotes({ source, targets, onClose, onDone }) {
       </Select>
       {move.failed ? (
         <p className="form__err" role="alert">
-          <Icon name="warning" /> Quest Board couldn’t move the notes. Nothing changed. Try again.
+          <Icon name="warning" /> Wayside Table couldn’t move the notes. Nothing changed. Try again.
         </p>
       ) : (
         !loading &&
@@ -535,7 +535,7 @@ export default function Sessions() {
       {list.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load the sessions"
+          title="Wayside Table couldn’t load the sessions"
           actions={
             <Button size="sm" onClick={() => runList(id)}>
               Try again
@@ -576,7 +576,7 @@ export default function Sessions() {
                 is a thing said once and not a state of this list. */}
             {seriesMade && (
               <Banner kind="quiet" title="Series made">
-                Quest Board adds its sessions here, 2 ahead at a time.
+                Wayside Table adds its sessions here, 2 ahead at a time.
               </Banner>
             )}
 
@@ -596,7 +596,7 @@ export default function Sessions() {
             {act.failed && (
               <Banner
                 kind="warn"
-                title="Quest Board couldn’t update the session"
+                title="Wayside Table couldn’t update the session"
                 actions={
                   <Button size="sm" onClick={act.retry}>
                     Try again
@@ -649,7 +649,7 @@ export default function Sessions() {
             {more.failed && (
               <Banner
                 kind="warn"
-                title="Quest Board couldn’t load the rest of the list"
+                title="Wayside Table couldn’t load the rest of the list"
                 actions={
                   <Button size="sm" onClick={more.retry}>
                     Try again

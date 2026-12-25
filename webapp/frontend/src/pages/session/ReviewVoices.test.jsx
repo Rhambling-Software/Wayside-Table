@@ -217,7 +217,7 @@ describe("the words", () => {
     const s = transcriptState(SESSION, { isGm: true, members: MEMBERS, now: Date.parse("2026-12-15T12:00:00Z") });
     expect(s.key).toBe("naming");
     expect(s.title).toBe("Waiting for Dana to name the voices");
-    expect(s.body).toMatch(/Quest Board writes the summary once the voices are named\.$/);
+    expect(s.body).toMatch(/Wayside Table writes the summary once the voices are named\.$/);
     expect(transcriptState(SESSION, { isGm: false, members: MEMBERS, now: Date.now() })?.key).not.toBe("naming");
     expect(waitingForVoices({ ...SESSION, voices_named_at: "x" })).toBe(false);
     expect(waitingForVoices({ ...SESSION, summary: "s" })).toBe(false);

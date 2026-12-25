@@ -2,7 +2,7 @@
 
 The site runs behind a reverse proxy at ``/feedback/``, so a root-relative link
 (``href="/mockups/a"``) leaves the site altogether and lands in whatever else
-the host serves. On questboard-dev that is the Quest Board app, which sends a
+the host serves. On questboard-dev that is the Wayside Table app, which sends a
 signed-out reader to its login page. That is exactly how round two's design
 links broke, and every route test still passed, because a test client requests
 paths directly and never follows a link a person would click.
@@ -64,7 +64,7 @@ def client():
 def test_a_trailing_slash_redirects_relatively(client, path, location):
     # Relative, so the browser resolves it against the /feedback/... URL it
     # actually requested. An absolute Location built from the proxy-stripped
-    # path is what sent readers to the Quest Board login page.
+    # path is what sent readers to the Wayside Table login page.
     r = client.get(path, follow_redirects=False)
     assert r.status_code == 307
     assert r.headers["location"] == location

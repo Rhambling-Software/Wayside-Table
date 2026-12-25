@@ -79,7 +79,7 @@ async def test_the_poll_says_what_removing_a_reaction_does(
     assert "Taking a reaction off means that time doesn't" in said
     # And where the answer the reactions cannot express actually lives.
     assert "maybe" in said.lower()
-    assert "Quest Board" in said
+    assert "Wayside Table" in said
 
 
 # ── Confirming a session closes its poll ──────────────────────────────────────
@@ -335,7 +335,7 @@ async def test_put_vote_raises_voting_closed_on_409():
 
     # It is a QuestBoardApiError (#373), so it carries the backend's own words
     # in `detail` and renders through the shared `user_message_for` — which is
-    # what the bot posts. `str(exc)` is "HTTP 409 from Quest Board: …" and is
+    # what the bot posts. `str(exc)` is "HTTP 409 from Wayside Table: …" and is
     # for the log, not the channel.
     from questboard_bot.api_client import QuestBoardApiError, user_message_for
 

@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session as OrmSession
 
 logger = logging.getLogger(__name__)
 
-#: The version kinds that are a build change made in Quest Board.
+#: The version kinds that are a build change made in Wayside Table.
 SENDING_KINDS = frozenset({"save", "level_up", "restore", "import", "conversion"})
 #: A version Foundry caused: the sheet is left alone for that commit.
 FOUNDRY_KINDS = frozenset({"foundry"})

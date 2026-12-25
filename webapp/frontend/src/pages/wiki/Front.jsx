@@ -112,7 +112,7 @@ function RecentChanges({ campaignId, recent, members }) {
   if (recent.status === "idle" || recent.busy) return <Busy>Loading…</Busy>;
   if (recent.failed) {
     return (
-      <Banner kind="warn" title="Quest Board couldn’t load recent changes" actions={<Button size="sm" onClick={recent.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table couldn’t load recent changes" actions={<Button size="sm" onClick={recent.retry}>Try again</Button>}>
         Nothing in the wiki has been lost.
       </Banner>
     );
@@ -319,7 +319,7 @@ export default function Front() {
         setSuggestions(s ?? []);
         setProposalsError(null);
       })
-      .catch(() => setProposalsError("Quest Board couldn’t load suggested wiki updates."));
+      .catch(() => setProposalsError("Wayside Table couldn’t load suggested wiki updates."));
     loadHealth();
   }, [campaignId, gm, loadHealth]);
 

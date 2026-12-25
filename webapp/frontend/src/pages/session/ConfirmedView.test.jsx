@@ -179,7 +179,7 @@ describe("just confirmed from penciled in", () => {
     expect(await screen.findByText("Confirmed", { selector: ".banner__t" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The 3 answers you had while it was penciled in carry over. Quest Board is asking everyone else now.",
+        "The 3 answers you had while it was penciled in carry over. Wayside Table is asking everyone else now.",
       ),
     ).toBeInTheDocument();
   });
@@ -193,7 +193,7 @@ describe("just confirmed from penciled in", () => {
     renderPage();
     expect(
       await screen.findByText(
-        "The 1 answer you had while it was penciled in carries over. Quest Board is asking everyone else now.",
+        "The 1 answer you had while it was penciled in carries over. Wayside Table is asking everyone else now.",
       ),
     ).toBeInTheDocument();
   });
@@ -315,7 +315,7 @@ describe("when", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Move the session" }));
     const form = screen.getByRole("form", { name: "Move it to" });
-    expect(form).toHaveTextContent("Quest Board tells everyone who has answered and asks them again.");
+    expect(form).toHaveTextContent("Wayside Table tells everyone who has answered and asks them again.");
     fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-09-22" } });
     await userEvent.click(within(form).getByRole("button", { name: "Move the session" }));
     await waitFor(() =>
@@ -350,7 +350,7 @@ describe("are you in?", () => {
     const group = await within(who).findByRole("group", { name: "Are you in?" });
     await userEvent.click(within(group).getByRole("button", { name: "No" }));
     const alert = await within(who).findByRole("alert");
-    expect(alert).toHaveTextContent("Quest Board couldn’t save your answer");
+    expect(alert).toHaveTextContent("Wayside Table couldn’t save your answer");
     expect(alert).toHaveTextContent("It still says what it said before.");
     expect(within(group).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -372,7 +372,7 @@ describe("are you in?", () => {
     sessionsApi.fetchRsvps.mockRejectedValue(new ApiError("Nope", 500));
     renderPage();
     const who = await section("Are you in?");
-    expect(await within(who).findByText("Quest Board couldn’t load who is coming")).toBeInTheDocument();
+    expect(await within(who).findByText("Wayside Table couldn’t load who is coming")).toBeInTheDocument();
     expect(within(who).getByText("The rest of this page is fine.")).toBeInTheDocument();
   });
 });
@@ -497,7 +497,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Mark as played" }));
     const dialog = screen.getByRole("dialog", { name: "Mark Session 14 as played?" });
     expect(dialog).toHaveTextContent(
-      "It moves to Played, and Quest Board stops asking who’s in. Quest Board processes any recording as usual.",
+      "It moves to Played, and Wayside Table stops asking who’s in. Wayside Table processes any recording as usual.",
     );
     sessionsApi.fetchSession.mockResolvedValue(confirmedSession({ status: "completed", my_role: "gm" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Mark as played" }));
@@ -518,7 +518,7 @@ describe("Manage, for the GM", () => {
     );
     const alerts = await screen.findAllByRole("alert");
     const failed = alerts.find((a) => a.textContent.includes("couldn’t mark Session 14 as played"));
-    expect(failed).toHaveTextContent("Quest Board couldn’t mark Session 14 as played");
+    expect(failed).toHaveTextContent("Wayside Table couldn’t mark Session 14 as played");
     expect(failed).toHaveTextContent("It’s still confirmed, and nothing changed. Try again.");
   });
 
@@ -543,7 +543,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back to a vote" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
     // Five answered, Dana among them.
-    expect(dialog).toHaveTextContent("Quest Board deletes the 5 answers you already have");
+    expect(dialog).toHaveTextContent("Wayside Table deletes the 5 answers you already have");
     expect(within(dialog).queryByRole("button", { name: "add a time instead" })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
     await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalled());

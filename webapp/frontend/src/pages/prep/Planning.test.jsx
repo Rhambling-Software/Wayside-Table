@@ -210,7 +210,7 @@ describe("Planning (PREP-4)", () => {
   it("says it would not load, with Try again", async () => {
     planningApi.fetchPlanning.mockRejectedValueOnce(new ApiError("Server error", 500));
     renderAt();
-    expect(await screen.findByText("Quest Board couldn’t load Planning")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load Planning")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The Amberwake Accord · for the GM")).toBeInTheDocument();
   });
@@ -253,7 +253,7 @@ describe("Story arcs (IS-351)", () => {
     await userEvent.type(title, "The half key");
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Where it stands" }), "active");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Quest Board couldn’t save the arc")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t save the arc")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("The half key");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(planningApi.updateArc).toHaveBeenLastCalledWith("c-1", "a2", { title: "The half key", status: "active", notes: null });
@@ -270,7 +270,7 @@ describe("Story arcs (IS-351)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(planningApi.updateArc.mock.lastCall[2]).toMatchObject({ notes: "Mine", expected_updated_at: at(1) });
     expect(await screen.findByText("Someone else changed this arc while you were editing")).toBeInTheDocument();
-    expect(screen.queryByText("Quest Board couldn’t save the arc")).toBeNull();
+    expect(screen.queryByText("Wayside Table couldn’t save the arc")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Mine");
 
     await userEvent.click(screen.getByRole("button", { name: "Load their changes" }));
@@ -317,7 +317,7 @@ describe("Story arcs (IS-351)", () => {
     planningApi.reorderArcs.mockRejectedValue(new ApiError("Those are not this campaign's arcs.", 422));
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Move The Tidewatch ledger down" }));
-    expect(await screen.findByText("Quest Board couldn’t move “The Tidewatch ledger”")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t move “The Tidewatch ledger”")).toBeInTheDocument();
     expect(screen.getByText(/Those are not this campaign's arcs\./)).toBeInTheDocument();
     expect(screen.queryByText(/still here/)).not.toBeInTheDocument();
   });

@@ -61,13 +61,13 @@ afterEach(() => {
 });
 
 describe("Licences and notices", () => {
-  it("says what Quest Board is and is not, and names nothing loaded here (D64)", async () => {
+  it("says what Wayside Table is and is not, and names nothing loaded here (D64)", async () => {
     renderPage();
 
     expect(
       screen.getByRole("heading", { level: 1, name: "Licenses and notices" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Quest Board does not come with game rules/)).toBeInTheDocument();
+    expect(screen.getByText(/Wayside Table does not come with game rules/)).toBeInTheDocument();
     await screen.findByRole("link", { name: "notices@amberwake.example" });
 
     // The reversal is the page: no list, no packs, no publishers. (The page,
@@ -116,11 +116,11 @@ describe("Licences and notices", () => {
     expect(await screen.findByText("Include the pack’s name.")).toBeInTheDocument();
   });
 
-  it("points at the project for Quest Board's own licence", async () => {
+  it("points at the project for Wayside Table's own licence", async () => {
     renderPage();
 
     const link = await screen.findByRole("link", { name: "the project" });
-    expect(link).toHaveAttribute("href", expect.stringContaining("Quest-Board"));
+    expect(link).toHaveAttribute("href", expect.stringContaining("Wayside-Table"));
   });
 
 });

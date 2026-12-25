@@ -35,12 +35,12 @@ async def get_calendar_feed(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that calendar feed. Copy the feed link from your Profile again.",
+            detail="Wayside Table can't find that calendar feed. Copy the feed link from your Profile again.",
         )
 
     ics = await calendar_service.build_feed_for_user(db, user.id)
     return Response(
         content=ics,
         media_type="text/calendar; charset=utf-8",
-        headers={"Content-Disposition": 'inline; filename="quest-board.ics"'},
+        headers={"Content-Disposition": 'inline; filename="wayside-table.ics"'},
     )

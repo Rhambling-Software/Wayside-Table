@@ -216,7 +216,7 @@ export default function AdminIndex() {
       {overview.failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load this server’s status"
+          title="Wayside Table couldn’t load this server’s status"
           actions={
             <Button size="sm" onClick={overview.retry}>
               Try again

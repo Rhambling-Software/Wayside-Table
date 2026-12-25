@@ -73,12 +73,12 @@ async def conflict(
     elif shaped.updated_by.id == actor.id:
         detail = (
             "You saved this note somewhere else while you were writing — "
-            "from Discord, or another tab. Quest Board didn't save over it."
+            "from Discord, or another tab. Wayside Table didn't save over it."
         )
     else:
         detail = (
             f"{shaped.updated_by.name} saved this note while you were writing. "
-            "Quest Board didn't save over it."
+            "Wayside Table didn't save over it."
         )
     return JSONResponse(
         status_code=status.HTTP_409_CONFLICT,

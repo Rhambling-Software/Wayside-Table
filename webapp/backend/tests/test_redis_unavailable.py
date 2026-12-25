@@ -29,7 +29,7 @@ async def test_a_redis_blip_on_the_session_read_is_a_503_to_try_again(
     assert response.status_code == 503
     assert response.headers["retry-after"] == "2"
     assert response.json() == {
-        "detail": "Quest Board is briefly unavailable. Try again in a moment."
+        "detail": "Wayside Table is briefly unavailable. Try again in a moment."
     }
     # No internals leak into the answer.
     assert "redis" not in response.text.lower()

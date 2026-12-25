@@ -139,7 +139,7 @@ describe("answering", () => {
 
     const alert = await within(grid()).findByRole("alert");
     expect(alert).toHaveTextContent(
-      `Quest Board couldn’t save your answer for ${new Date(MON).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`,
+      `Wayside Table couldn’t save your answer for ${new Date(MON).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`,
     );
     expect(alert).toHaveTextContent("It still shows what it was before. Your other answers are fine.");
     // It still shows what it was.
@@ -226,7 +226,7 @@ describe("the GM's slate", () => {
     );
     const dialog = screen.getByRole("dialog", { name: /from the vote\?$/ });
     expect(dialog).toHaveTextContent(
-      "Quest Board deletes the 4 answers already given for it. The other times keep theirs.",
+      "Wayside Table deletes the 4 answers already given for it. The other times keep theirs.",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove the time" }));
     await waitFor(() => expect(sessionsApi.removeTimeslot).toHaveBeenCalledWith("s-14", "t-sat"));

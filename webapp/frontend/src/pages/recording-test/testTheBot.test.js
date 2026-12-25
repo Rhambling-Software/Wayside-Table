@@ -63,7 +63,7 @@ describe("heardSentence", () => {
   it("names who spoke, who was silent, and counts who is not linked", () => {
     const heard = { speakers: [{ name: "Dana" }, { name: "Priya" }], silent: ["Marcus"], unlinked: 1 };
     expect(heardSentence(heard, { verb: "Hears" })).toBe(
-      "Hears Dana and Priya · Marcus is in the channel but silent · someone not linked to Quest Board",
+      "Hears Dana and Priya · Marcus is in the channel but silent · someone not linked to Wayside Table",
     );
   });
 

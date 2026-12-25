@@ -201,7 +201,7 @@ export function PlanSection({
       {!pending && failed && (
         <Banner
           kind="warn"
-          title="Quest Board couldn’t draft the plan"
+          title="Wayside Table couldn’t draft the plan"
           actions={
             <Button size="sm" busy={drafting} onClick={onDraft}>
               Try again

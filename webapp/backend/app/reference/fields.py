@@ -14,7 +14,7 @@ authoritative list of what each definition reads is in
 ``app/sheets/builtin/dnd5e/README.md`` and the PF2e definition's fixtures;
 the table below is the subset that can be checked without knowing which
 system the pack is for. Keys it does not know pass through untouched — a
-pack for a system Quest Board has never heard of may carry anything.
+pack for a system Wayside Table has never heard of may carry anything.
 
 A failure is never a rejection. :func:`check` returns the problem and the
 pipeline keeps the record, with its fields demoted to

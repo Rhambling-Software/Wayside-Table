@@ -10,7 +10,7 @@
  *   the body    the page, in a card at reading width
  *   the footer  the version, and the doors that are nowhere else
  *
- *   <PublicPage head="Sign in">…</PublicPage>          Quest Board › Sign in
+ *   <PublicPage head="Sign in">…</PublicPage>          Wayside Table › Sign in
  *   <PublicPage>…</PublicPage>                         the wordmark
  *   <PublicPage head={<header className="pnav">…} wide>  the front door
  *
@@ -92,15 +92,15 @@ function useHome() {
  *
  * It was a link only on shared analytics and in the crumb heads, so the pages
  * with the plain wordmark — Accessibility, Privacy, Licences & notices, the
- * invitation, the stops — had no way back into Quest Board at all but the
+ * invitation, the stops — had no way back into Wayside Table at all but the
  * browser's own button. The name says where it goes, since two words of a
  * logo do not.
  */
 export function Wordmark({ className = "pbrand" }) {
   const home = useHome();
   return (
-    <a className={className} href={home} aria-label="Quest Board, home">
-      Quest <b>Board</b>
+    <a className={className} href={home} aria-label="Wayside Table, home">
+      Wayside <b>Table</b>
     </a>
   );
 }
@@ -108,13 +108,13 @@ export function Wordmark({ className = "pbrand" }) {
 function Head({ head }) {
   const home = useHome();
   if (head === "brand") return <Wordmark />;
-  // A crumb label: "Quest Board › Sign in", with the wordmark as the way back
+  // A crumb label: "Wayside Table › Sign in", with the wordmark as the way back
   // (D62, D109). Read the same way the app bar's breadcrumb is.
   if (typeof head === "string") {
     return (
       <nav className="pcrumb" aria-label="Breadcrumb">
-        <a href={home} aria-label="Quest Board, home">
-          <b>Quest Board</b>
+        <a href={home} aria-label="Wayside Table, home">
+          <b>Wayside Table</b>
         </a>
         <span aria-hidden="true">›</span>
         <span aria-current="page">{head}</span>

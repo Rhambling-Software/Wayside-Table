@@ -488,7 +488,7 @@ describe("Storyline · it would not load (WK-028)", () => {
     api.fetchStoryline.mockRejectedValue(broke());
     renderPage();
 
-    const banner = await screen.findByText("Quest Board couldn’t load the storyline");
+    const banner = await screen.findByText("Wayside Table couldn’t load the storyline");
     expect(banner.closest(".banner")).toHaveTextContent("Nothing is lost.");
     expect(screen.queryByText(/No story yet/)).toBeNull();
     // An error in one half never takes the other with it.
@@ -500,7 +500,7 @@ describe("Storyline · it would not load (WK-028)", () => {
     api.fetchStoryline.mockRejectedValueOnce(broke()).mockResolvedValue(storyline());
     renderPage();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load the storyline")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t load the storyline")).closest(".banner");
     await user.click(within(banner).getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
   });
@@ -570,7 +570,7 @@ describe("Storyline · editing it (WK-019, WK-020, CA-072)", () => {
     await user.type(screen.getByLabelText("The story"), " And then.");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("Quest Board couldn’t save the story")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t save the story")).toBeInTheDocument();
     expect(screen.getByLabelText("The story")).toHaveValue(`${STORY} And then.`);
     expect(screen.getByRole("button", { name: "Save again" })).toBeInTheDocument();
   });
@@ -612,7 +612,7 @@ describe("Storyline · adding to it (WK-014, WK-015, WK-018)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Add a chapter" }));
-    const banner = (await screen.findByText("Quest Board couldn’t write chapter 5")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t write chapter 5")).closest(".banner");
     expect(banner).toHaveTextContent("The story is as it was.");
   });
 
@@ -744,7 +744,7 @@ describe("Storyline · the timeline, empty and unwell (CA-189)", () => {
     api.fetchTimeline.mockRejectedValueOnce(broke()).mockResolvedValue(TIMELINE);
     renderPage();
 
-    const banner = (await screen.findByText("Quest Board couldn’t load the timeline")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t load the timeline")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing is lost.");
     expect(screen.getByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
 
@@ -812,7 +812,7 @@ describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
     await user.type(screen.getByLabelText("Milestone"), "They reach Kettlebridge");
     await user.click(screen.getByRole("button", { name: "Add it" }));
 
-    expect(await screen.findByText("Quest Board couldn’t add the milestone")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t add the milestone")).toBeInTheDocument();
     expect(screen.getByLabelText("Milestone")).toHaveValue("They reach Kettlebridge");
   });
 
@@ -917,7 +917,7 @@ describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
     const row = (await screen.findByText("The split key turns up")).closest("li");
     await user.click(within(row).getByRole("button", { name: "Remove" }));
 
-    const banner = (await screen.findByText("Quest Board couldn’t remove the milestone")).closest(".banner");
+    const banner = (await screen.findByText("Wayside Table couldn’t remove the milestone")).closest(".banner");
     expect(banner).toHaveTextContent("It is still on the timeline.");
   });
 });

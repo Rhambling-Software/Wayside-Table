@@ -193,7 +193,7 @@ function NewLink({ onCreate, busy, failed, onRetry }) {
       </FormTwo>
       {failed && (
         <InlineError onRetry={onRetry}>
-          Quest Board couldn’t make the link.
+          Wayside Table couldn’t make the link.
         </InlineError>
       )}
       <FormActions>
@@ -287,7 +287,7 @@ function Invites({ campaignId, campaign }) {
           )}
           {approve.failed && (
             <InlineError onRetry={approve.retry}>
-              Quest Board couldn’t save that. Joining works as before.
+              Wayside Table couldn’t save that. Joining works as before.
             </InlineError>
           )}
         </Section>
@@ -318,7 +318,7 @@ function Invites({ campaignId, campaign }) {
           {links.failed && (
             <Banner
               kind="warn"
-              title="Quest Board couldn’t load the links"
+              title="Wayside Table couldn’t load the links"
               actions={
                 <Button size="sm" onClick={links.retry}>
                   Try again
@@ -348,7 +348,7 @@ function Invites({ campaignId, campaign }) {
           )}
           {remove.failed && (
             <InlineError onRetry={remove.retry}>
-              Quest Board couldn’t remove that link. It’s still listed.
+              Wayside Table couldn’t remove that link. It’s still listed.
             </InlineError>
           )}
         </Section>
@@ -390,7 +390,7 @@ function Invites({ campaignId, campaign }) {
         onConfirm={() => revoke.run(asking)}
       >
         {revoke.failed && (
-          <InlineError>Quest Board couldn’t revoke that link. It still works.</InlineError>
+          <InlineError>Wayside Table couldn’t revoke that link. It still works.</InlineError>
         )}
       </Modal>
     </>

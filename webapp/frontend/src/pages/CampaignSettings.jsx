@@ -118,7 +118,7 @@ function CouldNotLoad({ onRetry }) {
   return (
     <Banner
       kind="warn"
-      title="Quest Board couldn’t load this campaign"
+      title="Wayside Table couldn’t load this campaign"
       actions={
         <Button size="sm" onClick={onRetry}>
           Try again

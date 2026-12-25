@@ -316,7 +316,7 @@ async def answer_email(
     if body.rsvp not in _RSVP_VALUES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Quest Board doesn't recognize that answer. Use one of the buttons in the email.",
+            detail="Wayside Table doesn't recognize that answer. Use one of the buttons in the email.",
         )
     user, session, state = await _answer_context(db, body.t)
     if state != "open":
@@ -327,7 +327,7 @@ async def answer_email(
         )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"{why}, so Quest Board didn't record your answer.",
+            detail=f"{why}, so Wayside Table didn't record your answer.",
         )
     await attendance_service.upsert_rsvp(db, session.id, user.id, RsvpStatus(body.rsvp))
     return AnswerResponse(session_number=session.number, rsvp=body.rsvp)

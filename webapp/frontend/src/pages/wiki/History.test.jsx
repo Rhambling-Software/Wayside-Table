@@ -95,7 +95,7 @@ describe("the list while it is read again (#1723)", () => {
     show();
     await screen.findByText("An older bio.");
     await userEvent.click(screen.getByRole("button", { name: "Put back" }));
-    expect(await screen.findByText("Quest Board couldn’t load history")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load history")).toBeInTheDocument();
     expect(screen.getByText("The list below may be out of date.")).toBeInTheDocument();
     expect(screen.getByText("An older bio.")).toBeInTheDocument();
   });

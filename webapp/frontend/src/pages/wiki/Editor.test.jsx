@@ -216,9 +216,9 @@ describe("Editor — a save refused for a blank box (#1723)", () => {
 
 describe("Editor — someone else saved (IS-049)", () => {
   const conflict = (current) =>
-    Object.assign(new Error("Dana saved this page while you were editing. Quest Board didn't save over it."), {
+    Object.assign(new Error("Dana saved this page while you were editing. Wayside Table didn't save over it."), {
       status: 409,
-      body: { detail: "Dana saved this page while you were editing. Quest Board didn't save over it.", current },
+      body: { detail: "Dana saved this page while you were editing. Wayside Table didn't save over it.", current },
     });
 
   it("shows both, and Keep mine saves her copy again over the version she has now seen", async () => {

@@ -56,7 +56,7 @@ async def get_current_user(
     if not cookie_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Sign in to Quest Board to continue.",
+            detail="Sign in to Wayside Table to continue.",
         )
 
     user_id = await get_session(cookie_token)
@@ -71,7 +71,7 @@ async def get_current_user(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Quest Board can't find that person. Check the link and try again.",
+            detail="Wayside Table can't find that person. Check the link and try again.",
         )
     keep_signed_in(connection, cookie_token)
     # Inject user_id into log context so all downstream log records include it.
@@ -120,7 +120,7 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     if deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that campaign. Check the link and try again.",
+            detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
 
 
@@ -277,7 +277,7 @@ async def get_session_for_member(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(
@@ -320,7 +320,7 @@ async def get_session_for_gm(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quest Board can't find that session. Check the link and try again.",
+            detail="Wayside Table can't find that session. Check the link and try again.",
         )
     await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(

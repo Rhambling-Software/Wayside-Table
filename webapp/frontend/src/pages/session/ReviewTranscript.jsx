@@ -112,7 +112,7 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
                 title={
                   conflict
                     ? "The session changed while you were editing"
-                    : "Quest Board couldn’t save the transcript"
+                    : "Wayside Table couldn’t save the transcript"
                 }
                 actions={
                   conflict ? (
@@ -150,7 +150,7 @@ export default function ReviewTranscript({ session, members, canEdit, canName = 
         ) : (
           <>
             {pick.problem && (
-              <Banner kind="warn" className="sess-rev__failed" title="Quest Board couldn’t save that name">
+              <Banner kind="warn" className="sess-rev__failed" title="Wayside Table couldn’t save that name">
                 {pick.problem}
               </Banner>
             )}

@@ -116,7 +116,7 @@ test("create makes a GM-only flagged journal in the folder, then the actor with 
   assert.deepEqual(j.ownership, { default: 0 });
   assert.equal(j.folder, "FOLDER1");
   assert.equal(j.pages.length, 1);
-  assert.equal(j.pages[0].name, "Quest Board");
+  assert.equal(j.pages[0].name, "Wayside Table");
   assert.equal(j.pages[0].text.content, "<p>Hi</p>");
   assert.deepEqual(j.flags["quest-board"], { link: "L1", command: "c1" });
   assert.equal(w.creates[0].flags["quest-board"].journal, "JournalEntry.J1");

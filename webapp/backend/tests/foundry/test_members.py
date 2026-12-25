@@ -445,7 +445,7 @@ async def test_refresh_202_sets_the_key_and_nudges(
     r = await gm_client.post(url(pf2e_campaign, "/actors/refresh"))
     assert r.status_code == 202
     assert r.json() == {
-        "detail": "Quest Board asked the Foundry world for its characters."
+        "detail": "Wayside Table asked the Foundry world for its characters."
     }
     key = foundry_members.want_actors_key(pf2e_campaign.id)
     assert key in env.redis.strings and env.redis.expires[key] == 300

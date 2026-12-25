@@ -86,7 +86,7 @@ async def test_the_task_writes_the_records_and_lands_on_active(
     names = set((await task_db.execute(select(ReferenceEntry.name))).scalars().all())
     assert names == {"Gloomfen Warden", "Cinder Moth"}
 
-    # Quest Board does not keep a copy of what was uploaded.
+    # Wayside Table does not keep a copy of what was uploaded.
     assert not staged.exists()
 
 

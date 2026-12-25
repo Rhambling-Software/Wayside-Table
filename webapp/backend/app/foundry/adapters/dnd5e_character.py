@@ -1,4 +1,4 @@
-"""The dnd5e character map: a Foundry actor ⇄ a Quest Board sheet (#1399).
+"""The dnd5e character map: a Foundry actor ⇄ a Wayside Table sheet (#1399).
 
 Contract: ``docs/design/foundry-dnd5e.md`` §5–§7. The counterpart of
 :mod:`app.foundry.adapters.pf2e_character`, with the same public names, so
@@ -534,7 +534,7 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-# ── The documents Quest Board sends ──────────────────────────────────────────
+# ── The documents Wayside Table sends ──────────────────────────────────────────
 
 #: A sheet list → the kind of lookup the module makes for a row of it.
 LOOKUP_TYPES = {
@@ -847,8 +847,8 @@ SINGLE_LISTS = ("class", "species", "background")
 def what_a_send_changes(
     lines: list[dict[str, Any]], foundry_build: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """The first-link preview held to what "Keep Quest Board's" really writes
-    to an actor Quest Board did not make: a class, species or background
+    """The first-link preview held to what "Keep Wayside Table's" really writes
+    to an actor Wayside Table did not make: a class, species or background
     already there is kept (one is never stacked beside another), and rows
     only Foundry has stay."""
     have = foundry_build.get("lists") or {}
@@ -873,7 +873,7 @@ def what_a_send_changes(
 def compendium_for_item(source_ref: Mapping[str, Any] | None) -> dict[str, str] | None:
     """``{"pack": "dnd5e.<pack>", "id": "<id>"}`` for a rules record imported
     from a dnd5e Foundry pack (``source_ref`` ``{format: "foundry", id,
-    path}``), or None. Quest Board's own SRD starter is not from Foundry, so
+    path}``), or None. Wayside Table's own SRD starter is not from Foundry, so
     its rows have none and are looked up by name."""
     if not isinstance(source_ref, Mapping) or source_ref.get("format") != "foundry":
         return None

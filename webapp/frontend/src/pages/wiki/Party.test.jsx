@@ -517,7 +517,7 @@ describe("The party, as the GM", () => {
   it("says so when a section did not load, and keeps the rest", async () => {
     loot.fetchLoot.mockRejectedValue(new Error("no"));
     renderPage();
-    expect(await screen.findByText("Quest Board couldn’t load what the party carries")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load what the party carries")).toBeInTheDocument();
     expect(screen.getByText("480 XP")).toBeInTheDocument();
   });
 });

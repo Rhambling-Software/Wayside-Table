@@ -11,8 +11,8 @@ memory from within Discord:
                    the GM can read them (D97)
   /ask <question>— answer a question using campaign session history
 
-/note and /ask require the user to have linked their Discord account to Quest
-Board via /link.  /note and /ask also require the Quest Board backend endpoints
+/note and /ask require the user to have linked their Discord account to Wayside
+Table via /link.  /note and /ask also require the Wayside Table backend endpoints
 added in v0.9.0 and v0.10.0 respectively — until those are deployed the
 commands will return a clear "not yet available" message rather than crashing.
 """
@@ -51,7 +51,7 @@ _COLOR_QUEST = 0xE67E22     # Orange — quest log
 # and gives the GM nothing to act on. Naming the exact field and quoting the
 # guild's own id makes the fix a copy-paste.
 NO_CAMPAIGN_LINKED = (
-    "This server isn't connected to a Quest Board campaign. A GM connects it in the campaign's Settings → Discord."
+    "This server isn't connected to a Wayside Table campaign. A GM connects it in the campaign's Settings → Discord."
 )
 
 
@@ -117,7 +117,7 @@ def _source_footer(sources: list[dict]) -> str:
 
     *sources* is every session fed to the model as context, in the order the
     backend sent them — not what the model claims it drew on, which only
-    Quest Board can say reliably.
+    Wayside Table can say reliably.
     """
     numbers = [str(s["number"]) for s in sources if s.get("number") is not None]
     if not numbers:
@@ -299,7 +299,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
     )
     @app_commands.describe(
         number="The session's number, e.g. 13 (shown by /history).",
-        session_id="The Quest Board session ID, for an older link: the UUID in the session page's URL.",
+        session_id="The Wayside Table session ID, for an older link: the UUID in the session page's URL.",
         campaign="Which campaign, if this server has more than one (autocomplete).",
     )
     @app_commands.autocomplete(campaign=campaign_autocomplete)
@@ -332,7 +332,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             except ValueError:
                 await interaction.response.send_message(
                     f"`{session_id}` isn't a valid session ID. "
-                    "Copy the UUID from the Quest Board session page.",
+                    "Copy the UUID from the Wayside Table session page.",
                     ephemeral=True,
                 )
                 return
@@ -567,7 +567,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if link is None:
             await interaction.followup.send(
-                "Your Discord account isn't linked to Quest Board, so there's nowhere to save a note. Run `/link` first.",
+                "Your Discord account isn't linked to Wayside Table, so there's nowhere to save a note. Run `/link` first.",
                 ephemeral=True,
             )
             return
@@ -642,7 +642,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         # "Saved on Session 13, for you and Dana. It is in your notes there,
         # under Just me and the GM." (EX-006, D97, D106). A GM's own note goes
         # to the GMs' note instead, and this command has no way to know which
-        # it was without asking Quest Board again, so it names the shared
+        # it was without asking Wayside Table again, so it names the shared
         # section rather than a specific GM.
         await interaction.followup.send(
             f"✅ Saved on {session_label}. Your GM can read it there, "
@@ -667,7 +667,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         question: str,
         campaign: str | None = None,
     ) -> None:
-        """Answer a question using session summaries stored in Quest Board.
+        """Answer a question using session summaries stored in Wayside Table.
 
         Private (EX-007): campaign memory can include things a player would
         rather not surface mid-session in front of the table.
@@ -716,14 +716,14 @@ class SessionsCog(commands.Cog, name="Sessions"):
             # nothing the bot may answer from.
             await interaction.followup.send(
                 "This campaign's session summaries are waiting for the GM's "
-                "approval. I can answer questions about a session once the GM approves its summary in Quest Board.",
+                "approval. I can answer questions about a session once the GM approves its summary in Wayside Table.",
                 ephemeral=True,
             )
             return
 
         if reason == "no_transcripts" or not answer.strip():
             await interaction.followup.send(
-                "Quest Board hasn't summarized any session recordings yet, so there's nothing to search.\nRecord a session with `/record start`, and I can answer questions about it once Quest Board transcribes it.",
+                "Wayside Table hasn't summarized any session recordings yet, so there's nothing to search.\nRecord a session with `/record start`, and I can answer questions about it once Wayside Table transcribes it.",
                 ephemeral=True,
             )
             return
@@ -748,7 +748,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             color=_COLOR_QA,
         )
         # "From Sessions 12 and 13. It can be wrong: check the session if it
-        # matters." (EX-007, O16) — worked out by Quest Board from what was
+        # matters." (EX-007, O16) — worked out by Wayside Table from what was
         # actually fed to the model, never a time or number the AI wrote
         # itself.
         embed.set_footer(text=f"{_source_footer(sources)} It can be wrong: check the session if it matters.")

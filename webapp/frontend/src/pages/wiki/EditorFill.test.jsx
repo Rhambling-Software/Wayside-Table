@@ -560,7 +560,7 @@ describe("Fill it in: errors", () => {
     setup();
     const s = await facts();
     await user().click(within(s).getByRole("button", { name: "Roll Status" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t roll that. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wayside Table couldn’t roll that. Try again.");
     expect(valueOf(s, "Status")).toHaveValue("");
     expect(within(s).getByRole("button", { name: "Roll Status" })).toBeEnabled();
   });
@@ -578,7 +578,7 @@ describe("Fill it in: errors", () => {
     setup({ path: "/campaigns/campaign-1/wiki/new?kind=business" });
     const ask = await screen.findByRole("region", { name: "Roll the company" });
     await user().click(within(ask).getByRole("button", { name: "Roll the company" }));
-    expect(await within(ask).findByRole("alert")).toHaveTextContent("Quest Board couldn’t roll that. Try again.");
+    expect(await within(ask).findByRole("alert")).toHaveTextContent("Wayside Table couldn’t roll that. Try again.");
     await user().click(within(ask).getByRole("button", { name: "Roll the company" }));
     await waitFor(() => expect(within(ask).getByRole("alert")).toHaveTextContent("That trade isn't offered in this game system."));
   });

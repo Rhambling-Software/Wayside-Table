@@ -1,10 +1,10 @@
 {
   "QUESTBOARD": {
-    "Title": "Quest Board",
+    "Title": "Wayside Table",
     "Menu": {
-      "Name": "Quest Board",
-      "Label": "Quest Board connection",
-      "Hint": "Pair this world with a Quest Board campaign. Game Masters only."
+      "Name": "Wayside Table",
+      "Label": "Wayside Table connection",
+      "Hint": "Pair this world with a Wayside Table campaign. Game Masters only."
     },
     "Status": {
       "Label": "Status",
@@ -18,47 +18,47 @@
       "Campaign": "Paired with",
       "NotPaired": "This world isn't paired yet.",
       "CodeLabel": "Pairing code",
-      "CodeHint": "Make a code in Quest Board, then type it here.",
+      "CodeHint": "Make a code in Wayside Table, then type it here.",
       "Pair": "Pair world",
       "Forget": "Forget this pairing"
     },
     "Indicator": {
-      "Label": "Quest Board"
+      "Label": "Wayside Table"
     },
     "Message": {
-      "Unpaired": "This world isn't paired with Quest Board. Make a pairing code in Quest Board and type it here.",
-      "NotGm": "Only a Gamemaster can connect this world to Quest Board.",
+      "Unpaired": "This world isn't paired with Wayside Table. Make a pairing code in Wayside Table and type it here.",
+      "NotGm": "Only a Gamemaster can connect this world to Wayside Table.",
       "OtherWorld": "This campaign is paired with another world.",
-      "Reconnecting": "The module is trying to reconnect to Quest Board.",
+      "Reconnecting": "The module is trying to reconnect to Wayside Table.",
       "Forgotten": "Foundry forgot this user's pairing.",
       "BadCodeShape": "A pairing code has 8 letters or numbers, like ABCD-EFGH.",
-      "BadCode": "Quest Board didn't take that code. This world is still paired.",
-      "Refused": "Your browser won't open a connection to Quest Board. If Foundry is on an https address, Quest Board needs one too."
+      "BadCode": "Wayside Table didn't take that code. This world is still paired.",
+      "Refused": "Your browser won't open a connection to Wayside Table. If Foundry is on an https address, Wayside Table needs one too."
     },
     "Bookmark": {
       "MacroName": "Mark this moment",
-      "KeyName": "Quest Board: Mark this moment",
-      "KeyHint": "Marks this moment in the session's record in Quest Board. It has no key until you choose one.",
+      "KeyName": "Wayside Table: Mark this moment",
+      "KeyHint": "Marks this moment in the session's record in Wayside Table. It has no key until you choose one.",
       "ButtonLabel": "Mark this moment",
-      "Marked": "Quest Board marked this moment.",
+      "Marked": "Wayside Table marked this moment.",
       "NotMarked": "This moment wasn't marked. Wait a few seconds, then try again."
     },
     "Whisper": {
-      "CharacterArrived": "Quest Board added {name} to Foundry. Give its player Owner permission so they can play it.",
-      "Arrived": "Quest Board added {name}.",
-      "Updated": "Quest Board updated {name}.",
-      "TakenBack": "Quest Board hid {name} from the players again.",
-      "NotUpdated": "Quest Board couldn't update {name}. Send it again from Quest Board. Details: {error}",
-      "NotTakenBack": "Quest Board couldn't hide {name} from the players. Hide it in Foundry. Details: {error}",
-      "NotShown": "Quest Board couldn't show {name}. Details: {error}",
-      "Backlog": "{count} things from Quest Board arrived while the world was closed.",
-      "Failed": "Quest Board couldn't add {name}. Send it again from Quest Board. Details: {error}",
-      "Paired": "This world is now paired with Quest Board ({campaign}).",
-      "Unpaired": "This world is no longer paired with Quest Board.",
-      "Down": "The module hasn't reached Quest Board for {minutes} minutes. Anything Quest Board sends waits until it's back."
+      "CharacterArrived": "Wayside Table added {name} to Foundry. Give its player Owner permission so they can play it.",
+      "Arrived": "Wayside Table added {name}.",
+      "Updated": "Wayside Table updated {name}.",
+      "TakenBack": "Wayside Table hid {name} from the players again.",
+      "NotUpdated": "Wayside Table couldn't update {name}. Send it again from Wayside Table. Details: {error}",
+      "NotTakenBack": "Wayside Table couldn't hide {name} from the players. Hide it in Foundry. Details: {error}",
+      "NotShown": "Wayside Table couldn't show {name}. Details: {error}",
+      "Backlog": "{count} things from Wayside Table arrived while the world was closed.",
+      "Failed": "Wayside Table couldn't add {name}. Send it again from Wayside Table. Details: {error}",
+      "Paired": "This world is now paired with Wayside Table ({campaign}).",
+      "Unpaired": "This world is no longer paired with Wayside Table.",
+      "Down": "The module hasn't reached Wayside Table for {minutes} minutes. Anything Wayside Table sends waits until it's back."
     },
     "Sheet": {
-      "Adding": "Quest Board is adding {name}'s build. Foundry may ask you a few questions."
+      "Adding": "Wayside Table is adding {name}'s build. Foundry may ask you a few questions."
     }
   }
 }

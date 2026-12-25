@@ -2,9 +2,9 @@
 
 Three halves, each of which used to involve the campaign's channel:
 
-- **Processing** posts nothing there. Success tells the table in Quest Board
+- **Processing** posts nothing there. Success tells the table in Wayside Table
   (the GMs' transcript to review, everyone's recap); failure and the queue
-  timeout tell the GMs, and only the GMs, in Quest Board.
+  timeout tell the GMs, and only the GMs, in Wayside Table.
 - **The GM still finds out** a summary is waiting — the bell and Home's
   "Needs you" — without the Discord draft that used to be the loudest signal.
 - **Approval** is the first and only post. A session processed before D96
@@ -494,7 +494,7 @@ async def test_the_gms_bell_says_a_recording_failed(
     bell = (await gm_client.get("/api/me/notifications")).json()["items"]
     failed = [i for i in bell if i["kind"] == "transcript_failed"]
     assert [i["what"] for i in failed] == [
-        f"Quest Board couldn't transcribe a recording · Session {session.number}"
+        f"Wayside Table couldn't transcribe a recording · Session {session.number}"
     ]
     # Straight to the Review tab, where Try again is (#730, lane 4).
     assert failed[0]["href"] == f"/sessions/{session.id}/review"

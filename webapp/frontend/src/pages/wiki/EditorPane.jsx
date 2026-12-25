@@ -375,7 +375,7 @@ export default function EditorPane({
     if (err?.status === 429) {
       return err.message || "A lot of pictures were brought in just now. Try again in a few minutes.";
     }
-    return err?.message || "Quest Board couldn’t bring that picture in.";
+    return err?.message || "Wayside Table couldn’t bring that picture in.";
   };
 
   /** One address; `place` puts a new picture in the text where it was asked for. */

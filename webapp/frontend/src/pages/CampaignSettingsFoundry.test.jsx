@@ -117,7 +117,7 @@ describe("Foundry · not paired", () => {
   it("draws both steps and copies the manifest link", async () => {
     const user = setup();
     renderPage();
-    expect(await screen.findByText("1. Add the Quest Board module to Foundry")).toBeInTheDocument();
+    expect(await screen.findByText("1. Add the Wayside Table module to Foundry")).toBeInTheDocument();
     expect(screen.getByText("2. Pair your world")).toBeInTheDocument();
     expect(screen.getByLabelText("Manifest URL")).toHaveValue(URL_);
     await user.click(screen.getByRole("button", { name: "Copy the manifest link" }));
@@ -156,7 +156,7 @@ describe("Foundry · not paired", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Get a code" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Quest Board couldn’t make a pairing code. Try again in a moment.",
+      "Wayside Table couldn’t make a pairing code. Try again in a moment.",
     );
   });
 });
@@ -255,7 +255,7 @@ describe("Foundry · paired", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Unpair world" }));
     expect(fdy.unpairFoundry).toHaveBeenCalledWith(CAMPAIGN);
-    expect(await screen.findByText("1. Add the Quest Board module to Foundry")).toBeInTheDocument();
+    expect(await screen.findByText("1. Add the Wayside Table module to Foundry")).toBeInTheDocument();
   });
 });
 
@@ -412,7 +412,7 @@ describe("Foundry · recent failures", () => {
     await paired();
     expect(
       await screen.findByText(
-        "Aldous Pellow · Quest Board waited 14 days for the world to open, so it didn’t send it. Send it again from its page.",
+        "Aldous Pellow · Wayside Table waited 14 days for the world to open, so it didn’t send it. Send it again from its page.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/couldn’t be added/)).not.toBeInTheDocument();

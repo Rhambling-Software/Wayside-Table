@@ -95,12 +95,12 @@ describe("Settings → Wiki", () => {
     expect(api.updateWikiSettings).not.toHaveBeenCalled();
   });
 
-  it("goes back to Quest Board's own for a kind the campaign changed", async () => {
+  it("goes back to Wayside Table's own for a kind the campaign changed", async () => {
     api.resetWikiTemplate.mockResolvedValue({ entry_type: "settlement", text: "## Who lives there\n\n## Trade", is_default: true });
     renderPage();
     await screen.findByRole("textbox", { name: "A new NPC starts with" });
     await userEvent.click(screen.getByRole("button", { name: "Settlement" }));
-    await userEvent.click(screen.getByRole("button", { name: "Reset to Quest Board’s template" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reset to Wayside Table’s template" }));
     await waitFor(() => expect(api.resetWikiTemplate).toHaveBeenCalledWith("c1", "settlement"));
     expect(await screen.findByRole("textbox", { name: "A new Settlement starts with" })).toHaveValue(
       "## Who lives there\n\n## Trade",
@@ -178,7 +178,7 @@ describe("an answer that lands late (#1681, #1682)", () => {
 
     await screen.findByRole("textbox", { name: "A new NPC starts with" });
     await user.click(screen.getByRole("button", { name: "Settlement" }));
-    await user.click(screen.getByRole("button", { name: "Reset to Quest Board’s template" }));
+    await user.click(screen.getByRole("button", { name: "Reset to Wayside Table’s template" }));
     await waitFor(() => expect(finish).toBeTruthy());
     await user.click(screen.getByRole("button", { name: "NPC" }));
     await act(async () => finish());

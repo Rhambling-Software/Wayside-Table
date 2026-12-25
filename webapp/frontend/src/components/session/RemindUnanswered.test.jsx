@@ -103,7 +103,7 @@ describe("RemindUnanswered", () => {
   });
 
   it.each([
-    [409, "The bot is an older version and can't post this yet. Ask whoever runs Quest Board to update it."],
+    [409, "The bot is an older version and can't post this yet. Ask whoever runs Wayside Table to update it."],
     [503, "The bot isn't answering. Try again in a minute."],
   ])("says the bot's state as the server does (%i)", async (status, message) => {
     const user = userEvent.setup();

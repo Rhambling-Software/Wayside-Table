@@ -114,7 +114,7 @@ export function UpdateToVersion({ campaignId, sheet, onUpdate }) {
   if (load.failed && (load.error?.status === 404 || load.error?.status === 422)) return null;
   if (load.failed) {
     return (
-      <Banner kind="warn" title="Quest Board couldn’t check the update" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Wayside Table couldn’t check the update" actions={<Button onClick={load.retry}>Try again</Button>}>
         The sheet is unchanged and reads as it is.
       </Banner>
     );
@@ -175,7 +175,7 @@ export function UpdateToVersion({ campaignId, sheet, onUpdate }) {
           if (done !== undefined) setAsking(false);
         }}
       >
-        {apply.failed && <InlineError>{apply.error?.message || "Quest Board couldn’t update the sheet. It’s unchanged."}</InlineError>}
+        {apply.failed && <InlineError>{apply.error?.message || "Wayside Table couldn’t update the sheet. It’s unchanged."}</InlineError>}
       </Modal>
     </>
   );

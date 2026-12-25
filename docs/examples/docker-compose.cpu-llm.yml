@@ -1,4 +1,4 @@
-# Quest Board — CPU-only LLM overlay (#353)
+# Wayside Table — CPU-only LLM overlay (#353)
 #
 # A runnable example of the "CPU-only" hardware profile in
 # docs/OPERATIONS.md → "Hardware profiles". It adds one service — llama.cpp
@@ -27,7 +27,7 @@
 #
 # ── Why the service is called "llamacpp" ─────────────────────────────────────
 #
-# Quest Board refuses admin-configured endpoints that resolve to private
+# Wayside Table refuses admin-configured endpoints that resolve to private
 # addresses, as an SSRF guard. `whisper`, `ollama` and `llamacpp` are on the
 # short allowlist of internal service names, so naming the service `llamacpp`
 # means this works with no `ALLOW_PRIVATE_SERVICE_URLS=true` and no

@@ -688,7 +688,7 @@ async def test_revoking_a_reveal_with_no_discord_message_publishes_nothing(
     db: AsyncSession,
     gm_user: User,
 ):
-    """A reveal shown only in Quest Board has nothing in Discord to take back."""
+    """A reveal shown only in Wayside Table has nothing in Discord to take back."""
     card_id = await _lore_card(gm_client, confirmed_session, campaign, db, gm_user)
     created = await gm_client.post(
         f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/reveal",

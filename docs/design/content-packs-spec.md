@@ -1,7 +1,7 @@
 # Content packs: specification (phase 1 of #553)
 
 The importer-first design for rules and bestiary lookup, as decided by the
-owner on 2026-09-08: Quest Board ships no game content of its own; people load
+owner on 2026-09-08: Wayside Table ships no game content of its own; people load
 content they have, in formats already in use, affirming at import that they
 may; the app records provenance, shows licence notices, searches locally,
 exports what may be exported, and gives a host the tools to act on a
@@ -91,7 +91,7 @@ class NormalizedRecord:
     summary: str = ""  # one line, plain text, <= 200 chars
     body_md: str = ""  # Markdown, already sanitised, <= 64 KiB
     stats: dict | None = (
-        None  # a Quest Board stat envelope {"system","schema_version","values"} when a schema exists
+        None  # a Wayside Table stat envelope {"system","schema_version","values"} when a schema exists
     )
     extra: dict = field(
         default_factory=dict
@@ -193,7 +193,7 @@ in one transaction and keeps the pack id.
 | traits | jsonb list | |
 | summary | text | |
 | body_md | text | |
-| stats | jsonb nullable | Quest Board stat envelope |
+| stats | jsonb nullable | Wayside Table stat envelope |
 | extra | jsonb | |
 | visibility | text CHECK in (members, gm) | |
 | source_ref | jsonb | |
@@ -223,7 +223,7 @@ merged, chained on it.
    (`app/reference/affirmation.py`) and is served by `GET /api/content-packs/affirmation`
    so the client shows exactly what the server records. Version 1:
 
-   > I confirm that I am allowed to load this content into Quest Board — because I made it, because its licence permits it, or because I am otherwise entitled to use it here — and that I am responsible for it. I understand that the operator of this Quest Board may remove content in response to a rightsholder's request.
+   > I confirm that I am allowed to load this content into Wayside Table — because I made it, because its licence permits it, or because I am otherwise entitled to use it here — and that I am responsible for it. I understand that the operator of this Wayside Table may remove content in response to a rightsholder's request.
 3. **Detect** the format (or honour an explicit `format` field), **read** the
    pack through its adapter, and **normalise**: sanitise HTML to Markdown
    (`nh3.clean` with a small allowlist, then `markdownify`), strip anything

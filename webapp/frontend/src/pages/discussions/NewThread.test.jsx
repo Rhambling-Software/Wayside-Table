@@ -159,7 +159,7 @@ describe("a rumour, and the campaign's quests (#1751)", () => {
     renderForm();
     await screen.findByRole("button", { name: /Who can see this/ });
     await user.click(screen.getByRole("radio", { name: "A rumor" }));
-    expect(await screen.findByText("Quest Board couldn’t load the quests. This one can start without one.")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load the quests. This one can start without one.")).toBeInTheDocument();
     await post(user);
   });
 });

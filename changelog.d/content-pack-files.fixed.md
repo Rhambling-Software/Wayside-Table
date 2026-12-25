@@ -4,8 +4,8 @@
   that can't be stored are taken out of a pack's text. A large file is now named
   after itself when it doesn't say what pack it is, and an import that stopped
   part-way is ended after six hours so it can be tried again. (#1744)
-- **[webapp] Content packs are read more completely.** A pack exported from Quest
-  Board keeps line separators in its text, an OrcPub or Dungeon Master's Vault
+- **[webapp] Content packs are read more completely.** A pack exported from Wayside
+  Table keeps line separators in its text, an OrcPub or Dungeon Master's Vault
   export of every source at once is read source by source, and Pathfinder
   conditions such as Stupefied lower what they should. (#1744)
 - **[webapp] "Make it ours" carries the rules entry's text.** The new page starts

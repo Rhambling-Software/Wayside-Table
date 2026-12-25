@@ -157,7 +157,7 @@ describe("while it records", () => {
     await act(async () => {
       eventSources[0].onerror();
     });
-    expect(await screen.findByText("Quest Board lost the connection and is retrying")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table lost the connection and is retrying")).toBeInTheDocument();
     expect(screen.getByText(/Showing the last reading, from less than 1 minute ago/)).toBeInTheDocument();
     // Still recording, as far as anyone knows.
     expect(screen.getByText("Recording")).toBeInTheDocument();
@@ -226,7 +226,7 @@ describe("before it starts", () => {
     sessionsApi.fetchRecordingLive.mockReturnValue(new Promise(() => {}));
     renderPanel();
     expect(screen.getByText("Status unknown")).toBeInTheDocument();
-    expect(screen.getByText(/Quest Board hasn’t heard from the recorder yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Wayside Table hasn’t heard from the recorder yet/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
   });
 
@@ -342,7 +342,7 @@ describe("recording the room (#1541)", () => {
     expect(screen.getByRole("button", { name: /Choose a file/ })).toBeInTheDocument();
     const user = userEvent.setup({ applyAccept: false });
     await user.upload(screen.getByLabelText("Choose a recording"), new File(["x"], "notes.pdf", { type: "application/pdf" }));
-    expect(await screen.findByText("Quest Board can’t use this file")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table can’t use this file")).toBeInTheDocument();
     expect(screen.getByText("notes.pdf isn’t audio. Choose an .mp3, .m4a, .wav or .opus file.")).toBeInTheDocument();
     expect(roomApi.createRoomPart).not.toHaveBeenCalled();
   });
@@ -414,14 +414,14 @@ describe("recording the room (#1541)", () => {
 
   it.each([
     ["The microphone is muted", { status: "recording", muted: true }],
-    ["Quest Board can’t reach the server", { status: "stopping", offline: true }],
+    ["Wayside Table can’t reach the server", { status: "stopping", offline: true }],
   ])("says %s", async (words, view) => {
     onDevice({ sessionId: "s-14", ...view });
     expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it("offers Try again for a piece refused while it still records", async () => {
-    const engine = onDevice({ sessionId: "s-14", status: "recording", problem: { title: "Quest Board can’t save it", text: "The disk is full." } });
+    const engine = onDevice({ sessionId: "s-14", status: "recording", problem: { title: "Wayside Table can’t save it", text: "The disk is full." } });
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(engine.retry).toHaveBeenCalled();
   });
@@ -525,6 +525,6 @@ describe("the words (recording.js)", () => {
     expect(behindBy(42)).toBe("40 seconds");
     expect(behindBy(200)).toBe("3 minutes");
     expect(tracksOf([{ display_name: "Marcus" }, { display_name: "Ines" }])).toBe("Marcus’s and Ines’s tracks");
-    expect(startProblem(new TypeError("fetch failed")).text).toMatch(/This page couldn’t reach Quest Board/);
+    expect(startProblem(new TypeError("fetch failed")).text).toMatch(/This page couldn’t reach Wayside Table/);
   });
 });

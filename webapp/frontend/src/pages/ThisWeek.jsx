@@ -521,7 +521,7 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
       name: "an offer of this campaign",
       title: `${offer.from_user?.display_name ?? "The owner"} has offered you this campaign`,
       desc: answer.error
-        ? "Quest Board couldn’t send your answer. Nothing has changed. Try again."
+        ? "Wayside Table couldn’t send your answer. Nothing has changed. Try again."
         : "If you accept, you own it: its settings, who’s in it, and whether it’s kept.",
       actions: (
         <>
@@ -550,9 +550,9 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
       title: "This campaign is archived",
       desc: canRestore
         ? restore.failed
-          ? "Quest Board couldn’t restore it. Nothing has changed. Try again."
-          : "No one can schedule sessions, and Quest Board has stopped sending reminders. Quest Board keeps everything, and it stays readable."
-        : `No one can schedule sessions, and Quest Board has stopped sending reminders. Only ${campaign.owner?.display_name ?? "its owner"} or an instance administrator can restore it.`,
+          ? "Wayside Table couldn’t restore it. Nothing has changed. Try again."
+          : "No one can schedule sessions, and Wayside Table has stopped sending reminders. Wayside Table keeps everything, and it stays readable."
+        : `No one can schedule sessions, and Wayside Table has stopped sending reminders. Only ${campaign.owner?.display_name ?? "its owner"} or an instance administrator can restore it.`,
       actions: canRestore ? (
         <Button size="sm" busy={restore.busy} onClick={() => restore.run()}>
           Restore campaign
@@ -706,7 +706,7 @@ export default function ThisWeek() {
         <h1>This week</h1>
         <Banner
           kind="warn"
-          title="Quest Board couldn’t load this campaign"
+          title="Wayside Table couldn’t load this campaign"
           actions={
             <Button size="sm" onClick={() => { runWeek(id); runCamp(id); }}>
               Try again
@@ -734,7 +734,7 @@ export default function ThisWeek() {
       id: "stale",
       kind: "warn",
       name: "this page may be out of date",
-      title: "Quest Board couldn’t read this page again",
+      title: "Wayside Table couldn’t read this page again",
       desc: "What you changed is saved. What is below may be out of date.",
       actions: (
         <Button size="sm" onClick={() => { runWeek(id); runCamp(id); }}>

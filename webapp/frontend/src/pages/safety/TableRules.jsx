@@ -520,7 +520,7 @@ export default function TableRules() {
         {error ? (
           <Banner
             kind="warn"
-            title="Quest Board couldn’t load Table rules & safety"
+            title="Wayside Table couldn’t load Table rules & safety"
             actions={
               <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
                 Try again
@@ -551,7 +551,7 @@ export default function TableRules() {
       setData((d) => placeEntry(d, saved));
       return null;
     } catch (e) {
-      return plainError(e, "Quest Board couldn’t save that. It still reads as it did. Try again.");
+      return plainError(e, "Wayside Table couldn’t save that. It still reads as it did. Try again.");
     }
   };
 
@@ -562,7 +562,7 @@ export default function TableRules() {
       if (notice?.where === kind) setNotice(null);
       return null;
     } catch (e) {
-      return plainError(e, `Quest Board couldn’t add that ${LISTS[kind].one}. Try again.`);
+      return plainError(e, `Wayside Table couldn’t add that ${LISTS[kind].one}. Try again.`);
     }
   };
 
@@ -574,7 +574,7 @@ export default function TableRules() {
       say(entry.kind, `Removed “${entry.text}”`, null, { undo: entry });
       setFocusTo({ to: "undo" });
     } catch (e) {
-      say(entry.kind, `Quest Board couldn’t remove “${entry.text}”`, plainError(e, "It’s still on the list. Try again."), {
+      say(entry.kind, `Wayside Table couldn’t remove “${entry.text}”`, plainError(e, "It’s still on the list. Try again."), {
         retry: () => remove(entry),
       });
     }
@@ -618,7 +618,7 @@ export default function TableRules() {
         setFocusTo({ to: "waiting" });
         return null;
       }
-      return plainError(e, "Quest Board couldn’t add it. It’s still waiting. Try again.");
+      return plainError(e, "Wayside Table couldn’t add it. It’s still waiting. Try again.");
     }
   };
 
@@ -636,7 +636,7 @@ export default function TableRules() {
         setFocusTo({ to: "waiting" });
         return null;
       }
-      return plainError(e, "Quest Board couldn’t dismiss it. It’s still waiting. Try again.");
+      return plainError(e, "Wayside Table couldn’t dismiss it. It’s still waiting. Try again.");
     }
   };
 

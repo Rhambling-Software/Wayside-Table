@@ -27,17 +27,17 @@ export const plainClause = (err, fallback) => plainError(err, fallback).replace(
 /**
  * A whole sentence for something that was asked for and did not happen
  * (#1681). The server's own reason when it refused; otherwise it says that
- * Quest Board couldn't, or that it never answered, which is the only case a
+ * Wayside Table couldn't, or that it never answered, which is the only case a
  * lost connection may be blamed for.
  *
- *   whyNot(error, "save")  "Quest Board didn’t answer, so it didn’t save."
+ *   whyNot(error, "save")  "Wayside Table didn’t answer, so it didn’t save."
  */
 export function whyNot(err, what) {
   const said = plainError(
     err,
     typeof err?.status === "number"
-      ? `Quest Board couldn’t ${what}.`
-      : `Quest Board didn’t answer, so it didn’t ${what}.`,
+      ? `Wayside Table couldn’t ${what}.`
+      : `Wayside Table didn’t answer, so it didn’t ${what}.`,
   ).trim();
   return /[.!?…]$/.test(said) ? said : `${said}.`;
 }

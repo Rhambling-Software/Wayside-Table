@@ -100,7 +100,7 @@ function EmailForm({ settings }) {
         <Field
           label="Sent from"
           type="email"
-          placeholder="questboard@example.com"
+          placeholder="wayside@example.com"
           value={form.from_address}
           onChange={(e) => set("from_address")(e.target.value)}
         />
@@ -147,10 +147,10 @@ export default function AdminEmail() {
   return (
     <AdminDoc
       section="Email"
-      lead="The mail server Quest Board sends from: invites, reminders and recaps. Without one, nobody gets email and the option doesn’t appear for them."
+      lead="The mail server Wayside Table sends from: invites, reminders and recaps. Without one, nobody gets email and the option doesn’t appear for them."
     >
       {load.failed ? (
-        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wayside Table couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

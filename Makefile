@@ -1,10 +1,10 @@
-# Quest Board — convenience targets for common operations
+# Wayside Table — convenience targets for common operations
 
 .PHONY: help up down logs migrate migrate-safe pg-upgrade backup-now restore set-admin check-versions changelog changelog-check conformance conformance-live synthetic-session journeys journeys-up journeys-down
 
 help:
 	@echo ""
-	@echo "Quest Board — common make targets"
+	@echo "Wayside Table — common make targets"
 	@echo ""
 	@echo "  make up                      Start all services (detached)"
 	@echo "  make down                    Stop all services"

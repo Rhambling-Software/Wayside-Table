@@ -76,7 +76,7 @@ async def test_a_dm_goes_to_the_person_it_names(cog, bot, person):
     # The one shape (lane 10): the bell's line, then the campaign; the link is
     # the post's one link line rather than the title.
     assert embed.title == "Session 14 is on: Mon 5 Oct, 8:00 PM · The Amberwake Accord"
-    assert link_in(embed) == f"[Open in Quest Board]({SESSION_URL})"
+    assert link_in(embed) == f"[Open in Wayside Table]({SESSION_URL})"
 
 
 async def test_a_person_not_in_the_cache_is_fetched(cog, bot):
@@ -224,7 +224,7 @@ async def test_a_quest_board_that_cannot_record_it_is_logged_not_raised(
 ):
     person.send.side_effect = _forbidden()
     bot.guilds = []
-    bot.api.post_dm_status.side_effect = RuntimeError("Quest Board unreachable")
+    bot.api.post_dm_status.side_effect = RuntimeError("Wayside Table unreachable")
 
     await cog.on_bot_notify(_payload())
 

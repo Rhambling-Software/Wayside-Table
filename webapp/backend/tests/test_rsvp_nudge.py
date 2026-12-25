@@ -357,7 +357,7 @@ async def test_an_older_bot_is_never_handed_the_event(
     assert resp.status_code == 409
     assert resp.json() == {
         "detail": "The bot is an older version and can't post this yet. "
-        "Ask whoever runs Quest Board to update it."
+        "Ask whoever runs Wayside Table to update it."
     }
     publish.assert_not_called()
     await db.refresh(session)
@@ -427,7 +427,7 @@ async def test_every_unanswered_player_unlinked_posts_nothing_but_claims_it(
     publish.assert_not_called()
     await db.refresh(session)
     assert session.rsvp_nudged_at is not None
-    # ...and all three are reminded in Quest Board, in the bell.
+    # ...and all three are reminded in Wayside Table, in the bell.
     rows = await _rows(db, session)
     assert {r.user_id for r in rows} == {
         people["ana"].id,

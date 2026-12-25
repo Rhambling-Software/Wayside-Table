@@ -473,7 +473,7 @@ describe("This week · remind who hasn't answered", () => {
 
     expect(
       await screen.findByText(
-        "None of them has linked Discord, so Quest Board reminded them in the app.",
+        "None of them has linked Discord, so Wayside Table reminded them in the app.",
       ),
     ).toBeInTheDocument();
   });
@@ -561,11 +561,11 @@ describe("This week · answering", () => {
     expect(screen.queryByText("Loading this week…")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Maybe" })).toBe(maybe);
     fail(new Error("network down"));
-    expect(await screen.findByText("Quest Board couldn’t read this page again")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t read this page again")).toBeInTheDocument();
 
     campaignsApi.fetchThisWeek.mockResolvedValue(week());
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText("Quest Board couldn’t read this page again")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Wayside Table couldn’t read this page again")).not.toBeInTheDocument());
   });
 
   it("says it did not save, and leaves the answer the server still has", async () => {
@@ -576,7 +576,7 @@ describe("This week · answering", () => {
 
     await user.click(await screen.findByRole("button", { name: "Maybe" }));
 
-    expect(await screen.findByText("Quest Board couldn’t save your answer")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t save your answer")).toBeInTheDocument();
     expect(screen.getByText(/It still says what it said before\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -1021,7 +1021,7 @@ describe("This week · an archived campaign", () => {
     campaignsApi.restoreCampaign.mockRejectedValue(new Error("network down"));
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Restore campaign" }));
-    expect(await screen.findByText(/Quest Board couldn’t restore it\. Nothing has changed\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Wayside Table couldn’t restore it\. Nothing has changed\./)).toBeInTheDocument();
   });
 
   it("names who can undo it, for everybody who cannot", async () => {
@@ -1044,7 +1044,7 @@ describe("This week · when it will not load", () => {
     campaignsApi.fetchThisWeek.mockRejectedValue(new Error("network down"));
     renderPage();
 
-    expect(await screen.findByText("Quest Board couldn’t load this campaign")).toBeInTheDocument();
+    expect(await screen.findByText("Wayside Table couldn’t load this campaign")).toBeInTheDocument();
     expect(screen.getByText("Nothing in it has changed.")).toBeInTheDocument();
 
     campaignsApi.fetchThisWeek.mockResolvedValue(week());
@@ -1167,7 +1167,7 @@ describe("This week · Table rules & safety", () => {
     // D20's own exception: the sentence is why somebody presses the button.
     expect(
       await screen.findByText(
-        "Lines and veils this table has agreed. Anything you raise here is anonymous: Quest Board never stores a name.",
+        "Lines and veils this table has agreed. Anything you raise here is anonymous: Wayside Table never stores a name.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Flag a concern" }));
@@ -1202,7 +1202,7 @@ describe("This week · Table rules & safety", () => {
     await userEvent.type(within(dialog).getByRole("textbox"), "Something");
     await userEvent.click(within(dialog).getByRole("button", { name: "Send it" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Quest Board couldn’t send it. Nothing was stored. Try again.",
+      "Wayside Table couldn’t send it. Nothing was stored. Try again.",
     );
     expect(within(dialog).getByRole("textbox")).toHaveValue("Something");
   });

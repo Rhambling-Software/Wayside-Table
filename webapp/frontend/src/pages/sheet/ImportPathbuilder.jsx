@@ -1,7 +1,7 @@
 /**
  * Import from Pathbuilder (#958, D82; IS-429, the drawing's `pathbuilder`): a
  * character built in Pathbuilder 2e comes in as this page's sheet, and the sheet
- * is Quest Board's afterwards. One dialog, two steps.
+ * is Wayside Table's afterwards. One dialog, two steps.
  *
  *  1. Choose how: a code (the default; the person's own browser fetches the build
  *     from Pathbuilder, whose server turns servers away), pasted JSON or a .json
@@ -10,7 +10,7 @@
  *     it, or replace another character's, which asks first) and the report of
  *     what was read, what was not and why, which names matched the loaded content
  *     and which stayed text, and where Pathbuilder's own numbers differ from
- *     Quest Board's. Import saves, against the version that was previewed.
+ *     Wayside Table's. Import saves, against the version that was previewed.
  *
  * A code that cannot be fetched is not an error to dwell on: the dialog hands over
  * the link, switches to Paste, and keeps the code so the sheet records where it
@@ -154,7 +154,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
     try {
       await previewFrom(src);
     } catch (e) {
-      fail(e?.message || "Quest Board couldn’t read that. Try again.", () => readIt());
+      fail(e?.message || "Wayside Table couldn’t read that. Try again.", () => readIt());
     } finally {
       setBusy(false);
     }
@@ -172,7 +172,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
     try {
       setText(await f.text());
     } catch {
-      fail("Quest Board couldn’t read that file. Choose it again, or paste its text.");
+      fail("Wayside Table couldn’t read that file. Choose it again, or paste its text.");
     }
   };
 
@@ -196,13 +196,13 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
           await previewFrom(source);
           setStaleNote(true);
         } catch (e2) {
-          fail(e2?.message || "Quest Board couldn’t read that. Try again.");
+          fail(e2?.message || "Wayside Table couldn’t read that. Try again.");
         }
       } else if (e?.status === 409) {
         setConfirmed(false);
         fail(e.message);
       } else if (e?.status === 503) {
-        fail("Quest Board is busy reading other files. Try again in a moment.", save);
+        fail("Wayside Table is busy reading other files. Try again in a moment.", save);
       } else {
         fail(e?.message || "The import didn’t save. Try again.", save);
       }
@@ -392,11 +392,11 @@ function Preview({ preview, whose, headingRef, staleNote, confirmed, onConfirm }
           <ul className="pbi__list">
             {off.map((c) => (
               <li key={c.path}>
-                {c.label}: Pathbuilder {show(c.theirs)}, Quest Board {show(c.ours)}
+                {c.label}: Pathbuilder {show(c.theirs)}, Wayside Table {show(c.ours)}
               </li>
             ))}
           </ul>
-          <p className="form__hint">Differences usually mean rules content Quest Board doesn’t have.</p>
+          <p className="form__hint">Differences usually mean rules content Wayside Table doesn’t have.</p>
         </section>
       )}
 
