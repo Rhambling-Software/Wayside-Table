@@ -424,7 +424,10 @@ def test_every_caller_names_its_bound_and_none_reaches_past_the_check():
     app_dir = Path(image_service.__file__).resolve().parents[1]
     callers: dict[str, list[str]] = {}
     for path in sorted(app_dir.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        source = path.read_text(encoding="utf-8")
+        if "_reencode" not in source:
+            continue  # neither name can be called here
+        tree = ast.parse(source)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

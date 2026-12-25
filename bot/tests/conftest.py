@@ -84,6 +84,16 @@ def no_retry_waits(monkeypatch):
     monkeypatch.setattr(retry, "RETRY_DELAYS", (0, 0, 0))
 
 
+@pytest.fixture(autouse=True)
+def reaction_pause(monkeypatch):
+    """No real wait between two reactions; answers the wait the bot has (#1601)."""
+    from questboard_bot.cogs import notifications
+
+    real = notifications.REACTION_PAUSE_SECONDS
+    monkeypatch.setattr(notifications, "REACTION_PAUSE_SECONDS", 0)
+    return real
+
+
 # ── Common UUIDs ──────────────────────────────────────────────────────────────
 
 

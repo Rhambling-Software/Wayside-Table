@@ -17,21 +17,29 @@ import wave
 from app.services.audio_service import Track, drop_silent_tracks
 
 
-def _wav(path, *, peak=0, seconds=2.0, rate=16000):
-    """A mono 16 kHz WAV whose loudest sample is *peak*."""
-    frames = int(seconds * rate)
-    samples = bytearray()
-    for i in range(frames):
-        # Put the signal in the middle of the file, not the start: every real
-        # track opens with silence unless its owner spoke first.
-        value = peak if (frames // 3) <= i < (2 * frames // 3) else 0
-        samples += struct.pack("<h", value)
+def _write(path, *parts, rate=16000):
+    """A mono WAV of *parts*, each ``(level, frames)``: every sample in a part is
+    that level. Whole parts at a time, because writing an hour sample by sample
+    took longer than the scan it was there to test (#1601)."""
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
-        w.writeframes(bytes(samples))
+        for level, frames in parts:
+            sample = struct.pack("<h", level)
+            for base in range(0, frames, rate):
+                w.writeframesraw(sample * min(rate, frames - base))
     return path
+
+
+def _wav(path, *, peak=0, seconds=2.0, rate=16000):
+    """A mono 16 kHz WAV whose loudest sample is *peak*.
+
+    The signal is in the middle of the file, not the start: every real track
+    opens with silence unless its owner spoke first."""
+    frames = int(seconds * rate)
+    start, end = frames // 3, 2 * frames // 3
+    return _write(path, (0, start), (peak, end - start), (0, frames - end), rate=rate)
 
 
 def _track(path, label):
@@ -80,17 +88,9 @@ def test_one_brief_utterance_is_enough_to_keep_a_track(tmp_path):
     3.5% of the recording. A guard that dropped them would silently delete a
     real participant from the transcript.
     """
-    path = tmp_path / "brief.wav"
-    frames = 16000 * 60  # a minute of silence...
-    samples = bytearray(struct.pack("<h", 0) * frames)
-    # ...with a half-second of speech buried in the middle of it.
-    for i in range(frames // 2, frames // 2 + 8000):
-        struct.pack_into("<h", samples, i * 2, 9000)
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(16000)
-        w.writeframes(bytes(samples))
+    half = 16000 * 30
+    # A minute of silence, with half a second of speech in the middle of it.
+    path = _write(tmp_path / "brief.wav", (0, half), (9000, 8000), (0, half - 8000))
 
     speaking, dropped = drop_silent_tracks([_track(path, "Sol_Invictus")])
 
@@ -140,29 +140,18 @@ def _scattered_speech_wav(path, *, seconds, utterances, utterance_seconds, peak=
     """A full-length track whose speech is spread thinly across the session.
 
     The realistic shape of a quiet player: a few words every several minutes,
-    never one long block. Written frame-by-frame in chunks so a 77-minute file
-    does not need 148 MB of Python objects to build.
+    never one long block.
     """
     rate = 16000
     total = int(seconds * rate)
     run = int(utterance_seconds * rate)
     # Evenly spaced, starting part-way in so the file opens on silence.
     starts = [int((i + 1) * total / (utterances + 1)) for i in range(utterances)]
-    speech = set()
+    parts, at = [], 0
     for start in starts:
-        speech.update(range(start, min(total, start + run)))
-
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        chunk = 16000
-        for base in range(0, total, chunk):
-            block = bytearray()
-            for i in range(base, min(base + chunk, total)):
-                block += struct.pack("<h", peak if i in speech else 0)
-            w.writeframes(bytes(block))
-    return path
+        parts += [(0, start - at), (peak, run)]
+        at = start + run
+    return _write(path, *parts, (0, total - at))
 
 
 def test_a_quiet_player_survives_a_full_length_session(tmp_path):
@@ -217,19 +206,14 @@ def test_a_single_word_late_in_a_long_session_is_still_found(tmp_path):
     Nothing about where a person speaks should decide whether they are kept.
     """
     rate = 16000
-    total = 3600 * rate
-    with wave.open(str(tmp_path / "one_word.wav"), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        chunk = 16000
-        spoke_at = total - (90 * rate)  # 90 seconds from the end
-        for base in range(0, total, chunk):
-            block = bytearray()
-            for i in range(base, min(base + chunk, total)):
-                loud = spoke_at <= i < spoke_at + (rate // 2)  # half a second
-                block += struct.pack("<h", 9000 if loud else 0)
-            w.writeframes(bytes(block))
+    late = 90 * rate  # 90 seconds from the end
+    word = rate // 2  # half a second
+    _write(
+        tmp_path / "one_word.wav",
+        (0, 3600 * rate - late),
+        (9000, word),
+        (0, late - word),
+    )
 
     speaking, dropped = drop_silent_tracks(
         [_track(tmp_path / "one_word.wav", "Barely Spoke")]
@@ -245,15 +229,7 @@ def test_a_genuinely_silent_full_length_track_is_still_dropped(tmp_path):
     A full-length silent track is the case the guard exists for, and it is the
     one file that gets read all the way to the end.
     """
-    rate = 16000
-    total = 4639 * rate
-    with wave.open(str(tmp_path / "silent.wav"), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        block = bytes(2 * 16000)
-        for _ in range(total // 16000):
-            w.writeframes(block)
+    _write(tmp_path / "silent.wav", (0, 4639 * 16000))
 
     speaking, dropped = drop_silent_tracks(
         [_track(tmp_path / "silent.wav", "Sat Quietly")]

@@ -5,9 +5,13 @@
  * treats as a failure.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DesignReference, { SPECS } from "./DesignReference.jsx";
+
+// Asked for within its own group: a search by role over the whole page works
+// out the name of every button on it, and takes seconds each time.
+const themes = () => document.querySelector('.design__head [aria-label="Theme"]');
 
 describe("/design", () => {
   it("collects every component's states", () => {
@@ -19,20 +23,18 @@ describe("/design", () => {
     }
   });
 
-  // Both render the whole page: fifty components, some 230 states. That is
+  // This renders the whole page: fifty components, some 230 states. That is
   // seconds on a quiet machine and has passed the suite's 15s on a busy CI
   // runner more than once (#1024's first run; local runs under load), with
-  // nothing wrong. They get the room the test below already has.
-  it("renders every state without a section failing", () => {
+  // nothing wrong. It gets the room the test below already has, and checks
+  // everything that needs the page as it opens in one render (#1601).
+  it("renders every state without a section failing, and switches the mode on the root", () => {
     render(<DesignReference />);
     expect(screen.getByRole("heading", { level: 1, name: /Every component, every state/ })).toBeInTheDocument();
     const failed = screen.queryAllByText(/could not be shown/);
     expect(failed).toHaveLength(0);
-  }, 60000);
 
-  it("switches the mode on the root", () => {
-    render(<DesignReference />);
-    screen.getByRole("button", { name: "Dark" }).click();
+    within(themes()).getByRole("button", { name: "Dark" }).click();
     expect(document.documentElement.getAttribute("data-mode")).toBe("dark");
   }, 60000);
 });
@@ -61,20 +63,22 @@ describe("/design: a specimen cannot be dismissed into a blank cell", () => {
   };
 
   it("keeps every cell's panel through a press elsewhere, Escape, and the mode switches", async () => {
-    const user = userEvent.setup();
+    // Nothing here turns pointer events off, and looking for it takes longer
+    // than the presses.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<DesignReference />);
     const before = snapshot();
     expect(before.some((b) => b.panels > 0)).toBe(true);
 
     // A press that is outside every panel: the page's own heading.
-    await user.click(screen.getByRole("heading", { level: 1, name: /Every component/ }));
+    await user.click(document.querySelector(".design__head h1"));
     same(before, snapshot());
 
     await user.keyboard("{Escape}");
     same(before, snapshot());
 
     for (const name of ["Dark", "Light", "Table mode", "Table mode"]) {
-      await user.click(screen.getByRole("button", { name }));
+      await user.click(within(themes()).getByRole("button", { name }));
       same(before, snapshot());
     }
 

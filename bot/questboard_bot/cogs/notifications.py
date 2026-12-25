@@ -199,6 +199,9 @@ _REACTION_EVENTS = frozenset(
 # post — a lot of moving parts for the least decisive of the three answers.
 # Saying where "maybe" lives costs a few words instead.
 
+#: Between one reaction and the next, to stay inside Discord's rate limits.
+REACTION_PAUSE_SECONDS = 0.5
+
 _MSG_MAP_PREFIX = "qb_msg:"
 _MSG_MAP_TTL = 30 * 24 * 3600  # 30 days — long enough to cover any voting window
 
@@ -921,7 +924,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 log.warning("Could not add %s to message %s: %s", emoji, message.id, exc)
                 if is_transient(exc):
                     delays = ()  # waited long enough once: one try each from here
-            await asyncio.sleep(0.5)  # stay comfortably inside Discord rate limits
+            await asyncio.sleep(REACTION_PAUSE_SECONDS)
         return None
 
     # ── Event handlers ─────────────────────────────────────────────────────────

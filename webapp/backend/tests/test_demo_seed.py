@@ -8,7 +8,7 @@ against the test database (built with ``create_all``) and checks:
 * the counts, for whatever content is written so far;
 * the GM copy (#951) mirrors The Amberwake Accord row for row, under its own
   ids, with the owner and Dana in each other's seats;
-* ``--reset`` twice writes exactly the same row ids, a month apart;
+* ``--reset`` a month later writes exactly the same row ids;
 * no row references a user other than the invented people and the member;
 * the member's own row is untouched;
 * the content validator refuses a bad file by name, and the sample content
@@ -283,12 +283,13 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
     # A second run without --reset writes nothing.
     assert await run_seed(db, member_user_id=member.id, now=NOW) is None
 
-    # --reset twice, the second a month later: the same ids, every time.
-    again = await run_seed(db, member_user_id=member.id, reset=True, now=NOW)
+    await _every_sheet_validates_and_reads(db)
+    await _every_session_loads(db, member)
+
+    # --reset, a month later: the same ids, every time.
     later = await run_seed(
         db, member_user_id=member.id, reset=True, now=NOW + timedelta(days=31)
     )
-    assert again.ids == report.ids
     assert later.ids == report.ids
     assert later.tripwire_attempts == []
     assert (await db.get(Campaign, engine.GM_COPY_ID)).owner_id == member.id
@@ -1453,9 +1454,7 @@ async def _wave_b_is_seeded(db, member: User, read, sheet_of) -> None:
     assert refused.value.status == 409
 
 
-async def test_every_seeded_sheet_validates_and_reads_for_its_gm_and_its_player(
-    db, game_systems, member
-):
+async def _every_sheet_validates_and_reads(db) -> None:
     """Every seeded sheet holds only values its definition takes, evaluates
     without an error, and builds the route's response for its GM, its player
     (a character's), and another member — through the same service calls
@@ -1467,7 +1466,6 @@ async def test_every_seeded_sheet_validates_and_reads_for_its_gm_and_its_player(
     from app.services.audience_service import load_roster
     from app.sheets import legacy
 
-    await run_seed(db, member_user_id=member.id, now=NOW)
     seeded = (await db.execute(select(CharacterSheet))).scalars().all()
     assert len(seeded) >= 30
     for sheet in seeded:
@@ -1749,15 +1747,12 @@ def _the_files_are_written(report, root: Path) -> None:
     assert not stale.exists()
 
 
-async def test_every_seeded_session_loads_for_the_gm_and_a_player(
-    db, game_systems, member
-):
+async def _every_session_loads(db, member: User) -> None:
     """Every seeded session builds the page's response, as its GM and as a
     player: a value the schema refuses (bare names in ``canonical_names``, once)
     is a session that "could not be loaded" on dev."""
     from app.services import session_service
 
-    await run_seed(db, member_user_id=member.id, now=NOW)
     ids = (await db.execute(select(Session.id))).scalars().all()
     assert ids
     for session_id in ids:

@@ -254,6 +254,19 @@ async def test_handle_confirmed_stores_attendance_mapping(cog, channel, message)
     assert mapping["session_id"] == SESSION_ID
 
 
+async def test_reactions_are_added_with_a_pause_after_each(
+    cog, message, reaction_pause, monkeypatch
+):
+    """The other tests don't wait, so this one holds the wait in place (#1601)."""
+    from questboard_bot.cogs import notifications
+
+    assert reaction_pause >= 0.5
+    monkeypatch.setattr(notifications, "REACTION_PAUSE_SECONDS", reaction_pause)
+    with patch("questboard_bot.cogs.notifications.asyncio.sleep", AsyncMock()) as wait:
+        await cog._seed_reactions(message, ["✅", "❌", "❔"])
+    assert [c.args for c in wait.await_args_list] == [(reaction_pause,)] * 3
+
+
 # ── _handle_reminder ──────────────────────────────────────────────────────────
 
 

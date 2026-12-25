@@ -821,7 +821,10 @@ def test_pil_is_opened_only_at_known_sites():
     found: dict[tuple[str, str], int] = {}
     for sub in ("app", "demo"):
         for path in (backend / sub).rglob("*.py"):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            source = path.read_text(encoding="utf-8")
+            if "PIL" not in source:
+                continue  # every import of it says so
+            tree = ast.parse(source)
             image_aliases, parser_aliases, open_aliases = _pil_open_names(tree)
             parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
             for node in ast.walk(tree):
