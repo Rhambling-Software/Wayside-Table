@@ -58,6 +58,7 @@ from app.services import (
     wiki_settings_service,
 )
 from app.tasks import import_jobs as import_tasks
+from tests.retention_defaults import set_audio_retention
 from tests.content_pack_support import ORC_LIKE_LICENCE
 from tests.discussions.world import api, world  # noqa: F401
 from tests.import_answer import import_answer
@@ -898,6 +899,33 @@ async def test_hostile_settings_in_a_setup_file_are_dropped_not_trusted(api, wor
     assert campaign.timezone == "Europe/London"  # the old key stands
     assert campaign.discord_webhook_url is None
     assert campaign.owner_id == world.id("kit")
+
+
+async def test_a_setup_files_retention_is_held_to_this_servers_limit(api, world, db):
+    """#1600: a file from another server can't keep recordings longer."""
+    await _seed(api, world, db)
+    res = await _setup_file(api, world, pages=[])
+    _, data = _opened(res.content)
+    data["campaign"]["setup_settings"] = {
+        "audio_retention_mode": "retain_days",
+        "audio_retention_days": 3650,
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("data.json", json.dumps(data))
+    await set_audio_retention(db, "retain_days", 7, "retain_days", 30)
+    done = import_answer(
+        await api(
+            "kit",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("setup.zip", buf.getvalue(), "application/zip")},
+        )
+    )
+    assert done.status_code == 201, done.text
+    campaign = await db.get(Campaign, uuid.UUID(done.json()["id"]))
+    assert campaign.audio_retention_mode == "retain_days"
+    assert campaign.audio_retention_days == 30
 
 
 # ── The clone ────────────────────────────────────────────────────────────────

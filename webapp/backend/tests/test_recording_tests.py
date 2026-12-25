@@ -14,6 +14,7 @@ One signed-in client per test (see conftest). The bot and Redis are faked.
 from __future__ import annotations
 
 import math
+import os
 import struct
 import uuid
 import wave
@@ -1199,17 +1200,34 @@ async def test_the_sweep_settles_lost_tests_and_forgets_unkept_results(
     lost_folder = _handed_over(audio_root, lost, {"d-dana": "Dana"})
     orphan = audio_root / "tests" / str(uuid.uuid4())
     orphan.mkdir(parents=True)
-    import os
 
     old = (now - timedelta(hours=2)).timestamp()
     os.utime(orphan, (old, old))
     stranger = audio_root / "tests" / "not-a-test"
     stranger.mkdir()
     os.utime(stranger, (old, old))
+    # #1600: what the sweep's three safeguards protect.
+    waiting = await _test(
+        db,
+        campaign,
+        gm_user,
+        status="transcribing",
+        created_at=now - timedelta(seconds=30),
+    )
+    waiting_folder = _handed_over(audio_root, waiting, {"d-dana": "Dana"})
+    os.utime(waiting_folder, (old, old))
+    arriving = audio_root / "tests" / str(uuid.uuid4())
+    arriving.mkdir()
+    # A finished, kept run whose audio could not be removed the first time.
+    left_folder = _handed_over(audio_root, old_kept, {"d-dana": "Dana"})
     await db.flush()
 
     counts = await recording_test_service.sweep(db, now)
 
+    assert waiting_folder.exists()
+    assert arriving.exists()
+    assert not left_folder.exists()
+    assert old_kept.audio_deleted_at is not None
     assert lost.status == "failed" and lost.failed_stage == "recording"
     assert lost.error == recording_test_service.BOT_LOST
     assert not lost_folder.exists()

@@ -20,16 +20,24 @@ one test for the flag — so there is a test per door here.
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete as sa_delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import dependencies
+from app.database import AsyncSessionLocal
+from app.models.audit_log import AuditLog
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_invite import CampaignInvite
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.user import User
-from app.services import campaign_service
+from app.services import audit_service, campaign_service
 from app.tasks.reminder_tasks import _purge_trashed_campaigns_async
+from tests.test_retention_cap import _cleanup, _seed_campaign
 
 # `same_task_session` (patches `app.database.task_session`) is shared via
 # conftest.py — see #457.
@@ -285,6 +293,34 @@ async def test_tasks_resolve_a_trashed_campaign_as_absent(db, campaign: Campaign
     assert await campaign_service.get_live_campaign(db, campaign.id) is None
 
 
+@pytest.mark.parametrize(
+    "gate, kwarg",
+    [
+        (dependencies.require_campaign_member, "campaign_id"),
+        (dependencies.require_gm, "campaign_id"),
+        (dependencies.require_owner, "campaign_id"),
+        (dependencies.require_owner_or_admin, "campaign_id"),
+        (dependencies.require_membership_manager, "campaign_id"),
+        (dependencies.get_session_for_member, "session_id"),
+        (dependencies.get_session_for_gm, "session_id"),
+    ],
+    ids=lambda v: getattr(v, "__name__", v),
+)
+async def test_every_campaign_gate_refuses_a_trashed_campaign(
+    db, campaign, confirmed_session, gm_user, gate, kwarg
+):
+    """#1600: one unguarded dependency leaves a deleted campaign editable."""
+    ids = {"campaign_id": campaign.id, "session_id": confirmed_session.id}
+    call = {kwarg: ids[kwarg], "current_user": gm_user, "db": db}
+    assert await gate(**call)
+
+    await _trash(db, campaign)
+
+    with pytest.raises(HTTPException) as refused:
+        await gate(**call)
+    assert refused.value.status_code == 404
+
+
 # ── The trash view and restore ────────────────────────────────────────────────
 
 
@@ -429,6 +465,85 @@ async def test_the_purge_deletes_a_campaign_past_its_grace(
     # The cascade the grace period was deferring.
     assert await db.scalar(select(Session).where(Session.id == session_id)) is None
     assert await db.scalar(select(LoreEntry).where(LoreEntry.id == entry_id)) is None
+
+
+async def test_the_purge_takes_only_the_campaign_that_is_due(
+    db, campaign: Campaign, gm_user: User, media_root, same_task_session
+):
+    """#1600: one due campaign must not take the rest of the trash with it."""
+    waiting = Campaign(name="Still Waiting", owner_id=gm_user.id)
+    db.add(waiting)
+    await db.flush()
+    await _trash(db, campaign, days_ago=45)
+    await _trash(db, waiting, days_ago=3)
+    due_id, waiting_id = campaign.id, waiting.id
+    files = {
+        cid: media_root / "private" / "campaigns" / str(cid) / "a.pdf"
+        for cid in (due_id, waiting_id)
+    }
+    for path in files.values():
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"x")
+    await db.commit()
+
+    counts = await _purge_trashed_campaigns_async()
+
+    assert counts["purged"] == 1
+    assert not files[due_id].exists()
+    assert files[waiting_id].exists()
+    assert await db.scalar(select(Campaign.id).where(Campaign.id == waiting_id))
+
+
+@pytest.fixture
+async def due_on_disk(engine, media_root):
+    """A due campaign really committed, with a file, for what another
+    connection sees of the purge."""
+    async with AsyncSessionLocal() as db:
+        user, campaign = await _seed_campaign(
+            db, deleted_at=datetime.now(timezone.utc) - timedelta(days=45)
+        )
+        await db.commit()
+    path = media_root / "private" / "campaigns" / str(campaign.id) / "a.pdf"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"x")
+    yield campaign.id, path
+    await _cleanup(campaign.id, user.id)
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            sa_delete(AuditLog).where(AuditLog.event == "campaign.trash_purged")
+        )
+        await db.commit()
+
+
+@pytest.mark.parametrize("commit_fails", [False, True])
+async def test_a_campaigns_files_go_only_once_the_purge_is_saved(
+    due_on_disk, monkeypatch, commit_fails
+):
+    """#1600: a purge that didn't save must not have lost a campaign's files."""
+    campaign_id, path = due_on_disk
+    if commit_fails:
+        real_log, real_commit = audit_service.log_event, AsyncSession.commit
+        purging = []
+
+        async def log_event(*args, **kwargs):
+            await real_log(*args, **{**kwargs, "commit": False})
+            purging.append(True)
+
+        async def commit(session):
+            if purging:
+                raise RuntimeError("the database went away")
+            await real_commit(session)
+
+        monkeypatch.setattr(audit_service, "log_event", log_event)
+        monkeypatch.setattr(AsyncSession, "commit", commit)
+
+    await _purge_trashed_campaigns_async()
+
+    monkeypatch.undo()
+    async with AsyncSessionLocal() as other:
+        row = await other.scalar(select(Campaign.id).where(Campaign.id == campaign_id))
+    assert (row is not None) is commit_fails
+    assert path.exists() is commit_fails
 
 
 async def test_the_purge_records_what_it_destroyed(

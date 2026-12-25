@@ -490,6 +490,25 @@ async def test_campaign_delete_logs_exactly_one_entry(
     assert entry.target_id == str(campaign_id)
 
 
+async def test_restoring_a_campaign_from_the_trash_is_logged(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    """#1600: the record of who brought a deleted campaign back."""
+    campaign.deleted_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/undelete")
+    assert resp.status_code == 200
+
+    entry = await db.scalar(
+        select(AuditLog).where(AuditLog.event == "campaign.untrashed")
+    )
+    assert entry is not None
+    assert entry.campaign_id == campaign.id
+    assert entry.actor_id == gm_user.id
+    assert entry.target_id == str(campaign.id)
+
+
 async def test_backup_settings_update_logs_entry_without_secrets(
     admin_client: AsyncClient, db: AsyncSession
 ):
@@ -532,8 +551,18 @@ async def test_prune_audit_log_deletes_only_old_rows_and_is_idempotent():
     now = datetime.now(timezone.utc)
     old_id = uuid.uuid4()
     recent_id = uuid.uuid4()
+    # Just inside the default two-year window (#1600).
+    inside_id = uuid.uuid4()
 
     async with AsyncSessionLocal() as db:
+        db.add(
+            AuditLog(
+                id=inside_id,
+                event="test.inside",
+                description="nearly two years old",
+                created_at=now - timedelta(days=365 * 2 - 10),
+            )
+        )
         db.add(
             AuditLog(
                 id=old_id,
@@ -559,6 +588,7 @@ async def test_prune_audit_log_deletes_only_old_rows_and_is_idempotent():
             remaining_ids = set((await db.execute(select(AuditLog.id))).scalars().all())
             assert old_id not in remaining_ids
             assert recent_id in remaining_ids
+            assert inside_id in remaining_ids
 
             # The pruning run itself must not write an audit entry.
             prune_events = (
@@ -581,6 +611,8 @@ async def test_prune_audit_log_deletes_only_old_rows_and_is_idempotent():
     finally:
         async with AsyncSessionLocal() as db:
             await db.execute(
-                AuditLog.__table__.delete().where(AuditLog.id.in_([old_id, recent_id]))
+                AuditLog.__table__.delete().where(
+                    AuditLog.id.in_([old_id, recent_id, inside_id])
+                )
             )
             await db.commit()

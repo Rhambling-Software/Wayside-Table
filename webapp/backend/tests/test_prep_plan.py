@@ -186,7 +186,16 @@ async def test_the_worker_writes_the_plan_into_the_sheet(
         body="A heron-necked ferryman.",
         created_by=gm_user.id,
     )
-    db.add(pike)
+    # #1600: the other NPC's page is in the trash, so nothing links to it.
+    binned = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Halvard Crane",
+        body="A factor.",
+        created_by=gm_user.id,
+        deleted_at=datetime.now(timezone.utc),
+    )
+    db.add_all([pike, binned])
     await db.flush()
 
     sheet = await _drafted(gm_client, db, session)
@@ -484,6 +493,38 @@ async def test_an_npc_in_the_wiki_goes_as_a_wiki_card_into_a_scene(
     assert card["card_kind"] == "lore"
     assert card["lore_entry_id"] == str(pike.id)
     assert card["scene_id"] == str(scene.id)
+
+
+async def test_an_npc_whose_page_was_deleted_goes_as_a_note(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    llm,
+):
+    """#1600: starting a session must not put a deleted page on the shelf."""
+    session = await _session(db, campaign, gm_user)
+    pike = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Pike",
+        body="A heron-necked ferryman.",
+        created_by=gm_user.id,
+    )
+    db.add(pike)
+    await db.flush()
+    await _drafted(gm_client, db, session)
+    pike.deleted_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    resp = await gm_client.post(
+        f"{_plan_url(session)}/shelf", json={"part": "npcs", "index": 0}
+    )
+
+    assert resp.status_code == 200, resp.text
+    (card,) = (await gm_client.get(f"/api/sessions/{session.id}/shelf")).json()
+    assert card["card_kind"] == "note"
+    assert card["lore_entry_id"] is None
 
 
 async def test_an_npc_not_in_the_wiki_goes_as_a_note(

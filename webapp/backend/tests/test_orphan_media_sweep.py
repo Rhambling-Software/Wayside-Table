@@ -342,3 +342,57 @@ async def test_a_campaign_still_in_its_grace_keeps_its_files(
     await _purge_trashed_campaigns_async()
 
     assert base.exists()
+
+
+# ── The purge's own removal (#1600) ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("where", ["a link to another campaign", "outside the root"])
+def test_a_purge_never_removes_through_a_link(media_root, tmp_path, where):
+    """#1600: only a real directory inside the media root is removed."""
+    cid = uuid.uuid4()
+    campaigns = media_root / "private" / "campaigns"
+    if where == "outside the root":
+        outside = tmp_path / "outside"
+        precious = outside / str(cid) / "keep.txt"
+        campaigns.parent.mkdir(parents=True)
+        campaigns.symlink_to(outside, target_is_directory=True)
+    else:
+        precious = campaigns / str(uuid.uuid4()) / "keep.txt"
+        campaigns.mkdir(parents=True)
+        (campaigns / str(cid)).symlink_to(precious.parent, target_is_directory=True)
+    precious.parent.mkdir(parents=True)
+    precious.write_text("keep")
+
+    files_service.remove_purged_campaign_media(cid)
+
+    assert precious.exists()
+
+
+async def test_files_that_wont_go_do_not_keep_the_others(
+    db, campaign: Campaign, gm_user, media_root, same_task_session, monkeypatch
+):
+    """#1600: one stuck directory must not leave the rest of the purged files."""
+    other = Campaign(name="Other", owner_id=gm_user.id)
+    db.add(other)
+    campaign.deleted_at = datetime.now(timezone.utc) - timedelta(days=90)
+    other.deleted_at = datetime.now(timezone.utc) - timedelta(days=80)
+    await db.flush()
+    # The first campaign purged has a stuck directory in the first root.
+    stuck = _make(media_root, campaign.id)
+    same_campaign = _make(media_root, campaign.id, public=True)
+    next_campaign = _make(media_root, other.id)
+    real = files_service.remove_campaign_dir
+
+    def flaky(path):
+        if path.resolve() == stuck.resolve():
+            raise PermissionError("undeletable")
+        real(path)
+
+    monkeypatch.setattr(files_service, "remove_campaign_dir", flaky)
+
+    counts = await _purge_trashed_campaigns_async()
+
+    assert counts["purged"] == 2
+    assert stuck.exists()
+    assert not same_campaign.exists() and not next_campaign.exists()

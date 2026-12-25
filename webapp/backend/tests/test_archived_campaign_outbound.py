@@ -28,6 +28,7 @@ import inspect
 from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +59,18 @@ async def _archive(db: AsyncSession, campaign: Campaign) -> None:
     campaign.is_archived = True
     campaign.archived_at = datetime.now(timezone.utc)
     await db.flush()
+
+
+# #1600: a campaign in the trash (#405) is as quiet as an archived one.
+QUIET_STATES = pytest.mark.parametrize("state", ["archived", "in the trash"])
+
+
+async def _hush(db: AsyncSession, campaign: Campaign, state: str) -> None:
+    if state == "archived":
+        await _archive(db, campaign)
+    else:
+        campaign.deleted_at = datetime.now(timezone.utc)
+        await db.flush()
 
 
 async def _member(db: AsyncSession, campaign: Campaign, name: str) -> User:
@@ -163,8 +176,13 @@ async def test_a_trashed_campaigns_series_stops_materialising_too(
 # ── 2. The five outbound sites go quiet ───────────────────────────────────────
 
 
+@QUIET_STATES
 async def test_a_session_reminder_is_not_sent_for_an_archived_campaign(
-    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    state,
 ):
     """Sessions already materialised before the archive stop being announced.
 
@@ -188,7 +206,7 @@ async def test_a_session_reminder_is_not_sent_for_an_archived_campaign(
     await db.flush()
     campaign.discord_webhook_url = "https://discord.com/api/webhooks/1/tok"
     campaign.reminder_offsets_minutes = [60]
-    await _archive(db, campaign)
+    await _hush(db, campaign, state)
 
     for owner, title in ((still_playing, "Announced"), (campaign, "Gone Quiet")):
         db.add(
@@ -221,8 +239,13 @@ async def test_a_session_reminder_is_not_sent_for_an_archived_campaign(
     )
 
 
+@QUIET_STATES
 async def test_an_at_risk_warning_is_not_sent_for_an_archived_campaign(
-    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    state,
 ):
     from app.tasks.reminder_tasks import _poll_session_at_risk_async
 
@@ -243,7 +266,7 @@ async def test_an_at_risk_warning_is_not_sent_for_an_archived_campaign(
     absent = await _member(db, campaign, "Absent")
     await _member(db, campaign, "Present")
     db.add(UserAbsence(user_id=absent.id, start_date=when.date(), end_date=when.date()))
-    await _archive(db, campaign)
+    await _hush(db, campaign, state)
 
     with patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
         await _poll_session_at_risk_async()
@@ -257,11 +280,13 @@ async def test_an_at_risk_warning_is_not_sent_for_an_archived_campaign(
     assert markers == 0
 
 
+@QUIET_STATES
 async def test_the_vote_nudge_is_not_sent_for_an_archived_campaign(
     db: AsyncSession,
     campaign_with_player: Campaign,
     player_user: User,
     same_task_session,
+    state,
 ):
     """The three-day nudge at vote-mode non-responders — the one vote
     notification that fires with nobody in the loop."""
@@ -282,7 +307,7 @@ async def test_the_vote_nudge_is_not_sent_for_an_archived_campaign(
     await db.flush()
     db.add(TimeSlot(session_id=session.id, proposed_time=now + timedelta(days=7)))
     await db.flush()
-    await _archive(db, campaign_with_player)
+    await _hush(db, campaign_with_player, state)
 
     with patch("app.tasks.reminder_tasks._post_bot_notification") as mock_post, patch(
         "app.tasks.reminder_tasks.publish_bot_event"
@@ -298,8 +323,13 @@ async def test_the_vote_nudge_is_not_sent_for_an_archived_campaign(
     )
 
 
+@QUIET_STATES
 async def test_the_attendance_post_is_not_sent_for_an_archived_campaign(
-    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    state,
 ):
     """The session still completes — it just completes quietly.
 
@@ -322,7 +352,7 @@ async def test_the_attendance_post_is_not_sent_for_an_archived_campaign(
     )
     db.add(session)
     await db.flush()
-    await _archive(db, campaign)
+    await _hush(db, campaign, state)
 
     with patch("app.tasks.reminder_tasks.send_session_completed") as mock_completed:
         await _auto_complete_sessions_async()

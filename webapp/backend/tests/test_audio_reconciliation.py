@@ -122,14 +122,15 @@ async def test_a_directory_that_is_not_a_session_id_is_never_touched(
     operator's scratch copy — must survive a sweep that is only entitled to
     reclaim its own directories.
     """
-    (audio_root / "lost+found").mkdir()
-    (audio_root / "operator-backup").mkdir()
+    # Backdated past the orphan grace, so only the name protects them (#1600).
+    names = ("lost+found", "operator-backup", "tests")
+    for name in names:
+        _make_dir(audio_root, name, age_days=30)
 
     counts = await _reconcile_audio_directories_async()
 
     assert counts["removed"] == 0
-    assert (audio_root / "lost+found").exists()
-    assert (audio_root / "operator-backup").exists()
+    assert all((audio_root / name).exists() for name in names)
 
 
 async def test_a_missing_audio_root_is_not_an_error(db, tmp_path, monkeypatch):

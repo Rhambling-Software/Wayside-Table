@@ -979,6 +979,22 @@ async def test_admin_restore_audio(
     assert resp.status_code == 200
 
 
+@pytest.mark.parametrize(
+    "method, path",
+    [
+        ("GET", "/api/admin/recordings"),
+        ("POST", "/api/admin/sessions/{session_id}/audio/restore"),
+    ],
+)
+async def test_recordings_and_audio_restore_are_admin_only(
+    gm_client: AsyncClient, ready_audio_session: Session, method, path
+):
+    """#1600: they reach every campaign's recordings, so a GM is refused."""
+    url = path.format(session_id=ready_audio_session.id)
+    resp = await gm_client.request(method, url)
+    assert resp.status_code == 403, resp.text
+
+
 async def test_admin_restore_audio_wrong_status(
     admin_client: AsyncClient,
     campaign: Campaign,

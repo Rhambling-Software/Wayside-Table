@@ -21,7 +21,8 @@ from sqlalchemy import select
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreAttachment, LoreEntry, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
-from app.services import files_service, image_service, lore_service
+from app.routers.bot import ask_lore_context
+from app.services import files_service, image_service, lore_service, settings_service
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
 
 # `same_task_session` (patches `app.database.task_session`) is shared via
@@ -445,6 +446,33 @@ async def test_the_purge_records_what_it_destroyed(
     )
     assert row is not None
     assert "Worth Naming" in row.context["titles"]
+
+
+async def test_the_purge_follows_the_administrators_grace(
+    db, campaign: Campaign, same_task_session
+):
+    """#1600: with a 120-day trash, 90 days is not long enough."""
+    await settings_service.set_setting(
+        db, settings_service.KEY_TRASH_RETENTION_DAYS, {"days": 120}
+    )
+    entry = await _entry(db, campaign)
+    await _trash(db, entry, days_ago=90)
+    await db.commit()
+
+    assert (await _purge_trashed_lore_entries_async())["purged"] == 0
+    assert await db.get(LoreEntry, entry.id) is not None
+
+
+async def test_a_page_in_the_trash_answers_no_question_in_discord(
+    db, campaign: Campaign
+):
+    """#1600: `/ask` posts to the channel, so a deleted page stays out of it."""
+    await _entry(db, campaign, title="Odile Marsh")
+    await _trash(db, await _entry(db, campaign, title="Halvard Crane"))
+
+    titles = [page["title"] for page in await ask_lore_context(db, campaign.id)]
+
+    assert titles == ["Odile Marsh"]
 
 
 # ── The retention floor ───────────────────────────────────────────────────────

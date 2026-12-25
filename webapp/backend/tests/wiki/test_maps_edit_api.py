@@ -1062,6 +1062,40 @@ async def test_the_purge_leaves_a_map_inside_its_grace(
     assert await db.get(Map, gone.id) is not None
 
 
+async def test_the_purge_leaves_an_atlas_inside_its_grace(
+    api, world, db, same_task_session, media_root
+):
+    """#1600: a just-deleted atlas keeps itself and every map in it."""
+    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+
+    atlas, keep, gone, marker, party = await _scene(api, db, world)
+    await _binned(db, atlas, days_ago=3)
+    await db.commit()
+
+    counts = await _purge_trashed_maps_async()
+    assert counts == {"atlases": 0, "maps": 0}
+    assert await db.get(Atlas, atlas.id) is not None
+    assert await db.get(Map, gone.id) is not None
+
+
+async def test_the_purge_follows_the_administrators_grace(
+    api, world, db, same_task_session, media_root
+):
+    """#1600: with a 120-day trash, 90 days is not long enough."""
+    from app.services import settings_service
+    from app.tasks.reminder_tasks import _purge_trashed_maps_async
+
+    atlas, keep, gone, marker, party = await _scene(api, db, world)
+    await settings_service.set_setting(
+        db, settings_service.KEY_TRASH_RETENTION_DAYS, {"days": 120}
+    )
+    await _binned(db, gone, days_ago=90)
+    await db.commit()
+
+    assert await _purge_trashed_maps_async() == {"atlases": 0, "maps": 0}
+    assert await db.get(Map, gone.id) is not None
+
+
 async def test_the_purge_removes_a_map_its_files_and_the_stops_it_would_strand(
     api, world, db, same_task_session, media_root
 ):
@@ -1106,6 +1140,9 @@ async def test_the_purge_of_an_atlas_takes_its_maps_pictures_and_stops(
     atlas, keep, gone, marker, party = await _scene(api, db, world)
     other_atlas = await _atlas(db, world)
     other = await _map(db, world, other_atlas, name="Elsewhere")
+    # #1600: a stop on a map alone, and one on a marker alone.
+    db.add(TrailStop(party_id=party.id, map_id=keep.id, x=3.0, y=4.0))
+    db.add(TrailStop(party_id=party.id, marker_id=marker.id))
     dirs = [
         files_service._private_map_dir(world.campaign.id, m.id) for m in (keep, gone)
     ]

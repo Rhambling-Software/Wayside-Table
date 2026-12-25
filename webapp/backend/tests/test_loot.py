@@ -4,7 +4,10 @@ import io
 import json
 import uuid
 import zipfile
+from datetime import datetime, timezone
 from decimal import Decimal
+
+import pytest
 
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -12,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
+from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.user import User
 from tests.import_answer import import_answer
@@ -530,6 +534,78 @@ async def test_a_player_cannot_remove_or_restore_xp(
     assert (
         await player_client.post(f"{base}/xp/{award.id}/restore")
     ).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "kind, row",
+    [
+        ("loot", lambda **kw: LootEntry(name="Lantern", **kw)),
+        ("gold", lambda **kw: GoldLedgerEntry(amount=Decimal("5"), **kw)),
+    ],
+)
+async def test_a_player_cannot_restore_what_the_gm_removed(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+    kind,
+    row,
+):
+    """#1600: restoring is for whoever may remove: the GM or its author."""
+    campaign_with_player.players_can_add_loot = True
+    entry = row(
+        campaign_id=campaign_with_player.id,
+        created_by_id=gm_user.id,
+        deleted_at=datetime.now(timezone.utc),
+    )
+    db.add(entry)
+    await db.flush()
+
+    resp = await player_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/{kind}/{entry.id}/restore"
+    )
+
+    assert resp.status_code == 403, resp.text
+    assert entry.deleted_at is not None
+
+
+async def test_removed_loot_leaves_the_totals(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    """#1600: a deleted line must stop counting."""
+    base = f"/api/campaigns/{campaign.id}"
+    made = await gm_client.post(f"{base}/loot", json={"name": "Lantern", "qty": 3})
+    await gm_client.post(f"{base}/loot", json={"name": "Rope", "qty": 1})
+    assert (
+        await gm_client.delete(f"{base}/loot/{made.json()['id']}")
+    ).status_code == 204
+
+    totals = (await gm_client.get(f"{base}/loot-totals")).json()
+
+    assert totals["loot"]["party_pool"]["qty"] == 1
+
+
+async def test_loot_cannot_be_linked_to_a_page_in_the_trash(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    """#1600: a link to a binned page would point nowhere."""
+    page = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Lantern",
+        body="Brass.",
+        deleted_at=datetime.now(timezone.utc),
+    )
+    db.add(page)
+    await db.flush()
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/loot",
+        json={"name": "Lantern", "lore_entry_id": str(page.id)},
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert "wiki" in resp.json()["detail"]
 
 
 async def test_xp_and_gold_name_whose_they_are(

@@ -115,7 +115,7 @@ async def test_what_each_link_means_to_the_reader(api, world):
     assert priya["Kettlebridge"]["state"] == "page"
 
 
-async def test_a_page_written_later_answers_the_links_waiting_for_it(api, world):
+async def test_a_page_written_later_answers_the_links_waiting_for_it(api, world, db):
     survey = await _create(api, world, "The survey", "Ask [[Halvard Crane]].")
     halvard = await _create(api, world, "Halvard Crane", "A ferryman.")
     article = await _article(api, world, "priya", halvard["id"])
@@ -126,10 +126,15 @@ async def test_a_page_written_later_answers_the_links_waiting_for_it(api, world)
     assert response.status_code == 204
     links = (await _article(api, world, "dana", survey["id"]))["links"]
     assert links[0]["state"] == "wanted"
+    # #1600: the stored link lets go too, and takes hold again on restore.
+    stored = select(LoreLink.to_entry_id).where(LoreLink.to_key == "halvard crane")
+    assert await db.scalar(stored) is None
     response = await api("dana", "POST", _lore(world, halvard["id"], "restore"))
     assert response.status_code == 200
     links = (await _article(api, world, "dana", survey["id"]))["links"]
     assert links[0]["entry_id"] == halvard["id"]
+    article = await _article(api, world, "priya", halvard["id"])
+    assert [p["id"] for p in article["mentioned_in"]] == [survey["id"]]
 
 
 # ── Renaming (IS-036, IS-037) ────────────────────────────────────────────────

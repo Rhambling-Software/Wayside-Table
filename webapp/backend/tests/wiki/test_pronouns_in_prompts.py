@@ -121,8 +121,9 @@ async def _wiki_people(db, world) -> dict[str, LoreEntry]:
         "hesper": _npc(world, "Hesper Coyle", "she/her"),
         "varrick": _npc(world, "Lord Varrick", "he/him", audience_kind="gm"),
         "guess": _npc(world, "The harbourmaster", "he/him", proposed_by_bot=True),
+        # The transcript says "Ilse", so only the bin keeps this one out (#1600).
         "binned": _npc(
-            world, "Ilse's mate", "she/her", deleted_at=datetime.now(timezone.utc)
+            world, "Ilse Marlin", "she/her", deleted_at=datetime.now(timezone.utc)
         ),
         "vess": _npc(
             world,
@@ -266,7 +267,7 @@ async def test_the_wikis_people_are_those_the_table_reads_and_the_text_names(db,
     assert "Varrick" not in block
     # A proposal nobody has approved, and a page in the bin.
     assert "harbourmaster" not in block
-    assert "Ilse's mate" not in block
+    assert "Ilse Marlin" not in block
     # A page with no pronouns is not a person to list.
     assert "Amber Gull" not in block
     assert len(listed) == 2

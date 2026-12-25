@@ -518,11 +518,17 @@ async def test_q7_the_daily_task_deletes_the_stale_creations(
     await _system(db, world, "pf2e")
     stale = (await _start(api, "priya", name="Merrow Fenn"))["sheet"]
     kept = (await _start(api, "priya", name="Sable Wick"))["sheet"]
+    # #1600: a finished sheet nobody has edited for as long stays.
+    finished = (await _start(api, "priya", name="Tobin Reed"))["sheet"]
+    done = await db.get(CharacterSheet, uuid.UUID(finished["id"]))
+    done.status, done.lore_entry_id = "active", world.article.id
+    done.updated_at = utcnow() - timedelta(days=31)
     row = await db.get(CharacterSheet, uuid.UUID(stale["id"]))
     row.updated_at = utcnow() - timedelta(days=31)
     await db.flush()
 
     assert await _purge_stale_sheet_creations_async() == 1
+    assert await db.get(CharacterSheet, uuid.UUID(finished["id"])) is not None
     assert await db.get(CharacterSheet, uuid.UUID(stale["id"])) is None
     assert await db.get(CharacterSheet, uuid.UUID(kept["id"])) is not None
     # Idempotent.

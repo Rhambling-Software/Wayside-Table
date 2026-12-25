@@ -660,3 +660,18 @@ async def test_items_do_not_move_the_sheets_version(
     item = await _insert_pike(gm_client, db, campaign, gm_user, session)
     await gm_client.post(f"{_item(item['id'])}/pin")
     assert (await _sheet(gm_client, session))["version"] == 1
+
+
+async def test_a_deleted_page_is_no_longer_read_for_its_prep_line(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    """#1600: the line keeps what was saved with it, not the binned page."""
+    session = (await _sessions(db, campaign, gm_user))[0]
+    saved = await _insert_pike(gm_client, db, campaign, gm_user, session)
+    page = await db.get(LoreEntry, uuid.UUID(saved["lore_entry_id"]))
+    page.title, page.deleted_at = "Pike the Drowned", datetime.now(timezone.utc)
+    await db.flush()
+
+    (item,) = (await _sheet(gm_client, session))["items"]
+
+    assert item["snapshot"] == saved["snapshot"]

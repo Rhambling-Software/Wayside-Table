@@ -655,6 +655,31 @@ async def test_where_the_party_stands_is_the_latest_change_you_may_see(api, worl
     assert response.status_code == 422
 
 
+async def test_a_removed_reputation_change_stops_showing(api, world):
+    """#1600: a GM takes back a wrong change."""
+    company = await _page(
+        api, world, "The Tidewatch Company", entry_type="organization"
+    )
+    ids = []
+    for level in (3, 5):
+        response = await api(
+            "dana",
+            "POST",
+            _url(world, "/reputation"),
+            json={"org_entry_id": company["id"], "level_position": level},
+        )
+        assert response.status_code == 201, response.text
+        ids.append(response.json()["id"])
+    response = await api("dana", "DELETE", _url(world, f"/reputation/{ids[1]}"))
+    assert response.status_code == 204
+
+    body = (await api("dana", "GET", _url(world, "/reputation"))).json()
+
+    (track,) = body["tracks"]
+    assert track["level_position"] == 3
+    assert [h["id"] for h in track["history"]] == [ids[0]]
+
+
 async def test_a_change_with_no_session_belongs_with_what_was_recorded_by_then(
     api, world, db
 ):

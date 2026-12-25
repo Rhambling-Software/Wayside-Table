@@ -3,7 +3,7 @@
 import asyncio
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email import message_from_string
 from email.header import decode_header
 from unittest.mock import patch
@@ -20,7 +20,8 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
 from app.models.user import User
 from app.services import settings_service
-from app.tasks.reminder_tasks import send_recap_email
+from app.notifications.email import email_backend
+from app.tasks.reminder_tasks import _send_calendar_invites, send_recap_email
 
 
 def _nullpool_sessionmaker():
@@ -71,7 +72,12 @@ class _FakeSMTP:
 
 
 async def _seed_recap(
-    title: str, summary: str, campaign_name: str, *, is_archived: bool = False
+    title: str,
+    summary: str,
+    campaign_name: str,
+    *,
+    is_archived: bool = False,
+    in_the_trash: bool = False,
 ):
     suffix = uuid.uuid4()
     async with _pg_session() as db:
@@ -89,6 +95,7 @@ async def _seed_recap(
             owner_id=user.id,
             recap_email_enabled=True,
             is_archived=is_archived,
+            deleted_at=datetime.now(timezone.utc) if in_the_trash else None,
         )
         db.add(campaign)
         await db.flush()
@@ -209,6 +216,39 @@ async def test_recap_email_subject_cannot_inject_headers(engine):
     )
     assert "\n" not in subject and "\r" not in subject
     assert "Bcc: evil@attacker.example" in subject  # neutralised into the subject text
+
+
+# ── A campaign in the trash sends nothing (#1600) ────────────────────────────
+
+
+@pytest.mark.parametrize("in_the_trash", [False, True])
+async def test_no_recap_or_calendar_invite_from_a_campaign_in_the_trash(
+    engine, in_the_trash
+):
+    """#1600: a deleted campaign stops emailing its table."""
+    ids = await _seed_recap(
+        title="Session 14",
+        summary="They turned back.",
+        campaign_name="Binned",
+        in_the_trash=in_the_trash,
+    )
+    session_id, _, user_id = ids
+    try:
+        async with _pg_session() as db:
+            (await db.get(User, user_id)).calendar_invite_opt_in = True
+            (await db.get(Session, session_id)).confirmed_time = datetime.now(
+                timezone.utc
+            ) + timedelta(days=3)
+            await db.commit()
+        recaps = await _attempt_recap(session_id)
+        with patch.object(email_backend, "send_calendar_invite") as invite:
+            await asyncio.to_thread(_send_calendar_invites, str(session_id), "REQUEST")
+    finally:
+        await _cleanup(*ids)
+
+    expected = 0 if in_the_trash else 1
+    assert len(recaps) == expected
+    assert invite.call_count == expected
 
 
 # ── An archived campaign sends no recap (#479) ─────────────────────────────────

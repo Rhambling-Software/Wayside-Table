@@ -19,6 +19,7 @@ import pytest
 
 from app.models.session import AudioProcessingStatus, Session
 from app.retention import permanent_deletion_at
+from app.services import settings_service
 from app.tasks.reminder_tasks import (
     AUDIO_DELETION_WARNING_LEAD_DAYS,
     _warn_before_audio_deletion_async,
@@ -91,6 +92,41 @@ async def test_a_recording_with_time_left_is_not_warned_about_yet(
     assert captured_events == []
 
 
+@pytest.mark.parametrize("trashed_days_ago, warned", [(5, 0), (28, 1)])
+async def test_the_warning_counts_from_the_configured_grace(
+    db,
+    campaign,
+    confirmed_session,
+    same_task_session,
+    captured_events,
+    trashed_days_ago,
+    warned,
+):
+    """#1600: an administrator's 30-day grace, not the 7-day default."""
+    await settings_service.set_setting(
+        db, settings_service.KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": 30}
+    )
+    await _trash_audio(db, confirmed_session, days_ago=trashed_days_ago)
+
+    assert await _warn_before_audio_deletion_async() == warned
+
+
+async def test_only_gms_are_told_a_recording_is_about_to_go(
+    db,
+    campaign_with_player,
+    gm_user,
+    confirmed_session,
+    same_task_session,
+    captured_events,
+):
+    """#1600: only a GM can keep it, so players are not told."""
+    await _trash_audio(db, confirmed_session, days_ago=5)
+
+    assert await _warn_before_audio_deletion_async() == 1
+
+    assert [r.user_id for r in await _warnings(db)] == [gm_user.id]
+
+
 async def test_the_warning_is_sent_once_not_every_day(
     db, campaign, confirmed_session, same_task_session, captured_events
 ):
@@ -108,7 +144,14 @@ async def test_the_warning_is_sent_once_not_every_day(
 
 
 async def test_restoring_the_audio_re_arms_the_warning(
-    db, campaign, confirmed_session, same_task_session, captured_events, gm_client
+    db,
+    campaign,
+    confirmed_session,
+    same_task_session,
+    captured_events,
+    admin_client,
+    tmp_path,
+    monkeypatch,
 ):
     """A restored-then-retrashed recording must be warned about again.
 
@@ -119,13 +162,22 @@ async def test_restoring_the_audio_re_arms_the_warning(
     campaign.guild_id = "guild-1"
     campaign.notification_channel_id = "channel-1"
     await _trash_audio(db, confirmed_session, days_ago=5)
+    monkeypatch.setattr("app.config.settings.audio_temp_dir", str(tmp_path))
+    folder = tmp_path / str(confirmed_session.id)
+    folder.mkdir()
+    (folder / "1.wav").write_bytes(b"RIFF")
+    confirmed_session.audio_file_path = str(folder)
+    await db.commit()
     await _warn_before_audio_deletion_async()
 
     # Admin restores it, then it is trashed again later.
-    confirmed_session.audio_processing_status = AudioProcessingStatus.ready
-    confirmed_session.audio_trashed_at = None
-    confirmed_session.audio_deletion_warned_at = None
-    await db.commit()
+    restored = await admin_client.post(
+        f"/api/admin/sessions/{confirmed_session.id}/audio/restore"
+    )
+    assert restored.status_code == 200, restored.text
+    await db.refresh(confirmed_session)
+    assert confirmed_session.audio_trashed_at is None
+    assert confirmed_session.audio_deletion_warned_at is None
     await _trash_audio(db, confirmed_session, days_ago=5)
 
     sent = await _warn_before_audio_deletion_async()

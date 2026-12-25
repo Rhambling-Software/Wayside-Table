@@ -486,6 +486,37 @@ async def test_the_audio_folder_and_test_runs_are_never_a_sessions_audio(
     assert confirmed_session.audio_processing_status == AudioProcessingStatus.failed
 
 
+async def test_the_sweep_waits_out_the_configured_grace(
+    db, confirmed_session, audio_root, same_task_session
+):
+    """#1600: an administrator's 30-day grace, not the 7-day default."""
+    await settings_service.set_setting(
+        db, settings_service.KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": 30}
+    )
+    directory = await trash(db, confirmed_session, audio_root, days_ago=10)
+
+    await _enforce_retention_async()
+
+    assert directory.exists()
+    assert confirmed_session.audio_processing_status == AudioProcessingStatus.trashed
+
+
+async def test_a_path_outside_the_audio_folder_is_never_deleted(
+    db, confirmed_session, audio_root, same_task_session, tmp_path_factory
+):
+    """#1600: a bad path in the row must not delete somebody else's files."""
+    outside = record(tmp_path_factory.mktemp("elsewhere"), "keep")
+    await trash(db, confirmed_session, audio_root)
+    confirmed_session.audio_file_path = str(outside)
+    await db.flush()
+
+    await _enforce_retention_async()
+
+    assert (outside / "123.wav").exists()
+    assert confirmed_session.audio_file_path is None
+    assert confirmed_session.audio_deleted_at is None
+
+
 async def test_a_set_aside_path_is_saved_and_counted(
     db, confirmed_session, audio_root, same_task_session
 ):
