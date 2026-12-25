@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy import select
 
 from app.models.discussion import DiscussionThread
@@ -94,6 +95,38 @@ async def test_recent_changes_hides_a_page_that_is_the_gms_own(api, world, db):
     seen = await api("priya", "GET", url)
     assert seen.status_code == 200
     assert "Count Ferrow" not in seen.text
+
+
+@pytest.mark.parametrize("with_text", [False, True])
+async def test_a_revealed_page_is_in_recent_changes(api, world, db, with_text):
+    page = await lore_service.create_lore_entry(
+        db,
+        world.campaign.id,
+        world.id("dana"),
+        LoreType.concept,
+        "Count Ferrow",
+        "Secret text.",
+        linked_session_id=None,
+        audience=Audience("gm"),
+    )
+    url = f"/api/campaigns/{world.campaign.id}/wiki/recent?filter=revealed"
+
+    async def save(kind):
+        body = {"audience": {"kind": kind}}
+        if with_text:
+            body["body"] = f"Text for {kind}."
+        saved = await api("dana", "PATCH", _lore(world, page.id), json=body)
+        assert saved.status_code == 200, saved.text
+
+    await save("gm")
+    assert (await api("dana", "GET", url)).json()["items"] == []
+    await save("table")
+    (seen,) = (await api("priya", "GET", url)).json()["items"]
+    assert (seen["kind"], seen["title"]) == ("revealed", "Count Ferrow")
+    # Taken back: the page is the GMs' again, and so is the news of it.
+    await save("gm")
+    assert (await api("priya", "GET", url)).json()["items"] == []
+    assert len((await api("dana", "GET", url)).json()["items"]) == 1
 
 
 async def test_recent_changes_drops_an_edit_that_did_not_change_the_readers_view(

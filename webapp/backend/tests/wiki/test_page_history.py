@@ -109,9 +109,9 @@ async def test_hidden_and_shared_again(api, world, page):
 async def test_changes_made_while_hidden_are_not_news(api, world, page):
     await _save(api, world, page, body=OPEN)
     await _save(api, world, page, audience=TABLE)
-    assert await _recent(api, world, "ade") == ["created"]
+    assert await _recent(api, world, "ade") == ["created", "revealed"]
     await _save(api, world, page, body="The abbot has gone.")
-    assert await _recent(api, world, "ade") == ["created", "updated"]
+    assert await _recent(api, world, "ade") == ["created", "revealed", "updated"]
 
 
 async def test_a_version_with_no_record(api, world, db, page):

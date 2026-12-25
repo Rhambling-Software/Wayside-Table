@@ -1302,7 +1302,7 @@ async def update_lore_entry(
             audience=audience,
         )
     elif audience is not None:
-        await wiki_audience.set_page_audience(db, entry, audience)
+        await wiki_feed.change_audience(db, entry, audience, actor_id=current_user.id)
         await db.commit()
     if other is not None and other_title:
         # D72: the other page carries its kind too; its bare name is an

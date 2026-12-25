@@ -1475,7 +1475,7 @@ async def update_lore_entry(
             made["version_id"] = entry.version_id
 
     if audience is not None:
-        await wiki_audience.set_page_audience(db, entry, audience)
+        await wiki_feed.change_audience(db, entry, audience, actor_id=editor_id)
     for key, value in updates.items():
         setattr(entry, key, value)
     renamed = "title" in updates and entry.title != old_title

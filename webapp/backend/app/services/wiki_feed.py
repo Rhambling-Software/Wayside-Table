@@ -33,7 +33,13 @@ from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.wiki_event import WikiEvent
 from app.services import wiki_audience, wiki_history, wiki_text
-from app.services.audience_service import Roster, Viewer
+from app.services.audience_service import (
+    AUDIENCE_GM,
+    AUDIENCE_TABLE,
+    Audience,
+    Roster,
+    Viewer,
+)
 
 #: The drawing's filters (6b:1007): All, Revealed, New pages, Updated, and
 #: Deleted (a GM's only). ``None`` means "All".
@@ -73,6 +79,24 @@ async def record_event(
             session_id=session_id,
         )
     )
+
+
+async def change_audience(
+    db: AsyncSession,
+    entry: LoreEntry,
+    audience: Audience,
+    *,
+    actor_id: uuid.UUID | None,
+) -> None:
+    """Store *audience* on a page that exists, and record a ``revealed`` event
+    when that shows a GMs' page to anyone, or a page to the whole table. The
+    caller commits."""
+    before = entry.audience_kind or AUDIENCE_TABLE
+    await wiki_audience.set_page_audience(db, entry, audience)
+    if audience.kind == before or getattr(entry, "proposed_by_bot", False):
+        return
+    if before == AUDIENCE_GM or audience.kind == AUDIENCE_TABLE:
+        await record_event(db, entry, "revealed", actor_id=actor_id)
 
 
 @dataclass(frozen=True)

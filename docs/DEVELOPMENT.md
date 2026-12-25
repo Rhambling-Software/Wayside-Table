@@ -428,6 +428,19 @@ Adding an event is **additive** and doesn't need a `BOT_CONTRACT_VERSION` bump. 
 
 ## Testing
 
+### A test that can fail
+
+Undo the change a test is for, and run the test. If it still passes, it protects nothing. A review in December 2026 broke 529 behaviors one at a time, and 148 went unnoticed. The usual reasons:
+
+- **It holds by construction.** Two fields set from the same source always agree, so comparing them tests nothing.
+- **The fixture is too small.** It stays under the threshold, the window or the batch size, so the code in question never runs.
+- **The name promises more than the test does.** It says "filters", and nothing in the fixture would be filtered out.
+- **A mock repeats the assumption.** Mock the outside service, not the function that decides. Assert on the request that would be sent.
+- **A patch lands on the wrong module.** Patch a name where it's used, not where it's defined.
+- **Only the parts are tested.** Each function is right alone and wrong together. Test the route or the task as well.
+
+Start with what would hurt most: deleted data, whose words are whose, sign-in, and who can see what.
+
 ### Backend
 
 The backend test suite uses `pytest-asyncio` with a real PostgreSQL database (asyncpg). Each test runs in its own transaction, which is rolled back on teardown, so no data carries over between tests.
