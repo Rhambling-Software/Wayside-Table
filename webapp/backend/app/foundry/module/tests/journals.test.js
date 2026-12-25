@@ -293,3 +293,15 @@ test("an own picture link is allowed as an actor's img, over plain http", async 
   const refused = await other.apply(acreate("a2", adoc({ img: SIGNED, flags: { "quest-board": { link: "L10" } } })));
   assert.equal(refused.frame.error_code, "invalid");
 });
+
+test("the GM's own journal beside an actor is never taken for the page's (it has our link, and no page of ours)", async () => {
+  const w = world();
+  const gmOnly = { id: "JGM", name: "Aldous (GM)", ownership: { default: 0 }, pages: [{ name: "Notes", flags: {} }], flags: { "quest-board": { link: "L1" } } };
+  w.journals.push(gmOnly);
+  for (const kind of ["create_journal", "update_journal"]) {
+    const r = await w.applier.apply({ id: `c-${kind}`, kind, payload: { document_type: "JournalEntry", document_id: "Jgone", document: jdoc() } });
+    assert.equal(r.ok, true);
+    assert.notEqual(r.frame.result.document_id, "JGM");
+  }
+  assert.deepEqual(gmOnly.ownership, { default: 0 });
+});

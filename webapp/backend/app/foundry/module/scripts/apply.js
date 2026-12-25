@@ -277,6 +277,13 @@ export function createApplier(deps) {
     for (const j of journals()) if (qbFlags(j)?.link === link) return j;
     return null;
   }
+  /** A wiki page's journal, by its link: one with a page of ours in it. The GM's
+   *  own journal beside an actor carries the actor's link and none of our page
+   *  flags, and must never be opened to players. */
+  function findWikiJournalByLink(link) {
+    for (const j of journals()) if (qbFlags(j)?.link === link && pagesOf(j).some((p) => qbFlags(p)?.page === true)) return j;
+    return null;
+  }
   const pagesOf = (journal) => Array.from(journal?.pages?.contents ?? journal?.pages ?? []);
   /** A page Quest Board made, by its name: a page of the GM's own is not ours. */
   const ourPage = (journal, name) => pagesOf(journal).find((p) => p?.name === name && qbFlags(p)?.page === true) ?? null;
@@ -311,7 +318,7 @@ export function createApplier(deps) {
     const prior = findJournalByCommand(id);
     if (prior) return journalRef(prior, { duplicate: true, created: false, from_compendium: false });
     if (kind === "create_journal") {
-      const linked = findJournalByLink(link);
+      const linked = findWikiJournalByLink(link);
       if (linked) return journalRef(linked, { duplicate: true, created: false, from_compendium: false });
       return createWikiJournal(id, link, doc);
     }
@@ -322,7 +329,7 @@ export function createApplier(deps) {
     for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
     // A journal that is not ours is never touched (and not replaced).
     if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "Quest Board didn't make that journal.");
-    target = target ?? findJournalByLink(link);
+    target = target ?? findWikiJournalByLink(link);
     if (!target) return createWikiJournal(id, link, doc);
     await updateJournal(target, { name: doc.name, ownership: { default: doc.ownership.default } });
     for (const page of doc.pages) {

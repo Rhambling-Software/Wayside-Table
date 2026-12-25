@@ -1885,6 +1885,10 @@ async def campaign_discord_test(
     stale warning, and a failing one puts the banner up immediately rather than
     waiting for the next real notification. A channel that is only typed in the
     form says nothing about where the campaign's posts go.
+
+    A test that fails is still a test that ran, so it answers ``200`` with
+    ``{"ok": false, "error": "..."}``. An error status is for a test that could
+    not be made at all (#1577).
     """
     import httpx
 

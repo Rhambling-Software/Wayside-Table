@@ -1,0 +1,1 @@
+- **[webapp] "Too many tries" answers in the same shape as every other error**, and says how long to wait. The bot's session history request reads one campaign, and refuses when it can't tell which campaign is meant. (#1577)

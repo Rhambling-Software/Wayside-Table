@@ -1332,6 +1332,8 @@ async def bot_guild_recordable_sessions(
 async def bot_guild_session_history(
     guild_id: str,
     limit: int = 10,
+    channel_id: str | None = None,
+    campaign_id: uuid.UUID | None = None,
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SessionHistoryItem]:
@@ -1341,14 +1343,20 @@ async def bot_guild_session_history(
     approved by a GM, or already posted before D96. Filtered in the query
     rather than nulled, because ``summary`` is a
     required string in this shape and the bot's model says so too.
+
+    One campaign's, picked as ``/sessions/list`` picks it (O9): a server with
+    two campaigns never gets the sessions of both in one list (#1577).
     """
     limit = min(limit, 20)
+    campaign = await _resolve_guild_campaign(
+        db, guild_id, channel_id=channel_id, campaign_id=campaign_id
+    )
+    if campaign is None:
+        return []
     rows = await db.execute(
         select(Session)
-        .join(Campaign, Campaign.id == Session.campaign_id)
         .where(
-            Campaign.guild_id == guild_id,
-            Campaign.deleted_at.is_(None),
+            Session.campaign_id == campaign.id,
             Session.status == SessionStatus.completed,
             Session.summary.isnot(None),
             summary_cleared_for_discord_sql(),

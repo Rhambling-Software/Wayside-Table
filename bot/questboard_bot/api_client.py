@@ -1048,16 +1048,29 @@ class QuestBoardClient:
         return RecordingStarted.model_validate(resp.json())
 
     async def get_session_history(
-        self, guild_id: str, limit: int = 10
+        self,
+        guild_id: str,
+        limit: int = 10,
+        channel_id: str | None = None,
+        campaign_id: uuid.UUID | str | None = None,
     ) -> list[SessionHistoryItem]:
         """Return the most recent completed sessions with summaries for the guild's campaign.
 
-        Only sessions where a summary has been uploaded are returned.
+        Only sessions where a summary has been uploaded are returned. In a
+        server with two campaigns, *channel_id* or *campaign_id* says which;
+        raises :class:`AmbiguousCampaignError` when neither does (#1577).
         """
+        params: dict[str, str | int] = {"limit": limit}
+        if channel_id:
+            params["channel_id"] = channel_id
+        if campaign_id:
+            params["campaign_id"] = str(campaign_id)
         resp = await self._http.get(
             f"/api/bot/guilds/{guild_id}/sessions/history",
-            params={"limit": limit},
+            params=params,
         )
+        if resp.status_code == 409:
+            raise AmbiguousCampaignError(resp, _detail_of(resp))
         _raise_for_status(resp)
         return [SessionHistoryItem.model_validate(s) for s in resp.json()]
 

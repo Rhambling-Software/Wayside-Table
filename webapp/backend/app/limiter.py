@@ -3,10 +3,14 @@
 import hashlib
 import hmac
 import json
+import math
+import time
 from ipaddress import ip_address
 
 from fastapi import Request
+from fastapi.responses import JSONResponse
 from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
 
 from app.auth.cookies import SESSION_COOKIE
 
@@ -89,3 +93,29 @@ def get_discord_sender_key(request: Request) -> str:
 
 
 limiter = Limiter(key_func=get_rate_limit_key)
+
+
+def too_many_tries(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    """The 429 of a limited route, in the shape every other error has (#1577).
+
+    slowapi's own handler answers ``{"error": "Rate limit exceeded: 30 per 1
+    hour"}``, which no page reads."""
+    wait = _seconds_left(request)
+    minutes = max(1, math.ceil(wait / 60))
+    when = "a minute" if minutes == 1 else f"{minutes} minutes"
+    return JSONResponse(
+        {"detail": f"Too many tries. Try again in {when}."},
+        status_code=429,
+        headers={"Retry-After": str(wait)},
+    )
+
+
+def _seconds_left(request: Request) -> int:
+    """Until the limit the request ran into starts again; a minute if the
+    limiter's store can't say."""
+    try:
+        item, key = request.state.view_rate_limit
+        reset = request.app.state.limiter.limiter.get_window_stats(item, *key)[0]
+        return max(1, math.ceil(reset - time.time()))
+    except Exception:  # noqa: BLE001 - the refusal stands whatever the store says
+        return 60

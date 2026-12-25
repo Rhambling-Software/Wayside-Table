@@ -14509,7 +14509,7 @@ Lists the guild's most recent played sessions that have a summary cleared for Di
 
 **Path:** `guild_id` (Discord server id).
 
-**Query:** `limit` (integer, default 10, at most 20; a larger value is capped).
+**Query:** `limit` (integer, default 10, at most 20; a larger value is capped), `channel_id` and `campaign_id` (which campaign, in a server with more than one).
 
 **Response `200`:**
 ```json
@@ -14524,7 +14524,7 @@ Lists the guild's most recent played sessions that have a summary cleared for Di
 ]
 ```
 
-Newest first by `confirmed_time`. A summary no GM has approved, and wasn't posted before D96, leaves its session out. Wiki markup is stripped to plain text. This route covers every campaign bound to the server.
+Newest first by `confirmed_time`. A summary no GM has approved, and wasn't posted before D96, leaves its session out. Wiki markup is stripped to plain text. The sessions are one campaign's, chosen as `sessions/list` chooses it, and a server with two campaigns gets the same `409` when the request doesn't say which.
 
 ---
 
@@ -14945,7 +14945,7 @@ Validation errors (422) include a `detail` array:
 | `404` | Resource not found |
 | `409` | Conflict: e.g. Discord ID already linked to another account |
 | `422` | The request can't be accepted as it is: it fails validation, or it breaks a rule |
-| `429` | Rate limit exceeded |
+| `429` | Too many requests: `detail` says when to try again, and `Retry-After` gives it in seconds |
 | `500` | Internal server error (details not exposed) |
 | `502` | Bad gateway: upstream OIDC provider error |
 

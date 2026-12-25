@@ -1,8 +1,8 @@
 /**
  * Sending something to the GMs, anonymously — what a failure may say.
  *
- * The limiter's 429 ("Rate limit exceeded: 30 per 1 hour") is not a sentence
- * for a person, so it gets one; any other 4xx says the server's own words
+ * The limiter's 429 says only when to try again, so it gets a sentence that
+ * offers the table as well; any other 4xx says the server's own words
  * (a blank message, a session from another campaign), and the rest are ours.
  */
 

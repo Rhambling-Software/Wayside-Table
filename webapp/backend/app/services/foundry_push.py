@@ -839,10 +839,14 @@ async def _unanswered_link(
     source_type: str,
     source_id: uuid.UUID,
     index: int,
+    *,
+    as_journal: bool,
 ) -> str | None:
     """The link id the source's last send named, when that send went out and
     was never answered: Foundry may have made the document all the same, and
-    knows it by this id (#1776)."""
+    knows it by this id (#1776). Only for the same kind of document: an actor's
+    link is also on the GM-only journal made beside it, which a page sent as a
+    journal must never be written into."""
     last = (
         await db.execute(
             select(FoundryCommand)
@@ -858,6 +862,8 @@ async def _unanswered_link(
         )
     ).scalar_one_or_none()
     if last is None or not _gave_up(last):
+        return None
+    if (last.kind in JOURNAL_KINDS) != as_journal:
         return None
     document = (last.payload or {}).get("document") or {}
     flag = ((document.get("flags") or {}).get("quest-board") or {}).get("link")
@@ -950,7 +956,7 @@ async def push_source(
         return PushResult(existing, delivery, False)
 
     unanswered = await _unanswered_link(
-        db, campaign_id, source_type, source_id, source_index
+        db, campaign_id, source_type, source_id, source_index, as_journal=as_journal
     )
     built = await _build(
         db,
@@ -1184,6 +1190,10 @@ async def _freshen(
         user = await db.get(User, cmd.created_by_user_id)
     old = cmd.payload if isinstance(cmd.payload, dict) else {}
     flags = (old.get("document") or {}).get("flags") or {}
+    # A page whose type changed while it waited is another kind of document,
+    # under a link of its own (``_unanswered_link``).
+    as_journal = entry is not None and not is_actor_page(entry)
+    same_kind = (cmd.kind in JOURNAL_KINDS) == as_journal
     try:
         if entry is None and user is None:
             return cmd
@@ -1196,7 +1206,7 @@ async def _freshen(
             cmd.source_index,
             entry=entry,
             on_scene=old.get("place_token") is True,
-            link_id=(flags.get("quest-board") or {}).get("link"),
+            link_id=(flags.get("quest-board") or {}).get("link") if same_kind else None,
         )
     except PushError:
         if entry is None:

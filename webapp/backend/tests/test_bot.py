@@ -556,6 +556,31 @@ async def _two_campaigns(db: AsyncSession, gm_user: User, guild_id: str):
     return a, b
 
 
+async def test_the_history_is_one_campaigns(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    """Never the sessions of two campaigns in one list (#1577)."""
+    a, b = await _two_campaigns(db, gm_user, "guild-two-histories")
+    now = datetime.now(timezone.utc)
+    for campaign, words in ((a, "The accord held."), (b, "The ash fell.")):
+        db.add(
+            Session(
+                campaign_id=campaign.id,
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                confirmed_time=now - timedelta(days=7),
+                created_by=gm_user.id,
+                summary=words,
+                content_approved_at=now,
+            )
+        )
+    await db.flush()
+    url = "/api/bot/guilds/guild-two-histories/sessions/history"
+    assert (await bot_client.get(url)).status_code == 409
+    one = await bot_client.get(url, params={"campaign_id": str(b.id)})
+    assert [i["summary"] for i in one.json()] == ["The ash fell."]
+
+
 async def test_next_session_is_ambiguous_across_two_campaigns(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):

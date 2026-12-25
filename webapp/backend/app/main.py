@@ -21,12 +21,11 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import DBAPIError
 
 from app.config import settings
-from app.limiter import limiter
+from app.limiter import limiter, too_many_tries
 from app.version import APP_VERSION
 from app.logging_config import configure_logging, install_unlogged_filters
 from app.metrics import PrometheusMiddleware, router as metrics_router
@@ -196,7 +195,7 @@ app = FastAPI(
 # ── Rate limiting ───────────────────────────────────────────────────────────────
 # Attach the limiter to app.state so slowapi's @limiter.limit decorator can find it.
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, too_many_tries)
 
 # ── Middleware (outermost first) ────────────────────────────────────────────────
 # FastAPI/Starlette applies middleware in reverse registration order, so the last

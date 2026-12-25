@@ -1038,3 +1038,23 @@ async def test_a_map_that_was_not_shown_is_not_a_failure_to_act_on(
     await db.flush()
     body = (await gm_client.get(url(ready, "/commands?status=recent"))).json()
     assert body["commands"] == []
+
+
+async def test_a_page_that_became_another_kind_gets_a_link_of_its_own(
+    db, ready, gm_client
+):
+    """The actor's link is also on the GM-only journal made beside it, so a page
+    sent as a journal must not name it."""
+    entry = await page(db, ready)
+    await push(gm_client, ready, "lore_entry", entry.id)
+    first = await only_command(db, ready)
+    link = first.payload["document"]["flags"]["quest-board"]["link"]
+    await _give_up(db, first)
+    entry.entry_type = LoreType.settlement
+    await db.flush()
+    assert (await push(gm_client, ready, "lore_entry", entry.id)).status_code == 202
+    again = (
+        await db.execute(select(FoundryCommand).where(FoundryCommand.id != first.id))
+    ).scalar_one()
+    assert again.kind == "create_journal"
+    assert again.payload["document"]["flags"]["quest-board"]["link"] != link
