@@ -73,6 +73,13 @@ describe("Settings → Calendar, with no calendar", () => {
     expect(screen.queryByText("You run no other campaign.")).toBeNull();
   });
 
+  it("says your campaigns are loading until they have", async () => {
+    renderPage();
+    api.fetchCampaigns.mockReturnValue(new Promise(() => {}));
+    expect(await screen.findByText("Loading your campaigns…")).toBeInTheDocument();
+    expect(screen.queryByText("You run no other campaign.")).toBeNull();
+  });
+
   it("offers the four presets, copying from a campaign you run, and a file", async () => {
     renderPage();
     const group = await screen.findByRole("group", { name: "Choose one to begin with" });

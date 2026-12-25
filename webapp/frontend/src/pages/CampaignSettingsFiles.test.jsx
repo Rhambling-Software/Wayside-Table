@@ -162,6 +162,11 @@ describe("Settings → Files", () => {
     expect(name).toHaveTextContent(/Picture on .+ · \d.*B, .*\d{4}/);
   });
 
+  it("says a map in the trash is why its picture isn't used (#1702)", async () => {
+    renderPage({ list: LIST({ orphans: [{ ...ORPHAN, reason: "map_deleted" }] }) });
+    expect(await screen.findByText("Its map was deleted")).toBeInTheDocument();
+  });
+
   it("lists files nothing uses apart, with why, so they can be cleared", async () => {
     renderPage();
     const apart = (await screen.findByRole("heading", { name: "Not used anywhere · 1" })).closest("section");

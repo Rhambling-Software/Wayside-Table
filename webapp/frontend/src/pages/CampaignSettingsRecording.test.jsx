@@ -1323,9 +1323,15 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
       }),
     );
     renderPage();
-    expect(
-      await screen.findByRole("button", { name: "Remove the transcriber key" }),
-    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove the transcriber key" }));
+    // It asks first (#1687).
+    expect(await screen.findByRole("dialog", { name: "Remove the transcriber key?" })).toBeInTheDocument();
+    expect(api.saveCampaignAiSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() =>
+      expect(api.saveCampaignAiSettings.mock.calls[0]?.[1]).toMatchObject({ clear_asr_key: true, asr_endpoint_url: "http://10.3.0.28:9000" }),
+    );
   });
 });
 

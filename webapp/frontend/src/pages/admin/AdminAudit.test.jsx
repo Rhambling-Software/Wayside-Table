@@ -4,7 +4,7 @@
  * (AD-140).
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AdminAudit from "./AdminAudit.jsx";
@@ -104,5 +104,28 @@ describe("AdminAudit", () => {
     await waitFor(() =>
       expect(api.fetchAuditLog).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })),
     );
+  });
+});
+
+describe("a day is the reader's own (#1687)", () => {
+  const zone = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = "America/Chicago";
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it("asks for the days from their first to their last moment here", async () => {
+    renderPage();
+    fireEvent.change(await screen.findByLabelText("From"), { target: { value: "2026-03-05" } });
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-03-05" } });
+    await userEvent.click(screen.getByRole("button", { name: "Show these" }));
+    await waitFor(() =>
+      expect(JSON.stringify(api.fetchAuditLog.mock.calls.at(-1))).toContain("2026-03-05T06:00:00.000Z"),
+    );
+    expect(JSON.stringify(api.fetchAuditLog.mock.calls.at(-1))).toContain("2026-03-06T05:59:59.999Z");
   });
 });

@@ -163,3 +163,22 @@ it("starts the next notice empty, and says what is missing (#1687)", async () =>
   await user.click(await screen.findByRole("button", { name: /Record a notice/ }));
   expect(within(screen.getByRole("dialog", { name: "Record a notice" })).getByLabelText(/^From/)).toHaveValue("");
 });
+
+describe("a day is the reader's own (#1687)", () => {
+  const zone = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = "America/Chicago";
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it("starts a notice on today's date here, not in Greenwich", async () => {
+    vi.useFakeTimers({ now: new Date("2026-03-06T02:30:00Z"), toFake: ["Date"] });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /Record a notice/ }));
+    expect(screen.getByLabelText("Received")).toHaveValue("2026-03-05");
+  });
+});

@@ -1141,6 +1141,14 @@ describe("the canvas's props", () => {
   });
 });
 
+it("a player is not told about a picture the map didn't take", async () => {
+  world({ gm: false });
+  api.fetchMaps.mockResolvedValue([{ ...COAST, tiles_status: "ready", tiles_failure_reason: "No." }, TOWN]);
+  renderPage();
+  expect(await screen.findByTestId("canvas")).toBeInTheDocument();
+  expect(screen.queryByText("The new picture couldn’t be used")).toBeNull();
+});
+
 it("a new picture that was refused says so once read, and the map stays in tiles (#1702)", async () => {
   world({ gm: true });
   const reason = "That picture couldn't be read as an image. The map keeps the picture it had.";

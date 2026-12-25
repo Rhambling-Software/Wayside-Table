@@ -280,6 +280,7 @@ it("says the members didn't load, not that there are none (#1687)", async () => 
   renderPage();
   expect(await screen.findByText("The members didn’t load")).toBeInTheDocument();
   expect(screen.queryByText("Nobody else is in this campaign yet")).toBeNull();
+  expect(screen.queryByText(/There’s nobody to offer it to/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("option", { name: "Priya Raghunathan" })).toBeInTheDocument();
 });

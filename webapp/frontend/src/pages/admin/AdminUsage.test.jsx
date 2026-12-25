@@ -67,6 +67,12 @@ describe("AdminUsage", () => {
     expect(screen.getByText(/measured from the last recordings/)).toBeVisible();
   });
 
+  it("never says 60 minutes (#1687)", async () => {
+    api.fetchAiPreflight.mockResolvedValue({ ...MEASURED, expected_session: { ...MEASURED.expected_session, total_seconds: 7190 } });
+    renderPage();
+    expect(await screen.findByText("about 1h 59m")).toBeVisible();
+  });
+
   it("shows nothing has run in the usage window", async () => {
     api.fetchAiPreflight.mockResolvedValue(MEASURED);
     renderPage();
