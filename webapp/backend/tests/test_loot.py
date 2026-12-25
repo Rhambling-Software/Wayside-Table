@@ -530,3 +530,38 @@ async def test_a_player_cannot_remove_or_restore_xp(
     assert (
         await player_client.post(f"{base}/xp/{award.id}/restore")
     ).status_code == 403
+
+
+async def test_xp_and_gold_name_whose_they_are(
+    gm_client: AsyncClient, campaign: Campaign, gm_user: User, db: AsyncSession
+):
+    """So a line for somebody who has left still says who it was (#1725)."""
+    from app.models.campaign_character import CampaignCharacter
+
+    character = CampaignCharacter(
+        campaign_id=campaign.id, user_id=gm_user.id, name="Corin Vale"
+    )
+    db.add(character)
+    await db.flush()
+    db.add_all(
+        [
+            XpAward(
+                campaign_id=campaign.id,
+                amount=50,
+                scope=XpAwardScope.member,
+                character_id=character.id,
+            ),
+            GoldLedgerEntry(
+                campaign_id=campaign.id, amount=7, character_id=character.id
+            ),
+            GoldLedgerEntry(campaign_id=campaign.id, amount=9),
+        ]
+    )
+    await db.commit()
+    xp = (await gm_client.get(f"/api/campaigns/{campaign.id}/xp")).json()
+    gold = (await gm_client.get(f"/api/campaigns/{campaign.id}/gold")).json()
+    assert [x["character_name"] for x in xp] == ["Corin Vale"]
+    assert {(float(g["amount"]), g["character_name"]) for g in gold} == {
+        (7, "Corin Vale"),
+        (9, None),
+    }

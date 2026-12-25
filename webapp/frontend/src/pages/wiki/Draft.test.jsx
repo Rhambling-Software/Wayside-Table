@@ -8,7 +8,7 @@
  * would otherwise show up in the diff as something she deleted.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import Draft, { GM_TEXT_KEPT, POLL_TIMEOUT_MS, hasGmText } from "./Draft.jsx";
@@ -268,6 +268,18 @@ describe("a player's suggestion (IS-054)", () => {
     );
   });
 
+  it("doesn't call a failed read of their page a page not shared with them (#1725)", async () => {
+    const read = api.fetchLoreEntry.getMockImplementation();
+    const answer = (e) => api.fetchLoreEntry.mockImplementation((c, id, o) => (o?.asUser ? Promise.reject(e) : read(c, id, o)));
+    answer(Object.assign(new Error("boom"), { status: 500 }));
+    renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
+    expect(await screen.findByText("The draft didn’t open")).toBeInTheDocument();
+    expect(screen.queryByText(/isn’t shared with/)).toBeNull();
+    answer(Object.assign(new Error("no"), { status: 403 }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/isn’t shared with/)).toBeInTheDocument();
+  });
+
   it("says so when the suggestion has gone", async () => {
     api.fetchLoreSuggestions.mockResolvedValue([]);
     renderAt("/campaigns/c1/wiki/entry-1/draft?suggestion=sg-1");
@@ -317,11 +329,12 @@ describe("a page that changed after its draft was written (#1648)", () => {
     expect(await screen.findByText("The article")).toBeInTheDocument();
   });
 
-  it("offers another try when the refusal was about something else", async () => {
-    api.approveLoreDraft.mockRejectedValue(Object.assign(new Error("Not ready"), { status: 409 }));
+  it("says why, and offers another try, when the refusal was about something else", async () => {
+    api.approveLoreDraft.mockRejectedValue(Object.assign(new Error("Another page is already called Odile Marsh."), { status: 409 }));
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Replace the page with this" }));
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByText("Another page is already called Odile Marsh.")).toBeInTheDocument();
   });
 });
 
@@ -405,6 +418,45 @@ describe("a draft, ready", () => {
       ),
     );
     expect(await screen.findByText(/Saved at/)).toBeInTheDocument();
+  });
+
+  it("tries a save that got no answer again by itself, but not one that was refused", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.patchLoreDraft.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      renderAt();
+      const text = await screen.findByLabelText("The text");
+      fireEvent.change(text, { target: { value: "Typed as the connection dropped." } });
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+      expect(api.patchLoreDraft).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(5100));
+      expect(api.patchLoreDraft).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/Saved at/)).toBeInTheDocument();
+
+      api.patchLoreDraft.mockRejectedValue(Object.assign(new Error("Too long"), { status: 422 }));
+      fireEvent.change(text, { target: { value: "Refused." } });
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+      expect(api.patchLoreDraft).toHaveBeenCalledTimes(3);
+      await act(() => vi.advanceTimersByTimeAsync(20000));
+      expect(api.patchLoreDraft).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks before leaving with an edit that isn't saved, and not once it is", async () => {
+    renderAt();
+    const text = await screen.findByLabelText("The text");
+    const leaving = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(leaving()).toBe(false);
+    fireEvent.change(text, { target: { value: "Not saved yet." } });
+    expect(leaving()).toBe(true);
+    await screen.findByText(/Saved at/);
+    expect(leaving()).toBe(false);
   });
 
   it("sends the latest edit before approving", async () => {

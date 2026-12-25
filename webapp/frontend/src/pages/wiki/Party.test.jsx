@@ -415,10 +415,12 @@ describe("The party, as the GM", () => {
     });
 
     it("keeps rows with no coin named apart, shown with no unit", async () => {
-      loot.fetchGold.mockResolvedValue([gold("g-1", "30", null), gold("g-2", "5", ""), gold("g-3", "10", "gp")]);
+      loot.fetchGold.mockResolvedValue([gold("g-1", "30", null), gold("g-2", "5", ""), gold("g-3", "10", "gp"), { ...gold("g-4", "7", "gp", "ch-gone"), character_name: "Corin Vale" }]);
       renderPage();
       const sum = await screen.findByRole("region", { name: "The Lowmoor Irregulars" });
       expect(within(sum).getByText("35 · 10 gp")).toBeInTheDocument();
+      // Somebody who has left the party is still named (#1725).
+      expect(screen.getByText("Each: Corin Vale 7 gp")).toBeInTheDocument();
     });
   });
 

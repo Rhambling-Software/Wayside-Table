@@ -395,7 +395,7 @@ export default function Editor() {
       const base = { ...draftFrom(e), text: answer.sec ? answer.sec.text : e.text ?? "" };
       setEntry(e);
       setRelationships(answer.data.relationships ?? []);
-      setFactSugg(isGm ? (e.fact_suggestions ?? []) : []);
+      setFactSugg(e.fact_suggestions ?? []); // sent to a GM only
       setFactErr({});
       setSection(answer.sec && { ...answer.sec, anchor: sectionAnchor(e.sections, answer.sec.index) });
       setDraft(base);

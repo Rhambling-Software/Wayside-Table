@@ -1096,3 +1096,35 @@ async def test_those_fields_are_refused_on_a_page_that_exists(api, world, db):
         },
     )
     assert response.status_code == 422
+
+
+async def test_a_facts_own_audience_is_kept(api, world, db):
+    """A party or chosen people, as the editor's picker sets them (#1724)."""
+    party = str(world.party.id) if hasattr(world, "party") else None
+    wire = {"kind": "party", **({"party_id": party} if party else {})}
+    chosen = {"kind": "chosen", "people": [{"user_id": str(world.id("priya"))}]}
+    page = _page_in(
+        "Brenna Hask",
+        facts=[
+            {"label": "Home", "value": "Ickhurst", "audience": wire},
+            {"label": "Debt", "value": "40 gp", "audience": chosen},
+            {"label": "Role", "value": "Boatwright", "visibility": "gm"},
+        ],
+    )
+    got = await _save(api, world, {"page": page, "pages": []})
+    stored = await db.get(LoreEntry, uuid.UUID(got["page"]["id"]))
+    facts = {f["label"]: f for f in stored.sidebar_fields}
+    assert facts["Home"]["audience"]["kind"] == "party"
+    assert facts["Debt"]["audience"] == chosen
+    assert "visibility" not in facts["Home"] and "visibility" not in facts["Debt"]
+    assert facts["Role"]["visibility"] == "gm" and "audience" not in facts["Role"]
+
+
+async def test_a_player_cannot_give_a_fact_to_the_gms_only(api, world, db):
+    before = await _count(db, world)
+    page = _page_in(
+        "Brenna Hask",
+        facts=[{"label": "Home", "value": "Ickhurst", "audience": {"kind": "gm"}}],
+    )
+    await _save(api, world, {"page": page, "pages": []}, who="priya", expect=422)
+    assert await _count(db, world) == before

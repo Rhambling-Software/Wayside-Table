@@ -18,7 +18,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router";
-import { Banner, Button, Field, Menu, MenuGroup, MenuItem, Modal, Textarea } from "../../ui/index.js";
+import { Banner, Button, Field, InlineError, Menu, MenuGroup, MenuItem, Modal, Textarea, useAsync } from "../../ui/index.js";
 import { focusIfLost } from "../../utils/focusSoon.js";
 import AddToShelf from "../../components/AddToShelf.jsx";
 import {
@@ -114,10 +114,12 @@ function MergeModal({ open, onClose, entry, campaignId, onMerged }) {
     setError(null);
     try {
       const matches = await fetchLoreEntries(campaignId, { search: trimmed });
-      const other = (matches ?? []).find((m) => m.id !== entry.id && m.title.toLowerCase() === trimmed.toLowerCase())
-        ?? (matches ?? []).find((m) => m.id !== entry.id);
+      const others = (matches ?? []).filter((m) => m.id !== entry.id);
+      const other = others.find((m) => m.title.toLowerCase() === trimmed.toLowerCase());
       if (!other) {
-        setError(`No other page called “${trimmed}”.`);
+        // Never the nearest one: the GM names the page, in full (#1725).
+        const near = others.slice(0, 3).map((m) => `“${m.title}”`);
+        setError(`No other page is called “${trimmed}”.${near.length ? ` The nearest: ${near.join(", ")}. Type its whole name.` : ""}`);
         return;
       }
       await startLoreMerge(campaignId, entry.id, other.id);
@@ -158,7 +160,7 @@ export function ArticleMore({ campaignId, entry, sessions, currentDraft, onDelet
       await deleteLoreEntry(campaignId, entry.id);
       onDeleted();
     } catch (e) {
-      setDeleteError(e.message);
+      setDeleteError(e?.status && e.status < 500 ? e.message : "Quest Board couldn’t delete the page. Try again.");
     }
   };
 
@@ -217,11 +219,12 @@ export function ArticleMore({ campaignId, entry, sessions, currentDraft, onDelet
           <MenuItem icon="note" onSelect={() => setMergeOpen(true)}>
             Merge a page into this one…
           </MenuItem>
-          <MenuItem icon="close" onSelect={handleDelete} why={deleteError || undefined}>
+          <MenuItem icon="close" onSelect={handleDelete}>
             Delete
           </MenuItem>
         </MenuGroup>
       </Menu>
+      {deleteError && <InlineError>{deleteError}</InlineError>}
 
       {draftMode && (
         <DraftModal
@@ -256,15 +259,17 @@ export function DeletedBanner({ campaignId, entry, onUndo }) {
   // The menu that deleted the page has closed: the way back is next.
   const undoId = useId();
   useEffect(() => focusIfLost(undoId), [undoId]);
+  const undo = useAsync(onUndo);
   return (
     <Banner kind="info" title={`${entry.title} is in Deleted articles`}>
       It is gone for good unless you put it back.
       <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
-        <Button id={undoId} onClick={onUndo}>Undo</Button>
+        <Button id={undoId} busy={undo.busy} onClick={() => undo.run()}>Undo</Button>
         <Link className="btn btn--ghost" to={`/campaigns/${campaignId}/wiki/deleted`}>
           Deleted articles
         </Link>
       </div>
+      {undo.failed && <InlineError>Quest Board couldn’t put it back. It is still in Deleted articles.</InlineError>}
     </Banner>
   );
 }

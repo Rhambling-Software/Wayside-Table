@@ -4,7 +4,7 @@
  * version on, Not this one sets it aside, and other unsaved edits are kept.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import Editor from "./Editor.jsx";
@@ -109,6 +109,24 @@ describe("Editor — a fact a session may have changed", () => {
     expect(group).toHaveTextContent("— Wren, Session 12 at 1:04:20");
     expect(within(group).getByRole("button", { name: "Use it: Status Dead" })).toBeInTheDocument();
     expect(within(group).getByRole("button", { name: "Not this one: Status Dead" })).toBeInTheDocument();
+  });
+
+  it("shows it when the page answers before the person's role is known (#1724)", async () => {
+    let role;
+    setup();
+    api.fetchCampaigns.mockReset().mockReturnValue(new Promise((r) => (role = r)));
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={["/campaigns/campaign-1/wiki/entry-1/edit"]}>
+        <Routes>
+          <Route path="/campaigns/:id/wiki/:entryId/edit" element={<Editor />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(api.fetchLoreEntry).toHaveBeenCalled());
+    await act(async () => {});
+    await act(async () => role([{ id: "campaign-1", my_role: "gm" }]));
+    expect(within(await panel()).getByRole("group", { name: "Suggestion for Status" })).toBeInTheDocument();
   });
 
   it("shows nothing when the page has no pending suggestion", async () => {

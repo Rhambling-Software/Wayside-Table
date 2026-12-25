@@ -4,11 +4,12 @@
  * template, a player's suggestion, and the errors.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import Editor from "./Editor.jsx";
 import { ApiError } from "../../api/client.js";
+import { applyRolled, saveBody } from "../../wiki/fillRows.js";
 
 const api = vi.hoisted(() => ({
   fetchCampaigns: vi.fn(),
@@ -200,6 +201,19 @@ describe("Fill it in: one fact", () => {
   });
 });
 
+describe("Fill it in: one fact, while its die is rolling", () => {
+  it("never goes over a value typed since the press", async () => {
+    let answer;
+    fill.rollFill.mockReturnValue(new Promise((r) => (answer = r)));
+    setup();
+    const s = await facts();
+    await user().click(within(s).getByRole("button", { name: /^Roll Status/ }));
+    await user().type(valueOf(s, "Status"), "Drowned, probably");
+    await act(async () => answer({ facts: [{ label: "Status", kind: "value", value: "Alive" }] }));
+    expect(valueOf(s, "Status")).toHaveValue("Drowned, probably");
+  });
+});
+
 describe("Fill it in: Roll the rest", () => {
   it("sends what is filled and what is known, and fills only the empty ones", async () => {
     fill.rollFill.mockResolvedValue({
@@ -293,6 +307,27 @@ describe("Fill it in: the pages a Save would also make", () => {
     await waitFor(() => expect(screen.queryByText("This will also make")).toBeNull());
     expect(api.updateLoreEntry).not.toHaveBeenCalled(); // nothing else was typed
     expect(valueOf(s, "Home")).toHaveValue("Ickhurst");
+  });
+
+  it("sends a fact's own audience, a party or chosen people, as it was chosen (#1724)", () => {
+    const party = { kind: "party", party_id: "p1" };
+    const row = (id, extra) => ({ id, label: id, value: "x", ...extra });
+    const { body } = saveBody({
+      page: {},
+      rows: [row("a", { audience: party }), row("b", { audience: { kind: "gm" } }), row("c", { audience: { kind: "table" } }), row("d", { audience: { kind: "mine" } })],
+    });
+    expect(body.page.facts).toEqual([
+      { label: "a", value: "x", audience: party },
+      { label: "b", value: "x", visibility: "gm" },
+      { label: "c", value: "x", visibility: "public" },
+      { label: "d", value: "x", visibility: "player_private" },
+    ]);
+  });
+
+  it("sets a roll on the row it was for, when two have the same label (#1724)", () => {
+    const rows = [{ id: "a", label: "Status", value: "Alive" }, { id: "b", label: "Status", value: "" }];
+    const after = applyRolled(rows, { label: "Status", kind: "value", value: "Missing" }, "b");
+    expect(after.map((r) => r.value)).toEqual(["Alive", "Missing"]);
   });
 
   it("asks before making the pages when someone else has saved the page (#1715)", async () => {

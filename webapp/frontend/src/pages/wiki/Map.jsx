@@ -130,8 +130,10 @@ async function loadWorld(campaignId, wantedParty) {
   ]);
   const lists = await Promise.all((atlases ?? []).map((a) => fetchMaps(campaignId, a.id)));
   const maps = lists.flat();
-  const markerLists = await Promise.all(maps.map((m) => fetchMarkers(campaignId, m.id).catch(() => [])));
+  // null: that map's markers couldn't be read, which isn't the same as none.
+  const markerLists = await Promise.all(maps.map((m) => fetchMarkers(campaignId, m.id).then((l) => l ?? [], () => null)));
   const markersBy = Object.fromEntries(maps.map((m, i) => [m.id, markerLists[i] ?? []]));
+  const unread = new Set(maps.filter((_, i) => markerLists[i] === null).map((m) => m.id));
   const all = Array.isArray(parties) ? parties : [];
   const party = all.find((p) => p.id === wantedParty) ?? all.find((p) => p.is_main) ?? all[0] ?? null;
   const trail = party ? await fetchTrail(campaignId, party.id).catch(() => []) : [];
@@ -139,6 +141,7 @@ async function loadWorld(campaignId, wantedParty) {
     atlases: atlases ?? [],
     maps,
     markersBy,
+    unread,
     parties: all,
     party,
     trail: trail ?? [],
@@ -1156,7 +1159,9 @@ export default function MapPage() {
       </div>
 
       <Section title={`On this map · ${shown.length}`}>
-        {shown.length === 0 ? (
+        {world.unread.has(current.id) ? (
+          <InlineError onRetry={load.retry}>The markers on {current.name} didn’t load.</InlineError>
+        ) : shown.length === 0 ? (
           <p className="muted">
             {onMap.length === 0 ? `${current.name} has no markers yet.` : "Nothing shows with these filters."}
           </p>

@@ -165,6 +165,8 @@ class XpResponse(BaseModel):
     created_by_id: uuid.UUID | None
     created_at: datetime
     character_id: uuid.UUID | None = None
+    #: Sent in a list: the character's name, whoever plays it now or no longer.
+    character_name: str | None = None
     party_id: uuid.UUID | None = None
     deleted_at: datetime | None = None
 
@@ -195,6 +197,8 @@ class GoldResponse(BaseModel):
     created_by_id: uuid.UUID | None
     created_at: datetime
     character_id: uuid.UUID | None = None
+    #: Sent in a list: the character's name, whoever plays it now or no longer.
+    character_name: str | None = None
     party_id: uuid.UUID | None = None
     deleted_at: datetime | None = None
 

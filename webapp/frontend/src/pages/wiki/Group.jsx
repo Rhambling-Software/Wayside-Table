@@ -27,7 +27,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Banner, Busy, Button, ChipButton, Doc, Icon, List, useAsync } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
-import { fetchLoreEntriesPage } from "../../api/campaigns.js";
+import { fetchEveryPage } from "../../wiki/everyPage.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { GROUP_LEAD, GROUP_SINGULAR, isWikiGroup, typesInGroup } from "../../wiki/entryGroups.js";
 import { PreviewCard, displayTitle } from "../../wiki/PreviewCard.jsx";
@@ -41,8 +41,8 @@ export default function Group() {
   const types = useMemo(() => typesInGroup(group), [group]);
 
   const load = useAsync(async () => {
-    const pages = await Promise.all(types.map((t) => fetchLoreEntriesPage(campaignId, { entryType: t, limit: 200 })));
-    return pages.flatMap((p) => p.items);
+    const lists = await Promise.all(types.map((t) => fetchEveryPage(campaignId, { entryType: t })));
+    return lists.flat();
   });
   const { run } = load;
   useEffect(() => {

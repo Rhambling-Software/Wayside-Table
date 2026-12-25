@@ -229,3 +229,13 @@ it("says how many it found in one line, not by reading the list out (#1723)", as
   await user.type(box, "harpoon");
   await waitFor(() => expect(screen.getByText("No results")).toHaveAttribute("role", "status"));
 });
+
+it("says the licence lines didn't load, and reads them again (#1725)", async () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
+  packsApi.listPacks.mockRejectedValueOnce(new Error("boom"));
+  renderPage();
+  expect(await screen.findByRole("alert")).toHaveTextContent("their licenses, didn’t load");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText(/used under the ORC licence/)).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

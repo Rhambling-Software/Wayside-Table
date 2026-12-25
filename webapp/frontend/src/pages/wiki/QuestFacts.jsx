@@ -152,6 +152,7 @@ function QuestEditor({ campaignId, entryId, details, sessions, pages, onSaved, o
 export default function QuestFacts({ campaignId, entryId, isGm, sessions, onChanged }) {
   const [state, setState] = useState({ id: null, details: null, failed: false });
   const [editing, setEditing] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [pages, setPages] = useState([]);
   const edit = () => {
     setEditing(true);
@@ -170,9 +171,12 @@ export default function QuestFacts({ campaignId, entryId, isGm, sessions, onChan
     return () => {
       alive = false;
     };
-  }, [campaignId, entryId]);
+  }, [campaignId, entryId, attempt]);
 
   const details = state.id === entryId ? state.details : null;
+  if (state.id === entryId && state.failed) {
+    return <InlineError onRetry={() => setAttempt((n) => n + 1)}>The quest’s status and objectives didn’t load.</InlineError>;
+  }
   if (!details) return null;
   const st = STATUS[details.status] ?? { label: details.status, kind: "default" };
   const started = sessionWords(details.started_session_id, sessions);

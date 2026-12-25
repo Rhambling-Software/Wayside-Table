@@ -7,7 +7,7 @@
  * server answers `?as_user=`.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HOSTILE, expectInert } from "../../wiki/inert.js";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -481,5 +481,23 @@ describe("Article — Formerly (#1377)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Forget this name" }));
     await waitFor(() => expect(api.deleteLoreAlias).toHaveBeenCalledWith("campaign-1", "entry-1", "a1"));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Formerly" })).not.toBeInTheDocument());
+  });
+});
+
+describe("Article — See it as, when the players didn't load (#1725)", () => {
+  it("doesn't say there are none, and asks again the next time it is opened", async () => {
+    setup();
+    api.fetchMembers.mockRejectedValue(new Error("boom"));
+    cleanup();
+    render(
+      <MemoryRouter>
+        <Article />
+      </MemoryRouter>,
+    );
+    const button = await screen.findByRole("button", { name: "See it as…" });
+    api.fetchMembers.mockResolvedValue([{ user_id: "u-priya", role: "player", display_name: "Priya", characters: [] }]);
+    await userEvent.click(button);
+    expect(screen.queryByText("No other players at this table.")).toBeNull();
+    expect(await screen.findByRole("menuitem", { name: "Priya" })).toBeInTheDocument();
   });
 });

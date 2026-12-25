@@ -147,6 +147,12 @@ export function acMaps(query, maps) {
 /* ── Pasting from a document (IS-045) ──────────────────────────────────────── */
 
 const SAFE_HREF = /^(https?:|mailto:)/i;
+const NOT_TEXT = /^(script|style|meta|title)$/i;
+const INLINE = /^(a|abbr|b|bdi|bdo|br|cite|code|del|dfn|em|font|i|img|ins|kbd|label|mark|q|s|samp|small|span|strike|strong|sub|sup|time|u|var|wbr)$/i;
+
+/** Part of a line: text, or an inline element with nothing but inline ones in it. */
+const inLine = (n) =>
+  n.nodeType === 3 || (n.nodeType === 1 && INLINE.test(n.tagName) && [...n.children].every((c) => NOT_TEXT.test(c.tagName) || inLine(c)));
 
 function inlineMd(node) {
   let out = "";
@@ -157,10 +163,12 @@ function inlineMd(node) {
     }
     if (child.nodeType !== 1) continue;
     const tag = child.tagName.toLowerCase();
+    if (NOT_TEXT.test(tag)) continue;
     const inner = inlineMd(child);
     const style = (child.getAttribute("style") ?? "").toLowerCase();
     if (tag === "br") out += "\n";
-    else if (tag === "strong" || tag === "b" || /font-weight:\s*(bold|[6-9]00)/.test(style)) out += inner.trim() ? `**${inner.trim()}**` : inner;
+    // Google Docs wraps a paste in a <b> that says it isn't bold.
+    else if (((tag === "strong" || tag === "b") && !/font-weight:\s*(normal|[1-5]00)/.test(style)) || /font-weight:\s*(bold|[6-9]00)/.test(style)) out += inner.trim() ? `**${inner.trim()}**` : inner;
     else if (tag === "em" || tag === "i" || /font-style:\s*italic/.test(style)) out += inner.trim() ? `*${inner.trim()}*` : inner;
     else if (tag === "s" || tag === "del" || tag === "strike") out += inner.trim() ? `~~${inner.trim()}~~` : inner;
     else if (tag === "code") out += `\`${child.textContent}\``;
@@ -173,13 +181,20 @@ function inlineMd(node) {
 }
 
 function blockMd(node, out, depth = 0) {
+  // Text and inline elements side by side are one paragraph, not one each.
+  let line = [];
+  const endLine = () => {
+    const t = inlineMd({ childNodes: line }).trim();
+    line = [];
+    if (t) out.push(t);
+  };
   for (const child of node.childNodes) {
-    if (child.nodeType === 3) {
-      const t = child.nodeValue.replace(/\s+/g, " ").trim();
-      if (t) out.push(t);
+    if (inLine(child)) {
+      line.push(child);
       continue;
     }
-    if (child.nodeType !== 1) continue;
+    if (child.nodeType !== 1 || NOT_TEXT.test(child.tagName)) continue;
+    endLine();
     const tag = child.tagName.toLowerCase();
     const h = /^h([1-6])$/.exec(tag);
     if (h) {
@@ -210,15 +225,6 @@ function blockMd(node, out, depth = 0) {
     } else if (tag === "p" || tag === "li") {
       const t = inlineMd(child).trim();
       if (t) out.push(t);
-    } else if (tag === "div" || tag === "section" || tag === "article" || tag === "body" || tag === "span" || tag === "b") {
-      // Google Docs wraps the whole paste in a <b> with a font-weight of
-      // normal; a wrapper is walked, not bolded.
-      const hasBlocks = [...child.children].some((c) => /^(p|h[1-6]|ul|ol|div|blockquote|table)$/i.test(c.tagName));
-      if (hasBlocks) blockMd(child, out, depth);
-      else {
-        const t = inlineMd(child).trim();
-        if (t) out.push(t);
-      }
     } else if (tag === "table") {
       const rows = [...child.querySelectorAll("tr")].map((tr) =>
         [...tr.children].map((c) => inlineMd(c).trim().replace(/\|/g, "\\|")),
@@ -228,13 +234,12 @@ function blockMd(node, out, depth = 0) {
         const line = (r) => `| ${Array.from({ length: width }, (_, i) => r[i] ?? "").join(" | ")} |`;
         out.push([line(rows[0]), `|${" --- |".repeat(width)}`, ...rows.slice(1).map(line)].join("\n"));
       }
-    } else if (tag === "script" || tag === "style" || tag === "meta" || tag === "title") {
-      // Never text.
     } else {
-      const t = inlineMd(child).trim();
-      if (t) out.push(t);
+      // A wrapper (a div, or an inline element around blocks) is walked.
+      blockMd(child, out, depth);
     }
   }
+  endLine();
 }
 
 /**

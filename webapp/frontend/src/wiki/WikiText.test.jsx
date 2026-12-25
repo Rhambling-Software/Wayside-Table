@@ -1,11 +1,18 @@
 import { useRef } from "react";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 import { OnThisPage } from "../ui/OnThisPage/index.jsx";
 import { WikiText } from "./WikiText.jsx";
 
 const resolveLink = (title) =>
   title === "Salt Road" ? { kind: "page", href: "/wiki/salt-road" } : { kind: "wanted", title };
+
+function Where() {
+  const { pathname, hash } = useLocation();
+  return <p data-testid="where">{pathname + hash}</p>;
+}
 
 function Page({ text }) {
   const body = useRef(null);
@@ -32,5 +39,20 @@ describe("WikiText headings (#1721)", () => {
     // Neither the "new" of a page not written yet nor the footnote's number.
     const entry = screen.getByRole("link", { name: "To the mill" });
     expect(entry).toHaveAttribute("href", "#a1-to-the-mill");
+  });
+});
+
+describe("WikiText links (#1725)", () => {
+  it("opens a page inside the app, at the section the link names", async () => {
+    render(
+      <MemoryRouter initialEntries={["/here"]}>
+        <WikiText text="See [[Salt Road#The Long Night]]." resolveLink={resolveLink} />
+        <Where />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole("link", { name: /Salt Road/ });
+    expect(link).toHaveAttribute("href", "/wiki/salt-road#the-long-night");
+    await userEvent.click(link);
+    expect(screen.getByTestId("where")).toHaveTextContent("/wiki/salt-road#the-long-night");
   });
 });

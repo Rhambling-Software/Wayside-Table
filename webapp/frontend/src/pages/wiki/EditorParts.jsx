@@ -27,13 +27,9 @@ import {
   applySuggestionsToBody,
   buildLinkSuggestions,
 } from "../../utils/wikiLinkSuggestions.js";
+import { newId } from "../../utils/newId.js";
 import { focusSoon, rowPlace } from "../../utils/focusSoon.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
-
-function makeId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return `tmp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
 
 /* ── Facts and the timeline ─────────────────────────────────────────────── */
 
@@ -162,7 +158,7 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
         variant="ghost"
         size="sm"
         onClick={() =>
-          onChange([...rows, { id: makeId(), ...Object.fromEntries(columns.map((c) => [c.key, ""])), audience: TABLE }])
+          onChange([...rows, { id: newId(), ...Object.fromEntries(columns.map((c) => [c.key, ""])), audience: TABLE }])
         }
       >
         <Icon name="add" /> Add {noun === "event" ? "an event" : `a ${noun}`}
@@ -270,6 +266,8 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
 /** The campaign's maps this editor can see, flat (the server leaves out the ones she may not view). */
 function useCampaignMaps(campaignId, enabled) {
   const [maps, setMaps] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled) return undefined;
     let live = true;
@@ -277,12 +275,16 @@ function useCampaignMaps(campaignId, enabled) {
       const atlases = (await fetchAtlases(campaignId)) ?? [];
       const lists = await Promise.all(atlases.map((a) => fetchMaps(campaignId, a.id)));
       if (live) setMaps(lists.flat());
-    })().catch(() => live && setMaps([]));
+    })().catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [campaignId, enabled]);
-  return maps;
+  }, [campaignId, enabled, attempt]);
+  const retry = () => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  };
+  return { maps, failed, retry };
 }
 
 function MapThumb({ campaignId, map }) {
@@ -311,7 +313,7 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
   const [error, setError] = useState(null);
   const [url, setUrl] = useState("");
   const kind = picture?.kind ?? "pic";
-  const maps = useCampaignMaps(campaignId, kind === "map");
+  const { maps, failed: mapsFailed, retry: retryMaps } = useCampaignMaps(campaignId, kind === "map");
   const uid = useId();
 
   const run = async (fn) => {
@@ -347,7 +349,9 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
         </div>
       )}
       {kind === "map" ? (
-        maps && maps.length === 0 ? (
+        mapsFailed ? (
+          <InlineError onRetry={retryMaps}>The maps didn’t load.</InlineError>
+        ) : maps && maps.length === 0 ? (
           <p className="muted">No maps yet.</p>
         ) : (
           <ul className="ed-maps">

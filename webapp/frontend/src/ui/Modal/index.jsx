@@ -1,7 +1,8 @@
 /**
  * Modal — a question the page stops for, and D12's three tiers as one API.
  *
- *   tier "ask"      a plain dialog: a title, a body, the actions you pass
+ *   tier "ask"      a plain dialog: a title, a body, the actions you pass (or
+ *                   onConfirm, which draws Cancel and the one action)
  *   tier "confirm"  a consequence stated, then Cancel and the one action
  *   tier "typed"    the same, and the action waits until the name is typed
  *
@@ -124,7 +125,9 @@ export function Modal({
   const ready = tier !== "typed" || typed.trim() === (typedName ?? "").trim();
 
   let acts = actions;
-  if (tier === "confirm" || tier === "typed") {
+  // An action with no buttons of its own always gets them, whatever the tier:
+  // two dialogs once asked for something and gave no way to say yes (#1725).
+  if (tier === "confirm" || tier === "typed" || (onConfirm && !actions)) {
     acts = (
       <>
         <Button onClick={onClose}>Cancel</Button>

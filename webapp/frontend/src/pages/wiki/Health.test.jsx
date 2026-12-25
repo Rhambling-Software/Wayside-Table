@@ -351,3 +351,11 @@ it("says so when the reader's role could not be read, and tries again (#1722)", 
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: /Wanted pages/ })).toBeInTheDocument();
 });
+
+it("says a list as long as the server sends may have more (#1725)", async () => {
+  api.fetchWikiHealth.mockResolvedValue({ ...REPORT, orphans: Array.from({ length: 100 }, (_, i) => page(`o${i}`, `Orphan ${i}`)) });
+  renderIt();
+  const section = (await screen.findByRole("heading", { name: /Orphans/ })).closest("section");
+  expect(within(section).getByRole("heading")).toHaveTextContent("100+");
+  expect(within(section).getByRole("button", { name: /or more$/ })).toBeInTheDocument();
+});

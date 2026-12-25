@@ -45,6 +45,7 @@
  */
 
 import { Fragment, createContext, useContext, useMemo } from "react";
+import { Link, useInRouterContext } from "react-router";
 import { cx } from "../ui/cx.js";
 import { Icon } from "../ui/Icon/index.jsx";
 import { slug } from "../ui/OnThisPage/index.jsx";
@@ -118,6 +119,12 @@ export function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
 // context rather than one more prop threaded through every inline node.
 const WantedHrefCtx = createContext(null);
 
+/** A link inside the app: the router's where there is one, so the app isn't
+ * loaded again; `/design` draws this with no router at all. */
+function AppLink({ href, ...rest }) {
+  return useInRouterContext() ? <Link to={href} {...rest} /> : <a href={href} {...rest} />;
+}
+
 function WikiLink({ token, resolveLink }) {
   const wantedHref = useContext(WantedHrefCtx);
   const mapEmbeds = useContext(MapEmbedCtx);
@@ -129,29 +136,31 @@ function WikiLink({ token, resolveLink }) {
   if (resolved.kind === "wanted") {
     const href = wantedHref ? wantedHref(token.title) : `/wiki/new?title=${encodeURIComponent(token.title)}`;
     return (
-      <a className="wtx-link wtx-link--wanted" href={href}>
+      <AppLink className="wtx-link wtx-link--wanted" href={href}>
         {shown}
         <span className="wtx-tag" aria-hidden="true">
           new
         </span>
-      </a>
+      </AppLink>
     );
   }
   if (resolved.kind === "rule") {
     return (
-      <a className="wtx-link wtx-link--rule" href={resolved.href}>
+      <AppLink className="wtx-link wtx-link--rule" href={resolved.href}>
         {shown}
         <span className="wtx-tag" aria-hidden="true">
           Rules
         </span>
-      </a>
+      </AppLink>
     );
   }
+  // [[Salt Road#History]] opens at the heading: its anchor is the heading's slug.
+  const at = token.section && !resolved.href.includes("#") ? `#${slug(token.section)}` : "";
   return (
-    <a className={cx("wtx-link", resolved.gm && "wtx-link--gm")} href={resolved.href}>
+    <AppLink className={cx("wtx-link", resolved.gm && "wtx-link--gm")} href={`${resolved.href}${at}`}>
       {shown}
       {resolved.gm && <span className="wtx-vh"> (GMs only)</span>}
-    </a>
+    </AppLink>
   );
 }
 

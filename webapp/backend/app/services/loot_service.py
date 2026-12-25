@@ -452,6 +452,23 @@ async def create_xp(
     return award
 
 
+async def _with_names(db: AsyncSession, rows: list) -> list:
+    """*rows* with ``character_name``, so one for somebody who has left the
+    campaign or the party still says whose it was."""
+    ids = {r.character_id for r in rows} - {None}
+    names = {}
+    if ids:
+        found = await db.execute(
+            select(CampaignCharacter.id, CampaignCharacter.name).where(
+                CampaignCharacter.id.in_(ids)
+            )
+        )
+        names = {row.id: row.name for row in found}
+    for row in rows:
+        row.character_name = names.get(row.character_id)
+    return rows
+
+
 async def list_xp(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -465,7 +482,7 @@ async def list_xp(
         stmt = stmt.where(XpAward.session_id == session_id)
     stmt = stmt.order_by(XpAward.created_at.desc())
     result = await db.execute(stmt)
-    return list(result.scalars().all())
+    return await _with_names(db, list(result.scalars().all()))
 
 
 async def get_xp(db: AsyncSession, xp_id: uuid.UUID) -> XpAward | None:
@@ -535,7 +552,7 @@ async def list_gold(
         stmt = stmt.where(GoldLedgerEntry.session_id == session_id)
     stmt = stmt.order_by(GoldLedgerEntry.created_at.desc())
     result = await db.execute(stmt)
-    return list(result.scalars().all())
+    return await _with_names(db, list(result.scalars().all()))
 
 
 async def get_gold(db: AsyncSession, gold_id: uuid.UUID) -> GoldLedgerEntry | None:

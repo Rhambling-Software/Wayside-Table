@@ -697,7 +697,9 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
     close();
     await reload();
   };
-  const nameOf = (id) => characters.find((c) => c.id === id)?.name ?? "Someone";
+  // Someone who has left the party is still named on what they were given.
+  const named = new Map([...xp, ...gold].filter((r) => r.character_name).map((r) => [r.character_id, r.character_name]));
+  const nameOf = (id) => characters.find((c) => c.id === id)?.name ?? named.get(id) ?? "Someone";
 
   const xpEach = new Map();
   let xpPool = 0;

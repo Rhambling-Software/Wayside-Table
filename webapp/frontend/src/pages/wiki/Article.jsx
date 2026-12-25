@@ -81,7 +81,7 @@ import "./Article.css";
 
 /* ── "See it as…" (IS-128, GM only) ────────────────────────────────────── */
 
-function SeeItAs({ members, viewingAs, onPick, onReset }) {
+function SeeItAs({ members, failed, onRetry, viewingAs, onPick, onReset }) {
   const [open, setOpen] = useState(false);
   const players = members.filter((m) => m.role !== "gm");
   const characters = players
@@ -90,10 +90,13 @@ function SeeItAs({ members, viewingAs, onPick, onReset }) {
   return (
     <Menu
       open={open}
-      onOpen={() => setOpen(true)}
+      onOpen={() => {
+        setOpen(true);
+        if (failed) onRetry();
+      }}
       onClose={() => setOpen(false)}
       label="See it as"
-      empty="No other players at this table."
+      empty={failed ? "The players didn’t load. Close this and open it to try again." : "No other players at this table."}
       trigger={({ ref, props }) => (
         <button type="button" ref={ref} className="btn btn--sm" {...props}>
           <Icon name="view-as" />
@@ -454,6 +457,8 @@ export default function Article() {
   const asUser = asWho?.asUser ?? null;
   const asCharacter = asWho?.asCharacter ?? null;
   const [members, setMembers] = useState([]);
+  const [rosterFailed, setRosterFailed] = useState(false);
+  const [rosterAttempt, setRosterAttempt] = useState(0);
   const [sessions, setSessions] = useState([]);
   const [currentDraft, setCurrentDraft] = useState(null);
   // Which page (and "see it as") the last delete's Undo banner belongs to —
@@ -479,13 +484,14 @@ export default function Article() {
         if (!cancelled) {
           setMembers(m);
           setSessions(s);
+          setRosterFailed(false);
         }
       })
-      .catch(() => {});
+      .catch(() => !cancelled && setRosterFailed(true));
     return () => {
       cancelled = true;
     };
-  }, [campaignId]);
+  }, [campaignId, rosterAttempt]);
 
   // The page says whether it has a draft (`has_draft`, a GM's read), so a page
   // with none does not ask: GET /draft answers 404 for "none", and that 404
@@ -579,6 +585,8 @@ export default function Article() {
           {isGm && (
             <SeeItAs
               members={members}
+              failed={rosterFailed}
+              onRetry={() => setRosterAttempt((n) => n + 1)}
               viewingAs={viewingAs}
               onPick={setAsWho}
               onReset={() => setAsWho(null)}

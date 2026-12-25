@@ -46,8 +46,8 @@ import "./Rules.css";
  *  search, so its licence line would be about nothing on the page. */
 async function loadPacks(campaignId, systemKey) {
   const [instance, own] = await Promise.all([
-    listPacks({ scope: "instance" }).catch(() => []),
-    listPacks({ scope: "campaign", campaignId }).catch(() => []),
+    listPacks({ scope: "instance" }),
+    listPacks({ scope: "campaign", campaignId }),
   ]);
   return [...(instance ?? []), ...(own ?? [])].filter((p) => p.status === "active" && p.system_key === systemKey);
 }
@@ -117,7 +117,7 @@ export default function Rules() {
         }
         const [probe, packs] = await Promise.all([
           searchRules(systemKey, campaignId, "", { limit: 1 }),
-          loadPacks(campaignId, systemKey),
+          loadPacks(campaignId, systemKey).catch(() => null),
         ]);
         if (!gone) setSetup({ status: "done", systemKey, loaded: (probe ?? []).length > 0, packs });
       } catch {
@@ -251,7 +251,11 @@ export default function Rules() {
             )}
           </>
         )}
-        <PackLicences packs={setup.packs} />
+        {setup.packs ? (
+          <PackLicences packs={setup.packs} />
+        ) : (
+          <InlineError onRetry={() => setAttempt((n) => n + 1)}>Where these rules come from, and their licenses, didn’t load.</InlineError>
+        )}
       </>
     );
 

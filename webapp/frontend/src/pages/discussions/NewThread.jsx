@@ -28,6 +28,7 @@ import {
   Form,
   FormActions,
   Icon,
+  InlineError,
   Select,
   Textarea,
   audienceText,
@@ -92,6 +93,8 @@ function KindPick({ value, onChange, labelId }) {
 function AboutPick({ campaignId, value, onChange }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState([]);
+  const [failed, setFailed] = useState(null); // the words whose search did not answer
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     const term = q.trim();
     if (term.length < 2) return undefined;
@@ -111,14 +114,19 @@ function AboutPick({ campaignId, value, onChange }) {
             rows.push({ kind: item.kind, id: item.id, label: item.title });
           }
           setHits(rows.slice(0, 6));
+          setFailed(null);
         })
-        .catch(() => {});
+        .catch((e) => {
+          if (e?.name === "AbortError") return;
+          setHits([]);
+          setFailed(term);
+        });
     }, 250);
     return () => {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [campaignId, q]);
+  }, [campaignId, q, tries]);
 
   if (value) {
     return (
@@ -155,6 +163,9 @@ function AboutPick({ campaignId, value, onChange }) {
         hint="Also listed on its Talk tab."
         autoComplete="off"
       />
+      {failed && failed === q.trim() && (
+        <InlineError onRetry={() => setTries((n) => n + 1)}>The search didn’t answer.</InlineError>
+      )}
       {shown.length > 0 && (
         <ul className="talk-about__hits" aria-label="Things to talk about">
           {shown.map((h) => (
@@ -236,6 +247,7 @@ export default function NewThread() {
         // D196/W10: no quest is pre-selected — a rumour may be about nothing
         // yet, and picking one is the writer's choice, not a default.
         setQuests(Array.isArray(list) ? list : []);
+        setQuestsFailed(false);
       })
       .catch(() => {
         setQuests([]);
@@ -312,11 +324,13 @@ export default function NewThread() {
           (noQuest ? (
             <div className="form__row">
               <span className="form__lab">About which quest</span>
-              <p className="form__hint">
-                {questsFailed
-                  ? "Quest Board couldn’t load the quests. This one can start without one."
-                  : "There’s no quest yet. This one can start without one."}
-              </p>
+              {questsFailed ? (
+                <InlineError onRetry={() => setQuests(null)}>
+                  Quest Board couldn’t load the quests. This one can start without one.
+                </InlineError>
+              ) : (
+                <p className="form__hint">There’s no quest yet. This one can start without one.</p>
+              )}
             </div>
           ) : (
             <Select

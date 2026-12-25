@@ -191,6 +191,20 @@ it("finds an article to be about", async () => {
   expect(api.searchCampaign).toHaveBeenCalledWith(CAMPAIGN, "tide", expect.objectContaining({ kinds: ["session", "wiki"] }));
 });
 
+it("says when the search for something to be about didn't answer, and asks again (#1753)", async () => {
+  const user = userEvent.setup();
+  api.searchCampaign.mockRejectedValueOnce(new Error("network down")).mockResolvedValue({
+    items: [{ id: "l1", kind: "wiki", title: "The Tidewatch Ledger" }],
+  });
+  renderForm();
+  await screen.findByRole("button", { name: /Who can see this/ });
+  await user.type(screen.getByRole("searchbox", { name: /About/ }), "tide");
+  expect(await screen.findByText("The search didn’t answer.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("button", { name: /The Tidewatch Ledger/ })).toBeInTheDocument();
+  expect(screen.queryByText("The search didn’t answer.")).not.toBeInTheDocument();
+});
+
 it("still posts when the reader's role could not be read, starting at the narrowest (#1722)", async () => {
   api.fetchCampaigns.mockRejectedValue(new Error("down"));
   renderForm();

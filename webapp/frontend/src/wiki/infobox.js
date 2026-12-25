@@ -9,6 +9,8 @@
  * `sidebar_fields`.
  */
 
+import { newId } from "../utils/newId.js";
+
 /** Kinds whose page has pronouns (the old editor's rule, WK-096; Deity added in D322). */
 export const HAS_PRONOUNS = new Set(["npc", "player_character", "deity"]);
 
@@ -52,13 +54,6 @@ export function infoboxRows(entry) {
 }
 
 /* ── The editor ─────────────────────────────────────────────────────────── */
-
-let counter = 0;
-function newId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  counter += 1;
-  return `tmp-${Date.now()}-${counter}`;
-}
 
 /** An empty row for a suggested fact; `_sugg` is the label it came from, `_known` where Quest Board can fill it in. */
 export function suggestedRow(s) {

@@ -37,6 +37,7 @@ from app.services import (
     wiki_links,
     wiki_text,
 )
+from app.services.audience_service import AudienceError
 
 _OFFER_POOL = 60  # newest pages looked at to find MAX_OFFERS the reader can see
 EDITORS_PAGE = "page"  # the key a clash gives the editor's own page
@@ -299,7 +300,7 @@ def _facts_for(
     titles: dict[str, str],
     linked_titles: dict[uuid.UUID, str],
     *,
-    is_gm: bool,
+    reader,
 ) -> list[dict]:
     out = []
     for f in page.facts:
@@ -308,11 +309,22 @@ def _facts_for(
             raise _bad("A fact needs a name.")
         if f.visibility not in _VISIBILITIES:
             raise _bad("visibility must be public, gm, or player_private")
-        if not is_gm and f.visibility != "public":
+        if f.audience is not None:
+            try:
+                seen_by = {
+                    "audience": wiki_audience.item_audience_from_request(
+                        {"audience": f.audience}, reader.roster, reader.viewer
+                    )
+                }
+            except AudienceError as exc:
+                raise HTTPException(exc.status, detail=exc.detail) from None
+        elif not reader.is_gm and f.visibility != "public":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can't set who sees that structured item.",
             )
+        else:
+            seen_by = {"visibility": f.visibility}
         if f.page_key is not None and f.related_entry_id is not None:
             raise _bad(f"{label} can point at one page.")
         value = (f.value or "").strip()
@@ -334,7 +346,7 @@ def _facts_for(
                 "id": str(uuid.uuid4()),
                 "label": label,
                 "value": value,
-                "visibility": f.visibility,
+                **seen_by,
                 "related_entry_id": str(related) if related else None,
                 "start_session_id": None,
                 "end_session_id": None,
@@ -386,7 +398,6 @@ async def save(
     transaction (a savepoint, so a failure part-way leaves nothing); the caller
     commits once and queues ``SaveResult.summarise``."""
     page = data.page
-    is_gm = reader.is_gm
     editors_new = page.id is None
     if len(data.pages) + (1 if editors_new else 0) > MAX_NEW_PAGES:
         raise _bad(f"A save makes at most {MAX_NEW_PAGES} new pages.")
@@ -467,14 +478,14 @@ async def save(
                 entry_type=entry_type,
                 title=p.title.strip(),
                 body=p.body,
-                facts=_facts_for(p, key, ids, titles, linked, is_gm=is_gm),
+                facts=_facts_for(p, key, ids, titles, linked, reader=reader),
                 # A new person page the roll made carries the pronouns it
                 # rolled (#1376); the editor's own page takes all its extras.
                 extras=(extras or {}) if key is None else _new_page_extras(p),
             )
         )
     existing_facts = (
-        _facts_for(page, None, ids, titles, linked, is_gm=is_gm) if existing else []
+        _facts_for(page, None, ids, titles, linked, reader=reader) if existing else []
     )
 
     if right == wiki_edit.EDIT:

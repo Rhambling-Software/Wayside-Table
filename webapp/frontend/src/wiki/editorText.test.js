@@ -109,6 +109,17 @@ describe("htmlToMarkdown — pasting from a document", () => {
     );
   });
 
+  it("keeps a sentence with inline marks in one paragraph (#1724)", () => {
+    expect(htmlToMarkdown('We met <b>Odile</b> at <a href="https://example.org">the inn</a> <span>today</span>.')).toBe(
+      "We met **Odile** at [the inn](https://example.org) today.",
+    );
+    // Beside blocks too, and inside a wrapper around them.
+    expect(htmlToMarkdown("One <i>line</i><p>Two</p>three <b>four</b>")).toBe("One *line*\n\nTwo\n\nthree **four**");
+    expect(htmlToMarkdown('<b style="font-weight:normal"><p>One</p><p>Two</p></b><br>')).toBe("One\n\nTwo");
+    expect(htmlToMarkdown('<b style="font-weight:normal"><span>One</span> <span style="font-weight:700">two</span></b>')).toBe("One **two**");
+    expect(htmlToMarkdown("<div>Say <em>it</em><style>p{}</style></div><div>twice</div>")).toBe("Say *it*\n\ntwice");
+  });
+
   it("leaves a plain-text paste to the text box", () => {
     expect(htmlToMarkdown("")).toBeNull();
     expect(htmlToMarkdown(null)).toBeNull();

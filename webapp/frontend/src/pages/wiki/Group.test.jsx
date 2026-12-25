@@ -2,7 +2,7 @@
  * Group — a group of the wiki, browsed A to Z (WIKI-2, lane 8 PR P1, #734).
  */
 
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import Group from "./Group.jsx";
@@ -163,4 +163,20 @@ describe("Group — empty and GM-only controls", () => {
     await screen.findByText("Odile Marsh");
     expect(screen.queryByRole("link", { name: /New person/ })).not.toBeInTheDocument();
   });
+});
+
+it("reads a group of more than 200 to the end (#1725)", async () => {
+  const people = Array.from({ length: 240 }, (_, i) => entry({ id: `p${i}`, title: `Person ${String(i).padStart(3, "0")}` }));
+  setup({ items: [] });
+  api.fetchLoreEntriesPage.mockImplementation((_id, { entryType, limit, offset }) =>
+    Promise.resolve(entryType === "npc" ? { items: people.slice(offset, offset + limit), total: 240 } : { items: [], total: 0 }),
+  );
+  cleanup();
+  render(
+    <MemoryRouter>
+      <Group />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Showing 20 of 240")).toBeInTheDocument();
+  expect(screen.getByText("The wiki · 240 pages")).toBeInTheDocument();
 });

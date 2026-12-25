@@ -20,9 +20,7 @@
  *   it (IS-203) — the count is the same count `/wiki/proposals` shows, and
  *   the rows link there.
  * - Browse by group's counts and "People you've met" both read from one
- *   fetch of the campaign's lore list, capped at the list endpoint's default
- *   200 — accurate for every campaign the redesign's own fixtures reach, and
- *   the same limitation `WikiFront.jsx` had before this.
+ *   fetch of the campaign's whole lore list (`wiki/everyPage.js`).
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -43,7 +41,6 @@ import {
 } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import {
-  fetchLoreEntriesPage,
   fetchLoreProposals,
   fetchLoreSuggestions,
   fetchMembers,
@@ -51,6 +48,7 @@ import {
   fetchWikiHealth,
   fetchWikiRecent,
 } from "../../api/campaigns.js";
+import { fetchEveryPage } from "../../wiki/everyPage.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { agoText } from "../discussions/talk.js";
 import { plural } from "../../utils/when.js";
@@ -283,7 +281,7 @@ export default function Front() {
 
   const core = useAsync(() =>
     Promise.all([
-      fetchLoreEntriesPage(campaignId, { limit: 200 }),
+      fetchEveryPage(campaignId),
       fetchSessions(campaignId),
       fetchMembers(campaignId),
     ]),
@@ -343,8 +341,7 @@ export default function Front() {
     );
   }
 
-  const [entriesPage, sessions, members] = core.result;
-  const entries = entriesPage.items;
+  const [entries, sessions, members] = core.result;
   const lead = `What the table has written down, and everything ${gm ? "you have" : "the GMs have"} revealed.`;
 
   if (entries.length === 0) {

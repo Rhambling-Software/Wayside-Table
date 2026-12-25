@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { AudiencePill, Button, useAsync } from "../../ui/index.js";
+import { AudiencePill, Button, InlineError, useAsync } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useRoster } from "../discussions/useTalk.js";
 import {
@@ -59,6 +59,7 @@ export function ArticleHandout({ campaignId, entry, isGm, sessions }) {
     }
   }, [campaignId, taking, run]);
 
+  if (load.failed) return <InlineError onRetry={load.retry}>This page’s files didn’t load.</InlineError>;
   if (load.status !== "done" || !load.result.attachments.length) return null;
   const { attachments, reveals } = load.result;
   const first = attachments[0];

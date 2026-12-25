@@ -11,7 +11,7 @@ import Article from "./Article.jsx";
 const api = vi.hoisted(() => ({
   fetchCampaign: vi.fn(),
   fetchCampaigns: vi.fn(),
-  fetchLoreEntries: vi.fn(),
+  fetchLoreEntriesPage: vi.fn(),
   createLoreEntry: vi.fn(),
   fetchMembers: vi.fn(),
   fetchLoreEntry: vi.fn(),
@@ -67,6 +67,8 @@ const ATT = {
   plain: [],
 };
 
+const page = (items) => ({ items, total: items.length });
+
 beforeEach(() => {
   vi.clearAllMocks();
   api.me = "u-dana";
@@ -82,7 +84,7 @@ beforeEach(() => {
 
 function gm() {
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
-  api.fetchLoreEntries.mockResolvedValue([MAP, ACCORD, POSTER, PLAIN]);
+  api.fetchLoreEntriesPage.mockResolvedValue(page([MAP, ACCORD, POSTER, PLAIN]));
   handoutsApi.fetchHandoutReveals.mockImplementation((cid, id) =>
     Promise.resolve(
       {
@@ -210,7 +212,7 @@ it("Priya reads what was shown to her, by session, from the server's own list, a
   api.me = "u-priya";
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
   const OWN = { id: "own", title: "Ossian's sketch", entry_type: "document", created_by: "u-priya", audience: { kind: "mine", user: { user_id: "u-priya", name: "Priya Raghunathan" }, people: [], gms: GMS } };
-  api.fetchLoreEntries.mockResolvedValue([ACCORD, OWN]);
+  api.fetchLoreEntriesPage.mockResolvedValue(page([ACCORD, OWN]));
   handoutsApi.fetchAttachments.mockImplementation((cid, id) => Promise.resolve(id === "own" ? [{ id: "f-own", kind: "image" }] : ATT[id] ?? []));
   handoutsApi.fetchMyHandouts.mockResolvedValue([
     {
@@ -253,7 +255,7 @@ it("a handout shown to Priya with no file of its own is listed as a page, not a 
   // text and no file threw, and none of her handouts showed.
   api.me = "u-priya";
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
-  api.fetchLoreEntries.mockResolvedValue([]);
+  api.fetchLoreEntriesPage.mockResolvedValue(page([]));
   handoutsApi.fetchMyHandouts.mockResolvedValue([
     {
       session_id: null,
@@ -273,7 +275,7 @@ it("a handout shown to Priya with no file of its own is listed as a page, not a 
 it("Priya's own handout is just her and the GMs'", async () => {
   api.me = "u-priya";
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
-  api.fetchLoreEntries.mockResolvedValue([]);
+  api.fetchLoreEntriesPage.mockResolvedValue(page([]));
   handoutsApi.fetchMyHandouts.mockResolvedValue([]);
   api.createLoreEntry.mockResolvedValue({ id: "new" });
   api.uploadLoreAttachment.mockResolvedValue({ id: "f-new" });
@@ -294,7 +296,7 @@ it("Priya's own handout is just her and the GMs'", async () => {
 it("offers Priya no Add one where her pages would only be suggestions", async () => {
   api.me = "u-priya";
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "player" }]);
-  api.fetchLoreEntries.mockResolvedValue([]);
+  api.fetchLoreEntriesPage.mockResolvedValue(page([]));
   handoutsApi.fetchMyHandouts.mockResolvedValue([]);
   handoutsApi.fetchWikiSettings.mockResolvedValue({ viewer_may_create: "suggest" });
   renderPage();
@@ -373,7 +375,7 @@ describe("where the keyboard goes (#1723)", () => {
     const user = userEvent.setup();
     let refuse;
     handoutsApi.revokeHandoutReveal.mockImplementation(async () => {
-      api.fetchLoreEntries.mockReturnValue(new Promise((_, no) => (refuse = no)));
+      api.fetchLoreEntriesPage.mockReturnValue(new Promise((_, no) => (refuse = no)));
     });
     renderPage();
     await takeBack(user);
@@ -387,7 +389,7 @@ describe("where the keyboard goes (#1723)", () => {
 
 it("says so when the list does not load", async () => {
   gm();
-  api.fetchLoreEntries.mockRejectedValue(new Error("boom"));
+  api.fetchLoreEntriesPage.mockRejectedValue(new Error("boom"));
   renderPage();
   expect(await screen.findByText("The handouts didn’t load")).toBeInTheDocument();
 });
@@ -400,7 +402,7 @@ it("says so when the reader's role could not be read, and tries again (#1722)", 
   expect(await screen.findByText("The handouts didn’t load")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.queryByText("The handouts didn’t load")).toBeNull());
-  expect(api.fetchLoreEntries).toHaveBeenCalled();
+  expect(api.fetchLoreEntriesPage).toHaveBeenCalled();
   await waitFor(() => expect(screen.queryByText("Loading the handouts…")).toBeNull());
 });
 

@@ -57,6 +57,9 @@ class FillFactIn(BaseModel):
     #: A fact that is a page the campaign already has.
     related_entry_id: uuid.UUID | None = None
     visibility: str = Field(default="public", max_length=20)
+    #: Who sees it, in the wiki's own terms (a party, chosen people), in place
+    #: of ``visibility``: checked the way ``PATCH /lore`` checks a fact's.
+    audience: AudienceIn | None = None
 
 
 class FillPageIn(BaseModel):

@@ -73,7 +73,10 @@ export function useFill({ campaignId, draft, setDraft, draftRef, valuesOnly = fa
       const fact = (res?.facts ?? []).find((f) => norm(f.label) === norm(row.label)) ?? res?.facts?.[0];
       if (!fact) return;
       if (draftRef.current?.entryType !== current.entryType) return;
-      mapRows((rs) => applyRolled(rs, { ...fact, label: row.label }));
+      // Typed in, or removed, while the die was rolling: the writer's own stays.
+      const now = draftRef.current.sidebarFields.find((r) => r.id === rowId);
+      if (!now || now.value !== row.value || now.label !== row.label) return;
+      mapRows((rs) => applyRolled(rs, fact, rowId));
       announce([fact]);
       setFocus(`${rowId}:again`);
     } catch (err) {

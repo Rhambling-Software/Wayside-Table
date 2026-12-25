@@ -15,6 +15,18 @@ describe("Modal", () => {
     expect(d).toHaveAttribute("open");
   });
 
+  it("draws the way to say yes whenever there is something to do, with no tier named (#1725)", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <Modal open title="Merge them?" onClose={() => {}} confirmLabel="Merge them" onConfirm={onConfirm}>
+        <p>Body</p>
+      </Modal>,
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Merge them" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   it("confirm tier: states the consequence and offers Cancel and the action", async () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();

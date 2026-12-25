@@ -40,7 +40,8 @@ import {
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useRoster } from "../discussions/useTalk.js";
-import { createLoreEntry, fetchLoreEntries, uploadLoreAttachment } from "../../api/campaigns.js";
+import { createLoreEntry, uploadLoreAttachment } from "../../api/campaigns.js";
+import { fetchEveryPage } from "../../wiki/everyPage.js";
 import { fetchSessions } from "../../api/sessions.js";
 import {
   createHandoutReveal,
@@ -60,7 +61,7 @@ const tileLink = (entryId) => document.querySelector(`[data-handout="${entryId}"
 /** Every document page this reader can read that carries a file, with its
  *  files and — for a GM — its live reveals. */
 async function loadHandouts(campaignId, gm) {
-  const docs = await fetchLoreEntries(campaignId, { entryType: "document" }, { cache: false });
+  const docs = await fetchEveryPage(campaignId, { entryType: "document" }, { cache: false });
   const rows = await Promise.all(
     (Array.isArray(docs) ? docs : []).map(async (entry) => {
       const attachments = await fetchAttachments(campaignId, entry.id, { cache: false });
@@ -78,7 +79,7 @@ async function loadHandouts(campaignId, gm) {
 async function loadForPlayer(campaignId, me) {
   const [groups, docs] = await Promise.all([
     fetchMyHandouts(campaignId),
-    fetchLoreEntries(campaignId, { entryType: "document" }, { cache: false }),
+    fetchEveryPage(campaignId, { entryType: "document" }, { cache: false }),
   ]);
   const shownIds = new Set();
   const shown = (Array.isArray(groups) ? groups : []).map((g) => {

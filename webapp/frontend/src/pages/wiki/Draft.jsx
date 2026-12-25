@@ -49,6 +49,7 @@ import {
   Select,
   Stop,
   Textarea,
+  useLeaveGuard,
 } from "../../ui/index.js";
 import { listWords } from "../../ui/AudiencePicker/audience.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
@@ -89,6 +90,8 @@ export function hasGmText(text) {
 
 const POLL_INTERVAL_MS = 2000;
 const AUTOSAVE_DEBOUNCE_MS = 1000;
+/** How long before a save that got no answer is tried again. */
+const AUTOSAVE_RETRY_MS = 5000;
 /** How long the page watches before it says it has stopped (#395). */
 export const POLL_TIMEOUT_MS = 3 * 60 * 1000;
 /** The server's own threshold before a draft may be started over (#416). */
@@ -267,7 +270,7 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
   if (approveFailed) {
     return (
       <Banner kind="warn" title="Quest Board didn’t change the page" actions={<Button size="sm" onClick={onApprove} busy={busy === "approve"}>Try again</Button>}>
-        Approving didn’t go through. The draft is still here, as it was.
+        <span>{typeof approveFailed === "string" ? approveFailed : "Approving didn’t go through."}</span> The draft is still here, as it was.
       </Banner>
     );
   }
@@ -474,7 +477,7 @@ export default function Draft() {
 
   const [busy, setBusy] = useState(null); // approve | send | throw | reset | check | retry | write
   const [actionError, setActionError] = useState(null);
-  const [approveFailed, setApproveFailed] = useState(false);
+  const [approveFailed, setApproveFailed] = useState(false); // true, or the server's reason
   const [pageMoved, setPageMoved] = useState(null); // the server's words, once the page beside the draft is reread
   const [throwOpen, setThrowOpen] = useState(false);
   const [tooSoon, setTooSoon] = useState(null);
@@ -504,10 +507,14 @@ export default function Draft() {
     ])
       .then(async ([campaign, read, entries, members, sessions, d]) => {
         // A suggestion is read beside the page as its player reads it. A 403
-        // (the page is no longer shared with her) leaves only her text.
+        // (the page is no longer shared with her) leaves only her text; any
+        // other failure says nothing about that, so the page didn't open.
         let her = null;
         if (d?.suggested_by?.user_id) {
-          her = await fetchLoreEntry(campaignId, entryId, { asUser: d.suggested_by.user_id, fresh: true }).catch(() => null);
+          her = await fetchLoreEntry(campaignId, entryId, { asUser: d.suggested_by.user_id, fresh: true }).catch((e) => {
+            if (e?.status === 403 || e?.status === 404) return null;
+            throw e;
+          });
         }
         if (!live) return;
         setLoaded({ key, status: "done", campaign, read, entries, members, sessions, her });
@@ -598,12 +605,14 @@ export default function Draft() {
         setSynced(sent);
         setSaveFailed(false);
         setSavedAt(new Date());
-      } catch {
+      } catch (e) {
         setSaveFailed(true);
+        // No answer is worth asking again by itself; a refusal would only be repeated.
+        if (!e?.status || e.status >= 500) setSaveNonce((n) => n + 1);
       } finally {
         setSaving(false);
       }
-    }, AUTOSAVE_DEBOUNCE_MS);
+    }, saveFailed ? AUTOSAVE_RETRY_MS : AUTOSAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, stats, draft?.id, draft?.status, dirty, busy, saveNonce, campaignId, entryId]);
@@ -615,6 +624,14 @@ export default function Draft() {
     setDraft((prev) => ({ ...prev, ...updated }));
     setSynced(sent);
   };
+
+  // Approved or thrown away, there is nothing left to lose: the move happens
+  // in an effect, once the guard has stood down.
+  const [gone, setGone] = useState(null); // {to, options}
+  useLeaveGuard(dirty && draft?.status === "ready" && !gone, "the draft");
+  useEffect(() => {
+    if (gone) navigate(gone.to, gone.options);
+  }, [gone, navigate]);
 
   /* ── Watching a draft being written ─────────────────────────────────────── */
 
@@ -690,14 +707,13 @@ export default function Draft() {
         const saved = await approveLoreDraft(campaignId, entryId, draft.id, { ifVersionId: entry.version_id });
         const statsLeftOut = saved?.stats_left_out ?? [];
         // The page says which of the stat block's values it didn't take (#1710).
-        navigate(pagePath, statsLeftOut.length ? { state: { statsLeftOut } } : undefined);
+        setGone({ to: pagePath, options: statsLeftOut.length ? { state: { statsLeftOut } } : undefined });
       } catch (e) {
         if (e?.status === 409 && (await rereadPage().catch(() => false))) {
           setPageMoved(e.message);
           return;
         }
-        if (e?.status && e.status < 500 && e.status !== 409) setActionError(e.message);
-        setApproveFailed(true);
+        setApproveFailed(e?.status && e.status < 500 ? e.message : true);
       }
     });
 
@@ -767,7 +783,7 @@ export default function Draft() {
       try {
         await discardLoreDraft(campaignId, entryId, draft.id);
         setThrowOpen(false);
-        navigate(suggestionId ? `/campaigns/${campaignId}/wiki/proposals` : pagePath);
+        setGone({ to: suggestionId ? `/campaigns/${campaignId}/wiki/proposals` : pagePath });
       } catch {
         setThrowOpen(false);
         setActionError("Quest Board couldn’t throw it away. The draft is still here. Try again.");

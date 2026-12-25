@@ -82,3 +82,12 @@ it("a GM edits the quest: status, and an objective kept for the GMs", async () =
   );
   expect(onChanged).toHaveBeenCalled();
 });
+
+it("says the quest didn't load, and asks again (#1725)", async () => {
+  api.fetchQuestDetails.mockRejectedValueOnce(new Error("boom"));
+  renderFacts({ isGm: false });
+  expect(await screen.findByRole("alert")).toHaveTextContent("didn’t load");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("region", { name: "The quest" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

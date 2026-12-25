@@ -582,6 +582,27 @@ describe("the GM", () => {
     expect(await within(ask).findByText("No articles match.")).toBeInTheDocument();
   });
 
+  it("says when the article search didn't answer, and asks again (#1753)", async () => {
+    const user = userEvent.setup();
+    searchCampaign.mockReset().mockRejectedValueOnce(new Error("network down")).mockResolvedValue({ items: [] });
+    api.fetchThread.mockResolvedValue(
+      thread({
+        you_are_gm: true,
+        state: "answered",
+        posts: [post({ id: "p0", is_opening: true }), post({ id: "p1", author: author(DANA), is_answer: true })],
+      }),
+    );
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Make it canon" }));
+    const ask = await screen.findByRole("dialog", { name: "Make this answer canon" });
+    await user.click(within(ask).getByRole("radio", { name: /A section of an existing one/ }));
+    await user.type(within(ask).getByRole("searchbox"), "ledger");
+    expect(await within(ask).findByText("The search didn’t answer.")).toBeInTheDocument();
+    expect(within(ask).queryByText("No articles match.")).toBeNull();
+    await user.click(within(ask).getByRole("button", { name: "Try again" }));
+    expect(await within(ask).findByText("No articles match.")).toBeInTheDocument();
+  });
+
   it("offers no canon on a narrower thread (T7(a))", async () => {
     api.fetchThread.mockResolvedValue(
       thread({

@@ -17,15 +17,10 @@
  * `existing` is the "One you have..." menu, up to 8 `{id, title}`.
  */
 
+import { newId } from "../utils/newId.js";
+
 const norm = (s) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 const has = (v) => String(v ?? "").trim() !== "";
-
-let counter = 0;
-function newId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  counter += 1;
-  return `tmp-${Date.now()}-${counter}`;
-}
 
 /** The row with its roll forgotten (its value is left as it is). */
 export function withoutFill(row) {
@@ -51,11 +46,12 @@ export function knownLabels(rows) {
   return (rows ?? []).filter((r) => r._known?.value && !has(r.value)).map((r) => r.label.trim());
 }
 
-/** The roll's answer for one fact, set on the row it is for (matched by label); other rows untouched. */
-export function applyRolled(rows, fact) {
+/** The roll's answer for one fact, set on the row it is for (`rowId`, or else
+ * the first with its label); other rows untouched. */
+export function applyRolled(rows, fact, rowId = null) {
   let done = false;
   return rows.map((row) => {
-    if (done || norm(row.label) !== norm(fact.label)) return row;
+    if (done || (rowId ? row.id !== rowId : norm(row.label) !== norm(fact.label))) return row;
     done = true;
     const { related_entry_id, ...rest } = row; // eslint-disable-line no-unused-vars
     if (fact.kind === "value") return { ...rest, value: fact.value ?? "", _fill: { kind: "value" } };
@@ -104,14 +100,16 @@ export function bundleOf(rows) {
 
 export const keptCount = (rows) => bundleOf(rows).filter((b) => !b.dropped).length;
 
-/** A row's "Who sees it" as the fill route takes it. */
-export function visibilityOf(row) {
+/** A row's "Who sees it" as the fill route takes it: one of the old words, or
+ * the audience itself where no word says it (a party, chosen people). */
+export function seenBy(row) {
   const v = row.visibility;
-  if (v === "public" || v === "gm" || v === "player_private") return v;
+  if (v === "public" || v === "gm" || v === "player_private") return { visibility: v };
   const kind = row.audience?.kind;
-  if (!kind || kind === "table") return "public";
-  if (kind === "mine") return "player_private";
-  return "gm"; // a wider-than-me, narrower-than-table audience this route cannot say: the narrow side
+  if (!kind || kind === "table") return { visibility: "public" };
+  if (kind === "mine") return { visibility: "player_private" };
+  if (kind === "gm") return { visibility: "gm" };
+  return { audience: row.audience };
 }
 
 /**
@@ -143,13 +141,13 @@ export function saveBody({ rows, page, only = false }) {
         // A rolled person's pronouns (#1376) go on their new page.
         ...(f.page.pronouns ? { pronouns: f.page.pronouns } : {}),
       });
-      facts.push({ label, page_key: key, visibility: visibilityOf(r) });
+      facts.push({ label, page_key: key, ...seenBy(r) });
       continue;
     }
     if (only && !f) continue;
     if (!has(r.value) || (r._sugg && !has(r.value))) continue;
-    if (r.related_entry_id) facts.push({ label, related_entry_id: r.related_entry_id, value: String(r.value).trim(), visibility: visibilityOf(r) });
-    else facts.push({ label, value: String(r.value).trim(), visibility: visibilityOf(r) });
+    if (r.related_entry_id) facts.push({ label, related_entry_id: r.related_entry_id, value: String(r.value).trim(), ...seenBy(r) });
+    else facts.push({ label, value: String(r.value).trim(), ...seenBy(r) });
   }
   return { body: { page: { ...page, facts }, pages }, keyRows };
 }

@@ -12,6 +12,7 @@ import {
   Choices,
   Field,
   Icon,
+  InlineError,
   Menu,
   MenuGroup,
   MenuItem,
@@ -485,6 +486,7 @@ export function DeletePostDialog({ post, busy, onHide, onDelete, onCancel }) {
 function ArticleSearch({ campaignId, value, onChange }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState({ term: "", hits: [] });
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     const term = q.trim();
     if (term.length < 2) return undefined;
@@ -497,13 +499,13 @@ function ArticleSearch({ campaignId, value, onChange }) {
             hits: (d?.items ?? []).filter((i) => i.kind === "wiki").slice(0, 6).map((i) => ({ id: i.id, title: i.title })),
           }),
         )
-        .catch(() => {});
+        .catch((e) => e?.name !== "AbortError" && setFound({ term, hits: [], failed: true }));
     }, 250);
     return () => {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [campaignId, q]);
+  }, [campaignId, q, tries]);
   if (value) {
     return (
       <div className="form__row">
@@ -523,13 +525,15 @@ function ArticleSearch({ campaignId, value, onChange }) {
   const term = q.trim();
   const shown = term.length >= 2 ? found.hits : [];
   // Said once the answer is for what is typed, not for the word before it.
-  const answered = term.length >= 2 && found.term === term;
+  const failed = term.length >= 2 && found.term === term && Boolean(found.failed);
+  const answered = term.length >= 2 && found.term === term && !failed;
   return (
     <div>
       <Field label="The article" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
       <p className={answered && !shown.length ? "faint" : "sr-only"} role="status">
         {!answered ? "" : shown.length ? `${shown.length} ${shown.length === 1 ? "article" : "articles"}` : "No articles match."}
       </p>
+      {failed && <InlineError onRetry={() => setTries((n) => n + 1)}>The search didn’t answer.</InlineError>}
       {shown.length > 0 && (
         <ul className="talk-about__hits" aria-label="Articles">
           {shown.map((h) => (

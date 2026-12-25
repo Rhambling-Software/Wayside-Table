@@ -1164,3 +1164,15 @@ it("a new picture that was refused says so once read, and the map stays in tiles
   expect(api.updateMap).toHaveBeenCalledWith(expect.anything(), COAST.id, { picture_refusal_seen: true });
   await waitFor(() => expect(screen.queryByText("The new picture couldn’t be used")).toBeNull());
 });
+
+it("says a map's markers didn't load, rather than that it has none (#1725)", async () => {
+  world({ gm: false });
+  const read = api.fetchMarkers.getMockImplementation();
+  api.fetchMarkers.mockRejectedValue(new Error("boom"));
+  renderPage();
+  expect(await screen.findByText(/The markers on .* didn’t load\./)).toBeInTheDocument();
+  expect(screen.queryByText(/has no markers yet/)).toBeNull();
+  api.fetchMarkers.mockImplementation(read);
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("button", { name: /Kettlebridge/ })).toBeInTheDocument();
+});

@@ -78,7 +78,10 @@ function writeKept(campaignId, set) {
 
 /* ── One list ────────────────────────────────────────────────────────────── */
 
-function HealthSection({ title, why, rows, render, count = rows.length }) {
+/** The most rows the server puts in one list (`_LIST_CAP` in `wiki_health.py`). */
+const LIST_CAP = 100;
+
+function HealthSection({ title, why, rows, render, count = rows.length >= LIST_CAP ? `${LIST_CAP}+` : rows.length }) {
   const [all, setAll] = useState(false);
   const shown = all ? rows : rows.slice(0, SHOWN);
   const id = `health-${title.toLowerCase().replace(/\W+/g, "-")}`;
@@ -98,7 +101,7 @@ function HealthSection({ title, why, rows, render, count = rows.length }) {
       {rows.length > SHOWN && (
         <div className="health__more">
           <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)} aria-expanded={all}>
-            {all ? "Show fewer" : `and ${rows.length - SHOWN} more`}
+            {all ? "Show fewer" : `and ${rows.length - SHOWN}${rows.length >= LIST_CAP ? " or" : ""} more`}
           </Button>
         </div>
       )}

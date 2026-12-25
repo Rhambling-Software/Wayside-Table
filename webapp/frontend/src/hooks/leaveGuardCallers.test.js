@@ -58,6 +58,8 @@ describe("the leave guard's callers", () => {
       "pages/session/ReviewView.jsx: unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined",
       // A character's sheet saves itself too (lane 11 PR 10, D40): the same one time it asks.
       'pages/sheet/useSheetEditor.js: state.save === "failed" || state.save === "conflict", "this sheet"',
+      // The AI draft of a wiki page, while its text is being changed (#1724).
+      'pages/wiki/Draft.jsx: dirty && draft?.status === "ready" && !gone, "the draft"',
       // The wiki's editor (lane 8 PR P3), naming the page being edited.
       'pages/wiki/Editor.jsx: dirty, entry ? displayTitle(entry) : "this page"',
     ]);
