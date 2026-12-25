@@ -1319,3 +1319,39 @@ async def test_a_wait_keeps_its_original_start_time(redis, clock):
 
     await provider_slots.clear_session_wait("s-9")
     assert await provider_slots.read_session_wait("s-9") is None
+
+
+async def test_a_429_inside_a_request_is_not_waited_out(redis):
+    attempts = {"n": 0}
+
+    async def _call():
+        attempts["n"] += 1
+        raise ProviderRateLimited("rate limited", provider="openai", retry_after=120)
+
+    token = provider_slots.serving_a_request.set(True)
+    try:
+        with pytest.raises(ProviderRateLimited):
+            await provider_slots.run_with_slot(
+                _call,
+                kind=KIND_LLM,
+                provider="openai",
+                host="api.openai.com",
+                limit=None,
+                ttl=60.0,
+                wait_seconds=0.0,
+            )
+    finally:
+        provider_slots.serving_a_request.reset(token)
+
+    assert attempts["n"] == 1
+    assert redis.in_use(KIND_LLM, "openai", "api.openai.com") == 0
+
+
+async def test_the_queue_view_does_not_quote_redis(admin_client, monkeypatch):
+    async def _down():
+        raise OSError("redis://secret-host:6379 refused")
+
+    monkeypatch.setattr(provider_slots, "queue_snapshot", _down)
+    resp = await admin_client.get("/api/admin/ai/queue")
+    assert resp.status_code == 503
+    assert "secret-host" not in resp.text

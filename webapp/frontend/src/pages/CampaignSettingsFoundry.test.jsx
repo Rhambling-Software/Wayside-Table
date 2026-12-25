@@ -167,6 +167,8 @@ describe("Foundry · paired", () => {
     renderPage();
     await paired();
     const live = screen.getByRole("status");
+    // Polled, so not from the client's cache.
+    expect(fdy.fetchFoundry).toHaveBeenCalledWith(expect.anything(), { cache: false });
     expect(live).toHaveTextContent("Connected · Ryan’s browser holds the link · 1 more GM waiting");
     expect(screen.getByText("The Amberwake Accord")).toBeInTheDocument();
     const rows = screen.getAllByRole("listitem");

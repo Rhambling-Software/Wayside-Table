@@ -66,7 +66,11 @@ function LimitForm({ initial }) {
         step="1"
         style={{ maxWidth: "8rem" }}
         value={typed}
-        onChange={(e) => setTyped(e.target.value)}
+        onChange={(e) => {
+          // "Saved" isn't true of a form edited since.
+          if (save.status === "done") save.reset();
+          setTyped(e.target.value);
+        }}
         hint={`In megabytes, from ${range}. A bigger export file is refused, here and on Home’s import. Now ${inWords(limit.mb)}.`}
       />
       {save.status === "done" && (

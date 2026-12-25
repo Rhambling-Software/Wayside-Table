@@ -257,8 +257,8 @@ async def retry(
         raise HTTPException(
             status_code=http_status.HTTP_409_CONFLICT,
             detail=(
-                "Wayside Table retries only audio that failed to process. This "
-                f"session's audio is {session.audio_processing_status}."
+                "Wayside Table retries only audio that failed to process. Load the "
+                "page again to see where this one is."
             ),
         )
     if not session.audio_file_path:
@@ -271,21 +271,25 @@ async def retry(
             session.audio_file_path, require_exists=True, require_directory=True
         )
     except ValueError as exc:
+        logger.warning("retry: session %s: %s", session.id, exc)
         raise HTTPException(
             status_code=http_status.HTTP_409_CONFLICT,
             detail=(
                 "This session's stored audio path isn't valid, so Wayside Table "
-                f"can't retry. Details: {exc}"
+                "can't retry. Ask whoever runs this server to check its log."
             ),
         ) from exc
 
+    # A retry writes a new summary, so it keeps Process again's two guards.
+    if session.content_approved_at is not None:
+        raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=APPROVED)
+    if session.transcript_trashed_at is not None:
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT, detail=TRANSCRIPT_IN_BIN
+        )
+
     if session.recording_source == "room":
         from app.tasks.room_tasks import process_room_audio, summarise_session
-
-        if session.transcript_trashed_at is not None:
-            raise HTTPException(
-                status_code=http_status.HTTP_409_CONFLICT, detail=TRANSCRIPT_IN_BIN
-            )
 
         task = (
             summarise_session

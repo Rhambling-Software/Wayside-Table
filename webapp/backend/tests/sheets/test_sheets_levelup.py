@@ -924,6 +924,12 @@ async def test_above_level_feats_are_left_out_by_the_query(api, world, db, monke
     assert not [o for o in out if o["name"].startswith("Aaa")]
 
 
+def test_an_unreadable_entry_id_is_left_out_of_the_query():
+    """A NULL in NOT IN would leave no feat to choose."""
+    row = {"kind": sheet_levelup.FEAT, "ref": {"entry_id": "not-an-id"}}
+    assert len(sheet_levelup._cheap_refusals(1, [row])) == 1
+
+
 async def test_the_options_scan_stops_at_its_bound(api, world, db, monkeypatch):
     from app.services import sheet_service
     from tests.sheets.test_sheets_creation import flood

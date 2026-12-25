@@ -754,7 +754,13 @@ async def regenerate_lore_summary(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Wayside Table can't find that page. Check the link and try again.",
         )
+    from app.services.settings_service import get_llm_config
     from app.tasks.wiki_tasks import generate_lore_entry_summary
 
+    if await get_llm_config(db, campaign_id=campaign_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
+        )
     await enqueue(generate_lore_entry_summary, str(entry_id))
     return {"status": "queued"}

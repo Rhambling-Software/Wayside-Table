@@ -431,3 +431,14 @@ async def test_removal_keeps_the_row(
     )
     assert card is not None
     assert card.removed_at is not None
+
+
+async def test_the_shelf_does_not_read_every_sessions_transcript(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    await _three_sessions(db, campaign, gm_user)
+
+    _, by_id = await shelf_service.timeline(db, campaign.id)
+
+    assert len(by_id) == 3
+    assert not any(hasattr(s, "transcript") for s in by_id.values())

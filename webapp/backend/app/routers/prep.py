@@ -164,14 +164,14 @@ async def get_item_for_gm(
     """The item, if the caller is a GM of its campaign (404, then 403)."""
     item = await db.get(PrepItem, item_id)
     if item is None:
-        raise _not_here("Item")
+        raise _not_here("item")
     await require_gm(item.campaign_id, user, db)
     return item
 
 
 def _live(item: PrepItem) -> PrepItem:
     if item.removed_at is not None:
-        raise _not_here("Item")
+        raise _not_here("item")
     return item
 
 
@@ -204,7 +204,7 @@ async def move_prep_item(
     """Move to a session's sheet, from For later."""
     target = await db.scalar(select(Session).where(Session.id == payload.session_id))
     if target is None or target.campaign_id != item.campaign_id:
-        raise _not_here("Session")
+        raise _not_here("session")
     try:
         await prep_service.move_item(db, _live(item), target)
     except prep_service.Refused as exc:
@@ -225,7 +225,7 @@ async def pin_prep_item(
     except prep_service.Refused as exc:
         raise _refused(exc)
     except prep_service.NotHere:
-        raise _not_here("Session")
+        raise _not_here("session")
     return await prep_service.item_view(db, item)
 
 
@@ -240,7 +240,7 @@ async def unpin_prep_item(
     except prep_service.Refused as exc:
         raise _refused(exc)
     except prep_service.NotHere:
-        raise _not_here("Session")
+        raise _not_here("session")
     return await prep_service.item_view(db, item)
 
 
@@ -258,7 +258,7 @@ async def shelve_prep_item(
     except prep_service.Refused as exc:
         raise _refused(exc)
     except prep_service.NotHere:
-        raise _not_here("Session")
+        raise _not_here("session")
     return await prep_service.item_view(db, item)
 
 
@@ -277,7 +277,7 @@ async def unpin_on_sheet(
     try:
         await prep_service.unpin_on_sheet(db, session, pin_id)
     except prep_service.NotHere:
-        raise _not_here("Pin")
+        raise _not_here("pin")
     return await prep_service.sheet_view(db, session)
 
 
@@ -293,7 +293,7 @@ async def pin_again_on_sheet(
     try:
         await prep_service.pin_again_on_sheet(db, session, pin_id)
     except prep_service.NotHere:
-        raise _not_here("Pin")
+        raise _not_here("pin")
     return await prep_service.sheet_view(db, session)
 
 
@@ -313,7 +313,7 @@ async def shelve_on_sheet(
             db, session, pin_id, payload.scene_id, user.id
         )
     except prep_service.NotHere:
-        raise _not_here("Pin")
+        raise _not_here("pin")
     except prep_service.Refused as exc:
         raise _refused(exc)
     return await prep_service.sheet_view(db, session)

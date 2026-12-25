@@ -66,6 +66,9 @@ TRANSCRIPT_READS = {
     ("retention.py", "never_sent"): "only whether there is any text",
     ("services/audio_files.py", "delete_trashed"): "only whether there is any text",
     ("routers/admin.py", "restore_audio"): "only whether there is any text",
+    # ── Named so that it is not loaded ───────────────────────────────────────
+    ("routers/search.py", "_sessions"): "deferred: never loaded",
+    ("routers/search.py", "_spoken"): "deferred: never loaded",
     # ── A person's rename must reach a binned transcript too (#1377) ─────────
     ("services/person_rename.py", "rename_person"): (
         "a writer: a real person's old name is rewritten in the stored words, "

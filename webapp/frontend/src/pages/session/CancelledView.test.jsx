@@ -261,8 +261,18 @@ describe("the notes from it", () => {
 /* ── Putting it back (CA-150) ─────────────────────────────────────────────── */
 
 describe("putting it back on the calendar", () => {
+  it("says nobody is told when its time has passed", async () => {
+    asGm(); // the test data's time, July 2026
+    renderPage();
+    const notes = await section("The notes from it");
+    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "It goes back to Upcoming as it was. Its time has passed, so Wayside Table doesn’t tell anyone. Why it was canceled stays in its history.",
+    );
+  });
+
   it("asks first, says why it was called off is kept, and puts it back", async () => {
-    asGm();
+    asGm({ confirmed_time: "2099-07-14T01:00:00Z" });
     sessionsApi.uncancelSession.mockResolvedValue({});
     renderPage();
     const notes = await section("The notes from it");

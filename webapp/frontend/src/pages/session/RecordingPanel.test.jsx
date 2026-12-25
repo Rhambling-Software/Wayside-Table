@@ -289,7 +289,7 @@ describe("before it starts", () => {
 
   it("says the bot did not answer, with Try again (SE-039)", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
-    sessionsApi.startRecording.mockRejectedValue(new ApiError("Could not reach the bot: timed out", 503));
+    sessionsApi.startRecording.mockRejectedValue(new ApiError("Wayside Table couldn't reach the bot. Check that the bot is running.", 503));
     renderPanel();
     await userEvent.click(await screen.findByRole("button", { name: /Start recording/ }));
     expect(await screen.findByText("The bot didn’t answer. Nothing is being recorded.")).toBeInTheDocument();

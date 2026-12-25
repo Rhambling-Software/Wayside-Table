@@ -52,6 +52,16 @@ async def test_metrics_allows_public_peer_with_valid_token(
     assert "http_requests_total" in response.text
 
 
+async def test_metrics_refuses_a_token_outside_ascii(
+    public_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "metrics_token", "metrics-secret")
+    response = await public_client.get(
+        "/metrics", headers={"Authorization": b"Bearer caf\xe9"}
+    )
+    assert response.status_code == 403
+
+
 async def test_metrics_serves_what_the_worker_counted(
     anon_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, worker_metrics
 ):
@@ -120,3 +130,10 @@ async def test_metrics_survives_redis_being_away(
     assert response.status_code == 200
     assert "http_requests_total" in response.text
     assert "backup_completed_timestamp_seconds" in response.text
+
+
+async def test_an_unrouted_path_is_not_a_label_of_its_own(anon_client):
+    await anon_client.get("/wp-admin/anything-a-scanner-likes")
+    resp = await anon_client.get("/metrics")
+    assert 'path="unmatched"' in resp.text
+    assert "anything-a-scanner-likes" not in resp.text

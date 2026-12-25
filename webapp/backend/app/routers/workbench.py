@@ -4,6 +4,7 @@ Part of what was one file, ``campaigns.py`` (#1669). Mounted under
 ``/api/campaigns`` with the others.
 """
 
+import logging
 import uuid
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
@@ -19,6 +20,8 @@ from app.routers.campaign_common import _run_session_or_404
 from app.schemas.prep import GenerationResultResponse
 from app.services import game_system_service
 from app.services.generation_service import NameStyleRef
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter()
@@ -88,6 +91,8 @@ async def describe_name(
     system_context = await game_system_service.resolve_system_prompt_context(
         db, campaign
     )
+    # No database connection is held while the model writes.
+    await db.commit()
     try:
         description = await name_service.describe(
             llm_cfg=llm_cfg,
@@ -99,6 +104,7 @@ async def describe_name(
             pronouns=data.pronouns,
         )
     except Exception as exc:
+        logger.warning("Name description failed for campaign %s: %s", campaign_id, exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The AI couldn't write a description. Try again.",

@@ -515,7 +515,7 @@ describe("everything that happened", () => {
     const log = await openLog();
     await userEvent.click(within(log).getByRole("button", { name: "Show them" }));
     const struck = within(log).getByText(/Would not say where she had been/).closest("li");
-    expect(struck).toHaveTextContent("struck by you · only you see it");
+    expect(struck).toHaveTextContent("struck by a GM · only GMs see it");
     // A struck event is not one of the session's moments.
     expect(log).toHaveTextContent("11 moments");
   });

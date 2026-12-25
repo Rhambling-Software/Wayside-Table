@@ -48,9 +48,14 @@ function AboutForm({ about, ownerName }) {
   });
   const [form, setForm] = useState(() => seed(about));
   const save = useAsync((body) => saveSiteAbout(body));
+  // "Saved" isn't true of a form edited since.
+  const edited = () => save.status === "done" && save.reset();
 
   const fresh = !form.operator_name && !form.contact;
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const set = (key) => (e) => {
+    edited();
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+  };
 
   return (
     <Form
@@ -107,7 +112,10 @@ function AboutForm({ about, ownerName }) {
           label="Show this server’s numbers on the front door"
           hint="Campaigns running, sessions played, and how long it has run. Never a campaign’s name or a person’s."
           checked={form.show_numbers}
-          onChange={(v) => setForm((f) => ({ ...f, show_numbers: v }))}
+          onChange={(v) => {
+            edited();
+            setForm((f) => ({ ...f, show_numbers: v }));
+          }}
         />
       </Section>
 

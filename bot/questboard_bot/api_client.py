@@ -174,17 +174,6 @@ class BotMeta(BaseModel):
     bot_contract_version: int
 
 
-class UpcomingSession(BaseModel):
-    session_id: uuid.UUID
-    campaign_id: uuid.UUID
-    campaign_name: str
-    title: str | None
-    confirmed_time: datetime
-    webhook_url: str | None
-
-    model_config = {"from_attributes": True}
-
-
 class LinkedUser(BaseModel):
     user_id: uuid.UUID
     display_name: str
@@ -334,15 +323,6 @@ class RecordingStarted(BaseModel):
     started_at: datetime | None
 
 
-class SessionHistoryItem(BaseModel):
-    """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/history."""
-
-    session_id: uuid.UUID
-    title: str | None
-    confirmed_time: datetime
-    summary: str
-
-
 class PlatformLinkResponse(BaseModel):
     """Returned by GET /api/bot/platform-links/{platform}/{id} (added in v0.2.0)."""
 
@@ -409,7 +389,7 @@ class QuestBoardClient:
 
     Or as an async context manager:
         async with QuestBoardClient(...) as client:
-            sessions = await client.get_upcoming_sessions()
+            meta = await client.get_meta()
     """
 
     def __init__(self, base_url: str, api_key: str) -> None:
@@ -442,20 +422,6 @@ class QuestBoardClient:
         return BotMeta.model_validate(resp.json())
 
     # ── Existing Wayside Table endpoints (available from Wayside Table v0.1.1) ─────
-
-    async def get_upcoming_sessions(self) -> list[UpcomingSession]:
-        """Return confirmed sessions in the next 7 days."""
-        resp = await self._http.get("/api/bot/sessions/upcoming")
-        _raise_for_status(resp)
-        return [UpcomingSession.model_validate(s) for s in resp.json()]
-
-    async def get_linked_users(self, campaign_id: uuid.UUID) -> list[LinkedUser]:
-        """Return all campaign members who have a Discord platform link."""
-        resp = await self._http.get(
-            f"/api/bot/campaigns/{campaign_id}/linked-users"
-        )
-        _raise_for_status(resp)
-        return [LinkedUser.model_validate(u) for u in resp.json()]
 
     async def put_vote(
         self,
@@ -530,8 +496,7 @@ class QuestBoardClient:
         """Store the Discord message a shelf reveal was posted as (O10).
 
         So Wayside Table knows what to delete when the GM takes the card back
-        down (``revoke_reveal``). The same pattern as
-        :meth:`post_summary_message_id`.
+        down (``revoke_reveal``).
         """
         resp = await self._http.post(
             f"/api/bot/reveals/{reveal_id}/message",
@@ -735,18 +700,6 @@ class QuestBoardClient:
         )
         _raise_for_status(resp)
         return resp.json()
-
-    async def post_summary_message_id(
-        self,
-        session_id: uuid.UUID,
-        message_id: int,
-    ) -> None:
-        """Store the Discord message ID of the session_summarised embed."""
-        resp = await self._http.post(
-            f"/api/bot/sessions/{session_id}/summary-message-id",
-            json={"message_id": str(message_id)},
-        )
-        _raise_for_status(resp)
 
     async def ask_question(
         self,
@@ -1046,33 +999,6 @@ class QuestBoardClient:
             return None
         _raise_for_status(resp)
         return RecordingStarted.model_validate(resp.json())
-
-    async def get_session_history(
-        self,
-        guild_id: str,
-        limit: int = 10,
-        channel_id: str | None = None,
-        campaign_id: uuid.UUID | str | None = None,
-    ) -> list[SessionHistoryItem]:
-        """Return the most recent completed sessions with summaries for the guild's campaign.
-
-        Only sessions where a summary has been uploaded are returned. In a
-        server with two campaigns, *channel_id* or *campaign_id* says which;
-        raises :class:`AmbiguousCampaignError` when neither does (#1577).
-        """
-        params: dict[str, str | int] = {"limit": limit}
-        if channel_id:
-            params["channel_id"] = channel_id
-        if campaign_id:
-            params["campaign_id"] = str(campaign_id)
-        resp = await self._http.get(
-            f"/api/bot/guilds/{guild_id}/sessions/history",
-            params=params,
-        )
-        if resp.status_code == 409:
-            raise AmbiguousCampaignError(resp, _detail_of(resp))
-        _raise_for_status(resp)
-        return [SessionHistoryItem.model_validate(s) for s in resp.json()]
 
     async def delete_platform_link(self, discord_user_id: str) -> bool:
         """Remove the Discord platform link for a user.

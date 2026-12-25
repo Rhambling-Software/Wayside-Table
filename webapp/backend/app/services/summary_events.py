@@ -72,19 +72,14 @@ _ALWAYS = (
     "update_campaign_storyline",
     "generate_session_title_suggestions",
 )
-# Nothing is first-time-only any more: the recap email moved to approval
-# (D162, lane 10 PR 3) and nothing has taken its place here yet. The tuple
-# stays so ``fanout_task_names(first_time=True)`` keeps its shape rather than
-# becoming a special case of ``first_time=False``.
-_FIRST_TIME_ONLY: tuple[str, ...] = ()
-# The mirror image of _FIRST_TIME_ONLY: fires only on a later edit, never on
-# the initial transcription (#610) — see the module docstring for why.
+# Fires only on a later edit, never on the initial transcription (#610) — see
+# the module docstring for why. Nothing is first-time-only.
 _EDIT_ONLY = ("clear_wiki_suggestions",)
 
 
 def fanout_task_names(*, first_time: bool) -> tuple[str, ...]:
     """The Celery task names this fan-out enqueues for the given call."""
-    return _ALWAYS + (_FIRST_TIME_ONLY if first_time else _EDIT_ONLY)
+    return _ALWAYS if first_time else _ALWAYS + _EDIT_ONLY
 
 
 def on_session_summary_available(

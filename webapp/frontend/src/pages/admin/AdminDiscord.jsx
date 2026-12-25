@@ -237,7 +237,7 @@ function DiscordForm({ settings }) {
         <BotKey apiKeyConfigured={apiKeyConfigured} onRegenerated={() => setApiKeyConfigured(true)} />
       </Section>
 
-      {save.status === "done" && <Banner kind="quiet" title="Saved" />}
+      {save.status === "done" && botUrl === savedUrl && <Banner kind="quiet" title="Saved" />}
       {save.failed && <Banner kind="warn" title="Not saved">{whyNot(save.error, "save this")}</Banner>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>

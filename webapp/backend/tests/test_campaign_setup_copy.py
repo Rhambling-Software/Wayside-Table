@@ -51,6 +51,8 @@ from app.models.session_note import SessionNote
 from app.models.user import User
 from app.reference.affirmation import AFFIRMATION_VERSION
 from app.services import (
+    discussion_archive,
+    prep_shelf_archive,
     clone_service,
     import_jobs,
     invite_service,
@@ -1583,3 +1585,20 @@ async def test_the_invitation_email_follows_each_persons_settings(
     assert mail["line"].endswith("invited you to Season two.")
     assert "Kettlebridge" not in mail["line"] + mail["subject"]
     assert await deliver("ines") == []
+
+
+async def test_rows_an_import_cannot_read_are_logged(db, campaign, gm_user, caplog):
+    await discussion_archive.import_threads(
+        db, campaign.id, [{"kind": "nope"}], session_by_key={}, lore_by_key={}
+    )
+    await prep_shelf_archive.import_sections(
+        db,
+        campaign.id,
+        {"story_arcs": {"arcs": [{}]}},
+        importing_user_id=gm_user.id,
+        session_by_key={},
+        lore_by_key={},
+    )
+
+    assert "left out 1 discussion rows" in caplog.text
+    assert "'story_arcs': 1" in caplog.text

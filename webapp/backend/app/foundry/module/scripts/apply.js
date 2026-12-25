@@ -50,7 +50,6 @@ export function imgAllowed(img, origin) {
 }
 
 const JOURNAL_HTML_MAX = 200 * 1024;
-const FOLDER_NAME = "Wayside Table";
 const PAGE_NAME = "Wayside Table";
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -379,7 +378,7 @@ export function createApplier(deps) {
     let target = null;
     if (typeof payload.document_id === "string" && payload.document_id) {
       for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
-      if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "That journal was not made by Wayside Table.");
+      if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "Wayside Table didn't make that journal.");
     }
     target = target ?? findJournalByLink(want.link);
     const page = { name: doc.name, type: "text", text: { format: 1, content: clean(doc.html) }, flags: { [FLAG_SCOPE]: { page: true } } };
@@ -411,7 +410,7 @@ export function createApplier(deps) {
       } else if (typeof deps.createPage === "function") {
         await deps.createPage(target, page);
       } else {
-        throw new Refused("not_allowed", "This module cannot add journal pages.");
+        throw new Refused("not_allowed", "This module can't add journal pages.");
       }
       if (payload.show === true) await showOnce(id, target, showUsers);
     }
@@ -425,7 +424,7 @@ export function createApplier(deps) {
     try { await deps.updateJournal(journal, { flags: { [FLAG_SCOPE]: { ...qbFlags(journal), shown: id } } }); } catch { log?.debug?.("quest-board | a shown handout could not be marked"); }
   }
   async function showTo(journal, users) {
-    if (typeof deps.showJournal !== "function") throw new Refused("not_allowed", "This module cannot show journals.");
+    if (typeof deps.showJournal !== "function") throw new Refused("not_allowed", "This module can't show journals.");
     await deps.showJournal(journal, users);
   }
 

@@ -1746,7 +1746,7 @@
     },
     {
       "title": "Bulk",
-      "text": "Ten light (L) items make 1 Bulk. You are encumbered above 5 + Str, and cannot carry more than 10 + Str."
+      "text": "Ten light (L) items make 1 Bulk. You are encumbered above 5 + Str, and can't carry more than 10 + Str. Fractions of Bulk are ignored when your total is compared with these limits."
     }
   ],
   "imports": {

@@ -244,6 +244,20 @@ describe("Front — a populated wiki", () => {
   });
 });
 
+describe("Front — a deleted page in Recent changes", () => {
+  it("says it was deleted and links to Deleted pages", async () => {
+    setup({
+      members: [{ user_id: "u-dana", display_name: "Dana" }],
+      recent: {
+        items: [{ id: "c2", kind: "deleted", lore_entry_id: "e9", title: "Old Mill", actor_id: "u-dana", created_at: new Date().toISOString(), is_gm_only: true }],
+      },
+    });
+    const link = await screen.findByRole("link", { name: "Old Mill" });
+    expect(link.getAttribute("href")).toMatch(/\/wiki\/deleted$/);
+    expect(link.closest("li")).toHaveTextContent("Dana deleted it");
+  });
+});
+
 describe("Front — search", () => {
   it("searches the wiki and the rules, not the app bar's wider box", async () => {
     setup();

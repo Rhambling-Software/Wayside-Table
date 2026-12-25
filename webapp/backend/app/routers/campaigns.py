@@ -615,6 +615,8 @@ async def campaign_discord_test(
                 "ok": False,
                 "error": "That is not a Discord webhook URL.",
             }
+        # No database connection is held while Discord answers.
+        await db.commit()
         try:
             async with httpx.AsyncClient() as client:
                 resp = await client.post(
@@ -634,7 +636,16 @@ async def campaign_discord_test(
                 }
             return {"ok": True}
         except Exception as exc:
-            return {"ok": False, "error": f"Could not reach Discord: {exc}"}
+            # The type only: the message can hold the webhook URL, a secret.
+            logger.warning(
+                "discord-test: webhook for campaign %s unreachable: %s",
+                campaign_id,
+                type(exc).__name__,
+            )
+            return {
+                "ok": False,
+                "error": "Wayside Table couldn't reach Discord. Try again in a minute.",
+            }
 
     # ── target == "channel" ───────────────────────────────────────────────────
     channel_id = (data.channel_id or campaign.notification_channel_id or "").strip()
@@ -665,6 +676,7 @@ async def campaign_discord_test(
             "error": "No Discord bot URL is configured for this instance.",
         }
     bot_key = await settings_service.get_bot_api_key(db) or ""
+    await db.commit()
 
     try:
         async with httpx.AsyncClient() as client:
@@ -686,7 +698,13 @@ async def campaign_discord_test(
     except Exception as exc:
         # The bot being unreachable says nothing about the channel, so the
         # stored status is left alone rather than blamed on the GM's ID.
-        return {"ok": False, "error": f"Could not reach the Discord bot: {exc}"}
+        logger.warning(
+            "discord-test: bot unreachable for campaign %s: %s", campaign_id, exc
+        )
+        return {
+            "ok": False,
+            "error": "Wayside Table couldn't reach the Discord bot. Check that the bot is running.",
+        }
 
     if resp.status_code == 404:
         return {
@@ -771,6 +789,7 @@ async def campaign_discord_guilds(
             detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Discord.",
         )
     bot_key = await settings_service.get_bot_api_key(db) or ""
+    await db.commit()
 
     try:
         async with httpx.AsyncClient() as client:
@@ -781,9 +800,12 @@ async def campaign_discord_guilds(
                 timeout=15.0,
             )
     except Exception as exc:
+        logger.warning(
+            "Discord picker: bot unreachable for campaign %s: %s", campaign_id, exc
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Wayside Table couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
+            detail="Wayside Table couldn't reach the Discord bot. Check that the bot is running.",
         ) from exc
 
     if resp.status_code == 404:
@@ -838,6 +860,7 @@ async def campaign_discord_channels(
             detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Discord.",
         )
     bot_key = await settings_service.get_bot_api_key(db) or ""
+    await db.commit()
 
     try:
         async with httpx.AsyncClient() as client:
@@ -848,9 +871,12 @@ async def campaign_discord_channels(
                 timeout=15.0,
             )
     except Exception as exc:
+        logger.warning(
+            "Discord picker: bot unreachable for campaign %s: %s", campaign_id, exc
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Wayside Table couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
+            detail="Wayside Table couldn't reach the Discord bot. Check that the bot is running.",
         ) from exc
 
     if resp.status_code == 404:
@@ -1519,6 +1545,15 @@ async def generate_share_token(
         )
 
     campaign.analytics_share_token = secrets.token_urlsafe(24)
+    await audit_service.log_event(
+        db,
+        event="campaign.analytics_share.created",
+        description=f"Public analytics link created for campaign {campaign_id}",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
+    )
     await db.commit()
     share_url = f"{settings.app_url}/analytics/share/{campaign.analytics_share_token}"
     return {"share_token": campaign.analytics_share_token, "share_url": share_url}
@@ -1529,7 +1564,7 @@ async def generate_share_token(
 )
 async def revoke_share_token(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Revoke the public analytics share token — the link immediately stops working."""
@@ -1541,6 +1576,15 @@ async def revoke_share_token(
         )
 
     campaign.analytics_share_token = None
+    await audit_service.log_event(
+        db,
+        event="campaign.analytics_share.revoked",
+        description=f"Public analytics link revoked for campaign {campaign_id}",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
+    )
     await db.commit()
 
 

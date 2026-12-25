@@ -1872,8 +1872,12 @@ async def bot_upload_audio(
         (session_dir / "presence.json").write_text(
             _json.dumps(list(data.uncaptured_member_ids))
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "Could not write presence.json for session %s: %s",
+            session_id,
+            type(exc).__name__,
+        )
 
     from app.tasks.recording_tasks import process_audio
 

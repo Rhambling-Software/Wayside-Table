@@ -1002,6 +1002,11 @@ def test_shown_reads_numbers_and_blanks_as_a_person_would():
     assert _shown(None) == _shown("") == ""
     assert _shown("Rogue") == _shown(" Rogue ")
     assert _shown(8) != _shown(9)
+    assert _shown(["a" * 130, "b"]) != _shown(["a" * 130, "c"])
+    assert _shown(["Common", "Elven"]) == "Common, Elven"
+    assert (
+        _shown([{"id": "r1", "name": "Sailing", "rank": 1}]) == "name: Sailing, rank: 1"
+    )
 
 
 # ── A new character from a build (#1388) ─────────────────────────────────────

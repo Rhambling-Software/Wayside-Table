@@ -81,7 +81,12 @@ function ContactForm({ contact }) {
     published: contact.published,
   }));
   const save = useAsync((body) => saveNoticeContact(body));
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  // "Saved" isn't true of a form edited since.
+  const edited = () => save.status === "done" && save.reset();
+  const set = (key) => (e) => {
+    edited();
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+  };
 
   return (
     <Form onSubmit={() => save.run(form)}>
@@ -94,7 +99,10 @@ function ContactForm({ contact }) {
         label="Show it on Licenses & notices"
         hint="The public page anyone can read. Withdraw it and the page says to use the server’s own contact instead."
         checked={form.published}
-        onChange={(v) => setForm((f) => ({ ...f, published: v }))}
+        onChange={(v) => {
+          edited();
+          setForm((f) => ({ ...f, published: v }));
+        }}
       />
       {save.status === "done" && <Banner kind="quiet" title="Saved">The public page reads this from now.</Banner>}
       {save.failed && <Banner kind="warn" title="Not saved">{whyNot(save.error, "save the contact")}</Banner>}
@@ -239,6 +247,10 @@ function NoticeDetail({ notice, admins, packNames, onChanged, onAct }) {
     });
     onChanged();
   });
+  const edit = (put) => (e) => {
+    if (save.status === "done") save.reset();
+    put(e.target.value);
+  };
 
   const packIds = notice.targets?.pack_ids ?? [];
   const reviewer = admins.find((a) => a.id === notice.reviewer_id);
@@ -281,19 +293,19 @@ function NoticeDetail({ notice, admins, packNames, onChanged, onAct }) {
 
       <Form onSubmit={() => save.run()} style={{ marginTop: "var(--sp-4)" }}>
         <FormTwo>
-          <Select label="Where it stands" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS_OPTIONS} />
+          <Select label="Where it stands" value={status} onChange={edit(setStatus)} options={STATUS_OPTIONS} />
           <Select
             label="Looking at it"
             value={reviewerId}
-            onChange={(e) => setReviewerId(e.target.value)}
+            onChange={edit(setReviewerId)}
             options={[{ value: "", label: "Nobody yet" }, ...admins.map((a) => ({ value: a.id, label: a.effective_display_name }))]}
           />
         </FormTwo>
-        <Textarea label="A note" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
+        <Textarea label="A note" value={notes} onChange={edit(setNotes)} rows={2} />
         <Textarea
           label="Counter-notice"
           value={counterBody}
-          onChange={(e) => setCounterBody(e.target.value)}
+          onChange={edit(setCounterBody)}
           rows={2}
           placeholder="If the pack’s importer disputes it, what they said."
         />

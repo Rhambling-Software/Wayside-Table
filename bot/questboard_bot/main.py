@@ -315,6 +315,20 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
     app = web.Application(client_max_size=1024**2)
     app["bot"] = bot
 
+    def _authorized(request: web.Request) -> bool:
+        # As bytes: compare_digest raises on text outside ASCII (#1620).
+        key = request.headers.get("X-Bot-Key", "").encode("utf-8", "surrogateescape")
+        stored = bot.settings.bot_api_key
+        return bool(stored) and secrets.compare_digest(key, stored.encode("utf-8"))
+
+    async def _json_object(request: web.Request) -> dict | None:
+        """The body as a JSON object, or None for anything else."""
+        try:
+            body = await request.json()
+        except Exception:
+            return None
+        return body if isinstance(body, dict) else None
+
     async def health(_: web.Request) -> web.Response:
         return web.json_response({"status": "ok"})
 
@@ -326,9 +340,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         had already been rotated out from under it (headline 3). Never logs
         the key, on the failure path or any other.
         """
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
         # What this build can do, whatever state Discord is in (#736). The
@@ -361,14 +373,11 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         Validates the X-Bot-Key header, then dispatches an on_bot_notify
         event on the Discord bot so the notifications cog can handle it.
         """
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
-        try:
-            payload = await request.json()
-        except Exception:
+        payload = await _json_object(request)
+        if payload is None:
             return web.json_response({"detail": "Invalid JSON"}, status=400)
 
         bot.dispatch("bot_notify", payload)
@@ -376,9 +385,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
     async def record_status(request: web.Request) -> web.Response:
         """Return the active recording state for a guild (GM dashboard polling)."""
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
         guild_id_str = request.rel_url.query.get("guild_id", "")
@@ -399,14 +406,11 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
     async def record_start(request: web.Request) -> web.Response:
         """Start a recording from the webapp for a specific session."""
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
-        try:
-            body = await request.json()
-        except Exception:
+        body = await _json_object(request)
+        if body is None:
             return web.json_response({"detail": "Invalid JSON"}, status=400)
 
         session_id_str = body.get("session_id", "")
@@ -452,14 +456,11 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
     async def record_stop(request: web.Request) -> web.Response:
         """Stop the active recording for a guild."""
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
-        try:
-            body = await request.json()
-        except Exception:
+        body = await _json_object(request)
+        if body is None:
             return web.json_response({"detail": "Invalid JSON"}, status=400)
 
         try:
@@ -493,9 +494,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         tells the GM the bot needs updating. Body: ``{test_id, guild_id,
         channel_id?, seconds, campaign_name, started_by}``.
         """
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
         try:
@@ -545,14 +544,11 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         error is Wayside Table's to describe, and a Discord-side failure is not
         the caller's fault, so neither is worth an HTTP error code here.
         """
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
-        try:
-            body = await request.json()
-        except Exception:
+        body = await _json_object(request)
+        if body is None:
             return web.json_response({"detail": "Invalid JSON"}, status=400)
 
         channel_id_str = str(body.get("channel_id") or "").strip()
@@ -619,9 +615,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         is actually in. Never a guild the bot is in but this user isn't: that
         would be handing one group's server list to another group's GM.
         """
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
         try:
@@ -654,9 +648,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         user is not in, answers the same 404: neither is any of this caller's
         business.
         """
-        key = request.headers.get("X-Bot-Key", "")
-        stored = bot.settings.bot_api_key
-        if not stored or not secrets.compare_digest(key, stored):
+        if not _authorized(request):
             return web.json_response({"detail": "Unauthorized"}, status=401)
 
         try:

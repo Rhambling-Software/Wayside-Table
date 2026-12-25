@@ -109,3 +109,24 @@ def test_a_damaged_attachment_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
     with pytest.raises(files_service.AttachmentError):
         files_service.save_attachment(_truncated_jpeg(), uuid.uuid4())
+
+
+@pytest.mark.parametrize(
+    "read, error",
+    [
+        (files_service._pdf_page_count, files_service.AttachmentError),
+        (
+            lambda data: image_service.validate_and_reencode(
+                data, max_pixels=image_service.PICTURE_MAX_PIXELS
+            ),
+            image_service.ImageError,
+        ),
+    ],
+)
+def test_the_refusal_does_not_quote_the_library(read, error):
+    with pytest.raises(error) as refused:
+        # Enough of a PNG to be told apart as one, and no more.
+        read(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00")
+
+    assert str(refused.value).startswith("Wayside Table couldn't read this")
+    assert "Error" not in str(refused.value)

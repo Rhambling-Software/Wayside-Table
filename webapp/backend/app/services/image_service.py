@@ -42,7 +42,7 @@ from typing import TypeVar
 
 import httpx
 import magic
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 from app.config import settings
 from app.services.guarded_http import GuardedBackend, guarded_transport, is_blocked_ip
@@ -122,7 +122,10 @@ def _resolve_and_check(hostname: str, private_ok: bool = False) -> None:
     try:
         results = socket.getaddrinfo(hostname, None)
     except socket.gaierror as exc:
-        raise ImageError(f"Could not resolve hostname: {exc}") from exc
+        log.info("Could not resolve %s: %s", hostname, exc)
+        raise ImageError(
+            "Could not resolve hostname. Check the address and try again."
+        ) from exc
     for _family, _type, _proto, _canonname, sockaddr in results:
         ip = sockaddr[0]
         if is_blocked_ip(ip, private_ok):
@@ -1289,7 +1292,11 @@ def read_header(source) -> tuple[int, int, int, str, str]:
             "which is more than this server opens."
         ) from exc
     except Exception as exc:  # noqa: BLE001 — any unreadable header, told plainly
-        raise ImageError(f"Could not decode image: {exc}") from exc
+        log.info("Unreadable picture header: %r", exc)
+        raise ImageError(
+            "Wayside Table couldn't read this picture. Save it again as a PNG "
+            "or JPEG and upload that."
+        ) from exc
 
 
 #: The frame markers of a JPEG (``SOF0`` to ``SOF15``, less the three in that
@@ -1810,8 +1817,12 @@ def _reencode(data: bytes, mime: str, limit: int, scale: int = 1) -> tuple[str, 
         img = Image.open(io.BytesIO(clean))
     except ImageTooLarge:
         raise
-    except (UnidentifiedImageError, Exception) as exc:
-        raise ImageError(f"Could not decode image: {exc}") from exc
+    except Exception as exc:
+        log.info("Could not decode a picture: %r", exc)
+        raise ImageError(
+            "Wayside Table couldn't read this picture. Save it again as a PNG "
+            "or JPEG and upload that."
+        ) from exc
 
     # Strip EXIF by re-encoding without metadata, once the orientation that
     # was carried (read while stripping, above) has been applied (#1079).

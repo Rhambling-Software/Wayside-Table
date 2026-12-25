@@ -19,6 +19,7 @@ import { failure } from "./PrepTools.jsx";
 
 const POLL_MS = 2000;
 const POLL_MAX = 90; // three minutes, then it says so rather than spin for ever
+const POLL_MISSES = 3; // checks in a row that may fail before the run is given up on
 
 export function useToolRun({ campaignId, sessionId, toolId, mode = "sync", initialRun = null }) {
   const [state, setState] = useState(() => ({
@@ -45,10 +46,12 @@ export function useToolRun({ campaignId, sessionId, toolId, mode = "sync", initi
   const poll = useCallback(
     (id) => {
       let tries = 0;
+      let misses = 0;
       const tick = async () => {
         tries += 1;
         try {
           const r = await fetchWorkbenchResult(campaignId, id);
+          misses = 0;
           if (r.status === "ready") return set({ status: "done", output: r.output, runId: r.id });
           if (r.status === "failed") return set({ status: "failed", error: r.error || failure(null) });
           if (tries >= POLL_MAX) {
@@ -56,7 +59,11 @@ export function useToolRun({ campaignId, sessionId, toolId, mode = "sync", initi
           }
           if (alive.current) timer.current = setTimeout(tick, POLL_MS);
         } catch (e) {
-          set({ status: "failed", error: failure(e) });
+          misses += 1;
+          // The run goes on at the server: one missed check doesn't end it.
+          const refused = e?.status >= 400 && e.status < 500;
+          if (refused || misses >= POLL_MISSES) return set({ status: "failed", error: failure(e) });
+          if (alive.current) timer.current = setTimeout(tick, POLL_MS);
         }
       };
       timer.current = setTimeout(tick, POLL_MS);

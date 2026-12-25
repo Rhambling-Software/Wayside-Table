@@ -384,3 +384,29 @@ async def test_a_player_cannot_test_discord(
         json={"target": "channel", "channel_id": "123456789012345678"},
     )
     assert resp.status_code == 403
+
+
+@pytest.mark.parametrize("target", ["channel", "webhook"])
+async def test_an_unreachable_end_is_told_without_the_exception(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, target
+):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+    bot = _mock_bot({"ok": True})
+    bot.post = AsyncMock(side_effect=OSError("secret-detail"))
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/discord-test",
+            json={
+                "target": target,
+                "channel_id": "123456789012345678",
+                "webhook_url": "https://discord.com/api/webhooks/1/token",
+            },
+        )
+
+    assert resp.json()["ok"] is False
+    assert resp.json()["error"].startswith("Wayside Table couldn't reach")
+    assert "secret-detail" not in resp.text

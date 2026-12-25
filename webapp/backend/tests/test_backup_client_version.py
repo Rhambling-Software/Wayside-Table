@@ -68,9 +68,11 @@ def test_matching_versions_pass():
     check_dump_client_compatibility(16, 16)
 
 
-def test_an_older_client_is_allowed():
-    """The safe direction: a newer server reads an older client's archive."""
+def test_an_older_client_is_allowed(caplog):
+    """Not refused here: pg_dump itself refuses a newer server, and the warning
+    says so."""
     check_dump_client_compatibility(15, 16)
+    assert "this backup will fail" in caplog.text
 
 
 def test_unknown_versions_do_not_block_the_backup(caplog):

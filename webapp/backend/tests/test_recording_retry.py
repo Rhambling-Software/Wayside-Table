@@ -14,11 +14,12 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.config import settings
+from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign
 from app.models.session import (
     AudioProcessingStatus,
@@ -605,3 +606,25 @@ async def test_a_late_queue_timeout_leaves_a_finished_session_alone(
     await _record_audio_queue_timeout(str(session.id), "full")
     await db.refresh(session)
     assert session.audio_processing_status == READY
+
+
+@pytest.mark.parametrize("field", ["content_approved_at", "transcript_trashed_at"])
+async def test_try_again_keeps_process_agains_guards(
+    gm_client, db, campaign, gm_user, audio_root, field
+):
+    session = await _session(
+        db, campaign, gm_user, audio_root, **{field: datetime.now(timezone.utc)}
+    )
+    r, sent = await _try_again(gm_client, session)
+    assert r.status_code == 409, r.text
+    assert sent == []
+
+
+async def test_a_gms_try_again_is_audited(gm_client, db, campaign, gm_user, audio_root):
+    session = await _session(db, campaign, gm_user, audio_root)
+    r, _sent = await _try_again(gm_client, session)
+    assert r.status_code == 202, r.text
+    row = await db.scalar(
+        select(AuditLog).where(AuditLog.event == "session.audio.retry_queued")
+    )
+    assert row.actor_id == gm_user.id and row.target_id == str(session.id)

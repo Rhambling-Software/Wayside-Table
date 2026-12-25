@@ -3,6 +3,7 @@
  * (IS-201, T8(a)).
  */
 
+import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import ArticleTalk from "./ArticleTalk.jsx";
@@ -85,6 +86,21 @@ it("gives the GM a History tab that links to the article's history page", async 
     "href",
     `/campaigns/${CAMPAIGN}/wiki/l1/history`,
   );
+});
+
+it("offers to read the article again when it couldn't be read", async () => {
+  api.fetchLoreEntry.mockRejectedValueOnce(new Error("down"));
+  renderTalk();
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "The Tidewatch Ledger" })).toBeInTheDocument();
+});
+
+it("says so when older threads don't load", async () => {
+  const first = await api.fetchThreads();
+  api.fetchThreads.mockResolvedValueOnce({ ...first, next_cursor: "c" }).mockRejectedValueOnce(new Error("down"));
+  renderTalk();
+  await userEvent.click(await screen.findByRole("button", { name: "Show older threads" }));
+  expect(await screen.findByText("Wayside Table couldn’t load the older threads. Try again.")).toBeInTheDocument();
 });
 
 it("says an article the reader cannot see is not here", async () => {

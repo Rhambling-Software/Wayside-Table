@@ -190,6 +190,8 @@ describe("AdminImport — the largest import (IS-486)", () => {
     expect(api.saveImportLimit).toHaveBeenCalledWith(2048);
     expect(screen.getByText("An import now takes a file of up to 2,048 MB (2 GB).")).toBeVisible();
     expect(field).toHaveAccessibleDescription(/Now 2,048 MB \(2 GB\)\.$/);
+    await user.type(field, "1");
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
   it("shows the number the server stored", async () => {

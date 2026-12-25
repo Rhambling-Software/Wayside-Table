@@ -1767,3 +1767,23 @@ def test_the_stamp_always_shows_hours():
     assert session_note_service.format_stamp(760) == "0:12:40"
     assert session_note_service.format_stamp(6137) == "1:42:17"
     assert session_note_service.format_stamp(-4) == "0:00:00"
+
+
+async def test_an_unreachable_bot_is_told_without_the_exception(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    await _bot_ready(db, campaign)
+    await _due_in(db, confirmed_session, minutes=10)
+    bot = _bot_answers(200, {})
+    bot.post = AsyncMock(side_effect=OSError("secret-detail"))
+
+    with patch("httpx.AsyncClient", return_value=bot):
+        for verb in ("start", "stop"):
+            resp = await gm_client.post(
+                f"/api/sessions/{confirmed_session.id}/record/{verb}"
+            )
+            assert resp.status_code == 503, verb
+            assert "secret-detail" not in resp.text

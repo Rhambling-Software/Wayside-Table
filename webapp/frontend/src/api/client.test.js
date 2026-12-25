@@ -74,6 +74,16 @@ describe("error contract", () => {
     );
   });
 
+  it("puts a sentence on a dropped connection and a bare 500, never the raw text", async () => {
+    global.fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    const lost = await request("/api/x").catch((e) => e);
+    expect(lost.message).toMatch(/^Wayside Table didn’t answer/);
+    expect(lost.status).toBeUndefined();
+
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ detail: "Internal server error" }, { status: 500 }));
+    await expect(request("/api/y")).rejects.toThrow("Wayside Table couldn’t do that. Try again.");
+  });
+
   it("returns null for 204 rather than trying to parse a body", async () => {
     global.fetch = vi.fn().mockResolvedValue(jsonResponse(null, { status: 204 }));
 

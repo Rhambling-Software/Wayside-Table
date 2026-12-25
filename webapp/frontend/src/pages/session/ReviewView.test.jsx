@@ -965,7 +965,7 @@ describe("the events", () => {
     expect(quill).toHaveTextContent("Didn’t pass the check: Sister Quill was not at the table; nobody said this.");
     expect(within(quill).getByRole("button", { name: "At 1:09:12 in the transcript" })).toBeInTheDocument();
     // What the last rewrite struck, for its GM (SE-085).
-    expect(rowOf(events, "Would not say where she had been.")).toHaveTextContent("struck by you · only you see it");
+    expect(rowOf(events, "Would not say where she had been.")).toHaveTextContent("struck by a GM · only GMs see it");
 
     const fold = within(events).getByText("1 table note").closest("details");
     expect(fold).toHaveTextContent("rules calls, dice and snacks, kept out of the story");

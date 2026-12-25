@@ -20,30 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 SCHEMA_PATH = Path(__file__).with_name("definition.schema.json")
 
-FIELD_TYPES = (
-    "int",
-    "number",
-    "modifier",
-    "str",
-    "text",
-    "richtext",
-    "bool",
-    "enum",
-    "tags",
-    "quantity",
-    "die",
-    "percentile",
-    "dice_expr",
-    "resource",
-    "track",
-    "rank",
-    "dots",
-    "action_cost",
-    "rows",
-    "entries",
-    "computed",
-    "derived_rows",
-)
 FieldType = Literal[
     "int",
     "number",
@@ -415,9 +391,6 @@ class Level(_Strict):
     choose: list[LevelChoice] = Field(default_factory=list)
 
 
-REST_OPS = ("restore", "set", "rows", "condition", "spend")
-
-
 class ResourceOp(_Strict):
     """One thing a rest does to the hot half (lane 11 PR 11). Five ops:
 
@@ -710,7 +683,6 @@ MigrationOp = Annotated[
     RenameOp | MoveOp | DefaultOp | DropOp | ComputeOp,
     Field(discriminator="op"),
 ]
-MIGRATION_OPS = ("rename", "move", "default", "drop", "compute")
 
 
 class Migration(_Strict):

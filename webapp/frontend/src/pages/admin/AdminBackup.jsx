@@ -23,6 +23,7 @@ import { usePoll } from "../../shell/usePoll.js";
 import { fetchBackupConfig, fetchBackupLogs, saveBackupConfig, triggerBackup } from "../../api/sessions.js";
 import { whyNot } from "../../utils/plainError.js";
 import { readNumber } from "../../utils/readNumber.js";
+import { fileSize } from "../../utils/fileSize.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const STATUS = {
@@ -30,14 +31,6 @@ const STATUS = {
   success: { label: "Done", kind: "default" },
   failed: { label: "Failed", kind: "live" },
 };
-
-function fmtBytes(bytes) {
-  if (bytes == null) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
 
 function fmtWhen(iso) {
   return new Date(iso).toLocaleString(undefined, {
@@ -80,7 +73,7 @@ function LastRuns({ load }) {
                       <Chip kind={st.kind}>{st.label}</Chip>
                       {log.error_message && <span className="atbl__sub2 bad">{log.error_message}</span>}
                     </td>
-                    <td>{fmtBytes(log.size_bytes)}</td>
+                    <td>{log.size_bytes == null ? "—" : fileSize(log.size_bytes)}</td>
                     <td>
                       {log.destination}
                       {log.remote_destination && (
@@ -114,7 +107,11 @@ function BackupForm({ config: initial }) {
     include_media: initial.include_media,
   }));
   const [keepError, setKeepError] = useState(null);
-  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+  const set = (key) => (value) => {
+    // "Saved" isn't true of a form edited since.
+    if (save.status === "done") save.reset();
+    setForm((f) => ({ ...f, [key]: value }));
+  };
   const save = useAsync(async (retention_count) => {
     const updated = await saveBackupConfig({
       enabled: form.enabled,
@@ -204,7 +201,7 @@ function BackupForm({ config: initial }) {
           />
           <Toggle
             label="Include uploaded media"
-            hint="Maps, portraits and handouts. On by default (D143): they are usually small next to audio, and often the only copy."
+            hint="Maps, portraits and handouts. On by default: they are usually small next to audio, and often the only copy."
             checked={!!form.include_media}
             onChange={set("include_media")}
           />

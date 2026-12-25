@@ -768,6 +768,13 @@ export default function Draft() {
         setStalled(false);
       } catch (e) {
         if (e?.status === 409) {
+          // A 409 is also the answer when it finished meanwhile: then show it.
+          const now = await fetchLoreDraft(campaignId, entryId, { cache: false }).catch(() => null);
+          if (now && now.status !== "generating") {
+            adopt(now);
+            setStalled(false);
+            return;
+          }
           const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(draft.updated_at)) / 60000));
           setTooSoon(
             `Not stuck yet: it started ${minutes} minute${minutes === 1 ? "" : "s"} ago, and a draft gets 15 before it can be started over.`,

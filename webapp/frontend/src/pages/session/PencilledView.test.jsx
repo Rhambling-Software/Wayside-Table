@@ -154,6 +154,16 @@ describe("the GM", () => {
     expect(sessionsApi.confirmSession).toHaveBeenCalledWith("s-14", null);
   });
 
+  it("can't be confirmed twice while the first is on its way", async () => {
+    asGm();
+    sessionsApi.confirmSession.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const button = await screen.findByRole("button", { name: "Confirm the session" });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(sessionsApi.confirmSession).toHaveBeenCalledTimes(1);
+  });
+
   it("moves it, and says the answers so far are cleared (D99)", async () => {
     asGm();
     sessionsApi.updateSession.mockResolvedValue({});

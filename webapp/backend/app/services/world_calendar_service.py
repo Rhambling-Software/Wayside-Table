@@ -415,7 +415,7 @@ def check(old_defn: dict | None, new_defn: dict, uses: list[Use]) -> dict:
     """C6's check over the campaign's dates. With no old calendar, nothing can
     be in use."""
     if old_defn is None or not uses:
-        return {"invalid": [], "moved": 0, "in_use": len(uses), "uses": []}
+        return {"invalid": [], "moved": 0, "in_use": len(uses)}
     result = engine.check_change(old_defn, new_defn, [u.date for u in uses])
     by_id = {id(u.date): u for u in uses}
     refused = []

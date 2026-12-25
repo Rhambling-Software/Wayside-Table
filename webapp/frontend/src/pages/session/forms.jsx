@@ -584,7 +584,11 @@ export function MarkPlayed({ open, label, busy, onKeep, onMark }) {
 /* ── Putting a cancelled session back (CA-150) ────────────────────────────── */
 
 /** What happens, and what stays: why it was called off is kept (D101). */
-export function PutBack({ open, label, busy, onKeep, onPutBack }) {
+export function PutBack({ open, label, session, busy, onKeep, onPutBack }) {
+  // As the server decides it: with no time still ahead, nobody is told.
+  const ahead = session.confirmed_time
+    ? new Date(session.confirmed_time) > new Date()
+    : (session.time_slots ?? []).some((s) => new Date(s.proposed_time) > new Date());
   return (
     <Modal
       open={open}
@@ -600,8 +604,10 @@ export function PutBack({ open, label, busy, onKeep, onPutBack }) {
       }
     >
       <p>
-        It goes back to Upcoming as it was, and Wayside Table tells everyone. Why it was canceled stays
-        in its history.
+        {ahead
+          ? "It goes back to Upcoming as it was, and Wayside Table tells everyone."
+          : "It goes back to Upcoming as it was. Its time has passed, so Wayside Table doesn’t tell anyone."}{" "}
+        Why it was canceled stays in its history.
       </p>
     </Modal>
   );

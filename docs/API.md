@@ -2134,8 +2134,8 @@ Tests one half of a campaign's Discord setup, the notification channel or the we
 
 Messages in `error`:
 
-- `target: "webhook"`: `"No Discord webhook URL to test."`, `"That is not a Discord webhook URL."`, `"Discord rejected the webhook (HTTP {status})."`, `"Could not reach Discord: {details}"`.
-- `target: "channel"`: `"No notification channel ID to test."`, a message that the ID must be digits only, `"No Discord bot URL is configured for this instance."`, `"Could not reach the Discord bot: {details}"`, a message that the bot is older than Wayside Table and has no channel test, `"The bot returned HTTP {status}."`, `"The bot returned an unreadable response."`, or the bot's own message.
+- `target: "webhook"`: `"No Discord webhook URL to test."`, `"That is not a Discord webhook URL."`, `"Discord rejected the webhook (HTTP {status})."`, `"Wayside Table couldn't reach Discord. Try again in a minute."`.
+- `target: "channel"`: `"No notification channel ID to test."`, a message that the ID must be digits only, `"No Discord bot URL is configured for this instance."`, `"Wayside Table couldn't reach the Discord bot. Check that the bot is running."`, a message that the bot is older than Wayside Table and has no channel test, `"The bot returned HTTP {status}."`, `"The bot returned an unreadable response."`, or the bot's own message.
 
 **Errors:**
 - `404`: `"Wayside Table can't find that campaign. Check the link and try again."`
@@ -2325,7 +2325,7 @@ The person joins with the imported role only when the campaign's **owner** assig
 **Response `201`:** the member, as in the members list.
 
 - `400`: `"That user is already a member of this campaign"`
-- `404`: `"Imported member stub not found"`
+- `404`: `"Imported member stub not found"`, or `"Wayside Table can't find that person. Search for them again."` for somebody the member search couldn't offer this GM
 
 ---
 
@@ -8430,6 +8430,7 @@ Queues a new summary of a page with the campaign's language model.
 ```
 
 **Errors:**
+- `503`: `"No LLM endpoint is set. An admin sets one in Admin → AI models."`
 - `404`: `"Wayside Table can't find that page. Check the link and try again."`
 
 ---
@@ -8992,9 +8993,11 @@ transcript isn't in the trash
 
 ### `POST /api/sessions/{session_id}/audio/retry`
 
-Re-queues a failed audio processing job. Requires `audio_processing_status` to be `failed`.
+Re-queues a failed audio processing job, for a GM. Requires `audio_processing_status` to be `failed`.
 
-**Response `200`:** Updated `SessionResponse`.
+**Response `202`:** `{"detail": "Audio processing re-queued."}`
+
+- `409`: the audio didn't fail or isn't kept, the session is approved, or its transcript is in the trash
 
 ---
 
@@ -14564,7 +14567,7 @@ Lists the guild's most recent played sessions that have a summary cleared for Di
 
 **Auth:** `require_bot_auth`.
 
-**Bot client:** `get_session_history`.
+**Bot client:** none; the bot doesn't call this.
 
 **Path:** `guild_id` (Discord server id).
 
@@ -14702,7 +14705,7 @@ Stores the Discord message id of a summary embed the bot posted, so approving th
 
 **Auth:** `require_bot_auth`. Limited to 30 a minute.
 
-**Bot client:** `post_summary_message_id`.
+**Bot client:** none; the bot doesn't call this.
 
 **Path:** `session_id` (UUID).
 

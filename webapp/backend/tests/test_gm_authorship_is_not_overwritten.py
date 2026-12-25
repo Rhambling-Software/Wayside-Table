@@ -341,3 +341,13 @@ async def test_a_manual_edit_records_when_it_happened(gm_client, db, campaign):
     assert r.status_code == 200
     stamped = datetime.fromisoformat(r.json()["manually_edited_at"])
     assert stamped >= before.replace(microsecond=0)
+
+
+async def test_a_chapter_with_no_title_is_named_by_its_session_number(
+    db, campaign, gm_user
+):
+    from app.tasks.wiki_tasks import _story_chapter
+
+    session = await _played(db, campaign, gm_user, 3, "", "They rested.")
+    session.number = 14
+    assert _story_chapter(2, session).startswith("Chapter 2 — Session 14\n")

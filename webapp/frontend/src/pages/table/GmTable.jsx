@@ -372,7 +372,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", onVisible);
-    const id = setInterval(refresh, REFRESH_MS);
+    const id = setInterval(() => document.visibilityState !== "hidden" && refresh(), REFRESH_MS);
     return () => {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisible);

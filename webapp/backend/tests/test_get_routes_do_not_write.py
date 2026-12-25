@@ -75,12 +75,19 @@ _EXPORT_AUDIT = (
     "being recorded, so the write is the point; GM/admin only, and the row is "
     "the only thing written (#1178, reviewed)"
 )
+_ENDS_ITS_READ = (
+    "writes nothing: the commit gives the database connection back before the "
+    "bot, and Discord behind it, are asked"
+)
+
 ALLOWED: dict[tuple[str, str], str] = {
     ("screens", "screen_me"): (
         "The shared screen's poll (#1552): a screen has no other request, so "
         "its expired pairing code is replaced here, and last_seen_at is "
         "touched at most once a minute"
     ),
+    ("campaigns", "campaign_discord_guilds"): _ENDS_ITS_READ,
+    ("campaigns", "campaign_discord_channels"): _ENDS_ITS_READ,
     # Named in #1163 as probably fine, each confirmed by reading the handler.
     ("auth", "callback"): (
         "OIDC callback: protocol-bound, protected by the single-use state value "

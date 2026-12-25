@@ -67,7 +67,8 @@ describe("AdminBackup", () => {
       "false",
     );
     expect(await screen.findByText(/403 quota exceeded/)).toBeVisible();
-    expect(screen.getByText("1.1 GB")).toBeVisible();
+    // Decimal units, as Admin → Files has them.
+    expect(screen.getByText("1.2 GB")).toBeVisible();
     // Reachable and named for the keyboard when it scrolls sideways (#367).
     const region = screen.getByRole("region", { name: "Backups that have run" });
     expect(region).toHaveClass("tscroll");
@@ -82,6 +83,8 @@ describe("AdminBackup", () => {
 
     await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
     expect(api.saveBackupConfig).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
+    await user.click(screen.getByRole("switch", { name: "Back up every night" }));
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
   // Moved from `pages/Admin.test.jsx`'s "defaults 'Include uploaded media' on,

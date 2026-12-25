@@ -67,6 +67,7 @@ from app.models.foundry import FoundryCommand, FoundryLink, FoundrySuggestion
 from app.models.loot import GoldLedgerEntry, LootEntry
 from app.models.party import HOLDER_CHARACTER, HOLDER_POOL
 from app.models.user import User
+from app.services import foundry_autosend
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +216,10 @@ def _after_commit(session) -> None:
         from app.tasks import foundry_tasks
 
         for character_id in ids:
-            foundry_tasks.ledger_flush.delay(str(character_id))
+            # Off the event loop, so a slow broker can't stall it (#841).
+            foundry_autosend.queue_autosend_task(
+                foundry_tasks.ledger_flush, str(character_id)
+            )
     except Exception:  # noqa: BLE001 - the next report from Foundry retries
         logger.warning("Foundry ledger sync could not be queued")
 
@@ -273,7 +277,9 @@ async def note_gold(db: AsyncSession, entry: GoldLedgerEntry, sign: int) -> None
         _save(link, state)
         _mark(db, character.id)
     except Exception:  # noqa: BLE001 - the ledger write never fails for Foundry
-        logger.warning("Foundry ledger: a gold change could not be noted")
+        logger.warning(
+            "Foundry ledger: a gold change could not be noted", exc_info=True
+        )
 
 
 async def note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> None:
@@ -292,7 +298,9 @@ async def note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> 
             _save(link, state)
             _mark(db, character.id)
     except Exception:  # noqa: BLE001 - the ledger write never fails for Foundry
-        logger.warning("Foundry ledger: a loot change could not be noted")
+        logger.warning(
+            "Foundry ledger: a loot change could not be noted", exc_info=True
+        )
 
 
 # ── Sending ──────────────────────────────────────────────────────────────────

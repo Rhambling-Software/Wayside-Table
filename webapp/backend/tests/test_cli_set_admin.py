@@ -24,6 +24,7 @@ from sqlalchemy import delete as sa_delete, select
 
 from app.cli import _set_admin_by_email
 from app.database import AsyncSessionLocal
+from app.models.audit_log import AuditLog
 from app.models.user import User
 
 ISSUER_PROD = "https://auth.example.com/application/o/quest-board/"
@@ -51,6 +52,11 @@ async def _seed(email: str, *specs) -> list[uuid.UUID]:
 
 async def _cleanup(user_ids) -> None:
     async with AsyncSessionLocal() as db:
+        await db.execute(
+            sa_delete(AuditLog).where(
+                AuditLog.context["target_user_id"].astext.in_(map(str, user_ids))
+            )
+        )
         await db.execute(sa_delete(User).where(User.id.in_(user_ids)))
         await db.commit()
 
@@ -150,3 +156,22 @@ async def test_no_match_still_reports_clearly(engine, capsys):
 
     assert exc.value.code == 1
     assert "No user found" in capsys.readouterr().err
+
+
+async def test_the_email_ignores_case_and_the_grant_is_audited(engine):
+    email = f"Case-{uuid.uuid4()}@test.example"
+    ids = await _seed(email, (f"case-{uuid.uuid4()}", ISSUER_PROD, False))
+    try:
+        await _set_admin_by_email(email.upper())
+        assert await _admin_flags(ids) == [True]
+        async with AsyncSessionLocal() as db:
+            events = (
+                await db.scalars(
+                    select(AuditLog.event).where(
+                        AuditLog.context["target_user_id"].astext == str(ids[0])
+                    )
+                )
+            ).all()
+            assert events == ["admin.role.granted"]
+    finally:
+        await _cleanup(ids)

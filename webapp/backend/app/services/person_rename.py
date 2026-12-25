@@ -11,7 +11,8 @@ Three kinds of copy, three rules:
   head of a transcript line) are rewritten with :func:`rename_label`. A line's
   spoken words are never touched, only the label before them.
 * **Prose** (summaries, their versions, beats) has the old name replaced as a
-  whole word, case-sensitive.
+  whole word, case-sensitive. The campaign's story changes only where it holds
+  one of those summaries word for word.
 * **speakers.json** in a kept audio directory, where the value is the old name.
 
 A session is found by the person's track (the verified Discord ids on their
@@ -37,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import CampaignMember
 from app.models.campaign_character import CampaignCharacter
+from app.models.campaign_storyline import CampaignStoryline
 from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreEntryAlias
 from app.models.lore_extract_cache import LoreExtractCache
@@ -480,10 +482,6 @@ async def rename_person(
         if fact.speaker in mapping:
             fact.speaker = mapping[fact.speaker]
             touched = True
-        previous = fact.previous_row
-        if isinstance(previous, dict) and previous.get("speaker") in mapping:
-            fact.previous_row = {**previous, "speaker": mapping[previous["speaker"]]}
-            touched = True
         if touched:
             bump("fact_suggestions")
 
@@ -541,6 +539,7 @@ async def rename_person(
     if len(old) >= 2:
         campaign_ambiguous: dict[uuid.UUID, bool] = {}
         folded = old.casefold()
+        rewritten: dict[uuid.UUID, dict[str, str]] = {}
         for session in sessions.values():
             if session.campaign_id not in campaign_ambiguous:
                 campaign_ambiguous[session.campaign_id] = await _ambiguous_in_campaign(
@@ -564,9 +563,35 @@ async def rename_person(
             if ambiguous:
                 bump("prose_skipped_ambiguous")
                 continue
-            await _rename_session_prose(
+            passages = await _rename_session_prose(
                 db, session, runs_by_session.get(session.id, []), old, new, bump
             )
+            rewritten.setdefault(session.campaign_id, {}).update(passages)
+
+        # The story holds each session's summary word for word, perhaps an
+        # earlier version of it. Only those
+        # passages change: the rest may be about sessions this person wasn't in,
+        # or written by a GM.
+        for campaign_id, passages in rewritten.items():
+            if not passages:
+                continue
+            storyline = await db.scalar(
+                select(CampaignStoryline)
+                .where(CampaignStoryline.campaign_id == campaign_id)
+                .with_for_update()
+            )
+            if storyline is None:
+                continue
+            # One pass, so a passage put in is never searched again.
+            longest_first = sorted(passages, key=len, reverse=True)
+            body = re.sub(
+                "|".join(re.escape(was) for was in longest_first),
+                lambda m: passages[m.group()],
+                storyline.body or "",
+            )
+            if body != (storyline.body or ""):
+                storyline.body = body
+                bump("storylines")
 
     await db.flush()
 
@@ -592,9 +617,12 @@ async def rename_person(
     return counts
 
 
-async def _rename_session_prose(db, session, runs, old, new, bump) -> None:
+async def _rename_session_prose(db, session, runs, old, new, bump) -> dict[str, str]:
+    """Returns each summary text that changed, as it was and as it is now."""
+    passages: dict[str, str] = {}
     new_summary = rename_in_prose(session.summary, old, new)
     if new_summary != session.summary:
+        passages[session.summary.strip()] = new_summary.strip()
         session.summary = new_summary
         bump("summaries")
     for sversion in (
@@ -610,6 +638,7 @@ async def _rename_session_prose(db, session, runs, old, new, bump) -> None:
     ):
         text = rename_in_prose(sversion.text, old, new)
         if text != sversion.text:
+            passages[sversion.text.strip()] = text.strip()
             sversion.text = text or ""
             bump("summary_versions")
 
@@ -678,3 +707,4 @@ async def _rename_session_prose(db, session, runs, old, new, bump) -> None:
             touched = True
         if touched:
             bump("pending_corrections")
+    return passages

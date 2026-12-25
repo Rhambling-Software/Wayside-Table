@@ -33,6 +33,7 @@ from app.schemas.campaign import (
 )
 from app.names.pronouns import PronounMix, parse_mix
 from app.services import (
+    audit_service,
     member_lock,
     campaign_character_service,
     game_system_service,
@@ -1066,6 +1067,15 @@ async def add_member(
     await notification_service.notify_member_joined(
         db, campaign_id, user_id, actor_id=actor_id
     )
+    await audit_service.log_event(
+        db,
+        event="campaign.member.added",
+        description=f"Member {user_id} added to campaign {campaign_id}",
+        actor_id=actor_id,
+        campaign_id=campaign_id,
+        target_type="member",
+        target_id=str(user_id),
+    )
     await db.commit()
 
 
@@ -1132,6 +1142,38 @@ async def _find_shared_campaigns(
     ]
 
 
+def _played_with(searcher_id: uuid.UUID):
+    """Accounts sharing a current campaign with *searcher_id*."""
+    searchers_campaign_ids = (
+        select(CampaignMember.campaign_id)
+        .join(Campaign, Campaign.id == CampaignMember.campaign_id)
+        .where(
+            CampaignMember.user_id == searcher_id,
+            # Archived counts; trashed does not (#405) — see
+            # _find_shared_campaigns for the same rule on the same table.
+            Campaign.deleted_at.is_(None),
+        )
+    )
+    return User.id.in_(
+        select(CampaignMember.user_id).where(
+            CampaignMember.campaign_id.in_(searchers_campaign_ids)
+        )
+    )
+
+
+async def in_search_scope(
+    db: AsyncSession, searcher_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    """Whether the member search could have offered *user_id* to *searcher_id*,
+    so that adding by id reaches no further than searching does. Never the
+    system user."""
+    query = select(User.id).where(User.id == user_id, User.is_system.is_(False))
+    scope = await settings_service.get_member_search_scope(db)
+    if scope == settings_service.MEMBER_SEARCH_SCOPE_PLAYED_WITH:
+        query = query.where(_played_with(searcher_id))
+    return await db.scalar(query) is not None
+
+
 async def search_non_members(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -1174,23 +1216,7 @@ async def search_non_members(
         ),
     ]
     if scope == settings_service.MEMBER_SEARCH_SCOPE_PLAYED_WITH:
-        searchers_campaign_ids = (
-            select(CampaignMember.campaign_id)
-            .join(Campaign, Campaign.id == CampaignMember.campaign_id)
-            .where(
-                CampaignMember.user_id == searcher_id,
-                # Archived counts; trashed does not (#405) — see
-                # _find_shared_campaigns for the same rule on the same table.
-                Campaign.deleted_at.is_(None),
-            )
-        )
-        conditions.append(
-            User.id.in_(
-                select(CampaignMember.user_id).where(
-                    CampaignMember.campaign_id.in_(searchers_campaign_ids)
-                )
-            )
-        )
+        conditions.append(_played_with(searcher_id))
     result = await db.execute(
         select(User).where(*conditions).order_by(User.display_name).limit(limit)
     )
@@ -1565,6 +1591,15 @@ async def leave_campaign(
     await foundry_members.forget_member(db, campaign_id, user_id)
     await foundry_sheets.erase_member_character_links(db, user_id, campaign_id)
     await db.delete(member)
+    await audit_service.log_event(
+        db,
+        event="campaign.member.left",
+        description=f"Member {user_id} left campaign {campaign_id}",
+        actor_id=user_id,
+        campaign_id=campaign_id,
+        target_type="member",
+        target_id=str(user_id),
+    )
     await db.commit()
 
 
@@ -1628,4 +1663,17 @@ async def remove_member(
         db, user_id_to_remove, campaign_id
     )
     await db.delete(member)
+    await audit_service.log_event(
+        db,
+        event="campaign.member.removed",
+        description=f"Member {user_id_to_remove} removed from campaign {campaign_id}",
+        actor_id=requesting_user_id,
+        campaign_id=campaign_id,
+        target_type="member",
+        target_id=str(user_id_to_remove),
+        context={
+            "campaign_id": str(campaign_id),
+            "removed_user_id": str(user_id_to_remove),
+        },
+    )
     await db.commit()

@@ -70,7 +70,6 @@ from questboard_bot.api_client import (
     SessionTimeslotsResponse,
     TimeSlotItem,
     TimeSlotVoteCounts,
-    UpcomingSession,
 )
 
 
@@ -124,8 +123,6 @@ def settings():
 @pytest.fixture
 def mock_api():
     api = MagicMock()
-    api.get_upcoming_sessions = AsyncMock(return_value=[])
-    api.get_linked_users = AsyncMock(return_value=[])
     api.get_session_timeslots = AsyncMock()
     api.get_platform_link = AsyncMock(return_value=None)
     api.get_link_status = AsyncMock(return_value=LinkStatusResponse(linked=False))
@@ -147,7 +144,6 @@ def mock_api():
         ]
     )
     api.get_session_summary = AsyncMock()
-    api.get_session_history = AsyncMock(return_value=[])
     api.put_vote = AsyncMock(return_value={})
     api.put_attendance = AsyncMock(return_value={})
     api.withdraw_attendance = AsyncMock(return_value={"withdrawn": True})
@@ -239,18 +235,6 @@ def interaction(guild):
     inter.response = AsyncMock()
     inter.followup = AsyncMock()
     return inter
-
-
-@pytest.fixture
-def upcoming_session():
-    return UpcomingSession(
-        session_id=SESSION_ID,
-        campaign_id=CAMPAIGN_ID,
-        campaign_name="Test Campaign",
-        title="Test Session",
-        confirmed_time=datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc),
-        webhook_url=None,
-    )
 
 
 @pytest.fixture

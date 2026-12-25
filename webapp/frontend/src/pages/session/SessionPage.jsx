@@ -518,6 +518,7 @@ export default function SessionPage({ tab = "read" }) {
 
   const manage = {
     busy: busy === "move",
+    confirming: busy === "confirm",
     confirm: (slot) =>
       act(
         "confirm",
@@ -751,6 +752,7 @@ export default function SessionPage({ tab = "read" }) {
         <PutBack
           open
           label={label}
+          session={session}
           busy={busy === "putback"}
           onKeep={() => setAsking(null)}
           onPutBack={async () => {

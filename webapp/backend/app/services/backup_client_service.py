@@ -104,9 +104,9 @@ def check_dump_client_compatibility(
 
     if client_major < server_major:
         log.warning(
-            "pg_dump is version %d against a server on %d. The dump will be "
-            "restorable, but the client is behind the server and may not "
-            "capture newer server features.",
+            "pg_dump is version %d against a server on %d. pg_dump refuses a "
+            "server of a newer major version, so this backup will fail. Align "
+            "the client with the server (see docs/OPERATIONS.md).",
             client_major,
             server_major,
         )

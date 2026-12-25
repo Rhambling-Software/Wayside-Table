@@ -78,6 +78,17 @@ describe("when it is offered", () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(2));
   });
 
+  it("keeps the dialog open while the sheet saves and the preview is asked again", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const view = render(<UpdateToVersion campaignId="c-1" sheet={SHEET} onUpdate={onUpdate} />);
+    await user.click(await screen.findByRole("button", { name: "Update to version 2" }));
+    api.previewSheetUpgrade.mockReturnValue(new Promise(() => {}));
+    view.rerender(<UpdateToVersion campaignId="c-1" sheet={{ ...SHEET, version: 8 }} onUpdate={onUpdate} />);
+    await waitFor(() => expect(api.previewSheetUpgrade).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("says the server's sentence when the update is refused, and the sheet stays as it is", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn().mockRejectedValue(new Error("Someone else changed this sheet. Read it again."));

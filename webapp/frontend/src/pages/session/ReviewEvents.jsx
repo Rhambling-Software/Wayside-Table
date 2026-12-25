@@ -268,7 +268,7 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
             {t.word}
           </span>
         ))}
-        {storedStruck && !pending && <span className="evx__wasnote">struck by you · only you see it</span>}
+        {storedStruck && !pending && <span className="evx__wasnote">struck by a GM · only GMs see it</span>}
         {wasFor(event) && <span className="evx__wasnote">{wasFor(event)}</span>}
         {row.failed && (
           <span className="evx__bad">

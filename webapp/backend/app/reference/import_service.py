@@ -392,7 +392,8 @@ def read_pack(
     path: Path, *, filename: str, format_hint: str | None, system_hint: str | None
 ) -> tuple[Adapter, PackMeta, Iterator[NormalizedRecord]]:
     """Detect the format and open the pack. Raises :class:`PackImportError`."""
-    head = path.read_bytes()[:512]
+    with path.open("rb") as f:
+        head = f.read(512)
     adapter = resolve_adapter(filename=filename, head=head, format_hint=format_hint)
     try:
         with clean.readable(filename):
@@ -1021,7 +1022,7 @@ async def import_pack(
     if len(data) <= SYNC_IMPORT_BYTES:
         with tempfile.TemporaryDirectory(prefix="qb-pack-") as tmp:
             path = Path(tmp) / filename
-            path.write_bytes(data)
+            await asyncio.to_thread(path.write_bytes, data)
             system, system_warnings = await _prepare_system(
                 db,
                 path,
@@ -1045,7 +1046,7 @@ async def import_pack(
             )
         return pack, system_warnings + warnings, "sync"
 
-    staged = stage(data, filename)
+    staged = await asyncio.to_thread(stage, data, filename)
     try:
         system, system_warnings = await _prepare_system(
             db,

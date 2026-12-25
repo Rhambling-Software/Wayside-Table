@@ -208,10 +208,18 @@ async function parseResponse(response, responseType) {
   return response.json();
 }
 
+/** What a page that shows `error.message` says when the server gave no sentence of its own. */
+export const NO_ANSWER = "Wayside Table didn’t answer. Check your connection and try again.";
+export const SERVER_FAILED = "Wayside Table couldn’t do that. Try again.";
+
 async function toError(response, fallbackMessage) {
   const body = await response.json().catch(() => ({}));
+  let said = refusalText(body?.detail);
+  if (said === "Internal server error") said = null;
   const message =
-    refusalText(body?.detail) ?? fallbackMessage ?? `Request failed: ${response.status}`;
+    said ??
+    fallbackMessage ??
+    (response.status >= 500 ? SERVER_FAILED : `Request failed: ${response.status}`);
   return new ApiError(message, response.status, body);
 }
 
@@ -270,10 +278,14 @@ export async function apiRequest(path, options = {}) {
 
   const controller = new AbortController();
   const run = (async () => {
-    const response = await fetch(
-      path,
-      buildInit({ method, body, headers, auth, signal: controller.signal }),
-    );
+    let response;
+    try {
+      response = await fetch(path, buildInit({ method, body, headers, auth, signal: controller.signal }));
+    } catch (e) {
+      if (e?.name === "AbortError") throw e;
+      // No status: callers still tell a lost connection from a refusal.
+      throw new Error(NO_ANSWER, { cause: e });
+    }
     if (!response.ok) {
       if (response.status === 401 && auth && handleUnauthorized) {
         unauthorizedHandler?.();

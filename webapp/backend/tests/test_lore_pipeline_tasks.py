@@ -561,3 +561,39 @@ async def test_a_run_cleared_meanwhile_writes_nothing_more(engine, step):
             await db.execute(sa_delete(Campaign).where(Campaign.id == campaign.id))
             await db.execute(sa_delete(User).where(User.id == gm.id))
             await db.commit()
+
+
+async def test_a_failed_single_pass_does_not_quote_the_exception(engine):
+    from app.services import lore_service, settings_service
+
+    async with AsyncSessionLocal() as db:
+        gm, campaign, session = await _make_matching_session(db, match_types=())
+        session.summary = "New."
+        await db.commit()
+    sid = session.id
+    try:
+        with (
+            patch.object(settings_service, "require_llm_config", AsyncMock()),
+            patch.object(
+                settings_service,
+                "get_lore_pipeline_mode",
+                AsyncMock(return_value=settings_service.LORE_PIPELINE_SINGLE_PASS),
+            ),
+            patch.object(
+                lore_service,
+                "generate_session_lore_proposals",
+                AsyncMock(side_effect=RuntimeError("llama.cpp returned 500: trace")),
+            ),
+        ):
+            await asyncio.to_thread(wiki_tasks.generate_lore_proposals.run, str(sid))
+
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(Session, sid)).lore_generation_error == (
+                "Wayside Table couldn't suggest wiki updates. Try again."
+            )
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(sa_delete(Session).where(Session.id == sid))
+            await db.execute(sa_delete(Campaign).where(Campaign.id == campaign.id))
+            await db.execute(sa_delete(User).where(User.id == gm.id))
+            await db.commit()

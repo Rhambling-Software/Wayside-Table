@@ -9,7 +9,7 @@
  */
 
 import { useAuth } from "../../hooks/useAuth.jsx";
-import { Banner, Busy, Button, Icon } from "../../ui/index.js";
+import { Banner, Busy, Button, Icon, InlineError } from "../../ui/index.js";
 import { ThreadList } from "./ThreadList.jsx";
 import { newThreadHref } from "./talk.js";
 import { useThreads } from "./useTalk.js";
@@ -54,6 +54,7 @@ export default function TalkTab({ campaignId, about, noun, routed }) {
       )}
       {list.next && (
         <div className="talk-more">
+          {list.moreFailed && <InlineError>Wayside Table couldn’t load the older threads. Try again.</InlineError>}
           <Button size="sm" busy={list.loadingMore} onClick={list.loadMore}>
             Show older threads
           </Button>

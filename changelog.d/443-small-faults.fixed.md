@@ -1,0 +1,20 @@
+- **[webapp] Character import preview** shows lists as words, and no longer leaves out a change near the end of a long list.
+- **[webapp] Level-up** no longer offers an empty feat list when a feat on the sheet has an unreadable rules link.
+- **[webapp] A slow message broker** no longer stalls requests when a gold or loot change is queued for Foundry.
+- **[webapp] Lost connections and server errors** show a plain sentence instead of "Failed to fetch" or "Internal server error".
+- **[webapp] Admin pages** no longer say "Saved" after you change the form again, and backup sizes use the same units as other file sizes.
+- **[webapp] An open "Update to version" dialog** no longer closes when the sheet saves, and "Confirm the session" can't be pressed twice.
+- **[webapp] A prep tool's run** isn't called failed after one missed check, older discussion threads that couldn't load say so, and a deleted page in the wiki's recent changes says it was deleted.
+- **[webapp] A struck event** says "struck by a GM" instead of "struck by you", since another GM may have struck it.
+- **[webapp] Trying a failed recording again** is recorded in the audit log, and is refused for an approved session or a transcript in the trash.
+- **[webapp] Changing your name** also updates it in the campaign's story.
+- **[webapp] A rate-limited AI service** no longer leaves a page waiting while Wayside Table tries again.
+- **[webapp] Error messages** in Admin, the health check, wiki suggestions and content pack warnings no longer show internal error text.
+- **[webapp] Admin:** the system user can't be made an administrator, a price can't be zero, and the bot's status page copes with a reply it can't read.
+- **[webapp] Command-line admin and owner changes** are recorded in the audit log, and find an email address whatever its capitals.
+- **[webapp] A rewritten summary** keeps the notes about how much of the transcript was read, and a chapter without a title shows the right session number.
+- **[webapp] [bot] A malformed key or request** between the bot and the app gets a 401 or 400 instead of a 500.
+- **[webapp] The recording panel** says again when the bot didn't answer.
+- **[webapp] Adding a quick note from Discord** no longer replaces a note another GM creates at the same moment.
+- **[webapp] Putting back a canceled session whose time has passed** no longer says that everyone is told.
+- **[webapp] Errors from Discord tests, the bot, PDFs and pictures** no longer show technical text.

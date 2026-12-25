@@ -134,6 +134,20 @@ async def _backup_now(destination_subpath: str = "") -> None:
     print(f"Backup written to {dest_path} ({size} bytes).")
 
 
+async def _audit_grant(db, user) -> None:
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="admin.role.granted",
+        description=(
+            f"Admin granted from the command line for user "
+            f"{user.effective_display_name} ({user.id})"
+        ),
+        context={"target_user_id": str(user.id), "is_admin": True},
+    )
+
+
 async def _set_admin_by_email(email: str) -> None:
     """Grant admin to the user with this email, if exactly one has it (#436).
 
@@ -153,7 +167,7 @@ async def _set_admin_by_email(email: str) -> None:
     rows differ precisely in which identity they are, and granting to the wrong
     one leaves the operator still locked out with no sign of why.
     """
-    from sqlalchemy import select
+    from sqlalchemy import func, select
     from app.database import AsyncSessionLocal
     from app.models.user import User
 
@@ -161,7 +175,9 @@ async def _set_admin_by_email(email: str) -> None:
         result = await db.execute(
             # Ordered so the listing below is stable between runs — an operator
             # comparing two invocations should not see the rows swap places.
-            select(User).where(User.email == email).order_by(User.oidc_issuer)
+            select(User)
+            .where(func.lower(User.email) == email.lower())
+            .order_by(User.oidc_issuer)
         )
         users = list(result.scalars().all())
 
@@ -198,6 +214,7 @@ async def _set_admin_by_email(email: str) -> None:
 
         user = users[0]
         user.is_admin = True
+        await _audit_grant(db, user)
         await db.commit()
         print(f"✅ {user.effective_display_name} ({email}) is now an admin.")
 
@@ -222,6 +239,7 @@ async def _set_admin_by_oidc(oidc_sub: str, oidc_issuer: str) -> None:
             )
             sys.exit(1)
         user.is_admin = True
+        await _audit_grant(db, user)
         await db.commit()
         print(f"✅ {user.effective_display_name} is now an admin.")
 
@@ -231,12 +249,14 @@ async def _find_user_for_owner(
 ):
     """Same ambiguity handling as ``_set_admin_by_email`` — see its docstring
     for why a shared email cannot be resolved by guessing."""
-    from sqlalchemy import select
+    from sqlalchemy import func, select
     from app.models.user import User
 
     if email:
         result = await db.execute(
-            select(User).where(User.email == email).order_by(User.oidc_issuer)
+            select(User)
+            .where(func.lower(User.email) == email.lower())
+            .order_by(User.oidc_issuer)
         )
         users = list(result.scalars().all())
         if not users:
@@ -329,6 +349,17 @@ async def _set_owner(
         )
         await db.flush()
         user.is_server_owner = True
+        from app.services import audit_service
+
+        await audit_service.log_event(
+            db,
+            event="admin.server_owner.transferred",
+            description=(
+                f"Server ownership moved from the command line to "
+                f"{user.effective_display_name} ({user.id})"
+            ),
+            context={"target_user_id": str(user.id)},
+        )
         await db.commit()
         print(f"✅ {user.effective_display_name} now owns this server.")
 

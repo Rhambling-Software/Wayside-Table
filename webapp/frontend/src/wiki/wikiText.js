@@ -34,6 +34,8 @@
  * `{type:"image",src,alt}`.
  */
 
+import { isOwnPicture, outsidePictureHref } from "./ownPicture.js";
+
 // ── Lines ────────────────────────────────────────────────────────────────────
 
 /** A marker line: `:::` after only spaces or tabs. A quotation's `>` is taken
@@ -314,8 +316,6 @@ function parseLinkInner(inner) {
   const section = hash >= 0 ? target.slice(hash + 1).trim() : null;
   return { title, section, display };
 }
-
-import { isOwnPicture, outsidePictureHref } from "./ownPicture.js";
 
 const SAFE_HREF =/^(https?:\/\/|mailto:)/i;
 

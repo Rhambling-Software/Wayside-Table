@@ -220,6 +220,7 @@ async def resolve_speakers(
                 select(PlatformLink).where(
                     PlatformLink.platform == PlatformType.discord,
                     PlatformLink.platform_user_id.in_(discord_ids),
+                    PlatformLink.verified_at.is_not(None),
                 )
             )
         )

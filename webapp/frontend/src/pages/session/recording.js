@@ -235,7 +235,7 @@ export function minutesAgo(ms, now = Date.now()) {
 }
 
 /** "The bot could not be reached", as opposed to a refusal worth reading as it is. */
-const unreachable = (e) => e?.status === 503 && /^Could not reach the bot/.test(e?.message ?? "");
+const unreachable = (e) => e?.status === 503 && /^Wayside Table couldn't reach the bot/.test(e?.message ?? "");
 
 /** What went wrong with a Start, in the drawing's words (SE-039). */
 export function startProblem(e) {

@@ -49,15 +49,17 @@ private cache.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from pathlib import Path
 
 import magic
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 
 from app.config import settings
 from app.services import image_service
+
+logger = logging.getLogger(__name__)
 
 
 _PDF_EXTENSION = ".pdf"
@@ -175,8 +177,11 @@ def _pdf_page_count(data: bytes) -> int:
     try:
         reader = PdfReader(io.BytesIO(data))
         return len(reader.pages)
-    except (PdfReadError, Exception) as exc:  # noqa: BLE001 — any bad PDF, told plainly
-        raise AttachmentError(f"Could not read this PDF: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 — any bad PDF, told plainly
+        logger.info("Unreadable PDF: %r", exc)
+        raise AttachmentError(
+            "Wayside Table couldn't read this PDF. Save it again and upload the new copy."
+        ) from exc
 
 
 def absolute_path(campaign_id: uuid.UUID, relative_path: str) -> Path:

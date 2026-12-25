@@ -53,7 +53,7 @@ it("marks the GM's struck moment and does not count it", async () => {
   const log = await open();
   expect(log).toHaveTextContent("11 moments");
   await userEvent.click(within(log).getByRole("button", { name: "Show them" }));
-  expect(within(log).getByText("struck by you · only you see it")).toBeInTheDocument();
+  expect(within(log).getByText("struck by a GM · only GMs see it")).toBeInTheDocument();
 });
 
 it("draws nothing when the log wouldn’t load", async () => {

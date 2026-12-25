@@ -13,8 +13,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.services import settings_service
@@ -413,3 +415,37 @@ async def test_an_archived_shared_campaign_says_so(
     assert hit["shared_campaign"]["name"] == "The Bramble Court"
     assert hit["shared_campaign"]["is_one_shot"] is False
     assert hit["shared_campaign"]["is_archived"] is True
+
+
+async def test_adding_by_id_reaches_no_further_than_searching_and_is_audited(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    await _use_played_with_scope(db)
+    stranger = await _user(db, "Marcus Vane")
+    url = f"/api/campaigns/{campaign.id}/members"
+
+    refused = await gm_client.post(url, json={"user_id": str(stranger.id)})
+    assert refused.status_code == 404
+
+    shared = await _campaign(db, gm_user, name="Low Tide")
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana)
+    added = await gm_client.post(url, json={"user_id": str(dana.id)})
+    assert added.status_code == 201
+
+    events = await db.scalars(
+        select(AuditLog.event).where(AuditLog.campaign_id == campaign.id)
+    )
+    assert events.all() == ["campaign.member.added"]
+
+
+async def test_leaving_is_audited(player_client: AsyncClient, db, campaign_with_player):
+    resp = await player_client.delete(
+        f"/api/campaigns/{campaign_with_player.id}/members/me"
+    )
+
+    assert resp.status_code == 204
+    events = await db.scalars(
+        select(AuditLog.event).where(AuditLog.campaign_id == campaign_with_player.id)
+    )
+    assert events.all() == ["campaign.member.left"]

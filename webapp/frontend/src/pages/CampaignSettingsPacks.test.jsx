@@ -420,6 +420,16 @@ describe("Content packs · turning one off is an administrator's", () => {
     expect(await within(row).findByText("It was not turned back on. Nothing changed; try again.")).toBeInTheDocument();
     expect(api.enablePack).toHaveBeenCalledWith("p5");
   });
+
+  it("says why turning one back on was refused", async () => {
+    auth.user = { ...auth.user, is_admin: true };
+    api.enablePack.mockRejectedValue(Object.assign(new Error("A newer version of this pack is already on."), { status: 409 }));
+    renderPage();
+    const row = await rowFor("Grimoire of Excess");
+    await userEvent.click(within(row).getByRole("button", { name: "Turn on" }));
+
+    expect(await within(row).findByText("It was not turned back on. A newer version of this pack is already on.")).toBeInTheDocument();
+  });
 });
 
 /* ── Loading one (AD-147, CA-112–CA-120) ──────────────────────────────────── */

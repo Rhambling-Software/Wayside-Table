@@ -111,7 +111,7 @@ export default function PencilledView({
         {isGm && (
           <div className="row-wrap sess__acts">
             {at ? (
-              <Button variant="primary" onClick={() => manage.confirm(null)}>
+              <Button variant="primary" busy={manage.confirming} onClick={() => manage.confirm(null)}>
                 Confirm the session
               </Button>
             ) : (

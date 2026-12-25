@@ -2401,3 +2401,43 @@ async def test_the_test_button_speaks_the_configured_provider_s_dialect(
     # A second of real silence, through the adapter's own submit path.
     assert fake.last_request.files["file"]["size"] > 0
     assert fake.last_request.fields["model"] == "whisper-large-v3-turbo"
+
+
+async def test_admin_bot_identity_reply_that_is_not_json(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.side_effect = ValueError("not json")
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    assert resp.json()["reachable"] is False
+
+
+async def test_the_system_user_cannot_be_made_an_administrator(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    system = User(
+        oidc_sub=f"sys-{uuid.uuid4()}",
+        oidc_issuer="system",
+        display_name="Deleted user",
+        email="",
+        is_system=True,
+    )
+    db.add(system)
+    await db.flush()
+
+    resp = await admin_client.patch(f"/api/admin/users/{system.id}/admin?is_admin=true")
+    assert resp.status_code == 400

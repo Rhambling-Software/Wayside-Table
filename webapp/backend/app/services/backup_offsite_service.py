@@ -35,7 +35,6 @@ log = logging.getLogger(__name__)
 # point of a nightly job is that it finishes before the next one, not that it
 # finishes quickly.
 DEFAULT_SHIP_TIMEOUT_SECONDS = 3600
-DEFAULT_ARCHIVE_TIMEOUT_SECONDS = 1800
 
 
 class OffsiteBackupError(RuntimeError):
@@ -180,7 +179,6 @@ def snapshot_directory(
     source_dir: Path,
     dest_path: Path,
     *,
-    timeout: int = DEFAULT_ARCHIVE_TIMEOUT_SECONDS,
     leave_out: tuple[str, ...] = (),
 ) -> int:
     """Tar *source_dir* to *dest_path*. Returns the archive size in bytes.

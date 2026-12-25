@@ -121,7 +121,12 @@ def generate_lore_proposals(self, session_id: str) -> None:
                             exc,
                         )
                         session.lore_generation_status = LoreGenerationStatus.failed
-                        session.lore_generation_error = str(exc)
+                        session.lore_generation_error = (
+                            str(exc)
+                            if isinstance(exc, settings_service.LlmNotConfiguredError)
+                            else "Wayside Table couldn't suggest wiki updates. "
+                            "Try again."
+                        )
                         await db.commit()
                 else:
                     # ── Multi-pass ────────────────────────────────────
@@ -1054,24 +1059,6 @@ def lore_consolidate_proposals(
 
         asyncio.run(_run())
 
-    except self.MaxRetriesExceededError:
-
-        async def _fail():
-            from app.database import task_session
-            from app.models.session import LoreGenerationStatus, Session
-            import uuid as _uuid
-
-            async with task_session() as db:
-                session = await db.get(Session, _uuid.UUID(session_id))
-                if session:
-                    session.lore_generation_status = LoreGenerationStatus.failed
-                    session.lore_generation_error = (
-                        "Consolidation timed out waiting for match tasks."
-                    )
-                    await db.commit()
-
-        asyncio.run(_fail())
-
     except Exception as exc:
         # Permanent conditions (an unconfigured LLM) must not burn retries;
         # they fail straight through to on_failure, which records a terminal
@@ -1974,7 +1961,7 @@ _CHAPTER_NUMBER = re.compile(r"^Chapter\s+(\d+)\s*[—–-]", re.IGNORECASE | re
 
 
 def _story_chapter(number: int, s: Session) -> str:
-    return f"Chapter {number} — {s.title or f'Session {number}'}\n\n{s.summary or ''}"
+    return f"Chapter {number} — {display_title(s)}\n\n{s.summary or ''}"
 
 
 def _not_in_the_story(storyline, sessions: list[Session]) -> list[Session]:

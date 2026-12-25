@@ -1015,7 +1015,8 @@ async def run_with_slot(
             return await call()
         except Exception as exc:
             limited = as_rate_limit(exc)
-            if limited is None:
+            # Inside a request nobody can wait out a backoff, as for a slot.
+            if limited is None or serving_a_request.get():
                 raise
             attempts += 1
             if attempts >= RATE_LIMIT_MAX_ATTEMPTS:

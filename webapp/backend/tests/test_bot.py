@@ -7,6 +7,7 @@ dependency with an unauthenticated client.
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -36,13 +37,14 @@ async def test_bot_endpoint_rejects_missing_key(anon_client: AsyncClient):
     assert resp.status_code == 422  # missing required header → validation error
 
 
+@pytest.mark.parametrize("key", ["wrong-key", b"caf\xe9"])
 async def test_bot_endpoint_rejects_wrong_key(
-    anon_client: AsyncClient, bot_api_key_setting: str, db: AsyncSession
+    anon_client: AsyncClient, bot_api_key_setting: str, db: AsyncSession, key
 ):
     # anon_client does NOT override require_bot_auth, so the real check runs
     resp = await anon_client.get(
         "/api/bot/sessions/upcoming",
-        headers={"X-Bot-Key": "wrong-key"},
+        headers={"X-Bot-Key": key},
     )
     assert resp.status_code == 401
 
@@ -1675,3 +1677,39 @@ async def test_a_reaction_is_no_rsvp_once_rsvps_are_closed(
     resp = await bot_client.delete(url, params={"answer": "yes"})
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"withdrawn": False}
+
+
+@patch("app.tasks.recording_tasks.process_audio")
+async def test_a_presence_file_that_cannot_be_written_is_logged(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    caplog,
+):
+    mock_task.delay = lambda *a, **kw: None
+    campaign.guild_id = "g1"
+    s = Session(
+        campaign_id=campaign.id,
+        title="Presence",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    session_dir = Path(settings.audio_temp_dir) / str(s.id)
+    (session_dir / "presence.json").mkdir(parents=True)
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio",
+        json={
+            "session_dir": str(session_dir),
+            "guild_id": "g1",
+            "channel_id": "c1",
+            "duration_seconds": 60,
+        },
+    )
+    assert resp.status_code == 202
+    assert "Could not write presence.json" in caplog.text

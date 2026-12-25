@@ -89,7 +89,9 @@ by.
 
 from __future__ import annotations
 
+import logging
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
@@ -127,6 +129,8 @@ from app.services import (
     scene_service,
     shelf_service,
 )
+
+logger = logging.getLogger(__name__)
 
 #: How each section says whose it is.
 GM_ONLY = {"kind": AUDIENCE_GM}
@@ -678,6 +682,7 @@ async def import_sections(
     again through it, and stands alone when it finds none. Without it (a file
     older than 19) every rule stands alone, as it always did."""
     now = datetime.now(timezone.utc)
+    left_out: Counter[str] = Counter()
     rules = rules if rules is not None else rules_archive.Links()
     sections = _sections_in(data)
     # Rows are written as they come, a few thousand at a time (#1105).
@@ -717,6 +722,7 @@ async def import_sections(
     for position, raw in enumerate(sections["story_arcs"]):
         title = _text(raw.get("title"))
         if title is None:
+            left_out["story_arcs"] += 1
             continue
         try:
             arc_status = ArcStatus(raw.get("status") or "planned")
@@ -748,6 +754,7 @@ async def import_sections(
         key = _key(raw.get("key"))
         name = clean_scene_name(raw["name"]) if isinstance(raw.get("name"), str) else ""
         if key is None or not name or len(name) > SCENE_NAME_MAX:
+            left_out["scenes"] += 1
             continue
         sort = raw.get("sort")
         made_for = session_for(raw.get("made_for_session_key"))
@@ -769,6 +776,7 @@ async def import_sections(
         except IntegrityError:
             scene = await scene_service.find_live_by_name(db, campaign_id, name)
             if scene is None:
+                left_out["scenes"] += 1
                 continue
         scene_by_key[key] = scene
 
@@ -778,6 +786,7 @@ async def import_sections(
         key = _key(raw.get("key"))
         start = session_for(raw.get("start_session_key"))
         if key is None or start is None or raw.get("card_kind") not in SHELF_CARD_KINDS:
+            left_out["shelf_pins"] += 1
             continue
         page = page_for(raw.get("lore_key"))
         scene = scene_by_key.get(_key(raw.get("scene_key")))
@@ -785,6 +794,7 @@ async def import_sections(
         end = session_for(raw.get("end_session_key"))
         if raw.get("end_session_key") is not None and end is None:
             # An ended pin whose end can't be found would ride for ever.
+            left_out["shelf_pins"] += 1
             continue
         rule_id, snapshot = rule_of(raw, raw["card_kind"])
         pin = ShelfPin(
@@ -823,6 +833,7 @@ async def import_sections(
             or session is None
             or raw.get("card_kind") not in SHELF_CARD_KINDS
         ):
+            left_out["shelf_cards"] += 1
             continue
         page = page_for(raw.get("lore_key"))
         if page is not None and (session.id, page.id) in page_cards:
@@ -872,6 +883,7 @@ async def import_sections(
     for raw in sections["reveals"]:
         kind = raw.get("kind") or REVEAL_KIND_HANDOUT
         if kind not in REVEAL_KINDS:
+            left_out["reveals"] += 1
             continue
         session = session_for(raw.get("session_key"))
         of_a_page = raw.get("lore_key") is not None
@@ -880,11 +892,13 @@ async def import_sections(
         narrowed = audience if audience in KEPT_ON_IMPORT else AUDIENCE_GM
         if of_a_page or kind == REVEAL_KIND_STAT_BLOCK:
             if page is None:
+                left_out["reveals"] += 1
                 continue
         elif session is None or narrowed != AUDIENCE_TABLE:
             # A card's reveal is its session's, and the whole table's: the
             # readers never ask its audience (``reveal_visible_to``). One
             # marked for anybody narrower is not brought in as that.
+            left_out["reveals"] += 1
             continue
         card = card_by_key.get(_key(raw.get("card_key")))
         if card is not None and (session is None or card.session_id != session.id):
@@ -926,6 +940,7 @@ async def import_sections(
     for raw in sections["prep_sheets"]:
         session = session_for(raw.get("session_key"))
         if session is None or session.id in seen_sheets:
+            left_out["prep_sheets"] += 1
             continue
         seen_sheets.add(session.id)
         if _text(raw.get("beat_notes")) is not None:
@@ -935,6 +950,7 @@ async def import_sections(
         version = raw.get("version")
         has_sheet = isinstance(version, int) and not isinstance(version, bool)
         if want is None and plan is None and not has_sheet:
+            left_out["prep_sheets"] += 1
             continue
         db.add(
             PrepSheet(
@@ -958,10 +974,12 @@ async def import_sections(
             raw.get("kind") not in PREP_ITEM_KINDS
             or raw.get("section") not in PREP_ITEM_SECTIONS
         ):
+            left_out["prep_items"] += 1
             continue
         session = session_for(raw.get("session_key"))
         if raw.get("session_key") is not None and session is None:
             # Its sheet isn't here; For later is not where it was kept.
+            left_out["prep_items"] += 1
             continue
         page = page_for(raw.get("lore_key"))
         pin = pin_by_key.get(_key(raw.get("pin_key")))
@@ -987,4 +1005,10 @@ async def import_sections(
         )
         await written.more()
     await db.flush()
+    if left_out:
+        logger.warning(
+            "import: campaign %s left out rows it couldn't use: %s",
+            campaign_id,
+            dict(left_out),
+        )
     return arc_by_key

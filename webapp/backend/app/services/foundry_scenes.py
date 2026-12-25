@@ -85,22 +85,20 @@ def validate_scenes(data: Any) -> list[dict] | None:
 
 async def store_scenes(
     db: AsyncSession, world: FoundryWorld, scenes: list[dict]
-) -> int:
+) -> None:
     """Keep the world's maps, and bring the last-seen name of every paired scene
-    up to date (a rename in Foundry). The caller commits. Returns how many."""
+    up to date (a rename in Foundry). The caller commits."""
     world.scenes = scenes
-    for entry in scenes:
-        await db.execute(
-            update(Scene)
-            .where(
-                Scene.campaign_id == world.campaign_id,
-                Scene.foundry_scene_id == entry["id"],
-                Scene.foundry_scene_name.is_distinct_from(entry["name"]),
-            )
-            .values(foundry_scene_name=entry["name"])
-            .execution_options(synchronize_session=False)
+    names = {entry["id"]: entry["name"] for entry in scenes}
+    paired = await db.scalars(
+        select(Scene).where(
+            Scene.campaign_id == world.campaign_id,
+            Scene.foundry_scene_id.is_not(None),
         )
-    return len(scenes)
+    )
+    for scene in paired:
+        if scene.foundry_scene_id in names:
+            scene.foundry_scene_name = names[scene.foundry_scene_id]
 
 
 def validate_activated(data: Any) -> dict | None:

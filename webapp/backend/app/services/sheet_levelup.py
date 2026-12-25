@@ -953,11 +953,10 @@ def _cheap_refusals(level: int, entries: list) -> list:
         if not isinstance(row, Mapping) or row.get("kind") != FEAT:
             continue
         ref = row.get("ref") or {}
-        if ref.get("entry_id"):
-            try:
-                ids.append(S._as_uuid(ref["entry_id"]))
-            except Exception:
-                pass
+        # A NULL in NOT IN would hide every feat, so an unreadable id is left out.
+        entry_id = S._as_uuid(ref.get("entry_id"))
+        if entry_id is not None:
+            ids.append(entry_id)
         if ref.get("slug"):
             slugs.add(ref["slug"])
         if row.get("name"):

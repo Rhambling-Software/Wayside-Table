@@ -60,12 +60,6 @@ export function leaveSentence(what) {
 }
 
 /**
- * Kept for anything that still imports it: the words the in-app prompt uses
- * when the caller names nothing.
- */
-export const UNSAVED_CHANGES_MESSAGE = `${LEAVE_TITLE} ${leaveSentence()}`;
-
-/**
  * How a guard reaches the dialog. `null` means no host is mounted, which is
  * what makes the `window.confirm` fallback happen.
  *

@@ -174,15 +174,11 @@ export function createPlay(deps) {
   const lastBookmark = new Map(); // sender id -> when their last bookmark was taken
 
   /**
-   * Who may mark a moment: anyone at the table (D361, Q269 (a)). The limits
-   * below stay: 5 seconds per person, and the buffer cap. The server keeps 15
-   * per person and 60 per session.
+   * Rate limit and buffer cap for a bookmark; true if it may go in. Anyone at
+   * the table may mark a moment (D361, Q269 (a)): 5 seconds per person, and the
+   * buffer cap. The server keeps 15 per person and 60 per session.
    */
-  function mayBookmark(/* senderId */) { return true; }
-
-  /** Rate limit and buffer cap for a bookmark; true if it may go in. */
   function admitBookmark(senderId) {
-    if (!mayBookmark(senderId)) return false;
     const key = String(senderId);
     const last = lastBookmark.get(key);
     if (last !== undefined && now() - last < BOOKMARK_GAP_MS) return false;

@@ -278,3 +278,25 @@ async def test_summary_generation_requests_prose_not_json(
     await db.refresh(entry)
     assert entry.summary.startswith("Bram ferries")
     assert not entry.summary.lstrip().startswith("{"), "never store raw JSON"
+
+
+async def test_regenerate_says_so_when_no_llm_is_set(
+    gm_client, db: AsyncSession, campaign: Campaign, gm_user: User, enqueued
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        created_by=gm_user.id,
+        entry_type=LoreType.npc,
+        title="Bram",
+        body="A ferryman.",
+    )
+    db.add(entry)
+    await db.flush()
+    with patch(
+        "app.services.settings_service.get_llm_config", AsyncMock(return_value=None)
+    ):
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/lore/{entry.id}/regenerate-summary"
+        )
+    assert resp.status_code == 503
+    assert enqueued == []

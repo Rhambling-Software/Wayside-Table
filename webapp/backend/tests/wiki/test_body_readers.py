@@ -163,6 +163,7 @@ NOT_A_PAGE = {
         "_generate_session_title_suggestions_async",
         "storyline",
     ),
+    ("services/person_rename.py", "rename_person", "storyline"),
     ("tasks/wiki_tasks.py", "_not_in_the_story", "storyline"),
     ("tasks/wiki_tasks.py", "_update_campaign_storyline_async", "storyline"),
     ("tasks/wiki_tasks.py", "run_lore_entry_draft_generation", "proposal"),

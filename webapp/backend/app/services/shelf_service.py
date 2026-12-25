@@ -231,9 +231,23 @@ def _sort_key(session: Session) -> tuple:
     )
 
 
-async def _campaign_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> list[Session]:
-    result = await db.execute(select(Session).where(Session.campaign_id == campaign_id))
-    return list(result.scalars().all())
+async def _campaign_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> list:
+    """The campaign's sessions as plain rows of what the shelf reads of them:
+    never whole, as the shelf is polled and a transcript is long."""
+    result = await db.execute(
+        select(
+            Session.id,
+            Session.campaign_id,
+            Session.number,
+            Session.title,
+            Session.status,
+            Session.confirmed_time,
+            Session.created_at,
+            Session.summary,
+            Session.content_approved_at,
+        ).where(Session.campaign_id == campaign_id)
+    )
+    return list(result.all())
 
 
 def _covers(start_key: tuple | None, end_key: tuple | None, key: tuple) -> bool:

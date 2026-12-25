@@ -301,7 +301,10 @@ async def require_bot_auth(
     from app.services.settings_service import get_bot_api_key
 
     stored = await get_bot_api_key(db)
-    if not stored or not secrets.compare_digest(x_bot_key, stored):
+    # As bytes: compare_digest raises on text outside ASCII (#1620).
+    if not stored or not secrets.compare_digest(
+        x_bot_key.encode("utf-8"), stored.encode("utf-8")
+    ):
         logger.warning("bot_auth_failed", extra={"reason": "invalid_key"})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

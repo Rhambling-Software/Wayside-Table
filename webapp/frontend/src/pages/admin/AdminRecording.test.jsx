@@ -175,6 +175,8 @@ describe("AdminRecording", () => {
     expect(asked.transcriptMode).toBe(saved.transcript_mode);
     expect(asked.transcriptMonths).toBe(saved.transcript_months);
     expect(api.setAudioRetention).toHaveBeenCalledWith(7);
+    await user.type(screen.getByLabelText("The trash keeps audio for"), "1");
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
   it("confirms first when the cap would catch a campaign, and saves once confirmed", async () => {

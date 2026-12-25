@@ -1700,7 +1700,7 @@ async def _summarise_and_publish(
             # the time anyone could tell. Skipping the replace here
             # keeps whatever was already stored instead.
             logger.warning(
-                "process_audio: highlight extraction partially "
+                "recording: highlight extraction partially "
                 "failed (session=%s): %d window(s) never returned "
                 "usable data — keeping any existing highlights "
                 "rather than replacing them with an incomplete "
@@ -1717,7 +1717,7 @@ async def _summarise_and_publish(
             # extract_highlights logs the parse-failure case at
             # WARNING, which distinguishes the two.
             logger.warning(
-                "process_audio: extracted 0 highlights (session=%s) — "
+                "recording: extracted 0 highlights (session=%s) — "
                 "keeping any existing highlights rather than clearing "
                 "them; see preceding log line for whether this was a "
                 "parse failure or a genuinely empty result",
@@ -1735,7 +1735,7 @@ async def _summarise_and_publish(
             highlights = play_evidence.bookmarked_first(highlights, play.bookmarks_s)
             if anchoring.total:
                 logger.info(
-                    "process_audio: highlight anchoring (session=%s): %s",
+                    "recording: highlight anchoring (session=%s): %s",
                     session_id_str,
                     anchoring.summary,
                 )
@@ -1777,13 +1777,13 @@ async def _summarise_and_publish(
                         )
                     )
             logger.info(
-                "process_audio: extracted %d highlights (session=%s)",
+                "recording: extracted %d highlights (session=%s)",
                 len(highlights),
                 session_id_str,
             )
     except Exception as hl_exc:
         logger.warning(
-            "process_audio: highlight extraction failed (session=%s): %s",
+            "recording: highlight extraction failed (session=%s): %s",
             session_id_str,
             type(hl_exc).__name__,
         )
@@ -1833,13 +1833,13 @@ async def _summarise_and_publish(
                     uncaptured_member_ids,
                 )
         logger.info(
-            "process_audio: attendance autofill (session=%s) %s",
+            "recording: attendance autofill (session=%s) %s",
             session_id_str,
             att_counts,
         )
     except Exception as att_exc:
         logger.warning(
-            "process_audio: attendance autofill failed (session=%s): %s",
+            "recording: attendance autofill failed (session=%s): %s",
             session_id_str,
             type(att_exc).__name__,
         )
@@ -1887,7 +1887,7 @@ async def _summarise_and_publish(
         await db.commit()
     except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "process_audio: could not record notifications for " "session=%s: %s",
+            "recording: could not record notifications for " "session=%s: %s",
             session_id_str,
             exc,
         )
@@ -1923,7 +1923,7 @@ async def _summarise_and_publish(
         suggest_fact_changes.delay(session_id_str)
     except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "process_audio: could not queue fact suggestions for " "session=%s: %s",
+            "recording: could not queue fact suggestions for " "session=%s: %s",
             session_id_str,
             exc,
         )
@@ -1936,7 +1936,7 @@ async def _summarise_and_publish(
     # summary until it is approved (`attention_service`).
     word_count = len(transcript.split())
     logger.info(
-        "process_audio success: session=%s words=%d speakers=%d",
+        "recording processed: session=%s words=%d speakers=%d",
         session_id_str,
         word_count,
         track_count,

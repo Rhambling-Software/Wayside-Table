@@ -625,14 +625,8 @@ def _cleanse_page(page: dict, chosen: set[str], words) -> None:
                 for e in sheet.get("entries") or []
                 if isinstance(e, dict)
             ],
-            "source_ref": _without_pages(sheet.get("source_ref")),
+            "source_ref": sheet.get("source_ref"),
         }
-
-
-def _without_pages(source_ref):
-    """Unchanged. A ``source_ref`` can name by key the page it was projected
-    from; the import drops the link if that page wasn't copied."""
-    return None if source_ref is None else source_ref
 
 
 def _cleanse_atlas(atlas: Any, chosen: set[str]) -> dict | None:

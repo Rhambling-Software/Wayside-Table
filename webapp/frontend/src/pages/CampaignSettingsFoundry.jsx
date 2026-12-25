@@ -492,7 +492,8 @@ function Foundry({ campaignId, gameName }) {
 
   const refresh = useCallback(async () => {
     try {
-      const d = await fetchFoundry(campaignId);
+      // Polled every 15 s, so never from the 15-second cache.
+      const d = await fetchFoundry(campaignId, { cache: false });
       if (alive.current) {
         setData(d);
         setFailed(false);

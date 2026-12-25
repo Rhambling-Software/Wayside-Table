@@ -36,3 +36,24 @@ it("says what has just been shown, and nothing about what was already there", as
   expect(said()).toContain("Shown to the table: The ferryman’s letter");
   expect(said()).not.toContain("warrant");
 });
+
+it("doesn't poll a hidden tab", async () => {
+  vi.useFakeTimers();
+  shelf.fetchSessionReveals.mockResolvedValue([WARRANT]);
+  render(
+    <MemoryRouter>
+      <PlayersTable
+        session={{ id: "s-14", campaign_id: "camp-1", number: 14, status: "in_progress" }}
+        name="Session 14"
+        live
+        routed={(href) => ({ href })}
+      />
+    </MemoryRouter>,
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const asked = shelf.fetchSessionReveals.mock.calls.length;
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  expect(shelf.fetchSessionReveals).toHaveBeenCalledTimes(asked);
+  hidden.mockRestore();
+});

@@ -494,7 +494,6 @@ async def test_a_queued_summarised_event_posts_nothing(cog, channel, message, bo
     await cog.on_bot_notify({**_base_payload("session_summarised", extra), "event_id": "e-1"})
     channel.send.assert_not_called()
     message.add_reaction.assert_not_called()
-    bot.api.post_summary_message_id.assert_not_called()
     # Handled, not unknown: a redelivery is not retried for ever.
     assert await cog._already_handled("e-1")
 

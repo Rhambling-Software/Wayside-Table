@@ -256,6 +256,9 @@ class PrometheusMiddleware(BaseHTTPMiddleware):
 
         duration = time.perf_counter() - start
         status_code = str(response.status_code)
+        # No route matched: the path is whatever the caller typed.
+        if response.status_code in (404, 405) and "endpoint" not in request.scope:
+            path = "unmatched"
 
         http_requests_total.labels(
             method=method, path=path, status_code=status_code
@@ -282,7 +285,10 @@ async def metrics(request: Request) -> Response:
             )
 
         supplied_token = auth_header.removeprefix("Bearer ").strip()
-        if not secrets.compare_digest(supplied_token, expected_token):
+        # As bytes: compare_digest raises on text outside ASCII (#1620).
+        if not secrets.compare_digest(
+            supplied_token.encode("utf-8"), expected_token.encode("utf-8")
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have access to this.",

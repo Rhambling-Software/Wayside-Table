@@ -64,6 +64,8 @@ it("shows and saves the four prices on a hosted server", async () => {
     ),
   );
   expect(await screen.findByText("Saved")).toBeInTheDocument();
+  await user.type(slot, "0");
+  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
 });
 
 // #1678: a cleared price was saved as free.

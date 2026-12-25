@@ -1884,6 +1884,19 @@ def _server(bot, voice, campaign_channel=None):
     return guild
 
 
+async def test_api_start_keeps_the_audio_directory_private(
+    cog, bot, mock_voice_client, tmp_path
+):
+    audio = tmp_path / "audio"
+    audio.mkdir(mode=0o755)
+    bot.settings.audio_temp_dir = str(audio)
+    _server(bot, _voice_channel(mock_voice_client), _campaign_channel())
+
+    await _start_via_api(cog, CAMPAIGN_CHANNEL_ID)
+
+    assert audio.stat().st_mode & 0o777 == 0o700
+
+
 async def _start_via_api(cog, text_channel_id):
     with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as mock_loop:
         mock_loop.return_value.call_later = MagicMock(return_value=MagicMock())

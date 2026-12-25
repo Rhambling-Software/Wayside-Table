@@ -31,6 +31,7 @@ so nobody an audience names exists there yet:
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -49,6 +50,8 @@ from app.models.discussion import (
 from app.models.user import User
 from app.services import archive_bin
 from app.services import archive_json as J
+
+logger = logging.getLogger(__name__)
 
 #: Audiences an import keeps as they are; any other becomes GMs only.
 KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
@@ -291,8 +294,10 @@ async def import_threads(
     moved = {} if moved is None else moved
     now = datetime.now(timezone.utc)
     count = 0
+    unreadable = 0
     for raw in _threads_of(threads):
         if not isinstance(raw, dict) or raw.get("kind") not in THREAD_KINDS:
+            unreadable += 1
             continue
         # A thread that says it was deleted is not brought back live (#990):
         # the export never writes one, and nothing here could put it in the
@@ -314,7 +319,12 @@ async def import_threads(
             and p["body"]
             and not archive_bin.marked_deleted(p)
         ]
+        unreadable += sum(
+            not (isinstance(p, dict) and isinstance(p.get("body"), str) and p["body"])
+            for p in raw_posts
+        )
         if not isinstance(title, str) or not title.strip() or not posts:
+            unreadable += 1
             continue
         about = raw.get("about") if isinstance(raw.get("about"), dict) else {}
         session = session_by_key.get(str(about.get("session_key")))
@@ -389,6 +399,12 @@ async def import_threads(
         ):
             thread.answer_post_id = answered.id
         count += 1
+    if unreadable:
+        logger.warning(
+            "import: campaign %s left out %d discussion rows it couldn't read",
+            campaign_id,
+            unreadable,
+        )
     return count
 
 

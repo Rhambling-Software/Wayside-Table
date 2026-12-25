@@ -304,7 +304,7 @@ export function TurnOffForm({ pack, onDone, onCancel }) {
           </>
         }
       />
-      {turn.failed && <InlineError onRetry={turn.retry}>It was not turned off. Nothing changed.</InlineError>}
+      {turn.failed && <InlineError onRetry={turn.retry}>It was not turned off. {plainError(turn.error, "Nothing changed.")}</InlineError>}
       <FormActions>
         <Button type="submit" variant="danger" busy={turn.busy} why={reason.trim() ? undefined : "Say why first."}>
           Turn it off
@@ -379,8 +379,8 @@ export function Loaded({ campaignId, admin, systemName, names, list, reload, ext
     try {
       await enablePack(pack.id);
       again();
-    } catch {
-      setRowError({ id: pack.id, text: "It was not turned back on. Nothing changed; try again." });
+    } catch (e) {
+      setRowError({ id: pack.id, text: `It was not turned back on. ${plainError(e, "Nothing changed; try again.")}` });
     } finally {
       setOnId(null);
     }
@@ -474,7 +474,7 @@ export function Loaded({ campaignId, admin, systemName, names, list, reload, ext
             ? "It comes out of the list, with anything it has read so far."
             : `Its ${plural(records, "record")} go from ${campaignId ? "this" : "every"} campaign’s look-ups and from the table. This cannot be undone.`}
         </p>
-        {remove.failed && <InlineError>It was not removed. Nothing changed; try again.</InlineError>}
+        {remove.failed && <InlineError>It was not removed. {plainError(remove.error, "Nothing changed; try again.")}</InlineError>}
       </Modal>
     </>
   );

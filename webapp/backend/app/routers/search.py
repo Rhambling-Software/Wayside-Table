@@ -42,6 +42,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
+from sqlalchemy.orm import defer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_campaign_member
@@ -222,6 +223,7 @@ async def _sessions(
                 Session.summary.icontains(q, autoescape=True),
             ),
         )
+        .options(defer(Session.transcript))
         .order_by(Session.confirmed_time.desc().nullslast(), Session.created_at.desc())
     )
     items: list[SearchItem] = []
@@ -259,6 +261,8 @@ async def _spoken(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
     rows = await db.execute(
         select(TranscriptSegment, Session)
         .join(Session, Session.id == TranscriptSegment.session_id)
+        # One row per matching line: not the whole transcript on each.
+        .options(defer(Session.transcript), defer(Session.summary))
         .where(
             Session.campaign_id == campaign_id,
             Session.transcript_trashed_at.is_(None),

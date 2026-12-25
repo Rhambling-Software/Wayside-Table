@@ -68,6 +68,7 @@ export default function ArticleTalk() {
   const [state, setState] = useState({ id: null, entry: null, error: null });
   const talk = useTalkCount(campaignId, { kind: "wiki", id: entryId });
   const { gm } = useIsGm(campaignId);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -80,7 +81,7 @@ export default function ArticleTalk() {
         if (error?.name !== "AbortError") setState({ id: entryId, entry: null, error });
       });
     return () => ctrl.abort();
-  }, [campaignId, entryId]);
+  }, [campaignId, entryId, attempt]);
 
   const here = state.id === entryId;
   const entry = here ? state.entry : null;
@@ -103,9 +104,15 @@ export default function ArticleTalk() {
             Back to the wiki
           </Button>
         ) : (
-          <Banner kind="warn" title="Something went wrong on our side">
-            Nothing in it has changed.
-          </Banner>
+          <Banner
+            kind="warn"
+            title="Nothing in it has changed"
+            actions={
+              <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </Button>
+            }
+          />
         )}
       </Doc>
     );

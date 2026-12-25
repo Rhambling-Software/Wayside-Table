@@ -1,5 +1,6 @@
 """User-facing API routes."""
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Any, Literal
@@ -203,6 +204,7 @@ class BotSettingsResponse(BaseModel):
     lore_pipeline_mode: str
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -596,6 +598,11 @@ async def admin_set_admin(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Wayside Table can't find that person. Check the link and try again.",
+        )
+    if target.is_system:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You can't change Wayside Table's system user.",
         )
     if not is_admin and target.is_server_owner:
         raise HTTPException(
@@ -1831,8 +1838,19 @@ async def admin_bot_identity(
             "detail": "The bot didn't answer.",
         }
 
-    body = resp.json()
-    discord = body.get("discord")
+    try:
+        body = resp.json()
+        discord = body.get("discord")
+    except (ValueError, AttributeError):
+        logger.warning("The bot's /identity reply wasn't the JSON expected")
+        return {
+            "reachable": False,
+            "key_ok": None,
+            "discord": None,
+            "user": None,
+            "guild_count": None,
+            "detail": "The bot didn't answer.",
+        }
     if discord == "ready":
         # The setup "Discord" step settles here now, not on a token being
         # typed (D139/A2) — there is no token any more, and this is the one

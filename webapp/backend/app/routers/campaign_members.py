@@ -606,8 +606,7 @@ async def add_member(
     name is the same decision as approving their request, and an owner who can
     do one but not the other would only be sent round to the invite link.
     """
-    person = await db.get(User, body.user_id)
-    if person is None or person.is_system:
+    if not await campaign_service.in_search_scope(db, current_user.id, body.user_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Wayside Table can't find that person. Search for them again.",
@@ -709,6 +708,11 @@ async def assign_unlinked_member(
 
     An imported GM comes back as a GM only when the owner assigns them; roles
     are the owner's to give (#644)."""
+    if not await campaign_service.in_search_scope(db, current_user.id, body.user_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Wayside Table can't find that person. Search for them again.",
+        )
     try:
         member = await campaign_service.assign_unlinked_member(
             db,
@@ -861,17 +865,6 @@ async def remove_member(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    await audit_service.log_event(
-        db,
-        event="campaign.member.removed",
-        description=f"Member {user_id} removed from campaign {campaign_id}",
-        actor_id=current_user.id,
-        campaign_id=campaign_id,
-        target_type="member",
-        target_id=str(user_id),
-        context={"campaign_id": str(campaign_id), "removed_user_id": str(user_id)},
-    )
-    await db.commit()
 
 
 # ── Characters (#330) ──────────────────────────────────────────────────────────

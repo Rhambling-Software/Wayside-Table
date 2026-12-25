@@ -475,3 +475,18 @@ async def test_plan_pricing_endpoints_are_admin_only(gm_client: AsyncClient):
             },
         )
     ).status_code == 403
+
+
+async def test_put_plan_pricing_refuses_a_price_of_zero(
+    admin_client: AsyncClient, hosted: FakeHostedProvider
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/plan-pricing",
+        json={
+            "slot_price_monthly": 0,
+            "credit_block_price": 2.0,
+            "credit_block_size": 100,
+            "credits_per_hour": 80,
+        },
+    )
+    assert resp.status_code == 422

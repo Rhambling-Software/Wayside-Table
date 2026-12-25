@@ -124,6 +124,8 @@ describe("AdminAi", () => {
 
     await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
     // One request: a second one could fail after the first had saved.
+    await user.click(screen.getByRole("switch", { name: /trim/i }));
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
     expect(usersApi.saveBotSettings).toHaveBeenCalledTimes(1);
     expect(usersApi.saveBotSettings).toHaveBeenCalledWith(
       expect.objectContaining({

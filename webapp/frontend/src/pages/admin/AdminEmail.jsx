@@ -31,7 +31,11 @@ function EmailForm({ settings }) {
   const configured = saved.configured;
   // A password is kept only for the server it was saved for (#1623).
   const moved = form.host.trim().toLowerCase() !== (saved.host || "").toLowerCase();
-  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+  const set = (key) => (value) => {
+    // "Saved" isn't true of a form edited since.
+    if (save.status === "done") save.reset();
+    setForm((f) => ({ ...f, [key]: value }));
+  };
 
   const [portError, setPortError] = useState(null);
   /** Runs `then` with the port as a number, or says on the box why it can't. */

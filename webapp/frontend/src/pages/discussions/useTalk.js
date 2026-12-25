@@ -49,6 +49,7 @@ export function useThreads(campaignId, filters) {
   const key = JSON.stringify([campaignId, filters]);
   const [state, setState] = useState({ key: null, threads: [], next: null, failed: false });
   const [more, setMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const seq = useRef(0);
 
   const load = useCallback(() => {
@@ -75,6 +76,7 @@ export function useThreads(campaignId, filters) {
     const [cid, f] = JSON.parse(key);
     if (!state.next || state.key !== key) return;
     setMore(true);
+    setMoreFailed(false);
     try {
       const d = await fetchThreads(cid, { ...f, cursor: state.next });
       setState((prev) =>
@@ -83,7 +85,7 @@ export function useThreads(campaignId, filters) {
           : prev,
       );
     } catch {
-      // "Show older" stays where it was, to be pressed again.
+      setMoreFailed(true);
     } finally {
       setMore(false);
     }
@@ -97,6 +99,7 @@ export function useThreads(campaignId, filters) {
     retry: load,
     loadMore,
     loadingMore: more,
+    moreFailed,
   };
 }
 

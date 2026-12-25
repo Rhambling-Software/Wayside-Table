@@ -254,3 +254,21 @@ def test_all_multipass_tasks_use_the_failure_base():
         "lore_consolidate_proposals",
     ):
         assert isinstance(getattr(rt, name), LoreGenerationTask), name
+
+
+async def test_a_failed_dedup_call_is_logged_and_merges_by_title(caplog):
+    from app.services import lore_writer
+
+    extracts = [{"title": "Bram"}, {"title": "bram"}]
+    with (
+        patch.object(
+            lore_writer,
+            "generate_structured_text",
+            side_effect=ProviderError("down", provider="llamacpp"),
+        ),
+        caplog.at_level("WARNING"),
+    ):
+        result = await lore_writer.deduplicate_extracts(extracts, SimpleNamespace())
+
+    assert result == [{"title": "Bram"}]
+    assert "merging by title only" in caplog.text

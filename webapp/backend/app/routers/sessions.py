@@ -5,6 +5,7 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 """
 
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -124,6 +125,8 @@ from app.schemas.highlight import (
     LineOfTheNightResponse,
     LineOfTheNightVoteRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -2311,15 +2314,27 @@ async def close_line_of_the_night_vote(
 async def retry_audio(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Re-queue the audio processing task for a failed session (GM or admin).
 
     Requires audio_processing_status = 'failed' and audio_file_path to be set.
     """
-    from app.services import reprocess_service
+    from app.services import audit_service, reprocess_service
 
-    await reprocess_service.retry(db, session, enqueue=enqueue)
+    async def audit() -> None:
+        await audit_service.log_event(
+            db,
+            event="session.audio.retry_queued",
+            description="Failed audio processing re-queued by a GM",
+            actor_id=current_user.id,
+            target_type="session",
+            target_id=str(session_id),
+            campaign_id=session.campaign_id,
+        )
+
+    await reprocess_service.retry(db, session, enqueue=enqueue, before_commit=audit)
     return {"detail": "Audio processing re-queued."}
 
 
@@ -2699,9 +2714,10 @@ async def session_record_start(
     except HTTPException:
         raise
     except Exception as exc:
+        logger.warning("Bot unreachable for session %s: %s", session_id, exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Wayside Table couldn't reach the bot. Check that the bot is running. Details: {exc}",
+            detail="Wayside Table couldn't reach the bot. Check that the bot is running.",
         ) from exc
 
     # The bot is recording: the session is being played (D116).
@@ -2753,9 +2769,10 @@ async def session_record_stop(
     except HTTPException:
         raise
     except Exception as exc:
+        logger.warning("Bot unreachable for session %s: %s", session_id, exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Wayside Table couldn't reach the bot. Check that the bot is running. Details: {exc}",
+            detail="Wayside Table couldn't reach the bot. Check that the bot is running.",
         ) from exc
 
 

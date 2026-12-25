@@ -108,7 +108,7 @@ function GroupList({ campaignId, entries }) {
 function RecentChanges({ campaignId, recent, members }) {
   const nameOf = (userId) => members.find((m) => m.user_id === userId)?.display_name ?? "Someone";
   // "Dana started it", never "Dana new page it": each kind as a verb.
-  const VERB = { created: "started", updated: "updated", renamed: "renamed", merged: "merged", revealed: "revealed" };
+  const VERB = { created: "started", updated: "updated", renamed: "renamed", merged: "merged", revealed: "revealed", deleted: "deleted" };
 
   if (recent.status === "idle" || recent.busy) return <Busy>Loading…</Busy>;
   if (recent.failed) {
@@ -127,7 +127,10 @@ function RecentChanges({ campaignId, recent, members }) {
           <li key={c.id} className={c.is_gm_only ? "wiki-recent--gm" : undefined}>
             <div className="list__main">
               <div className="list__title">
-                <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${c.lore_entry_id}`}>
+                <Link
+                  className="linkish"
+                  to={`/campaigns/${campaignId}/wiki/${c.kind === "deleted" ? "deleted" : c.lore_entry_id}`}
+                >
                   {c.title}
                 </Link>
               </div>

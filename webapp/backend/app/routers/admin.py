@@ -15,6 +15,7 @@ concern.
 """
 
 import asyncio
+import logging
 import uuid
 import zlib
 from datetime import datetime, timezone
@@ -42,6 +43,7 @@ from app.services.backup_path_service import (
     normalize_backup_destination,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -399,9 +401,13 @@ async def get_ai_queue(
     except Exception as exc:
         # The queue view failing is not worth a 500 on the admin console, but
         # it is worth saying so rather than showing a reassuring empty list.
+        logger.warning("Could not read the provider queue: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Wayside Table couldn't read the provider queue from Redis. Details: {exc}",
+            detail=(
+                "Wayside Table couldn't read the provider queue. Check that Redis "
+                "is running, then try again."
+            ),
         )
     return [ProviderQueueRow(**row) for row in rows]
 
@@ -2072,10 +2078,11 @@ async def reassign_campaign_owner(
 
 
 class PlanPricingRequest(BaseModel):
-    slot_price_monthly: float
-    credit_block_price: float
-    credit_block_size: int
-    credits_per_hour: int
+    # Above zero: the getter reads anything else as unset.
+    slot_price_monthly: float = Field(gt=0)
+    credit_block_price: float = Field(gt=0)
+    credit_block_size: int = Field(gt=0)
+    credits_per_hour: int = Field(gt=0)
 
 
 class PlanPricingResponse(BaseModel):

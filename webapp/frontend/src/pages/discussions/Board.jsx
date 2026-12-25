@@ -18,7 +18,7 @@
  */
 
 import { useLocation, useNavigate, useParams } from "react-router";
-import { Banner, Busy, Button, ChipButton, Doc, Icon } from "../../ui/index.js";
+import { Banner, Busy, Button, ChipButton, Doc, Icon, InlineError } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { DISCUSSIONS } from "../../vocabulary.js";
 import { useRouted } from "../session/useRouted.js";
@@ -88,6 +88,7 @@ export default function Board() {
           <ThreadList threads={list.threads} campaignId={campaignId} me={me} routed={routed} />
           {list.next && (
             <div className="talk-more">
+              {list.moreFailed && <InlineError>Wayside Table couldn’t load the older threads. Try again.</InlineError>}
               <Button size="sm" busy={list.loadingMore} onClick={list.loadMore}>
                 Show older threads
               </Button>

@@ -2031,7 +2031,7 @@ async def queue_hero_reset(
             link_id=link.id,
             label=character.name[:200],
             status="queued",
-            expires_at=now + timedelta(days=foundry_push.COMMAND_LIFETIME.days),
+            expires_at=now + foundry_push.COMMAND_LIFETIME,
             created_at=now,
         )
     )

@@ -83,7 +83,7 @@ export function filledLine(rows) {
 
 const SOURCE = { spoke: "spoke", in_channel_silent: "in channel, silent" };
 
-export default function ReviewWho({ session, members, attendance, speakers, onChanged }) {
+export default function ReviewWho({ session, members, attendance, speakers }) {
   const id = session.id;
   const proposals = useRead(fetchAttendanceProposals, id);
   const pins = useRead(fetchCharacterPins, id);
@@ -109,7 +109,6 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
     await applyAttendanceProposals(id);
     await Promise.all([attendance.load(), proposals.load()]);
     setFilled(true);
-    onChanged?.();
     return true;
   });
   const leave = useAsync(async () => {
@@ -126,7 +125,6 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
       // "Not there" before anybody is there is still an answer, and shows.
       setMarked((m) => ({ ...m, [userId]: true }));
       await attendance.load();
-      onChanged?.();
     } catch {
       setFailed({ userId, what: "mark" });
     } finally {

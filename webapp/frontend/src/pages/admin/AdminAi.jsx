@@ -494,6 +494,8 @@ function ModelsForm({ initial }) {
   const [form, setForm] = useState(() => formFor(initial));
   const [errors, setErrors] = useState(null);
   const set = (key) => (value) => {
+    // "Saved" isn't true of a form edited since.
+    if (save.status === "done") save.reset();
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => (e?.[key] ? { ...e, [key]: undefined } : e));
   };

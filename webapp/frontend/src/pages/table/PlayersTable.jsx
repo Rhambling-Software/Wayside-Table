@@ -174,7 +174,7 @@ function useShown(sessionId) {
     const onVisible = () => {
       if (document.visibilityState === "visible") load();
     };
-    const tick = setInterval(load, POLL_MS);
+    const tick = setInterval(() => document.visibilityState !== "hidden" && load(), POLL_MS);
     window.addEventListener("focus", load);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -197,7 +197,7 @@ function useFight(sessionId) {
         .then((fight) => alive && setGot({ id: sessionId, fight }))
         .catch(() => {});
     load();
-    const tick = setInterval(load, POLL_MS);
+    const tick = setInterval(() => document.visibilityState !== "hidden" && load(), POLL_MS);
     return () => {
       alive = false;
       clearInterval(tick);

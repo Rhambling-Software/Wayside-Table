@@ -10,8 +10,10 @@ authenticated campaign analytics page still renders.
 from datetime import datetime, timedelta, timezone
 
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
@@ -98,3 +100,21 @@ async def test_a_campaign_with_no_completed_sessions_reports_zero(
 
     assert resp.status_code == 200
     assert resp.json()["sessions_last_12_months"] == 0
+
+
+async def test_making_and_revoking_the_link_is_audited(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign
+):
+    url = f"/api/campaigns/{campaign.id}/analytics/share-token"
+    assert (await gm_client.post(url)).status_code == 200
+    assert (await gm_client.delete(url)).status_code == 204
+
+    events = await db.scalars(
+        select(AuditLog.event)
+        .where(AuditLog.campaign_id == campaign.id)
+        .order_by(AuditLog.created_at)
+    )
+    assert events.all() == [
+        "campaign.analytics_share.created",
+        "campaign.analytics_share.revoked",
+    ]

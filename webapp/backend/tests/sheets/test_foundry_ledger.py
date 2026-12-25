@@ -26,6 +26,7 @@ from app.foundry.adapters import pf2e_character as C
 from app.models.foundry import FoundryCommand, FoundrySuggestion
 from app.models.loot import GoldLedgerEntry, LootEntry
 from app.services import (
+    foundry_autosend,
     foundry_ledger,
     foundry_link,
     foundry_members,
@@ -519,14 +520,14 @@ async def test_a_line_given_to_a_character_goes_and_its_item_is_remembered(
 async def test_the_after_commit_hook_queues_a_flush_and_a_rollback_forgets(db):
     cid = uuid.uuid4()
     foundry_ledger._mark(db, cid)
-    with patch.object(foundry_tasks.ledger_flush, "delay") as delay:
+    with patch.object(foundry_autosend, "queue_autosend_task") as publish:
         foundry_ledger._after_commit(db.sync_session)
-    delay.assert_called_once_with(str(cid))
+    publish.assert_called_once_with(foundry_tasks.ledger_flush, str(cid))
     foundry_ledger._mark(db, cid)
     foundry_ledger._after_rollback(db.sync_session)
-    with patch.object(foundry_tasks.ledger_flush, "delay") as delay:
+    with patch.object(foundry_autosend, "queue_autosend_task") as publish:
         foundry_ledger._after_commit(db.sync_session)
-    delay.assert_not_called()
+    publish.assert_not_called()
 
 
 # ── Suggested updates ────────────────────────────────────────────────────────

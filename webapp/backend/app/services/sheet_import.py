@@ -488,15 +488,24 @@ def _foundry_removed(
 def _shown(value: Any) -> str:
     """What the preview's Changes list prints for a value: `5` and `"5"`,
     or `None` and `""`, read the same."""
-    shown = _display(value)
+    shown = _display(value, limit=None)  # a cut list could hide a change
     return "" if shown is None else str(shown).strip()
 
 
-def _display(value: Any) -> Any:
-    if isinstance(value, (list, dict)):
-        text = repr(value)
-        return text if len(text) <= 120 else text[:117] + "…"
-    return value
+def _display(value: Any, limit: int | None = 120) -> Any:
+    """A value as the preview prints it: a list or a map reads as words."""
+    if isinstance(value, dict):
+        text = ", ".join(
+            f"{k}: {_display(v, limit)}"
+            for k, v in value.items()
+            if k != "id" and v not in (None, "")
+        )
+    elif isinstance(value, list):
+        sep = "; " if any(isinstance(v, dict) for v in value) else ", "
+        text = sep.join(str(_display(v, limit)) for v in value)
+    else:
+        return value
+    return text if not limit or len(text) <= limit else text[: limit - 3] + "…"
 
 
 async def _blank_ctx(

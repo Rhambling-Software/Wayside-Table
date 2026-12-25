@@ -1043,8 +1043,7 @@ class FiveToolsAdapter:
         Warnings are collected in ``meta.extra["warnings"]``, which is the same
         list object the record iterator appends to. It is therefore only
         complete once the iterator has been drained — read it after the walk,
-        not before. (``self.warnings`` is the same list, for convenience in a
-        single-threaded caller.)
+        not before.
         """
         try:
             raw = Path(path).read_bytes()
@@ -1081,7 +1080,6 @@ class FiveToolsAdapter:
 
         warnings: list[str] = []
         meta = self._pack_meta(Path(path), meta_block, system_hint, warnings)
-        self.warnings = warnings
         return meta, self._records(data, meta, warnings)
 
     # -- meta ----------------------------------------------------------------
@@ -1189,11 +1187,12 @@ class FiveToolsAdapter:
                     yield self._record(
                         obj, array_key, kind, known, index, pack_source, warnings
                     )
-                except Exception as exc:  # noqa: BLE001 - one bad entity is not a bad file
+                except Exception:  # noqa: BLE001 - one bad entity is not a bad file
+                    logger.warning("Skipped %s[%d]", array_key, index, exc_info=True)
                     warnings.append(
                         f"{array_key}[{index}] "
-                        f"({clean_line(obj.get('name')) or 'unnamed'}) could not be "
-                        f"mapped and was skipped: {exc}"
+                        f"({clean_line(obj.get('name')) or 'unnamed'}) couldn't be "
+                        "read and was skipped."
                     )
 
     def _record(

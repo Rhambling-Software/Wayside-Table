@@ -370,3 +370,22 @@ def test_a_licence_notice_is_kept_whole(adapter, tmp_path):
     path.write_text(json.dumps(data), encoding="utf-8")
     meta, _records = adapter.read(path, system_hint=None)
     assert meta.licence.notice.strip() == notice.strip()
+
+
+def test_a_record_that_fails_to_map_does_not_quote_the_exception(
+    adapter, tmp_path, monkeypatch
+):
+    def boom(*a, **kw):
+        raise KeyError("internal_field")
+
+    monkeypatch.setattr(adapter, "_record", boom)
+    path = tmp_path / "one.json"
+    path.write_text(
+        json.dumps({"_meta": {"sources": []}, "spell": [{"name": "Zap"}]}),
+        encoding="utf-8",
+    )
+    meta, records = adapter.read(path, system_hint=None)
+    assert list(records) == []
+    assert meta.extra["warnings"] == [
+        "spell[0] (Zap) couldn't be read and was skipped."
+    ]

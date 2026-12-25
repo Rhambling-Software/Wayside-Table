@@ -572,6 +572,17 @@ describe("while it is written, and when it goes wrong (IS-002)", () => {
     expect(await screen.findByText("The draft didn’t finish")).toBeInTheDocument();
   });
 
+  it("shows the draft that finished, when that is why starting over was refused", async () => {
+    api.fetchLoreDraft
+      .mockResolvedValueOnce(draftOf({ status: "generating", updated_at: new Date(Date.now() - 16 * 60000).toISOString() }))
+      .mockResolvedValue(draftOf());
+    api.resetLoreDraft.mockRejectedValue(Object.assign(new Error("done"), { status: 409 }));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "It looks stuck: start over" }));
+    expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByText(/Not stuck yet/)).not.toBeInTheDocument();
+  });
+
   it("says why it is too soon to start over beside the button (WK-163)", async () => {
     api.fetchLoreDraft.mockResolvedValue(
       draftOf({ status: "generating", updated_at: new Date(Date.now() - 16 * 60000).toISOString() }),

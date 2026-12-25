@@ -99,7 +99,8 @@ export function UpdateToVersion({ campaignId, sheet, onUpdate }) {
   const latest = sheet.definition?.latest_version;
   const offered = Boolean(sheet.access?.can_upgrade) && sheet.status !== "creating" && latest > have;
 
-  const load = useAsync(() => previewSheetUpgrade(campaignId, sheet.id, latest));
+  // Kept while asking again (every autosave), so an open dialog stays open.
+  const load = useAsync(() => previewSheetUpgrade(campaignId, sheet.id, latest), { keep: true });
   const { run } = load;
   useEffect(() => {
     if (offered) run();
@@ -112,14 +113,14 @@ export function UpdateToVersion({ campaignId, sheet, onUpdate }) {
   if (!offered) return null;
   // No way to update from here (422), or the version went away (404): nothing to offer.
   if (load.failed && (load.error?.status === 404 || load.error?.status === 422)) return null;
-  if (load.failed) {
+  if (load.failed && !load.result) {
     return (
       <Banner kind="warn" title="Wayside Table couldn’t check the update" actions={<Button onClick={load.retry}>Try again</Button>}>
         The sheet is unchanged and reads as it is.
       </Banner>
     );
   }
-  if (load.status !== "done") return null;
+  if (!load.result) return null;
   const preview = load.result;
   const hasChanges = (preview.changes ?? []).length > 0;
   const system = sheet.system?.short_name ?? "rules";

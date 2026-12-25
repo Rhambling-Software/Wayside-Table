@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
+from app.models.campaign_storyline import CampaignStoryline
 from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_extract_cache import LoreExtractCache
@@ -29,6 +30,8 @@ from app.services.person_rename import (
 
 OLD = "Ann Realname"
 NEW = "Ash"
+# In the story, but not from a summary this person is in.
+ELSEWHERE = f"{OLD} is a word in a chapter about somebody else."
 MINE = "ren-mine-1111"
 THEIRS = "ren-other-2222"
 
@@ -100,6 +103,12 @@ async def _seed(db, tmp_path=None):
     if tmp_path is not None:
         session.audio_file_path = str(tmp_path)
     db.add(session)
+    db.add(
+        CampaignStoryline(
+            campaign_id=campaign.id,
+            body=f"Chapter 1 — S\n\n{summary}\n\n{ELSEWHERE}",
+        )
+    )
     await db.flush()
     for seq, owner, label in [(0, MINE, OLD), (1, THEIRS, "Bob"), (2, MINE, OLD)]:
         db.add(
@@ -173,7 +182,16 @@ async def _all_text(db, session):
             select(SessionBeat).where(SessionBeat.run_id == run.id)
         ):
             parts += [beat.summary, json.dumps(beat.actors)]
+    parts.append((await _story(db, session)).replace(ELSEWHERE, ""))
     return "\n".join(p for p in parts if p)
+
+
+async def _story(db, session):
+    return await db.scalar(
+        select(CampaignStoryline.body).where(
+            CampaignStoryline.campaign_id == session.campaign_id
+        )
+    )
 
 
 async def test_rename_rewrites_every_store(db, tmp_path, monkeypatch):
@@ -199,6 +217,9 @@ async def test_rename_rewrites_every_store(db, tmp_path, monkeypatch):
     ]
     # Prose changes, whole word only.
     assert session.summary == f"{NEW} fought. Anne Realname watched; Bob cheered {NEW}."
+    assert await _story(db, session) == (
+        f"Chapter 1 — S\n\n{session.summary}\n\n{ELSEWHERE}"
+    )
     labels = list(
         await db.scalars(
             select(TranscriptSegment.speaker_label)
@@ -464,6 +485,23 @@ async def _ambiguity_counts(db, prepare):
     return counts, session
 
 
+async def test_the_story_changes_with_an_earlier_version_of_a_summary(db):
+    person, session = (await _seed(db))[:2]
+    earlier = f"Before that, {OLD} slept."
+    db.add(
+        SessionSummaryVersion(session_id=session.id, text=earlier, source="pipeline")
+    )
+    story = await db.scalar(
+        select(CampaignStoryline).where(
+            CampaignStoryline.campaign_id == session.campaign_id
+        )
+    )
+    story.body = f"{earlier}\n\n{ELSEWHERE}"
+    await db.flush()
+    await rename_person(db, person, OLD, NEW)
+    assert await _story(db, session) == f"Before that, {NEW} slept.\n\n{ELSEWHERE}"
+
+
 async def test_prose_skipped_when_old_is_a_character_name(db):
     async def prepare(db, person, session, run):
         db.add(
@@ -487,6 +525,7 @@ async def test_prose_skipped_when_old_is_a_character_name(db):
     counts, session = await _ambiguity_counts(db, prepare)
     assert counts["prose_skipped_ambiguous"] == 1
     assert OLD in session.summary
+    assert OLD in await _story(db, session)
     assert session.transcript.startswith(f"[00:00:01] {NEW}:")
 
 
@@ -553,7 +592,7 @@ async def test_highlights_facts_and_lore_cache(db):
                 speaker=OLD,
                 at_seconds=1.0,
                 status="pending",
-                previous_row={"speaker": OLD, "value": "Alive"},
+                previous_row={"label": "Status", "value": "Alive"},
             ),
             LoreExtractCache(session_id=session.id, chunk_index=0, extracts=[]),
         ]
@@ -572,7 +611,6 @@ async def test_highlights_facts_and_lore_cache(db):
         select(FactSuggestion).where(FactSuggestion.session_id == sid)
     )
     assert fact.speaker == NEW
-    assert fact.previous_row["speaker"] == NEW
     assert (
         await db.scalar(
             select(LoreExtractCache).where(LoreExtractCache.session_id == sid)

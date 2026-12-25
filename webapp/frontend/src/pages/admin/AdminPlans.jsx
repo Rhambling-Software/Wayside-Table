@@ -40,6 +40,8 @@ function PricingForm({ pricing }) {
   const [errors, setErrors] = useState({});
   const set = (key) => (e) => {
     const { value } = e.target;
+    // "Saved" isn't true of a form edited since.
+    if (save.status === "done") save.reset();
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((was) => ({ ...was, [key]: undefined }));
   };

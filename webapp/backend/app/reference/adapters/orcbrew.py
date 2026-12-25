@@ -396,8 +396,7 @@ class OrcbrewAdapter:
         Warnings are collected in ``meta.extra["warnings"]``, which is the same
         list object the record iterator appends to. It is therefore only
         complete once the iterator has been drained — read it after the walk,
-        not before. (``self.warnings`` is the same list, for convenience in a
-        single-threaded caller.)
+        not before.
         """
         if edn_format is None:  # pragma: no cover
             raise AdapterError(
@@ -447,7 +446,6 @@ class OrcbrewAdapter:
 
         warnings: list[str] = []
         meta = self._pack_meta(path, data, warnings)
-        self.warnings = warnings
         return meta, self._records(data, warnings)
 
     # -- meta ----------------------------------------------------------------
@@ -544,10 +542,9 @@ class OrcbrewAdapter:
                     yield self._record(
                         entity, entity_id, type_name, kind, known, warnings
                     )
-                except Exception as exc:  # noqa: BLE001 - one bad entity, not a bad file
-                    warnings.append(
-                        f"{context} could not be mapped and was skipped: {exc}"
-                    )
+                except Exception:  # noqa: BLE001 - one bad entity, not a bad file
+                    logger.warning("Skipped %s", context, exc_info=True)
+                    warnings.append(f"{context} couldn't be read and was skipped.")
 
     def _record(
         self,

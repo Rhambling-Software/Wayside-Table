@@ -218,12 +218,20 @@ async def append(
 ) -> SessionNote:
     """Add *line* to the end of a note, on its own line (the bot's ``/note``).
 
-    Needs no concurrency token: the row is held from here to the save, so
-    nothing already written is replaced (#1663).
+    Needs no concurrency token: the row is held from here to the save, and a
+    note somebody else creates meanwhile is added to, so nothing already
+    written is replaced (#1663).
     """
     note = await _locked_note(db, session.id, audience, actor_id)
     if note is None:
-        return await save(db, session, audience, line, actor_id=actor_id)
+        try:
+            return await save(
+                db, session, audience, line, actor_id=actor_id, check=True
+            )
+        except NoteConflict:
+            note = await _locked_note(db, session.id, audience, actor_id)
+            if note is None:  # pragma: no cover — created, then deleted, at once
+                raise
     content = f"{note.content}\n{line}" if note.content else line
     return await save(db, session, audience, content, actor_id=actor_id)
 

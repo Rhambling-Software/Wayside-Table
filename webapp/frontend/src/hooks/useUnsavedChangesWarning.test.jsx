@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import {
-  UNSAVED_CHANGES_MESSAGE,
   useUnsavedChangesPrompt,
   useUnsavedChangesWarning,
 } from "./useUnsavedChangesWarning.jsx";
@@ -120,7 +119,7 @@ describe("useUnsavedChangesPrompt", () => {
 
     await userEvent.click(screen.getByRole("link", { name: "Leave" }));
 
-    expect(confirmSpy).toHaveBeenCalledWith(UNSAVED_CHANGES_MESSAGE);
+    expect(confirmSpy).toHaveBeenCalledWith("Leave without saving? Your changes on this page are not saved.");
     // The navigation must not have happened — neither the URL nor the page.
     expect(router.state.location.pathname).toBe("/");
     expect(screen.getByLabelText("Notes")).toHaveValue("half a thought");

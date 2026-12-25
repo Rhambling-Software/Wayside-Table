@@ -479,6 +479,27 @@ async def test_two_lines_at_once_are_both_kept(note, how):
     assert saved.content == "Start.\nOne.\nTwo."
 
 
+async def test_a_line_added_to_a_note_made_meanwhile_keeps_both(note, monkeypatch):
+    gm_id, _seen, ((one, session, _), (two, theirs, _)) = note
+    locked = session_note_service._locked_note
+    calls = []
+
+    async def _made_just_after(db, *args):
+        found = await locked(db, *args)
+        calls.append(found)
+        if len(calls) == 1:
+            await session_note_service.save(
+                one, session, "mine", "One.", actor_id=gm_id
+            )
+        return found
+
+    monkeypatch.setattr(session_note_service, "_locked_note", _made_just_after)
+    saved = await session_note_service.append(
+        two, theirs, "mine", "Two.", actor_id=gm_id
+    )
+    assert saved.content == "One.\nTwo."
+
+
 async def test_a_note_is_held_while_a_line_is_added(note, monkeypatch):
     gm_id, _seen, ((one, session, _), (two, theirs, _)) = note
     held, go = asyncio.Event(), asyncio.Event()

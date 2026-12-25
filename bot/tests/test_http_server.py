@@ -647,3 +647,19 @@ async def test_every_route_but_health_needs_the_key(client, mock_bot):
             assert resp.status == 401, f"{method} {path} {headers}"
     mock_bot.dispatch.assert_not_called()
     mock_bot.get_cog.assert_not_called()
+
+
+# ── Bad requests (#1620) ─────────────────────────────────────────────────────
+
+
+async def test_a_key_outside_ascii_is_refused_not_a_500(client):
+    resp = await client.get("/identity", headers={"X-Bot-Key": "k\u00e9y"})
+    assert resp.status == 401
+
+
+@pytest.mark.parametrize(
+    "path", ["/notify", "/test-channel", "/record/start", "/record/stop"]
+)
+async def test_a_body_that_is_not_an_object_is_a_400(client, path):
+    resp = await client.post(path, json=[1], headers={"X-Bot-Key": BOT_API_KEY})
+    assert resp.status == 400

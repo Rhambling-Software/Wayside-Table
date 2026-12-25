@@ -344,7 +344,7 @@ export default function VoteView({
             )}
             {!empty &&
               (leader ? (
-                <Button onClick={() => manage.confirm(leader)}>Confirm {leaderName}</Button>
+                <Button busy={manage.confirming} onClick={() => manage.confirm(leader)}>Confirm {leaderName}</Button>
               ) : (
                 <Button why="No time is ahead yet.">Confirm a time</Button>
               ))}

@@ -12,8 +12,8 @@
  * - **Each row**: the time on the transcript's clock (Q-14: the clock the
  *   events already carry), who, what, and the kind as a word. A moment nobody
  *   could be attached to says "Unclear", faint (SE-071).
- * - **The GM** also sees what they struck, struck through, "struck by you ·
- *   only you see it" (SE-072, IS-242); the server sends a player none.
+ * - **The GM** also sees what they struck, struck through, "struck by a GM ·
+ *   only GMs see it" (SE-072, IS-242); the server sends a player none.
  * - **The table's own business** (`table_admin`: rules calls, a token moved) is
  *   not in the story and not in this list; the Review tab folds it.
  * - It shows the first ten, then "… and N more" and a way to show them.
@@ -124,7 +124,7 @@ export default function EventLog({ session }) {
                     {KIND_WORDS[e.kind] && (
                       <span className={`ev-kind ev-kind--${e.kind}`}>{KIND_WORDS[e.kind]}</span>
                     )}
-                    {struck && <span className="ev-struck">struck by you · only you see it</span>}
+                    {struck && <span className="ev-struck">struck by a GM · only GMs see it</span>}
                   </span>
                 </li>
               );

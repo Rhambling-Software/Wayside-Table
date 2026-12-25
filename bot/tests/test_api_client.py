@@ -18,8 +18,6 @@ from questboard_bot.api_client import (
     RecordingStarted,
     SessionSummaryResponse,
     SessionTimeslotsResponse,
-    UpcomingSession,
-    LinkedUser,
 )
 
 
@@ -52,54 +50,6 @@ SESSION_UUID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 CAMPAIGN_UUID = uuid.UUID("11111111-2222-3333-4444-555555555555")
 SLOT_UUID = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
 NOW = datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc).isoformat()
-
-
-# ── get_upcoming_sessions ─────────────────────────────────────────────────────
-
-
-async def test_get_upcoming_sessions_empty(client, http):
-    http.get.return_value = _mock_resp(200, [])
-    result = await client.get_upcoming_sessions()
-    http.get.assert_called_once_with("/api/bot/sessions/upcoming")
-    assert result == []
-
-
-async def test_get_upcoming_sessions_parses_items(client, http):
-    http.get.return_value = _mock_resp(200, [
-        {
-            "session_id": str(SESSION_UUID),
-            "campaign_id": str(CAMPAIGN_UUID),
-            "campaign_name": "My Campaign",
-            "title": "Session 1",
-            "confirmed_time": NOW,
-            "webhook_url": None,
-        }
-    ])
-    result = await client.get_upcoming_sessions()
-    assert len(result) == 1
-    assert isinstance(result[0], UpcomingSession)
-    assert result[0].session_id == SESSION_UUID
-    assert result[0].campaign_name == "My Campaign"
-
-
-# ── get_linked_users ──────────────────────────────────────────────────────────
-
-
-async def test_get_linked_users(client, http):
-    http.get.return_value = _mock_resp(200, [
-        {
-            "user_id": str(SESSION_UUID),
-            "display_name": "Player One",
-            "discord_user_id": "discord-111",
-        }
-    ])
-    result = await client.get_linked_users(CAMPAIGN_UUID)
-    http.get.assert_called_once_with(
-        f"/api/bot/campaigns/{CAMPAIGN_UUID}/linked-users"
-    )
-    assert len(result) == 1
-    assert isinstance(result[0], LinkedUser)
-    assert result[0].discord_user_id == "discord-111"
 
 
 # ── put_vote ──────────────────────────────────────────────────────────────────

@@ -642,6 +642,7 @@ NOT_A_PAGE = {
         "_generation_snapshot_fields",
         "(tool_id or 'generation').replace('_', ' ')",
     ),
+    ("services/shelf_service.py", "_campaign_sessions", "Session"),
     ("services/shelf_service.py", "_recap", "previous"),
     ("services/shelf_service.py", "_session_label", "session"),
     ("services/shelf_service.py", "_session_ref", "session"),
@@ -666,7 +667,6 @@ NOT_A_PAGE = {
     ("services/wiki_links.py", "visible_links", "link"),
     ("services/shelf_service.py", "_attach_links", "link"),
     ("services/wiki_links.py", "references_for", "Session"),
-    ("tasks/wiki_tasks.py", "_story_chapter", "s"),
 }
 
 #: What a page is usually called in this codebase. A read from one of these

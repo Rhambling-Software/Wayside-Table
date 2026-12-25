@@ -373,8 +373,10 @@ async def deduplicate_extracts(
                         }
                     )
             return result[:_MAX_LORE_DEDUPED_EXTRACTS]
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning(
+            "Lore dedup call failed (%s); merging by title only", type(exc).__name__
+        )
     # Fallback: simple case-insensitive title dedup.
     seen: set[str] = set()
     result = []

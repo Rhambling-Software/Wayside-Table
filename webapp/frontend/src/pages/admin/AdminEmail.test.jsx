@@ -54,7 +54,7 @@ describe("AdminEmail", () => {
     expect(screen.getByText("Set up")).toBeVisible();
   });
 
-  it("saves what was changed", async () => {
+  it("saves what was changed, and takes Saved away once edited again", async () => {
     api.saveNotificationSettings.mockResolvedValue(SETTINGS);
     const user = userEvent.setup();
     renderPage();
@@ -66,6 +66,8 @@ describe("AdminEmail", () => {
     expect(api.saveNotificationSettings).toHaveBeenCalledWith(
       expect.objectContaining({ smtp: expect.objectContaining({ host: "smtp.fastmail.example" }) }),
     );
+    await user.type(screen.getByLabelText("Server"), "x");
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
   it("sends a test with what is typed, and shows the server's own refusal", async () => {

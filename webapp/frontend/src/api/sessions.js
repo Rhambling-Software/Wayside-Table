@@ -101,12 +101,6 @@ export const generateNameOptions = (sessionId, data) =>
     body: JSON.stringify(data),
   });
 
-export const saveCanonicalName = (sessionId, data) =>
-  request(`/api/sessions/${sessionId}/canonical-names`, {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
-
 // ── Time slots ────────────────────────────────────────────────────────────────
 
 export const addTimeslot = (sessionId, proposedTime) =>

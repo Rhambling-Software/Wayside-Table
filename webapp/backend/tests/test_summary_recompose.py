@@ -117,7 +117,9 @@ def _three_events(*, ironroot_problems=()):
     ]
 
 
-async def _seed(db, session, validations, *, summary="The model's own summary."):
+async def _seed(
+    db, session, validations, *, summary="The model's own summary.", **measured
+):
     """A pipeline run, recorded the way process_audio records one."""
     session.transcript = TRANSCRIPT
     session.summary = summary
@@ -125,7 +127,10 @@ async def _seed(db, session, validations, *, summary="The model's own summary.")
         db,
         session,
         record=SummarisationRecord(
-            validations=list(validations), extraction_passes=2, used_beats=True
+            validations=list(validations),
+            extraction_passes=2,
+            used_beats=True,
+            **measured,
         ),
         identities=IDENTITIES,
         model="gemma-4-26b",
@@ -329,12 +334,19 @@ async def test_process_audio_and_a_recompose_send_the_same_compose_request(
 async def test_the_new_run_is_a_corrected_copy_and_the_source_is_untouched(
     db, confirmed_session, gm_user, llm, fanout, wire
 ):
-    run = await _seed(db, confirmed_session, _three_events())
+    run = await _seed(
+        db,
+        confirmed_session,
+        _three_events(),
+        windows_read=3,
+        prompt_truncated=True,
+    )
     source_id = run.id
 
     await _run_job(db, confirmed_session, run, _corrections(run), gm_user=gm_user)
 
     runs = await session_beat_service.list_runs(db, confirmed_session.id)
+    assert (runs[0].windows_read, runs[0].prompt_truncated) == (3, True)
     assert [r.id for r in runs][1] == source_id
     new, source = runs[0], runs[1]
 

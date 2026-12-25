@@ -7,8 +7,10 @@ anything, so these tests are the guarantee the summariser now relies on.
 """
 
 import uuid
+from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -50,6 +52,7 @@ async def _member(
             user_id=user.id,
             platform=PlatformType.discord,
             platform_user_id=discord_id,
+            verified_at=datetime.now(timezone.utc),
         )
     )
     db.add(
@@ -524,3 +527,19 @@ async def test_a_cache_missed_unlinked_speaker_keeps_the_placeholder(
 
     assert identities[uid].label == "Unknown speaker 7999"
     assert identities[uid].role == "unknown"
+
+
+async def test_an_unverified_link_claims_no_track(db: AsyncSession, campaign: Campaign):
+    """Anyone can type an id; only /link proves whose it is."""
+    await _member(
+        db, campaign, discord_id="8001", display_name="ash", character_name="Kira"
+    )
+    link = await db.scalar(
+        select(PlatformLink).where(PlatformLink.platform_user_id == "8001")
+    )
+    link.verified_at = None
+    await db.flush()
+
+    identities = _by_owner(await resolve_speakers(db, campaign.id, {"8001": "Sam"}))
+
+    assert identities["8001"].label == "Sam"

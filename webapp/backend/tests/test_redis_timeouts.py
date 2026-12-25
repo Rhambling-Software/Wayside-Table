@@ -97,7 +97,7 @@ async def test_ready_reports_a_timed_out_redis_as_unavailable(anon_client: Async
         resp = await anon_client.get("/ready")
 
     assert resp.status_code == 503
-    assert "redis" in resp.json()["errors"]
+    assert resp.json()["errors"] == {"redis": "unreachable"}
 
 
 async def test_a_timed_out_redis_leaves_the_relationship_focus_empty():

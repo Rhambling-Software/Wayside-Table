@@ -16,6 +16,7 @@ from app.models.session import SchedulingMode, Session
 from app.models.shelf_reveal import ShelfReveal
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
+from app.services import settings_service
 
 
 def _person(name: str) -> User:
@@ -97,6 +98,31 @@ async def test_a_gm_who_isnt_the_owner_assigns_an_imported_gm_as_a_player(
     assert response.status_code == 201
     assert response.json()["role"] == "player"
     assert await _role(db, campaign, newcomer) == MemberRole.player
+
+
+@pytest.mark.parametrize("who", ["system", "stranger"])
+async def test_a_place_goes_only_to_somebody_the_search_could_offer(
+    gm_client, campaign_with_player, newcomer, db, who
+):
+    campaign = campaign_with_player
+    stub = await _imported_gm(db, campaign)
+    if who == "system":
+        newcomer.is_system = True
+    else:
+        await settings_service.set_setting(
+            db,
+            settings_service.KEY_MEMBER_SEARCH_SCOPE,
+            {"scope": settings_service.MEMBER_SEARCH_SCOPE_PLAYED_WITH},
+        )
+    await db.flush()
+
+    response = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/unlinked-members/{stub.id}/assign",
+        json={"user_id": str(newcomer.id)},
+    )
+
+    assert response.status_code == 404
+    assert await _role(db, campaign, newcomer) is None
 
 
 async def test_the_owner_gives_an_imported_gm_their_role_back(

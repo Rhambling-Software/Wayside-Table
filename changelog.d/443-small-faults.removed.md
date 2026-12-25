@@ -1,0 +1,1 @@
+- **[repo] `scripts/seed_dev.py`**, which nothing used. The demo campaign in `webapp/backend/demo` replaces it.

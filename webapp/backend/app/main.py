@@ -443,23 +443,26 @@ async def readiness_check() -> dict:
     from app import redis_pool
 
     errors: dict[str, str] = {}
+    causes: dict[str, str] = {}  # for the log only
 
     # Check database
     try:
         async with engine.connect() as conn:
             await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=3.0)
     except Exception as exc:
-        errors["db"] = str(exc)
+        errors["db"] = "unreachable"
+        causes["db"] = str(exc)
 
     # Check Redis
     try:
         async with redis_pool.adhoc_client() as r:
             await asyncio.wait_for(r.ping(), timeout=3.0)
     except Exception as exc:
-        errors["redis"] = str(exc)
+        errors["redis"] = "unreachable"
+        causes["redis"] = str(exc)
 
     if errors:
-        logger.warning("Readiness check failed", extra={"errors": errors})
+        logger.warning("Readiness check failed", extra={"errors": causes})
         return JSONResponse(
             status_code=503,
             content={"status": "unavailable", "errors": errors},

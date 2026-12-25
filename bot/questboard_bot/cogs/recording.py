@@ -1772,6 +1772,7 @@ class RecordingCog(commands.Cog, name="Recording"):
 
             audio_dir = Path(self.bot.settings.audio_temp_dir)
             audio_dir.mkdir(parents=True, exist_ok=True)
+            audio_dir.chmod(0o700)
 
             # See the /record start path: one monotonic sample is the session t0.
             started_at = time.monotonic()
