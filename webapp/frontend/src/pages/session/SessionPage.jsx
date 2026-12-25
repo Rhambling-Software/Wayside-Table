@@ -284,15 +284,13 @@ export function useSessionData(id) {
   const [data, setData] = useState({ id: null, session: null, members: null });
   const reader = useAsync(readSession);
   const { run } = reader;
-  // Only the newest read may draw the page. `useAsync` keeps an overtaken
-  // answer out of its own state but still hands it back, so without this a
-  // poll that left before a GM's action and lands after it would put the
-  // old session back: Withdraw, then "Approved" again until the next poll.
-  const newest = useRef(0);
+  // Only the newest read may draw the page: `useAsync` answers an overtaken
+  // one with undefined. Without that a poll that left before a GM's action and
+  // landed after it would put the old session back: Withdraw, then "Approved"
+  // again until the next poll.
   const read = useCallback(() => {
-    const n = ++newest.current;
     return run(id).then((r) => {
-      if (r && n === newest.current) setData(r);
+      if (r) setData(r);
       return r?.session ?? null;
     });
   }, [id, run]);
