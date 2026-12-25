@@ -29,16 +29,24 @@ const parties = vi.hoisted(() => ({
   approveDowntime: vi.fn(),
   createParty: vi.fn(),
   deleteDowntime: vi.fn(),
+  deleteParty: vi.fn(),
+  deleteReputation: vi.fn(),
   fetchDowntime: vi.fn(),
   fetchParties: vi.fn(),
   fetchReputation: vi.fn(),
   leavePartyMember: vi.fn(),
   logDowntime: vi.fn(),
+  recordReputation: vi.fn(),
   restoreDowntime: vi.fn(),
+  restoreReputation: vi.fn(),
   updateDowntime: vi.fn(),
+  updateParty: vi.fn(),
+  updatePartyMember: vi.fn(),
+  updateReputation: vi.fn(),
 }));
 const other = vi.hoisted(() => ({
   fetchCampaign: vi.fn(),
+  fetchLoreEntries: vi.fn(),
   fetchSessions: vi.fn(),
   fetchQuestPages: vi.fn(),
 }));
@@ -48,7 +56,7 @@ const who = vi.hoisted(() => ({ gm: true, user: { id: "u-dana" } }));
 vi.mock("../../api/loot.js", () => loot);
 vi.mock("../../api/maps.js", async (importOriginal) => ({ ...(await importOriginal()), ...maps }));
 vi.mock("../../api/parties.js", () => parties);
-vi.mock("../../api/campaigns.js", () => ({ fetchCampaign: other.fetchCampaign }));
+vi.mock("../../api/campaigns.js", () => ({ fetchCampaign: other.fetchCampaign, fetchLoreEntries: other.fetchLoreEntries }));
 vi.mock("../../api/sessions.js", () => ({ fetchSessions: other.fetchSessions }));
 vi.mock("../../api/planning.js", () => ({ fetchQuestPages: other.fetchQuestPages }));
 vi.mock("../../hooks/useCampaignRole.js", () => ({ useIsGm: () => ({ gm: who.gm, known: true }) }));
@@ -512,6 +520,152 @@ describe("The party, as the GM", () => {
   });
 });
 
+describe("Where the party stands, as the GM (#1667)", () => {
+  const side = () => screen.findByRole("complementary", { name: "Where we stand" });
+
+  it("records a standing with an organization found by name", async () => {
+    other.fetchLoreEntries.mockResolvedValue([{ id: "e-harbour", title: "The Harbour Guild", entry_type: "organization" }]);
+    parties.recordReputation.mockResolvedValue({ id: "r-9" });
+    renderPage();
+    await userEvent.click(within(await side()).getByRole("button", { name: "Add an organization" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where the party stands" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Record it" }));
+    expect(parties.recordReputation).not.toHaveBeenCalled();
+    await userEvent.type(within(dialog).getByLabelText("Organization"), "Harb");
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Choose The Harbour Guild" }));
+    expect(other.fetchLoreEntries.mock.calls.at(-1)[1]).toMatchObject({ entryType: "organization" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Where they stand"), "Liked");
+    await userEvent.type(within(dialog).getByLabelText("What happened"), "Paid the toll");
+    await userEvent.click(within(dialog).getByRole("radio", { name: /This party/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Record it" }));
+    await waitFor(() =>
+      expect(parties.recordReputation).toHaveBeenCalledWith("c-1", {
+        org_entry_id: "e-harbour",
+        party_id: "p-main",
+        level_position: 3,
+        session_id: "s-13",
+        note: "Paid the toll",
+        audience: { kind: "party", party_id: "p-main" },
+      }),
+    );
+    expect(parties.fetchReputation).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts a new line on an organization from where it stands now", async () => {
+    parties.recordReputation.mockResolvedValue({ id: "r-9" });
+    renderPage();
+    await userEvent.click(within(await side()).getByRole("button", { name: "Record a new standing with The Tidewatch Company" }));
+    const dialog = await screen.findByRole("dialog", { name: "The standing with The Tidewatch Company" });
+    expect(within(dialog).queryByLabelText("Organization")).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Where they stand")).toHaveValue("5");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Where they stand"), "Ignored");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Record it" }));
+    await waitFor(() =>
+      expect(parties.recordReputation).toHaveBeenCalledWith("c-1", expect.objectContaining({ org_entry_id: "e-tidewatch", level_position: 4, audience: { kind: "table" } })),
+    );
+  });
+
+  it("changes a line, and leaves who sees it alone unless that was changed", async () => {
+    parties.updateReputation.mockResolvedValue({ id: "r-1" });
+    renderPage();
+    const open = async () => {
+      await userEvent.click(within(await side()).getByRole("button", { name: "Change The Tidewatch Company: Disliked" }));
+      return screen.findByRole("dialog", { name: "Change the standing with The Tidewatch Company" });
+    };
+    let dialog = await open();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Where they stand"), "Hated");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(parties.updateReputation).toHaveBeenCalledWith("c-1", "r-1", { level_position: 6, session_id: "s-13", note: "The ledger" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    dialog = await open();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /GMs only/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(parties.updateReputation.mock.calls.at(-1)[2].audience).toEqual({ kind: "gm" }));
+  });
+
+  it("removes a line, and puts it back", async () => {
+    parties.deleteReputation.mockResolvedValue(null);
+    parties.restoreReputation.mockResolvedValue({ id: "r-1" });
+    renderPage();
+    await userEvent.click(within(await side()).getByRole("button", { name: "Remove The Tidewatch Company: Disliked" }));
+    expect(await screen.findByText("The Tidewatch Company: Disliked was removed")).toBeInTheDocument();
+    expect(parties.deleteReputation).toHaveBeenCalledWith("c-1", "r-1");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(parties.restoreReputation).toHaveBeenCalledWith("c-1", "r-1"));
+  });
+
+  it("says why when it didn't save, and keeps what was typed", async () => {
+    parties.recordReputation.mockRejectedValue(Object.assign(new Error("Choose one of the campaign's levels."), { status: 400 }));
+    renderPage();
+    await userEvent.click(within(await side()).getByRole("button", { name: /Record a new standing/ }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("What happened"), "The toll");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Record it" }));
+    expect(await within(dialog).findByText(/Choose one of the campaign's levels/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("What happened")).toHaveValue("The toll");
+  });
+});
+
+describe("Changing a party, as the GM (#1667)", () => {
+  it("renames it and says where its home is", async () => {
+    parties.updateParty.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Change this party" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change The Lowmoor Irregulars" });
+    const name = within(dialog).getByLabelText(/^Name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, "The Lowmoor Regulars");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Take off Kettlebridge" }));
+    // The campaign's first party stays.
+    expect(within(dialog).queryByRole("button", { name: "Delete the party" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(parties.updateParty).toHaveBeenCalledWith("c-1", "p-main", { name: "The Lowmoor Regulars", home_entry_id: null, lore_entry_id: null }),
+    );
+  });
+
+  it("deletes one nobody has been in, after asking", async () => {
+    parties.deleteParty.mockResolvedValue(null);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "The Tuesday Watch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Change this party" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete the party" }));
+    const sure = await screen.findByRole("dialog", { name: "Delete The Tuesday Watch?" });
+    expect(parties.deleteParty).not.toHaveBeenCalled();
+    parties.fetchParties.mockResolvedValue([MAIN]);
+    await userEvent.click(within(sure).getByRole("button", { name: "Delete the party" }));
+    await waitFor(() => expect(parties.deleteParty).toHaveBeenCalledWith("c-1", "p-watch"));
+    expect(await screen.findByRole("heading", { name: "The Lowmoor Irregulars" })).toBeInTheDocument();
+  });
+
+  it("keeps the record of one somebody has been in", async () => {
+    parties.fetchParties.mockResolvedValue([MAIN, { ...WATCH, members: [member("m-9", WREN, { current: false })] }]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "The Tuesday Watch" }));
+    await userEvent.click(screen.getByRole("button", { name: "Change this party" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete the party" }));
+    expect(screen.queryByRole("dialog", { name: "Delete The Tuesday Watch?" })).not.toBeInTheDocument();
+    expect(screen.getByText("Someone has been in this party, so its record stays.")).toBeInTheDocument();
+  });
+
+  it("corrects someone's place in it, and puts back someone who left", async () => {
+    parties.updatePartyMember.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Change Wren Halloway" }));
+    const dialog = await screen.findByRole("dialog", { name: "Wren Halloway in the party" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("In the party as"), "Companion");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Joined in"), "Session 13");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(parties.updatePartyMember).toHaveBeenCalledWith("c-1", "p-main", "m-2", { role: "companion", joined_session_id: "s-13", note: null }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Put Bastian Crowe back" }));
+    await waitFor(() => expect(parties.updatePartyMember).toHaveBeenLastCalledWith("c-1", "p-main", "m-3", { current: true }));
+  });
+});
+
 describe("The party, as Priya on a phone", () => {
   beforeEach(() => {
     who.gm = false;
@@ -525,6 +679,7 @@ describe("The party, as Priya on a phone", () => {
     expect(screen.queryByRole("button", { name: "Add something" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Move/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Change (this party|Ossian|Wren|The Tide)|Add an organization|standing|Put .* back/ })).not.toBeInTheDocument();
     expect(screen.getByText("Waiting for the GM")).toBeInTheDocument();
   });
 

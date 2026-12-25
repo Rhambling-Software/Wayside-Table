@@ -166,6 +166,11 @@
   gap: var(--sp-2);
 }
 
+.rep__do {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
 .rep__track {
   display: flex;
   flex-wrap: wrap;

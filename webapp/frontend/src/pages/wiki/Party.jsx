@@ -41,6 +41,7 @@ import {
   Banner,
   Busy,
   Button,
+  Choices,
   Chip,
   ChipButton,
   Doc,
@@ -82,16 +83,25 @@ import {
   approveDowntime,
   createParty,
   deleteDowntime,
+  deleteParty,
+  deleteReputation,
   fetchDowntime,
   fetchParties,
   fetchReputation,
   leavePartyMember,
   logDowntime,
+  recordReputation,
   restoreDowntime,
+  restoreReputation,
   updateDowntime,
+  updateParty,
+  updatePartyMember,
+  updateReputation,
 } from "../../api/parties.js";
 import { fetchQuestPages } from "../../api/planning.js";
 import { PARTY, WIKI } from "../../vocabulary.js";
+import { whyNot } from "../../utils/plainError.js";
+import { ArticlePicker } from "../prep/tools/ArticlePicker.jsx";
 import "./Article.css";
 import WhereParty from "./WhereParty.jsx";
 import "./Party.css";
@@ -1117,11 +1127,83 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
 
 /* ── Where we stand ───────────────────────────────────────────────────── */
 
-function Standing({ campaignId, data, failed, retry, party, sessions }) {
+const STANDING_AUDIENCES = [
+  { value: "table", title: "Everyone at the table", description: "Every player and the GMs." },
+  { value: "party", title: "This party", description: "Whoever plays in it, and the GMs." },
+  { value: "gm", title: "GMs only", description: "No player." },
+];
+
+/**
+ * Record where the party stands, or change one that was recorded. `org` is
+ * given when it is about an organization already in the list; `change` when it
+ * corrects a line, which stays with its organization.
+ */
+function StandingForm({ campaignId, party, levels, sessions, org, change, now, onDone, onCancel }) {
+  const [page, setPage] = useState(org ?? null);
+  const [level, setLevel] = useState(String(change?.level_position ?? now ?? ""));
+  const [session, setSession] = useState(change ? change.session_id ?? "" : latestPlayed(sessions)?.id ?? "");
+  const [note, setNote] = useState(change?.note ?? "");
+  const was = change?.audience?.kind ?? "table";
+  const [sees, setSees] = useState(was);
+  const save = useAsync(async () => {
+    const audience = sees === "party" ? { kind: "party", party_id: party.id } : { kind: sees };
+    const body = { level_position: Number(level), session_id: session || null, note: note.trim() || null };
+    if (change) {
+      // Left out when it isn't changed: it may name another party.
+      await updateReputation(campaignId, change.id, sees === was ? body : { ...body, audience });
+    } else {
+      await recordReputation(campaignId, { ...body, org_entry_id: page.id, party_id: party.id, audience });
+    }
+    onDone();
+  });
+  const why = !page ? "Choose the organization." : !level ? "Choose where they stand." : undefined;
+  return (
+    <Form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!why) save.run();
+      }}
+    >
+      {!org && (
+        <ArticlePicker campaignId={campaignId} label="Organization" value={page} onChange={setPage} entryType="organization" />
+      )}
+      <Select
+        label="Where they stand"
+        value={level}
+        onChange={(e) => setLevel(e.target.value)}
+        options={[{ value: "", label: "Choose one" }, ...levels.map((name, i) => ({ value: String(i + 1), label: name }))]}
+      />
+      <SessionSelect sessions={sessions} value={session} onChange={setSession} label="Since" />
+      <Textarea label="What happened" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+      <Choices legend="Who sees it" name="standing-audience" value={sees} onChange={setSees} options={STANDING_AUDIENCES} />
+      {save.failed && <InlineError onRetry={save.retry}>{whyNot(save.error, "save this")}</InlineError>}
+      <FormActions>
+        <Button type="submit" variant="primary" busy={save.busy} why={why}>
+          {change ? "Save" : "Record it"}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </FormActions>
+    </Form>
+  );
+}
+
+function Standing({ campaignId, data, failed, retry, party, sessions, gm, reload }) {
+  // What the form is about: `{}` for a new organization, else `{ org, now }`
+  // for another line on one, or `{ org, change }` for a line to correct.
+  const [writing, setWriting] = useState(null);
+  const removal = useRemoval(
+    (id) => deleteReputation(campaignId, id),
+    (id) => restoreReputation(campaignId, id),
+    reload,
+  );
   const tracks = (data?.tracks ?? []).filter((t) => (t.party_id ? t.party_id === party.id : party.is_main));
   const levels = data?.levels ?? [];
   return (
     <Section title="Where we stand" first>
+      <Removed items={removal.removed} onUndo={removal.undo} />
+      {removal.error && <InlineError>{removal.error}</InlineError>}
       {failed ? (
         <Banner kind="warn" title="Quest Board couldn’t load where the party stands" actions={<Button onClick={retry}>Try again</Button>}>
           Nothing in it has changed.
@@ -1148,12 +1230,71 @@ function Standing({ campaignId, data, failed, retry, party, sessions }) {
                   <span className="faint">{sessionWord(h.session_id, h.session_number, sessions) ?? "Between sessions"}</span>{" "}
                   <b>{h.level}</b>
                   {h.note ? <span className="faint"> · {h.note}</span> : null}
+                  {h.audience && h.audience.kind !== "table" && (
+                    <span className="faint"> · {h.audience.kind === "gm" ? "GMs only" : "The party only"}</span>
+                  )}
+                  {gm && (
+                    <span className="rep__do">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Change ${t.org.title}: ${h.level}`}
+                        onClick={() => setWriting({ org: t.org, change: h })}
+                      >
+                        Change
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Remove ${t.org.title}: ${h.level}`}
+                        onClick={() => removal.drop(h.id, `${t.org.title}: ${h.level}`)}
+                      >
+                        Remove
+                      </Button>
+                    </span>
+                  )}
                 </li>
               ))}
             </ol>
+            {gm && (
+              <Button
+                size="sm"
+                aria-label={`Record a new standing with ${t.org.title}`}
+                onClick={() => setWriting({ org: t.org, now: t.level_position })}
+              >
+                It changed
+              </Button>
+            )}
           </div>
         ))
       )}
+      {gm && data && (
+        <Button size="sm" variant="ghost" onClick={() => setWriting({})}>
+          Add an organization
+        </Button>
+      )}
+      <Modal
+        open={Boolean(writing)}
+        onClose={() => setWriting(null)}
+        title={!writing?.org ? "Where the party stands" : writing.change ? `Change the standing with ${writing.org.title}` : `The standing with ${writing.org.title}`}
+      >
+        {writing && (
+          <StandingForm
+            campaignId={campaignId}
+            party={party}
+            levels={levels}
+            sessions={sessions}
+            org={writing.org}
+            change={writing.change}
+            now={writing.now}
+            onDone={async () => {
+              setWriting(null);
+              await reload();
+            }}
+            onCancel={() => setWriting(null)}
+          />
+        )}
+      </Modal>
     </Section>
   );
 }
@@ -1222,8 +1363,59 @@ function spanText(m, sessions) {
   return parts.join(" · ");
 }
 
+/** Correct someone's place in the party: what they are in it, and since when. */
+function MemberForm({ campaignId, party, member, sessions, onDone, onCancel }) {
+  const [role, setRole] = useState(member.role);
+  const [joined, setJoined] = useState(member.joined?.session_id ?? "");
+  const [note, setNote] = useState(member.note ?? "");
+  const save = useAsync(async () => {
+    await updatePartyMember(campaignId, party.id, member.id, {
+      role,
+      joined_session_id: joined || null,
+      note: note.trim() || null,
+    });
+    onDone();
+  });
+  return (
+    <Form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.run();
+      }}
+    >
+      <Select
+        label="In the party as"
+        value={role}
+        onChange={(e) => setRole(e.target.value)}
+        options={[{ value: "member", label: "A member" }, ...Object.entries(ROLE_WORD).map(([value, label]) => ({ value, label }))]}
+      />
+      <Select
+        label="Joined in"
+        value={joined}
+        onChange={(e) => setJoined(e.target.value)}
+        options={[{ value: "", label: "Before play" }, ...sessions.map((s) => ({ value: s.id, label: sessionName(s) }))]}
+      />
+      <Field label="Note" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+      {save.failed && <InlineError onRetry={save.retry}>{whyNot(save.error, "save this")}</InlineError>}
+      <FormActions>
+        <Button type="submit" variant="primary" busy={save.busy}>
+          Save
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </FormActions>
+    </Form>
+  );
+}
+
 function Members({ campaignId, party, parties, gm, sessions, reload }) {
   const [moving, setMoving] = useState(null);
+  const [changing, setChanging] = useState(null);
+  const putBack = useAsync(async (m) => {
+    await updatePartyMember(campaignId, party.id, m.id, { current: true });
+    await reload();
+  });
   const current = party.members.filter((m) => m.current);
   const former = party.members.filter((m) => !m.current);
   const row = (m) => (
@@ -1244,8 +1436,18 @@ function Members({ campaignId, party, parties, gm, sessions, reload }) {
       </div>
       {gm && m.current && (
         <span className="list__end">
+          <Button size="sm" variant="ghost" onClick={() => setChanging(m)} aria-label={`Change ${memberName(m)}`}>
+            Change
+          </Button>
           <Button size="sm" variant="ghost" onClick={() => setMoving(m)} aria-label={`Move ${memberName(m)}`}>
             Move…
+          </Button>
+        </span>
+      )}
+      {gm && !m.current && (
+        <span className="list__end">
+          <Button size="sm" variant="ghost" busy={putBack.busy} onClick={() => putBack.run(m)} aria-label={`Put ${memberName(m)} back`}>
+            Put back
           </Button>
         </span>
       )}
@@ -1261,6 +1463,22 @@ function Members({ campaignId, party, parties, gm, sessions, reload }) {
           <List>{former.map(row)}</List>
         </>
       )}
+      {putBack.failed && <InlineError>{whyNot(putBack.error, "put them back")}</InlineError>}
+      <Modal open={Boolean(changing)} onClose={() => setChanging(null)} title={changing ? `${memberName(changing)} in the party` : ""}>
+        {changing && (
+          <MemberForm
+            campaignId={campaignId}
+            party={party}
+            member={changing}
+            sessions={sessions}
+            onDone={async () => {
+              setChanging(null);
+              await reload();
+            }}
+            onCancel={() => setChanging(null)}
+          />
+        )}
+      </Modal>
       <Modal open={Boolean(moving)} onClose={() => setMoving(null)} title={moving ? `Move ${memberName(moving)} to another party` : ""}>
         {moving && (
           <MoveForm
@@ -1308,6 +1526,71 @@ function NewPartyForm({ campaignId, onDone, onCancel }) {
   );
 }
 
+/** Rename a party, say where its home is and which page is about it, or delete it. */
+function PartyForm({ campaignId, party, onDone, onDeleted, onCancel }) {
+  const [name, setName] = useState(party.name);
+  const [home, setHome] = useState(party.home ?? null);
+  const [page, setPage] = useState(party.page ?? null);
+  const [sure, setSure] = useState(false);
+  const save = useAsync(async () => {
+    await updateParty(campaignId, party.id, {
+      name: name.trim(),
+      home_entry_id: home?.id ?? null,
+      lore_entry_id: page?.id ?? null,
+    });
+    onDone();
+  });
+  const remove = useAsync(async () => {
+    await deleteParty(campaignId, party.id);
+    onDeleted();
+  });
+  return (
+    <>
+      <Form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) save.run();
+        }}
+      >
+        <Field label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+        <ArticlePicker campaignId={campaignId} label="Home base" value={home} onChange={setHome} />
+        <ArticlePicker campaignId={campaignId} label="The page about it" value={page} onChange={setPage} />
+        {save.failed && <InlineError onRetry={save.retry}>{whyNot(save.error, "save this")}</InlineError>}
+        <FormActions>
+          <Button type="submit" variant="primary" busy={save.busy} why={!name.trim() ? "Give it a name." : undefined}>
+            Save
+          </Button>
+          <Button variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          {!party.is_main && (
+            <Button
+              variant="danger"
+              onClick={() => setSure(true)}
+              why={party.members.length > 0 ? "Someone has been in this party, so its record stays." : undefined}
+            >
+              Delete the party
+            </Button>
+          )}
+        </FormActions>
+      </Form>
+      <Modal
+        open={sure}
+        onClose={() => !remove.busy && setSure(false)}
+        tier="confirm"
+        title={`Delete ${party.name}?`}
+        confirmLabel="Delete the party"
+        confirmVariant="danger"
+        busy={remove.busy}
+        onConfirm={() => remove.run()}
+      >
+        <p style={{ margin: 0 }}>Nobody has been in it. You can’t undo this, but you can make a new party.</p>
+        {remove.failed && <InlineError>{whyNot(remove.error, "delete it")}</InlineError>}
+      </Modal>
+    </>
+  );
+}
+
 /* ── The page ─────────────────────────────────────────────────────────── */
 
 export default function Party() {
@@ -1328,6 +1611,7 @@ export default function Party() {
 
   const [selected, setSelected] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [changing, setChanging] = useState(false);
 
   const all = useMemo(() => parties.data ?? [], [parties.data]);
   const party = all.find((p) => p.id === selected) ?? all.find((p) => p.is_main) ?? all[0] ?? null;
@@ -1455,6 +1739,11 @@ export default function Party() {
                 </ChipButton>
               ))}
             {gm && (
+              <Button size="sm" variant="ghost" onClick={() => setChanging(true)}>
+                Change this party
+              </Button>
+            )}
+            {gm && (
               <Button size="sm" variant="ghost" onClick={() => setAdding(true)}>
                 A new party
               </Button>
@@ -1472,10 +1761,28 @@ export default function Party() {
         {main}
         <aside className="leaf__side" aria-label="Where we stand">
           <SectionBoundary name="Where we stand">
-            <Standing campaignId={campaignId} data={reputation.data} failed={reputation.failed} retry={reputation.reload} party={party} sessions={sessions} />
+            <Standing campaignId={campaignId} data={reputation.data} failed={reputation.failed} retry={reputation.reload} party={party} sessions={sessions} gm={gm} reload={reputation.reload} />
           </SectionBoundary>
         </aside>
       </div>
+      <Modal open={changing} onClose={() => setChanging(false)} title={`Change ${party.name}`}>
+        {changing && (
+          <PartyForm
+            campaignId={campaignId}
+            party={party}
+            onDone={async () => {
+              setChanging(false);
+              await parties.reload();
+            }}
+            onDeleted={async () => {
+              setChanging(false);
+              setSelected(null);
+              await parties.reload();
+            }}
+            onCancel={() => setChanging(false)}
+          />
+        )}
+      </Modal>
       <Modal open={adding} onClose={() => setAdding(false)} title="A new party">
         {adding && (
           <NewPartyForm

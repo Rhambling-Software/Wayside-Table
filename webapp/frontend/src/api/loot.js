@@ -56,9 +56,6 @@ export const restoreLoot = (campaignId, lootId, options = {}) =>
     method: "POST",
   });
 
-export const fetchLootCustody = (campaignId, lootId, options = {}) =>
-  request(`${campaignBase(campaignId)}/loot/${lootId}/custody`, options);
-
 // ── XP ────────────────────────────────────────────────────────────────────
 
 export const fetchXp = (campaignId, options = {}) =>

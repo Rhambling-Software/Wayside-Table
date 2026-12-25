@@ -16,7 +16,6 @@ import {
   fetchGold,
   fetchLedgerTotals,
   fetchLoot,
-  fetchLootCustody,
   fetchSessionGold,
   fetchSessionLoot,
   fetchSessionXp,
@@ -90,11 +89,6 @@ describe("loot API client", () => {
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot/loot-1/restore", {
       method: "POST",
     });
-  });
-
-  it("fetches a loot entry's custody history", () => {
-    fetchLootCustody("campaign-1", "loot-1");
-    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/loot/loot-1/custody", {});
   });
 
   // ── XP ────────────────────────────────────────────────────────────────
