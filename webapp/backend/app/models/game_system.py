@@ -16,7 +16,15 @@ rows are reserved for a future admin-managed custom-system phase.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Text, func, text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,13 +35,14 @@ class GameSystem(Base):
     """A tabletop RPG ruleset campaigns can link to."""
 
     __tablename__ = "game_systems"
+    __table_args__ = (UniqueConstraint("key", name="uq_game_systems_key"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     # Stable machine identifier (e.g. "dnd5e") — used by the seed migration and
     # the test harness's self-healing seed to look rows up idempotently.
-    key: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    key: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     short_name: Mapped[str] = mapped_column(Text, nullable=False)
     publisher: Mapped[str | None] = mapped_column(Text, nullable=True)

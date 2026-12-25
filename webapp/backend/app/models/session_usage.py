@@ -132,7 +132,6 @@ class SessionUsage(Base):
         UUID(as_uuid=True),
         ForeignKey("campaigns.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     """Denormalised from the session so a per-campaign monthly rollup does not
     have to join to get a column that cannot change."""

@@ -41,7 +41,6 @@ class PlatformLink(Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     platform: Mapped[PlatformType] = mapped_column(
         SAEnum(PlatformType, name="platformtype"), nullable=False

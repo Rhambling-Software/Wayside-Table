@@ -41,7 +41,6 @@ class Vote(Base):
         UUID(as_uuid=True),
         ForeignKey("time_slots.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

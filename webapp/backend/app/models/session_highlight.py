@@ -103,7 +103,6 @@ class LineOfTheNightVote(Base):
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     highlight_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

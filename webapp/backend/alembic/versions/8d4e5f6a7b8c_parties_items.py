@@ -611,11 +611,15 @@ def downgrade() -> None:
     # ``parties`` has to be gone before ``parties`` itself can go.
     op.execute("DROP TABLE IF EXISTS trail_stops")
     op.execute("DROP TABLE IF EXISTS map_links")
-    op.execute("ALTER TABLE maps DROP CONSTRAINT IF EXISTS fk_maps_parent_marker_id")
+    op.execute(
+        "ALTER TABLE IF EXISTS maps DROP CONSTRAINT IF EXISTS fk_maps_parent_marker_id"
+    )
     op.execute("DROP TABLE IF EXISTS map_marker_audience_people")
     op.execute("DROP TABLE IF EXISTS map_markers")
     op.execute("DROP TABLE IF EXISTS map_audience_people")
-    op.execute("ALTER TABLE atlases DROP CONSTRAINT IF EXISTS fk_atlases_root_map_id")
+    op.execute(
+        "ALTER TABLE IF EXISTS atlases DROP CONSTRAINT IF EXISTS fk_atlases_root_map_id"
+    )
     op.execute("DROP TABLE IF EXISTS maps")
     op.execute("DROP TABLE IF EXISTS atlas_audience_people")
     op.execute("DROP TABLE IF EXISTS atlases")

@@ -102,7 +102,6 @@ class ContentPack(Base):
         UUID(as_uuid=True),
         ForeignKey("game_systems.id", ondelete="RESTRICT"),
         nullable=False,
-        index=True,
     )
     key: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)

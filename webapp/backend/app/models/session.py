@@ -102,6 +102,20 @@ class Session(Base):
     # the poll_session_reminders minute-loop and the bot upcoming-session endpoint
     # scan for confirmed sessions ordered/filtered by confirmed_time (see #96).
     __table_args__ = (
+        CheckConstraint(
+            "recording_source IS NULL OR recording_source IN ('discord', 'room')",
+            name="ck_sessions_recording_source",
+        ),
+        Index(
+            "ix_sessions_summary_search_vector",
+            "summary_search_vector",
+            postgresql_using="gin",
+        ),
+        Index(
+            "ix_sessions_transcript_search_vector",
+            "transcript_search_vector",
+            postgresql_using="gin",
+        ),
         Index("ix_sessions_status_confirmed_time", "status", "confirmed_time"),
         # Idempotency for recurring-series materialization: at most one session
         # per (series, occurrence date). Partial so it only constrains rows that
@@ -136,7 +150,6 @@ class Session(Base):
         UUID(as_uuid=True),
         ForeignKey("campaigns.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     # "Session 14" (#760, D86): given when the session is created, from the
     # campaign's own counter, and never changed or reused afterwards. A

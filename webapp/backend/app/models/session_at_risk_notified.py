@@ -30,7 +30,6 @@ class SessionAtRiskNotified(Base):
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     confirmed_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False

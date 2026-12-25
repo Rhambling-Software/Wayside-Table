@@ -65,7 +65,6 @@ class ReferenceEntry(Base):
         UUID(as_uuid=True),
         ForeignKey("content_packs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     system_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

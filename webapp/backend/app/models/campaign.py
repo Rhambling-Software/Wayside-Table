@@ -16,8 +16,10 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     ForeignKey,
+    Index,
     Integer,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -88,6 +90,15 @@ class Campaign(Base):
 
     __tablename__ = "campaigns"
     __table_args__ = (
+        Index("ix_campaigns_live", "id", postgresql_where=text("deleted_at IS NULL")),
+        Index(
+            "ix_campaigns_deleted_at",
+            "deleted_at",
+            postgresql_where=text("deleted_at IS NOT NULL"),
+        ),
+        UniqueConstraint(
+            "analytics_share_token", name="uq_campaigns_analytics_share_token"
+        ),
         CheckConstraint(
             "rsvp_nudge_minutes IS NULL OR rsvp_nudge_minutes > 0",
             name="ck_campaigns_rsvp_nudge_minutes",
@@ -147,7 +158,9 @@ class Campaign(Base):
     # how the two are reconciled for display.
     game_system_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("game_systems.id", ondelete="SET NULL"),
+        ForeignKey(
+            "game_systems.id", ondelete="SET NULL", name="fk_campaigns_game_system_id"
+        ),
         nullable=True,
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -306,9 +319,7 @@ class Campaign(Base):
         nullable=False,
         server_default=text("'propose'"),
     )
-    analytics_share_token: Mapped[str | None] = mapped_column(
-        Text, unique=True, nullable=True
-    )
+    analytics_share_token: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_archived: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )

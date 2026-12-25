@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -48,7 +49,7 @@ class RoomRecordingPart(Base):
     filename: Mapped[str | None] = mapped_column(Text, nullable=True)
     content_type: Mapped[str] = mapped_column(Text, nullable=False)
     bytes_received: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, default=0, server_default="0"
+        BigInteger, nullable=False, default=0, server_default=text("0")
     )
     #: A file's whole size, as the browser gave it (#1727). NULL for a
     #: microphone part, and for a part made before this was kept.

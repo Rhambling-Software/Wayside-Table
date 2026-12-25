@@ -178,6 +178,7 @@ class CharacterSheet(Base):
         UUID(as_uuid=True),
         ForeignKey("lore_entries.id", ondelete="CASCADE"),
         nullable=True,
+        index=True,
     )
     definition_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

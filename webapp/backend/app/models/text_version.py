@@ -24,7 +24,12 @@ import uuid
 from datetime import datetime
 from typing import ClassVar
 
-from sqlalchemy import DateTime, ForeignKey, Text
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Text,
+    text,
+)
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
@@ -44,7 +49,10 @@ class TextVersionMixin:
     __mapper_args__ = {"eager_defaults": True}
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
     """The whole text, not a diff: putting a version back must not depend on

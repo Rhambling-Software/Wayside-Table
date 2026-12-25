@@ -7,7 +7,13 @@ at any phase does not lose prior extraction work.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Integer,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -20,7 +26,10 @@ class LoreExtractCache(Base):
     __tablename__ = "lore_extract_cache"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
     )
     session_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -30,7 +39,9 @@ class LoreExtractCache(Base):
     )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     # Raw extracts from this chunk: list of {title, entry_type, description}
-    extracts: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    extracts: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

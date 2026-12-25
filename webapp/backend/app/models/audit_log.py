@@ -38,7 +38,7 @@ class AuditLog(Base):
     )
     # Campaign this event is scoped to, where applicable (None = global/system event).
     # No FK — campaigns can be hard-deleted and the log entry should survive that.
-    campaign_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     # Type of the affected entity, e.g. "campaign"/"user"/"session"/"member".
     target_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     # ID of the affected entity, stored as text (not a FK) so it can reference

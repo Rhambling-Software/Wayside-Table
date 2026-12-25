@@ -138,7 +138,7 @@ class ShelfCard(Base):
     # card survives the pin (SET NULL) so unpinning/deletion keeps prior cards.
     pin_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("shelf_pins.id", ondelete="SET NULL"),
+        ForeignKey("shelf_pins.id", ondelete="SET NULL", name="fk_shelf_cards_pin_id"),
         nullable=True,
         index=True,
     )

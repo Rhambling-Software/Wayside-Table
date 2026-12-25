@@ -9,7 +9,16 @@ newest reveal made to ``screen``. It is display-only.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, Text, func, text
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,9 +32,9 @@ class TableScreen(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     # sha256 of the screen's secret, never the secret.
-    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False)
     # The pairing code: unique while set; cleared when paired.
-    code: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
+    code: Mapped[str | None] = mapped_column(Text, nullable=True)
     code_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -51,6 +60,8 @@ class TableScreen(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_table_screens_token_hash"),
+        UniqueConstraint("code", name="uq_table_screens_code"),
         Index(
             "ix_table_screens_session_live",
             "session_id",

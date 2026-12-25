@@ -44,7 +44,6 @@ class TranscriptSegment(Base):
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
 
     # Position within the session, assigned after the cross-speaker merge. The

@@ -3,7 +3,13 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Text, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -14,6 +20,9 @@ class CampaignStoryline(Base):
     """A living prose narrative that grows one chapter at a time as sessions complete."""
 
     __tablename__ = "campaign_storylines"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", name="campaign_storylines_campaign_id_key"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -22,8 +31,6 @@ class CampaignStoryline(Base):
         UUID(as_uuid=True),
         ForeignKey("campaigns.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
-        index=True,
     )
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_updated_session_id: Mapped[uuid.UUID | None] = mapped_column(

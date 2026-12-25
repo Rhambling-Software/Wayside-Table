@@ -35,7 +35,8 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``f1643a1b2c3d``, when everyone had voted, #1643, which
+    the head is now ``f1666a1b2c3d``, the schema the models describe, #1666,
+    which revises ``f1643a1b2c3d``, when everyone had voted, #1643, which
     revises ``f1794a1b2c3d``, what a transcription found, #1794, which
     revises ``f1740a1b2c3d``, a pack's newer file being read, #1740,
     which revises ``f1672a1b2c3d``, a party that is an audience, #1672,
@@ -57,7 +58,9 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f1643a1b2c3d"]
+    assert list(scripts.get_heads()) == ["f1666a1b2c3d"]
+    assert scripts.get_revision("f1666a1b2c3d").down_revision == "f1643a1b2c3d"
+    assert scripts.get_revision("f1643a1b2c3d").down_revision == "f1794a1b2c3d"
     assert scripts.get_revision("f1794a1b2c3d").down_revision == "f1740a1b2c3d"
     assert scripts.get_revision("f1740a1b2c3d").down_revision == "f1672a1b2c3d"
     assert scripts.get_revision("f1673a1b2c3d").down_revision == "f1597a1b2c3d"

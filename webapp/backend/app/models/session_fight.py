@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -32,6 +33,7 @@ FIGHT_SOURCES: tuple[str, ...] = (FIGHT_QUEST_BOARD, FIGHT_FOUNDRY)
 class SessionFight(Base):
     __tablename__ = "session_fights"
     __table_args__ = (
+        UniqueConstraint("session_id", name="uq_session_fights_session"),
         CheckConstraint(
             _in_list("source", FIGHT_SOURCES), name="ck_session_fights_source"
         ),
@@ -44,7 +46,6 @@ class SessionFight(Base):
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
     )
     source: Mapped[str] = mapped_column(Text, nullable=False)
     foundry_combat_id: Mapped[str | None] = mapped_column(Text, nullable=True)

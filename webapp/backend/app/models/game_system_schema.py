@@ -44,7 +44,6 @@ class GameSystemSchema(Base):
         UUID(as_uuid=True),
         ForeignKey("game_systems.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     # TEXT + CHECK constraint (not a PG enum) so new statuses can be added

@@ -4,7 +4,15 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Integer, Text, func
+from sqlalchemy import (
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Integer,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -33,7 +41,9 @@ class CampaignArc(Base):
     status: Mapped[ArcStatus] = mapped_column(
         SAEnum(ArcStatus, name="arcstatus"), nullable=False, server_default="planned"
     )
-    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sort_order: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     # A soft delete (lane 6, IS-351): Planning's Delete is undone from a
     # banner, not confirmed first (PR-019). Every read leaves a deleted arc out.

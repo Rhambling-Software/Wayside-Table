@@ -22,6 +22,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -115,7 +116,9 @@ class QuestObjective(Base):
         ),
         nullable=False,
     )
-    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     text: Mapped[str] = mapped_column(Text, nullable=False)
     done_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

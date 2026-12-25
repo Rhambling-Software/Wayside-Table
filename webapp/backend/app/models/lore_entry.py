@@ -414,6 +414,7 @@ class LoreSessionAppearance(Base):
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="CASCADE"),
         primary_key=True,
+        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -462,6 +463,7 @@ class LoreEntryOwner(Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
+        index=True,
     )
     owner_role: Mapped[LoreEntryOwnerRole] = mapped_column(
         SAEnum(LoreEntryOwnerRole, name="loreentryownerrole"), nullable=False
@@ -564,7 +566,11 @@ class LoreEntry(Base):
     )
     proposed_for_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        ForeignKey(
+            "lore_entries.id",
+            ondelete="SET NULL",
+            name="fk_lore_entries_proposed_for_entry_id",
+        ),
         nullable=True,
         index=True,
     )
@@ -753,5 +759,15 @@ class LoreEntry(Base):
         cascade="all, delete-orphan", passive_deletes=True
     )
     __table_args__ = (
+        Index(
+            "ix_lore_entries_campaign_live",
+            "campaign_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_lore_entries_deleted_at",
+            "deleted_at",
+            postgresql_where=text("deleted_at IS NOT NULL"),
+        ),
         CheckConstraint(PAGE_AUDIENCE_CHECK_SQL, name="ck_lore_entries_audience_kind"),
     )

@@ -218,3 +218,6 @@ import app.services.session_numbering  # noqa: E402,F401
 # And the one that drops a wiki page's summary when an edit takes away what it
 # was written from (#1646).
 import app.services.wiki_summary  # noqa: E402,F401
+from app.models.server_ownership_offer import (  # noqa: F401
+    ServerOwnershipOffer as ServerOwnershipOffer,
+)

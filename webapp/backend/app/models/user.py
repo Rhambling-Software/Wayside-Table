@@ -110,11 +110,10 @@ class User(Base):
     # Subscribable per-user iCal feed token (issue #107 Phase A). None = feed
     # not yet generated. Rotating (POST /api/me/calendar-feed) revokes the old
     # URL immediately since lookups are by exact token match.
-    calendar_feed_token: Mapped[str | None] = mapped_column(
-        Text, unique=True, nullable=True
-    )
+    calendar_feed_token: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
+        UniqueConstraint("calendar_feed_token", name="uq_users_calendar_feed_token"),
         UniqueConstraint("oidc_sub", "oidc_issuer", name="uq_users_oidc_sub_issuer"),
         CheckConstraint(
             "pronouns IS NULL OR char_length(pronouns) <= 40",

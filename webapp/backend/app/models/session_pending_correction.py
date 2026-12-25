@@ -27,7 +27,6 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
-    Index,
     Text,
     UniqueConstraint,
     text,
@@ -54,7 +53,10 @@ class SessionPendingCorrection(Base):
     __tablename__ = "session_pending_corrections"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
     )
     session_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -123,5 +125,4 @@ class SessionPendingCorrection(Base):
             "action",
             name="uq_session_pending_corrections_beat_action",
         ),
-        Index("ix_session_pending_corrections_session", "session_id"),
     )

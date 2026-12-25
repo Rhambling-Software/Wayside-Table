@@ -38,8 +38,11 @@ class LorePersonalNote(Base):
         UUID(as_uuid=True),
         ForeignKey("lore_entries.id", ondelete="CASCADE"),
         nullable=False,
+        index=True,
     )
-    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    body: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

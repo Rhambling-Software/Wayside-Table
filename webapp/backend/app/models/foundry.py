@@ -30,6 +30,9 @@ from app.database import Base
 
 class FoundryWorld(Base):
     __tablename__ = "foundry_worlds"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", name="uq_foundry_worlds_campaign_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -38,7 +41,6 @@ class FoundryWorld(Base):
         UUID(as_uuid=True),
         ForeignKey("campaigns.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
     )
     world_id: Mapped[str] = mapped_column(Text, nullable=False)
     world_title: Mapped[str] = mapped_column(Text, nullable=False)
@@ -130,6 +132,9 @@ class FoundrySessionClock(Base):
 
 class FoundryToken(Base):
     __tablename__ = "foundry_tokens"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_foundry_tokens_token_hash"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -146,7 +151,7 @@ class FoundryToken(Base):
         nullable=False,
         index=True,
     )
-    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False)
     foundry_user_id: Mapped[str] = mapped_column(Text, nullable=False)
     foundry_user_name: Mapped[str] = mapped_column(Text, nullable=False)
     paired_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -372,7 +377,6 @@ class FoundrySuggestion(Base):
         UUID(as_uuid=True),
         ForeignKey("campaign_characters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     # What the suggestion is about, stable across reports: the Foundry item's

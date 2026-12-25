@@ -51,7 +51,6 @@ class WikiEvent(Base):
         UUID(as_uuid=True),
         ForeignKey("campaigns.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     lore_entry_id: Mapped[uuid.UUID] = mapped_column(

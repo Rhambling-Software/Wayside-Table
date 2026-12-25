@@ -56,7 +56,6 @@ class GenerationResult(Base):
         UUID(as_uuid=True),
         ForeignKey("campaigns.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     tool_id: Mapped[str] = mapped_column(Text, nullable=False)
     params: Mapped[dict] = mapped_column(

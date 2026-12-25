@@ -139,7 +139,6 @@ class CampaignCharacter(Base):
             name="ck_campaign_characters_foundry_link_source",
         ),
         Index("ix_campaign_characters_campaign_user", "campaign_id", "user_id"),
-        Index("ix_campaign_characters_campaign", "campaign_id"),
         Index(
             "uq_campaign_characters_one_active",
             "campaign_id",
