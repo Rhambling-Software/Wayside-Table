@@ -1106,7 +1106,7 @@ async def _structured_ollama(
         target=target,
         whole=whole,
     )
-    return data.get("response", "").strip()
+    return (data.get("response") or "").strip()
 
 
 async def _structured_llamacpp(

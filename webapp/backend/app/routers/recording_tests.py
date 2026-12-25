@@ -404,6 +404,11 @@ async def stop_recording_test(
             detail=await _unreachable(db),
         ) from exc
     if resp.status_code == 200:
+        # The bot can hand the audio over before it has answered here, so the
+        # row is read again, and a test that has moved on is left as it is.
+        await db.refresh(test, with_for_update=True)
+        if test.status != TEST_RECORDING:
+            return await _out(db, test)
         now = datetime.now(timezone.utc)
         recording_test_service.stamp(test, TEST_RECORDING, stopped_early=True)
         recording_test_service.stamp(test, TEST_HANDING_OVER, started=now)

@@ -24,7 +24,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app_setting import AppSetting
@@ -543,6 +543,37 @@ async def test_stop_early_asks_the_bot_to_stop_only_this_test(
         "test_id": str(test.id),
     }
     assert test.stages["recording"]["stopped_early"] is True
+
+
+async def test_stopping_does_not_undo_a_handoff_that_landed_first(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """The bot can hand the audio over before it answers the stop (#1628)."""
+    await _bot_ready(db, campaign)
+    test = await _test(db, campaign, gm_user)
+    bot = _bot_answers(200, {"stopped": True})
+    answer = bot.post.return_value
+
+    async def _handed_over_first(*args, **kwargs):
+        await db.execute(
+            update(RecordingTest)
+            .where(RecordingTest.id == test.id)
+            .values(status="transcribing")
+            .execution_options(synchronize_session=False)
+        )
+        return answer
+
+    bot.post = AsyncMock(side_effect=_handed_over_first)
+    with patch(CACHED, AsyncMock(return_value=None)), patch(
+        "httpx.AsyncClient", return_value=bot
+    ):
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/recording-tests/{test.id}/stop"
+        )
+
+    assert resp.json()["status"] == "transcribing"
+    await db.refresh(test)
+    assert test.status == "transcribing"
 
 
 async def test_the_list_is_the_kept_runs_and_any_still_running(

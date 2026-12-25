@@ -4792,36 +4792,39 @@ async def _summarise_and_publish(
             # A quote of somebody erased since the transcript was saved (#1582).
             # Held until these rows are committed, so an erasure either has
             # been seen here or finds them.
-            await member_erasure.lock(db, session.campaign_id)
-            await db.refresh(session, ["erasure_notes"])
-            highlights = await _without_erased_quotes(
-                db, session, highlights, all_segments, identities
-            )
-
-            # Delete-then-reinsert, but never over the GM's own work
-            # (#397). The delete was previously by session_id alone,
-            # so a reprocess destroyed hand-edited rows, approved
-            # rows, and any highlight the GM had added manually —
-            # silently, and with no way to get them back.
-            await db.execute(
-                _delete(SessionHighlight).where(
-                    SessionHighlight.session_id == session.id,
-                    SessionHighlight.approved.is_(False),
-                    SessionHighlight.edited_by_id.is_(None),
+            # In a savepoint: a database error here must not take the finished
+            # summary with it (#1628).
+            async with db.begin_nested():
+                await member_erasure.lock(db, session.campaign_id)
+                await db.refresh(session, ["erasure_notes"])
+                highlights = await _without_erased_quotes(
+                    db, session, highlights, all_segments, identities
                 )
-            )
-            for h in highlights:
-                db.add(
-                    SessionHighlight(
-                        session_id=session.id,
-                        campaign_id=session.campaign_id,
-                        kind=HighlightKind(h["kind"]),
-                        speaker=h.get("speaker"),
-                        text=h["text"],
-                        timestamp_ref=h.get("timestamp_ref"),
-                        approved=False,
+
+                # Delete-then-reinsert, but never over the GM's own work
+                # (#397). The delete was previously by session_id alone,
+                # so a reprocess destroyed hand-edited rows, approved
+                # rows, and any highlight the GM had added manually —
+                # silently, and with no way to get them back.
+                await db.execute(
+                    _delete(SessionHighlight).where(
+                        SessionHighlight.session_id == session.id,
+                        SessionHighlight.approved.is_(False),
+                        SessionHighlight.edited_by_id.is_(None),
                     )
                 )
+                for h in highlights:
+                    db.add(
+                        SessionHighlight(
+                            session_id=session.id,
+                            campaign_id=session.campaign_id,
+                            kind=HighlightKind(h["kind"]),
+                            speaker=h.get("speaker"),
+                            text=h["text"],
+                            timestamp_ref=h.get("timestamp_ref"),
+                            approved=False,
+                        )
+                    )
             logger.info(
                 "process_audio: extracted %d highlights (session=%s)",
                 len(highlights),

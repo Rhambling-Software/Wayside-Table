@@ -234,6 +234,7 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
         asr_provider=None,
         asr_model="",
         vocabulary=(),
+        losses=None,
         asr_campaign_address=False,
     ):
         calls["session"] = (tracks, endpoint_url, api_key, language)

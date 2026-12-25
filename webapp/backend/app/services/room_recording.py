@@ -185,11 +185,12 @@ INPUT_FORMATS = {
     "mp3": "mp3",
     "wav": "wav",
     "flac": "flac",
+    "aac": "aac",
 }
 
 #: What ``format_name`` ffprobe may report for a pinned input.
 ALLOWED_FORMAT_NAMES = frozenset(
-    {"matroska", "webm", "ogg", "mov", "mp4", "m4a", "mp3", "wav", "flac"}
+    {"matroska", "webm", "ogg", "mov", "mp4", "m4a", "mp3", "wav", "flac", "aac"}
 )
 
 
@@ -201,7 +202,26 @@ def input_format(path: Path) -> str:
             "Quest Board couldn't read the recording. Check that it plays, then "
             "try again."
         )
+    if fmt == "mp4" and _is_raw_aac(path):
+        return "aac"
     return fmt
+
+
+def _is_raw_aac(path: Path) -> bool:
+    """Whether *path* is a bare AAC stream, as an ``.aac`` file usually is.
+
+    Browsers send ``audio/aac`` for it and for AAC in an MP4 file, so both are
+    stored as ``.m4a`` (#1628). The first bytes tell them apart: an ADTS frame,
+    or the ID3 tag that can come before one. Neither demuxer opens other files.
+    """
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(3)
+    except OSError:
+        return False
+    return head == b"ID3" or (
+        len(head) >= 2 and head[0] == 0xFF and head[1] & 0xF6 == 0xF0
+    )
 
 
 def input_args(path: Path, fmt: str | None = None) -> list[str]:

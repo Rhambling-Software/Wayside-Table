@@ -880,6 +880,8 @@ def build_seam(monkeypatch, tmp_path) -> dict:
     _FAKE_ROWS[str(session_id)] = row
     captured["session"] = row
 
+    from contextlib import asynccontextmanager
+
     class _Db:
         async def get(self, model, pk):
             return row
@@ -903,7 +905,9 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         async def rollback(self):
             pass
 
-    from contextlib import asynccontextmanager
+        @asynccontextmanager
+        async def begin_nested(self):
+            yield
 
     @asynccontextmanager
     async def _session():

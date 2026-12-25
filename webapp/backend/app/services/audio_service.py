@@ -566,6 +566,39 @@ async def transcribe_track(
     return segments
 
 
+#: The most audio one request carries when silence trimming is off (#1628).
+#: Thirty minutes at three times real time fits the ten-minute deadline.
+_WHOLE_TRACK_MAX_SECONDS = 30 * 60.0
+
+
+def _is_long_track(track: Track) -> bool:
+    try:
+        return _wav_duration_seconds(track.path) > _WHOLE_TRACK_MAX_SECONDS
+    except UNREADABLE_WAV:
+        return False  # sent whole, for the server to refuse
+
+
+def _measured_speech_seconds(track: Track) -> float | None:
+    """How much speech *track* holds by the default thresholds, or None when it
+    can't be measured."""
+    from app.services import settings_service
+
+    try:
+        total = _wav_duration_seconds(track.path)
+        stderr = _run_silencedetect(
+            track.path,
+            settings_service.VAD_DEFAULT_NOISE_FLOOR_DB,
+            settings_service.VAD_DEFAULT_MIN_SILENCE_MS,
+        )
+    except (*UNREADABLE_WAV, subprocess.SubprocessError) as exc:
+        log.warning(
+            "Could not measure the speech of %r: %s", track.label, type(exc).__name__
+        )
+        return None
+    spans = compute_speech_spans(parse_silencedetect(stderr, total), total)
+    return sum(end - start for start, end in spans)
+
+
 async def transcribe_session(
     tracks: list[Track],
     endpoint_url: str,
@@ -576,6 +609,7 @@ async def transcribe_session(
     asr_model: str = "",
     asr_campaign_address: bool = False,
     vocabulary: tuple[str, ...] = (),
+    losses: TranscriptionLosses | None = None,
 ) -> list[dict]:
     """Transcribe every per-speaker track and merge the results.
 
@@ -626,11 +660,38 @@ async def transcribe_session(
     share of the endpoint, and the cap is what stops a second session joining
     it.
 
+    ## Long tracks (#1628)
+
+    A track longer than ``_WHOLE_TRACK_MAX_SECONDS`` is cut into overlapping
+    windows of that length. A four-hour track in one request had ten minutes to
+    come back, which a slow GPU cannot meet, so the session failed every time.
+    Nothing is trimmed: every second is still sent. *losses* collects the
+    windows that had to be left out.
+
     Raises RuntimeError on Whisper errors, or if a track with real speech comes
     back with nothing.
     """
+    losses = TranscriptionLosses() if losses is None else losses
     segments: list[dict] = []
     for track in tracks:
+        if _is_long_track(track):
+            cut, _total, _sent = await transcribe_track_vad(
+                track,
+                endpoint_url,
+                api_key,
+                min_silence_ms=None,
+                language=language,
+                # A pinned language is certain; there is nothing to detect.
+                language_probe_seconds=float("inf") if language else 0.0,
+                asr_provider=asr_provider,
+                asr_model=asr_model,
+                asr_campaign_address=asr_campaign_address,
+                max_span_seconds=_WHOLE_TRACK_MAX_SECONDS,
+                vocabulary=vocabulary,
+                losses=losses,
+            )
+            segments.extend(cut)
+            continue
         segments.extend(
             await transcribe_track(
                 track,
@@ -643,16 +704,22 @@ async def transcribe_session(
                 vocabulary=vocabulary,
             )
         )
+    losses.judge()
 
-    # A track with no segments used to be tolerated here, on the reasoning that
-    # somebody who joined voice and never spoke is normal. That is no longer the
-    # shape of what reaches this point: silent tracks are dropped before
-    # transcription now (#348), so everything sent had audible speech in it and
-    # a speaker who comes back with nothing was skipped, not quiet (#343).
-    #
-    # No per-track speech duration is available on this path — the whole track
-    # went to the server — so any absence is treated as the failure it now is.
-    check_every_speaker_was_transcribed(tracks, segments)
+    # Silent tracks are dropped before transcription (#348), so a speaker who
+    # comes back with nothing was usually skipped by the server, not quiet
+    # (#343). Usually: one cough is enough to keep a track, and that player must
+    # not fail the session for everyone else (#1628). So the tracks that came
+    # back empty, and only those, are measured, and judged as the trimmed path
+    # judges its own.
+    heard = {s["track_owner_id"] for s in segments}
+    speech: dict[str, float] = {}
+    for track in tracks:
+        if track.owner_id not in heard:
+            seconds = await asyncio.to_thread(_measured_speech_seconds, track)
+            if seconds is not None:
+                speech[track.owner_id] = seconds
+    check_every_speaker_was_transcribed(tracks, segments, speech)
 
     log.info(
         "Session transcription complete: %d segments across %d speaker(s)",
@@ -677,6 +744,12 @@ async def transcribe_session(
 
 _SILENCE_START_RE = re.compile(r"silence_start:\s*(-?[\d.]+)")
 _SILENCE_END_RE = re.compile(r"silence_end:\s*(-?[\d.]+)")
+
+
+def _reply_text(value) -> str:
+    """One text value out of a model's answer: ``""`` for null or anything that
+    is not text, so an odd answer never fails the call it came from (#1628)."""
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _wav_duration_seconds(wav_path: Path) -> float:
@@ -1475,8 +1548,8 @@ async def transcribe_track_vad(
     endpoint_url: str,
     api_key: str = "",
     *,
-    min_silence_ms: int,
-    noise_floor_db: int,
+    min_silence_ms: int | None,
+    noise_floor_db: int = 0,
     padding_ms: int = _VAD_PADDING_MS,
     language: str | None = None,
     language_probe_seconds: float = 0.0,
@@ -1506,15 +1579,21 @@ async def transcribe_track_vad(
     nearer to it (:func:`split_oversized_spans`). ``None``, which is what the
     bundled server produces, leaves the spans exactly as VAD computed them.
 
+    *min_silence_ms* of ``None`` looks for no silence and sends the whole track,
+    cut only by *max_span_seconds* (#1628).
+
     *losses* counts the clips given up on across a session, and its owner judges
     them once every track is in. Without one this track is judged on its own.
     """
     judged_here = losses is None
     losses = TranscriptionLosses() if losses is None else losses
     total = _wav_duration_seconds(track.path)
-    stderr = _run_silencedetect(track.path, noise_floor_db, min_silence_ms)
-    silences = parse_silencedetect(stderr, total)
-    spans = compute_speech_spans(silences, total, padding_ms)
+    if min_silence_ms is None:
+        spans = [(0.0, total)]
+    else:
+        stderr = _run_silencedetect(track.path, noise_floor_db, min_silence_ms)
+        silences = parse_silencedetect(stderr, total)
+        spans = compute_speech_spans(silences, total, padding_ms)
 
     kept = sum(b - a for a, b in spans)
     ratio = (kept / total) if total else 0.0
@@ -1748,8 +1827,8 @@ async def transcribe_with_optional_vad(
     """Select the transcribe path based on the VAD config.
 
     When *vad_cfg* is ``None`` or disabled it calls :func:`transcribe_session`
-    and returns its segments with ``(segments, None, None)`` — no ffmpeg, no
-    cutting, no reduction metrics. When enabled it delegates to
+    and returns its segments with ``(segments, None, None)`` — no trimming, no
+    reduction metrics, and no cutting unless a track is very long. When enabled it delegates to
     :func:`transcribe_session_vad` and returns
     ``(segments, original_seconds, kept_seconds)``.
 
@@ -1762,7 +1841,7 @@ async def transcribe_with_optional_vad(
     — the configured adapter, its model, and the campaign's proper nouns (#355)
     — and reach every request either branch makes, down to each individual VAD
     span. *losses* is filled in with the clips that had to be left out (#1609);
-    without voice detection there are none, as a refused track ends the run.
+    without voice detection only a track long enough to be cut has any.
 
     ## Why a provider limit can force the trimmed path on
 
@@ -1782,8 +1861,8 @@ async def transcribe_with_optional_vad(
     quietly. It is not the same thing the toggle asks for: silence trimming is
     a cost optimisation, this is a hard requirement of the endpoint, and
     conflating them would leave an operator unable to turn off something they
-    never turned on. **It does mean ffmpeg is required on this path**, which it
-    was not before — see OPERATIONS.md.
+    never turned on. **It does mean ffmpeg is required on this path**
+    — see OPERATIONS.md.
     """
     provider = resolve_asr_provider(
         endpoint_url,
@@ -1860,6 +1939,7 @@ async def transcribe_with_optional_vad(
         asr_model=asr_model,
         asr_campaign_address=asr_campaign_address,
         vocabulary=vocabulary,
+        losses=losses,
     )
     return segments, None, None
 
@@ -5056,13 +5136,18 @@ def _normalize_for_match(s: str) -> str:
     return " ".join(s.split()).lower()
 
 
+class _UnreadableHighlights(ValueError):
+    """The model answered a window with something that is not JSON."""
+
+
 def _parse_highlights_json(raw: str) -> dict:
     """Parse the model's highlights response defensively.
 
     Delegates to the shared tolerant parser (``llm_service.repair_json_object``),
     which handles markdown fences, surrounding prose, and structural damage such
-    as a truncated tail or an extra closing brace. Returns ``{}`` on total parse
-    failure — never raises.
+    as a truncated tail or an extra closing brace. Raises
+    ``_UnreadableHighlights`` when nothing can be read, so that window counts as
+    failed instead of as one with nothing memorable in it (#1628).
 
     A truncated response is *accepted* here (repaired), because a partial list of
     quotes is still useful and every quote is independently substring-validated
@@ -5074,16 +5159,14 @@ def _parse_highlights_json(raw: str) -> dict:
     endpoint that silently ignores its JSON grammar went unnoticed for a full
     release cycle. The response itself is never logged — only its size.
     """
-    if not raw:
-        return {}
-    parsed, repaired = repair_json_object(raw)
+    parsed, repaired = repair_json_object(raw) if raw else (None, False)
     if parsed is None:
         log.warning(
             "extract_highlights: response was not parseable as JSON (%d chars) — "
             "this is a parse failure, NOT an empty result",
-            len(raw),
+            len(raw or ""),
         )
-        return {}
+        raise _UnreadableHighlights("the response was not JSON")
     if repaired:
         log.warning(
             "extract_highlights: response was structurally invalid (%d chars) and "
@@ -5326,9 +5409,10 @@ async def extract_highlights(
     failed_windows = 0
 
     async def _call(prompt: str) -> tuple[list[dict], list[dict]] | None:
-        """One LLM call for one excerpt. ``None`` on a parse failure or an
-        empty answer (both legitimate, neither a retry candidate);
-        ``ContextWindowExceededError`` propagates so the caller can retry."""
+        """One LLM call for one excerpt. ``None`` when the model found nothing;
+        an answer that can't be read raises, and so counts as a failed window
+        (#1628). ``ContextWindowExceededError`` propagates so the caller can
+        retry."""
         raw = await generate_structured_text(
             prompt,
             target,
@@ -5744,9 +5828,9 @@ async def extract_lore_from_chunk(
     for item in items:
         if not isinstance(item, dict):
             continue
-        title = (item.get("title") or "").strip()
-        entry_type = (item.get("entry_type") or "concept").strip()
-        description = (item.get("description") or "").strip()
+        title = _reply_text(item.get("title"))
+        entry_type = _reply_text(item.get("entry_type")) or "concept"
+        description = _reply_text(item.get("description"))
         if title:
             result.append(
                 {"title": title, "entry_type": entry_type, "description": description}
@@ -5781,9 +5865,9 @@ async def deduplicate_extracts(
             for item in items:
                 if not isinstance(item, dict):
                     continue
-                title = (item.get("title") or "").strip()
-                entry_type = (item.get("entry_type") or "concept").strip()
-                description = (item.get("description") or "").strip()
+                title = _reply_text(item.get("title"))
+                entry_type = _reply_text(item.get("entry_type")) or "concept"
+                description = _reply_text(item.get("description"))
                 if title:
                     result.append(
                         {
@@ -5848,13 +5932,13 @@ async def match_extracts_to_lore(
     for item in items:
         if not isinstance(item, dict):
             continue
-        title = (item.get("title") or "").strip()
-        body = (item.get("body") or "").strip()
+        title = _reply_text(item.get("title"))
+        body = _reply_text(item.get("body"))
         if not title or not body:
             continue
         result.append(
             {
-                "entry_type": (item.get("entry_type") or "concept").strip(),
+                "entry_type": _reply_text(item.get("entry_type")) or "concept",
                 "title": title,
                 "body": body,
                 "proposed_for_entry_id": item.get("proposed_for_entry_id"),
@@ -6465,8 +6549,8 @@ async def generate_session_titles(
             title = value.strip()
             description = ""
         elif isinstance(value, dict):
-            title = (value.get("title") or "").strip()
-            description = (value.get("description") or "").strip()
+            title = _reply_text(value.get("title"))
+            description = _reply_text(value.get("description"))
         else:
             continue
         key = title.lower()
@@ -6592,7 +6676,7 @@ async def _summarise_ollama(
         prompt=prompt,
         record=record,
     )
-    return data.get("response", "").strip()
+    return _reply_text(data.get("response"))
 
 
 async def _summarise_llamacpp(
@@ -6732,7 +6816,7 @@ async def _summarise_openai(
         prompt=prompt,
         record=record,
     )
-    return choices[0]["message"]["content"].strip()
+    return _reply_text((choices[0].get("message") or {}).get("content"))
 
 
 # ── Campaign Q&A ──────────────────────────────────────────────────────────────
@@ -6943,7 +7027,7 @@ async def _qa_ollama(
         json_mode=False,
         target=target,
     )
-    return data.get("response", "").strip(), usage.truncated
+    return _reply_text(data.get("response")), usage.truncated
 
 
 async def _qa_llamacpp(
@@ -6987,7 +7071,9 @@ async def _qa_llamacpp(
         json_mode=False,
         target=target,
     )
-    return choices[0]["message"]["content"].strip(), usage.truncated
+    return _reply_text(
+        (choices[0].get("message") or {}).get("content")
+    ), usage.truncated
 
 
 async def _qa_anthropic(
@@ -7072,7 +7158,9 @@ async def _qa_openai(
         json_mode=False,
         target=target,
     )
-    return choices[0]["message"]["content"].strip(), usage.truncated
+    return _reply_text(
+        (choices[0].get("message") or {}).get("content")
+    ), usage.truncated
 
 
 # ── Connection tests ───────────────────────────────────────────────────────────
@@ -7162,7 +7250,7 @@ async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
-    text = data.get("response", "").strip()
+    text = _reply_text(data.get("response"))
     if not text and data.get("thinking"):
         return _TEST_LLM_REASONING_ONLY_REPLY
     return text

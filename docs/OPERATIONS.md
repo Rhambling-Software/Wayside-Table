@@ -295,8 +295,11 @@ Quest Board handles this itself, and you don't need to configure anything:
   that loses more than a quarter of its spans **fails the run** rather than
   producing a transcript that is quietly missing a third of the evening.
 
-**ffmpeg is required on this path**, which it wasn't when trimming was off. It
-is present in the worker image; this only matters if you run the worker
+With trimming off, a track longer than thirty minutes is also sent in
+overlapping windows, whatever the provider accepts, so each request can finish
+within its time limit. Nothing is trimmed from it.
+
+**ffmpeg is required for all of this.** It is present in the worker image; this only matters if you run the worker
 somewhere custom.
 
 A track's spans are cut twenty-five at a time by one ffmpeg process, not one
