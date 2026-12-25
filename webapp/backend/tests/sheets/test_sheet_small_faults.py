@@ -23,7 +23,7 @@ from app.services import (
     sheet_service,
     sheet_values,
 )
-from app.sheets import evaluator, legacy
+from app.sheets import evaluator, expr, legacy
 from app.sheets.importers import pathbuilder
 from app.sheets.validator import validate
 from tests.sheets.test_pathbuilder_import import (
@@ -263,18 +263,18 @@ def test_too_many_repeated_fields_are_counted_not_made(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "expr",
+    "src",
     [
         "sum(@list[*], sum(@list[*], sum(@list[*], row.n)))",
         "any(@list[*], any(@list[*], any(@list[*], row.n > 5)))",
         'sum(@list[*], count(@list[*], join(@list[*].n, "") == "x"))',
     ],
 )
-def test_a_costly_expression_ends_soon(expr):
+def test_a_costly_expression_ends_soon(src):
     d = _definition(
         {
             "list": {"type": "rows", "row": {"n": {"type": "int"}}},
-            "huge": {"type": "computed", "expr": expr},
+            "huge": {"type": "computed", "expr": src},
         }
     )
     began = time.perf_counter()
@@ -282,6 +282,16 @@ def test_a_costly_expression_ends_soon(expr):
     assert time.perf_counter() - began < 20
     assert out["values"]["huge"] is None
     assert {"path": "huge", "code": "runtime"} in out["errors"]
+
+
+def test_one_expression_has_the_same_limits():
+    many = {"data": {"list": [{"n": 1}] * 400}}
+    out = expr.evaluate_in_context("sum(@list[*], sum(@list[*], row.n))", many)
+    assert out == 160_000
+    costly = "sum(@list[*], sum(@list[*], sum(@list[*], row.n)))"
+    assert expr.evaluate_in_context(costly, many) is None
+    long = {"data": {"t": "x" * 15_000}}
+    assert expr.evaluate_in_context("concat(@t, @t)", long) is None
 
 
 def test_each_evaluation_has_its_own_allowance():
@@ -339,6 +349,67 @@ async def test_elsewhere_a_typed_level_is_the_gms(api, world, db, made):
     assert read["level_held"] is None
     r = await _patch(api, "dana", world, read, data={"level": 9})
     assert r.status_code == 200 and r.json()["data"]["level"] == 9
+
+
+async def test_no_other_way_round_raises_a_held_level(api, world, db):
+    row, sheet = await _priyas(api, world, db, kind="pathbuilder")
+    lift = {"modifiers": [{"target": "level", "value": "3"}]}
+    add = {"field": "inventory", "kind": "item", "name": "Crown", "overrides": lift}
+    r = await _patch(api, "priya", world, sheet, entries={"add": [add]})
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == sheet_service.LEVEL_HELD
+    url = f"{_base(world)}/sheets/{sheet['id']}"
+    r = await api("priya", "POST", f"{url}/entries", json=add)
+    assert r.status_code in (403, 422), r.text
+    # An ordinary row is theirs to add.
+    add = {"field": "inventory", "kind": "item", "name": "Rope"}
+    r = await _patch(api, "priya", world, sheet, entries={"add": [add]})
+    assert r.status_code == 200, r.text
+    sheet = r.json()
+    mine = next(e for e in sheet["entries"] if e["name"] == "Rope")
+    r = await _patch(
+        api,
+        "priya",
+        world,
+        sheet,
+        entries={"update": [{"id": mine["id"], "overrides": lift}]},
+    )
+    assert r.status_code == 403, r.text
+
+    # The GM takes a level away: putting back the version before is theirs.
+    sheet = await _read(api, "dana", world, sheet)
+    high = await db.scalar(
+        select(CharacterSheetVersion)
+        .where(CharacterSheetVersion.sheet_id == row.id)
+        .order_by(CharacterSheetVersion.number.desc())
+        .limit(1)
+    )
+    r = await _patch(api, "dana", world, sheet, data={"level": 4})
+    assert r.status_code == 200, r.text
+    low = await db.scalar(
+        select(CharacterSheetVersion)
+        .where(CharacterSheetVersion.sheet_id == row.id)
+        .order_by(CharacterSheetVersion.number.desc())
+        .limit(1)
+    )
+
+    async def put_back(who, version):
+        now = await _read(api, "dana", world, sheet)
+        return await api(
+            who,
+            "POST",
+            f"{url}/versions/{version.id}/restore",
+            json={"expected_version": now["version"]},
+        )
+
+    r = await put_back("priya", high)
+    assert r.status_code == 403, r.text
+    assert (await _read(api, "dana", world, sheet))["data"]["level"] == 4
+    r = await put_back("dana", high)
+    assert r.status_code == 200 and r.json()["data"]["level"] == 6
+    # Down is allowed.
+    r = await put_back("priya", low)
+    assert r.status_code == 200 and r.json()["data"]["level"] == 4
 
 
 # ── Levels and the campaign's history ────────────────────────────────────────

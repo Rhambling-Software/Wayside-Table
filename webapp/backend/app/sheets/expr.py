@@ -523,24 +523,21 @@ def tokenize(src: str, repeat: RepeatBinding | None = None) -> list[Token]:
 
 
 class TooMuchWork(Exception):
-    """Past :data:`MAX_WORK` or :data:`MAX_TEXT`. Only an environment that
-    counts (``work_left``: a sheet's) raises it, and catches it."""
+    """Past :data:`MAX_WORK` or :data:`MAX_TEXT`, by an environment's own
+    ``work_left``. What evaluates (a sheet, :func:`evaluate_in_context`)
+    catches it."""
 
 
 def _spend(env: Any, steps: int) -> None:
-    left = getattr(env, "work_left", None)
-    if left is None:
-        return
-    env.work_left = left - steps
+    env.work_left -= steps
     if env.work_left < 0:
         raise TooMuchWork
 
 
 def _made(env: Any, text: str) -> str:
-    if getattr(env, "work_left", None) is not None:
-        if len(text) > MAX_TEXT:
-            raise TooMuchWork
-        _spend(env, len(text) // 100)
+    if len(text) > MAX_TEXT:
+        raise TooMuchWork
+    _spend(env, len(text) // 100)
     return text
 
 
@@ -1390,6 +1387,7 @@ class ContextEnv:
         self.ext = dict(context.get("ext") or {})
         self.fields = dict(context.get("fields") or {})
         self._has = {(h.get("kind"), h.get("slug")) for h in context.get("has") or []}
+        self.work_left = MAX_WORK
 
     def get(self, path: str) -> Any:
         return self.data.get(path)
@@ -1414,7 +1412,8 @@ class ContextEnv:
 def evaluate_in_context(src: str, context: Mapping[str, Any] | None = None) -> Any:
     """Compile and evaluate one expression the way an expression fixture
     does; raises the first ``ExprError`` (compile errors, then name checks
-    in pre-order). The result is normalised."""
+    in pre-order). The result is normalised; None past the limits on work
+    and text, as any other that can't be worked out."""
     context = context or {}
     env = ContextEnv(context)
     repeat = context.get("repeat")
@@ -1431,4 +1430,7 @@ def evaluate_in_context(src: str, context: Mapping[str, Any] | None = None) -> A
     )
     if problems:
         raise problems[0]
-    return normalise(expr.evaluate(env, dict(locals_) if locals_ else None))
+    try:
+        return normalise(expr.evaluate(env, dict(locals_) if locals_ else None))
+    except TooMuchWork:
+        return None

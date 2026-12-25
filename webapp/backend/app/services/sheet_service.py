@@ -1910,6 +1910,34 @@ def level_held(ctx: Ctx) -> str | None:
     return path if path in ctx.fields else None
 
 
+async def _hold_level(db: AsyncSession, change: Change) -> None:
+    """Refuse a change that raises a level this reader can't type, whichever
+    way it does: a row may carry a modifier of the level, and an old version
+    may be from a higher one (D415). Down is allowed: a level taken early is
+    put back that way."""
+    ctx, sheet = change.ctx, change.ctx.sheet
+    held = level_held(ctx)
+    if held is None:
+        return
+
+    async def level(state: Mapping[str, Any]) -> Any:
+        resolved = await resolve_entries(db, ctx.campaign.id, state["entries"])
+        return (run(ctx, state, resolved).get("values") or {}).get(held)
+
+    now = _state(sheet)
+    then = {
+        **now,
+        "data": change.data,
+        "entries": change.entries,
+        "overrides": change.overrides,
+    }
+    before, after = await level(now), await level(then)
+    if after != before and not (
+        sheet_values._number(after) and sheet_values._number(before) and after < before
+    ):
+        raise SheetError(LEVEL_HELD, 403)
+
+
 async def patch_sheet(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> dict:
     """Route #5: autosave. Raises :class:`SheetChanged` for a stale
     ``expected_version`` (the router answers 409 with ``current``)."""
@@ -1939,6 +1967,7 @@ async def patch_sheet(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> di
     if body.get("entries"):
         await change.entries_patch(db, body["entries"])
     change.raise_problems()
+    await _hold_level(db, change)
     if not change.changed:
         return await sheet_out(db, ctx)
     summary = body.get("summary_hint") or "; ".join(change.summary)
@@ -1977,6 +2006,7 @@ async def add_entry(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> dict
             )
     await change.add_entry(db, {**body, "field": field}, "entry")
     change.raise_problems()
+    await _hold_level(db, change)
     resolved, evaluation = await _save(
         db, ctx, change, kind="save", summary="; ".join(change.summary)
     )
@@ -2080,6 +2110,7 @@ async def restore(
             if _plays(ctx.roster, user_id, ctx.entry, ctx.sheet)
         ],
     )
+    await _hold_level(db, change)
     resolved, evaluation = await _save(
         db, ctx, change, kind="restore", summary=f"Put back version {version.number}"
     )

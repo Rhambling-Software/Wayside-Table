@@ -774,8 +774,8 @@ async def approve_draft(
     if staged_rows:
         updates["sidebar_fields"] = list(target.sidebar_fields or []) + staged_rows
 
-    # A draft that is only a stat block: written first, so one that no longer
-    # fits is refused with the draft still there (#1710).
+    # A draft that is only a stat block: one that no longer fits is refused
+    # with the draft still there (#1710).
     only_stats = (
         bool(draft.current_stats)
         and proposal is None
@@ -784,19 +784,23 @@ async def approve_draft(
             for field, value in updates.items()
         )
     )
-    if only_stats:
-        missed = await _write_staged_stats(
-            db, target, draft.current_stats, editor_id, strict=True
-        )
-        if missed:
-            raise StatsDontFitError(missed)
-
     # A merge's text and everything it moves are saved together or not at all
     # (#1594), so the text waits for the commit below.
     body_changed = body != target.body
-    updated = await lore_service.update_lore_entry(
-        db, target, updates, editor_id=editor_id, commit=not merging
-    )
+    if only_stats:
+        async with db.begin_nested():
+            updated = await lore_service.update_lore_entry(
+                db, target, updates, editor_id=editor_id, commit=False
+            )
+            missed = await _write_staged_stats(
+                db, updated, draft.current_stats, editor_id, strict=True
+            )
+            if missed:  # nothing is written
+                raise StatsDontFitError(missed)
+    else:
+        updated = await lore_service.update_lore_entry(
+            db, target, updates, editor_id=editor_id, commit=not merging
+        )
 
     # Stat-block drafts (#142, #145) also stage the block's values. Since lane
     # 11 PR 7 they are written into the page's **sheet** (made if there is

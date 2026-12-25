@@ -213,3 +213,10 @@ describe("totality", () => {
     }
   });
 });
+
+it("limits what one expression may cost (#1707)", () => {
+  const list = Array.from({ length: 400 }, () => ({ n: 1 }));
+  expect(evaluateInContext("sum(@list[*], sum(@list[*], row.n))", { data: { list } })).toBe(160000);
+  expect(evaluateInContext("sum(@list[*], sum(@list[*], sum(@list[*], row.n)))", { data: { list } })).toBeNull();
+  expect(evaluateInContext("concat(@t, @t)", { data: { t: "x".repeat(15000) } })).toBeNull();
+});

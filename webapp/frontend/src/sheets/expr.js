@@ -583,18 +583,17 @@ export function walk(root) {
 export const MAX_WORK = 200_000;
 export const MAX_TEXT = 20_000;
 
-/** Past MAX_WORK or MAX_TEXT. Only an environment that counts (`workLeft`: a
- * sheet's) throws it, and catches it. */
+/** Past MAX_WORK or MAX_TEXT, by an environment's own `workLeft`. What
+ * evaluates (a sheet, `evaluateInContext`) catches it. */
 class TooMuchWork extends Error {}
 
 function spend(env, steps) {
-  if (typeof env.workLeft !== "number") return;
   env.workLeft -= steps;
   if (env.workLeft < 0) throw new TooMuchWork();
 }
 
 function made(env, text) {
-  if (typeof env.workLeft === "number" && text.length >= 100) {
+  if (text.length >= 100) {
     const characters = Array.from(text).length; // as Python counts them
     if (characters > MAX_TEXT) throw new TooMuchWork();
     spend(env, Math.floor(characters / 100));
@@ -1258,6 +1257,7 @@ export class ContextEnv {
         .filter(isObject)
         .map((h) => JSON.stringify([own(h, "kind"), own(h, "slug")])),
     );
+    this.workLeft = MAX_WORK;
   }
 
   get(path) {
@@ -1284,7 +1284,7 @@ export class ContextEnv {
 
 /** Compile and evaluate one expression the way an expression fixture does;
  * throws the first `ExprError` (compile errors, then name checks in
- * pre-order). The result is normalised. */
+ * pre-order). The result is normalised; null past the limits on work and text. */
 export function evaluateInContext(src, context = null) {
   const ctx = isObject(context) ? context : {};
   const env = new ContextEnv(ctx);
@@ -1297,5 +1297,10 @@ export function evaluateInContext(src, context = null) {
   const expr = compileExpr(src, { repeat: binding, bound });
   const problems = checkNames(expr, { tables: env.tables, rankFields: env.rankFields(), scales: env.scales });
   if (problems.length) throw problems[0];
-  return normalise(expr.evaluate(env, locals ? { ...locals } : null));
+  try {
+    return normalise(expr.evaluate(env, locals ? { ...locals } : null));
+  } catch (e) {
+    if (e instanceof TooMuchWork) return null;
+    throw e;
+  }
 }
