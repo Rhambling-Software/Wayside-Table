@@ -1,6 +1,8 @@
 """Shared slowapi rate-limiter instance."""
 
 import hashlib
+import hmac
+import json
 from ipaddress import ip_address
 
 from fastapi import Request
@@ -66,6 +68,24 @@ def get_user_rate_limit_key(request: Request) -> str:
     if cookie:
         return "user:" + hashlib.sha256(cookie.encode()).hexdigest()[:32]
     return get_rate_limit_key(request)
+
+
+def get_discord_sender_key(request: Request) -> str:
+    """Per person a bot request is for: every one of them comes from the bot's
+    address, so one limit was shared by the whole server (#1665).
+
+    Keyed with the app's secret, not only hashed: the limiter writes the key to
+    the log when a limit is reached, and a Discord id is easy to guess, so a
+    plain hash would say who sent an anonymous message. Read after the request's
+    body, which FastAPI has parsed by then."""
+    from app.config import settings
+
+    try:
+        sender = json.loads(getattr(request, "_body", b""))["discord_user_id"]
+    except (ValueError, KeyError, TypeError):
+        return get_rate_limit_key(request)
+    key = hmac.new(settings.secret_key.encode(), f"discord:{sender}".encode(), "sha256")
+    return "discord:" + key.hexdigest()[:32]
 
 
 limiter = Limiter(key_func=get_rate_limit_key)

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import AwareDatetime, BaseModel, field_validator
 
 from app.services.audience_service import AudienceIn
 
@@ -280,6 +280,13 @@ class ThreadRow(ThreadSummary):
 class ThreadList(BaseModel):
     threads: list[ThreadRow]
     next_cursor: str | None = None
+
+
+class ThreadRead(BaseModel):
+    """How far the reader has read: the ``created_at`` of the newest post the
+    page showed them."""
+
+    up_to: AwareDatetime | None = None
 
 
 class ThreadOut(ThreadSummary):

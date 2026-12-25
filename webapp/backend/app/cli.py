@@ -36,10 +36,14 @@ async def _db_preflight() -> None:
             ).fetchall()
         ]
         revision_rows = (
-            await db.execute(
-                text("select version_num from alembic_version order by version_num")
-            )
-        ).fetchall()
+            (
+                await db.execute(
+                    text("select version_num from alembic_version order by version_num")
+                )
+            ).fetchall()
+            if "alembic_version" in public_table_names
+            else []
+        )
         revisions = [row[0] for row in revision_rows]
         user_count = (
             await db.scalar(text("select count(*) from users"))
@@ -76,7 +80,12 @@ async def _db_preflight() -> None:
         )
         sys.exit(1)
     if not public_table_names:
-        print("ERROR: No public tables found in database.", file=sys.stderr)
+        print(
+            "ERROR: No public tables found in database. On a new install, start the "
+            "stack with `docker compose up -d`: it creates them. Otherwise check "
+            "that DATABASE_URL names the right database.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     print("Database preflight passed.")

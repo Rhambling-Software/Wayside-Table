@@ -5711,8 +5711,10 @@ they never had), and each post's `is_new` is judged against it (#1020).
 
 ### `POST /api/discussions/{thread_id}/read`
 
-Marks the thread read for the caller, up to now (the page calls it once, when it
-shows the thread). No body. Idempotent. **Response `204`.** **`404`** for a
+Marks the thread read for the caller (the page calls it when it shows the
+thread). **Request body, optional:** `{ "up_to": "datetime | null" }`, the
+`created_at` of the newest post shown, with a time zone: a post after it stays
+unread. Without it, up to now. Idempotent. **Response `204`.** **`404`** for a
 thread the caller can't see, the same as `GET`. Only the caller's own position
 moves.
 

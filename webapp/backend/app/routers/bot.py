@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enqueue import enqueue
 from app.auth.dependencies import require_bot_auth
 from app.database import get_db
-from app.limiter import limiter
+from app.limiter import get_discord_sender_key, limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
@@ -2392,7 +2392,7 @@ class BotSafetySubmissionRequest(BaseModel):
     response_model=SafetySubmissionSent,
     status_code=status.HTTP_201_CREATED,
 )
-@limiter.limit("30/hour")
+@limiter.limit("30/hour", key_func=get_discord_sender_key)
 async def bot_safety_submission(
     request: Request,
     data: BotSafetySubmissionRequest,

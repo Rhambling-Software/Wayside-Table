@@ -1127,8 +1127,22 @@ async def _mark_read(
     )
 
 
-async def mark_read(db: AsyncSession, ctx: ThreadContext) -> None:
-    await _mark_read(db, ctx.viewer.user_id, ctx.thread.id, utcnow())
+async def mark_read(
+    db: AsyncSession, ctx: ThreadContext, up_to: datetime | None = None
+) -> None:
+    """Read up to *up_to*, the newest post the page showed, so one that came
+    after it stays unread (#1665); without it, up to now. Never less than was
+    read before, and never the future."""
+    now = utcnow()
+    if up_to is not None:
+        before = await db.scalar(
+            select(DiscussionRead.read_at).where(
+                DiscussionRead.user_id == ctx.viewer.user_id,
+                DiscussionRead.thread_id == ctx.thread.id,
+            )
+        )
+        now = min(now, max(up_to, before or up_to))
+    await _mark_read(db, ctx.viewer.user_id, ctx.thread.id, now)
     await db.commit()
 
 
@@ -1220,7 +1234,10 @@ async def reply(
     await db.flush()
     if note:
         db.add_all(_people_for(note, post_id=post.id))
-    ctx.thread.last_post_at = now
+    if note is None:
+        # A GM's note for fewer people doesn't move the thread: everyone else
+        # would see it jump with nothing new in it (#1665).
+        ctx.thread.last_post_at = now
     await db.flush()
     await _mark_read(db, ctx.viewer.user_id, ctx.thread.id, now)
     await telling.replied(db, ctx.thread, ctx.audience, post, note, ctx.roster)
@@ -1467,6 +1484,15 @@ async def delete_post(
         ctx.thread.answer_post_id = None
         await db.flush()
     await db.delete(post)
+    await db.flush()
+    # The thread goes back to where its newest post puts it (#1665). A note for
+    # fewer people never moved it.
+    ctx.thread.last_post_at = await db.scalar(
+        select(func.max(DiscussionPost.created_at)).where(
+            DiscussionPost.thread_id == ctx.thread.id,
+            DiscussionPost.audience_kind.is_(None),
+        )
+    )
     await db.commit()
 
 
@@ -1546,6 +1572,11 @@ async def make_canon(
         raise _invalid(
             "Only a marked answer, or a confirmed rumour, can be made canon."
         )
+    # Held until the article and the post are saved together, so two GMs at once
+    # don't add it twice (#1665).
+    await db.refresh(
+        post, attribute_names=["canon_lore_entry_id"], with_for_update=True
+    )
     if post.canon_lore_entry_id is not None:
         raise DiscussionError(409, "This is canon already.")
 
@@ -1580,7 +1611,7 @@ async def make_canon(
         body = f"{wiki_text.escape_markers(post.body)}[^{label}]\n\n{footnote}"
         if header is not None:
             body = f"{header}\n{body}\n:::"
-        entry = await lore_service.create_lore_entry(
+        entry = await lore_service.create_lore_entry_draft(
             db,
             thread.campaign_id,
             ctx.viewer.user_id,
@@ -1622,11 +1653,13 @@ async def make_canon(
             entry,
             {"body": new_body},
             editor_id=ctx.viewer.user_id,
+            commit=False,
         )
     post.canon_lore_entry_id = entry.id
     post.canon_at = utcnow()
     post.canon_by = ctx.viewer.user_id
     await db.commit()
+    await lore_service.enqueue_lore_entry_summary(entry)
     return entry.id
 
 

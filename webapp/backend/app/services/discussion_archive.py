@@ -203,6 +203,8 @@ async def export_threads(
             thread_audience["member_keys"] = [member_key[thread.audience_user_id]]
         out.append(
             {
+                # What a page's footnotes call it (#1657), and only that.
+                "id": str(thread.id),
                 "kind": thread.kind,
                 "title": thread.title,
                 "created_at": _iso(thread.created_at),
@@ -224,6 +226,7 @@ async def export_threads(
                 "locked_at": _iso(thread.locked_at),
                 "posts": [
                     {
+                        "id": str(p.id),
                         "author": who(p.author_id, p.imported_author),
                         "body": p.body,
                         "created_at": _iso(p.created_at),
@@ -245,6 +248,14 @@ async def export_threads(
             }
         )
     return out
+
+
+def old_id(raw: dict) -> uuid.UUID | None:
+    """The id a row had where the archive was made; older archives have none."""
+    try:
+        return uuid.UUID(str(raw.get("id")))
+    except ValueError:
+        return None
 
 
 def _narrowed(kind) -> str:
@@ -280,10 +291,13 @@ async def import_threads(
     *,
     session_by_key: dict,
     lore_by_key: dict,
+    moved: dict[tuple[str, uuid.UUID], uuid.UUID] | None = None,
 ) -> int:
     """Add the archive's threads to the new campaign, inside the caller's
     transaction. Returns how many came in. Anything malformed is skipped, as
-    the rest of the import does."""
+    the rest of the import does. *moved* is told each thread's and post's new
+    id, for the pages' footnotes (``wiki_links.move_footnotes``)."""
+    moved = {} if moved is None else moved
     now = datetime.now(timezone.utc)
     count = 0
     for raw in _threads_of(threads):
@@ -334,6 +348,8 @@ async def import_threads(
             last_post_at=_parse(raw.get("last_post_at")) or created,
         )
         db.add(thread)
+        if (old := old_id(raw)) is not None:
+            moved["thread", old] = thread.id
         made: list[DiscussionPost] = []
         by_place: dict[int, DiscussionPost] = {}
         for i, (place, p) in enumerate(posts):
@@ -358,6 +374,8 @@ async def import_threads(
                 created_at=_parse(p.get("created_at")) or created,
             )
             made.append(post)
+            if (old := old_id(p)) is not None:
+                moved["post", old] = post.id
             if i:
                 by_place[place] = post
         # The posts need the thread's row, and the answer needs the posts'.

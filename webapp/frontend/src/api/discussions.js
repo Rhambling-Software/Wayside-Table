@@ -64,11 +64,12 @@ export async function fetchThread(threadId, options = {}) {
 /**
  * Mark a thread read (`POST /api/discussions/{id}/read`, #1163). The page
  * calls it once, when the thread is shown. A failure is swallowed: not being
- * able to clear the dot must never break the thread.
+ * able to clear the dot must never break the thread. `upTo` is when the newest
+ * post on the page was written: one that came since stays unread (#1665).
  */
-export async function markThreadRead(threadId, campaignId) {
+export async function markThreadRead(threadId, campaignId, upTo) {
   try {
-    await request(`/api/discussions/${threadId}/read`, { method: "POST" });
+    await request(`/api/discussions/${threadId}/read`, json("POST", { up_to: upTo ?? null }));
     announceRead(campaignId);
   } catch {
     // The thread stays unread; the page is fine.

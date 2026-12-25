@@ -551,6 +551,19 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
         return
 
     cards = await list_cards(db, session.id, include_removed=True)
+    if not _pins_arriving(pins, smap, key_here, cards):
+        return
+    # Something to put on it: one request at a time, and against the shelf as
+    # the one before left it, or two opening it at once each add the card
+    # (#1665). The same lock as :func:`add_card`'s.
+    await db.execute(
+        select(Session.id)
+        .where(Session.id == session.id)
+        .with_for_update(key_share=True)
+    )
+    for card in cards:
+        db.expire(card)
+    cards = await list_cards(db, session.id, include_removed=True)
     arriving = _pins_arriving(pins, smap, key_here, cards)
     for pin, card in arriving:
         if card is not None:
@@ -576,8 +589,7 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
         )
         db.add(new_card)
 
-    if arriving:
-        await db.commit()
+    await db.commit()
 
 
 #: A card :func:`_pins_arriving` would make, standing in for it while the rest
@@ -957,7 +969,12 @@ IN_THE_TRASH = "This page is in the trash. Restore it first."
 
 
 async def add_card(
-    db: AsyncSession, session: Session, payload: ShelfCardCreate, user_id: uuid.UUID
+    db: AsyncSession,
+    session: Session,
+    payload: ShelfCardCreate,
+    user_id: uuid.UUID,
+    *,
+    commit: bool = True,
 ) -> ShelfCard:
     """Add a card to *session*'s shelf, capturing a self-sufficient snapshot.
 
@@ -969,6 +986,8 @@ async def add_card(
     (D318): ``copy_number`` is one past the highest the session has, taken-off
     copies included, and its HP starts fresh. If the GM had taken that card off the shelf, adding it again
     puts it back as it was (filed in ``scene_id`` when one is given).
+
+    With *commit* off the caller commits, and keeps its own locks until then.
     """
     # One add at a time per session: two at once would both find the card (or
     # the next copy number) free, and one would fail on the unique index (#1640).
@@ -1010,8 +1029,9 @@ async def add_card(
             put_back(existing)
             if payload.scene_id is not None:
                 existing.scene_id = scene_id
-            await db.commit()
-            await db.refresh(existing)
+            if commit:
+                await db.commit()
+                await db.refresh(existing)
         return existing
 
     if payload.card_kind == SHELF_CARD_KIND_GENERATION:
@@ -1054,6 +1074,9 @@ async def add_card(
         created_by=user_id,
     )
     db.add(card)
+    if not commit:
+        await db.flush()
+        return card
     await db.commit()
     await db.refresh(card)
     return card
@@ -1470,7 +1493,14 @@ async def copy_cards_from(
     source_cards = await list_cards(db, source_session_id)
     existing = await list_cards(db, target_session.id, include_removed=True)
     have_lore = {c.lore_entry_id for c in existing if c.lore_entry_id}
-    have_rule = {c.reference_entry_id for c in existing if c.reference_entry_id}
+    # A rule can have copies (D318): as many come over as the source has more of.
+    rules_here: dict[uuid.UUID, int] = {}
+    last_copy: dict[uuid.UUID, int] = {}
+    for c in existing:
+        if c.reference_entry_id:
+            rid = c.reference_entry_id
+            rules_here[rid] = rules_here.get(rid, 0) + 1
+            last_copy[rid] = max(last_copy.get(rid, 0), c.copy_number or 1)
     have_gen = {c.generation_result_id for c in existing if c.generation_result_id}
 
     went_off = [c for c in existing if c.off_with_pin]
@@ -1484,10 +1514,13 @@ async def copy_cards_from(
         if back is not None:
             went_off.remove(back)
             put_back(back)
+            if back.reference_entry_id:
+                rules_here[back.reference_entry_id] -= 1
             continue
         if sc.lore_entry_id and sc.lore_entry_id in have_lore:
             continue
-        if sc.reference_entry_id and sc.reference_entry_id in have_rule:
+        if rules_here.get(sc.reference_entry_id):
+            rules_here[sc.reference_entry_id] -= 1
             continue
         if sc.generation_result_id and sc.generation_result_id in have_gen:
             continue
@@ -1501,6 +1534,9 @@ async def copy_cards_from(
                 snapshot=sc.snapshot,
                 position=sc.position or {},
                 tonight_notes=sc.tonight_notes,
+                # Added to the article already: not a second time (#1665).
+                notes_harvested_at=sc.notes_harvested_at,
+                copy_number=last_copy.get(sc.reference_entry_id, 0) + 1,
                 scene_id=sc.scene_id,
                 created_by=user_id,
             )
@@ -1508,7 +1544,9 @@ async def copy_cards_from(
         if sc.lore_entry_id:
             have_lore.add(sc.lore_entry_id)
         if sc.reference_entry_id:
-            have_rule.add(sc.reference_entry_id)
+            last_copy[sc.reference_entry_id] = (
+                last_copy.get(sc.reference_entry_id, 0) + 1
+            )
         if sc.generation_result_id:
             have_gen.add(sc.generation_result_id)
 

@@ -194,7 +194,7 @@ export default function Thread() {
       if (sig === marked.current) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       marked.current = sig;
-      markThreadRead(threadId, t.campaign_id);
+      markThreadRead(threadId, t.campaign_id, t.posts.at(-1)?.created_at);
     },
     [threadId],
   );

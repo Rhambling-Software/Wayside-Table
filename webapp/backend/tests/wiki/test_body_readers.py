@@ -63,6 +63,9 @@ PAGE_TEXT_RAW = {
         "merge_edit (the model gets the table's view)"
     ),
     ("services/draft_service.py", "approve_draft", "target"): "merge_edit",
+    ("services/import_service.py", "import_campaign", "entry"): (
+        "its footnotes' ids, rewritten in place and stored back"
+    ),
     ("services/draft_service.py", "_accept_suggestion", "target"): (
         "merge_edit, as the player who suggested it (lane 8 PR 2a)"
     ),

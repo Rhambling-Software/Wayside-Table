@@ -154,6 +154,49 @@ def footnote(line: str) -> re.Match[str] | None:
     return _FOOTNOTE.match(line.rstrip(" \t"))
 
 
+_TYPED_HISTORY = re.compile(
+    r"^(thread|post|session):([0-9a-fA-F-]{32,36})((?:@\S+)?)\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def moved_footnote(
+    found: re.Match[str], moved: dict[tuple[str, uuid.UUID], uuid.UUID]
+) -> str | None:
+    """A :func:`footnote` that names a session, thread or post of another
+    campaign, naming this one's instead. *moved* is ``(kind, old id)`` to the
+    new id. One that isn't in it is its words alone. ``None`` for a footnote
+    that names none of the three."""
+    target = _TYPED_HISTORY.match(found.group(2).strip())
+    if target is None:
+        return None
+    kind, old, at, said = target.groups()
+    try:
+        new = moved.get((kind.lower(), uuid.UUID(old)))
+    except ValueError:
+        new = None
+    if new is None:
+        text = said.strip() or "A reference that was not copied."
+    else:
+        text = f"{kind}:{new}{at} {said}".rstrip()
+    return f"[^{found.group(1)}]: {text}"
+
+
+def move_footnotes(text: str, moved: dict[tuple[str, uuid.UUID], uuid.UUID]) -> str:
+    """*text* from another campaign with its footnotes as
+    :func:`moved_footnote` has them, and otherwise as it was."""
+    if "[^" not in text:
+        return text
+    lines = wiki_text.normalise(text).split("\n")
+    fenced = wiki_text._fenced(lines)
+    out = []
+    for i, line in enumerate(lines):
+        found = None if fenced[i] else footnote(line)
+        out.append((found and moved_footnote(found, moved)) or line)
+    new = "\n".join(out)
+    return text if new == wiki_text.normalise(text) else new
+
+
 def _scan(text: str | None):
     """Each footnote and link in *text*, in order, as ``(line index,
     footnote match, link match)`` with one of the two matches None.

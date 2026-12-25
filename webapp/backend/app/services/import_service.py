@@ -100,7 +100,12 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.audience import AUDIENCE_KINDS
+from app.models.audience import (
+    AUDIENCE_GM,
+    AUDIENCE_KINDS,
+    AUDIENCE_PARTY,
+    AUDIENCE_TABLE,
+)
 from app.models.campaign import (
     LINE_OF_THE_NIGHT_MODES,
     Campaign,
@@ -358,10 +363,17 @@ def _appearances_of(row: dict):
 
 def _alias_audience(wire: object) -> dict | None:
     """A former name's audience as an export carried it, or ``None`` (the GMs'
-    only) for none or anything that isn't an audience."""
-    if isinstance(wire, dict) and wire.get("kind") in AUDIENCE_KINDS:
-        return wire
-    return None
+    only) for none or anything that isn't an audience.
+
+    Nobody it names is here, so one for named people or another party is the
+    GMs' (D263). A file from before #1657 names a party by its old id, which
+    could be any party's."""
+    if not isinstance(wire, dict) or wire.get("kind") not in AUDIENCE_KINDS:
+        return None
+    kind = wire["kind"]
+    if wire.get("party_id") or kind not in (AUDIENCE_TABLE, AUDIENCE_PARTY):
+        kind = AUDIENCE_GM
+    return {"kind": kind}
 
 
 def _aliases_of(e: dict):
@@ -2051,13 +2063,24 @@ async def import_campaign(
 
     # Discussions (v13, #654). A narrow audience comes back as the GMs', and
     # writers as their names: see ``discussion_archive``.
+    moved = {
+        ("session", old): session_by_key[str(s.get("key"))].id
+        for s in data.get("sessions", [])
+        if str(s.get("key")) in session_by_key
+        and (old := discussion_archive.old_id(s)) is not None
+    }
     await discussion_archive.import_threads(
         db,
         campaign.id,
         data.get("discussions", []),
         session_by_key=session_by_key,
         lore_by_key=lore_by_key,
+        moved=moved,
     )
+    # The pages' citations name the old campaign's sessions, threads and posts
+    # by id; these are the same ones here (#1657).
+    for entry in written_pages:
+        entry.body = wiki_links.move_footnotes(entry.body, moved)
 
     # Story arcs, prep sheets and the shelf (v15, #830). An older archive has
     # none of them. See ``prep_shelf_archive``.

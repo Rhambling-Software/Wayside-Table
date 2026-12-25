@@ -32,6 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.campaign import Campaign
 from app.models.generation_result import (
     GENERATION_STATUS_READY,
     GenerationResult,
@@ -465,6 +466,12 @@ async def insert_item(
     another campaign's, or a run that hasn't finished. Commits.
     """
     if payload.kind != SHELF_CARD_KIND_NOTE:
+        # One at a time, so a double click finds the first one's item (#1665).
+        await db.execute(
+            select(Campaign.id)
+            .where(Campaign.id == campaign_id)
+            .with_for_update(key_share=True)
+        )
         query = select(PrepItem).where(
             PrepItem.campaign_id == campaign_id,
             PrepItem.kind == payload.kind,
@@ -546,9 +553,50 @@ async def restore_item(db: AsyncSession, item: PrepItem) -> None:
         await db.commit()
 
 
+async def _hold(db: AsyncSession, item: PrepItem) -> None:
+    """Lock the item until the commit and read again where it is, so of two GMs
+    changing it at once the second sees what the first did (#1665)."""
+    await db.refresh(
+        item, attribute_names=["session_id", "pin_id"], with_for_update=True
+    )
+
+
+async def _same_pin_here(
+    db: AsyncSession, pin: ShelfPin, session: Session
+) -> ShelfPin | None:
+    """Another open pin of the same thing that rides this sheet already. Two
+    would be against "one pin" (D39)."""
+    sources = [
+        column == value
+        for column, value in (
+            (ShelfPin.lore_entry_id, pin.lore_entry_id),
+            (ShelfPin.reference_entry_id, pin.reference_entry_id),
+            (ShelfPin.generation_result_id, pin.generation_result_id),
+        )
+        if value is not None
+    ]
+    if not sources:
+        return None
+    others = await db.scalars(
+        select(ShelfPin)
+        .where(
+            ShelfPin.campaign_id == pin.campaign_id,
+            ShelfPin.id != pin.id,
+            ShelfPin.end_session_id.is_(None),
+            *sources,
+        )
+        .order_by(ShelfPin.created_at, ShelfPin.id)
+    )
+    smap, _ = await shelf_service.timeline(db, session.campaign_id)
+    return next(
+        (p for p in others if shelf_service.pin_rides_sheet(p, smap, session.id)), None
+    )
+
+
 async def move_item(db: AsyncSession, item: PrepItem, session: Session) -> None:
     """ "Move to Session 14's sheet": something kept For later goes onto a
     sheet, at the bottom of its section."""
+    await _hold(db, item)
     if item.session_id is not None:
         raise Refused("Only something kept for later moves onto a sheet.")
     item.session_id = session.id
@@ -574,11 +622,18 @@ async def pin_item(db: AsyncSession, item: PrepItem, user_id: uuid.UUID) -> None
     ("Pin again": the same pin). An item whose card a table pin already
     carries joins that pin. Commits.
     """
+    await _hold(db, item)
     session = await _item_session(db, item, "pin")
     if item.pin_id is not None:
         pin = await db.get(ShelfPin, item.pin_id)
         if pin is not None:
-            pin.end_session_id = None
+            other = (
+                await _same_pin_here(db, pin, session) if pin.end_session_id else None
+            )
+            if other is not None:
+                item.pin_id = other.id
+            else:
+                pin.end_session_id = None
             await db.commit()
             return
 
@@ -710,6 +765,8 @@ async def pin_again_on_sheet(
 ) -> None:
     """Pin again (and Unpin's undo): the same pin, open-ended once more."""
     pin = await _pin_on_sheet(db, session, pin_id)
+    if pin.end_session_id is None or await _same_pin_here(db, pin, session):
+        return
     pin.end_session_id = None
     await db.commit()
 
@@ -977,7 +1034,11 @@ async def plan_part_to_shelf(
                     text=text or None,
                     scene_id=scene_id,
                 )
-            card = await shelf_service.add_card(db, session, create, user_id)
+            # Not committed yet: the sheet stays locked until the plan has the
+            # card's id, or pressing twice makes two (#1665).
+            card = await shelf_service.add_card(
+                db, session, create, user_id, commit=False
+            )
             if card.removed_at is not None:
                 shelf_service.put_back(card)
     except ValueError as exc:

@@ -71,3 +71,36 @@ def test_the_apps_database_role_cannot_change_the_schema():
     assert grants == ["USAGE"]
     assert not re.search(r"GRANT questboard_migrate TO questboard\b", sql)
     assert "NOSUPERUSER NOCREATEDB NOCREATEROLE" in sql
+
+
+def _named_volumes(name: str) -> set[str]:
+    return set(
+        re.findall(
+            r"^      - ([a-z0-9_]+):/", "\n".join(_services(name).values()), re.M
+        )
+    )
+
+
+def _declared(name: str) -> set[str]:
+    text = (_ROOT / name).read_text(encoding="utf-8")
+    block = re.search(r"^volumes:\n(.*?)(?=^\S|\Z)", text, re.M | re.S)
+    return (
+        set(re.findall(r"^  ([a-z0-9_]+):", block.group(1), re.M)) if block else set()
+    )
+
+
+@pytest.mark.parametrize("name", [*_PRODUCTION, "docker-compose.dev.yml"])
+def test_every_named_volume_is_declared(name):
+    """Compose refuses the whole project otherwise (#1676)."""
+    assert _named_volumes(name) <= _declared("docker-compose.yml") | _declared(name)
+
+
+def test_the_database_is_up_only_when_it_answers_over_the_network():
+    """The first start's temporary server answers on its socket alone (#1676)."""
+    assert "pg_isready -h 127.0.0.1 " in _services("docker-compose.yml")["db"]
+
+
+def test_the_database_passwords_are_never_put_into_the_sql():
+    sql = (_ROOT / "webapp/postgres/init.sh").read_text(encoding="utf-8")
+    assert "<<-'EOSQL'" in sql
+    assert ":'app_password'" in sql and ":'migrate_password'" in sql

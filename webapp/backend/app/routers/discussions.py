@@ -38,6 +38,7 @@ from app.schemas.discussion import (
     ThreadDeleted,
     ThreadList,
     ThreadOut,
+    ThreadRead,
     ThreadUpdate,
     VerdictIn,
 )
@@ -158,13 +159,15 @@ async def read_discussion(
 @router.post("/discussions/{thread_id}/read", status_code=status.HTTP_204_NO_CONTENT)
 async def mark_discussion_read(
     thread_id: uuid.UUID,
+    payload: ThreadRead | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """Mark the thread read for this reader, up to now. Idempotent. A thread
-    this reader cannot see is a 404, as for the GET."""
+    """Mark the thread read for this reader, up to the newest post the page
+    showed (``up_to``), or to now. Idempotent. A thread this reader cannot see
+    is a 404, as for the GET."""
     ctx = await _thread(db, thread_id, user)
-    await talk.mark_read(db, ctx)
+    await talk.mark_read(db, ctx, payload.up_to if payload else None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

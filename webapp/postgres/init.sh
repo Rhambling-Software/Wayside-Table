@@ -27,37 +27,43 @@
 # scripts only run once, against an empty data dir).
 set -e
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-'EOSQL'
+    -- Read by psql itself, so a quote or a dollar sign in one is only a
+    -- character (#1676), and none is on a command line.
+    \getenv db POSTGRES_DB
+    \getenv migrate_password POSTGRES_MIGRATE_PASSWORD
+    \getenv app_password POSTGRES_APP_PASSWORD
+
     -- ── questboard_migrate: DDL-capable role used by Alembic ──────────────────
-    DO \$\$
+    DO $$
     BEGIN
         IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'questboard_migrate') THEN
             CREATE ROLE questboard_migrate WITH LOGIN;
         END IF;
     END
-    \$\$;
+    $$;
 
     -- Set (or update) the password from the environment variable
-    ALTER ROLE questboard_migrate WITH LOGIN PASSWORD '$POSTGRES_MIGRATE_PASSWORD';
+    ALTER ROLE questboard_migrate WITH LOGIN PASSWORD :'migrate_password';
 
-    GRANT ALL PRIVILEGES ON DATABASE $POSTGRES_DB TO questboard_migrate;
+    GRANT ALL PRIVILEGES ON DATABASE :"db" TO questboard_migrate;
     GRANT ALL ON SCHEMA public TO questboard_migrate;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO questboard_migrate;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO questboard_migrate;
 
     -- ── questboard: DML-only role used by the application ─────────────────────
-    DO \$\$
+    DO $$
     BEGIN
         IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'questboard') THEN
             CREATE ROLE questboard WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
         END IF;
     END
-    \$\$;
+    $$;
 
     -- Set (or update) the password from the environment variable
-    ALTER ROLE questboard WITH LOGIN PASSWORD '$POSTGRES_APP_PASSWORD' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+    ALTER ROLE questboard WITH LOGIN PASSWORD :'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE;
 
-    GRANT CONNECT ON DATABASE $POSTGRES_DB TO questboard;
+    GRANT CONNECT ON DATABASE :"db" TO questboard;
     GRANT USAGE ON SCHEMA public TO questboard;
     REVOKE CREATE ON SCHEMA public FROM questboard;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO questboard;

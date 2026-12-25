@@ -336,6 +336,26 @@ def legacy_visibility(item: dict) -> str:
     return visibility if visibility in {"public", "gm", "player_private"} else "public"
 
 
+_READERS = {
+    "gm": "GMs only",
+    "party": "a party and the GMs",
+    "chosen": "chosen people and the GMs",
+    "mine": "one person and the GMs",
+}
+
+
+def readers_in_words(item: dict) -> str | None:
+    """Who can read a fact or timeline row, for the readable pages of an
+    export; ``None`` for the whole table. Never names anyone."""
+    wire = item.get("audience")
+    if isinstance(wire, dict):
+        kind = wire.get("kind")
+        return None if kind == AUDIENCE_TABLE else _READERS.get(kind, _READERS["gm"])
+    return {"gm": _READERS["gm"], "player_private": _READERS["chosen"]}.get(
+        legacy_visibility(item)
+    )
+
+
 def item_visible(viewer: Viewer, item: dict, entry: LoreEntry) -> bool:
     return viewer.can_see(item_audience(item, entry))
 

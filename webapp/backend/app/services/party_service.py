@@ -786,9 +786,10 @@ async def update_change(
     cid = change.campaign_id
     if "level_position" in fields:
         scale = await levels(db, cid)
-        if not 1 <= int(fields["level_position"]) <= len(scale):
+        level = fields["level_position"]
+        if level is None or not 1 <= level <= len(scale):
             raise PartyError("Choose one of the campaign's levels.")
-        change.level_position = int(fields["level_position"])
+        change.level_position = level
     if "session_id" in fields:
         change.session_id = await _session_in(db, cid, fields["session_id"])
     if "note" in fields:

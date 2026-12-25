@@ -1,0 +1,1 @@
+- **[webapp] A batch of smaller faults in the campaign export.** A former name shown only to chosen people no longer puts their account ids in the file, and comes in as the GMs' only. Footnotes that cite a session, a discussion or a post still work after an import. The readable wiki pages say who can read each fact and event. Copying a page keeps its nested lists. (#1657)

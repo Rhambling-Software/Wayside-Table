@@ -22,7 +22,7 @@ services:
       target: backend-dev
     volumes:
       - ./webapp/backend:/app
-      - backups:/app/backups
+      - ./backups:/app/backups
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --ws-max-size 65536 --reload
     ports:
       - "${BACKEND_PORT:-8000}:8000"
@@ -35,7 +35,7 @@ services:
     volumes:
       - ./webapp/backend:/app
       - audio_temp:/tmp/questboard-audio
-      - backups:/app/backups
+      - ./backups:/app/backups
       - media:/app/media
     command: celery -A app.tasks.celery_app worker --loglevel=info
 
@@ -58,6 +58,9 @@ services:
       - ./webapp/frontend:/app
       - /app/node_modules
     command: npm run dev -- --host 0.0.0.0
+    # Vite's port, not the production image's nginx on 80 (#1676).
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5173/"]
     environment:
       - VITE_ALLOWED_HOSTS
     ports: !override

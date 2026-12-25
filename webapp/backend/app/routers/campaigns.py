@@ -8913,6 +8913,14 @@ def _export_kind(row, main_party: uuid.UUID | None) -> str:
     return kind
 
 
+def _export_item_kind(audience: dict, main_party: uuid.UUID | None) -> str:
+    """The same for an audience kept as a fact's is."""
+    kind, party_id = audience.get("kind"), audience.get("party_id")
+    if kind == "party" and party_id and str(party_id) != str(main_party):
+        return "gm"
+    return str(kind or "gm")
+
+
 @router.get("/{campaign_id}/export")
 async def export_campaign(
     campaign_id: uuid.UUID,
@@ -9189,6 +9197,11 @@ async def build_campaign_export(
     lore_ids = [e.id for e in all_pages]
     relationships: list[LoreRelationship] = []
     lore_owners: dict[uuid.UUID, list[dict]] = {}
+    from app.models.party import Party as _Party
+
+    main_party = await db.scalar(
+        sel(_Party.id).where(_Party.campaign_id == campaign_id, _Party.is_main)
+    )
     lore_aliases: dict[uuid.UUID, list[dict]] = {}
     lore_appearances: dict[uuid.UUID, list[str]] = {}  # lore_id → [session_key]
     if lore_ids:
@@ -9282,7 +9295,11 @@ async def build_campaign_export(
                 {
                     "alias": alias.alias,
                     "kind": alias.kind,
-                    "audience": alias.audience,
+                    # Never who: an account's id means nobody, or the wrong
+                    # person, in another campaign (#1657).
+                    "audience": {"kind": _export_item_kind(alias.audience, main_party)}
+                    if alias.audience
+                    else None,
                     "start_session_key": session_key.get(alias.start_session_id)
                     if alias.start_session_id
                     else None,
@@ -9332,11 +9349,7 @@ async def build_campaign_export(
     # ── Loot ledger, XP, gold (#112) ──────────────────────────────────────────
     # A party other than the main one goes out as the GMs' (lane 8 PR 3): an
     # import has one party to give it, and must never widen.
-    from app.models.party import Party as _Party
 
-    main_party = await db.scalar(
-        sel(_Party.id).where(_Party.campaign_id == campaign_id, _Party.is_main)
-    )
     loot_entries_data = list(
         (
             await db.execute(
@@ -9536,6 +9549,8 @@ async def build_campaign_export(
         "sessions": [
             {
                 "key": session_key[s.id],
+                # What a page's footnotes call it (#1657), and only that.
+                "id": str(s.id),
                 # "Session 14" (#760). Kept on import when it is free, so a
                 # restored campaign cites its sessions the way the old one did.
                 "number": s.number,
@@ -10116,8 +10131,8 @@ async def build_campaign_export(
                     if not label or not value:
                         continue
                     lines.append(f"- **{label}:** {value}")
-                    if wiki_audience.legacy_visibility(field) != "public":
-                        lines.append(f"  - Visibility: {field.get('visibility')}")
+                    if readers := wiki_audience.readers_in_words(field):
+                        lines.append(f"  - Visibility: {readers}")
             if entry.timeline_events:
                 lines += ["", "## Character Timeline", ""]
                 for event in entry.timeline_events:
@@ -10128,8 +10143,8 @@ async def build_campaign_export(
                     lines.append(f"- **{title}**")
                     if details:
                         lines.append(f"  - {details}")
-                    if wiki_audience.legacy_visibility(event) != "public":
-                        lines.append(f"  - Visibility: {event.get('visibility')}")
+                    if readers := wiki_audience.readers_in_words(event):
+                        lines.append(f"  - Visibility: {readers}")
             # A quest's facts and objectives, and a sheet's printed block
             # (#991): the GM's own view, with what the table cannot read
             # marked, as a fact's is above.

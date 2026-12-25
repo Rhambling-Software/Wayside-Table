@@ -81,7 +81,7 @@ describe("reading it", () => {
     renderThread();
     await screen.findAllByRole("article");
     expect(api.markThreadRead).toHaveBeenCalledTimes(1);
-    expect(api.markThreadRead).toHaveBeenCalledWith("t1", expect.anything());
+    expect(api.markThreadRead).toHaveBeenCalledWith("t1", "c1", "2026-09-26T09:20:00Z");
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(api.fetchThread).toHaveBeenCalledTimes(2));
     expect(api.markThreadRead).toHaveBeenCalledTimes(1);

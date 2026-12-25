@@ -28,7 +28,6 @@ written; the tests assert the absence of each item that matters.
 
 from __future__ import annotations
 
-import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -359,10 +358,6 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
 
 # ── Links and references in a page's text ────────────────────────────────────
 
-_TYPED_HISTORY = re.compile(
-    r"^(thread|post|session):[0-9a-fA-F-]{32,36}(?:@\S+)?\s*(.*)$", re.IGNORECASE
-)
-
 
 def _names_of(page: dict) -> set[str]:
     """Every name a link could use for *page*: its title, the title without a
@@ -407,12 +402,7 @@ def delink(text: str | None, copied: set[str], elsewhere: set[str]) -> str | Non
             continue
         footnote = wiki_links.footnote(line)
         if footnote:
-            kept = _TYPED_HISTORY.match(footnote.group(2).strip())
-            if kept is not None:
-                said = kept.group(2).strip() or "A reference that was not copied."
-                out.append(f"[^{footnote.group(1)}]: {said}")
-            else:
-                out.append(line)
+            out.append(wiki_links.moved_footnote(footnote, {}) or line)
             continue
         parts: list[str] = []
         at = 0
@@ -427,12 +417,16 @@ def delink(text: str | None, copied: set[str], elsewhere: set[str]) -> str | Non
             at = m.end()
             changed = True
             if m.group(1) == "!":
+                # One space where the picture was, not the two around it. The
+                # rest of the line, and its indent, stay (#1657).
+                if not "".join(parts).strip(" \t") or parts[-1][-1:] in (" ", "\t"):
+                    while line[at : at + 1] in (" ", "\t"):
+                        at += 1
                 continue
             parts.append(shown.strip() or title)
         if changed:
             parts.append(line[at:])
             line = "".join(parts)
-            line = re.sub(r"[ \t]{2,}", " ", line) if "![[" in text else line
         out.append(line)
     return "\n".join(out)
 
