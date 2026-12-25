@@ -27,6 +27,7 @@ from sqlalchemy import select
 
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.session_beat import SummarisationRun
+from app.models.session_summary_version import SessionSummaryVersion
 from app.providers.llm import LLMConfig
 from app.services import (
     audio_service,
@@ -431,6 +432,102 @@ async def test_a_superseded_job_writes_nothing(
 
     assert confirmed_session.summary_recompose_status == "pending"
     assert confirmed_session.summary == "The model's own summary."
+    assert len(await session_beat_service.list_runs(db, confirmed_session.id)) == 1
+
+
+def _while_composing(monkeypatch, happens):
+    """Have *happens* run while the model is writing."""
+    real = summary_recompose_service._compose
+
+    async def _compose(*args, **kwargs):
+        written = await real(*args, **kwargs)
+        happens()
+        return written
+
+    monkeypatch.setattr(summary_recompose_service, "_compose", _compose)
+
+
+async def test_a_newer_request_made_while_composing_wins(
+    db, confirmed_session, gm_user, llm, fanout, wire, monkeypatch
+):
+    """The check that counts comes after the model's minutes (#1697)."""
+    run = await _seed(db, confirmed_session, _three_events())
+
+    def _asked_again():
+        confirmed_session.summary_recompose_requested_at += timedelta(minutes=31)
+
+    _while_composing(monkeypatch, _asked_again)
+    await _run_job(db, confirmed_session, run, [], gm_user=gm_user)
+
+    assert confirmed_session.summary_recompose_status == "pending"
+    assert confirmed_session.summary == "The model's own summary."
+    assert len(await session_beat_service.list_runs(db, confirmed_session.id)) == 1
+
+
+async def test_an_edit_made_while_composing_is_kept(
+    db, confirmed_session, gm_user, llm, fanout, wire, monkeypatch
+):
+    run = await _seed(db, confirmed_session, _three_events())
+
+    def _edited():
+        confirmed_session.summary = "What the GM wrote."
+
+    _while_composing(monkeypatch, _edited)
+    await _run_job(db, confirmed_session, run, [], gm_user=gm_user)
+
+    assert confirmed_session.summary == "What the GM wrote."
+    assert confirmed_session.summary_recompose_status == "failed"
+    assert "edited while" in confirmed_session.summary_recompose_error
+
+
+async def test_an_edit_made_before_the_worker_started_is_kept(
+    db, confirmed_session, gm_user, llm, fanout, wire
+):
+    run = await _seed(db, confirmed_session, _three_events())
+    confirmed_session.summary = "What the GM wrote."
+    db.add(
+        SessionSummaryVersion(
+            session_id=confirmed_session.id,
+            source="gm_edit",
+            text="What the GM wrote.",
+            created_at=datetime.now(timezone.utc) + timedelta(minutes=1),
+        )
+    )
+    await _run_job(db, confirmed_session, run, [], gm_user=gm_user)
+
+    assert confirmed_session.summary == "What the GM wrote."
+    assert "edited while" in confirmed_session.summary_recompose_error
+
+
+@pytest.mark.parametrize("when", ["before it starts", "while it composes"])
+async def test_a_job_delivered_twice_is_done_once(
+    db, confirmed_session, gm_user, llm, fanout, wire, monkeypatch, when
+):
+    """A worker lost between its commit and its acknowledgement (#1694)."""
+    run = await _seed(db, confirmed_session, _three_events())
+    requested_at = summary_recompose_service.mark_pending(confirmed_session)
+    await db.commit()
+
+    def _the_twin_finished():
+        confirmed_session.summary_recompose_status = "done"
+
+    if when == "before it starts":
+        _the_twin_finished()
+        monkeypatch.setattr(summary_recompose_service, "_compose", None)
+    else:
+        _while_composing(monkeypatch, _the_twin_finished)
+    await summary_recompose_service.run_recompose(
+        db,
+        session_id=confirmed_session.id,
+        source_run_id=run.id,
+        corrections=[],
+        corrected_by_id=gm_user.id,
+        requested_at=requested_at,
+        expected_latest_run_id=run.id,
+    )
+
+    assert confirmed_session.summary_recompose_status == "done"
+    assert confirmed_session.summary_recompose_error is None
     assert len(await session_beat_service.list_runs(db, confirmed_session.id)) == 1
 
 

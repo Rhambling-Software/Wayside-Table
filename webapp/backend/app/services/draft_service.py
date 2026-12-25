@@ -541,6 +541,7 @@ async def iterate_draft(
     if not comments or not comments.strip():
         raise ValueError("Iteration requires non-empty comments")
 
+    had_text = draft.status == LoreDraftStatus.ready
     draft.status = LoreDraftStatus.generating
     draft.last_directive = comments.strip()
     draft.last_error = None
@@ -548,7 +549,7 @@ async def iterate_draft(
     await db.commit()
     await db.refresh(draft)
 
-    await off_loop(_enqueue_llm_task, draft.id)
+    await off_loop(_enqueue_llm_task, draft.id, had_text=had_text)
     return draft
 
 
@@ -557,7 +558,13 @@ async def patch_draft(
     draft: LoreEntryDraft,
     updates: dict[str, Any],
 ) -> LoreEntryDraft:
-    """Apply GM-side inline edits to the draft fields. No LLM call."""
+    """Apply GM-side inline edits to the draft fields. No LLM call.
+
+    Refused while the draft is being written, which would replace the edit
+    (#1694).
+    """
+    if draft.status == LoreDraftStatus.generating:
+        raise DraftNotReadyError("Draft is still generating — wait for it to finish")
     allowed = {"current_title", "current_pronouns", "current_body"}
     for key, value in updates.items():
         if is_suggestion(draft) and key not in allowed:
@@ -949,9 +956,8 @@ async def reset_stuck_draft(db: AsyncSession, draft: LoreEntryDraft) -> LoreEntr
     work to unstick a status field is not a recovery path.
 
     This moves the draft to `failed` and changes nothing else, which is enough:
-    every other action is already reachable from `failed`. The GM can iterate on
-    what is there, approve it, or discard it — now by choice rather than by
-    force.
+    from there the GM can iterate on what is there or discard it, by choice
+    rather than by force. Approving takes a draft that is ready.
 
     Guarded by ``DRAFT_STALE_AFTER`` so a GM cannot derail a run that is merely
     slow. ``updated_at`` is a safe clock here precisely because nothing writes
@@ -1093,8 +1099,11 @@ def _staged_sidebar_rows(rows: list[dict] | None) -> list[dict]:
     return cleaned
 
 
-def _enqueue_llm_task(draft_id: uuid.UUID) -> None:
+def _enqueue_llm_task(draft_id: uuid.UUID, *, had_text: bool = False) -> None:
     """Queue the Celery task that runs the LLM and updates the draft.
+
+    *had_text*: the draft was ready before this round, so a round that fails
+    leaves it ready with the text it had (#1695).
 
     Blocking (a Celery publish): from async code, go through ``off_loop``.
 
@@ -1103,4 +1112,7 @@ def _enqueue_llm_task(draft_id: uuid.UUID) -> None:
     """
     from app.tasks.reminder_tasks import generate_lore_entry_draft
 
-    generate_lore_entry_draft.delay(str(draft_id))
+    if had_text:
+        generate_lore_entry_draft.delay(str(draft_id), had_text=True)
+    else:
+        generate_lore_entry_draft.delay(str(draft_id))

@@ -642,6 +642,11 @@ async def _lines_to_store_from(
     return await _lines(db, session.id)
 
 
+def _same_fact(label: str, value: str) -> tuple[str, str]:
+    """A label and value as compared: case and spacing aside."""
+    return " ".join(label.split()).casefold(), " ".join(value.split()).casefold()
+
+
 async def suggest_for_session(
     db: AsyncSession, session_id: uuid.UUID
 ) -> dict[str, int] | None:
@@ -733,6 +738,21 @@ async def suggest_for_session(
                 FactSuggestion.status == PENDING,
             )
         )
+        # Nor does it bring back one the GM said no to: this session says the
+        # same thing every time it is read (#1696).
+        refused = {
+            _same_fact(label, value)
+            for label, value in await db.execute(
+                select(FactSuggestion.label, FactSuggestion.value).where(
+                    FactSuggestion.session_id == session_id,
+                    FactSuggestion.lore_entry_id == entry.id,
+                    FactSuggestion.status == REJECTED,
+                )
+            )
+        }
+        asked = len(keep)
+        keep = [c for c in keep if _same_fact(c["label"], c["value"]) not in refused]
+        counts["suggested"] -= asked - len(keep)
         for change in keep:
             db.add(
                 FactSuggestion(

@@ -874,6 +874,12 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     # ── Single-pass (legacy) ──────────────────────────
                     try:
                         await lore_service.generate_session_lore_proposals(db, session)
+                        if await _lore_run_cleared(db, session_id):
+                            await lore_service.clear_pending_bot_proposals(
+                                db, session.campaign_id, session.id
+                            )
+                            await db.commit()
+                            return
                         session.lore_generation_status = LoreGenerationStatus.ready
                         session.lore_generation_error = None
                         await db.commit()
@@ -1011,6 +1017,9 @@ def clear_wiki_suggestions(self, session_id: str) -> None:
 
     try:
         from app.database import task_session
+        from sqlalchemy import delete as _delete
+
+        from app.models.lore_extract_cache import LoreExtractCache
         from app.models.session import Session
         from app.services import lore_service
 
@@ -1029,6 +1038,13 @@ def clear_wiki_suggestions(self, session_id: str) -> None:
                     db, session.campaign_id, session.id
                 )
 
+                # What a run still going has read goes too, and with no status
+                # it stops at its next step (``_lore_run_cleared``, #1696).
+                await db.execute(
+                    _delete(LoreExtractCache).where(
+                        LoreExtractCache.session_id == session.id
+                    )
+                )
                 session.lore_generation_status = None
                 session.lore_generation_error = None
                 session.lore_generation_progress_at = None
@@ -1050,6 +1066,31 @@ def clear_wiki_suggestions(self, session_id: str) -> None:
 
 
 # ── Multi-pass lore pipeline tasks ────────────────────────────────────────────
+
+
+async def _lore_run_cleared(db, session_id: str) -> bool:
+    """Whether the summary changed under this run and its suggestions were
+    cleared (#1696): what it read is out of date, so it writes nothing.
+
+    Holds the session's row until the next commit, so that a clear comes wholly
+    before the step's write or wholly after it, and then removes it.
+    """
+    import uuid as _uuid
+
+    from sqlalchemy import select
+
+    from app.models.session import Session
+
+    status = (
+        await db.execute(
+            select(Session.lore_generation_status)
+            .where(Session.id == _uuid.UUID(session_id))
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if status is None:
+        logger.info("lore run: session=%s was cleared; stopping", session_id)
+    return status is None
 
 
 async def _mark_lore_generation_failed_async(session_id: str, message: str) -> None:
@@ -1292,6 +1333,8 @@ def lore_chunk_extract(
                         raise
                 import uuid as _uuid
 
+                if await _lore_run_cleared(db, session_id):
+                    return
                 cache_row = LoreExtractCache(
                     session_id=_uuid.UUID(session_id),
                     chunk_index=chunk_index,
@@ -1344,6 +1387,9 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
             import uuid as _uuid
 
             async with task_session() as db:
+                if await _lore_run_cleared(db, session_id):
+                    return
+                await db.commit()  # let go of the row: the model takes a while
                 # Load all cached extracts for this session.
                 rows = await db.execute(
                     _select(LoreExtractCache)
@@ -1395,6 +1441,8 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                 for item in deduped:
                     by_type[item.get("entry_type", "concept")].append(item)
 
+                if await _lore_run_cleared(db, session_id):
+                    return
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session:
                     session.lore_generation_status = LoreGenerationStatus.matching
@@ -1559,6 +1607,8 @@ def lore_match_category(
                     len(proposals),
                 )
 
+                if await _lore_run_cleared(db, session_id):
+                    return
                 type_index = lore_match_chunk_index(entry_type)
                 # Delete any previous match result for this type (idempotent retry).
                 from sqlalchemy import delete as _delete
@@ -1663,8 +1713,8 @@ def lore_consolidate_proposals(
                     .with_for_update()
                     .execution_options(populate_existing=True)
                 )
-                if session is None:
-                    return
+                if session is None or session.lore_generation_status is None:
+                    return  # gone, or cleared since this run read the summary
 
                 # By the time a second delivery gets the lock, the first may
                 # already have written the proposals, deleted the cache rows,
@@ -1741,6 +1791,9 @@ def lore_consolidate_proposals(
                     session_id=session.id,
                     proposals=valid_proposals,
                 )
+                # Saving them let go of the row, and a clear may have waited.
+                if await _lore_run_cleared(db, session_id):
+                    return
 
                 # Clean up cache rows.
                 await db.execute(
@@ -3808,12 +3861,14 @@ def process_audio(
                         "transcript; writing the summary from it",
                         session_id_str,
                     )
+                    found = await transcript_versions.latest_findings(db, session.id)
                     await _publish(
                         transcript=readable_transcript(session),
                         all_segments=await _saved_segments(db, session),
-                        hallucination_drops=None,
-                        name_snaps=None,
-                        vocabulary_style=None,
+                        hallucination_drops=found.get("hallucinations"),
+                        name_snaps=found.get("names"),
+                        vocabulary_style=found.get("vocabulary_style"),
+                        transcription_losses=found.get("losses"),
                         play=await _play_record(db, session),
                     )
                     return
@@ -4207,6 +4262,14 @@ def process_audio(
                 # not when its transcript was last rewritten.
                 if session.audio_processed_at is None:
                     session.audio_processed_at = saved_at
+                # Kept with the text, for a summary that has to be written from
+                # it later (#1794).
+                findings = {
+                    "losses": losses.as_record(),
+                    "hallucinations": hallucination_drops,
+                    "names": name_snaps,
+                    "vocabulary_style": vocabulary_style,
+                }
                 # A version (#1491): a reprocess keeps the old one as a version
                 # the GM can put back, the last five of them. Its date is also
                 # how a retry knows this run got this far.
@@ -4225,6 +4288,7 @@ def process_audio(
                         text=transcript,
                         source=TRANSCRIPT_SOURCE_PIPELINE,
                         created_at=saved_at,
+                        findings=findings,
                     )
                     transcript = session.transcript
                 else:
@@ -4233,6 +4297,7 @@ def process_audio(
                         session,
                         source=TRANSCRIPT_SOURCE_PIPELINE,
                         created_at=saved_at,
+                        findings=findings,
                     )
                 await db.commit()
 
@@ -8210,7 +8275,7 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
     max_retries=2,
     default_retry_delay=30,
 )
-def generate_lore_entry_draft(self, draft_id: str) -> None:
+def generate_lore_entry_draft(self, draft_id: str, had_text: bool = False) -> None:
     """Run the LLM for a wiki entry draft (rephrase or merge) and update the row.
 
     The draft enters this task with status='generating'. The task runs either
@@ -8218,11 +8283,13 @@ def generate_lore_entry_draft(self, draft_id: str) -> None:
     source_proposal_id IS NULL) or `merge_lore_entry_body` (when seeded with
     a bot proposal as source), updates `current_body` with the LLM result,
     and flips status to 'ready'. On failure, status flips to 'failed' and
-    `last_error` is populated; the GM can iterate or discard.
+    `last_error` is populated; the GM can iterate or discard. With *had_text*
+    the draft already had a finished text, so it goes back to 'ready' with
+    `last_error` set (#1695).
     """
     import asyncio
 
-    asyncio.run(_generate_lore_entry_draft_async(draft_id))
+    asyncio.run(_generate_lore_entry_draft_async(draft_id, had_text=had_text))
 
 
 def _draft_view(draft) -> str:
@@ -8244,12 +8311,37 @@ def _draft_merge(draft, output: str) -> str:
 
 
 @task_body(task_name="generate_lore_entry_draft", subject="draft")
-async def _generate_lore_entry_draft_async(db, draft_id) -> None:
+async def _generate_lore_entry_draft_async(db, draft_id, had_text=False) -> None:
     """Celery task body — opens its own session and delegates to the testable core."""
-    await run_lore_entry_draft_generation(db, draft_id)
+    await run_lore_entry_draft_generation(db, draft_id, had_text=had_text)
 
 
-async def run_lore_entry_draft_generation(db, draft_id) -> None:
+async def _draft_still_this_round(db, draft_id, round_no: int) -> bool:
+    """Whether the draft still waits for this round's text; holds its row.
+
+    False when another delivery has written it, and the GM may have edited it
+    since, or when it was thrown away (#1694). Read past the loaded object,
+    whose changes are not saved yet.
+    """
+    from app.models.lore_entry_draft import LoreDraftStatus, LoreEntryDraft
+    from sqlalchemy import select
+
+    with db.no_autoflush:
+        row = (
+            await db.execute(
+                select(LoreEntryDraft.status, LoreEntryDraft.iteration_count)
+                .where(LoreEntryDraft.id == draft_id)
+                .with_for_update()
+            )
+        ).first()
+    return (
+        row is not None
+        and row.status == LoreDraftStatus.generating
+        and (row.iteration_count or 0) == round_no
+    )
+
+
+async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
     """Run the LLM for a draft on an open session.
 
     Split out from the Celery wrapper so tests can drive it with the per-test
@@ -8267,6 +8359,13 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
     if draft is None:
         logger.warning("generate_lore_entry_draft: draft %s not found", draft_id)
         return
+    if draft.status != LoreDraftStatus.generating:
+        # A second delivery of a message already dealt with (#1694).
+        logger.info("generate_lore_entry_draft: draft %s is not waiting", draft_id)
+        return
+    round_no = draft.iteration_count or 0
+    # Where a round that fails leaves it (#1695).
+    after_failure = LoreDraftStatus.ready if had_text else LoreDraftStatus.failed
 
     # A draft belongs to a wiki entry, and the entry belongs to a campaign —
     # which is whose LLM this rewrite runs on (#128).
@@ -8275,7 +8374,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
     )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
-        draft.status = LoreDraftStatus.failed
+        draft.status = after_failure
         draft.last_error = (
             "LLM is not configured. Configure it in Admin → Bot Settings."
         )
@@ -8589,6 +8688,10 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             )
             draft.current_body = _draft_merge(draft, rewritten)
 
+        if not await _draft_still_this_round(db, draft_id, round_no):
+            await db.rollback()
+            logger.info("generate_lore_entry_draft: draft %s moved on", draft_id)
+            return
         draft.status = LoreDraftStatus.ready
         draft.last_error = None
         await db.commit()
@@ -8599,7 +8702,10 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
         )
         # The LLM call raises before any draft mutation, so no rollback is
         # required — just record the failure on the draft we already loaded.
-        draft.status = LoreDraftStatus.failed
+        if not await _draft_still_this_round(db, draft_id, round_no):
+            await db.rollback()
+            return
+        draft.status = after_failure
         draft.last_error = str(exc)[:1000]
         await db.commit()
 
@@ -8640,6 +8746,7 @@ async def run_workbench_generation_core(db, result_id) -> None:
     transactional session without patching the task's session factory (mirrors
     ``run_lore_entry_draft_generation``).
     """
+    from app.models.generation_result import GENERATION_STATUS_READY
     from app.services import (
         generation_result_service,
         generation_service,
@@ -8649,6 +8756,10 @@ async def run_workbench_generation_core(db, result_id) -> None:
     row = await generation_result_service.get_result(db, result_id)
     if row is None:
         logger.warning("run_workbench_generation: result %s not found", result_id)
+        return
+    if row.status == GENERATION_STATUS_READY:
+        # A second delivery of a message already dealt with (#1694).
+        logger.info("run_workbench_generation: result %s is done", result_id)
         return
 
     tool = generation_service.get_tool(row.tool_id)
@@ -9904,6 +10015,7 @@ async def _unstick_lost_tasks_async(
         Session,
     )
     from app.services import audit_service
+    from app.services import summary_recompose_service as recompose
 
     logger = logging.getLogger(__name__)
     cutoff = datetime.now(timezone.utc) - timedelta(hours=threshold_hours)
@@ -9915,6 +10027,7 @@ async def _unstick_lost_tasks_async(
         "map": 0,
         "import": 0,
         "backup": 0,
+        "recompose": 0,
     }
 
     # The message every unstuck row carries. It says what happened and what to
@@ -9944,7 +10057,10 @@ async def _unstick_lost_tasks_async(
     except Exception:  # noqa: BLE001 — the next hour's sweep comes to it
         logger.exception("unstick_lost_tasks: the import sweep failed")
 
-    async with task_session() as db:
+    # Each on its own account, as the import sweep is: a row one of them can't
+    # save must not leave the others' stuck for another hour (#1697).
+    async def _audio(db) -> int:
+        released = 0
         # ── Audio ─────────────────────────────────────────────────────────────
         stuck_audio = (
             (
@@ -9968,8 +10084,12 @@ async def _unstick_lost_tasks_async(
         for session in stuck_audio:
             session.audio_processing_status = AudioProcessingStatus.failed
             session.audio_processing_error = reason
-            counts["audio"] += 1
+            stuck_recordings.append(session.id)
+            released += 1
+        return released
 
+    async def _lore(db) -> int:
+        released = 0
         # ── Lore generation ───────────────────────────────────────────────────
         stuck_lore = (
             (
@@ -9992,8 +10112,11 @@ async def _unstick_lost_tasks_async(
         for session in stuck_lore:
             session.lore_generation_status = LoreGenerationStatus.failed
             session.lore_generation_error = reason
-            counts["lore"] += 1
+            released += 1
+        return released
 
+    async def _draft(db) -> int:
+        released = 0
         # ── Wiki drafts ───────────────────────────────────────────────────────
         stuck_drafts = (
             (
@@ -10010,8 +10133,11 @@ async def _unstick_lost_tasks_async(
         for draft in stuck_drafts:
             draft.status = LoreDraftStatus.failed
             draft.last_error = reason
-            counts["draft"] += 1
+            released += 1
+        return released
 
+    async def _workbench(db) -> int:
+        released = 0
         # ── Workbench generations ─────────────────────────────────────────────
         stuck_generations = (
             (
@@ -10028,8 +10154,11 @@ async def _unstick_lost_tasks_async(
         for result in stuck_generations:
             result.status = GENERATION_STATUS_FAILED
             result.error = reason
-            counts["workbench"] += 1
+            released += 1
+        return released
 
+    async def _map(db) -> int:
+        released = 0
         # ── Maps whose picture check was never run (#991 part 2, #1078) ───────
         # An import, and a GM's upload (#1074), commit the map as "cutting"
         # and then ask the worker to check the picture. If the process dies
@@ -10080,9 +10209,9 @@ async def _unstick_lost_tasks_async(
                 continue
             if stuck_map.image_path is None:
                 fail_lost_imported_map(stuck_map)
-                counts["map"] += 1
+                released += 1
             elif clear_stuck_upload(stuck_map):
-                counts["map"] += 1
+                released += 1
         for stalled in stalled_import_walks(cutoff):
             try:
                 await enqueue(restore_imported_maps, stalled)
@@ -10098,7 +10227,10 @@ async def _unstick_lost_tasks_async(
                     stalled,
                 )
         drop_stale_import_walks(cutoff)
+        return released
 
+    async def _backup(db) -> int:
+        released = 0
         # ── Backups whose worker was lost (#1603) ─────────────────────────────
         stuck_backups = (
             await db.scalars(
@@ -10110,13 +10242,48 @@ async def _unstick_lost_tasks_async(
         ).all()
         for stuck_backup in stuck_backups:
             stuck_backup.status = BackupStatus.failed
+            lost_backups.append(stuck_backup.id)
             stuck_backup.completed_at = datetime.now(timezone.utc)
             stuck_backup.error_message = (
                 "The backup did not finish: the worker was restarted or killed "
                 "while it ran."
             )
-            counts["backup"] += 1
+            released += 1
+        return released
 
+    async def _recompose(db) -> int:
+        # ── Summaries being regenerated (#1697) ───────────────────────────────
+        released = 0
+        for session in await db.scalars(
+            select(Session).where(
+                Session.summary_recompose_status == recompose.STATUS_PENDING,
+                Session.summary_recompose_requested_at < cutoff,
+            )
+        ):
+            recompose.mark_failed(session, reason)
+            released += 1
+        return released
+
+    stuck_recordings: list = []
+    lost_backups: list = []
+    for name, sweep in {
+        "audio": _audio,
+        "lore": _lore,
+        "draft": _draft,
+        "workbench": _workbench,
+        "map": _map,
+        "backup": _backup,
+        "recompose": _recompose,
+    }.items():
+        try:
+            async with task_session() as db:
+                released = await sweep(db)
+                await db.commit()
+            counts[name] = released
+        except Exception:  # noqa: BLE001 — the next hour's sweep comes to it
+            logger.exception("unstick_lost_tasks: the %s sweep failed", name)
+
+    async with task_session() as db:
         total = sum(counts.values())
         if total:
             # Auditable, as the issue asks: counts only, never user content.
@@ -10129,7 +10296,8 @@ async def _unstick_lost_tasks_async(
                     f"{counts['audio']} audio, {counts['lore']} lore, "
                     f"{counts['draft']} draft, {counts['workbench']} workbench, "
                     f"{counts['map']} map, {counts['import']} import, "
-                    f"{counts['backup']} backup"
+                    f"{counts['backup']} backup, "
+                    f"{counts['recompose']} regenerated summary"
                 ),
                 context={"threshold_hours": threshold_hours, **counts},
             )
@@ -10137,11 +10305,13 @@ async def _unstick_lost_tasks_async(
             logger.warning(
                 "unstick_lost_tasks: released %d stranded row(s) %s", total, counts
             )
-            if stuck_backups:
-                await _tell_admins_a_backup_failed(db, [b.id for b in stuck_backups])
+            if counts["backup"]:
+                await _tell_admins_a_backup_failed(db, lost_backups)
             # As any other failed recording: the GMs hear about it (#1605).
-            for session in stuck_audio:
-                await _notify_gms_processing_failed(db, session)
+            for session_id in stuck_recordings if counts["audio"] else []:
+                session = await db.get(Session, session_id)
+                if session is not None:
+                    await _notify_gms_processing_failed(db, session)
         else:
             logger.info("unstick_lost_tasks: nothing stranded")
 

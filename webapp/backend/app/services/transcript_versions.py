@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.session import Session
 from app.models.session_transcript_version import (
     KEEP_VERSIONS,
+    SOURCE_PIPELINE,
     SessionTranscriptVersion,
 )
 from app.retention import transcript_in_bin
@@ -104,6 +105,7 @@ async def record(
     created_by_id: uuid.UUID | None = None,
     restored_from_id: uuid.UUID | None = None,
     created_at: datetime | None = None,
+    findings: dict | None = None,
 ) -> SessionTranscriptVersion:
     """Append the version *session* is about to show, keeping the newest five.
 
@@ -124,6 +126,7 @@ async def record(
         source=source,
         created_by_id=created_by_id,
         restored_from_id=restored_from_id,
+        findings=findings,
         **columns,
     )
     return row
@@ -136,6 +139,7 @@ async def record_behind(
     text: str,
     source: str,
     created_at: datetime,
+    findings: dict | None = None,
 ) -> SessionTranscriptVersion:
     """Keep *text* as a version without showing it (#1608).
 
@@ -146,7 +150,31 @@ async def record_behind(
     newest = await showing(db, session.id)
     if newest is not None:
         created_at = min(created_at, newest.created_at - timedelta(milliseconds=1))
-    return await record(db, session, source=source, text=text, created_at=created_at)
+    return await record(
+        db,
+        session,
+        source=source,
+        text=text,
+        created_at=created_at,
+        findings=findings,
+    )
+
+
+async def latest_findings(db: AsyncSession, session_id: uuid.UUID) -> dict:
+    """What the newest transcription of the session found, or ``{}`` (#1794)."""
+    found = await db.scalar(
+        select(SessionTranscriptVersion.findings)
+        .where(
+            SessionTranscriptVersion.session_id == session_id,
+            SessionTranscriptVersion.source == SOURCE_PIPELINE,
+        )
+        .order_by(
+            SessionTranscriptVersion.created_at.desc(),
+            SessionTranscriptVersion.id.desc(),
+        )
+        .limit(1)
+    )
+    return found or {}
 
 
 async def list_for_session(

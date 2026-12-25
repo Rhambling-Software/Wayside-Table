@@ -746,6 +746,11 @@ def task_db(monkeypatch):
         return FAKE_LLM
 
     monkeypatch.setattr("app.database.task_session", _session)
+
+    async def _going(db, session_id):
+        return False
+
+    monkeypatch.setattr(reminder_tasks, "_lore_run_cleared", _going)
     monkeypatch.setattr(settings_service, "require_llm_config", _llm)
     return db
 

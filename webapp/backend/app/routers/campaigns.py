@@ -8291,6 +8291,8 @@ async def patch_lore_draft(
     updates = payload.model_dump(exclude_unset=True)
     try:
         updated = await draft_service.patch_draft(db, draft, updates)
+    except draft_service.DraftNotReadyError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return _draft_response(updated, entry)
@@ -11510,7 +11512,15 @@ async def run_workbench_tool(
     )
     from app.tasks.reminder_tasks import run_workbench_generation
 
-    await enqueue(run_workbench_generation, str(row.id))
+    try:
+        await enqueue(run_workbench_generation, str(row.id))
+    except Exception as exc:
+        # Nobody will ever run it: say so now, not when the clean-up finds it.
+        detail = "Quest Board couldn't start this. Try again in a minute."
+        await generation_result_service.mark_failed(db, row.id, error=detail)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail
+        ) from exc
     return GenerationResultResponse.model_validate(row)
 
 
@@ -11613,14 +11623,20 @@ async def draw_workbench_item(
         )
         return row.id
 
-    item = await workbench_pool_service.draw_from_pool(cid, tool_id)
+    campaign = await generation_service.load_campaign(db, campaign_id)
+    pool = workbench_pool_service.pool_owner(campaign)
+    item = await workbench_pool_service.draw_from_pool(pool, tool_id)
     if item is not None:
-        remaining = await workbench_pool_service.pool_size(cid, tool_id)
+        try:
+            result_id = await _served(item)
+        except Exception:
+            # Paid for, and nobody got it.
+            await workbench_pool_service.put_back(pool, tool_id, item)
+            raise
+        remaining = await workbench_pool_service.pool_size(pool, tool_id)
         if remaining <= workbench_pool_service.REFILL_THRESHOLD:
             await enqueue(prefetch_workbench_pool, cid, tool_id)
-        return WorkbenchDrawResponse(
-            item=item, cached=True, result_id=await _served(item)
-        )
+        return WorkbenchDrawResponse(item=item, cached=True, result_id=result_id)
 
     # Cold pool — generate a batch inline, return one, buffer the rest, refill.
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
@@ -11629,7 +11645,6 @@ async def draw_workbench_item(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
         )
-    campaign = await generation_service.load_campaign(db, campaign_id)
     params = tool.input_model().model_dump()
     # Recorded like every other inline tool run (#288). A cold-pool draw
     # generates a whole batch and buffers the remainder in Redis; without this
@@ -11651,7 +11666,7 @@ async def draw_workbench_item(
     if not items:
         return WorkbenchDrawResponse(item=None, cached=False)
     if len(items) > 1:
-        await workbench_pool_service.fill_pool(cid, tool_id, items[1:])
+        await workbench_pool_service.fill_pool(pool, tool_id, items[1:])
     await enqueue(prefetch_workbench_pool, cid, tool_id)
     return WorkbenchDrawResponse(
         item=items[0], cached=False, result_id=await _served(items[0])

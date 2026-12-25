@@ -574,6 +574,23 @@ async def test_a_rerun_replaces_pending_and_never_a_decided_one(db, world, model
     ]
 
 
+async def test_one_the_gm_refused_is_not_offered_again(db, world, model):
+    session, page, run = await _setup(db, world)
+    model.reply = {"changes": [_change(value="Dead")]}
+    await fact_suggestions.suggest_for_session(db, session.id)
+    (first,) = await _pending(db, session)
+    first.status = "rejected"
+    await db.flush()
+    model.reply = {"changes": [_change(value="dead")]}
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+
+    assert await _pending(db, session) == []
+    assert counts["suggested"] == 0
+    same = fact_suggestions._same_fact
+    assert same("Last  seen", "At sea") == same("last seen ", "at  Sea")
+    assert same("Last seen", "At sea") != same("Last seen", "At home")
+
+
 async def test_it_skips_quietly_without_an_llm(db, world, monkeypatch):
     session, _p, run = await _setup(db, world)
 

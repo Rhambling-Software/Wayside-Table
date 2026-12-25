@@ -297,7 +297,9 @@ async def test_a_released_draft_can_then_be_iterated(db, campaign, monkeypatch):
 
     enqueued = []
     monkeypatch.setattr(
-        draft_service, "_enqueue_llm_task", lambda draft_id: enqueued.append(draft_id)
+        draft_service,
+        "_enqueue_llm_task",
+        lambda draft_id, had_text: enqueued.append((draft_id, had_text)),
     )
 
     iterated = await draft_service.iterate_draft(db, draft, comments="tighter")
@@ -308,4 +310,4 @@ async def test_a_released_draft_can_then_be_iterated(db, campaign, monkeypatch):
     assert iterated.iteration_count == 5
     assert iterated.last_directive == "tighter"
     assert iterated.last_error is None
-    assert enqueued == [draft.id]
+    assert enqueued == [(draft.id, False)]

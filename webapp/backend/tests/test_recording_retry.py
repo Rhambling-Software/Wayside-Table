@@ -292,6 +292,82 @@ def test_a_retry_keeps_the_edit_a_gm_made_meanwhile(worker, monkeypatch):
     assert worker["notices"] == []
 
 
+@pytest.mark.parametrize("gm_wrote_one", [False, True])
+def test_a_summary_written_on_a_retry_still_says_what_was_lost(
+    worker, monkeypatch, gm_wrote_one
+):
+    """The transcription is not done again, so what it found is read back (#1794)."""
+    from app.services import audio_service
+    from app.tasks import reminder_tasks
+    from app.tasks.reminder_tasks import process_audio
+
+    runs = _count_asr(monkeypatch)
+    counted = audio_service.transcribe_with_optional_vad
+
+    async def _one_clip_lost(tracks, *a, losses, **k):
+        losses.sending([(0.0, 600.0), (700.0, 712.5)])
+        losses.lost("Kira", 700.0, 712.5)
+        if gm_wrote_one:
+            await worker["change"](
+                transcript="Kira: as the GM wrote it",
+                transcript_updated_at=datetime.now(timezone.utc),
+            )
+        return await counted(tracks)
+
+    monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", _one_clip_lost)
+    monkeypatch.setattr(
+        audio_service,
+        "summarise",
+        AsyncMock(side_effect=[httpx.ConnectError("down"), "the summary"]),
+    )
+    kept: list = []
+
+    async def _persist(db, session, *, record, identities, model):
+        kept.append(record)
+
+    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
+    assert len(runs) == 1
+    assert worker["read"]().audio_processing_status == READY
+    (record,) = kept
+    assert record.transcription_losses == {
+        "clips": 1,
+        "seconds": 12.5,
+        "speech_seconds": 612.5,
+        "spans": [[700.0, 712.5]],
+    }
+    assert record.hallucination_drops is not None
+    assert record.name_snaps is not None
+    assert record.vocabulary_style
+
+
+async def test_only_the_newest_transcription_is_read_back(
+    db, campaign, gm_user, audio_root
+):
+    from app.services import transcript_versions
+
+    session = await _session(db, campaign, gm_user, audio_root)
+    assert await transcript_versions.latest_findings(db, session.id) == {}
+    now = datetime.now(timezone.utc)
+    for minutes, source, findings in (
+        (30, SOURCE_PIPELINE, {"losses": {"clips": 9}}),
+        (20, SOURCE_PIPELINE, {"losses": {"clips": 1}}),
+        (10, SOURCE_GM_EDIT, None),
+    ):
+        db.add(
+            SessionTranscriptVersion(
+                session_id=session.id,
+                text="A: hi",
+                source=source,
+                created_at=now - timedelta(minutes=minutes),
+                findings=findings,
+            )
+        )
+    await db.flush()
+    found = await transcript_versions.latest_findings(db, session.id)
+    assert found == {"losses": {"clips": 1}}
+
+
 def test_a_finished_run_delivered_twice_does_not_write_its_summary_again(
     worker, monkeypatch
 ):

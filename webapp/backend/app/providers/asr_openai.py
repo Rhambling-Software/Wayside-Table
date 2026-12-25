@@ -150,6 +150,7 @@ DEFAULT_MODELS: dict[str, str] = {
 #: hint and being wrong costs a session.
 _LANGUAGE_CODES: dict[str, str] = {
     "arabic": "ar",
+    "basque": "eu",
     "bulgarian": "bg",
     "catalan": "ca",
     "chinese": "zh",
@@ -161,6 +162,8 @@ _LANGUAGE_CODES: dict[str, str] = {
     "estonian": "et",
     "finnish": "fi",
     "french": "fr",
+    "galician": "gl",
+    "georgian": "ka",
     "german": "de",
     "greek": "el",
     "hebrew": "he",
@@ -174,7 +177,10 @@ _LANGUAGE_CODES: dict[str, str] = {
     "latvian": "lv",
     "lithuanian": "lt",
     "malay": "ms",
+    "malayalam": "ml",
     "norwegian": "no",
+    "nynorsk": "nn",
+    "persian": "fa",
     "polish": "pl",
     "portuguese": "pt",
     "romanian": "ro",
@@ -185,9 +191,11 @@ _LANGUAGE_CODES: dict[str, str] = {
     "spanish": "es",
     "swedish": "sv",
     "tagalog": "tl",
+    "telugu": "te",
     "thai": "th",
     "turkish": "tr",
     "ukrainian": "uk",
+    "urdu": "ur",
     "vietnamese": "vi",
 }
 

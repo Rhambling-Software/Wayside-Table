@@ -307,11 +307,18 @@ async def test_patch_draft_inline_edit(
             f"/api/campaigns/{campaign.id}/lore/{entry.id}/drafts", json={}
         )
     draft_id = create.json()["id"]
+    edit = {
+        "url": f"/api/campaigns/{campaign.id}/lore/{entry.id}/drafts/{draft_id}",
+        "json": {"current_body": "GM edited body."},
+    }
 
-    resp = await gm_client.patch(
-        f"/api/campaigns/{campaign.id}/lore/{entry.id}/drafts/{draft_id}",
-        json={"current_body": "GM edited body."},
-    )
+    # While it is being written, the model's text would replace the edit (#1694).
+    assert (await gm_client.patch(**edit)).status_code == 409
+
+    draft = await db.get(LoreEntryDraft, uuid.UUID(draft_id))
+    draft.status = LoreDraftStatus.ready
+    await db.flush()
+    resp = await gm_client.patch(**edit)
     assert resp.status_code == 200
     assert resp.json()["current_body"] == "GM edited body."
 

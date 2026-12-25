@@ -867,8 +867,12 @@ async def land_plan(
     from ``run_workbench_generation_core`` on the worker's
     ``task_session()``, in place of ``mark_ready``. Commits.
     """
-    run = await db.get(GenerationResult, result_id)
-    if run is None:
+    run = await db.get(
+        GenerationResult, result_id, with_for_update=True, populate_existing=True
+    )
+    if run is None or run.status == GENERATION_STATUS_READY:
+        # Gone, or landed by another delivery: the GM may have changed the plan.
+        await db.commit()
         return
     run.status = GENERATION_STATUS_READY
     run.output = output

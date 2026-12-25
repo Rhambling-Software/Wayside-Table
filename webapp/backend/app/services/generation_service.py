@@ -285,6 +285,8 @@ class ToolDef:
     prefetchable: bool = False
     json_mode: bool = True
     pool_field: str | None = None
+    # The list a run is useless without (#1695). None: any words will do.
+    result_field: str | None = None
     # False for a tool that never calls a model (names, #1257): its route does
     # not ask for an LLM endpoint.
     needs_llm: bool = True
@@ -314,6 +316,23 @@ async def build_context(
         if block:
             blocks.append(block)
     return "\n\n".join(blocks)
+
+
+NOTHING_USABLE = "The AI's answer had nothing Quest Board could use. Try again."
+
+#: How a model says no in place of the JSON it was asked for.
+_REFUSAL = re.compile(
+    r"\s*(?:i['’]?m (?:sorry|unable)|i am (?:sorry|unable)|sorry\b|i can(?:no|['’])t\b"
+    r"|as an ai\b)",
+    re.IGNORECASE,
+)
+
+
+def _has_result(tool: ToolDef, output: dict) -> bool:
+    """Whether *output* holds what the tool is for: its list, or any words."""
+    if tool.result_field is not None:
+        return bool(output.get(tool.result_field))
+    return any(isinstance(v, (str, list)) and v for v in output.values())
 
 
 async def run_tool(
@@ -368,6 +387,10 @@ async def run_tool(
         if tool.parse_output is not None
         else extract_json_object(raw)
     )
+    if not _has_result(tool, output) or _REFUSAL.match(raw or ""):
+        # A refusal or nonsense: a failed run offers another try, where an
+        # empty table or parcel marked ready does not (#1695).
+        raise RuntimeError(NOTHING_USABLE)
     return ToolResult(output=output, token_usage=None)
 
 
@@ -1884,6 +1907,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "rumor": ToolDef(
         tool_id="rumor",
+        result_field="rumors",
         input_model=RumorParams,
         system_prompt=_RUMOR_SYSTEM_PROMPT,
         context_builders=(
@@ -1899,6 +1923,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "random_table": ToolDef(
         tool_id="random_table",
+        result_field="entries",
         input_model=RandomTableParams,
         system_prompt=_RANDOM_TABLE_SYSTEM_PROMPT,
         context_builders=(campaign_context, _table_lore_context),
@@ -1910,6 +1935,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "loot_parcel": ToolDef(
         tool_id="loot_parcel",
+        result_field="items",
         input_model=LootParcelParams,
         system_prompt=_LOOT_PARCEL_SYSTEM_PROMPT,
         context_builders=(campaign_context,),
@@ -1942,6 +1968,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "instant_npc": ToolDef(
         tool_id="instant_npc",
+        result_field="npcs",
         input_model=InstantNpcParams,
         system_prompt=_INSTANT_NPC_SYSTEM_PROMPT,
         context_builders=(campaign_context, _instant_npc_pronouns_context),
@@ -1956,6 +1983,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "npc_voice": ToolDef(
         tool_id="npc_voice",
+        result_field="cues",
         input_model=NpcVoiceParams,
         system_prompt=_NPC_VOICE_SYSTEM_PROMPT,
         context_builders=(campaign_context, _npc_voice_context),
@@ -1967,6 +1995,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "series_titles": ToolDef(
         tool_id="series_titles",
+        result_field="suggestions",
         input_model=SeriesTitlesParams,
         system_prompt=_SERIES_TITLES_SYSTEM_PROMPT,
         context_builders=(campaign_context, _series_prev_session_context),
@@ -1978,6 +2007,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "arc_suggester": ToolDef(
         tool_id="arc_suggester",
+        result_field="arcs",
         input_model=ArcSuggesterParams,
         system_prompt=_ARC_SUGGESTER_SYSTEM_PROMPT,
         context_builders=(
@@ -1996,6 +2026,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     ),
     "next_beat": ToolDef(
         tool_id="next_beat",
+        result_field="beat",
         input_model=NextBeatParams,
         system_prompt=_NEXT_BEAT_SYSTEM_PROMPT,
         context_builders=(

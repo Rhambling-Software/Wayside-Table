@@ -80,11 +80,51 @@ def _whole_word(old: str) -> re.Pattern[str]:
     return re.compile(r"(?<!\w)" + re.escape(old) + r"(?!\w)")
 
 
+#: What follows "Will" or "May" when it opens a question or a wish, and hardly
+#: ever follows a person's name.
+_AFTER_MODAL = re.compile(
+    r"\s+(?:the|a|an|i|you|he|she|it|we|they|there"
+    r"|his|her|its|our|your|their|my|anyone|everyone|someone)\b",
+    re.IGNORECASE,
+)
+_SENTENCE_START = re.compile(r"(?:^|[.!?:;\n]|[-*•]\s)[\s\"'“”‘’(*_]*$")
+_ASKED = re.compile(r"[^.!?\n]*\?")
+_MONTHS = frozenset({"April", "May", "June", "August"})
+#: A date, and nothing looser: "in May" can be "she believed in May".
+_DATE_BEFORE = re.compile(
+    r"\b(?:\d{1,2}(?:st|nd|rd|th)\s+of\s+|in\s+(?:early|mid|late)[\s-]+|mid-)$",
+    re.IGNORECASE,
+)
+_DATE_AFTER = re.compile(r"\s+(?:\d{1,2}(?:st|nd|rd|th)|\d{4})\b")
+
+
+def _is_ordinary_word(text: str, m: re.Match[str]) -> bool:
+    """Whether the name at *m* is the word it is spelled like (#1696): "Will the
+    party survive?", "the 3rd of May". Only where the words around it settle it;
+    in doubt it is the person, whose old name must not be left behind."""
+    before, after = text[max(0, m.start() - 40) : m.start()], text[m.end() :]
+    word = m.group()
+    if (
+        word in {"Will", "May"}
+        and _AFTER_MODAL.match(after)
+        and _SENTENCE_START.search(before)
+    ):
+        return word == "May" or bool(_ASKED.match(after))
+    if word in _MONTHS:
+        return bool(_DATE_BEFORE.search(before) or _DATE_AFTER.match(after)) and (
+            not after.startswith(("'s", "’s"))
+        )
+    return False
+
+
 def rename_in_prose(text: str | None, old: str, new: str) -> str | None:
-    """Replace *old* as a whole word, case-sensitive ("Ann" is not in "Anne")."""
+    """Replace *old* as a whole word, case-sensitive ("Ann" is not in "Anne"),
+    except where it is plainly the ordinary word (``_is_ordinary_word``)."""
     if not text or not old or old == new:
         return text
-    return _whole_word(old).sub(lambda _m: new, text)
+    return _whole_word(old).sub(
+        lambda m: m.group() if _is_ordinary_word(text, m) else new, text
+    )
 
 
 def rename_in_transcript(text: str | None, label_map: dict[str, str]) -> str | None:

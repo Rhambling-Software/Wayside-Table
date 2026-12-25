@@ -114,11 +114,17 @@ async def mark_ready(
 
     Clears any prior error. ``token_usage`` is stored only when provided (so a
     retry that omits it does not wipe an earlier capture). Returns None if the
-    row is missing.
+    row is missing. One that is ready keeps what it has: the same work done
+    twice must not replace a result the GM may be using (#1694).
     """
-    result = await db.get(GenerationResult, result_id)
+    result = await db.get(
+        GenerationResult, result_id, with_for_update=True, populate_existing=True
+    )
     if result is None:
         return None
+    if result.status == GENERATION_STATUS_READY:
+        await db.commit()
+        return result
     result.status = GENERATION_STATUS_READY
     result.output = output
     result.error = None
@@ -134,11 +140,17 @@ async def mark_failed(
 ) -> GenerationResult | None:
     """Transition a row ``pending`` → ``failed`` with an error message.
 
-    Returns None if the row is missing.
+    Returns None if the row is missing. One that is ready stays ready, for the
+    same reason as in ``mark_ready``.
     """
-    result = await db.get(GenerationResult, result_id)
+    result = await db.get(
+        GenerationResult, result_id, with_for_update=True, populate_existing=True
+    )
     if result is None:
         return None
+    if result.status == GENERATION_STATUS_READY:
+        await db.commit()
+        return result
     result.status = GENERATION_STATUS_FAILED
     result.error = error
     await db.commit()

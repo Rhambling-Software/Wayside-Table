@@ -13,6 +13,7 @@ redelivery cannot reach still has to become retryable on its own.
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
 
 from sqlalchemy import delete as sa_delete, select, update as sa_update
 
@@ -34,6 +35,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
+from app.tasks import reminder_tasks
 from app.tasks.reminder_tasks import _unstick_lost_tasks_async
 
 
@@ -120,7 +122,7 @@ async def _backdate(session_id, hours):
 # ── The worker-loss scenario ──────────────────────────────────────────────────
 
 
-async def test_a_session_stranded_in_processing_becomes_retryable(engine):
+async def test_a_session_stranded_in_processing_becomes_retryable(engine, monkeypatch):
     """The issue's scenario: a deploy during a three-hour transcription.
 
     Run against the pre-#398 code and this fails — there was no watchdog, and
@@ -137,6 +139,8 @@ async def test_a_session_stranded_in_processing_becomes_retryable(engine):
             session_id = session.id
         await _backdate(session_id, hours=12)
 
+        told = AsyncMock()
+        monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", told)
         counts = await _unstick_lost_tasks_async()
 
         assert counts["audio"] == 1
@@ -148,6 +152,8 @@ async def test_a_session_stranded_in_processing_becomes_retryable(engine):
             assert "worker was lost" in refreshed.audio_processing_error
             # Nothing was destroyed on the way.
             assert refreshed.audio_file_path == "/tmp/questboard-audio-test/stranded"
+        # Its GMs hear about it, as after any other failure (#1605).
+        assert [call.args[1].id for call in told.await_args_list] == [session_id]
     finally:
         if campaign is not None:
             await _cleanup(campaign.id, user.id)
@@ -270,6 +276,7 @@ async def test_a_terminal_row_is_never_touched(engine):
             "map": 0,
             "import": 0,
             "backup": 0,
+            "recompose": 0,
         }
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)
@@ -427,3 +434,62 @@ def test_process_audio_retries_only_transport_errors():
     # error the admin panel is waiting to show.
     assert Exception not in autoretry
     assert BaseException not in autoretry
+
+
+async def test_a_lost_regenerate_is_released(engine):
+    """Its GM waited on "Regenerating…" with nothing running (#1697)."""
+    async with AsyncSessionLocal() as db:
+        user, campaign, session = await _seed(
+            db,
+            summary_recompose_status="pending",
+            summary_recompose_requested_at=datetime.now(timezone.utc)
+            - timedelta(hours=24),
+        )
+    try:
+        assert (await _unstick_lost_tasks_async())["recompose"] == 1
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session.id)
+            assert refreshed.summary_recompose_status == "failed"
+            assert "worker was lost" in refreshed.summary_recompose_error
+    finally:
+        await _cleanup(campaign.id, user.id)
+
+
+async def test_one_sweep_that_fails_leaves_the_others_their_work(engine, monkeypatch):
+    """They shared one commit, so any error lost the hour for all (#1697)."""
+    from app.services import summary_recompose_service
+
+    def _broken(session, message):
+        raise RuntimeError("bad row")
+
+    monkeypatch.setattr(summary_recompose_service, "mark_failed", _broken)
+    async with AsyncSessionLocal() as db:
+        user, campaign, session = await _seed(
+            db,
+            lore_generation_status=LoreGenerationStatus.matching,
+            summary_recompose_status="pending",
+            summary_recompose_requested_at=datetime.now(timezone.utc)
+            - timedelta(hours=24),
+        )
+    try:
+        await _backdate(session.id, hours=24)
+        counts = await _unstick_lost_tasks_async()
+        assert (counts["lore"], counts["recompose"]) == (1, 0)
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session.id)
+            assert refreshed.lore_generation_status == LoreGenerationStatus.failed
+    finally:
+        await _cleanup(campaign.id, user.id)
+
+
+async def test_a_regenerate_that_may_still_be_running_is_left(engine):
+    async with AsyncSessionLocal() as db:
+        user, campaign, session = await _seed(
+            db,
+            summary_recompose_status="pending",
+            summary_recompose_requested_at=datetime.now(timezone.utc),
+        )
+    try:
+        assert (await _unstick_lost_tasks_async())["recompose"] == 0
+    finally:
+        await _cleanup(campaign.id, user.id)

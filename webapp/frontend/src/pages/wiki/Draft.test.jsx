@@ -110,6 +110,16 @@ describe("who may open a draft", () => {
   });
 });
 
+describe("a rewrite that failed (#1695)", () => {
+  it("says the draft shown is the one from before it, and still offers it", async () => {
+    api.fetchLoreDraft.mockResolvedValue(draftOf({ iteration_count: 1, last_error: "The model gave no text." }));
+    renderAt();
+    expect(await screen.findByText("The last rewrite didn’t finish")).toBeInTheDocument();
+    expect(screen.queryByText(/^Ready/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace the page with this" })).toBeEnabled();
+  });
+});
+
 describe("a player's suggestion (IS-054)", () => {
   const SUGGESTION = {
     ...draftOf({

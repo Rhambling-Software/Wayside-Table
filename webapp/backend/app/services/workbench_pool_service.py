@@ -11,6 +11,7 @@ Keeping the Redis access here (out of routers/tasks) also lets tests patch these
 functions directly instead of mocking the raw client.
 """
 
+import hashlib
 import json
 import logging
 
@@ -18,6 +19,7 @@ from app import redis_pool
 
 logger = logging.getLogger(__name__)
 
+# ``campaign_id`` is ``pool_owner``: the campaign and its game.
 _POOL_KEY = "workbench_pool:{campaign_id}:{tool_id}"
 _POOL_TTL_SECONDS = 2 * 3600  # 2 hours, matching the name cache
 _MAX_POOL = 15  # cap so a runaway refill can't grow the list unbounded
@@ -44,6 +46,21 @@ async def draw_from_pool(campaign_id: str, tool_id: str) -> dict | None:
         return json.loads(raw)
     except (ValueError, TypeError):
         return None
+
+
+async def put_back(campaign_id: str, tool_id: str, item: dict) -> None:
+    """Return a drawn item to the front: the draw it was for did not happen."""
+    key = _pool_key(campaign_id, tool_id)
+    async with redis_pool.adhoc_client() as r:
+        await r.lpush(key, json.dumps(item))
+        await r.expire(key, _POOL_TTL_SECONDS)
+
+
+def pool_owner(campaign) -> str:
+    """What a pool is kept under: the campaign and the game it plays, so an
+    idea made for one game is not drawn after a change to another (#1694)."""
+    game = f"{campaign.game_system_id or ''}|{campaign.game_system or ''}"
+    return f"{campaign.id}:{hashlib.sha256(game.encode()).hexdigest()[:12]}"
 
 
 async def fill_pool(campaign_id: str, tool_id: str, items: list[dict]) -> int:

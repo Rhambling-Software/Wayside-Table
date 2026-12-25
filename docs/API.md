@@ -8201,6 +8201,7 @@ For a player's suggestion, `current_sidebar_fields` and `current_timeline_events
 **Errors:**
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `404`: `"Quest Board can't find that draft. Check the link and try again."`
+- `409`: `"Draft is still generating — wait for it to finish"`
 - `400`: for a player's suggestion, a message saying what can't be kept: a row that isn't in the suggestion, a fact with no name or value, or stats.
 - `400`: `"current_title cannot be empty"`, or a message that the stat block no longer exists or the stats aren't valid.
 

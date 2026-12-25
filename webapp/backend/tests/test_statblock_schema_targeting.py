@@ -429,6 +429,8 @@ async def test_patch_draft_ignores_stats_on_prose_draft(
         draft = await draft_service.start_rephrase_draft(
             db, entry, directives=None, requested_by=gm_user.id
         )
+    draft.status = LoreDraftStatus.ready
+    await db.flush()
 
     resp = await gm_client.patch(
         f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry.id}/drafts/{draft.id}",

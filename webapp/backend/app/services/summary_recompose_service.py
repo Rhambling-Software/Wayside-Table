@@ -59,6 +59,7 @@ from app.models.session_beat import (
     SummarisationRun,
 )
 from app.models.session_pending_correction import SessionPendingCorrection
+from app.models.session_summary_version import SessionSummaryVersion
 from app.models.session_summary_version import SOURCE_REWRITE
 from app.models.text_version import SOURCE_PUT_BACK
 from app.schemas.session_beat import (
@@ -681,7 +682,7 @@ async def run_recompose(
     point before the final block leaves the session exactly as it was — summary
     included — apart from the status saying so.
 
-    Two things can make a finished result unwanted, and both are checked under
+    Three things can make a finished result unwanted, and all are checked under
     a row lock at the end rather than at the start, because a compose takes
     minutes:
 
@@ -692,6 +693,8 @@ async def run_recompose(
     * **The session was summarised again meanwhile** — an admin reprocess
       finished. Writing a summary composed from the older run's events over it
       would quietly undo the reprocess, so the job fails instead and says why.
+    * **Somebody edited the summary meanwhile** (#1694) — their words stay, and
+      the job says so.
     """
     session = await db.get(Session, session_id)
     if session is None:
@@ -700,6 +703,11 @@ async def run_recompose(
     if _aware(session.summary_recompose_requested_at) != _aware(requested_at):
         log.info("recompose: session %s — superseded before it started", session_id)
         return
+    if session.summary_recompose_status == STATUS_DONE:
+        # The same message delivered twice: its work is done and paid for.
+        log.info("recompose: session %s — already done", session_id)
+        return
+    written_over = session.summary
 
     try:
         source = await session_beat_service.get_run(db, session.id, source_run_id)
@@ -731,6 +739,8 @@ async def run_recompose(
     if _aware(locked.summary_recompose_requested_at) != _aware(requested_at):
         log.info("recompose: session %s — superseded; result discarded", session_id)
         return
+    if locked.summary_recompose_status == STATUS_DONE:
+        return  # a second delivery got here first
     if (
         await session_beat_service.latest_run_id(db, session_id)
         != expected_latest_run_id
@@ -740,6 +750,16 @@ async def run_recompose(
             "This session was summarised again while the regeneration was "
             "running, so nothing was changed. Correct the new summary's events "
             "instead.",
+        )
+        await db.commit()
+        return
+    if locked.summary != written_over or await _edited_since(
+        db, session_id, requested_at
+    ):
+        mark_failed(
+            locked,
+            "The summary was edited while it was being regenerated, so the edit "
+            "was kept. Regenerate it again to replace the edit.",
         )
         await db.commit()
         return
@@ -812,6 +832,23 @@ async def run_recompose(
     # storyline, journal and title suggestions follow it; the once-only side
     # effects (recap email, lore proposals) do not fire again.
     await announce_summary_changed(db, locked)
+
+
+async def _edited_since(
+    db: AsyncSession, session_id: uuid.UUID, requested_at: datetime
+) -> bool:
+    """Whether the summary was written after this job was asked for, and so
+    perhaps before a worker picked it up."""
+    return bool(
+        await db.scalar(
+            select(SessionSummaryVersion.id)
+            .where(
+                SessionSummaryVersion.session_id == session_id,
+                SessionSummaryVersion.created_at > requested_at,
+            )
+            .limit(1)
+        )
+    )
 
 
 async def _record_failure(

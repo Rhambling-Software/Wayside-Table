@@ -18,7 +18,7 @@ the rows go with the transcript when retention removes it.
 import uuid
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -55,6 +55,12 @@ class SessionTranscriptVersion(TextVersionMixin, Base):
         ForeignKey("sessions.id", ondelete="CASCADE"),
         nullable=False,
     )
+    findings: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    """What the transcription found besides the words (#1794), for a summary
+    written later from this text: ``losses``, ``hallucinations``, ``names`` and
+    ``vocabulary_style``, each as the run stores it. Only on a ``pipeline`` row."""
 
     __table_args__ = (
         CheckConstraint(

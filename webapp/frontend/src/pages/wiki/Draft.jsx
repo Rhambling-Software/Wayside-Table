@@ -340,6 +340,13 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
     );
   }
   if (kind === "suggestion") return null;
+  if (draft.last_error) {
+    return (
+      <Banner kind="warn" title="The last rewrite didn’t finish">
+        This is the draft from before it. Send it back again, or approve it as it is.
+      </Banner>
+    );
+  }
   return (
     <Banner kind="quiet" title={round > 1 ? `Ready · round ${round}` : "Ready"}>
       {round > 1

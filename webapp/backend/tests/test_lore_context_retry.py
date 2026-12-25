@@ -79,6 +79,11 @@ def fake_db(monkeypatch):
         yield db
 
     monkeypatch.setattr("app.database.task_session", _session)
+
+    async def _going(db, session_id):
+        return False
+
+    monkeypatch.setattr("app.tasks.reminder_tasks._lore_run_cleared", _going)
     return db
 
 

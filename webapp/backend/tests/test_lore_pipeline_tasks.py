@@ -8,9 +8,11 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from sqlalchemy import delete as sa_delete, select
+from sqlalchemy import delete as sa_delete, select, update
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 import pytest
 from celery.exceptions import Retry as CeleryRetry
@@ -26,6 +28,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
+from app.tasks import reminder_tasks
 from app.tasks.reminder_tasks import (
     clear_wiki_suggestions,
     lore_consolidate_proposals,
@@ -408,7 +411,9 @@ async def test_clear_wiki_suggestions_deletes_pending_leaves_approved_resets_sta
             linked_session_id=session.id,
             proposed_by_bot=False,
         )
-        db.add_all([pending, approved])
+        # What a run still going has read (#1696).
+        read = LoreExtractCache(session_id=session.id, chunk_index=0, extracts=[])
+        db.add_all([pending, approved, read])
         await db.commit()
 
         session_id = session.id
@@ -425,6 +430,11 @@ async def test_clear_wiki_suggestions_deletes_pending_leaves_approved_resets_sta
             assert refreshed.lore_generation_status is None
             assert refreshed.lore_generation_error is None
             assert refreshed.lore_generation_progress_at is None
+            assert not await db.scalar(
+                select(LoreExtractCache.id).where(
+                    LoreExtractCache.session_id == session_id
+                )
+            )
 
             remaining = (
                 (
@@ -446,4 +456,110 @@ async def test_clear_wiki_suggestions_deletes_pending_leaves_approved_resets_sta
             await db.execute(sa_delete(Session).where(Session.id == session_id))
             await db.execute(sa_delete(Campaign).where(Campaign.id == campaign_id))
             await db.execute(sa_delete(User).where(User.id == gm_id))
+            await db.commit()
+
+
+@pytest.mark.parametrize(
+    "step",
+    ["single", "extract", "dedupe", "dedupe later", "match", "consolidate", "saved"],
+)
+async def test_a_run_cleared_meanwhile_writes_nothing_more(engine, step):
+    """Its summary changed and its suggestions were cleared (#1696), before the
+    step began or while its model answered."""
+    from app.services import audio_service, lore_service, settings_service
+
+    async with AsyncSessionLocal() as db:
+        gm, campaign, session = await _make_matching_session(
+            db, match_types=("npc",) if step in ("consolidate", "saved") else ()
+        )
+        session.summary = "New."
+        if step == "dedupe later":
+            db.add(
+                LoreExtractCache(
+                    session_id=session.id, chunk_index=0, extracts=[{"title": "A"}]
+                )
+            )
+        await db.commit()
+    sid = session.id
+
+    async def _clear():
+        # Its own engine: the step runs in another thread's loop.
+        own = create_async_engine(os.environ["TEST_DATABASE_URL"], poolclass=NullPool)
+        async with own.begin() as other:
+            await other.execute(
+                update(Session)
+                .where(Session.id == sid)
+                .values(lore_generation_status=None)
+            )
+        await own.dispose()
+
+    def _then_cleared(answer=None):
+        async def _call(*args, **kwargs):
+            made = await answer(*args, **kwargs) if callable(answer) else answer
+            await _clear()
+            return made
+
+        return _call
+
+    if step in ("dedupe", "consolidate"):
+        await _clear()
+    found = [{"title": "A", "body": "B", "entry_type": "npc"}]
+    run, args = {
+        "single": (reminder_tasks.generate_lore_proposals, ()),
+        "extract": (reminder_tasks.lore_chunk_extract, ("text", 0)),
+        "dedupe": (reminder_tasks.lore_deduplicate_extracts, ()),
+        "dedupe later": (reminder_tasks.lore_deduplicate_extracts, ()),
+        "match": (reminder_tasks.lore_match_category, ("npc", found, ["npc"])),
+        "consolidate": (lore_consolidate_proposals, (["npc"],)),
+        "saved": (lore_consolidate_proposals, (["npc"],)),
+    }[step]
+    try:
+        with (
+            patch.object(settings_service, "require_llm_config", AsyncMock()),
+            patch.object(
+                settings_service,
+                "get_lore_pipeline_mode",
+                AsyncMock(return_value=settings_service.LORE_PIPELINE_SINGLE_PASS),
+            ),
+            patch.object(
+                lore_service, "generate_session_lore_proposals", _then_cleared()
+            ),
+            patch.object(
+                audio_service, "extract_lore_from_chunk", _then_cleared(found)
+            ),
+            patch.object(audio_service, "deduplicate_extracts", _then_cleared(found)),
+            patch.object(audio_service, "match_extracts_to_lore", _then_cleared(found)),
+            patch.object(
+                lore_service,
+                "create_bot_lore_proposals",
+                _then_cleared(lore_service.create_bot_lore_proposals),
+            ),
+            patch.object(reminder_tasks.lore_match_category, "delay") as matching,
+            patch.object(lore_consolidate_proposals, "apply_async") as consolidating,
+            patch.object(reminder_tasks, "propose_lore_relationships"),
+        ):
+            await asyncio.to_thread(run.run, str(sid), *args)
+
+        matching.assert_not_called()
+        consolidating.assert_not_called()
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(Session, sid)).lore_generation_status is None
+            if step in ("extract", "match"):
+                assert not await db.scalar(
+                    select(LoreExtractCache.id).where(
+                        LoreExtractCache.session_id == sid
+                    )
+                )
+            if step == "consolidate":
+                assert not await db.scalar(
+                    select(LoreEntry.id).where(LoreEntry.linked_session_id == sid)
+                )
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                sa_delete(LoreEntry).where(LoreEntry.campaign_id == campaign.id)
+            )
+            await db.execute(sa_delete(Session).where(Session.id == sid))
+            await db.execute(sa_delete(Campaign).where(Campaign.id == campaign.id))
+            await db.execute(sa_delete(User).where(User.id == gm.id))
             await db.commit()

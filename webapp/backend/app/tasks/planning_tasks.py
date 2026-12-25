@@ -55,14 +55,16 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
                     campaign = await generation_service.load_campaign(
                         db, uuid.UUID(campaign_id)
                     )
+                    if campaign is None:
+                        return {"skipped": True, "reason": "campaign_gone"}
+                    # Before the run: ideas made for this game stay under it.
+                    owner = workbench_pool_service.pool_owner(campaign)
                     params = tool.input_model().model_dump()
                     result = await generation_service.run_tool(
                         db, tool, campaign, params, llm_cfg
                     )
                 items = result.output.get(tool.pool_field) or []
-                size = await workbench_pool_service.fill_pool(
-                    campaign_id, tool_id, items
-                )
+                size = await workbench_pool_service.fill_pool(owner, tool_id, items)
                 return {"filled": len(items), "pool_size": size}
             finally:
                 await r.delete(lock_key)
