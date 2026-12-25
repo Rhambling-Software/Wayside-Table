@@ -179,6 +179,31 @@ jobs:
         working-directory: webapp/backend
         run: pip install -r requirements-dev.txt
 
+      # This database is thrown away with the job, so nothing is gained by
+      # waiting for the disk at every commit (#1601). Set here because a service
+      # container can't be given Postgres arguments; all three take a reload.
+      - name: Don't wait for the disk
+        working-directory: webapp/backend
+        run: |
+          python - <<'EOF'
+          import asyncio, os
+          import asyncpg
+
+          async def main():
+              url = os.environ["DATABASE_URL"].replace("+asyncpg", "")
+              db = await asyncpg.connect(url)
+              for name in ("fsync", "synchronous_commit", "full_page_writes"):
+                  await db.execute(f"ALTER SYSTEM SET {name} = off")
+              await db.execute("SELECT pg_reload_conf()")
+              await db.close()
+              await asyncio.sleep(1)
+              db = await asyncpg.connect(url)
+              print("fsync", await db.fetchval("SHOW fsync"))
+              await db.close()
+
+          asyncio.run(main())
+          EOF
+
       - name: Run Alembic migrations
         working-directory: webapp/backend
         run: alembic upgrade head
