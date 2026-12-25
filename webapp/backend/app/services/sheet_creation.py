@@ -47,7 +47,7 @@ from app.models.campaign import Campaign
 from app.models.campaign_character import CampaignCharacter
 from app.models.content_pack import utcnow
 from app.models.lore_entry import LoreEntry, LoreType
-from app.models.sheet import CharacterSheet
+from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.models.user import User
 from app.services import campaign_character_service, sheet_values, wiki_feed
 from app.services import sheet_definitions_service as defs
@@ -477,9 +477,22 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
-def _empty(sheet: CharacterSheet) -> bool:
-    """A sheet made from a page and never filled in: its name, nothing else."""
-    return not sheet.entries and set(sheet.data or {}) <= {"name"}
+async def _empty(db: AsyncSession, sheet: CharacterSheet) -> bool:
+    """A sheet made from a page and never filled in: its name, nothing else,
+    now or in any version of it, and no lock of the GM's. Starting over
+    deletes the sheet with all of those (#1710)."""
+
+    def bare(data: Any, entries: Any) -> bool:
+        return not entries and set(data or {}) <= {"name"}
+
+    if sheet.locked_paths or not bare(sheet.data, sheet.entries):
+        return False
+    kept = await db.execute(
+        select(CharacterSheetVersion.data, CharacterSheetVersion.entries).where(
+            CharacterSheetVersion.sheet_id == sheet.id
+        )
+    )
+    return all(bare(data, entries) for data, entries in kept)
 
 
 async def who_for(
@@ -556,7 +569,7 @@ async def start(
             if existing.status == "creating":
                 ctx = await S.open_sheet(db, campaign_id, existing.id, user)
                 return await _answer(db, ctx), False
-            if not _empty(existing):
+            if not await _empty(db, existing):
                 raise S.SheetError("This page already has a sheet.", 409)
             # An empty sheet is started over, where it is.
             await db.delete(existing)

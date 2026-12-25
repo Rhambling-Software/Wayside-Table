@@ -18,6 +18,7 @@ The LLM is mocked at ``audio_service.generate_structured_text``.
 import json
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -218,33 +219,102 @@ async def test_approve_writes_stats_envelope_and_sidebar_and_body(
     assert len(versions) >= 1
 
 
-async def test_approve_skips_stats_when_schema_no_longer_validates(
+async def _sheet_of(db, entry_id):
+    return await db.scalar(
+        select(CharacterSheet).where(CharacterSheet.lore_entry_id == entry_id)
+    )
+
+
+async def test_a_block_that_no_longer_fits_is_refused_and_kept(
     db: AsyncSession, dnd5e_campaign: Campaign, gm_user: User
 ):
     """If the campaign is unlinked between generation and approval, the staged
-    values no longer fit its (generic) sheet — approve skips the stats write
-    but still applies the rest of the draft (no crash)."""
+    values no longer fit its (generic) sheet. The draft is nothing but the
+    block, so it is refused with its values named, and is still there (#1710)."""
     from app.services import draft_service
 
     llm = AsyncMock(return_value=_VALID_LLM_JSON)
     draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
     assert draft.current_stats is not None
+    entry_id, draft_id = draft.lore_entry_id, draft.id
 
     # Simulate the schema going away: unlink the campaign's game system.
     dnd5e_campaign.game_system_id = None
     await db.flush()
 
-    updated = await draft_service.approve_draft(db, draft, editor_id=gm_user.id)
+    with pytest.raises(draft_service.StatsDontFitError, match="Armor Class"):
+        await draft_service.approve_draft(db, draft, editor_id=gm_user.id)
+    assert await db.get(LoreEntryDraft, draft_id) is not None
+    assert await _sheet_of(db, entry_id) is None
 
-    # Stats write skipped (the values no longer fit), the draft still applied.
-    assert updated.stats is None
-    assert updated.body == "A sneaky goblin."
-    assert (
-        await db.scalar(
-            select(CharacterSheet).where(CharacterSheet.lore_entry_id == updated.id)
+
+async def test_one_value_that_no_longer_fits_refuses_a_block_and_writes_nothing(
+    db: AsyncSession, dnd5e_campaign: Campaign, gm_user: User
+):
+    from app.services import draft_service
+
+    llm = AsyncMock(return_value=_VALID_LLM_JSON)
+    draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
+    staged = draft.current_stats
+    draft.current_stats = {**staged, "values": {**staged["values"], "gone": 3}}
+    await db.flush()
+    with pytest.raises(draft_service.StatsDontFitError, match="sheet: gone. The"):
+        await draft_service.approve_draft(db, draft, editor_id=gm_user.id)
+    assert await _sheet_of(db, draft.lore_entry_id) is None
+
+
+@pytest.mark.parametrize("sheet_there", [False, True])
+async def test_a_draft_with_text_too_saves_what_fits_and_names_the_rest(
+    db: AsyncSession, dnd5e_campaign: Campaign, gm_user: User, sheet_there: bool
+):
+    from app.services import draft_service
+
+    if sheet_there:
+        llm = AsyncMock(return_value=_VALID_LLM_JSON)
+        first = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
+        entry = await draft_service.approve_draft(db, first, editor_id=gm_user.id)
+        draft = await _run_statblock_draft(
+            db, dnd5e_campaign, gm_user, llm, entry=entry
         )
-        is None
+    else:
+        llm = AsyncMock(return_value=_VALID_LLM_JSON)
+        draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
+    staged = draft.current_stats
+    draft.current_stats = {
+        **staged,
+        "values": {**staged["values"], "ac": 19, "gone": 3},
+    }
+    draft.current_body = "A sneakier goblin."
+    await db.flush()
+    left: list[str] = []
+    page = await draft_service.approve_draft(
+        db, draft, editor_id=gm_user.id, left_out=left
     )
+    assert left == ["gone"]
+    assert page.body == "A sneakier goblin."
+    sheet = await _sheet_of(db, page.id)
+    assert sheet.data["ac"] == 19 and "gone" not in sheet.data
+
+
+async def test_the_route_answers_422_for_a_block_and_names_what_a_page_left_out(
+    gm_client, db: AsyncSession, dnd5e_campaign: Campaign, gm_user: User
+):
+    llm = AsyncMock(return_value=_VALID_LLM_JSON)
+    draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
+    staged = draft.current_stats
+    draft.current_stats = {**staged, "values": {**staged["values"], "gone": 3}}
+    await db.flush()
+    url = (
+        f"/api/campaigns/{dnd5e_campaign.id}/lore/{draft.lore_entry_id}"
+        f"/drafts/{draft.id}/approve"
+    )
+    r = await gm_client.post(url)
+    assert r.status_code == 422 and "The draft is still here." in r.json()["detail"]
+    draft.current_body = "A sneakier goblin."
+    await db.flush()
+    r = await gm_client.post(url)
+    assert r.status_code == 200, r.text
+    assert r.json()["stats_left_out"] == ["gone"]
 
 
 # ── Validation-fail-then-retry ──────────────────────────────────────────────

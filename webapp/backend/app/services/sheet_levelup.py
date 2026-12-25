@@ -911,6 +911,8 @@ def feat_why(
     by_ancestry: Mapping[str, Any] | None = None,
 ) -> str | None:
     """Why a feat can't be taken at this step, or ``None``."""
+    if record.get("kind") != "feat":
+        return "That isn't a feat."
     fields = record.get("fields") or {}
     category = fields.get("category")
     if accepts and category not in (None, *accepts):
@@ -1950,6 +1952,40 @@ async def apply(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict:
     return {**out, "milestone": milestone}
 
 
+#: ``source_ref``: the history entry each level put on the campaign's timeline.
+#: Never exported (``sheet_archive._source_ref_out`` lists what is).
+MILESTONES = "milestones"
+
+
+async def _kept_milestone(
+    db: AsyncSession, ctx: S.Ctx, milestone_id: Any
+) -> Milestone | None:
+    row = await db.get(Milestone, S._as_uuid(milestone_id)) if milestone_id else None
+    return row if row is not None and row.campaign_id == ctx.campaign.id else None
+
+
+async def drop_milestones_above(
+    db: AsyncSession, ctx: S.Ctx, values: Mapping[str, Any]
+) -> None:
+    """After a Put back: "reached level 4" leaves the campaign's history when
+    the character is level 3 again. One somebody has since changed stays."""
+    ours = dict((ctx.sheet.source_ref or {}).get(MILESTONES) or {})
+    level = current_level(ctx, values)
+    above = [n for n in ours if n.isdigit() and int(n) > level]
+    if not above:
+        return
+    for n in above:
+        row = await _kept_milestone(db, ctx, ours.pop(n))
+        if (
+            row is not None
+            and not row.description
+            and row.title.endswith(f" reached level {n}")
+        ):
+            await db.delete(row)
+    ctx.sheet.source_ref = {**ctx.sheet.source_ref, MILESTONES: ours}
+    await db.flush()
+
+
 async def _milestone(db: AsyncSession, ctx: S.Ctx, n: int, now) -> dict[str, Any]:
     """D210: "Ossian Vale reached level 7", on the last played session."""
     # A milestone is on the campaign's timeline for everyone: the page by
@@ -1959,6 +1995,17 @@ async def _milestone(db: AsyncSession, ctx: S.Ctx, n: int, now) -> dict[str, Any
         if ctx.entry is not None
         else str((ctx.sheet.data or {}).get("name") or "A character")
     )
+    # The one this level already has, after a level typed back down (#1710).
+    ours = dict((ctx.sheet.source_ref or {}).get(MILESTONES) or {})
+    had = await _kept_milestone(db, ctx, ours.get(str(n)))
+    if had is not None:
+        session = await db.get(Session, had.session_id) if had.session_id else None
+        return {
+            "id": had.id,
+            "title": had.title,
+            "session_id": had.session_id,
+            "session_title": session.title if session is not None else None,
+        }
     session = await last_played_session(db, ctx.campaign.id)
     row = Milestone(
         campaign_id=ctx.campaign.id,
@@ -1968,6 +2015,11 @@ async def _milestone(db: AsyncSession, ctx: S.Ctx, n: int, now) -> dict[str, Any
         milestone_date=now,
     )
     db.add(row)
+    await db.flush()
+    ctx.sheet.source_ref = {
+        **(ctx.sheet.source_ref or {}),
+        MILESTONES: {**ours, str(n): str(row.id)},
+    }
     await db.flush()
     return {
         "id": row.id,

@@ -48,11 +48,12 @@ Problems = list[tuple[str, str]]
 
 
 def _number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number no float can hold (#1707)
+        return False
 
 
 def _normal(value: float | int) -> float | int:

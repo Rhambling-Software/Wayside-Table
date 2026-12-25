@@ -8276,11 +8276,12 @@ Puts the draft on the page as a new version, then deletes the draft. A name, pro
 |---|---|---|
 | `if_version_id` | uuid | The page's `version_id` as the GM reviewed it. If the page has changed since then, the answer is `409` and nothing changes. Without it, the answer is `409` when the draft would replace an edit made since the draft was written |
 
-**Response `200`:** the page, in the shape of the other page routes.
+**Response `200`:** the page, in the shape of the other page routes, with `stats_left_out`: the names of the drafted stat block's values that no longer fit the page's sheet, so were not saved (usually `[]`).
 
 **Errors:**
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `404`: `"Quest Board can't find that draft. Check the link and try again."`
+- `422`: `"This stat block no longer fits the page's sheet: {names}. The draft is still here. Change or clear those values, then approve it again."` — the draft holds nothing but a stat block; nothing is written
 - `409`: `"Draft is {status} — cannot approve until status is 'ready'"`
 - `409`: `"Someone changed this page after the draft was written. Read the page as it is now, then accept the draft again."`
 - `422`: the draft's text can't be kept as it's written, or it merges two pages that can't be merged as they are now
@@ -10851,6 +10852,12 @@ Returns a character being started, in the shape `POST .../sheets/creations` answ
 
 - `404`: `"Sheet not found."`
 - `409`: `"This character is already finished."`
+
+---
+
+### `PATCH /api/campaigns/{campaign_id}/sheets/{sheet_id}`: a player's level
+
+A sheet's answer has `level_held`: the path of the level when this reader may edit the sheet but not type its level, else `null`. A player types their own level only on a sheet filled in by hand; on one that was imported, converted or made step by step, a changed level in `data` or `overrides` is `403`: `"Only a GM can type a new level on this sheet. When a level is waiting, use Level up."` The same level sent again is fine. A GM is never held.
 
 ---
 

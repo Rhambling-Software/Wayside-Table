@@ -687,8 +687,10 @@ export default function Draft() {
       setPageMoved(null);
       try {
         await flush();
-        await approveLoreDraft(campaignId, entryId, draft.id, { ifVersionId: entry.version_id });
-        navigate(pagePath);
+        const saved = await approveLoreDraft(campaignId, entryId, draft.id, { ifVersionId: entry.version_id });
+        const statsLeftOut = saved?.stats_left_out ?? [];
+        // The page says which of the stat block's values it didn't take (#1710).
+        navigate(pagePath, statsLeftOut.length ? { state: { statsLeftOut } } : undefined);
       } catch (e) {
         if (e?.status === 409 && (await rereadPage().catch(() => false))) {
           setPageMoved(e.message);

@@ -41,6 +41,12 @@ from typing import Any
 
 MAX_LENGTH = 2000
 MAX_DEPTH = 64
+#: The most one evaluation of a sheet may do, and the longest text an
+#: expression may make (#1707): a definition of a kilobyte could otherwise keep
+#: the server busy for good. ``src/sheets/expr.js`` has the same two. A field
+#: past either is a runtime error, as any other that can't be worked out.
+MAX_WORK = 200_000
+MAX_TEXT = 20_000
 
 STAR = "[*]"
 LOCAL_NAMES = ("row", "entry", "it")
@@ -513,6 +519,31 @@ def tokenize(src: str, repeat: RepeatBinding | None = None) -> list[Token]:
     return tokens
 
 
+# ── What an evaluation may cost ──────────────────────────────────────────────
+
+
+class TooMuchWork(Exception):
+    """Past :data:`MAX_WORK` or :data:`MAX_TEXT`. Only an environment that
+    counts (``work_left``: a sheet's) raises it, and catches it."""
+
+
+def _spend(env: Any, steps: int) -> None:
+    left = getattr(env, "work_left", None)
+    if left is None:
+        return
+    env.work_left = left - steps
+    if env.work_left < 0:
+        raise TooMuchWork
+
+
+def _made(env: Any, text: str) -> str:
+    if getattr(env, "work_left", None) is not None:
+        if len(text) > MAX_TEXT:
+            raise TooMuchWork
+        _spend(env, len(text) // 100)
+    return text
+
+
 # ── AST ──────────────────────────────────────────────────────────────────────
 
 
@@ -572,6 +603,7 @@ class Path(Node):
             return None
         cur = list(base)
         for seg in segs[self.star + 1 :]:
+            _spend(env, len(cur))
             if seg == STAR:
                 flat: list = []
                 for x in cur:
@@ -652,6 +684,7 @@ class Logic(Node):
         while isinstance(node, Logic):
             spine.append(node)
             node = node.left
+        _spend(env, len(spine))
         acc = truthy(node.ev(env, loc))
         for link in reversed(spine):
             if link.op == "and":
@@ -681,9 +714,12 @@ class Binary(Node):
         while isinstance(node, Binary):
             spine.append(node)
             node = node.left
+        _spend(env, len(spine))
         acc = node.ev(env, loc)
         for link in reversed(spine):
             acc = binary_op(link.op, acc, link.right.ev(env, loc))
+            if isinstance(acc, str):
+                _made(env, acc)
         return acc
 
 
@@ -717,6 +753,7 @@ class Call(Node):
         return tuple(self.args)
 
     def ev(self, env, loc):
+        _spend(env, 1)
         return _CALLS[self.name](self, env, loc)
 
 
@@ -861,6 +898,7 @@ def _fn_rank_name(call, env, loc):
 
 def _per_element(call, env, loc):
     items = as_list(call.args[0].ev(env, loc))
+    _spend(env, len(items))
     if len(call.args) < 2:
         return [(item, item) for item in items]
     body = call.args[1]
@@ -903,7 +941,7 @@ def _fn_has(call, env, loc):
 
 
 def _fn_concat(call, env, loc):
-    return "".join(to_text(a.ev(env, loc)) for a in call.args)
+    return _made(env, "".join(to_text(a.ev(env, loc)) for a in call.args))
 
 
 def _fn_str(call, env, loc):
@@ -948,7 +986,8 @@ def _fn_join(call, env, loc):
     ", "); null is an empty list, so ""."""
     items = as_list(call.args[0].ev(env, loc))
     sep = to_text(call.args[1].ev(env, loc)) if len(call.args) == 2 else ", "
-    return sep.join(to_text(item) for item in items if item is not None)
+    _spend(env, len(items))
+    return _made(env, sep.join(to_text(item) for item in items if item is not None))
 
 
 _CALLS = {

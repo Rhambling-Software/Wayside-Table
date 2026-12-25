@@ -37,8 +37,9 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -55,6 +56,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy import cast as sa_cast
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -87,6 +89,8 @@ from app.services.sheet_projection import Reader, Visibility
 from app.sheets import legacy
 from app.sheets.evaluator import CompiledDefinition, evaluate
 from app.sheets.validator import row_columns
+
+logger = logging.getLogger(__name__)
 
 #: Owner answer L4: a save by the same author this soon after their last save
 #: version joins it.
@@ -891,6 +895,8 @@ async def sheet_out(
         "withheld": withheld,
         "visibility": _visibility_out(ctx) if ctx.access.can_edit_visibility else None,
         "locked_paths": list(sheet.locked_paths or []) if editor else None,
+        # The level's path, when this editor can't type it (D415).
+        "level_held": level_held(ctx) if editor else None,
         "rolls_log": list(sheet.rolls_log or []) if editor else None,
         "prose": _prose(ctx, reader),
         "advancement": _advancement(ctx, evaluation.get("values") or {}, reader),
@@ -1879,6 +1885,31 @@ async def hp_follows_max(
     return evaluation
 
 
+#: A player's typed level, on a sheet that was not filled in by hand (D415).
+LEVEL_HELD = (
+    "Only a GM can type a new level on this sheet. When a level is waiting, "
+    "use Level up."
+)
+
+
+def level_held(ctx: Ctx) -> str | None:
+    """The level's path, when this reader can't type it: a player types their
+    own level only on a sheet filled in by hand (D415). On one that was
+    imported, converted or made step by step, a new level is the GM's, or
+    comes by Level up or by importing the character again."""
+    from app.services import sheet_levelup
+
+    if ctx.viewer.is_gm or ctx.sheet.entity_kind != "character":
+        return None
+    made = ctx.sheet.source_ref or {}
+    if ctx.sheet.status != "active" or not any(
+        made.get(k) for k in ("kind", "creation", "converted_from")
+    ):
+        return None
+    path = sheet_levelup.level_path(ctx)
+    return path if path in ctx.fields else None
+
+
 async def patch_sheet(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> dict:
     """Route #5: autosave. Raises :class:`SheetChanged` for a stale
     ``expected_version`` (the router answers 409 with ``current``)."""
@@ -1893,6 +1924,12 @@ async def patch_sheet(db: AsyncSession, ctx: Ctx, body: Mapping[str, Any]) -> di
         sheet_creation.apply_choices(change, body["creation"])
     if body.get("locks"):
         change.set_locks(body["locks"])
+    held = level_held(ctx)
+    if held is not None:
+        for part, now in (("data", change.data), ("overrides", change.overrides)):
+            said = body.get(part) or {}
+            if held in said and said[held] != now.get(held):
+                raise SheetError(LEVEL_HELD, 403)
     if body.get("data"):
         change.set_data(body["data"])
     if body.get("overrides"):
@@ -2046,6 +2083,9 @@ async def restore(
     resolved, evaluation = await _save(
         db, ctx, change, kind="restore", summary=f"Put back version {version.number}"
     )
+    from app.services import sheet_levelup
+
+    await sheet_levelup.drop_milestones_above(db, ctx, evaluation.get("values") or {})
     evaluation = await hp_follows_max(db, ctx, hp_max, resolved, evaluation)
     return await sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)
 
@@ -2926,6 +2966,22 @@ def _stale(stats: Any, sheet_id: uuid.UUID) -> bool:
     )
 
 
+async def _one_page(db: AsyncSession, entry: LoreEntry, work: Awaitable[Any]) -> bool:
+    """*work* on one page, in a savepoint: a page that can't be worked out is
+    logged and left as it is stored, and the others go on (#1710)."""
+    page_id = entry.id
+    try:
+        async with db.begin_nested():
+            return await work is not None
+    except Exception:  # noqa: BLE001 - one page's data, whatever is in it
+        logger.exception("Stat block of page %s could not be rebuilt", page_id)
+        # What the savepoint took back is read again now: ``stats`` is written
+        # past the session, and an expired one can't be read lazily later.
+        undone = {"stats", *sa_inspect(entry).expired_attributes}
+        await db.refresh(entry, sorted(undone))
+        return False
+
+
 async def refresh_projections(db: AsyncSession, entries: list) -> int:
     """Lazy rebuild on read: a page with a sheet whose ``stats`` is not that
     sheet's projection (a converted block still holding its old envelope)
@@ -2951,13 +3007,12 @@ async def refresh_projections(db: AsyncSession, entries: list) -> int:
     changed = 0
     for sheet in sheets:
         if sheet.status == "active":
-            await rebuild_projection(db, candidates[sheet.lore_entry_id], sheet)
-            changed += 1
+            entry = candidates[sheet.lore_entry_id]
+            changed += await _one_page(db, entry, rebuild_projection(db, entry, sheet))
     have = {s.lore_entry_id for s in sheets}
     for page_id, entry in candidates.items():
         if page_id not in have and legacy.is_envelope(entry.stats):
-            if await convert_legacy_page(db, entry) is not None:
-                changed += 1
+            changed += await _one_page(db, entry, convert_legacy_page(db, entry))
     return changed
 
 
@@ -3141,11 +3196,9 @@ async def rebuild_projections(
     converted = rebuilt = 0
     if not dry_run:
         for entry in to_convert:
-            if await convert_legacy_page(db, entry) is not None:
-                converted += 1
+            converted += await _one_page(db, entry, convert_legacy_page(db, entry))
         for entry, sheet in to_rebuild:
-            await rebuild_projection(db, entry, sheet)
-            rebuilt += 1
+            rebuilt += await _one_page(db, entry, rebuild_projection(db, entry, sheet))
     return {
         "to_convert": len(to_convert),
         "to_rebuild": len(to_rebuild),
@@ -3242,6 +3295,16 @@ async def write_legacy_stats(
         )
 
 
+def _whole_paths(problems: list, values: Mapping[str, Any]) -> list[str]:
+    """The *values* that have a problem: one may be about a part of a value."""
+    bad = [str(path) for path, _message in problems]
+    return [
+        v
+        for v in values
+        if any(p == v or p.startswith((f"{v}.", f"{v}[")) for p in bad)
+    ]
+
+
 async def write_draft_values(
     db: AsyncSession,
     campaign: Campaign,
@@ -3250,13 +3313,16 @@ async def write_draft_values(
     values: Mapping[str, Any],
     *,
     visibility: str = "gm",
-) -> CharacterSheet:
+    left_out: list[str] | None = None,
+) -> CharacterSheet | None:
     """An approved stat-block draft (route #20, ``generate_statblock``,
     ``convert_stats``): its values, by definition path, written into the
     page's creature sheet — made under the campaign's creature definition,
     with the draft's visibility, if there is none; else saved over the
     fields the draft fills (the sheet's audiences stay as they are). Raises
-    :class:`SheetError` (422 with ``errors``) if they no longer fit."""
+    :class:`SheetError` (422 with ``errors``) if they no longer fit; or, given
+    a *left_out* list, writes the ones that do and adds the other paths to
+    it (None when no sheet was there and nothing fits)."""
     sheet = await _sheet(db, CharacterSheet.lore_entry_id == entry.id, for_update=True)
     if sheet is None:
         ref = await defs.for_campaign(db, campaign, "creature")
@@ -3275,10 +3341,14 @@ async def write_draft_values(
             problems.extend(found)
             if not found:
                 data[path] = clean
-        if problems:
+        if problems and left_out is None:
             raise SheetError(
                 "Some of that doesn't fit the sheet.", 422, _problems(problems)
             )
+        if problems:
+            left_out.extend(_whole_paths(problems, values))
+            if not data:
+                return None
         return await make_sheet(
             db,
             entry,
@@ -3293,6 +3363,9 @@ async def write_draft_values(
     _editor(ctx)
     change = Change(ctx)
     change.set_data({k: v for k, v in (values or {}).items() if v is not None})
+    if left_out is not None:
+        left_out.extend(_whole_paths(change.problems, values))
+        change.problems.clear()
     change.raise_problems()
     if change.changed:
         await _save(db, ctx, change, kind="save", summary="Drafted stat block")

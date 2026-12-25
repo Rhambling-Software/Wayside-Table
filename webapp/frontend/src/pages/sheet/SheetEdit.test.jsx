@@ -430,6 +430,16 @@ describe("the GM's locks (IS-407)", () => {
     expect(screen.getByRole("textbox", { name: "Name" })).not.toHaveAttribute("readonly");
   });
 
+  it("makes a level the player can't type read-only, and says who sets it (D415)", async () => {
+    serve({ with: ossian({ level_held: "level" }) });
+    await edit();
+    expect(level()).toHaveAttribute("readonly");
+    const row = level().closest(".csf");
+    expect(within(row).getByText("set by the GM or Level up")).toBeInTheDocument();
+    expect(within(row).queryByText("locked by the GM")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Name" })).not.toHaveAttribute("readonly");
+  });
+
   it("shows the GM's own locked field as editable, still marked", async () => {
     serve({ with: buildSheet("pf2e", "ossian-vale-level-6", { changes: { locked_paths: ["level"] } }), role: "gm" });
     await edit();

@@ -45,6 +45,7 @@ from app.sheets.evaluator import (
     did_you_mean,
     function_hint,
     evaluate,
+    fields_declared,
     glob_match,
     values_equal,
 )
@@ -258,15 +259,20 @@ def validate(
             "sheet.version",
         )
 
+    # Counted before anything is expanded: a small file can ask for half a
+    # million fields (#1707).
+    report.field_count = fields_declared(definition)
+    if report.field_count > MAX_FIELDS:
+        report.error(
+            "limit",
+            f"{report.field_count:,} fields after repeat expansion; the most is {MAX_FIELDS:,}",
+            "",
+        )
+        return _no_fixtures(report, fixtures)
+
     # 2–6. Compile: parse, names, paths, dice, derivations, cycles.
     cd = _compile(definition, definition_digest(definition))
     report.field_count = len(cd.fields)
-    if len(cd.fields) > MAX_FIELDS:
-        report.error(
-            "limit",
-            f"{len(cd.fields):,} fields after repeat expansion; the most is {MAX_FIELDS:,}",
-            "",
-        )
     for issue in cd.issues:
         report.add(issue)
 

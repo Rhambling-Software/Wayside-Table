@@ -24,6 +24,7 @@
 import {
   ALL_LOCALS,
   ExprError,
+  MAX_WORK,
   RepeatBinding,
   bindElement,
   compareCodePoints,
@@ -553,6 +554,7 @@ class Run {
     this.tables = cd.tables;
     this.scales = cd.scales;
     this.ext = asObject(ext);
+    this.workLeft = MAX_WORK;
     const s = asObject(sheet);
     this.data = asObject(s.data);
     this.resources = asObject(s.resources);

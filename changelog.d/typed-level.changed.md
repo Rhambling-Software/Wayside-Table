@@ -1,0 +1,1 @@
+- **[webapp] A player can type their own level only on a sheet filled in by hand.** On a sheet that was imported, converted or made step by step, the GM types it, or the player uses Level up when a level is waiting. (#1710)

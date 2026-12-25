@@ -420,6 +420,12 @@ def projection_in(stats: Any) -> Any:
 # ── Export ───────────────────────────────────────────────────────────────────
 
 
+#: ``source_ref.kind``, and a row's ``source``, for a Pathbuilder import.
+PATHBUILDER = "pathbuilder"
+#: What says which build a sheet came from.
+_BUILD_KEYS = ("kind", "id", "name")
+
+
 def _source_ref_out(
     source_ref: Any, member_key: dict[uuid.UUID, str], lore_key: dict[uuid.UUID, str]
 ) -> dict:
@@ -431,6 +437,12 @@ def _source_ref_out(
     for kept in ("legacy", "legacy_unmapped"):
         if isinstance(source_ref.get(kept), dict):
             out[kept] = source_ref[kept]
+    # Which Pathbuilder character it is, so importing that one again updates the
+    # sheet there too (#1706). Not a Foundry actor's: the world stays behind.
+    if source_ref.get("kind") == PATHBUILDER:
+        for name in _BUILD_KEYS:
+            if source_ref.get(name) is not None:
+                out[name] = str(source_ref[name])
     creation = source_ref.get("creation")
     if isinstance(creation, dict):
         out["creation"] = {
@@ -784,6 +796,7 @@ def _entry_in(row: dict, what: str, seen: set[str]) -> dict:
         "added_at": J.opt_text(row.get("added_at"), f"{what}: a row's added_at"),
         # An account's id: nobody the file names has one here.
         "added_by": None,
+        **({"source": PATHBUILDER} if row.get("source") == PATHBUILDER else {}),
     }
 
 
@@ -833,6 +846,11 @@ def _source_ref_in(raw: Any, what: str) -> tuple[dict, str | None]:
     for kept in ("legacy", "legacy_unmapped"):
         if source_ref.get(kept) is not None:
             out[kept] = J.obj(source_ref[kept], f"{what}: source_ref.{kept}")
+    if source_ref.get("kind") == PATHBUILDER:
+        for name in _BUILD_KEYS:
+            text = J.opt_text(source_ref.get(name), f"{what}: source_ref.{name}")
+            if text and len(text) <= 200:
+                out[name] = text
     creation = J.opt_obj(source_ref.get("creation"), f"{what}: source_ref.creation")
     if creation is not None:
         made: dict[str, Any] = {"for_user_id": None, "character_id": None}

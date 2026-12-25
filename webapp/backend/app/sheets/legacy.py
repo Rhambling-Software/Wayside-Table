@@ -50,6 +50,8 @@ SECTIONS = ("creature", "npc")
 
 _KEY = re.compile(r"[^a-z0-9_]+")
 _LEADING_NUMBER = re.compile(r"^\s*([+-]?[0-9]+(?:\.[0-9]+)?)")
+#: What may follow a number and say nothing more: "feet", "ft.", "%".
+_UNIT = re.compile(r"\s*(?:[^\W\d_]+\.?|%|'|′)?\s*")
 _WHOLE = re.compile(r"^\s*[+-]?[0-9]+\s*$")
 #: Challenge ratings written as decimals or fraction glyphs.
 _CR = {
@@ -132,8 +134,11 @@ def spec_for(fields: Mapping[str, Mapping[str, Any]], path: str) -> Mapping | No
 def _number(value: Any) -> float | int | None:
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)) and math.isfinite(value):
-        return value
+    try:
+        if isinstance(value, (int, float)) and math.isfinite(value):
+            return value
+    except OverflowError:  # a whole number no float can hold (#1707)
+        pass
     return None
 
 
@@ -213,6 +218,15 @@ def coerce(spec: Mapping[str, Any], value: Any) -> tuple[bool, Any]:
     return False, None
 
 
+def _more_than_a_number(spec: Mapping[str, Any], value: Any) -> bool:
+    """Whether :func:`coerce` read only the start of *value*: there is more
+    after the number than its unit."""
+    if spec.get("type") not in ("number", "quantity", "percentile"):
+        return False
+    m = _LEADING_NUMBER.match(value) if isinstance(value, str) else None
+    return m is not None and not _UNIT.fullmatch(value[m.end() :])
+
+
 # ── Converting a block ───────────────────────────────────────────────────────
 
 
@@ -236,6 +250,10 @@ def convert(
         fits, clean = coerce(spec, value)
         if fits:
             data[path] = clean
+            if _more_than_a_number(spec, value):
+                # "25 feet, fly 60 feet": the field takes the 25, and the
+                # whole of it is kept aside (#1706).
+                unmapped[key] = value
         else:
             unmapped[key] = value
     return data, unmapped

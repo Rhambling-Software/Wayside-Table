@@ -109,6 +109,15 @@ beforeEach(() => {
   foundryApi.fetchPushStatus.mockResolvedValue({ linked: false, last_pushed_at: null, command: null });
 });
 
+describe("a draft whose stat block the sheet didn't take in full (#1710)", () => {
+  it("names what was left out", async () => {
+    const at = { pathname: "/campaigns/campaign-1/wiki/entry-1", state: { statsLeftOut: ["Speed", "AC"] } };
+    setup({ at });
+    expect(await screen.findByText("Part of the stat block wasn’t saved")).toBeInTheDocument();
+    expect(screen.getByText(/no longer fit this page’s sheet: Speed, AC\./)).toBeInTheDocument();
+  });
+});
+
 describe("Article — Facts in the margin (D296)", () => {
   beforeEach(() => {
     globalThis.__routeParams = { id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22", entryId: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11" };

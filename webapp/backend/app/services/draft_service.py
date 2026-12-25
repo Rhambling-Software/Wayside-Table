@@ -55,6 +55,18 @@ class DraftNotReadyError(Exception):
     """Raised on operations (approve, iterate) that require status == ready."""
 
 
+class StatsDontFitError(Exception):
+    """A draft that is only a stat block no longer fits the page's sheet. It
+    is kept."""
+
+    def __init__(self, names: list[str]) -> None:
+        said = ", ".join(names[:6]) + (" and more" if len(names) > 6 else "")
+        super().__init__(
+            f"This stat block no longer fits the page's sheet: {said}. The draft "
+            "is still here. Change or clear those values, then approve it again."
+        )
+
+
 class PageChangedError(Exception):
     """Accepting the draft would put it in place of a change to the page that
     whoever is accepting it hasn't been shown. The message is for them."""
@@ -658,6 +670,7 @@ async def approve_draft(
     *,
     editor_id: uuid.UUID | None,
     if_version_id: uuid.UUID | None = None,
+    left_out: list[str] | None = None,
 ) -> LoreEntry:
     """Persist the draft contents to the lore entry and delete the draft.
 
@@ -671,6 +684,10 @@ async def approve_draft(
     proposal, the proposal row is deleted in the same commit. If it merges two
     live pages, the other page is folded in and trashed in the same commit, or
     ``wiki_merge.MergeRefused`` is raised and nothing has changed.
+
+    The names of the stat block's values that no longer fit the page's sheet
+    are added to *left_out*. When the draft holds nothing but the block,
+    ``StatsDontFitError`` is raised instead and the draft is kept (#1710).
     """
     if draft.status != LoreDraftStatus.ready:
         raise DraftNotReadyError(
@@ -757,6 +774,23 @@ async def approve_draft(
     if staged_rows:
         updates["sidebar_fields"] = list(target.sidebar_fields or []) + staged_rows
 
+    # A draft that is only a stat block: written first, so one that no longer
+    # fits is refused with the draft still there (#1710).
+    only_stats = (
+        bool(draft.current_stats)
+        and proposal is None
+        and all(
+            (getattr(target, field) or None) == (value or None)
+            for field, value in updates.items()
+        )
+    )
+    if only_stats:
+        missed = await _write_staged_stats(
+            db, target, draft.current_stats, editor_id, strict=True
+        )
+        if missed:
+            raise StatsDontFitError(missed)
+
     # A merge's text and everything it moves are saved together or not at all
     # (#1594), so the text waits for the commit below.
     body_changed = body != target.body
@@ -767,11 +801,13 @@ async def approve_draft(
     # Stat-block drafts (#142, #145) also stage the block's values. Since lane
     # 11 PR 7 they are written into the page's **sheet** (made if there is
     # none), never raw into ``stats``. They are checked again first — the
-    # definition may have changed since generation — and if they no longer fit,
-    # the stats write is skipped and logged, but the rest of the draft still
-    # applies, exactly as #130 does.
-    if draft.current_stats:
-        await _write_staged_stats(db, updated, draft.current_stats, editor_id)
+    # definition may have changed since generation — and the ones that no
+    # longer fit are left out and named to the GM; the rest of the draft still
+    # applies.
+    if draft.current_stats and not only_stats:
+        missed = await _write_staged_stats(db, updated, draft.current_stats, editor_id)
+        if left_out is not None:
+            left_out.extend(missed)
 
     # Delete the draft and the source proposal (if any) in the same transaction.
     await db.delete(draft)
@@ -799,10 +835,13 @@ async def _write_staged_stats(
     target: LoreEntry,
     staged: dict,
     editor_id: uuid.UUID | None,
-) -> None:
+    *,
+    strict: bool = False,
+) -> list[str]:
     """An approved draft's staged block, into the page's sheet (see
     :func:`approve_draft`). A draft staged before the upgrade holds legacy
-    keys and goes through the compat shim."""
+    keys and goes through the compat shim. Returns the names of the values
+    that don't fit; *strict*, nothing is written when there are any."""
     from sqlalchemy.orm import selectinload
 
     from app.models.campaign import Campaign
@@ -820,7 +859,10 @@ async def _write_staged_stats(
             "approve_draft: no campaign or approver for entry %s; skipping stats write",
             target.id,
         )
-        return
+        return []
+    values = staged.get("values") or {}
+    labels = staged.get("labels") or {}
+    left: list[str] = []
     try:
         if sheet_drafts.is_staged(staged):
             await sheet_service.write_draft_values(
@@ -828,10 +870,11 @@ async def _write_staged_stats(
                 campaign,
                 target,
                 user,
-                staged.get("values") or {},
+                values,
                 visibility=staged.get("visibility") or "gm",
+                left_out=None if strict else left,
             )
-            return
+            return [str(labels.get(path) or path) for path in left]
         envelope = await game_system_service.validate_entry_stats(
             db,
             campaign,
@@ -850,6 +893,14 @@ async def _write_staged_stats(
             target.id,
             getattr(exc, "detail", exc),
         )
+        bad = [str(e.get("path")) for e in getattr(exc, "errors", None) or []]
+        named = [
+            v
+            for v in values
+            if any(p == v or p.startswith((f"{v}.", f"{v}[")) for p in bad)
+        ]
+        return [str(labels.get(path) or path) for path in named or values]
+    return []
 
 
 async def _accept_suggestion(

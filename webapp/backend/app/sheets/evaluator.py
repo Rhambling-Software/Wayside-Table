@@ -564,6 +564,16 @@ def _compile_field(
     return f
 
 
+def fields_declared(definition: Mapping[str, Any]) -> int:
+    """How many fields a definition has once its repeats are expanded, counted
+    without expanding them."""
+    total = len(definition.get("fields") or {})
+    for rg in (definition.get("repeat") or {}).values():
+        if isinstance(rg, Mapping):
+            total += len(rg.get("keys") or []) * len(rg.get("fields") or {})
+    return total
+
+
 def compile_definition(definition: Mapping[str, Any]) -> CompiledDefinition:
     """Compile (or fetch from the LRU, keyed by digest) a definition."""
     dg = definition_digest(definition)
@@ -829,6 +839,7 @@ class _Run:
         self._error_paths: set[str] = set()
         self.derivations: dict[str, Any] = {}
         self.mod_state: dict[int, tuple[bool, Any]] = {}
+        self.work_left = E.MAX_WORK
 
         self.has_pairs: set[tuple[str, str]] = set()
         self.conditions: dict[str, Mapping] = {}

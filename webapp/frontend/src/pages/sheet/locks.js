@@ -50,6 +50,8 @@ export function lockTest(sheet, definition) {
   return (path) => {
     const fp = fieldPath(path);
     if (fields?.get(fp)?.spec?.locked) return true;
+    // A level this player can't type (D415): the server says which path.
+    if (sheet.level_held && sheet.level_held === fp) return true;
     for (const lock of locked) {
       if (lock === path || lock === fp || path.startsWith(`${lock}.`) || path.startsWith(`${lock}[`)) return true;
     }

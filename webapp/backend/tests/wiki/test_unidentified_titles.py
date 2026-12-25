@@ -378,7 +378,10 @@ async def test_a_level_ups_milestone_and_a_rests_refusal(world, db):
 
     # "Wren Halloway reached level 7" is on everyone's timeline.
     ctx = SimpleNamespace(
-        entry=page, sheet=None, campaign=world.campaign, user=world.users["dana"]
+        entry=page,
+        sheet=SimpleNamespace(source_ref={}),
+        campaign=world.campaign,
+        user=world.users["dana"],
     )
     out = await sheet_levelup._milestone(db, ctx, 7, datetime.now(timezone.utc))
     assert out["title"] == "Stranger in grey reached level 7"

@@ -377,6 +377,14 @@ class LoreEntryResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class LoreDraftApproved(LoreEntryResponse):
+    """The page an approved draft was written into."""
+
+    # The names of the drafted stat block's values that no longer fit the
+    # page's sheet, so were not saved.
+    stats_left_out: list[str] = Field(default_factory=list)
+
+
 class SessionStub(BaseModel):
     id: uuid.UUID
     title: str | None = None
@@ -8340,7 +8348,7 @@ async def iterate_lore_draft(
 
 @router.post(
     "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/approve",
-    response_model=LoreEntryResponse,
+    response_model=LoreDraftApproved,
 )
 async def approve_lore_draft(
     campaign_id: uuid.UUID,
@@ -8349,7 +8357,7 @@ async def approve_lore_draft(
     if_version_id: uuid.UUID | None = None,
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> LoreEntryResponse:
+) -> LoreDraftApproved:
     """Persist the draft to the lore entry as a new version, then delete the draft.
 
     ``if_version_id`` is the page's ``version_id`` as the GM reviewed it: 409 if
@@ -8376,9 +8384,18 @@ async def approve_lore_draft(
             detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
+    left_out: list[str] = []
     try:
         updated_entry = await draft_service.approve_draft(
-            db, draft, editor_id=current_user.id, if_version_id=if_version_id
+            db,
+            draft,
+            editor_id=current_user.id,
+            if_version_id=if_version_id,
+            left_out=left_out,
+        )
+    except draft_service.StatsDontFitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
     except (draft_service.DraftNotReadyError, draft_service.PageChangedError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
@@ -8388,9 +8405,10 @@ async def approve_lore_draft(
         )
     except wiki_text.WikiTextError as exc:
         raise _text_error(exc) from None
-    return _lore_response(
+    page = _lore_response(
         updated_entry, reader=await _page_reader(db, campaign_id, current_user.id)
     )
+    return LoreDraftApproved(**page.model_dump(), stats_left_out=left_out)
 
 
 @router.post(

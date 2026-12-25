@@ -1,0 +1,356 @@
+{
+  "name": "An expression that would run for ever stops at the limit",
+  "description": "One evaluation may take 200,000 steps. The field that goes past them is null with a runtime error, and so is each one after it; what was worked out before stands.",
+  "definition": {
+    "sheet": {
+      "id": "test-work-limit",
+      "system": "test",
+      "entity_kind": "character",
+      "version": 1,
+      "name": "Work"
+    },
+    "fields": {
+      "list": {
+        "type": "rows",
+        "row": {
+          "n": {
+            "type": "int"
+          }
+        }
+      },
+      "small": {
+        "type": "computed",
+        "expr": "sum(@list[*], row.n)"
+      },
+      "huge": {
+        "type": "computed",
+        "expr": "count(@list[*], sum(@list[*], count(@list[*], row.n)))"
+      },
+      "after": {
+        "type": "computed",
+        "expr": "1 + 1"
+      }
+    }
+  },
+  "data": {
+    "list": [
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      },
+      {
+        "n": 1
+      }
+    ]
+  },
+  "expect": {
+    "values": {
+      "small": 100,
+      "huge": null,
+      "after": null
+    },
+    "errors": [
+      {
+        "path": "huge",
+        "code": "runtime"
+      },
+      {
+        "path": "after",
+        "code": "runtime"
+      }
+    ]
+  }
+}

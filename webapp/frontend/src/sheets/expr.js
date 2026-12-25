@@ -577,6 +577,31 @@ export function walk(root) {
   return out;
 }
 
+// ── What an evaluation may cost ─────────────────────────────────────────────
+// The same two limits as `app/sheets/expr.py`, which says why (#1707).
+
+export const MAX_WORK = 200_000;
+export const MAX_TEXT = 20_000;
+
+/** Past MAX_WORK or MAX_TEXT. Only an environment that counts (`workLeft`: a
+ * sheet's) throws it, and catches it. */
+class TooMuchWork extends Error {}
+
+function spend(env, steps) {
+  if (typeof env.workLeft !== "number") return;
+  env.workLeft -= steps;
+  if (env.workLeft < 0) throw new TooMuchWork();
+}
+
+function made(env, text) {
+  if (typeof env.workLeft === "number" && text.length >= 100) {
+    const characters = Array.from(text).length; // as Python counts them
+    if (characters > MAX_TEXT) throw new TooMuchWork();
+    spend(env, Math.floor(characters / 100));
+  }
+  return text;
+}
+
 // ── Evaluation ──────────────────────────────────────────────────────────────
 // `env` implements get(key), rankScale(key), has(kind, slug), and carries
 // `tables`, `scales`, `ext`. `loc` is the bound locals ({it,row,entry}) or
@@ -597,6 +622,7 @@ function evalPath(node, env) {
   let cur = base.map((x) => (x === undefined ? null : x));
   for (let k = node.star + 1; k < segs.length; k += 1) {
     const seg = segs[k];
+    spend(env, cur.length);
     if (seg === STAR) {
       const flat = [];
       for (const x of cur) if (Array.isArray(x)) flat.push(...x);
@@ -649,6 +675,7 @@ export function ev(node, env, loc) {
         spine.push(cur);
         cur = cur.left;
       }
+      spend(env, spine.length);
       let acc = truthy(ev(cur, env, loc));
       for (let k = spine.length - 1; k >= 0; k -= 1) {
         const link = spine[k];
@@ -664,14 +691,17 @@ export function ev(node, env, loc) {
         spine.push(cur);
         cur = cur.left;
       }
+      spend(env, spine.length);
       let acc = ev(cur, env, loc);
       for (let k = spine.length - 1; k >= 0; k -= 1) {
         const link = spine[k];
         acc = binaryOp(link.op, acc, ev(link.right, env, loc));
+        if (typeof acc === "string") made(env, acc);
       }
       return acc;
     }
     case "call":
+      spend(env, 1);
       return CALLS[node.name](node, env, loc);
     default:
       return null;
@@ -743,6 +773,7 @@ function asArray(value) {
 
 function perElement(call, env, loc) {
   const items = asList(ev(call.args[0], env, loc));
+  spend(env, items.length);
   if (call.args.length < 2) return items.map((item) => [item, item]);
   const body = call.args[1];
   return items.map((item) => {
@@ -839,7 +870,7 @@ const CALLS = {
     return Boolean(env.has(kind, slug));
   },
   concat(call, env, loc) {
-    return call.args.map((a) => toText(ev(a, env, loc))).join("");
+    return made(env, call.args.map((a) => toText(ev(a, env, loc))).join(""));
   },
   str(call, env, loc) {
     return toText(ev(call.args[0], env, loc));
@@ -868,10 +899,14 @@ const CALLS = {
   join(call, env, loc) {
     const items = asList(ev(call.args[0], env, loc));
     const sep = call.args.length === 2 ? toText(ev(call.args[1], env, loc)) : ", ";
-    return items
-      .filter((item) => item !== null && item !== undefined)
-      .map(toText)
-      .join(sep);
+    spend(env, items.length);
+    return made(
+      env,
+      items
+        .filter((item) => item !== null && item !== undefined)
+        .map(toText)
+        .join(sep),
+    );
   },
   signed(call, env, loc) {
     const value = ev(call.args[0], env, loc);

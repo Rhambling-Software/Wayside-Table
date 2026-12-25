@@ -624,6 +624,9 @@ NOT_A_PAGE = {
     ("services/sheet_levelup.py", "_label_of", "key.replace('_', ' ')"),
     # The milestone just written, named with table_title.
     ("services/sheet_levelup.py", "_milestone", "row"),
+    ("services/sheet_levelup.py", "_milestone", "had"),
+    # Only its last words are read: whether it is still "… reached level 4".
+    ("services/sheet_levelup.py", "drop_milestones_above", "row"),
     ("services/sheet_levelup.py", "_milestone", "session"),
     (
         "services/sheet_rest.py",

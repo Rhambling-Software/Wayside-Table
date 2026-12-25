@@ -30,6 +30,7 @@ export function makeEd({ campaignId, sheet, definition, state, actions, roster }
     // The GM is never stopped by a lock, only shown it; anyone else is.
     isLocked: (path) => !canLock && lockedBy(path),
     isLockedKey: (key) => locked.has(key),
+    isHeld: (path) => sheet.level_held === path && !locked.has(path),
     suggest: suggester(campaignId, sheet.id),
     defaultAudience(kind) {
       const k = kind ?? (sheet.entity_kind === "character" ? "party" : "gm");

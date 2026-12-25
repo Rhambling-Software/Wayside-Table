@@ -15,7 +15,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AudienceControl, Button, Chip, Icon, RankPips, cx, sameAudience } from "../../ui/index.js";
 import { fetchSheetPicker } from "../../api/sheets.js";
-import { ADD_A_ROW, LOCKED_BY_THE_GM, REMOVE_A_ROW } from "../../vocabulary.js";
+import { ADD_A_ROW, LOCKED_BY_THE_GM, REMOVE_A_ROW, SET_BY_THE_GM } from "../../vocabulary.js";
 import { rowPlace } from "../../utils/focusSoon.js";
 import { capitalise, plain } from "./model.js";
 import { problemsFor } from "./editState.js";
@@ -40,10 +40,10 @@ export function valueText(raw) {
 
 /* ── The GM's lock, and what a player sees of it ──────────────────────────── */
 
-export function LockedChip() {
+export function LockedChip({ held = false }) {
   return (
     <Chip icon="lock" className="cs__locked">
-      {LOCKED_BY_THE_GM}
+      {held ? SET_BY_THE_GM : LOCKED_BY_THE_GM}
     </Chip>
   );
 }
@@ -438,7 +438,7 @@ export function SourceField({ model, path, ed, label }) {
             {text}
           </label>
         )}
-        {locked && <LockedChip />}
+        {locked && <LockedChip held={ed.isHeld?.(path)} />}
         <LockButton ed={ed} lockKey={path} label={text} />
       </div>
       {control}

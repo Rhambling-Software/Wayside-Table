@@ -10,7 +10,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import Draft, { GM_TEXT_KEPT, POLL_TIMEOUT_MS, hasGmText } from "./Draft.jsx";
 
 const api = vi.hoisted(() => ({
@@ -88,6 +88,37 @@ beforeEach(() => {
   api.patchLoreDraft.mockImplementation(async (_c, _e, _d, body) => ({ ...draftOf(), ...body }));
   api.approveLoreDraft.mockResolvedValue({ id: "entry-1" });
   schemaApi.fetchGameSystemSchema.mockResolvedValue(null);
+});
+
+describe("a stat block the sheet no longer takes (#1710)", () => {
+  it("carries what was left out to the page, which says so", async () => {
+    let state;
+    const Page = () => {
+      state = useLocation().state;
+      return <p>The article</p>;
+    };
+    api.approveLoreDraft.mockResolvedValue({ id: "entry-1", stats_left_out: ["Speed", "AC"] });
+    render(
+      <MemoryRouter initialEntries={["/campaigns/c1/wiki/entry-1/draft"]}>
+        <Routes>
+          <Route path="/campaigns/:id/wiki/:entryId/draft" element={<Draft />} />
+          <Route path="/campaigns/:id/wiki/:entryId" element={<Page />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Replace the page with this" }));
+    expect(await screen.findByText("The article")).toBeInTheDocument();
+    expect(state).toEqual({ statsLeftOut: ["Speed", "AC"] });
+  });
+
+  it("keeps the draft open and says why when it is only a stat block", async () => {
+    const why = "This stat block no longer fits the page's sheet: AC. The draft is still here.";
+    api.approveLoreDraft.mockRejectedValue(Object.assign(new Error(why), { status: 422 }));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Replace the page with this" }));
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(screen.queryByText("The article")).toBeNull();
+  });
 });
 
 describe("who may open a draft", () => {

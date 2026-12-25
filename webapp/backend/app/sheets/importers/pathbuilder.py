@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 from collections.abc import Mapping
 from functools import lru_cache
@@ -90,13 +91,18 @@ def _text(value: Any, empty: list[str], limit: int = 200) -> str | None:
 def _whole(value: Any) -> int | None:
     if isinstance(value, bool):
         return None
+    if isinstance(value, float) and math.isfinite(value) and value == int(value):
+        value = int(value)
     if isinstance(value, int):
-        return value
-    if isinstance(value, float) and value == int(value):
-        return int(value)
+        return value if abs(value) < 10**9 else None
     if isinstance(value, str) and re.fullmatch(r"\s*[+-]?[0-9]{1,9}\s*", value):
         return int(value)
     return None
+
+
+def _list(value: Any) -> list:
+    """*value*, or an empty list for anything a list shouldn't be (#1707)."""
+    return value if isinstance(value, list) else []
 
 
 def _rank_of_bonus(value: Any) -> int | None:
@@ -397,7 +403,7 @@ def _feats_json(build, m, result, empty, took) -> None:
     skip = m.get("skip_feat_types", {})
     seen: set[str] = set()
     took("feats")
-    for i, row in enumerate(build.get("feats") or []):
+    for i, row in enumerate(_list(build.get("feats"))):
         src = f"feats[{i}]"
         if not (isinstance(row, list) and len(row) >= 3 and isinstance(row[0], str)):
             result.report.skipped(src, row, "Isn't a feat row.")
@@ -427,7 +433,7 @@ def _feats_json(build, m, result, empty, took) -> None:
             )
         )
     took("specials")
-    for i, special in enumerate(build.get("specials") or []):
+    for i, special in enumerate(_list(build.get("specials"))):
         name = _text(special, empty)
         if name is None or name.lower() in seen:
             continue
@@ -453,7 +459,7 @@ def _gear_json(build, m, result, empty, took) -> None:
     took("equipment")
     took("weapons")
     took("armor")
-    for i, row in enumerate(build.get("equipment") or []):
+    for i, row in enumerate(_list(build.get("equipment"))):
         src = f"equipment[{i}]"
         if not (isinstance(row, list) and row and isinstance(row[0], str)):
             result.report.skipped(src, row, "Isn't an item row.")
@@ -477,7 +483,7 @@ def _gear_json(build, m, result, empty, took) -> None:
                 source=src,
             )
         )
-    for i, w in enumerate(build.get("weapons") or []):
+    for i, w in enumerate(_list(build.get("weapons"))):
         src = f"weapons[{i}]"
         if not isinstance(w, dict) or not isinstance(w.get("name"), str):
             result.report.skipped(src, w, "Isn't a weapon.")
@@ -505,7 +511,7 @@ def _gear_json(build, m, result, empty, took) -> None:
             if _whole(w.get("damageBonus")) is not None
             else "",
         ]
-        extra = [r for r in (w.get("runes") or []) if isinstance(r, str)]
+        extra = [r for r in _list(w.get("runes")) if isinstance(r, str)]
         if extra:
             notes.append("runes: " + ", ".join(extra[:10]))
         if isinstance(w.get("mat"), str) and w["mat"]:
@@ -525,7 +531,7 @@ def _gear_json(build, m, result, empty, took) -> None:
                 source=src,
             )
         )
-    for i, a in enumerate(build.get("armor") or []):
+    for i, a in enumerate(_list(build.get("armor"))):
         src = f"armor[{i}]"
         if not isinstance(a, dict) or not isinstance(a.get("name"), str):
             result.report.skipped(src, a, "Isn't armor.")
@@ -543,7 +549,7 @@ def _gear_json(build, m, result, empty, took) -> None:
             runes["resilient"] = res
         worn = bool(a.get("worn"))
         notes = []
-        extra = [r for r in (a.get("runes") or []) if isinstance(r, str)]
+        extra = [r for r in _list(a.get("runes")) if isinstance(r, str)]
         if extra:
             notes.append("runes: " + ", ".join(extra[:10]))
         if isinstance(a.get("mat"), str) and a["mat"]:
@@ -573,7 +579,7 @@ def _casting_json(build, m, result, took) -> None:
     took("spellCasters")
     took("focusPoints")
     took("focus")
-    casters = [c for c in (build.get("spellCasters") or []) if isinstance(c, dict)]
+    casters = [c for c in _list(build.get("spellCasters")) if isinstance(c, dict)]
     fp = _whole(build.get("focusPoints"))
     if fp:
         result.put(sc.get("focus_points", "focus.max_points"), fp, "focusPoints")
@@ -595,7 +601,7 @@ def _casting_json(build, m, result, took) -> None:
     rank = _rank_of_bonus(first.get("proficiency"))
     if rank is not None:
         result.put(sc["rank"], rank, "spellCasters[0].proficiency")
-    for group in first.get("spells") or []:
+    for group in _list(first.get("spells")):
         if not isinstance(group, dict) or not isinstance(group.get("list"), list):
             continue
         rank_n = _whole(group.get("spellLevel"))

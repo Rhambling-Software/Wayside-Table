@@ -1,0 +1,158 @@
+{
+  "name": "Text that doubles stops at the limit",
+  "description": "A text longer than 20,000 characters can't be made: the field that would hold it is null with a runtime error, and the rest of the sheet still works. t10 is 10,240 characters; t11 would be 20,480.",
+  "definition": {
+    "sheet": {
+      "id": "test-text-limit",
+      "system": "test",
+      "entity_kind": "character",
+      "version": 1,
+      "name": "Work"
+    },
+    "fields": {
+      "seed": {
+        "type": "computed",
+        "expr": "\"0123456789\""
+      },
+      "t1": {
+        "type": "computed",
+        "expr": "concat(@seed, @seed)"
+      },
+      "t2": {
+        "type": "computed",
+        "expr": "concat(@t1, @t1)"
+      },
+      "t3": {
+        "type": "computed",
+        "expr": "concat(@t2, @t2)"
+      },
+      "t4": {
+        "type": "computed",
+        "expr": "concat(@t3, @t3)"
+      },
+      "t5": {
+        "type": "computed",
+        "expr": "concat(@t4, @t4)"
+      },
+      "t6": {
+        "type": "computed",
+        "expr": "concat(@t5, @t5)"
+      },
+      "t7": {
+        "type": "computed",
+        "expr": "concat(@t6, @t6)"
+      },
+      "t8": {
+        "type": "computed",
+        "expr": "concat(@t7, @t7)"
+      },
+      "t9": {
+        "type": "computed",
+        "expr": "concat(@t8, @t8)"
+      },
+      "t10": {
+        "type": "computed",
+        "expr": "concat(@t9, @t9)"
+      },
+      "t11": {
+        "type": "computed",
+        "expr": "concat(@t10, @t10)"
+      },
+      "t12": {
+        "type": "computed",
+        "expr": "concat(@t11, @t11)"
+      },
+      "t13": {
+        "type": "computed",
+        "expr": "concat(@t12, @t12)"
+      },
+      "t14": {
+        "type": "computed",
+        "expr": "concat(@t13, @t13)"
+      },
+      "t15": {
+        "type": "computed",
+        "expr": "concat(@t14, @t14)"
+      },
+      "t16": {
+        "type": "computed",
+        "expr": "concat(@t15, @t15)"
+      },
+      "t17": {
+        "type": "computed",
+        "expr": "concat(@t16, @t16)"
+      },
+      "t18": {
+        "type": "computed",
+        "expr": "concat(@t17, @t17)"
+      },
+      "t19": {
+        "type": "computed",
+        "expr": "concat(@t18, @t18)"
+      },
+      "t20": {
+        "type": "computed",
+        "expr": "concat(@t19, @t19)"
+      },
+      "t21": {
+        "type": "computed",
+        "expr": "concat(@t20, @t20)"
+      },
+      "t22": {
+        "type": "computed",
+        "expr": "concat(@t21, @t21)"
+      },
+      "t23": {
+        "type": "computed",
+        "expr": "concat(@t22, @t22)"
+      },
+      "t24": {
+        "type": "computed",
+        "expr": "concat(@t23, @t23)"
+      },
+      "t25": {
+        "type": "computed",
+        "expr": "concat(@t24, @t24)"
+      },
+      "t26": {
+        "type": "computed",
+        "expr": "concat(@t25, @t25)"
+      },
+      "t27": {
+        "type": "computed",
+        "expr": "concat(@t26, @t26)"
+      },
+      "t28": {
+        "type": "computed",
+        "expr": "concat(@t27, @t27)"
+      },
+      "t29": {
+        "type": "computed",
+        "expr": "concat(@t28, @t28)"
+      },
+      "t30": {
+        "type": "computed",
+        "expr": "concat(@t29, @t29)"
+      },
+      "after": {
+        "type": "computed",
+        "expr": "1 + 1"
+      }
+    }
+  },
+  "data": {},
+  "expect": {
+    "values": {
+      "after": 2,
+      "t1": "01234567890123456789",
+      "t11": null,
+      "t12": ""
+    },
+    "errors": [
+      {
+        "path": "t11",
+        "code": "runtime"
+      }
+    ]
+  }
+}

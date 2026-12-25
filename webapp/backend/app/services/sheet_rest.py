@@ -592,44 +592,58 @@ async def session_started(
     ).all()
     done = 0
     for sheet in sheets:
-        marker = (sheet.resources or {}).get(BOOKKEEPING) or {}
-        if isinstance(marker, Mapping) and marker.get(SESSION) == str(session_id):
-            continue
-        entry = await db.get(LoreEntry, sheet.lore_entry_id)
-        if entry is None:
-            continue
-        ref = await defs.get_ref(db, sheet.definition_id)
-        if ref is None:
-            continue
-        cd = await defs.compiled(db, ref)
-        ctx = S.Ctx(
-            sheet=sheet,
-            entry=entry,
-            campaign=campaign,
-            roster=None,  # type: ignore[arg-type] - nobody reads it back
-            viewer=None,  # type: ignore[arg-type]
-            user=None,  # type: ignore[arg-type]
-            is_owner=False,
-            access=S.Access(role="system", can_rest=True),
-            ref=ref,
-            cd=cd,
-        )
-        if SESSION not in rests_of(cd.definition):
-            continue
-        ctx = await S.with_ext(db, ctx)
-        if await _send_to_foundry(db, campaign_id, session_id, sheet, ctx, marker):
-            done += 1
-            continue
-        state = S._state(sheet)
-        resolved = await S.resolve_entries(db, campaign_id, state["entries"])
-        w, _answer = plan(ctx, state, resolved, SESSION)
-        w.resources[BOOKKEEPING] = {
-            **(marker if isinstance(marker, Mapping) else {}),
-            SESSION: str(session_id),
-        }
-        await _write(db, ctx, w, resolved)
-        done += 1
+        sheet_id = sheet.id
+        try:
+            # Each in its own savepoint, so one that fails takes no one else's
+            # hero points with it (#1710).
+            async with db.begin_nested():
+                done += await _session_rest(db, campaign, session_id, sheet)
+        except Exception:  # noqa: BLE001 - one sheet's data, whatever is in it
+            logger.exception("Session-start rest failed for sheet %s", sheet_id)
     return done
+
+
+async def _session_rest(
+    db: AsyncSession, campaign: Campaign, session_id: uuid.UUID, sheet: CharacterSheet
+) -> bool:
+    """``rests.session`` on one sheet; whether it changed."""
+    campaign_id = campaign.id
+    marker = (sheet.resources or {}).get(BOOKKEEPING) or {}
+    if isinstance(marker, Mapping) and marker.get(SESSION) == str(session_id):
+        return False
+    entry = await db.get(LoreEntry, sheet.lore_entry_id)
+    if entry is None:
+        return False
+    ref = await defs.get_ref(db, sheet.definition_id)
+    if ref is None:
+        return False
+    cd = await defs.compiled(db, ref)
+    ctx = S.Ctx(
+        sheet=sheet,
+        entry=entry,
+        campaign=campaign,
+        roster=None,  # type: ignore[arg-type] - nobody reads it back
+        viewer=None,  # type: ignore[arg-type]
+        user=None,  # type: ignore[arg-type]
+        is_owner=False,
+        access=S.Access(role="system", can_rest=True),
+        ref=ref,
+        cd=cd,
+    )
+    if SESSION not in rests_of(cd.definition):
+        return False
+    ctx = await S.with_ext(db, ctx)
+    if await _send_to_foundry(db, campaign_id, session_id, sheet, ctx, marker):
+        return True
+    state = S._state(sheet)
+    resolved = await S.resolve_entries(db, campaign_id, state["entries"])
+    w, _answer = plan(ctx, state, resolved, SESSION)
+    w.resources[BOOKKEEPING] = {
+        **(marker if isinstance(marker, Mapping) else {}),
+        SESSION: str(session_id),
+    }
+    await _write(db, ctx, w, resolved)
+    return True
 
 
 async def _send_to_foundry(

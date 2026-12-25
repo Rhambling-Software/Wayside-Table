@@ -26,7 +26,7 @@
  */
 
 import { useCallback, useContext, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
   Banner,
   Busy,
@@ -441,6 +441,8 @@ function Margin({ campaignId, entry, isGm, links, typeLabel, roster }) {
 export default function Article() {
   const { id: campaignId, entryId } = useParams();
   const navigate = useNavigate();
+  // What an approved draft's stat block had that this page's sheet didn't take.
+  const statsLeftOut = useLocation().state?.statsLeftOut ?? [];
   const routed = useRouted();
   const { gm: isGm } = useIsGm(campaignId);
   // Read straight from the context: a page that only asks who is looking does not need the provider.
@@ -642,6 +644,11 @@ export default function Article() {
       </div>
 
       {deleted && <DeletedBanner campaignId={campaignId} entry={entry} onUndo={handleUndo} />}
+      {statsLeftOut.length > 0 && (
+        <Banner kind="warn" title="Part of the stat block wasn’t saved">
+          These no longer fit this page’s sheet: {statsLeftOut.join(", ")}. The rest of the draft is saved.
+        </Banner>
+      )}
       {viewingAs && (
         <Banner kind="info" title={`Seeing it as ${viewingAs.name}`}>
           This is the page as {viewingAs.name} reads it. Nothing here changes until you go back to your own view.

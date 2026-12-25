@@ -24,6 +24,7 @@ page, so the player's browser fetches the JSON and posts it.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -52,6 +53,8 @@ from app.services.sheet_service import (
 )
 from app.sheets import importers
 from app.sheets.importers import ImportRefused, ImportResult, foundry, pathbuilder
+
+logger = logging.getLogger(__name__)
 
 SOURCE = "pathbuilder"
 #: Seconds a PDF may take to read before the request gives up.
@@ -109,12 +112,12 @@ async def _read_off_loop(read, mapping):
     return await asyncio.wait_for(asyncio.wrap_future(future), timeout=READ_TIMEOUT)
 
 
-NOT_PF2E = (
-    "Pathbuilder builds are for Pathfinder 2e, and this campaign plays {system}. "
-    "Converting a sheet into another system is planned, not here yet."
-)
+NOT_PF2E = "Pathbuilder builds are for Pathfinder 2e, and this campaign plays {system}."
 #: The systems whose character definition reads a Foundry build projection.
 FOUNDRY_SYSTEMS = frozenset({"pf2e", "dnd5e", "honeyheist"})
+NOT_READ = (
+    "Quest Board couldn’t read that character file. Export it again and try once more."
+)
 NOT_A_PC = "Only a player character's page takes a Pathbuilder character."
 NOT_ALLOWED = "Only a GM or the character's player can import a character."
 REPLACE_FIRST = (
@@ -254,6 +257,7 @@ async def _apply(
     # A locked list is left as it is: its rows are neither removed here nor
     # added to below.
     before = len(change.entries)
+    before_rows = list(change.entries)
     if source == foundry.SOURCE:
         pass  # merged row by row below (three ways, against the last sync)
     elif mode == "update":
@@ -268,6 +272,8 @@ async def _apply(
             for r in change.entries
             if r.get("field") not in imported_fields or locked(str(r.get("field")))
         ]
+    #: What people wrote on the rows an update replaces, for the new ones.
+    written = _written_on(before_rows, change.entries) if mode == "update" else {}
     removed = before - len(change.entries)
     if removed:
         change.changed = True
@@ -322,6 +328,9 @@ async def _apply(
             continue
         items.append(item)
         row = change.entries[-1]
+        kept = written.get(_row_place(row))
+        if kept:
+            row["fields"] = {**(row.get("fields") or {}), **kept.pop(0)}
         ref = row.get("ref") or {}
         report.append(
             {
@@ -390,6 +399,41 @@ def _foundry_summary(changes: list, gained: tuple[int, int] | None) -> str:
     return ": ".join(parts[:1]) + (
         ", " + ", ".join(parts[1:]) if len(parts) > 1 else ""
     )
+
+
+#: What a build says nothing true about once the character is played: where a
+#: thing is, and whether it is invested or prepared.
+_PLAYED = ("where", "invested", "prepared")
+#: The notes a Pathbuilder import writes on a weapon or on armor, and nothing
+#: more. Any other notes are a person's.
+_IMPORTED_NOTES = re.compile(
+    r"(?:(?:^|; )(?:Pathbuilder: [^;\n]*|attack [+-]\d+|damage bonus [+-]\d+"
+    r"|runes: [^;\n]*|material: [^;\n]*))+"
+)
+
+
+def _row_place(row: Mapping[str, Any]) -> tuple[str, str, str]:
+    return (str(row.get("field")), *_row_key(row.get("kind"), row.get("name")))
+
+
+def _written_on(
+    before: list[dict], kept: list[dict]
+) -> dict[tuple[str, str, str], list[dict[str, Any]]]:
+    """The notes, place, invested and prepared of each row that is about to be
+    replaced, by its list, kind and name, in order: an import made them again
+    from the build, and what people had written was gone (#1706)."""
+    ids = {id(r) for r in kept}
+    out: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for row in before:
+        if id(row) in ids:
+            continue
+        fields = row.get("fields") or {}
+        mine = {k: fields[k] for k in _PLAYED if fields.get(k) is not None}
+        notes = fields.get("notes")
+        if isinstance(notes, str) and notes and not _IMPORTED_NOTES.fullmatch(notes):
+            mine["notes"] = notes
+        out.setdefault(_row_place(row), []).append(mine)
+    return out
 
 
 def _row_key(kind: Any, name: Any) -> tuple[str, str]:
@@ -587,6 +631,12 @@ async def run(
         raise SheetError(exc.detail, exc.status) from None
     except TimeoutError:
         raise SheetError("That took too long to read.", 422) from None
+    except SheetError:  # the import threads are busy
+        raise
+    except Exception as exc:  # noqa: BLE001 - the file is whatever was uploaded
+        # The kind of error only: its text can quote the file.
+        logger.warning("A character file could not be read: %s", type(exc).__name__)
+        raise SheetError(NOT_READ, 422) from None
     importers.fit(result, sheet_service.fields_of(cd), cd.scales)
 
     existing_id = (
