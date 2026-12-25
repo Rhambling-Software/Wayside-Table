@@ -4001,6 +4001,7 @@ _Today:_ new (#593); today loot ledger, quest log on CampaignDetail
 | IS-117 | Party page: allies and enemies | member | #593 | — |
 | IS-118 | Party page: a party timeline | member | #593 | — |
 | IS-119 | Everyday loot stays a ledger line; a notable item is promoted to a full article; any line can be converted | GM | #593 | — · also: WIKI-3 |
+| IS-565 | Changing a party on its page (#1667): record a standing with an organization, change, correct or remove it (with Undo), and choose who sees it; rename the party, set its home base and page, and delete one nobody has been in after a confirm; correct a member's role, joined session or note, and put back someone who left | GM | #1667 | a player sees the standings shown to them and none of the controls |
 | IS-120 | Item holder can be a character, the party pool, an NPC, or a place — not only a user | GM | #593 | — |
 | IS-206 | Proposed downtime section on the party page, beside "What we carry" | player | #656 proposal (for #124) | proposed |
 | IS-218 | Player logs a downtime entry (activity, days spent, outcome notes) | player | #124 | — |
