@@ -980,3 +980,35 @@ async def test_items_past_the_limit_are_said(api, world, db, redis, monkeypatch)
     r = await api("dana", "DELETE", ledger_url(world, f"loot/{ids[0]}"))
     assert r.status_code in (200, 204), r.text
     assert await sent() is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"ok": False, "error_code": "invalid", "error": "Foundry said no."},
+        {
+            "ok": True,
+            "result": {"document_id": ACTOR, "loot": {"items": {}, "error": True}},
+        },
+    ],
+    ids=["command-failed", "coins-moved-items-failed"],
+)
+async def test_items_foundry_keeps_failing_are_tried_three_times(
+    api, world, db, redis, answer
+):
+    """#1774: a failed item is not recorded as sent, and is not resent forever."""
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    line_id = await _idol(api, world, character)
+    for attempt in (1, 2, 3):
+        assert (
+            await foundry_ledger.flush(db, redis, character.id, now=NOW) == "queued"
+        ), attempt
+        cmd = await ledger_command(db, character)
+        entries = cmd.payload["ledger"]["loot"]["entries"]
+        assert [e["entry"] for e in entries] == [line_id]
+        await foundry_push.apply_result(db, world.campaign.id, cmd.id, answer, NOW)
+        state = await _state(db, row, character)
+        assert not state.get("loot_sent")
+        assert state["problem"]
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "nothing"

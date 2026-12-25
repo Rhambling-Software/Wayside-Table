@@ -107,6 +107,49 @@ async def test_rescheduled_session_delivers_each_reminder_offset_once(
     assert backend.send_reminder.call_count == 2
 
 
+@pytest.mark.parametrize(
+    "status, reminded",
+    [
+        (SessionStatus.confirmed, 1),
+        (SessionStatus.in_progress, 1),
+        (SessionStatus.proposed, 0),
+        (SessionStatus.completed, 0),
+        (SessionStatus.cancelled, 0),
+    ],
+)
+async def test_only_a_session_that_is_still_on_is_reminded(
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    same_task_session,
+    status: SessionStatus,
+    reminded: int,
+):
+    """#1642: a time left on a called-off or unsettled session must remind nobody."""
+    from app.tasks.reminder_tasks import _poll_session_reminders_async
+
+    campaign.discord_webhook_url = "https://discord.com/api/webhooks/1/tok"
+    campaign.reminder_offsets_minutes = [60]
+    db.add(
+        Session(
+            campaign_id=campaign.id,
+            title="Due Now",
+            scheduling_mode=SchedulingMode.direct,
+            status=status,
+            confirmed_time=datetime.now(timezone.utc)
+            + timedelta(minutes=60, seconds=-10),
+            created_by=gm_user.id,
+        )
+    )
+    await db.flush()
+
+    backend = MagicMock()
+    with patch("app.tasks.reminder_tasks._BACKENDS", [backend]):
+        await _poll_session_reminders_async()
+
+    assert backend.send_reminder.call_count == reminded
+
+
 @patch("app.tasks.reminder_tasks.publish_bot_event")
 @patch("httpx.post")
 def test_send_session_proposed_posts_directly_to_bot_when_configured(

@@ -203,7 +203,9 @@ async def test_hello_for_another_world_is_4409(env, campaign, gm_user):
     _, ws0, token = await pair(env, campaign, gm_user)
     ws0.hang_up()
     task, ws = await hello(env, token, w=world("other", "Other"))
-    await task
+    # A world let in waits for frames for ever: fail, don't hang (#1774).
+    done, _ = await asyncio.wait({task}, timeout=10)
+    assert done, "the other world was not turned away"
     assert ws.sent[0]["code"] == "other_world" and ws.closed[0] == 4409
 
 
@@ -297,18 +299,31 @@ async def test_revoking_one_gm_closes_only_their_socket(env, campaign, gm_user):
     assert ws_b.closed[0] == 4401 and ws_a.closed is None
 
 
-async def test_last_seen_is_throttled_to_once_a_minute(env, campaign, gm_user):
+async def test_last_seen_is_throttled_to_once_a_minute(
+    env, campaign, gm_user, monkeypatch
+):
+    beats = []
+    real = foundry_link.FoundrySession._token_still_good
+
+    async def counted(self, ident):
+        good = await real(self, ident)
+        beats.append(env.clock_offset)
+        return good
+
+    monkeypatch.setattr(foundry_link.FoundrySession, "_token_still_good", counted)
     timings = FAST.__class__(**{**FAST.__dict__, "touch_interval": 60.0})
     _, ws, _ = await pair(env, campaign, gm_user, timings=timings)
     first = (await _rows(env, FoundryToken))[0].last_seen_at
     assert first is not None
 
+    # Waits for heartbeats that ran, not for a length of time: a busy machine
+    # is slow to start them (#1774). Two, so one began at the new time.
     env.clock_offset = 30
-    await asyncio.sleep(FAST.heartbeat * 4)
+    await until(lambda: beats.count(30) >= 2)
     assert (await _rows(env, FoundryToken))[0].last_seen_at == first
 
     env.clock_offset = 61
-    await asyncio.sleep(FAST.heartbeat * 4)
+    await until(lambda: beats.count(61) >= 2)
     later = (await _rows(env, FoundryToken))[0].last_seen_at
     assert later == first + timedelta(seconds=61)
     assert (await _rows(env, FoundryWorld))[0].last_seen_at == later

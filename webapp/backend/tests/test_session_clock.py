@@ -122,6 +122,47 @@ async def test_a_tie_goes_to_the_earliest_time(db, gm_user, closing, same_task_s
     assert closing.confirmed_time == earliest.proposed_time
 
 
+@pytest.mark.parametrize(
+    "first, second, winner",
+    [
+        ([], ["yes"], 1),
+        (["maybe"], ["yes"], 1),
+        (["yes"], ["yes", "maybe"], 1),
+        (["yes"], ["maybe", "maybe"], 0),  # a yes is worth two maybes: a tie
+        (["no", "no"], ["maybe"], 1),
+    ],
+)
+async def test_the_time_most_people_can_make_is_confirmed(
+    db,
+    campaign_with_player,
+    gm_user,
+    player_user,
+    closing,
+    same_task_session,
+    first,
+    second,
+    winner,
+):
+    """#1642: a vote closing by itself is scored, not handed to the first time."""
+    slots = await _slots(db, closing)
+    for slot, answers in zip(slots, (first, second)):
+        for user, answer in zip((gm_user, player_user), answers):
+            db.add(
+                Vote(
+                    time_slot_id=slot.id,
+                    user_id=user.id,
+                    availability=Availability(answer),
+                )
+            )
+    await db.flush()
+    expected = slots[winner].proposed_time
+
+    await _close(closing)
+
+    assert closing.status == SessionStatus.confirmed
+    assert closing.confirmed_time == expected
+
+
 async def test_a_time_already_past_is_not_confirmed(
     db, gm_user, closing, same_task_session
 ):

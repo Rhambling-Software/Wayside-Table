@@ -387,3 +387,18 @@ test("an update keeps the single weapons, single armors and half proficiency onl
   assert.equal(a.system.skills.ath.value, 0.5);
   assert.equal(a.system.skills.arc.value, 0);
 });
+
+test("a send leaves the number of potions Foundry has left (#1774)", async () => {
+  const [key, potion] = ["dnd5e.items.pot", { _id: "pot", name: "Test Potion", type: "consumable", system: { quantity: 1 }, flags: {} }];
+  const { actors, characters } = world({ compendium: { ...packs(), [key]: potion } });
+  const row = { row: "i9", type: "item", name: "Test Potion", compendium: null, lookup: true, system: { quantity: 3 } };
+  const sent = { items: [...payload().items, row], keep: [...payload().keep, "i9"] };
+  await characters.run("cmd1", "create_character", payload(sent));
+  const a = actors[0];
+  const held = () => a.items.filter((i) => i.name === "Test Potion");
+  assert.equal(held().length, 1);
+  held()[0].system.quantity = 1; // two drunk in Foundry
+  await characters.run("cmd2", "update_character", payload({ ...sent, document_id: a.id }));
+  assert.equal(held().length, 1);
+  assert.equal(held()[0].system.quantity, 1);
+});

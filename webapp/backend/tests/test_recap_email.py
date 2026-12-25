@@ -342,6 +342,47 @@ async def test_muting_the_campaign_silences_its_recap(engine):
         await _cleanup(session_id, campaign_id, user_id)
 
 
+async def test_the_recap_goes_only_to_people_who_were_there(engine):
+    """#1642: an opted-in member marked absent is not sent the recap."""
+    seeded = await _seed_recap(
+        title="Session 17",
+        summary="One of them stayed home.",
+        campaign_name="Partly There",
+    )
+    session_id, campaign_id, _ = seeded
+    absent_email = f"absent-{uuid.uuid4().hex}@test.example"
+    async with _pg_session() as db:
+        absent = User(
+            oidc_sub=absent_email,
+            oidc_issuer="http://test-issuer",
+            display_name="Absent Player",
+            email=absent_email,
+            recap_email_opt_in=True,
+        )
+        db.add(absent)
+        await db.flush()
+        absent_id = absent.id
+        db.add(
+            CampaignMember(
+                campaign_id=campaign_id, user_id=absent_id, role=MemberRole.player
+            )
+        )
+        db.add(
+            SessionAttendance(session_id=session_id, user_id=absent_id, attended=False)
+        )
+        await db.commit()
+    try:
+        sent = await _attempt_recap(session_id)
+    finally:
+        await _cleanup(*seeded)
+        async with _pg_session() as db:
+            await db.execute(sa_delete(User).where(User.id == absent_id))
+            await db.commit()
+
+    assert len(sent) == 1
+    assert message_from_string(sent[0])["To"] != absent_email
+
+
 # ── The recap's status is written down (#380) ─────────────────────────────────
 
 

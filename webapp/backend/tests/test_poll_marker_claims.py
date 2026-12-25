@@ -379,3 +379,29 @@ async def test_a_reminder_poll_that_loses_the_database_fails(committed: _Committ
         await _poll_reminders(MagicMock())
 
     finished.assert_not_awaited()
+
+
+# ── auto_complete_sessions ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "hours_ago, becomes",
+    [(1, SessionStatus.in_progress), (48, SessionStatus.completed)],
+)
+async def test_what_auto_complete_changes_is_saved(
+    committed: _Committed, hours_ago: int, becomes: SessionStatus
+):
+    """#1642: the start and the finish are each committed, not just flushed."""
+    from app.tasks.reminder_tasks import _auto_complete_sessions_async
+
+    gm_id = await committed.user("GM")
+    campaign_id = await committed.campaign(gm_id)
+    when = datetime.now(timezone.utc) - timedelta(hours=hours_ago)
+    session_id = await committed.session(campaign_id, gm_id, "Played", when)
+
+    with _no_outbound():
+        await _auto_complete_sessions_async()
+
+    assert await committed.scalars(
+        select(Session.status).where(Session.id == session_id)
+    ) == [becomes]

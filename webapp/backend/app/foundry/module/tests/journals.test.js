@@ -235,6 +235,9 @@ test("imgAllowed accepts this Quest Board's own picture links, and only those", 
     "javascript:alert(1)",
     "data:image/png;base64,AA",
     "../x",
+    // These pass the prefix rule, so only the ".." check refuses them.
+    "systems/../x.png",
+    "modules/a/../../x.png",
     "",
     null,
   ]) {
