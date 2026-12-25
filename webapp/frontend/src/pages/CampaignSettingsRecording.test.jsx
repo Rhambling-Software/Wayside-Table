@@ -1287,12 +1287,20 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
     ).toBeInTheDocument();
   });
 
-  it("removes the summarizer's, as its own gesture", async () => {
+  it("removes the summarizer's, once asked, and saves nothing else typed (#1687)", async () => {
     const user = userEvent.setup();
     renderPage();
 
+    const where = await screen.findByLabelText("Where the summarizer runs");
+    const stored = where.value;
+    await user.type(where, "/undecided");
     await user.click(await screen.findByRole("button", { name: "Remove the summarizer key" }));
+    expect(api.saveCampaignAiSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Remove the key" }));
     await waitFor(() => expect(api.saveCampaignAiSettings).toHaveBeenCalled());
+    expect(api.saveCampaignAiSettings.mock.calls[0][1].llm_endpoint_url).toBe(stored);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove the key" })).toBeNull());
+    expect(where).toHaveValue(`${stored}/undecided`);
     expect(api.saveCampaignAiSettings.mock.calls[0][1]).toMatchObject({
       clear_llm_key: true,
       llm_api_key: "",
@@ -1382,6 +1390,8 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     await user.click(
       await screen.findByRole("button", { name: "Clear both and use the instance’s" }),
     );
+    expect(api.clearCampaignAiSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Clear both" }));
     await waitFor(() => expect(api.clearCampaignAiSettings).toHaveBeenCalledWith(CAMPAIGN));
     await waitFor(() =>
       expect(screen.getByLabelText("Where the summarizer runs")).toHaveValue(""),

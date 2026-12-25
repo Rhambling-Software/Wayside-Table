@@ -17,6 +17,16 @@
  */
 
 /** The viewer's own IANA zone, e.g. "America/Chicago". */
+/** Today where this browser is, as a date input has it: "2026-03-05". */
+export function todayInput(now = new Date()) {
+  const two = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/** The first and the last moment of a date input's day, where this browser is. */
+export const dayStartIso = (date) => new Date(`${date}T00:00:00`).toISOString();
+export const dayEndIso = (date) => new Date(`${date}T23:59:59.999`).toISOString();
+
 export function browserZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }

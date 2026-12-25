@@ -685,6 +685,23 @@ describe("the bot's key", () => {
     expect(screen.queryByRole("button", { name: "Make the bot’s key" })).toBeNull();
   });
 
+  it("says when the browser didn't copy it (#1687)", async () => {
+    const user = userEvent.setup();
+    renderSetup("/setup?step=discord");
+    await user.click(await screen.findByRole("button", { name: "Make the bot’s key" }));
+    await screen.findByText("BOT_API_KEY=abc123");
+    // Plain http: there is no clipboard at all.
+    const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    try {
+      await user.click(screen.getByRole("button", { name: "Copy" }));
+      expect(await screen.findByText(/This browser didn’t copy it/)).toBeInTheDocument();
+    } finally {
+      if (had) Object.defineProperty(navigator, "clipboard", had);
+      else delete navigator.clipboard;
+    }
+  });
+
   it("warns before replacing a key the running bot is using", async () => {
     api.fetchBotSettings.mockResolvedValue({
       bot_url: "http://bot:8081",

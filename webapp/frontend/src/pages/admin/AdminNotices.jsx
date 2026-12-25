@@ -37,6 +37,7 @@ import {
 } from "../../api/contentNotices.js";
 import { listPacks } from "../../api/contentPacks.js";
 import { fetchAdminUsers } from "../../api/auth.js";
+import { todayInput } from "../../utils/datetime.js";
 import { plainError, whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -106,15 +107,17 @@ function ContactForm({ contact }) {
 
 /* ── Recording one ────────────────────────────────────────────────────────── */
 
+const emptyNotice = () => ({
+  reporter_name: "",
+  reporter_organisation: "",
+  reporter_contact: "",
+  claim: "",
+  about: "",
+  received_at: todayInput(),
+});
+
 function RecordNoticeModal({ open, onClose, onRecorded }) {
-  const [form, setForm] = useState({
-    reporter_name: "",
-    reporter_organisation: "",
-    reporter_contact: "",
-    claim: "",
-    about: "",
-    received_at: new Date().toISOString().slice(0, 10),
-  });
+  const [form, setForm] = useState(emptyNotice);
   const save = useAsync(async () => {
     await createNotice({
       reporter_name: form.reporter_name.trim(),
@@ -124,10 +127,16 @@ function RecordNoticeModal({ open, onClose, onRecorded }) {
       targets: { text: form.about.trim() },
       received_at: form.received_at ? `${form.received_at}T00:00:00` : null,
     });
+    // Recorded: the next one starts empty. One that was closed keeps its words.
+    setForm(emptyNotice());
     onRecorded();
   });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const ready = form.reporter_name.trim() && form.reporter_contact.trim() && form.claim.trim();
+  const missing = [
+    !form.reporter_name.trim() && "who it is from",
+    !form.reporter_contact.trim() && "how they can be reached",
+    !form.claim.trim() && "what they say",
+  ].filter(Boolean);
 
   return (
     <Modal
@@ -137,7 +146,8 @@ function RecordNoticeModal({ open, onClose, onRecorded }) {
       title="Record a notice"
       confirmLabel={save.busy ? "Recording…" : "Record it"}
       busy={save.busy}
-      onConfirm={() => ready && save.run()}
+      confirmWhy={missing.length ? `Fill in ${missing.join(", ")}.` : undefined}
+      onConfirm={() => save.run()}
     >
       <Field label="From" value={form.reporter_name} onChange={set("reporter_name")} placeholder="A name" required />
       <Field

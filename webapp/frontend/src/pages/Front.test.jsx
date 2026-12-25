@@ -141,6 +141,17 @@ describe("the front page", () => {
     expect(here).toHaveTextContent("running since");
   });
 
+  it("counts one of each as one (#1687)", async () => {
+    api.fetchPublicSite.mockResolvedValue({
+      ...AMBERWAKE,
+      numbers: { campaigns_running: 1, sessions_played: 1, running_since: "2026-01-14" },
+    });
+    renderFront();
+    const here = await screen.findByRole("region", { name: "On this server" });
+    expect(here).toHaveTextContent("campaign running");
+    expect(here).toHaveTextContent("session played");
+  });
+
   it("draws no numbers at all when the administrator turned them off (IS-385)", async () => {
     api.fetchPublicSite.mockResolvedValue({ ...AMBERWAKE, numbers: null });
     renderFront();

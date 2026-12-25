@@ -109,7 +109,11 @@ function Start({ campaignId, onDraft, onCopied }) {
         </Form>
       </Section>
       <Section title="Copy from another campaign">
-        {others.length === 0 ? (
+        {mine.failed ? (
+          <InlineError onRetry={mine.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+        ) : mine.status !== "done" ? (
+          <Busy>Loading your campaigns…</Busy>
+        ) : others.length === 0 ? (
           <p className="muted">You run no other campaign.</p>
         ) : (
           <Form onSubmit={copy}>

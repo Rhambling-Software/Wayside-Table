@@ -367,6 +367,15 @@ describe("New campaign · from a template", () => {
     );
   });
 
+  it("says your campaigns didn't load, not that you run none (#1687)", async () => {
+    api.fetchCampaigns.mockRejectedValue(new Error("lost"));
+    renderNew();
+    await userEvent.click(await screen.findByRole("radio", { name: /From a template/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /The setup of one of yours/ }));
+    expect(await screen.findByText("Quest Board couldn’t load your campaigns.")).toBeInTheDocument();
+    expect(screen.queryByText(/You don’t run a campaign yet/)).toBeNull();
+  });
+
   it("lists the campaigns you run when the template is one of yours", async () => {
     api.fetchCampaigns.mockResolvedValue([
       { id: "c1", name: "The Amberwake Accord", my_role: "gm", is_archived: false },

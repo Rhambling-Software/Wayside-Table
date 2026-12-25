@@ -9,6 +9,9 @@
 
 import {
   browserZone,
+  dayEndIso,
+  dayStartIso,
+  todayInput,
   effectiveZone,
   zonedNaiveToUtcIso,
   formatZoned,
@@ -194,5 +197,21 @@ describe("floating (date-only) milestone helpers", () => {
   it("round-trips a stored instant back to the date input value", () => {
     expect(utcIsoToDateInput("2026-08-04T12:00:00.000Z")).toBe("2026-08-04");
     expect(utcIsoToDateInput(floatingDateToUtcIso("2026-12-25"))).toBe("2026-12-25");
+  });
+});
+
+describe("a date input's day is this browser's own", () => {
+  const zone = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = "America/Chicago";
+  });
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  it("gives today, and where a day starts and ends", () => {
+    expect(todayInput(new Date("2026-03-06T02:30:00Z"))).toBe("2026-03-05");
+    expect(dayStartIso("2026-03-05")).toBe("2026-03-05T06:00:00.000Z");
+    expect(dayEndIso("2026-03-05")).toBe("2026-03-06T05:59:59.999Z");
   });
 });

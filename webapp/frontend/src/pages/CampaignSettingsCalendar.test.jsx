@@ -66,6 +66,13 @@ function renderPage({ role = "gm", calendar = null } = {}) {
 beforeEach(() => vi.clearAllMocks());
 
 describe("Settings → Calendar, with no calendar", () => {
+  it("says your campaigns didn't load, not that you run none (#1687)", async () => {
+    renderPage();
+    api.fetchCampaigns.mockRejectedValue(new Error("lost"));
+    expect(await screen.findByText("Quest Board couldn’t load your campaigns.")).toBeInTheDocument();
+    expect(screen.queryByText("You run no other campaign.")).toBeNull();
+  });
+
   it("offers the four presets, copying from a campaign you run, and a file", async () => {
     renderPage();
     const group = await screen.findByRole("group", { name: "Choose one to begin with" });

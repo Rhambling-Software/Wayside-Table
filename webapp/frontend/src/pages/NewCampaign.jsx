@@ -29,6 +29,7 @@ import {
   Form,
   FormActions,
   Icon,
+  InlineError,
   Select,
   Textarea,
   useAsync,
@@ -379,7 +380,9 @@ export default function NewCampaign() {
                 value={fromCampaign}
                 onChange={(e) => setFromCampaign(e.target.value)}
                 hint={
-                  yours.length === 0
+                  mine.failed ? (
+                    <InlineError onRetry={mine.retry}>Quest Board couldn’t load your campaigns.</InlineError>
+                  ) : mine.status === "done" && yours.length === 0
                     ? "You don’t run a campaign yet, so there’s no setup to copy."
                     : undefined
                 }

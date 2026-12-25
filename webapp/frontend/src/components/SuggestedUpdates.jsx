@@ -55,6 +55,9 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
   const [rows, setRows] = useState([]);
   const [problem, setProblem] = useState(null);
   const [said, setSaid] = useState("");
+  // The read failed, and how many times it has been asked for again.
+  const [unread, setUnread] = useState(false);
+  const [asked, setAsked] = useState(0);
   const box = useRef(null);
 
   useEffect(() => {
@@ -70,12 +73,18 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
         setRows(out?.suggestions ?? []);
         setSaid("");
         setProblem(out?.problem ?? null);
+        setUnread(false);
       })
-      .catch(() => !gone && setRows([]));
+      .catch((e) => {
+        if (gone) return;
+        setRows([]);
+        // A refusal is a page or a reader with none; anything else is a fault.
+        setUnread(!(e?.status >= 400 && e.status < 500));
+      });
     return () => {
       gone = true;
     };
-  }, [campaignId, entryId]);
+  }, [campaignId, entryId, asked]);
 
   const decide = useAsync(async (id, action) => {
     if (action === "dismiss") await dismissFoundrySuggestion(campaignId, id);
@@ -93,9 +102,12 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
     onChanged?.();
   });
 
-  if (rows.length === 0 && !problem && !said) return null;
+  if (rows.length === 0 && !problem && !said && !unread) return null;
   return (
     <Section title={SAYS.title} className="sugg" ref={box} tabIndex={-1}>
+      {unread && (
+        <InlineError onRetry={() => setAsked((n) => n + 1)}>Quest Board couldn’t load the suggested updates.</InlineError>
+      )}
       {problem && <p className="muted sugg__problem">{SAYS.problem(problem)}</p>}
       {rows.length > 0 && (
         <List className="sugg__list">

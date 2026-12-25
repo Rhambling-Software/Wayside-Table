@@ -781,9 +781,25 @@ function AiPanel({ campaignId, loaded, wasOff }) {
     land(updated, form);
   });
 
+  // One key and nothing else: the route takes the whole form, so it is sent as
+  // it is stored, and what is typed and not saved stays on screen (#1687).
+  const removeKey = useAsync(async (side) => {
+    const updated = await saveCampaignAiSettings(campaignId, {
+      ...start,
+      llm_context_tokens: start.llm_context_tokens ? Number(start.llm_context_tokens) : null,
+      llm_api_key: "",
+      asr_api_key: "",
+      [side === "llm" ? "clear_llm_key" : "clear_asr_key"]: true,
+    });
+    land(updated, start);
+    setAsking(null);
+  });
+  const [asking, setAsking] = useState(null); // "llm", "asr" or "both"
+
   const clearBoth = useAsync(async () => {
     await clearCampaignAiSettings(campaignId);
     land(await fetchCampaignAiSettings(campaignId), form);
+    setAsking(null);
   });
 
   const test = useAsync(async (side) => {
@@ -802,8 +818,14 @@ function AiPanel({ campaignId, loaded, wasOff }) {
     }
   });
 
-  const busy = save.busy || clearBoth.busy;
-  const failed = save.failed || clearBoth.failed;
+  const ask = (what) => {
+    removeKey.reset();
+    clearBoth.reset();
+    setAsking(what);
+  };
+  const asked = asking === "both" ? clearBoth : removeKey;
+  const busy = save.busy || clearBoth.busy || removeKey.busy;
+  const failed = save.failed;
 
   return (
     <Panel className="aipanel">
@@ -900,7 +922,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
                 variant="ghost"
                 size="sm"
                 busy={busy}
-                onClick={() => save.run({ clear_llm_key: true, llm_api_key: "" })}
+                onClick={() => ask("llm")}
               >
                 Remove the summarizer key
               </Button>
@@ -1003,7 +1025,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
                 variant="ghost"
                 size="sm"
                 busy={busy}
-                onClick={() => save.run({ clear_asr_key: true, asr_api_key: "" })}
+                onClick={() => ask("asr")}
               >
                 Remove the transcriber key
               </Button>
@@ -1029,7 +1051,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
       {/* CA-091. */}
       {failed && (
         <InlineError>
-          {save.failed ? whyNot(save.error, "save the models") : whyNot(clearBoth.error, "clear the models")}{" "}
+          {whyNot(save.error, "save the models")}{" "}
           Nothing changed.
         </InlineError>
       )}
@@ -1051,12 +1073,37 @@ function AiPanel({ campaignId, loaded, wasOff }) {
           size="sm"
           className="qb-set__clear"
           busy={clearBoth.busy}
-          onClick={() => clearBoth.run()}
+          onClick={() => ask("both")}
         >
           Clear both and use the instance’s
         </Button>
       </FormActions>
       </Form>
+      <Modal
+        open={asking !== null}
+        onClose={() => !asked.busy && setAsking(null)}
+        tier="confirm"
+        title={
+          asking === "both"
+            ? "Use the instance’s models?"
+            : asking === "asr"
+              ? "Remove the transcriber key?"
+              : "Remove the summarizer key?"
+        }
+        confirmLabel={asking === "both" ? "Clear both" : "Remove the key"}
+        confirmVariant="danger"
+        busy={asked.busy}
+        onConfirm={() => (asking === "both" ? clearBoth.run() : removeKey.run(asking))}
+      >
+        <p style={{ margin: 0 }}>
+          {asking === "both"
+            ? "Both addresses, models and keys go. Quest Board can’t bring a key back; you would type it in again."
+            : "Quest Board can’t bring it back; you would type it in again. Nothing else on this page is saved."}
+        </p>
+        {asked.failed && (
+          <InlineError>{whyNot(asked.error, asking === "both" ? "clear the models" : "remove the key")}</InlineError>
+        )}
+      </Modal>
     </Panel>
   );
 }

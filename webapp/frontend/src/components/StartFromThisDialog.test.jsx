@@ -249,3 +249,23 @@ describe("Start from this one · going", () => {
     expect(await within(d).findByText("The new campaign could not be made.")).toBeInTheDocument();
   });
 });
+
+it("shows a statement reworded since, unticked, and sends the new one (#1687)", async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  const box = await dialog();
+  await user.type(await within(box).findByLabelText(/Name of the new campaign/), "Again");
+  await user.click(within(box).getByLabelText(/content packs/));
+  await user.click(within(box).getByLabelText("I affirm this"));
+  api.cloneCampaign.mockRejectedValueOnce(
+    Object.assign(new Error("Read it again."), { status: 422, body: { affirmation: { version: "v8", text: "New words." } } }),
+  );
+  await user.click(within(box).getByRole("button", { name: "Start the campaign" }));
+  expect(await within(box).findByText("New words.")).toBeInTheDocument();
+  expect(within(box).queryByText("I may copy these.")).toBeNull();
+  expect(within(box).getByLabelText("I affirm this")).not.toBeChecked();
+  await user.click(within(box).getByLabelText("I affirm this"));
+  await user.click(within(box).getByRole("button", { name: "Start the campaign" }));
+  await waitFor(() => expect(api.cloneCampaign).toHaveBeenCalledTimes(2));
+  expect(api.cloneCampaign.mock.calls[1][1]).toMatchObject({ affirmed: true, affirmation_version: "v8" });
+});

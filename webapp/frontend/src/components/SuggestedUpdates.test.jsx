@@ -106,3 +106,18 @@ test("a decision moves the focus to the next one, then to the section, and says 
   await waitFor(() => expect(section).toHaveFocus());
   expect(screen.getByRole("status")).toHaveTextContent(SAYS.left(0));
 });
+
+test("a read that failed says so and is asked again; a refusal draws nothing (#1687)", async () => {
+  api.fetchFoundrySuggestions.mockRejectedValueOnce(Object.assign(new Error("x"), { status: 502 }));
+  api.fetchFoundrySuggestions.mockResolvedValue([gained]);
+  const { unmount } = render(<SuggestedUpdates campaignId="c1" />);
+  expect(await screen.findByText("Quest Board couldn’t load the suggested updates.")).toBeInTheDocument();
+  await click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Wren picked up Potion of Healing ×2 in Foundry.")).toBeInTheDocument();
+  expect(screen.queryByText("Quest Board couldn’t load the suggested updates.")).toBeNull();
+  unmount();
+  api.fetchFoundrySuggestions.mockRejectedValue(Object.assign(new Error("x"), { status: 403 }));
+  const { container } = render(<SuggestedUpdates campaignId="c2" />);
+  await act(async () => {});
+  expect(container).toBeEmptyDOMElement();
+});

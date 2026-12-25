@@ -129,11 +129,11 @@ function OnThisServer({ numbers }) {
         <div className="stats">
           <div className="stat">
             <b className="tnum">{running}</b>
-            <span>campaigns running</span>
+            <span>{running === 1 ? "campaign running" : "campaigns running"}</span>
           </div>
           <div className="stat">
             <b className="tnum">{played}</b>
-            <span>sessions played</span>
+            <span>{played === 1 ? "session played" : "sessions played"}</span>
           </div>
           {since && (
             <div className="stat">

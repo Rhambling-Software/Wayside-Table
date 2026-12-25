@@ -93,9 +93,11 @@ export default function CampaignHighlights() {
   );
 
   const { run } = load;
+  // `run` never changes, so the campaign is named here too: the browser's Back
+  // can lead from one campaign's highlights straight to another's (#1687).
   useEffect(() => {
     run(speaker, bestOnly);
-  }, [run, speaker, bestOnly]);
+  }, [run, campaignId, speaker, bestOnly]);
 
   /* The dates, and only the dates. A campaign whose timeline will not load
      still gets its highlights, without a second banner about it. */

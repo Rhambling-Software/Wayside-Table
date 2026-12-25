@@ -265,7 +265,7 @@ function Ownership({ campaignId, campaign }) {
                 disabled={candidates.length === 0}
                 onChange={(e) => setChosen(e.target.value)}
                 hint={
-                  candidates.length === 0 ? (
+                  members.status === "done" && candidates.length === 0 ? (
                     <>
                       <Icon name="warning" /> There’s nobody to offer it to. Add someone to the campaign first.
                     </>
@@ -273,7 +273,13 @@ function Ownership({ campaignId, campaign }) {
                 }
               >
                 {candidates.length === 0 ? (
-                  <option value="">Nobody else is in this campaign yet</option>
+                  <option value="">
+                    {members.failed
+                      ? "The members didn’t load"
+                      : members.status === "done"
+                        ? "Nobody else is in this campaign yet"
+                        : "Loading the members…"}
+                  </option>
                 ) : (
                   <>
                     <option value="">Choose someone…</option>

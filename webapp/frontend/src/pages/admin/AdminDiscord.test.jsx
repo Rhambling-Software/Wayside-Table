@@ -142,3 +142,19 @@ describe("AdminDiscord", () => {
     await waitFor(() => expect(api.saveBotSettings).toHaveBeenCalledWith({ bot_url: "http://bot:9090" }));
   });
 });
+
+it("checks only an address that is saved (#1687)", async () => {
+  const user = userEvent.setup();
+  api.saveBotSettings.mockResolvedValue({});
+  renderPage();
+  const url = await screen.findByLabelText(/Where it runs/);
+  await waitFor(() => expect(api.pingBot).toHaveBeenCalledTimes(1));
+  await user.type(url, "/new");
+  const check = () => screen.getByRole("button", { name: "Check it" });
+  expect(check()).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText("Save first: this checks the saved address.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(check()).not.toHaveAttribute("aria-disabled", "true"));
+  await user.click(check());
+  expect(api.pingBot).toHaveBeenCalledTimes(2);
+});

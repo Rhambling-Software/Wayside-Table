@@ -274,3 +274,12 @@ describe("Ownership · who may open it", () => {
     expect(screen.queryByText("Owned by")).toBeNull();
   });
 });
+
+it("says the members didn't load, not that there are none (#1687)", async () => {
+  api.fetchMembers.mockRejectedValueOnce(broke());
+  renderPage();
+  expect(await screen.findByText("The members didn’t load")).toBeInTheDocument();
+  expect(screen.queryByText("Nobody else is in this campaign yet")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("option", { name: "Priya Raghunathan" })).toBeInTheDocument();
+});

@@ -26,7 +26,7 @@ function fmtDuration(seconds) {
   if (seconds === null || seconds === undefined) return null;
   const total = Math.max(0, Math.round(seconds));
   const hours = Math.floor(total / 3600);
-  const minutes = Math.round((total % 3600) / 60);
+  const minutes = Math.floor((total % 3600) / 60);
   if (hours) return `${hours}h ${minutes}m`;
   if (total >= 60) return `${Math.floor(total / 60)}m ${total % 60}s`;
   return `${total}s`;
@@ -217,8 +217,8 @@ function Usage() {
       ) : (
         <>
           <p className="faint" style={{ marginTop: 0 }}>
-            The last {days} days. Both models run on this server, so there are no bills: what is shown is the time
-            they took. A hosted model’s cost is shown as an estimate from its list prices
+            The last {days} days. A model you run yourself has no bill, so what is shown is the time it took. A hosted
+            model’s cost is an estimate from its list prices
             {data.pricing_as_of ? ` as of ${data.pricing_as_of}` : ""}.
           </p>
 

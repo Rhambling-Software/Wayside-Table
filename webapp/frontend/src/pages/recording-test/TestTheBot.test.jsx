@@ -338,3 +338,16 @@ describe("the kept list", () => {
     expect(await within(dialog).findByText("Quest Board couldn’t delete the test.")).toBeVisible();
   });
 });
+
+it("says a running test could not be read, not that there is none (#1687)", async () => {
+  const running = { id: "t-1", keep: false, status: "recording", stages: {}, started_by_name: "Dana", created_at: "2026-09-27T19:00:00Z" };
+  api.fetchRecordingTests.mockResolvedValue([running]);
+  api.fetchRecordingTest.mockRejectedValueOnce(new Error("lost"));
+  renderIt();
+  expect(await screen.findByText("Quest Board couldn’t load this test run.")).toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: /Delete the results/ })).toBeNull();
+  api.fetchRecordingTest.mockResolvedValue({ ...running, live: { elapsed_seconds: 4, heard: {} } });
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByText("Quest Board couldn’t load this test run.")).toBeNull());
+  expect(screen.queryByRole("radio", { name: /Delete the results/ })).toBeNull();
+});

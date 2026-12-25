@@ -9,7 +9,7 @@
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import CampaignHighlights, { bySession } from "./CampaignHighlights.jsx";
 
 const api = vi.hoisted(() => ({
@@ -241,4 +241,21 @@ describe("Highlights · the lines of the night (#1191)", () => {
     await screen.findByText(/The water is not deep/);
     expect(screen.queryByRole("button", { name: "Lines of the night" })).toBeNull();
   });
+});
+
+it("reads the other campaign's when the address changes under it (#1687)", async () => {
+  api.fetchCampaigns.mockResolvedValue([]);
+  api.fetchTimeline.mockResolvedValue([]);
+  api.fetchCampaignQuotes.mockResolvedValue(LINES);
+  render(
+    <MemoryRouter initialEntries={["/campaigns/c1/highlights"]}>
+      <Link to="/campaigns/c2/highlights">The other</Link>
+      <Routes>
+        <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await waitFor(() => expect(api.fetchCampaignQuotes).toHaveBeenCalled());
+  await userEvent.click(screen.getByRole("link", { name: "The other" }));
+  await waitFor(() => expect(api.fetchCampaignQuotes.mock.lastCall[0]).toBe("c2"));
 });

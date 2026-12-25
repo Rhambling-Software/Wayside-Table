@@ -39,6 +39,7 @@ import {
   fetchSessionTitleSuggestions,
   regenerateSessionTitleSuggestions,
 } from "../api/campaigns.js";
+import { whyNot } from "../utils/plainError.js";
 import "./TitleIdeas.css";
 
 /** Where they come from. No session number: the product has none (#760). */
@@ -96,7 +97,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
       : kept && read.busy
         ? "Loading title ideas…"
         : ask.failed
-          ? `The model didn’t answer.${ideas.length > 0 ? " These are the earlier ideas." : ""}`
+          ? `${whyNot(ask.error, "ask for title ideas")}${ideas.length > 0 ? " These are the earlier ideas." : ""}`
           : kept && read.status === "done" && ideas.length === 0
             ? "No title ideas yet."
             : "";

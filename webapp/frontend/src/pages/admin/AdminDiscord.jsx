@@ -183,7 +183,13 @@ function DiscordForm({ settings }) {
   const [apiKeyConfigured, setApiKeyConfigured] = useState(settings.api_key_configured);
   const ping = useAsync(pingBot);
   const identity = useAsync(getBotIdentity);
-  const save = useAsync(async () => saveBotSettings({ bot_url: botUrl }));
+  // The check asks the server to try the address it has stored.
+  const [savedUrl, setSavedUrl] = useState(settings.bot_url || "");
+  const save = useAsync(async () => {
+    const answer = await saveBotSettings({ bot_url: botUrl });
+    setSavedUrl(botUrl);
+    return answer;
+  });
 
   const checkIt = () => {
     ping.run();
@@ -211,7 +217,7 @@ function DiscordForm({ settings }) {
           hint="Checked each time this page opens."
         />
         <div className="row-wrap">
-          <Button type="button" size="sm" busy={ping.busy || identity.busy} onClick={checkIt} disabled={!botUrl}>
+          <Button type="button" size="sm" busy={ping.busy || identity.busy} onClick={checkIt} disabled={!botUrl} why={botUrl && botUrl !== savedUrl ? "Save first: this checks the saved address." : undefined}>
             Check it
           </Button>
           <span role="status">

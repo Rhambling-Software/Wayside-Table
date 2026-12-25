@@ -22,6 +22,7 @@ import { useNavigate } from "react-router";
 import { Busy, Button, Check, Field, InlineError, Modal } from "../ui/index.js";
 import { announceApiWrite } from "../api/client.js";
 import { cloneCampaign, fetchCampaignSetup, fetchImportJob, saveSetupFile } from "../api/campaigns.js";
+import { affirmationFromError } from "../api/contentPacks.js";
 import { ENTRY_TYPE_PLURAL_LABELS } from "../entryTypes.js";
 import "./StartFromThisDialog.css";
 
@@ -188,6 +189,13 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
       if (!live.current) return;
       setPhase("idle");
       setError(e);
+      // The statement was reworded since this was opened: show the new words,
+      // for them to read and tick.
+      const { version, text } = affirmationFromError(e) ?? {};
+      if (text) {
+        setSetup((s) => ({ ...s, affirmation: { ...s.affirmation, version, text } }));
+        setAffirmed(false);
+      }
     }
   };
 

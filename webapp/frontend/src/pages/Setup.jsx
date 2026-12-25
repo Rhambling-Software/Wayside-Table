@@ -821,7 +821,7 @@ function DiscordStep({ foot, registerSave }) {
      longer. It is returned once and shown once; it is never put in the
      address, never saved anywhere here, and it goes when this component does. */
   const [madeKey, setMadeKey] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(null); // null, "yes" or "no"
   const [edits, setEdits] = useState({});
   const edit = (patch) => setEdits((e) => ({ ...e, ...patch }));
   const form = useMemo(
@@ -838,7 +838,7 @@ function DiscordStep({ foot, registerSave }) {
 
   const make = useAsync(async () => {
     const { api_key: key } = await regenerateBotApiKey();
-    setCopied(false);
+    setCopied(null);
     setMadeKey(key);
     return true;
   });
@@ -879,17 +879,18 @@ function DiscordStep({ foot, registerSave }) {
                 <Button
                   size="sm"
                   onClick={() => {
-                    navigator.clipboard
-                      ?.writeText(madeKey)
-                      .then(() => setCopied(true))
-                      .catch(() => setCopied(false));
+                    // There is no clipboard on a plain http address.
+                    Promise.resolve()
+                      .then(() => navigator.clipboard.writeText(madeKey))
+                      .then(() => setCopied("yes"))
+                      .catch(() => setCopied("no"));
                   }}
                 >
                   Copy
                 </Button>
               </div>
               <p className="pub__small" role="status">
-                Made for you{copied ? ", and copied" : ""}. Put it in the bot’s environment; it
+                {copied === "no" ? "This browser didn’t copy it: select it and copy it yourself." : `Made for you${copied ? ", and copied" : ""}.`} Put it in the bot’s environment; it
                 is not shown again.
               </p>
             </>

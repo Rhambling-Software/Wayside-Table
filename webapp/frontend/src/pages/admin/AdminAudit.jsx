@@ -26,6 +26,7 @@
 import { useEffect, useState } from "react";
 import { Banner, Busy, Button, Field, Form, FormActions, KV, Section, Select, useAsync } from "../../ui/index.js";
 import { fetchAuditLog } from "../../api/sessions.js";
+import { dayEndIso, dayStartIso } from "../../utils/datetime.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const PAGE_SIZE = 50;
@@ -185,8 +186,8 @@ export default function AdminAudit() {
       category: applied.category || undefined,
       actor: applied.actor || undefined,
       campaign: applied.campaign || undefined,
-      since: applied.since ? `${applied.since}T00:00:00Z` : undefined,
-      until: applied.until ? `${applied.until}T23:59:59Z` : undefined,
+      since: applied.since ? dayStartIso(applied.since) : undefined,
+      until: applied.until ? dayEndIso(applied.until) : undefined,
     });
     // Only these — a fresh filter set always goes back to page 1 first, via
     // the form's own submit, which sets both together.

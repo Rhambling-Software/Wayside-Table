@@ -145,3 +145,21 @@ it("acts on a notice naming a pack, disabling it", async () => {
     ]),
   );
 });
+
+it("starts the next notice empty, and says what is missing (#1687)", async () => {
+  noticesApi.createNotice.mockResolvedValue(notice());
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: /Record a notice/ }));
+  const dialog = screen.getByRole("dialog", { name: "Record a notice" });
+  await user.click(within(dialog).getByRole("button", { name: "Record it" }));
+  expect(noticesApi.createNotice).not.toHaveBeenCalled();
+  expect(within(dialog).getByText("Fill in who it is from, how they can be reached, what they say.")).toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText(/^From/), "Tidal Press");
+  await user.type(within(dialog).getByLabelText(/How they can be reached/), "rights@tidalpress.example");
+  await user.type(within(dialog).getByLabelText(/What they say/), "Copied.");
+  await user.click(within(dialog).getByRole("button", { name: "Record it" }));
+  await waitFor(() => expect(noticesApi.createNotice).toHaveBeenCalledTimes(1));
+  await user.click(await screen.findByRole("button", { name: /Record a notice/ }));
+  expect(within(screen.getByRole("dialog", { name: "Record a notice" })).getByLabelText(/^From/)).toHaveValue("");
+});

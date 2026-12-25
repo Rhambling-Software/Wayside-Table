@@ -493,6 +493,9 @@ function TestRuns({ tests, onOpen, campaignId, onChanged }) {
  * media query). */
 function useActiveTest(campaignId, testId) {
   const [snap, setSnap] = useState({ id: null, test: null });
+  // The run whose first read failed. A later read that fails is asked again by
+  // the poll, with the last answer still on screen.
+  const [unread, setUnread] = useState(null);
 
   const load = useCallback(() => {
     if (!testId) return Promise.resolve();
@@ -502,9 +505,14 @@ function useActiveTest(campaignId, testId) {
   useEffect(() => {
     if (!testId) return undefined;
     let gone = false;
-    fetchRecordingTest(campaignId, testId).then((test) => {
-      if (!gone) setSnap({ id: testId, test });
-    });
+    fetchRecordingTest(campaignId, testId).then(
+      (test) => {
+        if (!gone) setSnap({ id: testId, test });
+      },
+      () => {
+        if (!gone) setUnread(testId);
+      },
+    );
     return () => {
       gone = true;
     };
@@ -514,7 +522,8 @@ function useActiveTest(campaignId, testId) {
   const running = Boolean(test) && !FINISHED_STATUSES.has(test.status);
   usePoll(running, load, 2000);
 
-  return test;
+  const retry = () => load().then(() => setUnread(null), () => {});
+  return { test, failed: !test && testId !== null && unread === testId, retry };
 }
 
 export default function TestTheBot({ campaignId, campaign }) {
@@ -535,7 +544,7 @@ export default function TestTheBot({ campaignId, campaign }) {
     (list.result || []).find((t) => !FINISHED_STATUSES.has(t.status)) ?? null;
   const viewId = override !== undefined ? override : (alreadyRunning?.id ?? null);
 
-  const active = useActiveTest(campaignId, viewId);
+  const { test: active, failed: unread, retry: readAgain } = useActiveTest(campaignId, viewId);
 
   const refreshList = list.run;
   // Starting or opening a run takes the pressed button away, and the run itself
@@ -567,6 +576,8 @@ export default function TestTheBot({ campaignId, campaign }) {
     <>
       {active ? (
         <TestRun campaignId={campaignId} test={active} onClosed={closeActive} isAdmin={isAdmin} />
+      ) : unread ? (
+        <InlineError onRetry={readAgain}>Quest Board couldn’t load this test run.</InlineError>
       ) : (
         <Launch
           campaignId={campaignId}
