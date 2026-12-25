@@ -65,7 +65,7 @@ describe("Licences and notices", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Licences and notices" }),
+      screen.getByRole("heading", { level: 1, name: "Licenses and notices" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Quest Board does not come with game rules/)).toBeInTheDocument();
     await screen.findByRole("link", { name: "notices@amberwake.example" });

@@ -93,7 +93,7 @@ describe("Analytics · the numbers (CA-238, CA-239)", () => {
   it("counts the sessions four ways", async () => {
     renderPage();
     const top = (await screen.findByText("sessions")).closest(".stat-row");
-    for (const [value, label] of [["14", "sessions"], ["11", "played"], ["1", "coming up"], ["2", "cancelled"]]) {
+    for (const [value, label] of [["14", "sessions"], ["11", "played"], ["1", "coming up"], ["2", "canceled"]]) {
       expect(within(top).getByText(label).previousSibling).toHaveTextContent(value);
     }
   });

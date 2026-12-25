@@ -427,7 +427,7 @@ async def make_discussion_post_canon(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """Make a marked answer, or a confirmed rumour, canon (a GM; IS-146): a new
+    """Make a marked answer, or a confirmed rumor, canon (a GM; IS-146): a new
     article, or a section of one. T7(a): only what the table or the party can
     read; 409 when it is canon already."""
     ctx, post = await _post(db, post_id, user)

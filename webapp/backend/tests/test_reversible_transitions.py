@@ -48,7 +48,7 @@ async def test_un_completing_a_session_that_is_not_complete_is_a_conflict(
     """409, not 500 and not a silent no-op."""
     r = await gm_client.post(f"/api/sessions/{confirmed_session.id}/uncomplete")
     assert r.status_code == 409
-    assert "confirmed" in r.json()["detail"]
+    assert "isn't marked as played" in r.json()["detail"]
 
 
 async def test_un_completing_is_audited(gm_client, db, confirmed_session):

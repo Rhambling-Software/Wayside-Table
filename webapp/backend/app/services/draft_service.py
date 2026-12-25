@@ -544,14 +544,16 @@ async def iterate_draft(
 ) -> LoreEntryDraft:
     """Send the current draft body back to the LLM with GM feedback."""
     if draft.status == LoreDraftStatus.generating:
-        raise DraftNotReadyError("Draft is still generating — wait for it to finish")
+        raise DraftNotReadyError(
+            "Quest Board is still writing this draft. Wait for it to finish."
+        )
     if is_suggestion(draft):
         raise ValueError(
             "A player's suggestion isn't sent to the LLM. Change it, accept it, "
             "or discard it."
         )
     if not comments or not comments.strip():
-        raise ValueError("Iteration requires non-empty comments")
+        raise ValueError("Say what the model should change.")
 
     had_text = draft.status == LoreDraftStatus.ready
     draft.status = LoreDraftStatus.generating
@@ -576,7 +578,9 @@ async def patch_draft(
     (#1694).
     """
     if draft.status == LoreDraftStatus.generating:
-        raise DraftNotReadyError("Draft is still generating — wait for it to finish")
+        raise DraftNotReadyError(
+            "Quest Board is still writing this draft. Wait for it to finish."
+        )
     allowed = {"current_title", "current_pronouns", "current_body"}
     for key, value in updates.items():
         if is_suggestion(draft) and key not in allowed:
@@ -607,7 +611,7 @@ async def patch_draft(
         if key not in allowed:
             continue
         if key == "current_title" and (not value or not str(value).strip()):
-            raise ValueError("current_title cannot be empty")
+            raise ValueError("A page needs a title.")
         setattr(draft, key, value)
     await db.commit()
     await db.refresh(draft)
@@ -633,7 +637,7 @@ async def _validate_staged_stats(
 
     entry = await db.get(LoreEntry, draft.lore_entry_id)
     if entry is None:
-        raise ValueError("This draft references a missing lore entry")
+        raise ValueError("This draft is for a page that no longer exists.")
     campaign = await db.scalar(
         select(Campaign)
         .options(selectinload(Campaign.game_system_ref))
@@ -705,7 +709,9 @@ async def approve_draft(
         .execution_options(populate_existing=True)
     )
     if target is None:
-        raise RuntimeError(f"Draft references missing lore entry {draft.lore_entry_id}")
+        raise RuntimeError(
+            f"The page this draft is for no longer exists: {draft.lore_entry_id}"
+        )
     if if_version_id is not None and if_version_id != target.version_id:
         raise PageChangedError
     if is_suggestion(draft):
@@ -1026,7 +1032,7 @@ async def reset_stuck_draft(db: AsyncSession, draft: LoreEntryDraft) -> LoreEntr
         started = started.replace(tzinfo=timezone.utc)
     if datetime.now(timezone.utc) - started < DRAFT_STALE_AFTER:
         raise DraftNotStaleError(
-            "This draft may still be generating — give it a few more minutes"
+            "Quest Board may still be writing this draft. Give it a few more minutes."
         )
 
     draft.status = LoreDraftStatus.failed

@@ -125,7 +125,7 @@ describe("EmailAnswer", () => {
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
   });
 
-  it("says who cancelled a session, and why", async () => {
+  it("says who canceled a session, and why", async () => {
     emailApi.describeAnswer.mockResolvedValue(
       lookup({
         state: "cancelled",
@@ -135,10 +135,10 @@ describe("EmailAnswer", () => {
     );
     renderAt("/email/answer?t=good");
 
-    expect(await screen.findByRole("heading", { name: "Session 14 was cancelled" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Session 14 was canceled" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Dana cancelled it: “Half of us are ill. Next week instead.” There’s nothing to answer.",
+        "Dana canceled it: “Half of us are ill. Next week instead.” There’s nothing to answer.",
       ),
     ).toBeInTheDocument();
     expect(within(screen.getByRole("main")).queryByRole("link")).toBeNull();
@@ -151,7 +151,7 @@ describe("EmailAnswer", () => {
     renderAt("/email/answer?t=good");
 
     expect(
-      await screen.findByText("Dana cancelled it: “The GM has the flu.” There’s nothing to answer."),
+      await screen.findByText("Dana canceled it: “The GM has the flu.” There’s nothing to answer."),
     ).toBeInTheDocument();
   });
 
@@ -161,13 +161,13 @@ describe("EmailAnswer", () => {
     );
     const first = renderAt("/email/answer?t=good");
     expect(
-      await screen.findByText("Dana cancelled it. There’s nothing to answer."),
+      await screen.findByText("Dana canceled it. There’s nothing to answer."),
     ).toBeInTheDocument();
     first.unmount();
 
     emailApi.describeAnswer.mockResolvedValue(lookup({ state: "cancelled" }));
     renderAt("/email/answer?t=good");
-    expect(await screen.findByText("It was cancelled. There’s nothing to answer.")).toBeInTheDocument();
+    expect(await screen.findByText("It was canceled. There’s nothing to answer.")).toBeInTheDocument();
   });
 
   it("reloads into the started state when Confirm meets a 409", async () => {

@@ -98,7 +98,7 @@ describe("AdminCampaigns", () => {
   it.each([
     [{ audio_retention_mode: "retain_days", audio_retention_days: 90 }, "Audio 90 days"],
     [{ audio_retention_mode: "retain_indefinitely" }, "Audio for good"],
-    [{ audio_retention_mode: "trash_after_approval" }, "Audio binned once approved"],
+    [{ audio_retention_mode: "trash_after_approval" }, "Audio moves to the trash once approved"],
     [{ transcript_retention_mode: "retain_months", transcript_retention_months: 12 }, "Transcripts 12 months"],
     [{ transcript_retention_mode: "retain_indefinitely" }, "Transcripts for good"],
     [
@@ -145,7 +145,7 @@ describe("AdminCampaigns", () => {
     const day = new Date("2026-10-03T12:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "long" });
     const r = row("Brinewatch");
     expect(r).toHaveClass("is-dim");
-    expect(within(r).getByText(`In the bin, gone ${day}`)).toBeVisible();
+    expect(within(r).getByText(`In the trash, gone ${day}`)).toBeVisible();
   });
 
   it("says only that it is in the bin when the server gave no date", async () => {
@@ -155,7 +155,7 @@ describe("AdminCampaigns", () => {
     renderPage();
 
     await screen.findByText("Brinewatch");
-    expect(within(row("Brinewatch")).getByText("In the bin")).toBeVisible();
+    expect(within(row("Brinewatch")).getByText("In the trash")).toBeVisible();
   });
 
   it("hands a campaign in the bin on, as it does any other", async () => {

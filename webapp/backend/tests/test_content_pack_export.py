@@ -93,7 +93,7 @@ async def test_export_withholds_non_redistributable_records_and_lists_them(
             "kind": "creature",
             "slug": "hollow-king",
             "name": "Hollow King",
-            "reason": "its licence does not permit redistribution",
+            "reason": "its license doesn't permit redistribution",
         }
     ]
 
@@ -143,7 +143,7 @@ async def test_a_redistributable_non_native_pack_still_withholds_its_records(
     resp = await admin_client.get(f"/api/admin/content-packs/{pack.id}/export")
     manifest, records = read_export(resp.content)
     assert records == []
-    assert "does not say" in manifest["withheld"][0]["reason"]
+    assert "doesn't say" in manifest["withheld"][0]["reason"]
 
 
 async def test_exporting_is_audited(admin_client: AsyncClient, db):

@@ -360,7 +360,7 @@ test.describe("J5 after the session", () => {
     await activate(project, ask.getByRole("button", { name: "Approve and post" }));
     await expect(ask).toBeHidden();
 
-    // The recording is in the bin now, and the checklist's first row is done.
+    // The recording is in the trash now, and the checklist's first row is done.
     await expect(rec).toContainText("Approved. The recording is in the trash", { timeout: 15_000 });
     const rows = sectionOf(page, "Still to do").getByRole("listitem");
     await expectRow(rows, "Transcript & summary", "Done", "Approved ");

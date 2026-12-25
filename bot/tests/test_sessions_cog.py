@@ -632,7 +632,7 @@ async def test_the_binding_check_is_skipped_on_the_happy_path(
 
 
 async def test_ask_surfaces_the_llm_not_configured_detail(cog, bot, interaction):
-    detail = "No LLM endpoint is set. An admin sets one in Admin → Bot Settings."
+    detail = "No LLM endpoint is set. An admin sets one in Admin → AI models."
     bot.api.ask_question.side_effect = _api_error(503, detail)
 
     await cog.ask(interaction, "What happened?")

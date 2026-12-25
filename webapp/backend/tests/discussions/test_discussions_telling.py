@@ -118,7 +118,7 @@ async def test_the_new_thread_sentences(api):
         == "Priya asked you something: Can I bring a guest?"
     )
     assert dana[f"{base}/{rumour['id']}"] == (
-        "Marcus posted a rumour: Quill was in Kettlebridge"
+        "Marcus posted a rumor: Quill was in Kettlebridge"
     )
     tomas = {i["href"]: i["what"] for i in await _bell(api, "tomas")}
     assert tomas[f"{base}/{for_tomas['id']}"] == (

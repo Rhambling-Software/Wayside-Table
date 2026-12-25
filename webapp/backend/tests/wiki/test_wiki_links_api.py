@@ -455,7 +455,7 @@ async def test_a_save_from_an_older_version_is_a_conflict(api, world):
     assert response.status_code == 409
     body = response.json()
     assert body["detail"] == (
-        "Joss saved this page while you were editing. Nothing was saved over it."
+        "Joss saved this page while you were editing. Quest Board didn't save over it."
     )
     assert body["current"]["text"] == "A surveyor, and tall."
     assert body["current"]["version_id"] == joss["version_id"]

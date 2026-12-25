@@ -349,7 +349,7 @@ def _line(
             return BellLine(f"A question for you from {starter}: {title}", href)
         return BellLine(f"{starter} asked a question: {title}", href)
     if thread.kind == KIND_RUMOUR:
-        return BellLine(f"{starter} posted a rumour: {title}", href)
+        return BellLine(f"{starter} posted a rumor: {title}", href)
     return BellLine(f"{starter} started a thread: {title}", href)
 
 

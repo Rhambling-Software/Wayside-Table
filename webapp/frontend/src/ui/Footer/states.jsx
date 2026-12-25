@@ -6,7 +6,7 @@ const LINKS = [
   { label: "Help", href: "#" },
   { label: "Accessibility", href: "#" },
   { label: "Privacy", href: "#" },
-  { label: "Licences & notices", href: "#" },
+  { label: "Licenses & notices", href: "#" },
 ];
 
 export default {

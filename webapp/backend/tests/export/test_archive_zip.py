@@ -874,9 +874,7 @@ async def test_a_picture_over_its_cap_is_refused_by_its_page(api, spools, monkey
     response = await _post(api, buf.getvalue())
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
-    assert detail.startswith(
-        "Lore entry 'Illustrated Mira' has an invalid bundled image"
-    )
+    assert detail.startswith("Page 'Illustrated Mira' has an invalid bundled image")
     assert "larger than an import takes" in detail
     assert spools.gone()
 

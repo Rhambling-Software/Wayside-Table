@@ -109,10 +109,10 @@ export default function Licences() {
   return (
     <PublicPage onThisPage>
       <span className="label">{LICENCES_AND_NOTICES}</span>
-      <h1>Licences and notices</h1>
+      <h1>Licenses and notices</h1>
       <p className="pub__lead">
         Quest Board does not come with game rules. The people running each game add the
-        content they are licensed to use, and the notice each licence asks for is shown to
+        content they are licensed to use, and the notice each license asks for is shown to
         the players who use it.
       </p>
 
@@ -120,7 +120,7 @@ export default function Licences() {
       {settled ? (
         <p>
           If you hold the rights to something and believe it is being used here without a
-          proper licence, ask for it to be removed: write to <Where way={way} />, saying what
+          proper license, ask for it to be removed: write to <Where way={way} />, saying what
           it is and where you saw it. An administrator will take it down and let you know.
         </p>
       ) : (
@@ -136,7 +136,7 @@ export default function Licences() {
 
       <h2>Quest Board itself</h2>
       <p>
-        Free software, from <a href={PROJECT_URL}>the project</a>, under its own licence.
+        Free software, from <a href={PROJECT_URL}>the project</a>, under its own license.
       </p>
     </PublicPage>
   );

@@ -2645,7 +2645,7 @@ async def bot_ask_question(
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
 
     campaign_name = campaign.name

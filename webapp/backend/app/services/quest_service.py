@@ -263,7 +263,7 @@ async def list_active_table_quests(
 
 #: What a status change says on the page's own timeline (IS-104).
 STATUS_LINE = {
-    QuestStatus.rumored: "Heard as a rumour",
+    QuestStatus.rumored: "Heard as a rumor",
     QuestStatus.active: "Taken up",
     QuestStatus.completed: "Completed",
     QuestStatus.failed: "Failed",

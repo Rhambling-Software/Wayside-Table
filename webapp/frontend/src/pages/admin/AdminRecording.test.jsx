@@ -89,7 +89,7 @@ describe("AdminRecording", () => {
 
     expect(await screen.findByLabelText("Days")).toHaveValue(14);
     expect(screen.getByLabelText("Months")).toHaveValue(3);
-    expect(screen.getByLabelText("The bin keeps audio for")).toHaveValue(9);
+    expect(screen.getByLabelText("The trash keeps audio for")).toHaveValue(9);
     expect(
       screen.getByRole("spinbutton", { name: /No campaign may keep it longer than/ }),
     ).toHaveValue(90);
@@ -255,7 +255,7 @@ describe("AdminRecording", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText(/Binned by Tomás/)).toBeVisible();
+    expect(await screen.findByText(/Moved to the trash by Tomás/)).toBeVisible();
     expect(screen.getByText(/goes for good/)).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Put it back" }));
@@ -331,13 +331,13 @@ describe("AdminRecording", () => {
     it("says when an unapproved one goes anyway, under the instance's limit (D414)", async () => {
       await show(ready({ audio_retention_mode: "trash_after_approval" }));
       expect(
-        screen.getByText(`Waiting to be approved. Goes to the bin on ${day} if nobody approves it.`),
+        screen.getByText(`Waiting to be approved. Goes to the trash on ${day} if nobody approves it.`),
       ).toBeVisible();
     });
 
     it("says an approved recording goes at the next clean-up under bin-once-approved", async () => {
       await show(ready({ audio_retention_mode: "trash_after_approval", content_approved: true }));
-      expect(screen.getByText(/Approved, so it goes to the bin at the next nightly clean-up/)).toBeVisible();
+      expect(screen.getByText(/Approved, so it goes to the trash at the next nightly clean-up/)).toBeVisible();
     });
 
     it("leaves a binned recording to its own words", async () => {
@@ -368,7 +368,7 @@ describe("AdminRecording", () => {
   it.each([
     ["Days", 1, 36500],
     ["No campaign may keep it longer than days", 1, 36500],
-    ["The bin keeps audio for", 7, 36500],
+    ["The trash keeps audio for", 7, 36500],
     ["Months", 1, 1200],
     ["No campaign may keep them longer than months", 1, 1200],
   ])("refuses an empty box, or too large a number, for “%s”, and asks and saves nothing", async (label, min, max) => {
@@ -398,7 +398,7 @@ describe("AdminRecording", () => {
     const user = userEvent.setup();
     renderPage();
     await user.clear(await screen.findByLabelText("Days"));
-    await user.click(screen.getByRole("radio", { name: /Binning it once approved/ }));
+    await user.click(screen.getByRole("radio", { name: /Moving it to the trash once approved/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>

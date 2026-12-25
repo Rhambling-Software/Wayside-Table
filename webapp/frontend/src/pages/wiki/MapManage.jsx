@@ -303,7 +303,7 @@ export function BinList({ campaignId, onRestored }) {
     }
   };
 
-  if (load.status === "idle" || (load.busy && !load.result)) return <Busy>Loading the bin…</Busy>;
+  if (load.status === "idle" || (load.busy && !load.result)) return <Busy>Loading the trash…</Busy>;
   if (load.failed) {
     return (
       <Banner kind="warn" title="The trash didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
@@ -312,7 +312,7 @@ export function BinList({ campaignId, onRestored }) {
     );
   }
   const rows = load.result ?? [];
-  if (rows.length === 0) return <p className="muted">Nothing is in the bin.</p>;
+  if (rows.length === 0) return <p className="muted">Nothing is in the trash.</p>;
   return (
     <ul className="qmap__bin">
       {rows.map((r) => {

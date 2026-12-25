@@ -466,7 +466,7 @@ def test_pf2e_starter_drops_creature_flavour_text(out_dir: Path):
     assert "**Perception** +18; darkvision, scent 30 feet" in body
     assert "**Languages** Common, Draconic" in body
     assert "**Skills** Acrobatics +16, Stealth +19" in body
-    assert "## Defences" in body
+    assert "## Defenses" in body
     assert "**AC** 27; Fort +19, Ref +15, Will +17" in body
     assert "**HP** 140; Immunities fire; Weaknesses cold 10" in body
     assert "## Strikes" in body

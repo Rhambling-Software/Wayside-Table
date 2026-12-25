@@ -193,7 +193,7 @@ async def test_no_window_while_the_recording_is_still_there(
 _CHUNKING_GAP = {
     "code": "llm_window_needs_chunking",
     "severity": "info",
-    "title": "A typical session is summarised in 3 passes, not one",
+    "title": "A typical session is summarized in 3 passes, not one",
 }
 _LATENT_GAP = {
     "code": "llm_front_truncates",

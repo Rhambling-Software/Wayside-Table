@@ -2007,7 +2007,7 @@ async def campaign_discord_test(
         )
         return {"ok": True}
 
-    message = str(body.get("message") or "The bot could not post to that channel.")
+    message = str(body.get("message") or "The bot couldn't post to that channel.")
     await record(state="failing", reason=body.get("reason"), message=message)
     return {"ok": False, "error": message}
 
@@ -2063,7 +2063,7 @@ async def campaign_discord_guilds(
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Bot Settings.",
+            detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Discord.",
         )
     bot_key = await settings_service.get_bot_api_key(db) or ""
 
@@ -2130,7 +2130,7 @@ async def campaign_discord_channels(
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Bot Settings.",
+            detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Discord.",
         )
     bot_key = await settings_service.get_bot_api_key(db) or ""
 
@@ -6297,14 +6297,14 @@ async def _conflict(
     elif latest == reader.viewer.user_id:
         detail = (
             "You saved this page somewhere else while you were editing. "
-            "Nothing was saved over it."
+            "Quest Board didn't save over it."
         )
     elif name:
-        detail = (
-            f"{name} saved this page while you were editing. Nothing was saved over it."
-        )
+        detail = f"{name} saved this page while you were editing. Quest Board didn't save over it."
     else:
-        detail = "This page changed while you were editing. Nothing was saved over it."
+        detail = (
+            "This page changed while you were editing. Quest Board didn't save over it."
+        )
     content: dict = {"detail": detail, "current": None}
     if current is not None and wiki_audience.can_see_page(reader.viewer, current):
         out = _lore_response(current, reader=reader)
@@ -6857,7 +6857,7 @@ async def restore_lore_version(
     await audit_service.log_event(
         db,
         event="lore.version_restored",
-        description=f"Lore entry '{entry.title}' restored to an earlier version",
+        description=f"Page '{entry.title}' restored to an earlier version",
         actor_id=current_user.id,
         campaign_id=campaign_id,
         target_type="lore_entry",
@@ -6906,7 +6906,7 @@ async def delete_lore_entry(
     await audit_service.log_event(
         db,
         event="lore.entry_trashed",
-        description=f"Lore entry '{entry.title}' moved to the trash",
+        description=f"Page '{entry.title}' moved to the trash",
         actor_id=current_user.id,
         campaign_id=campaign_id,
         target_type="lore_entry",
@@ -6986,7 +6986,7 @@ async def restore_lore_entry(
     await audit_service.log_event(
         db,
         event="lore.entry_restored",
-        description=f"Lore entry '{entry.title}' restored from the trash",
+        description=f"Page '{entry.title}' restored from the trash",
         actor_id=current_user.id,
         campaign_id=campaign_id,
         target_type="lore_entry",
@@ -8028,7 +8028,7 @@ async def create_lore_draft(
             if not proposal.proposed_by_bot:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="The source_proposal_id must be a waiting bot suggestion.",
+                    detail="That suggestion isn't one of the model's that is waiting for a GM.",
                 )
             if proposal.proposed_for_entry_id != entry.id:
                 raise HTTPException(
@@ -11383,7 +11383,7 @@ async def run_workbench_tool(
     if llm_cfg is None and tool.needs_llm:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
 
     if tool.sync_allowed:
@@ -11466,7 +11466,7 @@ async def trigger_workbench_prefetch(
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
@@ -11543,7 +11543,7 @@ async def draw_workbench_item(
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
     params = tool.input_model().model_dump()
     # Recorded like every other inline tool run (#288). A cold-pool draw
@@ -11671,7 +11671,7 @@ async def _require_campaign_ai_overrides_enabled(db: AsyncSession) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
                 "Per-campaign AI providers are turned off on this instance. An "
-                "admin must enable them in Admin → Bot Settings."
+                "admin must enable them in Admin → AI models."
             ),
         )
 
@@ -11921,7 +11921,7 @@ async def _require_campaign_side_override(db: AsyncSession, campaign_id, side: s
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 "This campaign has no endpoint of its own, and it uses the "
-                "instance default. An admin can test the endpoint in Admin → Bot Settings."
+                "instance default. An admin can test the endpoint in Admin → AI models."
             ),
         )
     return row
@@ -11957,7 +11957,7 @@ async def test_campaign_llm(
     if llm is None:
         return {
             "ok": False,
-            "error": "This campaign's LLM endpoint was rejected — check the URL.",
+            "error": "Quest Board refused this campaign's LLM endpoint. Check the URL.",
             "gaps": [],
         }
 

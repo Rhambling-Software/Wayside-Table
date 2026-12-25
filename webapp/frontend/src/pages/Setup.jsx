@@ -461,7 +461,7 @@ const SECRET_NAMES = {
   discord_bot_token: "the bot’s Discord token",
   bot_api_key: "the bot’s key",
   whisper_config: "the transcriber’s key",
-  llm_config: "the summariser’s key",
+  llm_config: "the summarizer’s key",
   smtp_config: "the mail password",
   backup_config: "the backup settings",
 };
@@ -544,7 +544,7 @@ function KeyStep({ foot }) {
 /* ── What is kept (IS-254) ────────────────────────────────────────────────── */
 
 const AUDIO_MODES = [
-  { value: "trash_after_approval", label: "Bin it once approved" },
+  { value: "trash_after_approval", label: "Move it to the trash once approved" },
   { value: "retain_days", label: "Keep for" },
   { value: "retain_indefinitely", label: "Keep it" },
 ];
@@ -663,7 +663,7 @@ function RetentionStep({ foot, registerSave }) {
               />
             )}
             <p className="form__hint">
-              A transcript that goes waits in a bin first, as audio does. Where audio has already
+              A transcript that goes waits in the trash first, as audio does. Where audio has already
               gone, it is the only record of a session.
             </p>
           </div>
@@ -752,7 +752,7 @@ function AiStep({ foot, registerSave }) {
             onChange={(e) => edit({ whisper_endpoint_url: e.target.value })}
           />
           <Field
-            label="Summariser"
+            label="Summarizer"
             value={form.llm_endpoint_url}
             placeholder="http://ollama:11434/v1"
             onChange={(e) => edit({ llm_endpoint_url: e.target.value })}
@@ -789,10 +789,10 @@ function AiStep({ foot, registerSave }) {
               </Said>
               <Said ok={Boolean(said.llm?.ok) && (said.llm?.gaps?.length ?? 0) === 0}>
                 {said.llm?.ok
-                  ? `The summariser answered${
+                  ? `The summarizer answered${
                       said.llm.elapsed_ms ? ` in ${(said.llm.elapsed_ms / 1000).toFixed(1)} s` : ""
                     }.`
-                  : `The summariser did not answer: ${said.llm?.error ?? "no reason given"}.`}
+                  : `The summarizer did not answer: ${said.llm?.error ?? "no reason given"}.`}
                 {(said.llm?.gaps ?? []).map((gap) => (
                   <span key={gap.code}>
                     {" "}

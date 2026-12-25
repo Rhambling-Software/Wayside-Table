@@ -164,7 +164,7 @@ async def test_a_rumour_needs_a_quest_its_writer_can_see(api):
     assert rumour["about"]["label"] == "Where Sister Quill has been"
     assert rumour["state"] == "open"
 
-    # Only a rumour is about a quest.
+    # Only a rumor is about a quest.
     response = await api(
         "tomas",
         "POST",

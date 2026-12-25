@@ -2,7 +2,7 @@
 
 Every API call used to end in ``raise_for_status()`` and every cog caught a
 bare ``Exception``, so the backend's own actionable sentence — "LLM endpoint
-not configured. Set it in Admin → Bot Settings." — was replaced with "Could not
+not configured. Set it in Admin → AI models." — was replaced with "Could not
 reach Quest Board right now" before anyone saw it.
 """
 
@@ -45,14 +45,14 @@ def client(http):
 
 async def test_error_response_raises_with_the_backend_detail(client, http):
     http.post.return_value = _resp(
-        503, {"detail": "No LLM endpoint is set. An admin sets one in Admin → Bot Settings."}
+        503, {"detail": "No LLM endpoint is set. An admin sets one in Admin → AI models."}
     )
 
     with pytest.raises(QuestBoardApiError) as excinfo:
         await client.ask_question("123", "what happened?")
 
     assert excinfo.value.status_code == 503
-    assert "Admin → Bot Settings" in excinfo.value.detail
+    assert "Admin → AI models" in excinfo.value.detail
 
 
 async def test_a_body_without_a_detail_still_raises(client, http):
@@ -117,7 +117,7 @@ def test_a_4xx_detail_is_shown_verbatim():
 
 
 def test_the_llm_not_configured_503_is_shown_verbatim():
-    detail = "No LLM endpoint is set. An admin sets one in Admin → Bot Settings."
+    detail = "No LLM endpoint is set. An admin sets one in Admin → AI models."
     exc = QuestBoardApiError(_resp(503), detail)
     assert user_message_for(exc) == detail
 

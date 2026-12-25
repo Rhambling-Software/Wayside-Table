@@ -34,7 +34,7 @@ import { ACCESSIBILITY, pageTitle } from "../vocabulary.js";
 import "./Accessibility.css";
 
 const DONE = [
-  "Every colour that carries meaning is said in words as well.",
+  "Every color that carries meaning is said in words as well.",
   "Light, dark, and following the system, on every page.",
   "Keyboard reachable: menus, dialogs, the board at the table.",
 ];

@@ -458,7 +458,9 @@ async def get_voices(
     # The clips quote the transcript: while it's in the bin, nobody reads
     # it (#680), so its voices are held back too.
     if session.transcript_trashed_at is not None:
-        raise rr.conflict("The transcript is in the bin, so its voices can't be shown.")
+        raise rr.conflict(
+            "The transcript is in the trash, so its voices can't be shown."
+        )
     return await _voices_out(db, session)
 
 
@@ -579,7 +581,9 @@ async def voice_lines(
     if session.recording_source != "room":
         raise rr.conflict("This session's lines can't be named one by one.")
     if session.transcript_trashed_at is not None:
-        raise rr.conflict("The transcript is in the bin, so its lines can't be shown.")
+        raise rr.conflict(
+            "The transcript is in the trash, so its lines can't be shown."
+        )
     from app.services.speaker_service import GUEST_OWNER_ID, voice_owner_id
 
     rows = (

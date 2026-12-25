@@ -392,7 +392,7 @@ async def add_member(
     current = await _current(db, character_id=character_id, lore_entry_id=lore_entry_id)
     if current is not None:
         if current.party_id == party.id:
-            raise PartyError("They are in this party already.", 409)
+            raise PartyError("They're already in this party.", 409)
         current.left_at = now
         current.left_session_id = session
         current.left_reason = left_reason
@@ -433,7 +433,7 @@ async def leave(
     note: str | None = None,
 ) -> PartyMember:
     if member.left_at is not None:
-        raise PartyError("They have left already.", 409)
+        raise PartyError("They've already left.", 409)
     if reason not in LEAVE_REASONS:
         raise PartyError("Choose why they left.")
     member.left_session_id = await _session_in(db, campaign_id, session_id)
@@ -975,7 +975,7 @@ async def _may_change(db: AsyncSession, entry: DowntimeEntry, viewer: Viewer) ->
     if character is None or character.user_id != viewer.user_id:
         raise PartyError("You change only your own character's downtime.", 403)
     if entry.status != DOWNTIME_PENDING:
-        raise PartyError("A GM has approved it; ask them to change it.", 409)
+        raise PartyError("A GM has approved this, so only a GM can change it.", 409)
 
 
 async def update_downtime(

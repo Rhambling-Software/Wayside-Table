@@ -1099,7 +1099,7 @@ async def test_an_invalid_attachment_refuses_the_import_and_leaves_no_file(
     response = await _post(api, _rewrite(content, **{bad: NOT_A_FILE}))
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
-    assert detail.startswith(f"Lore entry '{FOR_PRIYA}' has an invalid bundled file: ")
+    assert detail.startswith(f"Page '{FOR_PRIYA}' has an invalid bundled file: ")
     assert "Unsupported file type" in detail
     # It had written files, and they were removed.
     assert len(discarded) == 1 and discarded[0] >= 4
@@ -1161,7 +1161,7 @@ async def test_a_file_named_and_not_there_refuses_the_import(
     response = await _post(api, _rewrite(content, **{gone["asset_path"]: None}))
     assert response.status_code == 422
     assert response.json()["detail"] == (
-        f"Lore entry '{HANDOUT}' references missing file '{gone['asset_path']}'."
+        f"Page '{HANDOUT}' references missing file '{gone['asset_path']}'."
     )
     response = await _post(api, _rewrite(content, **{"media/maps/0.png": None}))
     assert response.status_code == 422

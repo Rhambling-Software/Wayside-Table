@@ -2327,8 +2327,8 @@ async def test_an_openai_endpoint_with_no_model_and_no_default_is_rejected(
 
     assert resp.status_code == 400
     detail = resp.json()["detail"]
-    assert "Model" in detail
-    assert "Bot Settings" in detail
+    assert "transcription model" in detail
+    assert "Admin → AI models" in detail
 
 
 async def test_a_known_host_needs_no_model_because_it_has_a_default(

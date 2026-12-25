@@ -69,7 +69,7 @@ def run_label(run: GenerationResult, session: Session | None) -> str:
             label = f"{len(npcs)} NPCs"
     elif tool == "rumor":
         n = _count(output, "rumors")
-        label = f"{n} rumour{'s' if n != 1 else ''}" if n else ""
+        label = f"{n} rumor{'s' if n != 1 else ''}" if n else ""
     elif tool == "random_table":
         label = params.get("prompt") or ""
     elif tool == "loot_parcel":

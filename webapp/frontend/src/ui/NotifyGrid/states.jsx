@@ -21,7 +21,7 @@ const ROWS = [
   {
     id: "recaps",
     title: "Session recaps",
-    sub: "after each session is summarised",
+    sub: "after each session is summarized",
     email: "each",
     dm: false,
   },

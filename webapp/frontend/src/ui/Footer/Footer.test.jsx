@@ -4,7 +4,7 @@ import { Footer } from "./index.jsx";
 const LINKS = [
   { label: "Help", href: "/help" },
   { label: "Accessibility", href: "/accessibility" },
-  { label: "Licences & notices", href: "/licences" },
+  { label: "Licenses & notices", href: "/licences" },
 ];
 
 describe("Footer", () => {
@@ -23,7 +23,7 @@ describe("Footer", () => {
   it("carries the doors nothing else in the app has", () => {
     render(<Footer version="4.5.0" links={LINKS} />);
     expect(screen.getByRole("link", { name: "Accessibility" })).toHaveAttribute("href", "/accessibility");
-    expect(screen.getByRole("link", { name: "Licences & notices" })).toHaveAttribute("href", "/licences");
+    expect(screen.getByRole("link", { name: "Licenses & notices" })).toHaveAttribute("href", "/licences");
   });
 
   it("separates the links with dots nobody has to hear", () => {

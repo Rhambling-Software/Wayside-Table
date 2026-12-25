@@ -625,7 +625,7 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
     await settled();
 
     expect(audioModes().getByRole("radio", { name: "The instance’s" })).toBeInTheDocument();
-    expect(audioModes().getByRole("radio", { name: "Bin it once approved" })).toBeInTheDocument();
+    expect(audioModes().getByRole("radio", { name: "Move it to the trash once approved" })).toBeInTheDocument();
     // Not disabled — absent. An instance with a cap must not offer keeping
     // audio for good as though it would work.
     expect(audioModes().queryByRole("radio", { name: "Keep forever" })).toBeNull();
@@ -769,7 +769,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     const ask = await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" });
     expect(ask).toHaveTextContent(
-      "3 sessions have audio older than that: Kettlebridge, The assayer’s ledger and The drowned road. It goes to the bin the next time the nightly clean-up runs.",
+      "3 sessions have audio older than that: Kettlebridge, The assayer’s ledger and The drowned road. It goes to the trash the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
       "It stays in the trash a week, and Quest Board tells you 3 days before it deletes it permanently. Quest Board doesn’t touch the transcripts.",
@@ -825,14 +825,14 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     renderPage();
     await settled();
 
-    await user.click(audioModes().getByRole("radio", { name: "Bin it once approved" }));
+    await user.click(audioModes().getByRole("radio", { name: "Move it to the trash once approved" }));
     await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog", {
-      name: "Trash recordings once they’re approved?",
+      name: "Move recordings to the trash once they’re approved?",
     });
     expect(ask).toHaveTextContent(
-      "1 session’s audio goes to the bin: Kettlebridge. It goes the next time the nightly clean-up runs.",
+      "1 session’s audio goes to the trash: Kettlebridge. It goes the next time the nightly clean-up runs.",
     );
   });
 
@@ -842,7 +842,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     renderPage();
     await settled();
 
-    await user.click(audioModes().getByRole("radio", { name: "Bin it once approved" }));
+    await user.click(audioModes().getByRole("radio", { name: "Move it to the trash once approved" }));
     await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
@@ -870,7 +870,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     expect(ask).toHaveTextContent(
       "Transcripts: 3 sessions’ go to the trash: Kettlebridge, The assayer’s ledger and The drowned road.",
     );
-    expect(ask).toHaveTextContent("Recordings: 3 sessions’ audio goes to the bin as well.");
+    expect(ask).toHaveTextContent("Recordings: 3 sessions’ audio goes to the trash as well.");
     expect(ask).toHaveTextContent(
       "Both stay in the trash a week, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.",
     );
@@ -1240,7 +1240,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
         },
         {
           code: "window_needs_chunking",
-          title: "A typical session is summarised in 2 passes, not one",
+          title: "A typical session is summarized in 2 passes, not one",
           consequence: "It costs two calls instead of one.",
         },
       ],
@@ -1255,7 +1255,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
       screen.getByText("The model is not held to the format Quest Board asks for"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("A typical session is summarised in 2 passes, not one"),
+      screen.getByText("A typical session is summarized in 2 passes, not one"),
     ).toBeInTheDocument();
   });
 

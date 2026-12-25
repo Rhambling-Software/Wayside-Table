@@ -816,7 +816,7 @@ async def cancel_server_ownership_offer(
     await audit_service.log_event(
         db,
         event="admin.server_owner.offer_cancelled",
-        description="Server ownership offer cancelled",
+        description="Server ownership offer canceled",
         actor_id=current_user.id,
         target_type="user",
         target_id=str(offer.to_user_id),

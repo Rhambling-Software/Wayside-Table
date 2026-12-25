@@ -1903,7 +1903,7 @@ async def transcribe_with_optional_vad(
             "Silence trimming is off, but %d of %d track(s) exceed what %s "
             "accepts in one request (%s bytes). Cutting them into speech spans "
             "anyway — otherwise every one of them would be refused unsent. "
-            "Turn trimming on in Admin -> Bot Settings to choose the "
+            "Turn trimming on in Admin → AI models to choose the "
             "thresholds yourself; this run uses the defaults.",
             len(oversized),
             len(tracks),
@@ -4012,8 +4012,8 @@ def _unsummarised_window_sentence(range_label: str) -> str:
     match = _WINDOW_RANGE_RE.match((range_label or "").strip())
     where = f" (from {match.group(1)} to {match.group(2)})" if match else ""
     return (
-        f"Part of the session{where} could not be summarised because the "
-        "summariser returned nothing for it; the transcript is complete."
+        f"Part of the session{where} couldn't be summarized because the "
+        "summarizer returned nothing for it; the transcript is complete."
     )
 
 
@@ -4960,7 +4960,7 @@ async def summarise(
     if not transcript.strip():
         # The pipeline guards this upstream, but reaching a provider with an
         # empty transcript would spend a call to be told nothing came back.
-        raise RuntimeError("Cannot summarise an empty transcript.")
+        raise RuntimeError("Quest Board can't summarize an empty transcript.")
 
     # Before anything is generated, not after something goes wrong (#358).
     declare_capability_gaps(record, target)
@@ -6686,9 +6686,7 @@ async def _summarise_llamacpp(
     record: "SummarisationRecord | None" = None,
 ) -> str:
     if not target.model:
-        raise RuntimeError(
-            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
-        )
+        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
     url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
@@ -7036,9 +7034,7 @@ async def _qa_llamacpp(
     max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> tuple[str, bool]:
     if not target.model:
-        raise RuntimeError(
-            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
-        )
+        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
     url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
@@ -7256,9 +7252,7 @@ async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
 
 async def _test_llm_llamacpp(prompt: str, target: LLMConfig) -> str:
     if not target.model:
-        raise RuntimeError(
-            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
-        )
+        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
     url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {

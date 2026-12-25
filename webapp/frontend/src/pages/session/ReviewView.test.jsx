@@ -460,7 +460,7 @@ describe("a transcript in the bin", () => {
     renderReview();
     const rec = await section("The recording");
 
-    const bin = within(rec).getByText("The transcript is in the bin").closest(".banner");
+    const bin = within(rec).getByText("The transcript is in the trash").closest(".banner");
     expect(bin).toHaveTextContent(
       "Quest Board deletes it permanently on Wed, Sep 16. Until then nobody can read or search it.",
     );
@@ -477,7 +477,7 @@ describe("a transcript in the bin", () => {
     renderReview();
     const rec = await section("The recording");
     expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
-    expect(within(rec).queryByText("The transcript is in the bin")).not.toBeInTheDocument();
+    expect(within(rec).queryByText("The transcript is in the trash")).not.toBeInTheDocument();
     expect(within(rec).queryByRole("button", { name: "Restore the transcript" })).not.toBeInTheDocument();
   });
 
@@ -494,7 +494,7 @@ describe("a transcript in the bin", () => {
     const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
     // The window was lengthened, so there is nothing more to say.
     expect(done).toHaveTextContent(/^The transcript is restored$/);
-    expect(within(rec).queryByText("The transcript is in the bin")).not.toBeInTheDocument();
+    expect(within(rec).queryByText("The transcript is in the trash")).not.toBeInTheDocument();
     expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
   });
 
@@ -536,7 +536,7 @@ describe("a transcript in the bin", () => {
 
     const failed = (await within(rec).findByText("Quest Board couldn’t restore the transcript")).closest(".banner");
     expect(failed).toHaveTextContent("It’s still in the trash. Try again.");
-    expect(within(rec).getByText("The transcript is in the bin")).toBeInTheDocument();
+    expect(within(rec).getByText("The transcript is in the trash")).toBeInTheDocument();
 
     sessionsApi.restoreTranscript.mockResolvedValue({ returns_to_bin: false });
     withSession();

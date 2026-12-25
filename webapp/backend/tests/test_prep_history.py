@@ -260,7 +260,7 @@ async def test_each_row_says_what_it_was(
             params={"count": 1},
             output={"npcs": [{"name": "Halvard Crane"}]},
         ),
-        "4 rumours": await _run(
+        "4 rumors": await _run(
             db,
             campaign,
             tool_id="rumor",

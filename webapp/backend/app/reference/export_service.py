@@ -46,10 +46,10 @@ from app.reference import pack_sheets
 from app.version import APP_VERSION
 
 WITHHELD_NO_LICENCE = (
-    "the source declared no licence, so there is no basis for redistributing it"
+    "the source declared no license, so there is no basis for redistributing it"
 )
-WITHHELD_NOT_REDISTRIBUTABLE = "its licence does not permit redistribution"
-WITHHELD_UNKNOWN = "its licence does not say whether it may be redistributed"
+WITHHELD_NOT_REDISTRIBUTABLE = "its license doesn't permit redistribution"
+WITHHELD_UNKNOWN = "its license doesn't say whether it may be redistributed"
 
 
 def _redistributable(licence: dict | None) -> bool | None:

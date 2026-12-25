@@ -68,7 +68,7 @@ const WHAT_HAPPENED = {
   "campaign.ownership.": "Campaign ownership changed",
   "campaign.member.": "Member changed",
   "campaign.archived": "Campaign archived",
-  "campaign.trashed": "Campaign binned",
+  "campaign.trashed": "Campaign moved to the trash",
   "campaign.untrashed": "Campaign put back",
   "campaign.restored": "Campaign restored",
   "campaign.trash_purged": "Campaign purged",

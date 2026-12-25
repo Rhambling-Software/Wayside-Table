@@ -4,7 +4,7 @@ Named for the **wire shape, not the vendor**. ``POST /v1/audio/transcriptions``
 with a multipart body is what OpenAI documents, what Groq implements verbatim,
 and what most of the self-hostable servers people put in front of a GPU
 (faster-whisper-server, speaches, LiteLLM, an OpenAI-compatible gateway) speak.
-Selecting ``openai`` in Admin → Bot Settings means "this endpoint talks that
+Selecting ``openai`` in Admin → AI models means "this endpoint talks that
 dialect", which is why the endpoint URL is a setting rather than a constant.
 
 Without this adapter the milestone's promise — "no commitment to any single
@@ -366,7 +366,7 @@ class OpenAiCompatibleAsrProvider:
         raise AsrModelNotConfigured(
             "This transcription endpoint speaks the OpenAI dialect but is not "
             "a host Quest Board has a default model for, so it cannot guess "
-            "one. Set Admin → Bot Settings → Whisper (Transcription) → Model "
+            "one. Set the transcription model in Admin → AI models "
             "to the model this endpoint serves (for example "
             "'whisper-large-v3-turbo').",
             provider=self.capabilities.name,

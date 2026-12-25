@@ -77,11 +77,11 @@ class SheetChanged(Exception):
 
     moved_on = (
         "This sheet changed in another window since you opened it. "
-        "Nothing was saved over it."
+        "Quest Board didn't save over it."
     )
     redrafted = (
         "A new draft of the plan arrived while you were editing it. "
-        "Nothing was saved over it."
+        "Quest Board didn't save over it."
     )
 
     def __init__(self, detail: str | None = None):
@@ -808,7 +808,7 @@ async def draft_plan(db: AsyncSession, session: Session, user_id: uuid.UUID) -> 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=session.campaign_id)
     if llm_cfg is None:
         raise PlanUnavailable(
-            "LLM endpoint not configured. Set it in Admin → Bot Settings."
+            "LLM endpoint not configured. Set it in Admin → AI models."
         )
     sheet = await _sheet_for_server_write(db, session)
     tool = generation_service.get_tool(PLAN_TOOL_ID)

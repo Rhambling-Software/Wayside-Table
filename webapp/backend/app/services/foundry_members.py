@@ -839,7 +839,7 @@ async def set_user_link(
         )
     ).scalar_one_or_none()
     if row is None:
-        raise MemberError(422, "That user isn't in the Foundry world now")
+        raise MemberError(422, "That user isn't in the Foundry world now.")
     if member_user_id is None:
         row.member_user_id = None
         row.link_source = None
@@ -847,7 +847,7 @@ async def set_user_link(
     else:
         member = await db.get(CampaignMember, (campaign_id, member_user_id))
         if member is None:
-            raise MemberError(404, "That person isn't a member of this campaign")
+            raise MemberError(404, "That person isn't a member of this campaign.")
         row.member_user_id = member_user_id
         row.link_source = "gm"
         # The link may exist for attribution and erasure; a Foundry GM's user
@@ -1134,7 +1134,7 @@ async def set_link(
         )
     ).first()
     if actor is None:
-        raise MemberError(422, "That character isn't in the Foundry world now")
+        raise MemberError(422, "That character isn't in the Foundry world now.")
     others = (
         (
             await db.execute(

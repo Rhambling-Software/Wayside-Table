@@ -70,7 +70,7 @@ ENV_API_KEY = "QB_CONFORMANCE_API_KEY"
 
 #: Shell-friendly spellings of the registry's ASR provider names.
 #:
-#: ``local_whisper`` is the canonical name — it is what Admin → Bot Settings
+#: ``local_whisper`` is the canonical name — it is what Admin → AI models
 #: stores and what ``registry.ASR_PROVIDERS`` is keyed on, and passing it works.
 #: ``local`` is accepted as well because this is an environment variable typed
 #: by hand, and rejecting the obvious spelling with ``UnknownProvider`` teaches

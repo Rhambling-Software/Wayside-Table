@@ -282,7 +282,7 @@ describe("Improv (IS-340)", () => {
     await userEvent.click(within(drawer).getByRole("button", { name: "Insert" }));
     expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", {
       kind: "note",
-      title: "Rumour (false)",
+      title: "Rumor (false)",
       text: "The ferryman drowned last spring.",
     });
     expect(within(drawer).getByRole("button", { name: /Add all to shelf/ })).toBeInTheDocument();

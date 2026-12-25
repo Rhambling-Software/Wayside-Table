@@ -1749,7 +1749,7 @@ async def generate_session_lore_proposals(
     transcript = readable_transcript(session)
     if not (session.summary or transcript):
         raise ValueError(
-            "This session does not have a summary or transcript to analyse yet."
+            "This session doesn't have a summary or transcript to analyze yet."
         )
 
     # Policy 1 (require it) — see settings_service's module docstring. Typed so

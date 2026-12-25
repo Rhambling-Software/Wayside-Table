@@ -721,7 +721,7 @@ async def test_llamacpp_empty_content_at_stop_keeps_the_generic_message():
 
 # --- "Test LLM" connection probes (#232) --------------------------------------
 #
-# Admin -> Bot Settings' Test LLM button used a flat max_tokens=16 with no
+# Admin → AI models' Test LLM button used a flat max_tokens=16 with no
 # thinking-disable at all, on all four providers. A reasoning model spends
 # that entire budget on hidden reasoning and the probe comes back with an
 # empty reply, which reads as a dead endpoint on a perfectly healthy one.

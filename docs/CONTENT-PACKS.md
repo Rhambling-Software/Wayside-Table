@@ -67,11 +67,11 @@ says `"visibility": "gm"` is GM-only regardless of the pack default.
 
 ## The affirmation
 
-Every import, including a starter pack fetched from a Quest Board release, must carry the current affirmation. `GET /api/content-packs/affirmation` serves the exact text, so what you read is provably what the server records the hash of. Version `2026-09` reads:
+Every import, including a starter pack fetched from a Quest Board release, must carry the current affirmation. `GET /api/content-packs/affirmation` serves the exact text, so what you read is provably what the server records the hash of. Version `2026-12` reads:
 
-> I confirm that I am allowed to load this content into Quest Board — because I
-> made it, because its licence permits it, or because I am otherwise entitled
-> to use it here — and that I am responsible for it. I understand that the
+> I confirm that I am allowed to load this content into Quest Board, because I
+> made it, because its license permits it, or because I am otherwise entitled
+> to use it here, and that I am responsible for it. I understand that the
 > operator of this Quest Board may remove content in response to a
 > rightsholder's request.
 
@@ -79,8 +79,8 @@ Quest Board refuses an import without it, with a `422`. The message is in `detai
 
 ```json
 {
-  "version": "2026-09",
-  "accepted_at": "2026-09-08T19:04:11.481293+00:00",
+  "version": "2026-12",
+  "accepted_at": "2026-12-28T19:04:11.481293+00:00",
   "user_id": "…",
   "text_sha256": "…"
 }
@@ -227,7 +227,7 @@ A compendium export: the folder of document JSON, a zip of it, or the single
 JSON array people share.
 
 - **Pathfinder 2e** and **D&D 5e** are mapped in full, so creatures arrive as stat blocks instead of prose. A system with no map still imports, as text records with the document's `system` block kept whole in `extra`.
-- HTML descriptions become Markdown. The rest of the stat block follows them under these headings. **Statistics** holds perception and senses, languages and skills (for 5e, the save and skill *proficiencies*, because that's what the file stores, not a computed bonus). **Defences** holds armor class with the saves, and hit points with immunities, weaknesses and resistances (for 5e, the damage and condition immunities). The actor's own `items[]` follow as its **Strikes** or **Attacks**, **Abilities** or **Features**, and **Spells**.
+- HTML descriptions become Markdown. The rest of the stat block follows them under these headings. **Statistics** holds perception and senses, languages and skills (for 5e, the save and skill *proficiencies*, because that's what the file stores, not a computed bonus). **Defenses** holds armor class with the saves, and hit points with immunities, weaknesses and resistances (for 5e, the damage and condition immunities). The actor's own `items[]` follow as its **Strikes** or **Attacks**, **Abilities** or **Features**, and **Spells**.
 - Quest Board renders Foundry's own markup into prose instead of leaving it as arguments. `@Check[fortitude|dc:26|basic:true]` reads "DC 26 basic Fortitude", `@Template[emanation|distance:30]` reads "30-foot emanation", and `@Damage[(4d6)[fire]]` reads "4d6 fire". A link with a label (`@UUID[…]{Dazzled}`) keeps the label its author chose.
 - **Text that Foundry shows only to the GM is left out**, because everyone who can read an entry sees all of it. That means secret blocks that haven't been revealed, and text marked as visible to the GM only. The import warns with how many were left out. A secret that has been revealed is kept.
 - **Licenses are per record.** Quest Board reads them from the four places Foundry keeps them: `system.publication` and `system.source` for items, and `system.details.publication` and `system.details.source` for actors. The `source` spellings are what exports made before the Pathfinder remaster use.
@@ -417,11 +417,11 @@ Everything else goes in the manifest under `withheld`, with a reason:
 ```json
 "withheld": [
   {"kind": "creature", "slug": "hollow-king", "name": "Hollow King",
-   "reason": "its licence does not permit redistribution"}
+   "reason": "its license doesn't permit redistribution"}
 ]
 ```
 
-The three reasons are "the source declared no licence, so there is no basis for redistributing it", "its licence does not permit redistribution", and "its licence does not say whether it may be redistributed". The export writes them exactly as quoted. The last one covers a record extracted from somebody else's file into a pack that declares itself shareable. The pack's word doesn't extend to that record.
+The three reasons are "the source declared no license, so there is no basis for redistributing it", "its license doesn't permit redistribution", and "its license doesn't say whether it may be redistributed". The export writes them exactly as quoted. The last one covers a record extracted from somebody else's file into a pack that declares itself shareable. The pack's word doesn't extend to that record.
 
 Quest Board copies every license notice that covers anything included into the manifest under `notices`, word for word, so a pack that leaves carries its attribution. In Quest Board, a record that carries its own license shows that license beside its text, and the pack lists each one. The response header `X-Content-Pack-Withheld` gives the withheld count without unpacking the zip.
 

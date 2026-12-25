@@ -657,7 +657,7 @@ describe("looking after maps and atlases", () => {
     renderPage();
     await screen.findByRole("heading", { name: "On this map · 1" });
     expect(screen.queryByRole("heading", { name: /Maps in this atlas/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Bin" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Trash" })).toBeNull();
   });
 
   it("renames a map, clears its level name, and asks before it goes to the bin", async () => {
@@ -737,24 +737,24 @@ describe("looking after maps and atlases", () => {
       { kind: "atlas", id: "a-old", name: "Under", atlas_id: null, atlas_name: null, deleted_at: "2026-10-21T10:00:00Z", deleted_by: null, purge_at: "2026-11-20T10:00:00Z" },
     ]);
     api.restoreMap.mockResolvedValue({});
-    api.restoreAtlas.mockRejectedValue(new Error("That atlas is in the bin."));
+    api.restoreAtlas.mockRejectedValue(new Error("That atlas is in the trash."));
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Bin" }));
-    const dialog = await screen.findByRole("dialog", { name: "Maps in the bin" });
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    const dialog = await screen.findByRole("dialog", { name: "Maps in the trash" });
     expect(await within(dialog).findByText(/deleted for good on 19 November/)).toBeInTheDocument();
     expect(within(dialog).getByText(/deleted by Dana/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore The Cellar" }));
     await waitFor(() => expect(api.restoreMap).toHaveBeenCalledWith("c-1", "m-old"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore Under" }));
-    expect(await within(dialog).findByText(/Under wasn’t put back\. That atlas is in the bin\./)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Under wasn’t put back\. That atlas is in the trash\./)).toBeInTheDocument();
     expect(api.restoreAtlas).toHaveBeenCalledWith("c-1", "a-old");
   });
 
   it("says plainly when the bin is empty", async () => {
     api.fetchMapsBin.mockResolvedValue([]);
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Bin" }));
-    expect(await screen.findByText("Nothing is in the bin.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Trash" }));
+    expect(await screen.findByText("Nothing is in the trash.")).toBeInTheDocument();
   });
 
   it("shows the server's sentence when a removal fails, with Try again", async () => {

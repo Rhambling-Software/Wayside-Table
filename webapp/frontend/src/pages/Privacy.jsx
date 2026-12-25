@@ -72,17 +72,17 @@ export function audioLine(retention) {
       const most = Number(retention.max_audio_days);
       // The instance's limit reaches a recording nobody approves too (D414).
       return retention.max_audio_mode === "retain_days" && Number.isFinite(most) && most > 0
-        ? `binned once the session’s summary is approved, or ${plural(most, "day")} after the session is transcribed if nobody approves it.`
-        : "binned once the session’s summary is approved.";
+        ? `moved to the trash once the session’s summary is approved, or ${plural(most, "day")} after the session is transcribed if nobody approves it.`
+        : "moved to the trash once the session’s summary is approved.";
     }
     case "retain_days": {
       const days = Number(retention.audio_days);
       return Number.isFinite(days) && days > 0
-        ? `kept for ${plural(days, "day")} after the session is transcribed, then binned.`
+        ? `kept for ${plural(days, "day")} after the session is transcribed, then moved to the trash.`
         : null;
     }
     case "retain_indefinitely":
-      return "kept until somebody removes them. Nothing bins them on a timer.";
+      return "kept until somebody removes them. Quest Board doesn’t remove them on a timer.";
     default:
       return null;
   }

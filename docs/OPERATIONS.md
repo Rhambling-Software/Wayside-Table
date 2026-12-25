@@ -491,7 +491,7 @@ The panel can report:
 
 | Gap | Severity | What you would otherwise experience |
 |---|---|---|
-| Schema not enforced | high | Beats, highlights and lore candidates are read out of whatever the model wrote, so events can be dropped, merged or mis-attributed with nothing failing. Summaries from such an endpoint are marked degraded. |
+| Schema not enforced | high | Beats, highlights and wiki suggestions are read out of whatever the model wrote, so events can be dropped, merged or mis-attributed with nothing failing. Summaries from such an endpoint are marked degraded. |
 | Window too small for one pass | medium | A 3.5-hour, 5-player session is summarized in *N* consecutive pieces rather than one. Chronology is safe (the pieces are recombined in order by code) but a callback spanning the whole evening can be missed, and it costs *N* calls. |
 | Prompt tokens not reported | medium | Nothing can check whether the whole transcript arrived, so an over-large context setting can produce a summary of part of a session that looks completely normal. |
 | Prompt is front-truncated | low, or medium when tokens are also unreported | An over-long request is answered from its *end*, discarding the campaign context and speaker legend at the start. |
@@ -1839,7 +1839,7 @@ page.
 
 | | Recording (audio) | Transcript |
 |---|---|---|
-| Goes to the trash when | its campaign's audio window runs out, or a GM approves it under "Bin it once approved". Under that setting a recording nobody approves goes when it reaches the longest a campaign may keep its own, if you set one in days | its campaign's transcript window runs out (#680) |
+| Goes to the trash when | its campaign's audio window runs out, or a GM approves it under "Move it to the trash once approved". Under that setting a recording nobody approves goes when it reaches the longest a campaign may keep its own, if you set one in days | its campaign's transcript window runs out (#680) |
 | While it is in the trash | the files stay on the `audio_temp` volume | the words stay in the database, but nobody can read or search them, they are in no export and Quest Board sends them to no model |
 | Who can take it back | an administrator (Admin → Recording & retention) | a GM of the campaign (the session's Review tab) |
 | Warned about | 3 days before it is deleted, to the campaign's GMs. Nothing is deleted without that notice, so a shorter grace or a late restore delays the deletion rather than skipping the warning | the same, in the same notification when both are due together |

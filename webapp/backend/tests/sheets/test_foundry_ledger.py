@@ -832,7 +832,7 @@ async def test_a_send_the_gm_cancels_is_shown_as_not_made(api, world, db, redis)
     await foundry_push.cancel_command(db, world.campaign.id, cmd.id, NOW)
     state = await _state(db, row, character)
     assert state["refused"] == {gold_id: 500}
-    assert state["problem"] == "That change was cancelled."
+    assert state["problem"] == "That change was canceled."
     assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "nothing"
 
 

@@ -5146,7 +5146,7 @@ RECORDING_TESTS: tuple[RecordingTestDef, ...] = (
         6,
         "failed",
         failed_stage="summarising",
-        error="The summariser answered with an error: that model isn't loaded.",
+        error="The summarizer answered with an error: that model isn't loaded.",
         speakers=(("Dana Whitlock", 8.0), ("Mei-Lin Zhao", 6.5), ("Ade Bankole", 5.0)),
         transcript="Dana: One more try, sorry.\nMei-Lin: Still here.\nAde: Here.",
         usage="failed",

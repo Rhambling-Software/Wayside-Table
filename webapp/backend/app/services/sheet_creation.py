@@ -565,7 +565,7 @@ async def start(
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(user.id)
     if not viewer.is_member:
-        raise S.SheetError("You are not a member of this campaign", 403)
+        raise S.SheetError("You aren't a member of this campaign.", 403)
     request_id = body.get("request_id")
     again = await made_by_request(db, campaign_id, user, request_id, "creating")
     if again is not None:
@@ -585,7 +585,7 @@ async def start(
     if entry_id is not None:
         entry = await S._readable_page(db, campaign_id, entry_id, viewer)
         if entry is None:
-            raise S.SheetError("Lore entry not found", 404)
+            raise S.SheetError("Quest Board can't find that page.", 404)
         if getattr(entry.entry_type, "value", entry.entry_type) != "player_character":
             raise S.SheetError("A character is started on a character's page.", 422)
         if not (viewer.is_gm or roster.plays_page(user.id, entry.id)):
@@ -777,7 +777,7 @@ async def roll(db: AsyncSession, ctx: S.Ctx, body: Mapping[str, Any]) -> dict[st
     kind = method.get("kind")
     if kind not in ("roll", "fixed"):
         raise S.SheetError(
-            f"{method.get('label') or kind} is not rolled.",
+            f"{method.get('label') or kind} isn't rolled.",
             422,
             [{"path": "method", "message": "is not rolled"}],
         )

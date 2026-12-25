@@ -152,7 +152,7 @@ function Preflight() {
                 <>
                   <b>about {fmtDuration(expected.total_seconds)}</b> after it ends
                   {(expected?.asr_seconds != null || expected?.llm_seconds != null) && (
-                    <> · {fmtDuration(expected?.asr_seconds) ?? "?"} transcribing, {fmtDuration(expected?.llm_seconds) ?? "?"} summarising</>
+                    <> · {fmtDuration(expected?.asr_seconds) ?? "?"} transcribing, {fmtDuration(expected?.llm_seconds) ?? "?"} summarizing</>
                   )}
                 </>
               ) : (

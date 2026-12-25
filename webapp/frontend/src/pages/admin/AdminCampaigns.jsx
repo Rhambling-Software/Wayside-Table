@@ -49,7 +49,7 @@ function keepsText(c) {
   const days = o.audio_retention_days;
   if (o.audio_retention_mode === "retain_days") parts.push(`Audio ${days ?? ""} days`.replace("  ", " "));
   else if (o.audio_retention_mode === "retain_indefinitely") parts.push("Audio for good");
-  else if (o.audio_retention_mode === "trash_after_approval") parts.push("Audio binned once approved");
+  else if (o.audio_retention_mode === "trash_after_approval") parts.push("Audio moves to the trash once approved");
   const months = o.transcript_retention_months;
   if (o.transcript_retention_mode === "retain_months") parts.push(`Transcripts ${months ?? ""} months`.replace("  ", " "));
   else if (o.transcript_retention_mode === "retain_indefinitely") parts.push("Transcripts for good");
@@ -166,7 +166,7 @@ export default function AdminCampaigns() {
                       <b>{c.name}</b>
                       {c.deleted_at ? (
                         <span className="atbl__sub2">
-                          {c.purge_at ? `In the bin, gone ${fmtDay(c.purge_at)}` : "In the bin"}
+                          {c.purge_at ? `In the trash, gone ${fmtDay(c.purge_at)}` : "In the trash"}
                         </span>
                       ) : c.is_archived ? (
                         <span className="atbl__sub2">Archived</span>

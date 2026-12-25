@@ -407,7 +407,7 @@ async def test_no_llm_configured_is_a_visible_failure(
     await _run_job(db, confirmed_session, run, [], gm_user=gm_user)
 
     assert confirmed_session.summary_recompose_status == "failed"
-    assert "Admin → Bot Settings" in confirmed_session.summary_recompose_error
+    assert "Admin → AI models" in confirmed_session.summary_recompose_error
     assert confirmed_session.summary == "The model's own summary."
 
 
@@ -557,7 +557,7 @@ async def test_a_reprocess_that_finished_meanwhile_is_not_overwritten(
 
     assert confirmed_session.summary == "The reprocessed summary."
     assert confirmed_session.summary_recompose_status == "failed"
-    assert "summarised again" in confirmed_session.summary_recompose_error
+    assert "summarized again" in confirmed_session.summary_recompose_error
     assert len(await session_beat_service.list_runs(db, confirmed_session.id)) == 2
 
 
@@ -657,7 +657,7 @@ async def test_a_player_can_do_none_of_it(
     [
         (
             lambda run, other: [{"beat_id": other, "action": "strike"}],
-            "not part of this summarisation run",
+            "isn't part of this summary run",
         ),
         (
             lambda run, other: [

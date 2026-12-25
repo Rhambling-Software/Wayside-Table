@@ -502,7 +502,7 @@ async def summary_note(db: AsyncSession, session: Session) -> dict | None:
 
     The other capability gaps (front-truncation not detected, schema not
     enforced, provider guessed, and so on) are latent risks, not events on this
-    summary. They stay on Admin -> Bot settings and the GM-only run detail, and
+    summary. They stay on Admin → AI models and the GM-only run detail, and
     never reach this page. None when there is no summary, no run, or nothing
     applied.
     """
@@ -651,10 +651,9 @@ async def count_time_slots(
 
 #: The drawing's words for a vote with too few or too many times (SESS-1/2).
 MIN_VOTE_TIMES_MESSAGE = (
-    "Offer at least two times. One is not a vote; to set a time, move the "
-    "session instead."
+    "Offer at least 2 times. To set one time, move the " "session instead."
 )
-MAX_VOTE_TIMES_MESSAGE = "A vote can offer at most five times. Remove one first."
+MAX_VOTE_TIMES_MESSAGE = "A vote can offer at most 5 times. Remove one first."
 
 
 class VoteSizeError(ValueError):
@@ -733,7 +732,9 @@ async def plan_move(db: AsyncSession, session: Session, new_time: datetime) -> M
         SessionStatus.confirmed,
         SessionStatus.in_progress,
     ) and not _is_pencilled(session):
-        raise ValueError("Session is not confirmed; use proposed_times to edit slots")
+        raise ValueError(
+            "This session has no confirmed time to move. Change the times in its vote instead."
+        )
     current = await _current_time(db, session)
     if current is not None and series_service._same_instant(current, new_time):
         # A move to where it already is: nothing moves, nobody is re-asked.
@@ -1208,7 +1209,7 @@ async def cancel_session(
     """
     await _hold(db, session)
     if session.status == SessionStatus.cancelled:
-        raise ValueError("Session is already cancelled")
+        raise ValueError("This session is already canceled.")
     if session.status == SessionStatus.completed:
         # Everyone would be told that a game they played is off (#1643).
         raise ValueError("This session has been played, so it can’t be canceled.")
@@ -1452,7 +1453,7 @@ async def complete_session(
     await _hold(db, session)
     if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
         raise ValueError(
-            f"Cannot complete a session with status '{session.status.value}'"
+            "Only a session with a confirmed time can be marked as played."
         )
     session.status = SessionStatus.completed
     from app.services import session_feedback_service, shelf_service, turns_service
@@ -1545,7 +1546,7 @@ async def uncomplete_session(db: AsyncSession, session: Session) -> Session:
     await _hold(db, session)
     if session.status != SessionStatus.completed:
         raise ValueError(
-            f"Cannot un-complete a session with status '{session.status.value}'"
+            "This session isn't marked as played, so there is nothing to undo."
         )
     session.status = SessionStatus.confirmed
     now = datetime.now(timezone.utc)
@@ -1590,7 +1591,7 @@ async def uncancel_session(
     await _hold(db, session)
     if session.status != SessionStatus.cancelled:
         raise ValueError(
-            f"Cannot reinstate a session with status '{session.status.value}'"
+            "This session isn't canceled, so there is nothing to put back."
         )
     session.status = (
         SessionStatus.confirmed

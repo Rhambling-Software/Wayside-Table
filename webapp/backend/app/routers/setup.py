@@ -1,7 +1,7 @@
 """First-run setup — the wizard's own progress (#728, PUB-8, D70).
 
 Every step the wizard walks already writes through an existing admin
-endpoint — Admin -> Bot Settings, Backups, Retention, the AI test buttons —
+endpoint — Admin → AI models, Backups, Retention, the AI test buttons —
 see the lane-2 contract and ``docs/design/redesign-surfaces/sources/headers.md``
 (PUB-8). This router adds only the one thing that did not already exist:
 whether a server has been through the wizard, which of its steps were

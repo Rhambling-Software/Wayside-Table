@@ -174,7 +174,7 @@ describe("Privacy", () => {
 
     api.fetchPublicPolicies.mockResolvedValue(AMBERWAKE);
     await userEvent.click(within(banner).getByRole("button", { name: "Try again" }));
-    expect(await howLong()).toHaveTextContent("binned once the session’s summary is approved.");
+    expect(await howLong()).toHaveTextContent("moved to the trash once the session’s summary is approved.");
   });
 });
 
@@ -186,7 +186,7 @@ describe("for how long, read from the server", () => {
     renderPage();
 
     expect(await howLong()).toHaveTextContent(
-      "Recordings — binned once the session’s summary is approved.",
+      "Recordings — moved to the trash once the session’s summary is approved.",
     );
   });
 
@@ -201,7 +201,7 @@ describe("for how long, read from the server", () => {
     renderPage();
 
     expect(await howLong()).toHaveTextContent(
-      "Recordings — binned once the session’s summary is approved, or 90 days after the session is transcribed if nobody approves it.",
+      "Recordings — moved to the trash once the session’s summary is approved, or 90 days after the session is transcribed if nobody approves it.",
     );
   });
 
@@ -213,7 +213,7 @@ describe("for how long, read from the server", () => {
 
     const list = await howLong();
     expect(list).toHaveTextContent(
-      "Recordings — kept for 30 days after the session is transcribed, then binned.",
+      "Recordings — kept for 30 days after the session is transcribed, then moved to the trash.",
     );
     // The thing that must not happen: a server that keeps audio for a month
     // reading like one that bins it the same night.
@@ -237,7 +237,7 @@ describe("for how long, read from the server", () => {
 
     const list = await howLong();
     expect(list).toHaveTextContent(
-      "Recordings — kept until somebody removes them. Nothing bins them on a timer.",
+      "Recordings — kept until somebody removes them. Quest Board doesn’t remove them on a timer.",
     );
     expect(list).not.toHaveTextContent("binned once");
   });

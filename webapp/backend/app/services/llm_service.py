@@ -661,7 +661,7 @@ def preflight_prompt(
         "%s prompt is ~%d tokens against a %d-token budget (%d-token window at "
         "%.0f%%) — it will be sent anyway, but a backend that front-truncates "
         "will drop the system prompt and the speaker legend and answer from "
-        "what is left. Raise the context window in Admin → Bot Settings if the "
+        "what is left. Raise the context window in Admin → AI models if the "
         "endpoint really is larger.",
         provider,
         estimated,
@@ -1064,9 +1064,7 @@ async def _structured_llamacpp(
         context_tokens=target.context_tokens,
     )
     if not target.model:
-        raise RuntimeError(
-            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
-        )
+        raise RuntimeError("llama.cpp needs a model name. Set it in Admin → AI models.")
     url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
@@ -1181,7 +1179,7 @@ async def _structured_llamacpp(
                 "any visible text (finish_reason='length'). If this is a "
                 "reasoning model, it likely spent the whole budget on hidden "
                 "reasoning — disable thinking at the endpoint, or raise "
-                "max_tokens in Admin → Bot Settings.",
+                "max_tokens in Admin → AI models.",
                 provider=provider.capabilities.name,
                 max_tokens=max_tokens,
             )

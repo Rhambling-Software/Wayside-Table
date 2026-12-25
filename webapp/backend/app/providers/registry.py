@@ -19,7 +19,7 @@ Every existing deployment has a stored config with a URL and no provider field.
 Removing the heuristic would break all of them on upgrade, which is exactly the
 kind of self-hoster-hostile change v4.2.0 exists to avoid. So an unset provider
 still gets sniffed — and gets a log line naming what was guessed, so an operator
-can see the guess and pin it in Admin → Bot Settings.
+can see the guess and pin it in Admin → AI models.
 
 The sniff is a migration path with a visible exit, not a permanent mechanism.
 """
@@ -189,7 +189,7 @@ def resolve_llm_provider(
         name = sniff_llm_provider(endpoint_url)
         log.info(
             "No LLM provider configured; guessed %r from the endpoint URL. Set "
-            "the provider explicitly in Admin → Bot Settings — the guess is a "
+            "the provider explicitly in Admin → AI models — the guess is a "
             "URL substring match and is wrong for any proxy or gateway on a "
             "custom domain.",
             name,
@@ -274,7 +274,7 @@ def resolve_asr_provider(
         if name != DEFAULT_ASR_PROVIDER:
             log.info(
                 "No ASR provider configured; guessed %r from the endpoint "
-                "URL's host. Set it explicitly in Admin → Bot Settings.",
+                "URL's host. Set it explicitly in Admin → AI models.",
                 name,
             )
     return ASR_PROVIDERS[name](

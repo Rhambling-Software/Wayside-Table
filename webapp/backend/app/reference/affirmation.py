@@ -20,12 +20,12 @@ import hashlib
 import uuid
 from datetime import datetime, timezone
 
-AFFIRMATION_VERSION = "2026-09"
+AFFIRMATION_VERSION = "2026-12"
 
 AFFIRMATION_TEXT = (
-    "I confirm that I am allowed to load this content into Quest Board — "
-    "because I made it, because its licence permits it, or because I am "
-    "otherwise entitled to use it here — and that I am responsible for it. "
+    "I confirm that I am allowed to load this content into Quest Board, "
+    "because I made it, because its license permits it, or because I am "
+    "otherwise entitled to use it here, and that I am responsible for it. "
     "I understand that the operator of this Quest Board may remove content in "
     "response to a rightsholder's request."
 )

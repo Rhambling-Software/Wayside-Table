@@ -586,7 +586,7 @@ async def run(
     made: CharacterSheet | None = None
     if entry_id is None:
         if not viewer.is_member:
-            raise SheetError("You are not a member of this campaign", 403)
+            raise SheetError("You aren't a member of this campaign.", 403)
         for_user, character = await sheet_creation.who_for(
             db, campaign_id, roster, viewer, user, for_user_id, character_id
         )
@@ -609,7 +609,7 @@ async def run(
     else:
         entry = await sheet_service._readable_page(db, campaign_id, entry_id, viewer)
         if entry is None:
-            raise SheetError("Lore entry not found", 404)
+            raise SheetError("Quest Board can't find that page.", 404)
         entry_type = getattr(entry.entry_type, "value", entry.entry_type)
         if defs.PAGE_KINDS.get(str(entry_type)) != "character":
             raise SheetError(NOT_A_PC, 422)

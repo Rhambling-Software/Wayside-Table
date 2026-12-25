@@ -31,7 +31,7 @@ declares today, which is exactly where a future adapter will land.
 
 ## The chunking gap borrows the summariser's arithmetic
 
-"Your window is small" is not actionable. "A typical session is summarised in
+"Your window is small" is not actionable. "A typical session is summarized in
 four passes instead of one" is. Getting that number right means using the
 summariser's *own* budgeting — :func:`~app.services.llm_service.prompt_budget_tokens`
 and ``audio_service.split_transcript_windows`` — rather than a second copy of
@@ -199,7 +199,7 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
                 severity=SEVERITY_HIGH,
                 title="The model is not held to the format Quest Board asks for",
                 consequence=(
-                    "Beats, highlights and lore candidates are read back out of "
+                    "Beats, highlights and wiki suggestions are read back out of "
                     "whatever the model happened to write, so events can be "
                     "dropped, merged or mis-attributed with nothing failing. "
                     "Summaries from this endpoint are marked as produced under "
@@ -222,7 +222,7 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
             CapabilityGap(
                 code=GAP_WINDOW_NEEDS_CHUNKING,
                 severity=SEVERITY_MEDIUM,
-                title=f"A typical session is summarised in {chunks} passes, not one",
+                title=f"A typical session is summarized in {chunks} passes, not one",
                 consequence=(
                     f"This endpoint's {caps.context_tokens:,}-token window cannot "
                     f"hold a 3.5-hour, five-player session, so it is read in "
@@ -247,7 +247,7 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
                     "This provider does not say how much of each prompt it read, "
                     "so the check that warns when a transcript was cut on its way "
                     "in cannot run. If your configured context window is larger "
-                    "than the endpoint really serves, a session can be summarised "
+                    "than the endpoint really serves, a session can be summarized "
                     "from part of itself and look completely normal."
                 ),
             )
@@ -287,10 +287,10 @@ def _llm_gaps(caps: LlmCapabilities, config: LLMConfig | None) -> list[Capabilit
             CapabilityGap(
                 code=GAP_PROVIDER_GUESSED,
                 severity=SEVERITY_LOW,
-                title="The provider was guessed from the URL, not configured",
+                title="Quest Board guessed the provider from the URL",
                 consequence=(
-                    f"Nothing is pinned in Bot Settings, so the endpoint was read "
-                    f"as {caps.name!r} by matching its URL. That guess is right "
+                    "No provider is chosen in Admin → AI models, so Quest "
+                    f"Board read the endpoint as {caps.name!r} by matching its URL. That guess is right "
                     "for the obvious hosted URLs and wrong for a gateway or "
                     "reverse proxy on your own domain — and it decides the "
                     "JSON-schema format, how truncation is detected and the "

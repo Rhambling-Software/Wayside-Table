@@ -344,7 +344,7 @@ async def delete_atlas(
     await _audit(
         db,
         "map.atlas_trashed",
-        f"Atlas '{atlas.name}' moved to the bin",
+        f"Atlas '{atlas.name}' moved to the trash",
         (current_user.id, campaign_id, "atlas", atlas.id),
     )
     await db.commit()
@@ -441,7 +441,7 @@ async def restore_atlas(
     await _audit(
         db,
         "map.atlas_restored",
-        f"Atlas '{atlas.name}' restored from the bin",
+        f"Atlas '{atlas.name}' restored from the trash",
         (current_user.id, campaign_id, "atlas", atlas.id),
     )
     await db.commit()
@@ -482,7 +482,7 @@ async def restore_map(
     await _audit(
         db,
         "map.map_restored",
-        f"Map '{m.name}' restored from the bin",
+        f"Map '{m.name}' restored from the trash",
         (current_user.id, campaign_id, "map", m.id),
     )
     await db.commit()
@@ -605,7 +605,7 @@ async def delete_map(
     await _audit(
         db,
         "map.map_trashed",
-        f"Map '{m.name}' moved to the bin",
+        f"Map '{m.name}' moved to the trash",
         (current_user.id, campaign_id, "map", m.id),
     )
     await db.commit()

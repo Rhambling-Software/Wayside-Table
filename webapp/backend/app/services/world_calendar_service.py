@@ -179,7 +179,7 @@ def apply_session_dates(
         clear_session_dates(session)
         return
     if session.status == SessionStatus.cancelled:
-        raise ValueError("A cancelled session has no dates in the story.")
+        raise ValueError("A canceled session has no dates in the story.")
     if defn is None:
         raise ValueError("This campaign has no calendar yet. Set one up first.")
 

@@ -10,7 +10,7 @@
 #
 #   docker compose -f docker-compose.yml -f docs/examples/docker-compose.cpu-llm.yml up -d
 #
-# Then, in Admin → Bot Settings → LLM:
+# Then, in Admin → AI models → Summaries:
 #
 #   Endpoint URL    http://llamacpp:8080
 #   Provider        llamacpp
@@ -22,7 +22,7 @@
 #
 #   QB_AI_PROFILE=cpu
 #
-# then restart the backend and worker. Admin → Bot Settings → "Hardware
+# then restart the backend and worker. Admin → AI models → "Hardware
 # profile" → Run preflight will tell you what to expect on your own hardware.
 #
 # ── Why the service is called "llamacpp" ─────────────────────────────────────

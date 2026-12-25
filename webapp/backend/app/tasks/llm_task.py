@@ -210,7 +210,7 @@ def llm_task(
 
                         raise settings_service.LlmNotConfiguredError(
                             f"{task_name}: LLM endpoint not configured. Set "
-                            "it in Admin → Bot Settings."
+                            "it in Admin → AI models."
                         ) from None
                     if llm is LlmPolicy.RECORD_ON_ROW:
                         assert on_missing is not None  # enforced above

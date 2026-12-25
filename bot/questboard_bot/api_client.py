@@ -66,7 +66,7 @@ class QuestBoardApiError(httpx.HTTPStatusError):
     every cog caught a bare ``Exception`` and printed "Could not reach Quest
     Board right now" (#373). The backend was frequently saying something far
     more useful in the response body — "LLM endpoint not configured. Set it in
-    Admin → Bot Settings." is an instruction a GM can follow — and the bot threw
+    Admin → AI models." is an instruction a GM can follow — and the bot threw
     it away and told the table the service was down instead.
 
     Subclasses ``httpx.HTTPStatusError`` on purpose: the startup handshake and
@@ -151,7 +151,7 @@ def user_message_for(exc: Exception, fallback: str = API_UNREACHABLE) -> str:
     failing — a 4xx (the request was wrong, and the response says how) or a 503
     (a dependency this feature needs is not configured or not available, which
     on this backend always carries actionable prose: "LLM endpoint not
-    configured. Set it in Admin → Bot Settings.").
+    configured. Set it in Admin → AI models.").
 
     Everything else — a 500, or no response at all — gets *fallback*. A 500 is
     an unhandled bug whose detail is FastAPI's own "Internal Server Error", and

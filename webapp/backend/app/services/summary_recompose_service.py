@@ -287,7 +287,7 @@ def _check_entry(correction: Correction, beat: SessionBeat) -> None:
     elif action == ACTION_RELABEL:
         if correction.kind not in beat_service.BEAT_TYPES:
             raise CorrectionError(
-                "A relabelled event needs its new kind: one of "
+                "A relabeled event needs its new kind: one of "
                 f"{', '.join(beat_service.BEAT_TYPES)} "
                 f"({beat_service.TABLE_ADMIN} is a table note)."
             )
@@ -321,7 +321,7 @@ def _grouped(
     for correction in corrections:
         if correction.beat_id not in by_id:
             raise CorrectionError(
-                f"Event {correction.beat_id} is not part of this summarisation run."
+                f"Event {correction.beat_id} isn't part of this summary run."
             )
         actions = grouped.setdefault(correction.beat_id, {})
         if correction.action in actions:
@@ -474,7 +474,7 @@ def apply_corrections(
     ]
     if not narratable:
         raise CorrectionError(
-            "Nothing would be left to summarise — every event is struck or "
+            "Nothing would be left to summarize — every event is struck or "
             "unverified. Correct an event instead of striking it, or keep one."
         )
     return copies
@@ -537,7 +537,7 @@ async def _compose(
     if llm_cfg is None:
         raise RecomposeError(
             "No LLM endpoint is configured, so there is nothing to write the "
-            "summary with. An admin can set one under Admin → Bot Settings."
+            "summary with. An admin can set one under Admin → AI models."
         )
 
     identities = identities_from_legend(source.speaker_legend)
@@ -712,7 +712,7 @@ async def run_recompose(
     try:
         source = await session_beat_service.get_run(db, session.id, source_run_id)
         if source is None:
-            raise RecomposeError("That summarisation run no longer exists.")
+            raise RecomposeError("That summary run no longer exists.")
         try:
             copies = apply_corrections(
                 list(source.beats), [Correction.from_payload(c) for c in corrections]
@@ -747,7 +747,7 @@ async def run_recompose(
     ):
         mark_failed(
             locked,
-            "This session was summarised again while the regeneration was "
+            "This session was summarized again while the regeneration was "
             "running, so nothing was changed. Correct the new summary's events "
             "instead.",
         )

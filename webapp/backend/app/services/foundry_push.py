@@ -1370,7 +1370,7 @@ async def cancel_command(
                 FoundryCommand.campaign_id == campaign_id,
                 FoundryCommand.status == "queued",
             )
-            .values(status="cancelled", done_at=now, error="That change was cancelled.")
+            .values(status="cancelled", done_at=now, error="That change was canceled.")
             .returning(FoundryCommand.id)
             .execution_options(synchronize_session=False)
         )

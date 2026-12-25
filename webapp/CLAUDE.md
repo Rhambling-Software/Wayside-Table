@@ -317,7 +317,7 @@ require_bot_auth         # Validates X-Bot-Key header; raises 401 on mismatch
 
 The bot authenticates with `X-Bot-Key: <key>` on all `/api/bot/*` endpoints.
 The key is stored in `app_settings` and validated via `secrets.compare_digest`.
-Generate/rotate it in the Admin → Bot Settings panel.
+Generate/rotate it in Admin → Discord.
 
 ---
 

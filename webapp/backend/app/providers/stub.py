@@ -20,7 +20,7 @@ summarisation against golden transcripts with a stub *LLM* provider today
 side that is equally deterministic, and this is it.
 
 It is deliberately **not** registered in ``registry.ASR_PROVIDERS``. A provider
-name an operator can select in Admin → Bot Settings that silently returns
+name an operator can select in Admin → AI models that silently returns
 invented text is a foot-gun of exactly the shape this milestone is trying to
 remove — "the pipeline said it succeeded" is the failure mode, not the fix.
 Tests and the eval harness import it directly, which costs one import and

@@ -485,7 +485,7 @@ async def set_active(
     characters = await list_characters(db, campaign_id, user_id)
     target = next((c for c in characters if c.id == character_id), None)
     if target is None:
-        raise ValueError("That character does not belong to this player.")
+        raise ValueError("That character doesn't belong to this player.")
 
     deactivated = []
     for character in characters:
@@ -601,7 +601,7 @@ async def set_session_override(
         # campaign, and pinning a character from a different campaign the same
         # player happens to be in would attribute their lines to a party they
         # were not at that table with.
-        raise ValueError("That character does not belong to this player.")
+        raise ValueError("That character doesn't belong to this player.")
 
     if existing is None:
         db.add(

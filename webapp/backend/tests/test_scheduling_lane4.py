@@ -797,8 +797,8 @@ async def test_adding_a_time_through_patch_keeps_every_answer(
 @pytest.mark.parametrize(
     "count, words",
     [
-        (1, "Offer at least two times. One is not a vote"),
-        (6, "A vote can offer at most five times."),
+        (1, "Offer at least 2 times."),
+        (6, "A vote can offer at most 5 times."),
     ],
 )
 async def test_a_vote_offers_two_to_five_times(

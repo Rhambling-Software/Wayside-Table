@@ -276,7 +276,7 @@ async def test_a_beat_from_another_run_is_refused(gm_client, db, confirmed_sessi
     )
 
     assert r.status_code == 422
-    assert "not part of this summarisation run" in r.json()["detail"]
+    assert "isn't part of this summary run" in r.json()["detail"]
 
 
 async def test_an_unknown_action_is_refused(gm_client, db, confirmed_session):

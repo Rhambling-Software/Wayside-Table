@@ -1551,7 +1551,7 @@ async def leave_campaign(
     )
     member = result.scalar_one_or_none()
     if member is None:
-        raise ValueError("You are not a member of this campaign")
+        raise ValueError("You aren't a member of this campaign.")
 
     if campaign is not None and campaign.owner_id == user_id:
         raise ValueError(

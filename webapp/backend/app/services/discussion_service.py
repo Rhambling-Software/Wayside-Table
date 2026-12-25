@@ -387,17 +387,17 @@ async def _resolve_about(
     allowed, required = ABOUT_FOR_KIND[kind]
     if about is None:
         if required:
-            raise _invalid("A rumour is about a quest. Choose one you can see.")
+            raise _invalid("A rumor is about a quest. Choose one you can see.")
         return {}
     if about.kind not in allowed:
         if kind == KIND_RUMOUR:
-            raise _invalid("A rumour is about a quest. Choose one you can see.")
-        raise _invalid("Only a rumour is about a quest.")
+            raise _invalid("A rumor is about a quest. Choose one you can see.")
+        raise _invalid("Only a rumor is about a quest.")
     if about.kind == "session":
         things = await _load_things(db, campaign_id, session_ids=[about.id])
         s = things.sessions.get(about.id)
         if s is None or s.status in NO_TALK_STATUSES:
-            raise _invalid("Choose a session of this campaign that isn't cancelled.")
+            raise _invalid("Choose a session of this campaign that isn't canceled.")
         return {"session_id": about.id}
     if about.kind == "wiki":
         things = await _load_things(db, campaign_id, lore_ids=[about.id])
@@ -410,7 +410,7 @@ async def _resolve_about(
     things = await _load_things(db, campaign_id, lore_ids=[about.id])
     e = things.entries.get(about.id)
     if e is None or e.entry_type != LoreType.quest or not _lore_visible(e, viewer):
-        raise _invalid("A rumour is about a quest. Choose one you can see.")
+        raise _invalid("A rumor is about a quest. Choose one you can see.")
     return {"lore_entry_id": about.id}
 
 
@@ -1275,9 +1275,9 @@ async def set_verdict(
     denying, or a rumour that already names one, never makes a page.
     """
     if not ctx.is_gm:
-        raise _forbidden("Only a GM confirms or denies a rumour.")
+        raise _forbidden("Only a GM confirms or denies a rumor.")
     if ctx.thread.kind != KIND_RUMOUR:
-        raise _invalid("Only a rumour is confirmed or denied.")
+        raise _invalid("Only a rumor is confirmed or denied.")
     changed = ctx.thread.verdict != verdict
     ctx.thread.verdict = verdict
     ctx.thread.verdict_by = ctx.viewer.user_id if verdict else None
@@ -1523,7 +1523,7 @@ def _canon_block_header(audience: Audience, roster: Roster) -> str | None:
 async def make_canon(
     db: AsyncSession, ctx: ThreadContext, post: DiscussionPost, payload: CanonIn
 ) -> uuid.UUID:
-    """Put a marked answer, or a confirmed rumour, into the wiki: as a new
+    """Put a marked answer, or a confirmed rumor, into the wiki: as a new
     article, or as a new section of one (recorded as a version, through the
     wiki's own paths). Returns the article's id.
 
@@ -1548,9 +1548,7 @@ async def make_canon(
         and post.id == await _opening_id(db, thread.id)
     )
     if not (is_answer or is_rumour):
-        raise _invalid(
-            "Only a marked answer, or a confirmed rumour, can be made canon."
-        )
+        raise _invalid("Only a marked answer, or a confirmed rumor, can be made canon.")
     # Held until the article and the post are saved together, so two GMs at once
     # don't add it twice (#1665).
     await db.refresh(

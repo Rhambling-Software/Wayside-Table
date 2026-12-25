@@ -112,7 +112,8 @@ async def get_definition(
     ).first()
     if row is None:
         return JSONResponse(
-            status_code=404, content={"detail": "Sheet definition not found."}
+            status_code=404,
+            content={"detail": "Quest Board can't find that sheet definition."},
         )
     definition, system_key = row
     etag = f'"{definition.id}.{definition.digest[:16]}"'

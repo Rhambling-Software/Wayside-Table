@@ -297,7 +297,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       key: "binned",
       look: "ready",
       icon: "clock",
-      title: "The recording is in the bin",
+      title: "The recording is in the trash",
       body: `It’s ${until}. An admin can restore it before then.`,
     };
   }

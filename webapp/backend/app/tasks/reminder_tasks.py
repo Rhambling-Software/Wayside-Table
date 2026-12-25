@@ -1418,7 +1418,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                     if session:
                         session.lore_generation_status = LoreGenerationStatus.failed
                         session.lore_generation_error = (
-                            "No lore candidates extracted from transcript."
+                            "The model found nothing for the wiki in this transcript."
                         )
                         await db.commit()
                     return
@@ -3509,7 +3509,7 @@ def process_audio(
                 audio_seconds_transcribed=usage_audio_transcribed,
                 # The resolved adapter, model and host — never the configured
                 # provider string (#502). "Detect from the URL" is the default
-                # in Admin → Bot Settings, so the configured string is empty on
+                # in Admin → AI models, so the configured string is empty on
                 # most deployments, and an empty ASR provider is read as the
                 # bundled server: a run against Groq was filed as free compute.
                 asr_provider=usage_asr_provider,
@@ -3830,11 +3830,11 @@ def process_audio(
 
                 if whisper_cfg is None:
                     raise RuntimeError(
-                        "Whisper endpoint not configured. Set it in Admin → Bot Settings."
+                        "Whisper endpoint not configured. Set it in Admin → AI models."
                     )
                 if llm_cfg is None:
                     raise RuntimeError(
-                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
+                        "LLM endpoint not configured. Set it in Admin → AI models."
                     )
 
                 async def _publish(**made) -> None:
@@ -5381,7 +5381,7 @@ async def apply_post_processing_audio_retention(
     ``audio_trashed_at`` and leave the bytes on disk for a grace period, rather
     than delete them outright.
 
-    That was still wrong, just less destructively so. "Bin it once approved" is
+    That was still wrong, just less destructively so. "Move it to the trash once approved" is
     what the setup wizard and the Privacy page have always told a self-hoster
     the default does, and trashing the moment ``process_audio`` succeeds —
     before any GM has read the summary — is not that: it broke reprocessing a
@@ -8384,9 +8384,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         draft.status = after_failure
-        draft.last_error = (
-            "LLM is not configured. Configure it in Admin → Bot Settings."
-        )
+        draft.last_error = "LLM is not configured. Configure it in Admin → AI models."
         await db.commit()
         return
 
@@ -8422,8 +8420,8 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
                 # generating" (#408) — the GM's next step is the same either
                 # way, and naming only the first would be wrong half the time.
                 raise RuntimeError(
-                    "Draft references a lore entry that no longer exists "
-                    "(it may have been deleted)"
+                    "This draft is for a page that no longer exists. "
+                    "Somebody may have deleted it."
                 )
             from app.models.campaign import Campaign
             from app.services import game_system_service
@@ -8548,8 +8546,8 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
                 # generating" (#408) — the GM's next step is the same either
                 # way, and naming only the first would be wrong half the time.
                 raise RuntimeError(
-                    "Draft references a lore entry that no longer exists "
-                    "(it may have been deleted)"
+                    "This draft is for a page that no longer exists. "
+                    "Somebody may have deleted it."
                 )
             from app.models.campaign import Campaign
             from app.services import game_system_service
@@ -8618,8 +8616,8 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
                 # generating" (#408) — the GM's next step is the same either
                 # way, and naming only the first would be wrong half the time.
                 raise RuntimeError(
-                    "Draft references a lore entry that no longer exists "
-                    "(it may have been deleted)"
+                    "This draft is for a page that no longer exists. "
+                    "Somebody may have deleted it."
                 )
             from app.models.campaign import Campaign
             from app.services import game_system_service
@@ -8784,7 +8782,7 @@ async def run_workbench_generation_core(db, result_id) -> None:
         await generation_result_service.mark_failed(
             db,
             result_id,
-            error="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+            error="LLM endpoint not configured. Set it in Admin → AI models.",
         )
         return
 
@@ -9120,7 +9118,7 @@ async def _update_campaign_storyline_async(
             session.id,
             pst.CAMPAIGN_STORYLINE,
             pst.SKIPPED,
-            "No summarised sessions in this campaign yet.",
+            "No session in this campaign has a summary yet.",
         )
         return
 
@@ -9306,7 +9304,8 @@ async def _generate_session_title_suggestions_async(
         llm_cfg = await llm()
     except Exception:
         await _mark(
-            pst.SKIPPED, "No LLM is configured — set one in Admin → Bot Settings."
+            pst.SKIPPED,
+            "No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
         raise
 

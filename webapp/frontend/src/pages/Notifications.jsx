@@ -69,7 +69,7 @@ export const CATEGORIES = [
     inApp: "On Home",
     indent: true,
   },
-  { id: "recaps", title: "Session recaps", sub: "after each session is summarised" },
+  { id: "recaps", title: "Session recaps", sub: "after each session is summarized" },
   {
     id: "discussions",
     title: "Discussions",

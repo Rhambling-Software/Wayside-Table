@@ -549,7 +549,7 @@ async def reveal_marker(
 async def undo_reveal_marker(db: AsyncSession, marker: MapMarker) -> MapMarker:
     """Narrow a revealed marker straight back to ``gm`` (§3.9's undo)."""
     if marker.revealed_at is None:
-        raise MapError("This marker has not been revealed.")
+        raise MapError("Players can't see this marker yet.")
     marker.audience_kind = AUDIENCE_GM
     marker.audience_user_id = None
     marker.audience_party_id = None
@@ -718,9 +718,9 @@ async def move_trail_stop(
     to = at - 1 if direction == "earlier" else at + 1
     if not 0 <= to < len(group):
         raise MapError(
-            "It is already the first stop of its session."
+            "It's already the first stop of its session."
             if direction == "earlier"
-            else "It is already the last stop of its session."
+            else "It's already the last stop of its session."
         )
     group[at], group[to] = group[to], group[at]
     for i, s in enumerate(group):

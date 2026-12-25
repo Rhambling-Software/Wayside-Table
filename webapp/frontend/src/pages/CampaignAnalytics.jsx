@@ -298,7 +298,7 @@ export default function CampaignAnalytics() {
                 { value: a.total_sessions ?? 0, label: "sessions" },
                 { value: played, label: "played" },
                 { value: a.confirmed_sessions ?? 0, label: "coming up" },
-                { value: a.cancelled_sessions ?? 0, label: "cancelled" },
+                { value: a.cancelled_sessions ?? 0, label: "canceled" },
               ]}
             />
             <StatRow

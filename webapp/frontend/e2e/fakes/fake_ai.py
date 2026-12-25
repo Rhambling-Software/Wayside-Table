@@ -21,7 +21,7 @@ the only place to intercept an LLM call is the endpoint URL.
 Faking the endpoint instead costs one service and buys more: the real
 ``LocalWhisperProvider`` and ``LlamaCppProvider`` adapters run, the real
 capability probe runs, the real schema spelling is sent and read. Which server
-to talk to is already configuration (Admin → Bot Settings), so the seed writes
+to talk to is already configuration (Admin → AI models), so the seed writes
 these URLs there and no product code changes at all.
 
 ## The ASR side (the bundled WhisperX server)

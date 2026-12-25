@@ -333,7 +333,7 @@ def test_adapter_warnings_are_handed_to_the_pipeline_via_meta_extra():
     """A mixed-licence page is imported, and says why it is odd, not refused."""
     meta, _ = read_records(FIXTURES / "creatures_page.json")
     warnings = meta.extra["warnings"]
-    assert any("mixes more than one licence" in w for w in warnings)
+    assert any("mixes more than one license" in w for w in warnings)
     assert any("cc-by-4.0" in w and "ogl-1.0a" in w for w in warnings)
 
 
@@ -359,7 +359,7 @@ def test_an_unrecognised_document_warns_rather_than_guessing(tmp_path: Path):
     assert meta.licence.id is None
     assert records[0].licence is None
     assert any(
-        "invented-zine" in w and "no licence record" in w
+        "invented-zine" in w and "no license record" in w
         for w in meta.extra["warnings"]
     )
 

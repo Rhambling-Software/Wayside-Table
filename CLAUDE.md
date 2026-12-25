@@ -68,7 +68,7 @@ gathers the fragments into `CHANGELOG.md` at release time.
 Never use Redis DB 1 or 2 directly — those belong to Celery.
 
 Whisper ASR and Ollama run on a **separate GPU server** and are not part of this
-Docker Compose stack. Configure their URLs in Admin → Bot Settings.
+Docker Compose stack. Configure their URLs in Admin → AI models.
 
 ## Cross-component authentication
 
@@ -212,7 +212,7 @@ Recovery is safe to automate only because placement in the raw tracks is
 `max(file size) / BYTES_PER_SECOND`. Do not change that property without
 revisiting this; per-speaker private clocks are the whole of #320.
 
-All Whisper and LLM configuration belongs to the backend (`Admin → Bot Settings`).
+All Whisper and LLM configuration belongs to the backend (`Admin → AI models`).
 The bot only owns capture, per-speaker WAV encoding, and the volume write.
 
 ## Consent model

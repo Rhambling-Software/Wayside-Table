@@ -1,7 +1,7 @@
 """Pydantic Settings for the Quest Board Bot.
 
 All configuration is read from environment variables or a .env file.
-Whisper/LLM configuration is managed entirely by the backend (Admin → Bot Settings);
+Whisper/LLM configuration is managed entirely by the backend (Admin → AI models);
 the bot only owns Discord I/O and audio capture.
 """
 
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # Public HTTPS URL of your Quest Board instance (no trailing slash).
     # Nginx proxies /api to the backend — use the root URL, not /api directly.
     questboard_api_url: str = "https://questboard.example.com"
-    # Copy from Quest Board Admin → Bot Settings → Bot API Key.
+    # Copy from Quest Board Admin → Discord → Bot key.
     bot_api_key: str
 
     # ── HTTP server ───────────────────────────────────────────────────────

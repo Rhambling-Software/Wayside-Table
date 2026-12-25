@@ -123,7 +123,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             asr_identity = resolve_asr_identity(whisper_cfg)
             if whisper_cfg is None:
                 raise RuntimeError(
-                    "Whisper endpoint not configured. Set it in Admin → Bot Settings."
+                    "Whisper endpoint not configured. Set it in Admin → AI models."
                 )
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
 
@@ -226,7 +226,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             if not kept:
                 raise RuntimeError(
                     "Every transcribed segment looked like a Whisper hallucination "
-                    "on silence — there is no speech in this recording to summarise."
+                    "on silence — there is no speech in this recording to summarize."
                 )
             aliases = await resolve_character_aliases(
                 db, session.campaign_id, context=f"session={session_id_str}"
@@ -545,7 +545,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
             llm_cfg = await get_llm_config(db, campaign_id=session.campaign_id)
             if llm_cfg is None:
                 raise RuntimeError(
-                    "LLM endpoint not configured. Set it in Admin → Bot Settings."
+                    "LLM endpoint not configured. Set it in Admin → AI models."
                 )
             llm_identity = resolve_llm_identity(llm_cfg)
 

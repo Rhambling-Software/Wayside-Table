@@ -1,4 +1,4 @@
-"""A window the summariser never answered for is retried, recorded and said (#572).
+"""A window the summarizer never answered for is retried, recorded and said (#572).
 
 Beat extraction reads a session in consecutive windows and a window that failed
 was logged and skipped. On the replayed session that motivated this, window 4 of
@@ -394,8 +394,8 @@ async def test_every_window_read_records_the_empty_list_not_none():
 # ── 4. The GM is told ─────────────────────────────────────────────────────────
 
 SENTENCE = (
-    "Part of the session (from 00:41 to 00:52) could not be summarised because "
-    "the summariser returned nothing for it; the transcript is complete."
+    "Part of the session (from 00:41 to 00:52) couldn't be summarized because "
+    "the summarizer returned nothing for it; the transcript is complete."
 )
 
 
@@ -451,7 +451,7 @@ def test_two_lost_windows_are_two_sentences():
         summary, ["00:41:12-00:52:30", "01:03:00-01:11:45"]
     )
 
-    assert noted.count("could not be summarised") == 2
+    assert noted.count("couldn't be summarized") == 2
     assert "(from 01:03 to 01:11)" in noted
 
 
@@ -462,7 +462,7 @@ def test_a_window_with_no_timestamps_still_gets_a_sentence():
     noted = audio_service.note_unsummarised_windows("The gate held.", ["part 2 of 5"])
 
     assert noted.endswith(
-        "Part of the session could not be summarised because the summariser "
+        "Part of the session couldn't be summarized because the summarizer "
         "returned nothing for it; the transcript is complete."
     )
 
@@ -729,13 +729,13 @@ def test_a_window_that_fails_every_pass_is_named_in_the_summary(seam):
 
     assert seam["total_windows"] == 5
     summary = seam["session"].summary
-    assert "could not be summarised because the summariser returned nothing" in summary
+    assert "couldn't be summarized because the summarizer returned nothing" in summary
     assert "the transcript is complete" in summary
     # The range the failing window itself covered, to the minute.
     start, end = seam["failing_range"]
     assert f"(from {start} to {end})" in summary
     # Before the hook, and the composed prose is untouched.
-    assert summary.index("could not be summarised") < summary.index("What's next?")
+    assert summary.index("couldn't be summarized") < summary.index("What's next?")
     assert "The party forced the barred gate" in summary
     assert seam["session"].audio_processing_status == AudioProcessingStatus.ready
 
@@ -767,7 +767,7 @@ def test_a_session_with_no_lost_window_gets_no_note(seam):
     seam["failing_window"] = 0  # window numbers start at 1, so none fails
     process_audio.run(seam["session_id"], "/audio/session", "", "", 600)
 
-    assert "could not be summarised" not in seam["session"].summary
+    assert "couldn't be summarized" not in seam["session"].summary
     assert seam["record"].windows_failed == []
 
 
@@ -951,4 +951,4 @@ async def test_a_run_that_falls_back_to_prose_reports_no_lost_window(monkeypatch
     assert audio_service._SUMMARISE_SYSTEM_PROMPT in prose
     assert record.used_beats is False
     assert record.windows_failed is None
-    assert "could not be summarised" not in summary
+    assert "couldn't be summarized" not in summary

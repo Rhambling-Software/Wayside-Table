@@ -388,7 +388,7 @@ def test_pf2e_creature_body_carries_the_stat_block():
     assert "**Languages** Sylvan" in body
     assert "**Skills** Acrobatics +12, Nature +8, Stealth +14" in body
 
-    assert "## Defences" in body
+    assert "## Defenses" in body
     assert (
         "**AC** 21; Fort +12, Ref +14, Will +9 (+2 against sleep) "
         "(+1 status to all saves against fire)" in body
@@ -400,7 +400,7 @@ def test_pf2e_creature_body_carries_the_stat_block():
     # The stat block comes before the strikes, as it does in the book.
     assert (
         body.index("## Statistics")
-        < body.index("## Defences")
+        < body.index("## Defenses")
         < body.index("## Strikes")
     )
 
@@ -655,7 +655,7 @@ def test_dnd5e_creature_body_carries_the_stat_block():
     )
     assert "**Languages** understands the tongue of its builder" in body
 
-    assert "## Defences" in body
+    assert "## Defenses" in body
     assert "**Damage Immunities** poison" in body
     assert "**Damage Resistances** bludgeoning (bypassed by adamantine)" in body
     assert "**Damage Vulnerabilities** thunder" in body

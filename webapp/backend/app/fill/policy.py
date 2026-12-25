@@ -57,7 +57,7 @@ WANT_LABEL = "Want"
 FEAR_LABEL = "Fear"
 GM_FACT_VISIBILITY = "gm"
 SECRET_PREFIX = "Secret: "
-RUMOUR_PREFIX = "Rumour: "
+RUMOUR_PREFIX = "Rumor: "
 
 
 def gm_block(text: str) -> str:

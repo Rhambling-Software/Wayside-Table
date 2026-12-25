@@ -673,7 +673,7 @@ available". Who hears (T5(a)):
 
 | Kind | To | Sentence |
 |---|---|---|
-| `thread_started` | everyone who can see the new thread | "Priya asked you something: …" (a player's question to the GMs), "A question for you from Dana: …" (a GM's question chosen for the reader), "Dana asked a question: …", "Tomás started a thread: …", "Marcus posted a rumour: …" |
+| `thread_started` | everyone who can see the new thread | "Priya asked you something: …" (a player's question to the GMs), "A question for you from Dana: …" (a GM's question chosen for the reader), "Dana asked a question: …", "Tomás started a thread: …", "Marcus posted a rumor: …" |
 | `thread_reply` | the thread's followers who can see that post | "Dana replied to Did anyone keep the brass split-key?" (`href` ends `#post-{id}`) |
 | `rumour_decided` | the rumor's followers | "Confirmed: …" / "Denied: …"; unavailable once the verdict is taken back |
 | `thread_widened` | the one who started it, when a GM lets more people see it | "More people can see … now" |
@@ -1959,7 +1959,7 @@ Every field is optional. The URLs, models and providers are replaced by what is 
 **Response `200`:** the settings, in the shape of `GET`, with `overrides_allowed: true`.
 
 **Errors:**
-- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → AI models."`
 - `400`: `"LLM endpoint URL: {reason}"` or `"Transcription endpoint URL: {reason}"` for an address the URL policy refuses.
 - `400`: `"Quest Board doesn't know the {LLM|ASR} provider “{name}”. Choose one of: {list}, or leave it blank to detect it from the endpoint URL."`
 - `400`: a message that the transcription provider needs a model, from the same check the admin settings use.
@@ -1975,7 +1975,7 @@ Removes the campaign's AI settings on both sides, including the stored keys. It 
 **Response `204`:** no body.
 
 **Errors:**
-- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → AI models."`
 
 ---
 
@@ -1996,11 +1996,11 @@ Tests the campaign's own transcription endpoint with 1 second of silence. It nev
 }
 ```
 
-On failure, `ok` is `false` and `error` holds the reason, for example `"Could not reach the transcription service — check Endpoint URL"`. If the saved URL is no longer accepted, `error` is `"This campaign's transcription endpoint was rejected — check the URL."` If its host name leads to an address the URL policy refuses, `error` is `"This campaign's own AI address leads to a private or local address, which this server doesn't connect to. Check it in the campaign's AI settings."`, and nothing is sent.
+On failure, `ok` is `false` and `error` holds the reason, for example `"Could not reach the transcription service — check Endpoint URL"`. If the saved URL is no longer accepted, `error` is `"Quest Board refused this campaign's transcription endpoint. Check the URL."` If its host name leads to an address the URL policy refuses, `error` is `"This campaign's own AI address leads to a private or local address, which this server doesn't connect to. Check it in the campaign's AI settings."`, and nothing is sent.
 
 **Errors:**
-- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
-- `400`: `"This campaign has no endpoint of its own, and it uses the instance default. An admin can test the endpoint in Admin → Bot Settings."`
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → AI models."`
+- `400`: `"This campaign has no endpoint of its own, and it uses the instance default. An admin can test the endpoint in Admin → AI models."`
 
 ---
 
@@ -2022,11 +2022,11 @@ Tests the campaign's own summary model endpoint. It never tests the instance's. 
 }
 ```
 
-On failure, `ok` is `false` and `error` holds the reason (at most 300 characters), with `provider`, `provider_pinned` and `gaps` alongside. If the saved URL is no longer accepted, `error` is `"This campaign's LLM endpoint was rejected — check the URL."` and `gaps` is empty. If its host name leads to an address the URL policy refuses, `error` is `"This campaign's own AI address leads to a private or local address, which this server doesn't connect to. Check it in the campaign's AI settings."`, and nothing is sent.
+On failure, `ok` is `false` and `error` holds the reason (at most 300 characters), with `provider`, `provider_pinned` and `gaps` alongside. If the saved URL is no longer accepted, `error` is `"Quest Board refused this campaign's LLM endpoint. Check the URL."` and `gaps` is empty. If its host name leads to an address the URL policy refuses, `error` is `"This campaign's own AI address leads to a private or local address, which this server doesn't connect to. Check it in the campaign's AI settings."`, and nothing is sent.
 
 **Errors:**
-- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → Bot Settings."`
-- `400`: `"This campaign has no endpoint of its own, and it uses the instance default. An admin can test the endpoint in Admin → Bot Settings."`
+- `403`: `"Per-campaign AI providers are turned off on this instance. An admin must enable them in Admin → AI models."`
+- `400`: `"This campaign has no endpoint of its own, and it uses the instance default. An admin can test the endpoint in Admin → AI models."`
 
 ---
 
@@ -2078,7 +2078,7 @@ Lists the Discord servers the bot shares with the signed-in GM's verified Discor
 A GM with no verified Discord link gets `{ "linked": false, "guilds": [] }`.
 
 **Errors:**
-- `502`: `"No Discord bot URL is set for this instance. An admin sets it in Admin → Bot Settings."`
+- `502`: `"No Discord bot URL is set for this instance. An admin sets it in Admin → Discord."`
 - `502`: `"Quest Board couldn't reach the Discord bot. Check that the bot is running. Details: {details}"`
 - `502`: `"The bot is older than this Quest Board instance, and has no server picker. Upgrade it, or manually specify the server ID."`
 - `502`: `"The bot answered with an error. Try again. Details: HTTP {status}"`
@@ -2702,7 +2702,7 @@ says AI is needed. `404` when the page has no sheet.
 
 #### `POST …/sheet/convert/draft`
 
-Asks the campaign's AI (its own model, `Admin → Bot Settings` or the campaign's
+Asks the campaign's AI (its own model, `Admin → AI models` or the campaign's
 AI settings) and answers the draft. **Saves nothing.** The prompt carries the old
 sheet's values with labels from its definition, the numbers it worked out, its
 lists, and the new definition's writable fields (key, label, what each takes:
@@ -3922,11 +3922,11 @@ Processes the session's recording again. The current transcript and summary are 
 - `409`: the reason `GET` gives, as one of:
   - `"A recording from one microphone can't be processed again. Name its voices again to write a new summary."`
   - `"The recording has been deleted, so it can't be processed again."`
-  - `"The recording is in the bin. Take it out of the bin to process it again."`
+  - `"The recording is in the trash. Restore it from the trash to process it again."`
   - `"There is no recording to process again."`
   - `"This recording is already being processed."`
   - `"This session is approved. Withdraw the approval to process it again."`
-  - `"The transcript is in the bin. Take it out of the bin to process the recording again."`
+  - `"The transcript is in the trash. Restore it from the trash to process the recording again."`
   - `"The recording's files can't be found, so it can't be processed again."`
 
 ---
@@ -3947,7 +3947,7 @@ Cancels a session, optionally with a reason, and tells the table. The reason goe
 **Response `200`:** the full `SessionResponse`.
 
 **Errors:**
-- `400`: `"Session is already cancelled"`
+- `400`: `"This session is already canceled."`
 
 ---
 
@@ -4017,7 +4017,7 @@ Pins which character a member played at this session, or clears the pin. A pin k
 **Response `204`.**
 
 **Errors:**
-- `400`: `"That character does not belong to this player."` (the character isn't this member's, or isn't in this campaign)
+- `400`: `"That character doesn't belong to this player."` (the character isn't this member's, or isn't in this campaign)
 
 ---
 
@@ -4043,7 +4043,7 @@ Deletes a session nothing has happened on, with no notice to anyone. `DELETE /ap
 **Response `204`.**
 
 **Errors:**
-- `409`: `"Something has happened on this session, so it can only be cancelled, which tells the table."`
+- `409`: `"Something has happened on this session, so it can only be canceled, which tells the table."`
 
 ---
 
@@ -4336,16 +4336,16 @@ Reminds the people who haven't answered "Are you in?". It posts once in the camp
 
 **Errors:**
 - `409`, one of:
-  - `"This campaign is in the bin."`
+  - `"This campaign is in the trash."`
   - `"This campaign is archived, so it sends nothing."`
   - `"Only a confirmed session asks who is in."`
   - `"This session has already started."`
-  - `"People were reminded recently; you can remind them again after <time>."`
+  - `"Somebody reminded these people recently. You can remind them again after <time>."`
   - `"Everyone has answered, so there is nobody to remind."`
-  - `"The bot is an older version and cannot post this yet. Ask whoever runs Quest Board to update it."`
+  - `"The bot is an older version and can't post this yet. Ask whoever runs Quest Board to update it."`
   - `"This campaign reaches Discord only through a webhook, which cannot ping people."`
-  - `"Nobody who has not answered can be reached by email."`
-- `503`: `"The bot is not answering. Try again in a minute."`
+  - `"Quest Board can't email anyone who hasn't answered."`
+- `503`: `"The bot isn't answering. Try again in a minute."`
 
 ---
 
@@ -4366,7 +4366,7 @@ Offer 2 to 5 times.
 
 **Errors:**
 - `400`: `"Cannot reopen a session with status '<status>' for voting"`
-- `422`: `"Offer at least two times. One is not a vote; to set a time, move the session instead."` or `"A vote can offer at most five times. Remove one first."`
+- `422`: `"Offer at least 2 times. To set one time, move the session instead."` or `"A vote can offer at most 5 times. Remove one first."`
 
 ---
 
@@ -4400,7 +4400,7 @@ Shows what moving the session to a new time would do, without saving anything. I
 `moves` lists the later series sessions that would move with it, in date order, and is empty when nothing else moves. `stopped_at` is the session where the walk stopped without moving it, or `null`. `same_day` lists other sessions of the series on the day the move lands on.
 
 **Errors:**
-- `400`: `"Session is not confirmed; use proposed_times to edit slots"` (only a confirmed, in-progress or pencilled-in session can move)
+- `400`: `"This session has no confirmed time to move. Change the times in its vote instead."` (only a confirmed, in-progress or pencilled-in session can move)
 - `422`: `"The time needs a timezone offset."`
 
 ---
@@ -4727,7 +4727,7 @@ was no note". `source: "moved"` marks the Sessions list's "Move these notes".
 - `403`: a player writing `gm`.
 - `409`: someone saved it since; the body carries theirs:
   ```json
-  { "detail": "Marcus saved this note while you were writing. Nothing was saved over it.",
+  { "detail": "Marcus saved this note while you were writing. Quest Board didn't save over it.",
     "current": "Note | null" }
   ```
 - `422`: a GM writing `mine`: `"A GM's notes are for GMs only or the table."`
@@ -5968,7 +5968,7 @@ and the body carries the sheet as it now is, so the page can offer "Keep mine"
 (save again on `current.version`) or "Use the other window's":
 ```json
 {
-  "detail": "This sheet changed in another window since you opened it. Nothing was saved over it.",
+  "detail": "This sheet changed in another window since you opened it. Quest Board didn't save over it.",
   "current": { "...": "the sheet, as GET returns it" }
 }
 ```
@@ -6161,7 +6161,7 @@ where it lives and when it clears (PR-150):
 ```
 
 - `label` is what it was: the subject, "Settlement names", the NPC's name,
-  "4 rumours", "Session 14", the proposed beat.
+  "4 rumors", "Session 14", the proposed beat.
 - `kept_by` is `null` for a run nothing keeps. `session` is `null` for For
   later; `pin` is the item's pin span ("pinned, Sessions 8–11").
 - `clears_at` is when the sweep takes it: `null` while it is kept; a day after
@@ -6260,7 +6260,7 @@ Draws one ready-made result from a tool's pool, with no wait for the model. When
 **Errors:**
 - `404`: `"The tool “{tool_id}” has nothing to draw from."`
 - `404`: `"Quest Board can't find that session in this campaign."`
-- `503`: `"No LLM endpoint is set. An admin sets one in Admin → Bot Settings."`
+- `503`: `"No LLM endpoint is set. An admin sets one in Admin → AI models."`
 - `503`: the first 200 characters of the run's error, or `"Generation failed."`
 
 ---
@@ -6280,7 +6280,7 @@ Warms the pool of ready-made results for a Workbench tool that supports it, in t
 
 **Errors:**
 - `404`: `"The tool “{tool_id}” has nothing to draw from."`
-- `503`: `"No LLM endpoint is set. An admin sets one in Admin → Bot Settings."`
+- `503`: `"No LLM endpoint is set. An admin sets one in Admin → AI models."`
 
 ---
 
@@ -8064,7 +8064,7 @@ Wiki health's "Bring it in": downloads the page's pictures that sit on other sit
 ```
 
 **Errors:**
-- `404`: `"Lore entry not found"`
+- `404`: `"Quest Board can't find that page."`
 - `409`: `"That picture is gone; the page has changed."`
 - `422`: the reason the first picture failed, when none could be brought in. Also `"The page is too long to bring these in."`
 - `429`: over the fetch limit, 30 a person and 60 a campaign in 10 minutes.
@@ -8135,7 +8135,7 @@ Starts a draft of a page, written by the campaign's language model. A page has a
 - `400`: `"Only NPC and creature pages have a backstory, stat block and stat conversion."`
 - `400`: `"Stat conversion needs this campaign to be linked to a game system with a stat block for “{type}” pages."`
 - `404`: `"Quest Board can't find that suggestion. Check the link and try again."`
-- `400`: `"The source_proposal_id must be a waiting bot suggestion."`
+- `400`: `"That suggestion isn't one of the model's that is waiting for a GM."`
 - `400`: `"That suggestion isn't for this page."`
 - `409`: `"Entry {id} already has a draft"`
 
@@ -8173,9 +8173,9 @@ For a player's suggestion, `current_sidebar_fields` and `current_timeline_events
 **Errors:**
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `404`: `"Quest Board can't find that draft. Check the link and try again."`
-- `409`: `"Draft is still generating — wait for it to finish"`
+- `409`: `"Quest Board is still writing this draft. Wait for it to finish."`
 - `400`: for a player's suggestion, a message saying what can't be kept: a row that isn't in the suggestion, a fact with no name or value, or stats.
-- `400`: `"current_title cannot be empty"`, or a message that the stat block no longer exists or the stats aren't valid.
+- `400`: `"A page needs a title."`, or a message that the stat block no longer exists or the stats aren't valid.
 
 ---
 
@@ -8211,9 +8211,9 @@ Sends the draft back to the language model with the GM's comments. The draft ret
 **Errors:**
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `404`: `"Quest Board can't find that draft. Check the link and try again."`
-- `409`: `"Draft is still generating — wait for it to finish"`
+- `409`: `"Quest Board is still writing this draft. Wait for it to finish."`
 - `400`: `"A player's suggestion isn't sent to the LLM. Change it, accept it, or discard it."`
-- `400`: `"Iteration requires non-empty comments"`
+- `400`: `"Say what the model should change."`
 
 ---
 
@@ -8229,7 +8229,7 @@ Releases a draft stuck in `generating`, keeping the GM's work. The draft moves t
 - `404`: `"Quest Board can't find that page. Check the link and try again."`
 - `404`: `"Quest Board can't find that draft. Check the link and try again."`
 - `409`: `"Only a draft stuck generating can be reset"`
-- `409`: `"This draft may still be generating — give it a few more minutes"`
+- `409`: `"Quest Board may still be writing this draft. Give it a few more minutes."`
 
 ---
 
@@ -8302,7 +8302,7 @@ Wiki health's "Link it": links the first bare mention of another page in this pa
 `written` is the link text that went into the page. `undo_version_id` is the version to put back with `.../versions/{id}/restore?if_version_id=...`.
 
 **Errors:**
-- `404`: `"Lore entry not found"`
+- `404`: `"Quest Board can't find that page."`
 - `409`: `"That mention is gone; the page has changed."`
 - `422`: `"Not shared with everyone. Link it in the editor."`
 - `422`: `"More than one page has that name. Link it in the editor."`
@@ -10148,7 +10148,7 @@ Records that someone left a party, at a session and with a reason. Requires GM r
 **Response `200`:** the party, as in the list.
 
 - `404`: `"That party isn't in this campaign."` or `"They aren't in that party's record."`
-- `409`: `"They have left already."`
+- `409`: `"They've already left."`
 - `422`: `"That session isn't in this campaign."`, `"Choose why they left."`, or `"A note can be up to 2000 characters."`
 
 ---
@@ -10227,7 +10227,7 @@ Changes an entry. A GM can change any entry. A player can change only their own 
 
 - `403`: `"You change only your own character's downtime."`
 - `404`: `"That downtime isn't in this campaign."`
-- `409`: `"A GM has approved it; ask them to change it."`
+- `409`: `"A GM has approved this, so only a GM can change it."`
 - `422`: as for logging.
 
 ---
@@ -10580,7 +10580,7 @@ Narrows a revealed marker back to GM only. Requires GM role.
 **Response `200`:** the marker, as in the list.
 
 - `404`: the marker isn't in the campaign.
-- `422`: `"This marker has not been revealed."`
+- `422`: `"Players can't see this marker yet."`
 
 ---
 
@@ -10673,7 +10673,7 @@ Moves a stop 1 place earlier or later among its session's stops. Requires GM rol
 **Response `200`:** an array of the ids of that session's stops, in their new order.
 
 - `404`: the party isn't in the campaign, or the stop isn't on that party's trail.
-- `422`: `"It is already the first stop of its session."` or `"It is already the last stop of its session."`
+- `422`: `"It's already the first stop of its session."` or `"It's already the last stop of its session."`
 
 ---
 
@@ -10696,7 +10696,7 @@ Character sheets and stat blocks (#737). The design is `docs/design/lane11-build
 Every sheet route requires campaign membership (`require_campaign_member`). The sheet's own access rules then decide the rest:
 
 - A GM can use everything. The player of a character can use that character's sheet. A creature's sheet is the GMs' alone.
-- A sheet on a page the reader can't see, or a character still being started that isn't theirs, is a `404`: `"Sheet not found."`
+- A sheet on a page the reader can't see, or a character still being started that isn't theirs, is a `404`: `"Quest Board can't find that sheet."`
 - A reader who may see a sheet but not change it gets `403`: `"You can't edit this sheet."`
 
 An error is `{"detail": "..."}`. A `422` about values adds `"errors": [{"path": "string", "message": "string"}]`. A save made on an old version is a `409` with `{"detail": "...", "current": <sheet>}`. `<sheet>` is the sheet as the reader may read it.
@@ -10787,8 +10787,8 @@ Starts a character. Its page is made when the character is finished. Requires ca
 
 **Response `201`:** `{ "sheet": <sheet>, "steps": [{ "id", "label", "fields", "choose", "done", "blocking" }] }`. The status is `200` with the same body when the page already had a character being started, or the `request_id` had already started one, and the request carries that on.
 
-- `403`: `"You are not a member of this campaign"`, `"Only a GM can start a character for someone else."`, `"That character isn't theirs."`, or `"Only a GM or the character's player can start this character."`
-- `404`: `"Character not found."` or `"Lore entry not found"`
+- `403`: `"You aren't a member of this campaign."`, `"Only a GM can start a character for someone else."`, `"That character isn't theirs."`, or `"Only a GM or the character's player can start this character."`
+- `404`: `"Character not found."` or `"Quest Board can't find that page."`
 - `409`: `"This page already has a sheet."`
 - `422`: `"They aren't at this table."` or `"A character is started on a character's page."`
 
@@ -10822,7 +10822,7 @@ Returns a character being started, in the shape `POST .../sheets/creations` answ
 
 **Response `200`:** `{ "sheet": <sheet>, "steps": [...] }`
 
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `409`: `"This character is already finished."`
 
 ---
@@ -10852,7 +10852,7 @@ Without `field`, Quest Board picks the sheet's list that takes this kind of cont
 **Response `201`:** the sheet.
 
 - `403`: `"You can't edit this sheet."`, or a lock message such as `"Level & XP are locked by the GM."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `422`: `"That isn't in this campaign's rules."` or `"This sheet has nowhere to put that."`
 
 ---
@@ -10894,7 +10894,7 @@ Lists the feats a level's step may take, each `eligible` or with the reason `why
 `fits`, `fits_label`, `filters`, `sorts`, `total`, `page` and `per_page` come with the widened list. `why` is present only when `eligible` is `false`.
 
 - `403`: `"You can't edit this sheet."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `422`: `"Only feats are chosen from the loaded content here."`
 
 ---
@@ -10934,7 +10934,7 @@ Lists the game content that fits one of the sheet's lists, for the picker. Witho
 
 - `400`: the detail names a filter Quest Board can't read.
 - `403`: `"You can't edit this sheet."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `422`: `"This sheet has no such list."` or `"This sheet doesn't take that."`
 
 ---
@@ -10951,8 +10951,8 @@ Finishes a character being started. It makes the character's page when there isn
 **Response `200`:** the sheet, with `lore_entry_id` and `character_id` added.
 
 - `403`: `"You can't edit this sheet."`
-- `404`: `"Sheet not found."`
-- `409`: `"This character is already finished."`, `"That character has gone."`, or the stale-save answer: `"This sheet changed somewhere else since you opened it. Nothing was saved over it."` with `current`.
+- `404`: `"Quest Board can't find that sheet."`
+- `409`: `"This character is already finished."`, `"That character has gone."`, or the stale-save answer: `"This sheet changed somewhere else since you opened it. Quest Board didn't save over it."` with `current`.
 - `422`: `"Some steps aren't finished yet: {names}."` with `errors` naming each step.
 
 ---
@@ -10985,7 +10985,7 @@ Shows the level's steps, what's chosen, and what changes. It changes nothing. Re
 ```
 
 - `403`: `"You can't edit this sheet."`, `"Only a GM says when a character can level up."`, `"This character isn't ready to level up yet."`, or `"In this campaign the GM says when a character reaches a level."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `409`: `"A character goes up one level at a time."`, `"Only a character levels up."`, `"This sheet has no levels."`, `"This character is at the last level there is."`, `"In this campaign a level is waiting when the XP reaches it."`, or `"Nobody plays this character yet."`
 
 ---
@@ -11009,7 +11009,7 @@ The title defaults to the character's page title.
 `skipped` lists block fields the character had a value for that didn't fit.
 
 - `403`: `"Only a GM can make a block from a sheet."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `422`: `"A block is made from a character's sheet."`
 
 ---
@@ -11034,7 +11034,7 @@ Returns a sheet's hot half (hit points, conditions, slots and tracks). The table
 
 Hidden fields are left out for the reader. **Response `304`:** no body, when `since_rev` equals the sheet's current `resources_rev`.
 
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 
 ---
 
@@ -11063,7 +11063,7 @@ Changes hit points, conditions, slots and tracks at the table. It takes no versi
 **Response `200`:** as for `GET .../resources`.
 
 - `403`: `"You can't edit this sheet."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `422`: `"Some of that doesn't fit the sheet."` with `errors`.
 
 ---
@@ -11090,7 +11090,7 @@ Lists the rests a sheet has, for the Rest dialog. Each says whether the sheet ca
 `spend` is `null` unless the rest spends dice to heal. `changes` rows can also carry `max`, `note`, `none`, `unchanged` and `gone`.
 
 - `403`: `"You can't edit this sheet."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 
 ---
 
@@ -11129,9 +11129,9 @@ Rolls a character generator's method on the server and keeps every die in the sh
 `step` and `level` are included in `roll` when sent.
 
 - `403`: `"You can't edit this sheet."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `409`: `"Dice are rolled when a character is started or levels up."`, `"This method allows one roll."`, `"This method allows one re-roll."`, `"This sheet has kept as many rolls as it can."`, or `"A character goes up one level at a time."`
-- `422`: `"This sheet rolls nothing for that."`, `"That isn't one of its methods."`, `"{label} is not rolled."`, `"That value can't be worked out yet."`, `"Those dice can't be rolled: {message}."`, or `"Nothing is rolled for that at this level."`
+- `422`: `"This sheet rolls nothing for that."`, `"That isn't one of its methods."`, `"{label} isn't rolled."`, `"That value can't be worked out yet."`, `"Those dice can't be rolled: {message}."`, or `"Nothing is rolled for that at this level."`
 
 ---
 
@@ -11154,7 +11154,7 @@ Takes parts of a stat block back to the GMs, and takes down every live showing o
 `shown_groups` lists the groups still shown, and `revoked` the live showings taken down.
 
 - `403`: `"Only a GM can show the table."`
-- `404`: `"Sheet not found."`
+- `404`: `"Quest Board can't find that sheet."`
 - `422`: `"Some of that can't be shown."` with `errors`.
 
 ---
@@ -11183,7 +11183,7 @@ Returns a definition document, for the browser's evaluator. Requires sign-in (`g
 
 The response carries `Cache-Control: private, max-age=31536000, immutable` and an `ETag` of the id and digest. **Response `304`:** when `If-None-Match` equals the `ETag`.
 
-- `404`: `"Sheet definition not found."`
+- `404`: `"Quest Board can't find that sheet definition."`
 
 ---
 
@@ -12511,11 +12511,11 @@ The rules are the GM route's (`reprocess_service`). The transcript and summary i
 - `409`: the reason the session can't be processed again, one of:
   - `"There is no recording to process again."`
   - `"The recording has been deleted, so it can't be processed again."`
-  - `"The recording is in the bin. Take it out of the bin to process it again."`
+  - `"The recording is in the trash. Restore it from the trash to process it again."`
   - `"This recording is already being processed."`
   - `"This session is approved. Withdraw the approval to process it again."`
   - `"A recording from one microphone can't be processed again. Name its voices again to write a new summary."`
-  - `"The transcript is in the bin. Take it out of the bin to process the recording again."`
+  - `"The transcript is in the trash. Restore it from the trash to process the recording again."`
   - `"The recording's files can't be found, so it can't be processed again."`
 
 ---
@@ -12744,8 +12744,8 @@ stores the hash of.
 **Response `200`:**
 ```json
 {
-  "version": "2026-09",
-  "text": "I confirm that I am allowed to load this content into Quest Board — …",
+  "version": "2026-12",
+  "text": "I confirm that I am allowed to load this content into Quest Board, …",
   "text_sha256": "…"
 }
 ```
@@ -12805,7 +12805,7 @@ List packs. Read-only: importing and removing live on the scoped routes below.
     "status_detail": "string | null",
     "pending_update": { "state": "reading | failed", "version": "1.1", "at": "datetime", "detail": "string | null" },
     "default_visibility": "members | gm",
-    "affirmation": { "version": "2026-09", "accepted_at": "datetime", "user_id": "uuid", "text_sha256": "…" },
+    "affirmation": { "version": "2026-12", "accepted_at": "datetime", "user_id": "uuid", "text_sha256": "…" },
     "imported_by": "uuid | null",
     "imported_at": "datetime",
     "created_at": "datetime",
@@ -13042,7 +13042,7 @@ stays disabled.
   ```json
   {
     "detail": "The affirmation has changed since this page was loaded. Read it again and confirm.",
-    "affirmation": { "version": "2026-09", "text": "I confirm that I am allowed to load…" }
+    "affirmation": { "version": "2026-12", "text": "I confirm that I am allowed to load…" }
   }
   ```
 
@@ -13631,7 +13631,7 @@ for `quest_board` (`lines` holds at most 200 differences). For `foundry` the res
 
 - `403`: `"Only a GM or the character's player can do that."`
 - `404`: `"Character not found"`
-- `409`: `"Pair a Foundry world in Settings first."`, `"Foundry sheets work only for Pathfinder 2e, D&D 5e and Honey Heist."`, `"This campaign plays {system}, but its Foundry world runs {world system}."`, `"This character isn't linked to a Foundry actor."`, `"Foundry hasn't reported this character yet. Open the world and try again."`, `"Someone has already made that choice."`, `"This character has no sheet to send yet."`, `"Update the Quest Board module in Foundry to send characters."`, or `"This sheet changed somewhere else since you opened it. Nothing was saved over it."`
+- `409`: `"Pair a Foundry world in Settings first."`, `"Foundry sheets work only for Pathfinder 2e, D&D 5e and Honey Heist."`, `"This campaign plays {system}, but its Foundry world runs {world system}."`, `"This character isn't linked to a Foundry actor."`, `"Foundry hasn't reported this character yet. Open the world and try again."`, `"Someone has already made that choice."`, `"This character has no sheet to send yet."`, `"Update the Quest Board module in Foundry to send characters."`, or `"This sheet changed somewhere else since you opened it. Quest Board didn't save over it."`
 - `422`: the sheet import's own refusal, as `{"detail": "..."}`.
 
 ---
@@ -13747,7 +13747,7 @@ Reads Foundry's current build into the sheet as a new version, as a preview firs
 
 - `403`: `"Only a GM or the character's player can do that."`
 - `404`: `"Character not found"`
-- `409`: `"This character isn't linked to a Foundry actor."`, `"Foundry hasn't reported this character yet. Open the world and try again."`, `"Choose first: which one is right, Quest Board's sheet or Foundry's?"`, `"Foundry's build changed. Look at what's different again."`, `"This sheet changed somewhere else since you opened it. Nothing was saved over it."`, plus the world and system errors listed for `choose`
+- `409`: `"This character isn't linked to a Foundry actor."`, `"Foundry hasn't reported this character yet. Open the world and try again."`, `"Choose first: which one is right, Quest Board's sheet or Foundry's?"`, `"Foundry's build changed. Look at what's different again."`, `"This sheet changed somewhere else since you opened it. Quest Board didn't save over it."`, plus the world and system errors listed for `choose`
 - `422`: the sheet import's own refusal, as `{"detail": "..."}`.
 
 ---
@@ -13874,8 +13874,8 @@ Says which campaign member a Foundry user is, or that no one is. A GM's choice w
 
 **Response `200`:** `{"user": {"user_id": "string", "name": "string", "is_gm": false, "member_id": "uuid | null", "link_source": "string | null"} | null}`
 
-- `404`: `"That person isn't a member of this campaign"`
-- `422`: `"That isn't a Foundry user ID."` or `"That user isn't in the Foundry world now"`
+- `404`: `"That person isn't a member of this campaign."`
+- `422`: `"That isn't a Foundry user ID."` or `"That user isn't in the Foundry world now."`
 
 ---
 
@@ -14004,7 +14004,7 @@ Shows a scene's paired map to the GM in Foundry, and to nobody else.
 
 ## Bot API
 
-All bot endpoints require an `X-Bot-Key` header containing the shared secret configured in Admin → Bot Settings. These endpoints are intended for use by the Discord bot service, not by the browser client.
+All bot endpoints require an `X-Bot-Key` header containing the shared secret configured in Admin → Discord. These endpoints are intended for use by the Discord bot service, not by the browser client.
 
 ### `GET /api/bot/sessions/upcoming`
 

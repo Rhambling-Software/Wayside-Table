@@ -33,7 +33,7 @@ export default {
               stats={[
                 { value: 14, label: "sessions" },
                 { value: 11, label: "played" },
-                { value: 2, label: "cancelled" },
+                { value: 2, label: "canceled" },
               ]}
             />
           </Section>

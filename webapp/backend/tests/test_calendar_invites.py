@@ -498,7 +498,7 @@ async def test_cancel_email_says_why_escaped(engine):
         # And at the top of the .ics DESCRIPTION too (lane 10, #736) — not
         # only the email body.
         ics_body = _calendar_body(msg)
-        assert "Cancelled: Three of us are out" in ics_body
+        assert "Canceled: Three of us are out" in ics_body
     finally:
         await _cleanup(seed)
 

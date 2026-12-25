@@ -155,7 +155,7 @@ describe("slug", () => {
       "what-this-server-keeps-and-who-can-see-it",
     );
     expect(slug("8. What comes out the other side")).toBe("8-what-comes-out-the-other-side");
-    expect(slug("Licences & notices")).toBe("licences-notices");
+    expect(slug("Licenses & notices")).toBe("licenses-notices");
     expect(slug("Café")).toBe("cafe");
   });
 });

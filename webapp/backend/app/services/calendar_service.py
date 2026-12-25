@@ -86,7 +86,7 @@ def _description(
     """
     parts = []
     if cancel_reason:
-        parts.append(f"Cancelled: {cancel_reason}")
+        parts.append(f"Canceled: {cancel_reason}")
     parts.append(title)
     if description:
         parts.append(wiki_links.plain_text(description))

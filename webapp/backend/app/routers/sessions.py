@@ -299,7 +299,7 @@ async def get_session(
         db, session
     )
     # The GM's Review tab (SESS-4): what approving will do, said in its real
-    # numbers (D95) — whether the audio goes to the bin and for how long,
+    # numbers (D95) — whether the audio goes to the trash and for how long,
     # whether the summary is posted to Discord — and how many suggested wiki
     # updates are waiting from it. The GM's alone, like the tab.
     if is_gm:
@@ -1888,7 +1888,7 @@ async def restore_transcript(
     await audit_service.log_event(
         db,
         event="session.transcript_restored",
-        description="Transcript restored from the bin",
+        description="Transcript restored from the trash",
         actor_id=current_user.id,
         campaign_id=session.campaign_id,
         target_type="session",
@@ -2661,7 +2661,7 @@ async def session_record_start(
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No bot URL is set. An admin sets it in Admin → Bot Settings.",
+            detail="No bot URL is set. An admin sets it in Admin → Discord.",
         )
 
     # The campaign's channel, only if it has one (#839). This used to send "0"
@@ -2740,7 +2740,7 @@ async def session_record_stop(
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No bot URL is set. An admin sets it in Admin → Bot Settings.",
+            detail="No bot URL is set. An admin sets it in Admin → Discord.",
         )
 
     try:

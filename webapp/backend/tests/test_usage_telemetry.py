@@ -729,7 +729,7 @@ async def test_the_admin_usage_report_survives_and_counts_a_test_row(
 # ── Which adapter actually ran, and what that costs (#502) ────────────────────
 #
 # The bug the next few are here for. "Detect from the URL" is the default in
-# Admin → Bot Settings, so an operator who pasted a Groq endpoint and left the
+# Admin → AI models, so an operator who pasted a Groq endpoint and left the
 # select alone stored an *empty* provider string — and the empty string is in
 # SELF_HOSTED_ASR, so a metered run was filed as free compute on the one page
 # an operator reads to decide whether they can afford a managed tier. Nothing

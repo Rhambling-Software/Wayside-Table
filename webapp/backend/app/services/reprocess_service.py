@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 NO_RECORDING = "There is no recording to process again."
 DELETED = "The recording has been deleted, so it can't be processed again."
-IN_BIN = "The recording is in the bin. Take it out of the bin to process it again."
+IN_BIN = "The recording is in the trash. Restore it from the trash to process it again."
 PROCESSING = "This recording is already being processed."
 APPROVED = "This session is approved. Withdraw the approval to process it again."
 ROOM = (
@@ -43,7 +43,7 @@ ROOM = (
     "Name its voices again to write a new summary."
 )
 TRANSCRIPT_IN_BIN = (
-    "The transcript is in the bin. Take it out of the bin to process the "
+    "The transcript is in the trash. Restore it from the trash to process the "
     "recording again."
 )
 FILES_MISSING = "The recording's files can't be found, so it can't be processed again."

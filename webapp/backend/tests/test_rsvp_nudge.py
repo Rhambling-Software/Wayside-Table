@@ -356,7 +356,7 @@ async def test_an_older_bot_is_never_handed_the_event(
         resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
     assert resp.status_code == 409
     assert resp.json() == {
-        "detail": "The bot is an older version and cannot post this yet. "
+        "detail": "The bot is an older version and can't post this yet. "
         "Ask whoever runs Quest Board to update it."
     }
     publish.assert_not_called()
@@ -375,7 +375,7 @@ async def test_a_bot_that_does_not_answer_is_not_called_out_of_date(
     with patch(PUBLISH) as publish:
         resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
     assert resp.status_code == 503
-    assert resp.json() == {"detail": "The bot is not answering. Try again in a minute."}
+    assert resp.json() == {"detail": "The bot isn't answering. Try again in a minute."}
     publish.assert_not_called()
     await db.refresh(session)
     assert session.rsvp_nudged_at is None

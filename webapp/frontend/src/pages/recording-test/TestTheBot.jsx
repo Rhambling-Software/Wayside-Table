@@ -383,7 +383,7 @@ function Launch({ campaignId, noDiscord, onStarted, isAdmin }) {
         <Icon name="record" /> Test the bot
       </h3>
       <p className="tbx__lead">
-        Records 30 seconds in your voice channel, then transcribes and summarises it the way a
+        Records 30 seconds in your voice channel, then transcribes and summarizes it the way a
         session would be, so you know it all works before the evening. The channel is told it’s a
         test, and nothing from it reaches the table. <b>The audio is deleted as soon as it’s
         transcribed.</b>

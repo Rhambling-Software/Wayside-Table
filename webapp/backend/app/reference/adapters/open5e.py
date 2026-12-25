@@ -95,7 +95,7 @@ def _ogl(publisher: str | None) -> Licence:
         notice=(
             f"This work includes Open Game Content{who}, used under the Open "
             "Game License version 1.0a. Redistribution requires the full text "
-            "of that licence and the Section 15 copyright notices of the "
+            "of that license and the Section 15 copyright notices of the "
             f"original work, available from {_OGL_URL} and from the publisher."
         ),
         redistributable=True,
@@ -1640,15 +1640,15 @@ def _warnings(
     for key, count in sorted(unlicensed.items()):
         messages.append(
             f"{count} record(s) come from the Open5e document {key!r}, which "
-            "Quest Board has no licence record for; they import without a "
-            "licence and are withheld from export."
+            "Quest Board has no license record for; they import without a "
+            "license and are withheld from export."
         )
     if len({licence for licence in licences if licence is not None}) > 1:
         ids = sorted(
             {licence.id or "unknown" for licence in licences if licence is not None}
         )
         messages.append(
-            "This pack mixes more than one licence ("
+            "This pack mixes more than one license ("
             + ", ".join(ids)
             + "); the pack declares none and each record carries its own."
         )

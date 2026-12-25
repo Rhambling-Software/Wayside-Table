@@ -66,7 +66,7 @@ import { AdminDoc } from "./AdminDoc.jsx";
 const AUDIO_DEFAULT_OPTIONS = [
   {
     value: "trash_after_approval",
-    title: "Binning it once approved",
+    title: "Moving it to the trash once approved",
     description: "Stays until the GM approves the session’s summary. A limit in days still applies.",
   },
   {
@@ -90,7 +90,7 @@ const RECORDING_STATUS = {
   processing: { label: "Processing", kind: "warn" },
   ready: { label: "Ready", kind: "default" },
   failed: { label: "Failed", kind: "live" },
-  trashed: { label: "In the bin", kind: "default" },
+  trashed: { label: "In the trash", kind: "default" },
 };
 
 function fmtDay(iso) {
@@ -119,10 +119,10 @@ export function keptLine(r) {
   const until = fmtDay(r.audio_expires_at);
   if (r.audio_retention_mode === "trash_after_approval") {
     if (r.audio_processing_status !== "ready") return null;
-    if (r.content_approved) return "Approved, so it goes to the bin at the next nightly clean-up.";
+    if (r.content_approved) return "Approved, so it goes to the trash at the next nightly clean-up.";
     // A date here is the instance's limit, which approval never coming doesn't move (D414).
     return until
-      ? `Waiting to be approved. Goes to the bin on ${until} if nobody approves it.`
+      ? `Waiting to be approved. Goes to the trash on ${until} if nobody approves it.`
       : "Waiting to be approved.";
   }
   if (r.audio_retention_mode === "retain_indefinitely") {
@@ -302,11 +302,11 @@ function RetentionForm({ policy, trashDays }) {
           A GM sees both numbers in their campaign’s settings, so they know the room they have.
         </p>
         <Field
-          label="The bin keeps audio for"
+          label="The trash keeps audio for"
           type="number"
           min={MIN_BIN_DAYS}
           style={{ maxWidth: "6rem" }}
-          hint={`Days, ${MIN_BIN_DAYS} or more. Anything in the bin can be put back, below.`}
+          hint={`Days, ${MIN_BIN_DAYS} or more. You can restore anything in the trash, below.`}
           value={form.trash_days}
           error={errors.trash_days}
           onChange={(e) => set("trash_days")(e.target.value)}
@@ -345,7 +345,7 @@ function RetentionForm({ policy, trashDays }) {
           unlimitedMode="retain_indefinitely"
         />
         <p className="form__hint">
-          A transcript that goes waits in a bin first, for as long as the bin keeps audio. A setting
+          A transcript that goes waits in the trash first, for as long as the trash keeps audio. A setting
           shorter than what a campaign keeps now asks before anything goes.
         </p>
       </Section>
@@ -380,7 +380,7 @@ function RetentionForm({ policy, trashDays }) {
           <b className="modal__danger">
             {affected?.campaigns.length === 1 ? "1 campaign keeps more than this today." : `${affected?.campaigns.length} campaigns keep more than this today.`}
           </b>{" "}
-          With these settings, the sessions below go to the bin the next time the nightly clean-up runs.
+          With these settings, the sessions below go to the trash the next time the nightly clean-up runs.
         </p>
         <ul className="ownlist">
           {affected?.campaigns.map((c) => (
@@ -422,7 +422,7 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
         )}
         {r.audio_processing_status === "trashed" && (
           <span className="atbl__sub2">
-            {r.audio_trashed_by_display_name ? `Binned by ${r.audio_trashed_by_display_name}` : "Binned"}
+            {r.audio_trashed_by_display_name ? `Moved to the trash by ${r.audio_trashed_by_display_name}` : "Moved to the trash"}
             {fmtDay(r.audio_trashed_at) && `, ${fmtDay(r.audio_trashed_at)}`}
             {fmtDay(r.permanent_deletion_at) && ` · goes for good ${fmtDay(r.permanent_deletion_at)}`}
           </span>

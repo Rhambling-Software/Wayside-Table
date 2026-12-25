@@ -327,7 +327,7 @@ function Rumour({ rumour }) {
             className="linkish linkish--block"
             disabled={state.insert === "busy"}
             onClick={() =>
-              act("insert", () => insert({ kind: "note", title: `Rumour (${TRUTH[truth].toLowerCase()})`, text: rumour.text }))
+              act("insert", () => insert({ kind: "note", title: `Rumor (${TRUTH[truth].toLowerCase()})`, text: rumour.text }))
             }
           >
             {state.insert === "failed" ? "Not kept. Try again" : words.short}
@@ -344,7 +344,7 @@ function Rumour({ rumour }) {
               act("thread", () =>
                 createQuestPage(campaignId, {
                   title: rumour.text.length > 120 ? `${rumour.text.slice(0, 117).trimEnd()}...` : rumour.text,
-                  notes: `Rumour (${rumour.truth}): ${rumour.text}`,
+                  notes: `Rumor (${rumour.truth}): ${rumour.text}`,
                   status: "rumored",
                   audience_kind: "gm",
                 }),
@@ -385,7 +385,7 @@ function Rumours({ initialRun }) {
             ))}
           </ul>
           <div className="drawer__acts">
-            <KeepIt runId={run.runId} what={`${rumours.length} rumours`} all shelfLabel="Add all to shelf" />
+            <KeepIt runId={run.runId} what={`${rumours.length} rumors`} all shelfLabel="Add all to shelf" />
           </div>
         </>
       )}

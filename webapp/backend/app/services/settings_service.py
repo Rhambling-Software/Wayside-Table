@@ -186,7 +186,7 @@ KEY_MEMBER_SEARCH_SCOPE = "member_search_scope"
 # asked for: the moment `process_audio` succeeded, before any GM had read the
 # summary. #834 renamed it ``trash_after_approval`` and moved the trigger to
 # the GM's approval of the summary (``POST /sessions/{id}/approve``) — the
-# thing the setup wizard's "Bin it once approved" and the Privacy page always
+# thing the setup wizard's "Move it to the trash once approved" and the Privacy page always
 # claimed it did. A mode whose name promises one thing and does another is the
 # kind of drift that costs a session, so the stored value is migrated on read
 # rather than left to mean two things at once.
@@ -1316,7 +1316,7 @@ async def require_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig:
                 "campaign's AI settings."
             )
         raise LlmNotConfiguredError(
-            "LLM endpoint not configured. Set it in Admin → Bot Settings."
+            "LLM endpoint not configured. Set it in Admin → AI models."
         )
     return cfg
 
@@ -1324,7 +1324,7 @@ async def require_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig:
 async def get_bot_api_key(db: AsyncSession) -> str | None:
     """Return the bot API key.
 
-    Checks the database first (set via Admin → Bot Settings).
+    Checks the database first (set via Admin → AI models).
     Falls back to the BOT_API_KEY environment variable so a co-hosted
     deployment only needs the key set once in .env.
     """
@@ -1741,7 +1741,9 @@ async def _audio_retention_value(
     """
     canonical = normalise_audio_retention_mode(mode)
     if canonical is None:
-        raise ValueError(f"Invalid audio_retention_mode: {mode!r}")
+        raise ValueError(
+            f"{mode!r} isn't a way to keep recordings. Choose one of {', '.join(sorted(AUDIO_RETENTION_MODES))}."
+        )
     days = max(1, int(days))
 
     stored = await get_setting(db, KEY_AUDIO_RETENTION_POLICY) or {}
@@ -1794,7 +1796,9 @@ async def _transcript_retention_value(
 ) -> dict:
     """The transcript half. See :func:`_audio_retention_value`."""
     if mode not in TRANSCRIPT_RETENTION_MODES:
-        raise ValueError(f"Invalid transcript_retention_mode: {mode!r}")
+        raise ValueError(
+            f"{mode!r} isn't a way to keep transcripts. Choose one of {', '.join(sorted(TRANSCRIPT_RETENTION_MODES))}."
+        )
     months = max(1, int(months))
 
     stored = await get_setting(db, KEY_TRANSCRIPT_RETENTION_POLICY) or {}
@@ -2112,7 +2116,7 @@ _MODE_SETTINGS = {
     KEY_SUMMARISATION_MODE: _ModeSetting(
         choices=(SUMMARISATION_MODE_BEATS, SUMMARISATION_MODE_PROSE),
         event="admin.settings.summarisation.updated",
-        description="Summarisation mode updated",
+        description="Summary mode updated",
     ),
 }
 
@@ -2272,9 +2276,11 @@ async def record_setup_step(db: AsyncSession, step: str, outcome: str) -> SetupS
     that into a 400 rather than a 500 or a silently-ignored write.
     """
     if step not in SETUP_STEPS:
-        raise ValueError(f"Unknown setup step: {step!r}")
+        raise ValueError(f"Setup has no step called {step!r}.")
     if outcome not in _SETUP_OUTCOMES:
-        raise ValueError(f"outcome must be 'done' or 'skipped', got {outcome!r}")
+        raise ValueError(
+            f"A setup step is either 'done' or 'skipped', not {outcome!r}."
+        )
 
     state = await get_setup_state(db)
     done = [s for s in state.done if s != step]

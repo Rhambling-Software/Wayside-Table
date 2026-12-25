@@ -7,12 +7,12 @@ export default {
   states: [
     {
       name: "Closed",
-      render: () => <Fold summary="1 archived · 1 in the bin" />,
+      render: () => <Fold summary="1 archived · 1 in the trash" />,
     },
     {
       name: "Open",
       render: () => (
-        <Fold summary="1 archived · 1 in the bin" open>
+        <Fold summary="1 archived · 1 in the trash" open>
           <List>
             <ListRow title="Summer one-shot" sub="Archived · you ran it" />
             <ListRow title="Old test campaign" sub="Deleted a month ago · waiting for the next clear-out" />

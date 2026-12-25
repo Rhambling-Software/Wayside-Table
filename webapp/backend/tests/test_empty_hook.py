@@ -127,8 +127,8 @@ BEAT = {
 }
 
 NOTE = (
-    "Part of the session (from 00:41 to 00:52) could not be summarised because "
-    "the summariser returned nothing for it; the transcript is complete."
+    "Part of the session (from 00:41 to 00:52) couldn't be summarized because "
+    "the summarizer returned nothing for it; the transcript is complete."
 )
 
 

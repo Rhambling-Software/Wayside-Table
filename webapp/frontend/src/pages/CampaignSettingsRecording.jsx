@@ -315,7 +315,7 @@ function AudioRetention({ form, set, caps, fallback, binDays }) {
 
   const options = [
     { value: "", label: "The instance’s" },
-    { value: "trash_after_approval", label: "Bin it once approved" },
+    { value: "trash_after_approval", label: "Move it to the trash once approved" },
     { value: "retain_days", label: "Keep for" },
     // CA-073's fourth choice. Only where the instance sets no cap: offering
     // "keep it for good" under a cap would be offering something the server
@@ -334,7 +334,7 @@ function AudioRetention({ form, set, caps, fallback, binDays }) {
       A campaign may keep its own for up to <b>{room}</b>.
     </>
   ) : (
-    <>A campaign here must bin recordings once their summary is approved.</>
+    <>A campaign here must move recordings to the trash once their summary is approved.</>
   );
 
   // IS-312's three states, each naming the room the GM has. "At the cap" is
@@ -533,7 +533,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
         ? `Keep transcripts for ${plural(Number(transcripts.quantity), "month")}?`
         : "Change how long transcripts are kept?"
       : binning
-        ? "Trash recordings once they’re approved?"
+        ? "Move recordings to the trash once they’re approved?"
         : days
           ? `Keep recordings for ${plural(Number(audio.days), "day")}?`
           : "Change how long recordings are kept?";
@@ -546,7 +546,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
         ? `Keep for ${plural(Number(transcripts.quantity), "month")}`
         : "Save the change"
       : binning
-        ? "Bin them once approved"
+        ? "Move them to the trash once approved"
         : days
           ? `Keep for ${plural(Number(audio.days), "day")}`
           : "Save the change";
@@ -556,7 +556,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
   const trN = transcripts?.sessions.length ?? 0;
   const audioHead = days
     ? `${sessionsWord(audioN)} ${audioN === 1 ? "has" : "have"} audio older than that`
-    : `${sessionsOf(audioN)} audio goes to the bin`;
+    : `${sessionsOf(audioN)} audio goes to the trash`;
 
   return (
     <Modal
@@ -584,7 +584,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
             : {namesOf(transcripts.sessions)}.
           </p>
           <p>
-            <b>Recordings: {sessionsOf(audioN).toLowerCase()} audio goes to the bin</b> as well.
+            <b>Recordings: {sessionsOf(audioN).toLowerCase()} audio goes to the trash</b> as well.
           </p>
           <p>
             Both stay in the trash {stay}, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.
@@ -612,7 +612,7 @@ function ShortenAsk({ ask, campaign, busy, error, onCancel, onConfirm }) {
         <>
           <p>
             <b>{audioHead}</b>: {namesOf(audio.sessions)}.{" "}
-            {days ? "It goes to the bin" : "It goes"} the next time the nightly clean-up runs.
+            {days ? "It goes to the trash" : "It goes"} the next time the nightly clean-up runs.
           </p>
           <p>
             It stays in the trash {stay}, and Quest Board tells you 3 days before it deletes it permanently. Quest Board doesn’t touch the transcripts.

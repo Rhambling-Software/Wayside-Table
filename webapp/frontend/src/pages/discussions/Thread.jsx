@@ -452,14 +452,14 @@ export default function Thread() {
               <Button
                 size="sm"
                 busy={busy === "confirmed"}
-                onClick={async () => replace(await act("confirmed", () => setVerdict(thread.id, "confirmed"), "The rumour was not confirmed"))}
+                onClick={async () => replace(await act("confirmed", () => setVerdict(thread.id, "confirmed"), "The rumor was not confirmed"))}
               >
                 <Icon name="good" /> Confirm it
               </Button>
               <Button
                 size="sm"
                 busy={busy === "denied"}
-                onClick={async () => replace(await act("denied", () => setVerdict(thread.id, "denied"), "The rumour was not denied"))}
+                onClick={async () => replace(await act("denied", () => setVerdict(thread.id, "denied"), "The rumor was not denied"))}
               >
                 <Icon name="no" /> Deny it
               </Button>

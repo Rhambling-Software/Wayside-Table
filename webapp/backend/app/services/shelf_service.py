@@ -812,7 +812,7 @@ async def source_snapshot(
             or entry.campaign_id != campaign_id
             or entry.deleted_at is not None
         ):
-            raise ValueError("Lore entry not found for this campaign.")
+            raise ValueError("Quest Board can't find that page in this campaign.")
         return _lore_snapshot(entry)
     if kind == SHELF_CARD_KIND_RULE:
         return await _rule_snapshot(db, campaign_id, reference_entry_id, user_id)
@@ -1050,7 +1050,7 @@ async def add_card(
     elif payload.card_kind == SHELF_CARD_KIND_LORE:
         entry = await db.get(LoreEntry, payload.lore_entry_id)
         if entry is None or entry.campaign_id != session.campaign_id:
-            raise ValueError("Lore entry not found for this campaign.")
+            raise ValueError("Quest Board can't find that page in this campaign.")
         if entry.deleted_at is not None:
             raise ValueError(IN_THE_TRASH)
         snapshot = _lore_snapshot(entry)
@@ -2288,12 +2288,20 @@ def _card_condition(conditions: dict, slug: str, kind, value, where, problems) -
         return
     if kind == "set":
         if not isinstance(value, dict):
-            problems.append({"path": f"{where}.value", "message": "is {value, until?}"})
+            problems.append(
+                {
+                    "path": f"{where}.value",
+                    "message": "This must have a value, and can have an until.",
+                }
+            )
             return
         amount = value.get("value")
         if amount is not None and not (_whole(amount) and 0 <= amount <= 99):
             problems.append(
-                {"path": f"{where}.value.value", "message": "is a number from 0 to 99"}
+                {
+                    "path": f"{where}.value.value",
+                    "message": "This must be a number from 0 to 99.",
+                }
             )
             return
         cond = {"value": int(amount) if _whole(amount) else None}
@@ -2310,7 +2318,9 @@ def _card_condition(conditions: dict, slug: str, kind, value, where, problems) -
         else:
             conditions[slug] = {**current, "value": new}
         return
-    problems.append({"path": f"{where}.op", "message": "is set, add or reset"})
+    problems.append(
+        {"path": f"{where}.op", "message": "This must be set, add or reset."}
+    )
 
 
 async def apply_card_resources(
@@ -2338,7 +2348,7 @@ async def apply_card_resources(
         kind = op.get("op")
         value = op.get("value")
         if op.get("row") is not None or op.get("column") is not None:
-            problems.append({"path": f"{where}.row", "message": "a card has no rows"})
+            problems.append({"path": f"{where}.row", "message": "A card has no rows."})
             continue
         if path.startswith("conditions."):
             conditions = dict(res.get("conditions") or {})
@@ -2352,14 +2362,16 @@ async def apply_card_resources(
             continue
         if path != "hp":
             problems.append(
-                {"path": f"{where}.path", "message": "is hp or a condition"}
+                {"path": f"{where}.path", "message": "This must be hp or a condition."}
             )
             continue
         if kind == "reset":
             res.pop("hp", None)
             continue
         if kind not in ("set", "add") or not _whole(value):
-            problems.append({"path": f"{where}.value", "message": "is a number"})
+            problems.append(
+                {"path": f"{where}.value", "message": "This must be a whole number."}
+            )
             continue
         hp = dict(res.get("hp") or {})
         if (op.get("part") or "current") == "temp":

@@ -16,7 +16,7 @@ export const STAGE_LABELS = {
   recording: "Recording",
   handing_over: "Handing over",
   transcribing: "Transcribing",
-  summarising: "Summarising",
+  summarising: "Summarizing",
 };
 
 export const FINISHED_STATUSES = new Set(["done", "failed", "stopped"]);
@@ -134,7 +134,7 @@ export function failureSentence(failedStage, error, isAdmin = false) {
       : `${base} It's this server's transcriber — its administrators can fix it.`;
   }
   if (failedStage === "summarising") {
-    return `${base} The summariser is this campaign's own, set below in The models that do the work.`;
+    return `${base} The summarizer is this campaign's own, set below in The models that do the work.`;
   }
   return base;
 }

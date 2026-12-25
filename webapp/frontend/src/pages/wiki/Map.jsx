@@ -782,7 +782,7 @@ export default function MapPage() {
       )}
       {gm && (
         <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "bin" })}>
-          Bin
+          Trash
         </Button>
       )}
     </span>
@@ -819,7 +819,7 @@ export default function MapPage() {
           )}
         </p>
         {addMapModal}
-        <Modal open={dialog?.kind === "bin"} onClose={() => setDialog(null)} title="Maps in the bin">
+        <Modal open={dialog?.kind === "bin"} onClose={() => setDialog(null)} title="Maps in the trash">
           {dialog?.kind === "bin" && <BinList campaignId={campaignId} onRestored={run} />}
         </Modal>
       </Doc>
@@ -1366,7 +1366,7 @@ export default function MapPage() {
           />
         )}
       </Modal>
-      <Modal open={dialog?.kind === "bin"} onClose={() => setDialog(null)} title="Maps in the bin">
+      <Modal open={dialog?.kind === "bin"} onClose={() => setDialog(null)} title="Maps in the trash">
         {dialog?.kind === "bin" && <BinList campaignId={campaignId} onRestored={run} />}
       </Modal>
 
@@ -1429,7 +1429,7 @@ export default function MapPage() {
         onClose={() => setDialog(null)}
         tier="confirm"
         title={dialog?.map ? `Delete ${dialog.map.name}?` : "Delete it?"}
-        consequence={`It goes to the bin with its markers, and can be restored for ${trashDays} days.`}
+        consequence={`It goes to the trash with its markers, and can be restored for ${trashDays} days.`}
         confirmLabel="Delete the map"
         confirmVariant="danger"
         onConfirm={() => {
@@ -1447,7 +1447,7 @@ export default function MapPage() {
         onClose={() => setDialog(null)}
         tier="confirm"
         title={dialog?.atlas ? `Delete the ${dialog.atlas.name} atlas?` : "Delete it?"}
-        consequence={`It goes to the bin with all its maps, and can be restored for ${trashDays} days.`}
+        consequence={`It goes to the trash with all its maps, and can be restored for ${trashDays} days.`}
         confirmLabel="Delete the atlas"
         confirmVariant="danger"
         onConfirm={() => {

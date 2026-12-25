@@ -1544,7 +1544,7 @@ async def import_campaign(
         elif image_asset_path:
             if not archive.has(image_asset_path):
                 raise ImportError(
-                    f"Lore entry '{title}' references missing image asset '{image_asset_path}'."
+                    f"Page '{title}' references missing image asset '{image_asset_path}'."
                 )
             picture = None
             try:
@@ -1564,7 +1564,7 @@ async def import_campaign(
             except archive_zip.Refused as exc:
                 # Named by its page, as an invalid picture is below.
                 raise ImportError(
-                    f"Lore entry '{title}' has an invalid bundled image: {exc}"
+                    f"Page '{title}' has an invalid bundled image: {exc}"
                 ) from exc
             if picture is not None:
                 try:
@@ -1584,7 +1584,7 @@ async def import_campaign(
                     )
                 except ImageError as exc:
                     raise ImportError(
-                        f"Lore entry '{title}' has an invalid bundled image: {exc}"
+                        f"Page '{title}' has an invalid bundled image: {exc}"
                     ) from exc
                 del picture
 
@@ -1602,7 +1602,7 @@ async def import_campaign(
                 continue
             if not archive.has(wanted.asset):
                 raise ImportError(
-                    f"Lore entry '{title}' references missing file '{wanted.asset}'."
+                    f"Page '{title}' references missing file '{wanted.asset}'."
                 )
             declared = archive.declared_size(wanted.asset)
             if declared > settings.media_max_upload_bytes:
@@ -1634,7 +1634,7 @@ async def import_campaign(
                 continue
             except (archive_zip.Refused, files_service.AttachmentError) as exc:
                 raise ImportError(
-                    f"Lore entry '{title}' has an invalid bundled file: {exc}"
+                    f"Page '{title}' has an invalid bundled file: {exc}"
                 ) from exc
             attachment_rows.append(
                 LoreAttachment(

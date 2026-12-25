@@ -135,11 +135,11 @@ export default function EmailAnswer() {
     // the sentence after the quote doesn't run on from it.
     const reason = session.cancel_reason?.trim();
     const why = reason && !/[.!?…]$/.test(reason) ? `${reason}.` : reason;
-    const said = who ? `${who} cancelled it` : "It was cancelled";
+    const said = who ? `${who} canceled it` : "It was canceled";
     return (
       <PublicPage head={TITLE}>
         <span className="label">{label}</span>
-        <h1>Session {number} was cancelled</h1>
+        <h1>Session {number} was canceled</h1>
         <p>{`${said}${why ? `: “${why}”` : "."} There’s nothing to answer.`}</p>
       </PublicPage>
     );

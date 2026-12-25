@@ -229,7 +229,7 @@ function fresh(state, sheet) {
       save: "conflict",
       conflict: {
         current: sheet,
-        detail: "This sheet changed in another window since you opened it. Nothing was saved over it.",
+        detail: "This sheet changed in another window since you opened it. Quest Board didn't save over it.",
       },
     };
   }
@@ -245,7 +245,7 @@ function fresh(state, sheet) {
         save: "conflict",
         conflict: {
           current: sheet,
-          detail: "A new draft of the plan arrived while you were editing it. Nothing was saved over it.",
+          detail: "A new draft of the plan arrived while you were editing it. Quest Board didn't save over it.",
         },
       };
     }

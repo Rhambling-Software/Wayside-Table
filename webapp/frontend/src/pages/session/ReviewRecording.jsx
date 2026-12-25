@@ -98,7 +98,7 @@ export function TranscriptBin({ session, restore }) {
           kind="quiet"
           icon="clock"
           className="sess-rev__bin"
-          title="The transcript is in the bin"
+          title="The transcript is in the trash"
           actions={
             <Button size="sm" busy={restore.busy} onClick={() => restore.run()}>
               Restore the transcript

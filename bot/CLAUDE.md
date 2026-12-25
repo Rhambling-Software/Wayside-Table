@@ -120,7 +120,7 @@ private clocks are the whole of #320 — do not reintroduce them.
 Transcription, summarisation, and Q&A all live in `webapp/backend/app/services/audio_service.py`.
 The bot owns only Discord voice capture (`cogs/recording.py`) and the in-capture
 48 kHz stereo → 16 kHz mono conversion (`utils/resample.py`).
-Whisper/LLM configuration lives in the Quest Board admin panel (Admin → Bot Settings).
+Whisper/LLM configuration lives in the Quest Board admin panel (Admin → AI models).
 
 ## Bot → backend authentication
 

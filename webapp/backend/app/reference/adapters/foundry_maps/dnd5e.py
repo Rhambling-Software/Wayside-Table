@@ -195,7 +195,7 @@ def body_sections(doc: dict, kind: str) -> list[tuple[str, list[dict]]]:
             spells.append(_spell_row(item))
     return [
         ("Statistics", _statistics_rows(doc)),
-        ("Defences", _defence_rows(doc)),
+        ("Defenses", _defence_rows(doc)),
         ("Attacks", attacks),
         ("Features", features),
         ("Spells", spells),

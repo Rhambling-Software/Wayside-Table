@@ -610,7 +610,7 @@ async def test_a_gm_moves_a_stop_within_its_session(api, world, db):
         "dana", "POST", f"{trail}/{ids[0]}/move", json={"direction": "earlier"}
     )
     assert first.status_code == 422
-    assert first.json()["detail"] == "It is already the first stop of its session."
+    assert first.json()["detail"] == "It's already the first stop of its session."
 
     # A stop added after the reorder comes after the ones placed.
     await api(

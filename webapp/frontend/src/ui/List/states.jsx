@@ -19,7 +19,7 @@ export default {
       render: () => (
         <List>
           <ListRow title="The Amberwake Accord" sub="14 sessions" end={<span className="chip chip--on">Active</span>} />
-          <ListRow title="Old test campaign" sub="Deleted a month ago" end={<span className="chip">In the bin</span>} />
+          <ListRow title="Old test campaign" sub="Deleted a month ago" end={<span className="chip">In the trash</span>} />
         </List>
       ),
     },

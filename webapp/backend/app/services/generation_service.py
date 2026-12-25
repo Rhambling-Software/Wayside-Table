@@ -556,7 +556,7 @@ class DescriptionParams(BaseModel):
     @model_validator(mode="after")
     def _require_subject_or_entry(self) -> "DescriptionParams":
         if not self.subject and not self.entry_id:
-            raise ValueError("Provide a subject or a lore entry to describe.")
+            raise ValueError("Give a subject or a page to describe.")
         return self
 
 

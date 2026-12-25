@@ -303,7 +303,7 @@ PROBE_MAX_TOKENS_REASONING = 512
 PROBE_TRUNCATED_SAMPLE_NOTE = (
     "The model used its whole output budget thinking and never reached a "
     "visible answer, so this rate is measured from the tokens it did produce. "
-    "That is the same decoding a real summarisation pays for."
+    "That is the same decoding a real summary pays for."
 )
 
 #: Seconds allowed for the ``/health`` round trip. This one is not scaled by

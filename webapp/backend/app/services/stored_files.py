@@ -150,15 +150,15 @@ def parse_file_id(fid: str) -> tuple[str, str]:
     prefix, _, key = (fid or "").partition("-")
     source = _FROM_PREFIX.get(prefix)
     if source is None or not key:
-        raise StoredFileError(404, "Not found")
+        raise StoredFileError(404, "Quest Board can't find that file.")
     if source == SOURCE_DISK:
         if not _DISK_NAME.match(key):
-            raise StoredFileError(404, "Not found")
+            raise StoredFileError(404, "Quest Board can't find that file.")
         return source, key
     try:
         return source, str(uuid.UUID(key))
     except ValueError:
-        raise StoredFileError(404, "Not found") from None
+        raise StoredFileError(404, "Quest Board can't find that file.") from None
 
 
 # -- Reading the campaign's files -------------------------------------------------
@@ -439,7 +439,7 @@ async def resolve(db: AsyncSession, campaign_id: uuid.UUID, fid: str) -> StoredF
             )
         ).first()
         if row is None:
-            raise StoredFileError(404, "Not found")
+            raise StoredFileError(404, "Quest Board can't find that file.")
         att, entry = row
         return StoredFile(
             fid=fid,
@@ -467,7 +467,7 @@ async def resolve(db: AsyncSession, campaign_id: uuid.UUID, fid: str) -> StoredF
             )
         )
         if entry is None:
-            raise StoredFileError(404, "Not found")
+            raise StoredFileError(404, "Quest Board can't find that file.")
         path = image_service.get_entry_image_path(campaign_id, entry.id)
         return StoredFile(
             fid=fid,
@@ -494,7 +494,7 @@ async def resolve(db: AsyncSession, campaign_id: uuid.UUID, fid: str) -> StoredF
             )
         )
         if m is None:
-            raise StoredFileError(404, "Not found")
+            raise StoredFileError(404, "Quest Board can't find that file.")
         return StoredFile(
             fid=fid,
             source=source,
@@ -514,12 +514,12 @@ async def resolve(db: AsyncSession, campaign_id: uuid.UUID, fid: str) -> StoredF
     relative = f"campaigns/{campaign_id}/files/{key}"
     path = _private_root() / relative
     if not path.is_file() or path.is_symlink():
-        raise StoredFileError(404, "Not found")
+        raise StoredFileError(404, "Quest Board can't find that file.")
     named = await db.scalar(
         select(LoreAttachment.id).where(LoreAttachment.path == relative).limit(1)
     )
     if named is not None:
-        raise StoredFileError(404, "Not found")
+        raise StoredFileError(404, "Quest Board can't find that file.")
     return StoredFile(
         fid=fid,
         source=source,
@@ -727,12 +727,12 @@ def text_preview(f: StoredFile) -> list[str]:
     :data:`TEXT_PREVIEW_LINES` lines of :data:`TEXT_PREVIEW_CHARS` characters
     in all, read from the first few KB only."""
     if f.content != "text" or f.relative is None:
-        raise StoredFileError(404, "Not found")
+        raise StoredFileError(404, "Quest Board can't find that file.")
     try:
         with open(_private_root() / f.relative, "rb") as handle:
             raw = handle.read(4096)
     except OSError:
-        raise StoredFileError(404, "Not found") from None
+        raise StoredFileError(404, "Quest Board can't find that file.") from None
     text = raw.decode("utf-8", "replace")[:TEXT_PREVIEW_CHARS]
     return text.splitlines()[:TEXT_PREVIEW_LINES]
 

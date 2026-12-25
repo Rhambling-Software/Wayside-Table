@@ -188,7 +188,7 @@ def body_sections(doc: dict, kind: str) -> list[tuple[str, list[dict]]]:
     """Return ``[(heading, rows)]`` — the stat block, then the embedded items.
 
     Two headings before the strikes, in the order Monster Core prints them:
-    *Statistics* (Perception and senses, languages, skills) and *Defences*
+    *Statistics* (Perception and senses, languages, skills) and *Defenses*
     (AC with the saves, HP with immunities, weaknesses and resistances).
 
     They are here rather than in ``stats_values`` because there is no schema
@@ -217,7 +217,7 @@ def body_sections(doc: dict, kind: str) -> list[tuple[str, list[dict]]]:
             spells.append(_spell_row(item))
     return [
         ("Statistics", _statistics_rows(doc)),
-        ("Defences", _defence_rows(doc)),
+        ("Defenses", _defence_rows(doc)),
         ("Strikes", strikes),
         ("Abilities", abilities),
         ("Spells", spells),

@@ -152,7 +152,7 @@ async def test_a_blank_model_on_an_unknown_host_is_a_named_configuration_error(
     with pytest.raises(AsrModelNotConfigured) as excinfo:
         await provider.submit(track_id=TRACK, audio_path=audio)
 
-    assert "Model" in str(excinfo.value)
+    assert "transcription model" in str(excinfo.value)
     assert isinstance(excinfo.value, ProviderError)
     assert fake.requests == []
 

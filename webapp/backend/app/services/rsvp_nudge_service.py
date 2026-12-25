@@ -105,7 +105,7 @@ def blocked_reason(
     their own statuses, so one test covers them all.
     """
     if campaign is None or campaign.deleted_at is not None:
-        return "This campaign is in the bin."
+        return "This campaign is in the trash."
     if not campaign_service.campaign_accepts_outbound(campaign):
         return "This campaign is archived, so it sends nothing."
     if session.status != SessionStatus.confirmed:
@@ -226,7 +226,7 @@ async def send_nudge(
     if previous_nudged is not None and _aware(previous_nudged) + NUDGE_INTERVAL > now:
         zone = reader_time.reader_zone(None, campaign)
         raise NudgeRefused(
-            "People were reminded recently; you can remind them again after "
+            "Somebody reminded these people recently. You can remind them again after "
             f"{reader_time.format_in_zone(_aware(previous_nudged) + NUDGE_INTERVAL, zone)}."
         )
 
@@ -248,12 +248,12 @@ async def send_nudge(
             if features is None:
                 # Not asked yet, or not answering: that is not "out of date".
                 raise NudgeRefused(
-                    "The bot is not answering. Try again in a minute.",
+                    "The bot isn't answering. Try again in a minute.",
                     status_code=503,
                 )
             if bot_features.FEATURE_RSVP_NUDGE not in features:
                 raise NudgeRefused(
-                    "The bot is an older version and cannot post this yet. "
+                    "The bot is an older version and can't post this yet. "
                     "Ask whoever runs Quest Board to update it."
                 )
         payload = {
@@ -311,7 +311,7 @@ async def send_nudge(
             ):
                 recipients.append(user.id)
         if not recipients:
-            raise NudgeRefused("Nobody who has not answered can be reached by email.")
+            raise NudgeRefused("Quest Board can't email anyone who hasn't answered.")
         reminded, via = len(recipients), "email"
 
     # Claim it: one conditional UPDATE, committed before anything leaves.
@@ -344,7 +344,7 @@ async def send_nudge(
             raise NudgeRefused("Someone else has just sent this reminder.")
         zone = reader_time.reader_zone(None, campaign)
         raise NudgeRefused(
-            "People were reminded recently; you can remind them again after "
+            "Somebody reminded these people recently. You can remind them again after "
             f"{reader_time.format_in_zone(again, zone)}."
         )
     await db.commit()

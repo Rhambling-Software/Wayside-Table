@@ -1171,7 +1171,7 @@ class LocalWhisperProvider:
         #: nowhere to send this. Kept on the signature so every ASR adapter is
         #: constructed the same way by the registry, and kept as an attribute so
         #: it is visible in a debugger rather than silently dropped on the
-        #: floor. Admin → Bot Settings says which providers read it.
+        #: floor. Admin → AI models says which providers read it.
         self.model = model
 
     @property
