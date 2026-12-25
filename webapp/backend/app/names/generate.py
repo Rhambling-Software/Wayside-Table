@@ -82,7 +82,10 @@ def generate(
         key = name_key(name)
         if key in taken:
             continue
-        core = re.sub(r"^The ", "", name)
+        # What every name of a style opens with says nothing about it. "House"
+        # left in place made the rule below impossible to meet for a noble
+        # house, so each set spent every try on it (#1601).
+        core = re.sub(r"^(?:The|House) ", "", name)
         first = core[:1].lower()
         end = core.split(" ")[0][-3:].lower()
         if tries < _VARIETY_TRIES and (

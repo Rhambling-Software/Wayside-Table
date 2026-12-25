@@ -1,0 +1,1 @@
+- **[webapp] A set of noble house names is varied (#1601).** No two share a first letter, like the other styles, and a set no longer takes the server up to half a second.

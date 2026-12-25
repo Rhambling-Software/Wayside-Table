@@ -47,12 +47,12 @@ def test_the_same_seed_draws_the_same_set():
         assert a != c
 
 
-@pytest.mark.parametrize("style", ["hearth", "elf", "city", "deity", "tavern"])
+@pytest.mark.parametrize("style", ["hearth", "elf", "city", "deity", "tavern", "house"])
 def test_a_set_is_varied(style):
     """No two share a first letter or the end of their first word."""
     for seed in range(50):
         names = generate(style, 10, rng=random.Random(seed))
-        cores = [re.sub(r"^The ", "", n) for n in names]
+        cores = [re.sub(r"^(The|House) ", "", n) for n in names]
         assert len({c[0].lower() for c in cores}) == 10, names
         assert len({c.split(" ")[0][-3:].lower() for c in cores}) == 10, names
 
