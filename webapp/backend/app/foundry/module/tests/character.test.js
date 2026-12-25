@@ -276,3 +276,11 @@ test("readBuild checks the spec it is given", () => {
   assert.equal(c.readBuild(actor, { paths: [{ path: "bad path" }] }), null);
   assert.equal(c.readBuild(actor, SPEC).actor.name, "Seelah");
 });
+
+test("an actor deleted while nobody was connected is reported gone on the next watch (#1776)", () => {
+  const { c, sent } = world();
+  c.watch({ ...WATCH, actors: [{ id: "A1" }, { id: "Agone" }] });
+  assert.deepEqual(sent[0], { type: "event", name: "character_gone", data: { id: "Agone" } });
+  assert.equal(c.isWatched("Agone"), false);
+  assert.equal(c.isWatched("A1"), true);
+});

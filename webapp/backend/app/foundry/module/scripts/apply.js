@@ -365,7 +365,11 @@ export function createApplier(deps) {
     }
     needJournalDeps();
     const prior = findJournalByCommand(id);
-    if (prior) return journalRef(prior, { duplicate: true, created: false, from_compendium: false });
+    if (prior) {
+      // Made before, but its answer was lost: it may never have been shown.
+      if (payload.show === true) await showOnce(id, prior, showUsers);
+      return journalRef(prior, { duplicate: true, created: false, from_compendium: false });
+    }
     let target = null;
     if (typeof payload.document_id === "string" && payload.document_id) {
       for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
@@ -386,14 +390,16 @@ export function createApplier(deps) {
         pages: [page],
         flags: { [FLAG_SCOPE]: { link: want.link, command: id } },
       });
-      if (payload.show === true) await showTo(made, showUsers);
+      if (payload.show === true) await showOnce(id, made, showUsers);
       return journalRef(made, { duplicate: false, created: true, from_compendium: false });
     }
     if (revoke) {
       await updateJournal(target, { ownership: ownershipPatch(target.ownership, want) }, { recursive: false });
     } else {
+      // Our page by its flag; by the handout's old name in one made before the
+      // flag. Any other page is the GM's own, and is left alone (#1776).
+      const ours = pagesOf(target).find((p) => qbFlags(p)?.page === true) ?? pagesOf(target).find((p) => p?.name === target.name);
       await updateJournal(target, { name: doc.name, ownership: ownershipPatch(target.ownership, want) }, { recursive: false });
-      const ours = pagesOf(target).find((p) => qbFlags(p)?.page === true) ?? pagesOf(target)[0];
       if (ours && typeof ours.update === "function") {
         await ours.update({ name: doc.name, "text.content": page.text.content });
       } else if (typeof deps.createPage === "function") {
@@ -401,9 +407,16 @@ export function createApplier(deps) {
       } else {
         throw new Refused("not_allowed", "This module cannot add journal pages.");
       }
-      if (payload.show === true) await showTo(target, showUsers);
+      if (payload.show === true) await showOnce(id, target, showUsers);
     }
     return journalRef(target, { duplicate: false, created: false, from_compendium: false });
+  }
+  /** Show it once for a command, however often the command is sent: the journal
+   *  keeps the id of the last one it was shown for (#1776). */
+  async function showOnce(id, journal, users) {
+    if (qbFlags(journal)?.shown === id) return;
+    await showTo(journal, users);
+    try { await deps.updateJournal(journal, { flags: { [FLAG_SCOPE]: { ...qbFlags(journal), shown: id } } }); } catch { log?.debug?.("quest-board | a shown handout could not be marked"); }
   }
   async function showTo(journal, users) {
     if (typeof deps.showJournal !== "function") throw new Refused("not_allowed", "This module cannot show journals.");

@@ -18,11 +18,11 @@ class FakeSocket {
   drop(code) { this.readyState = 3; this.onclose?.({ code }); }
 }
 
-function setup({ isGM = true, role = 4, token = "" } = {}) {
+function setup({ isGM = true, role = 4, token = "", socket = FakeSocket } = {}) {
   FakeSocket.instances = [];
   const env = { token, campaign: "", clock: 0, timers: [], states: [], logs: [] };
   const deps = {
-    WebSocket: FakeSocket,
+    WebSocket: socket,
     setTimeout: (fn, ms) => { const t = { fn, ms, live: true }; env.timers.push(t); return t; },
     clearTimeout: (t) => { if (t) t.live = false; },
     now: () => env.clock,
@@ -214,4 +214,42 @@ test("the token and code never reach the logger", () => {
   const logged = JSON.stringify(e.logs);
   assert.ok(!logged.includes("SECRET"));
   assert.ok(!logged.includes("ABCD"));
+});
+
+test("a mistyped code keeps the pairing this browser has, and goes back to it (#1776)", () => {
+  const e = setup({ token: "tok-1" });
+  e.campaign = "Amberwake";
+  e.link.start();
+  e.sock().open();
+  e.sock().receive({ type: "holder" });
+  assert.ok(e.link.pair("ABCD-EFGH"));
+  e.sock().open();
+  e.sock().receive({ type: "error", code: "bad_code", message: "That code has expired." });
+  e.sock().drop(4401);
+  assert.equal(e.token, "tok-1");
+  assert.equal(e.campaign, "Amberwake");
+  assert.equal(e.link.state.message, "That code has expired.");
+  e.fire();
+  e.sock().open();
+  assert.deepEqual([e.sock().sent[0].type, e.sock().sent[0].token], ["hello", "tok-1"]);
+  // And the pairing itself ending still clears it.
+  e.sock().drop(4401);
+  assert.equal(e.token, "");
+});
+
+test("a pairing that ends just after a good code is not taken for a bad one", () => {
+  const e = setup({ token: "old" });
+  e.link.pair("ABCD-EFGH");
+  e.sock().open();
+  e.sock().receive({ type: "paired", token: "new", campaign: { name: "Amberwake" } });
+  e.sock().drop(4401);
+  assert.equal(e.token, "");
+});
+
+test("an address the browser refuses is said, and not tried again (#1776)", () => {
+  const e = setup({ token: "t", socket: class { constructor() { throw new Error("SecurityError"); } } });
+  e.link.start();
+  assert.equal(e.status(), State.NOT_CONNECTED);
+  assert.equal(e.link.state.messageKey, "refused");
+  assert.equal(e.timers.filter((x) => x.live).length, 0);
 });

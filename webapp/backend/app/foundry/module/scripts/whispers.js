@@ -47,8 +47,16 @@ export function createWhispers(deps) {
     downTimer = null;
   }
 
+  function failed(r) {
+    if (r.revoke) return "NotTakenBack";
+    if (r.kind === "view_scene") return "NotShown";
+    return r.kind === "set_play" || String(r.kind).startsWith("update_") ? "NotUpdated" : "Failed";
+  }
+
   function individual(r) {
-    if (!r.ok) return whisper("Failed", { name: r.name, error: r.error });
+    if (!r.ok) return whisper(failed(r), { name: r.name, error: r.error });
+    // Sent again after its answer was lost: the first one said so (#1776).
+    if (r.duplicate) return undefined;
     // A hero point reset is routine: no whisper.
     if (r.kind === "set_play") return undefined;
     // Showing a map to the GM is silent too (D20).
@@ -56,7 +64,11 @@ export function createWhispers(deps) {
     // A character made from Quest Board is the GM's until someone gives its
     // player Owner (the module never writes ownership): say so.
     if (r.kind === "create_character") return whisper("CharacterArrived", { name: r.name });
-    return whisper((r.kind === "update_actor" || r.kind === "update_journal" || r.kind === "update_character") ? "Updated" : "Arrived", { name: r.name });
+    if (r.revoke) return whisper("TakenBack", { name: r.name });
+    // An update makes the document when Foundry no longer has it, and a handout
+    // shown again is an update: what was done says which.
+    const added = typeof r.created === "boolean" ? r.created : !String(r.kind).startsWith("update_");
+    return whisper(added ? "Arrived" : "Updated", { name: r.name });
   }
 
   function flush() {
@@ -74,8 +86,8 @@ export function createWhispers(deps) {
 
   return {
     /** A command was applied (or refused). waitedMs is how long it waited, if known. */
-    result({ kind, name, ok, error, waitedMs = 0 }) {
-      batch.push({ kind, name, ok, error, waitedMs });
+    result({ kind, name, ok, error, waitedMs = 0, revoke = false, duplicate = false, created }) {
+      batch.push({ kind, name, ok, error, waitedMs, revoke, duplicate, created });
       if (batchTimer === null) batchTimer = setTimeout(flush, BATCH_WINDOW_MS);
     },
     /** A `paired` frame arrived; the whisper goes out once this browser is the holder. */

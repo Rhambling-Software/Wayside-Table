@@ -536,7 +536,8 @@ Hooks.once("ready", () => {
     try { outcome = await applier.apply(frame); } finally { clearInterval(ticker); }
     if (!outcome) return;
     link.send(outcome.frame);
-    whispers.result({ kind: outcome.kind, name, ok: outcome.ok, error: outcome.error, waitedMs });
+    const { duplicate, created } = outcome.frame.result ?? {};
+    whispers.result({ kind: outcome.kind, name, ok: outcome.ok, error: outcome.error, waitedMs, revoke: frame.payload?.revoke === true, duplicate, created });
   }
 
   const members = createMembers({

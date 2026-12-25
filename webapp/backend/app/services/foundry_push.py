@@ -81,6 +81,10 @@ SOURCE_TYPES = ("generation_result", "lore_entry", "reference_entry")
 ACTOR_PAGE_TYPES = ("npc", "creature")
 DOC_ACTOR = "Actor"
 DOC_JOURNAL = "JournalEntry"
+#: What a page, a creature or a generated NPC is sent as.
+SEND_KINDS = ("create_actor", "update_actor", "create_journal", "update_journal")
+#: Failures that are only Quest Board giving up waiting (#1443, #1776).
+GAVE_UP = ("no_answer", "expired")
 JOURNAL_KINDS = ("create_journal", "update_journal", "show_journal")
 RESULT_ERROR_CODES = ("invalid", "not_allowed", "foundry_error")
 ACTIVE = ("queued", "sent")
@@ -94,6 +98,8 @@ MSG_PAGE_GONE = "The page is gone, so it wasn't sent."
 MSG_NEWER = "The page changed, so the newer one was sent."
 MSG_NO_ID = "Foundry didn't say which actor it made."
 MSG_NO_ANSWER = "Foundry didn't answer. Open the world and send it again."
+MSG_STILL_ADDING = "Foundry is still adding this. Try again in a moment."
+MSG_EXPIRED = "Foundry didn't take it in time."
 
 # Where an actor goes (D384, #152): Foundry's actors list, or also onto the GM's
 # open map while a session is being played.
@@ -827,6 +833,59 @@ async def _build(
     return Built(kind, payload, label, link, compendium)
 
 
+async def _unanswered_link(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    source_type: str,
+    source_id: uuid.UUID,
+    index: int,
+) -> str | None:
+    """The link id the source's last send named, when that send went out and
+    was never answered: Foundry may have made the document all the same, and
+    knows it by this id (#1776)."""
+    last = (
+        await db.execute(
+            select(FoundryCommand)
+            .where(
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.source_type == source_type,
+                FoundryCommand.source_id == source_id,
+                FoundryCommand.source_index == index,
+                FoundryCommand.kind.in_(SEND_KINDS),
+            )
+            .order_by(FoundryCommand.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if last is None or not _gave_up(last):
+        return None
+    document = (last.payload or {}).get("document") or {}
+    flag = ((document.get("flags") or {}).get("quest-board") or {}).get("link")
+    try:
+        return str(uuid.UUID(flag))
+    except (TypeError, ValueError):
+        return None
+
+
+def _gave_up(cmd: FoundryCommand) -> bool:
+    """Whether *cmd* went to Foundry and failed only because Quest Board
+    stopped waiting for the answer."""
+    return (
+        cmd.status == "failed" and cmd.error_code in GAVE_UP and (cmd.attempts or 0) > 0
+    )
+
+
+def _as_update(built: Built) -> tuple[str, dict[str, Any]]:
+    """*built* for a source that may be in Foundry without Quest Board knowing.
+    The module does nothing for a create whose link it holds; an update finds
+    the document by its link, and makes it if there is none."""
+    payload = dict(built.payload)
+    payload.setdefault(
+        "document_id", payload["document"]["flags"]["quest-board"]["link"]
+    )
+    return built.kind.replace("create_", "update_"), payload
+
+
 async def push_source(
     db: AsyncSession,
     redis,
@@ -877,7 +936,12 @@ async def push_source(
     )
     if existing is not None:
         # What it carries is read again when it goes out (freshen_claimed), so
-        # asking again changes only how long it waits and where it goes.
+        # asking again changes only how long it waits and where it goes. One
+        # that has been out already is known to the module by its id, which
+        # would answer without placing a token (#1776).
+        out = existing.status == "sent" or (existing.attempts or 0) > 0
+        if on_scene and out and existing.payload.get("place_token") is not True:
+            raise PushError(409, MSG_STILL_ADDING)
         if existing.status == "queued":
             existing.expires_at = now + COMMAND_LIFETIME
             if on_scene:
@@ -885,6 +949,9 @@ async def push_source(
             await db.commit()
         return PushResult(existing, delivery, False)
 
+    unanswered = await _unanswered_link(
+        db, campaign_id, source_type, source_id, source_index
+    )
     built = await _build(
         db,
         ready,
@@ -894,6 +961,7 @@ async def push_source(
         source_index,
         entry=entry,
         on_scene=on_scene,
+        link_id=unanswered,
     )
     link = built.link
     # A token is new every send (D384), so "nothing changed" never holds for it.
@@ -905,10 +973,13 @@ async def push_source(
     ):
         return PushResult(None, "unchanged", False)
 
+    kind, payload = built.kind, built.payload
+    if link is None and unanswered is not None:
+        kind, payload = _as_update(built)
     command = FoundryCommand(
         campaign_id=campaign_id,
-        kind=built.kind,
-        payload=built.payload,
+        kind=kind,
+        payload=payload,
         source_type=source_type,
         source_id=source_id,
         source_index=source_index,
@@ -1141,11 +1212,7 @@ async def _freshen(
     # nothing for an id it has applied, nor for a create whose link it holds, so
     # the newer content goes as an update under a new id: it finds the document
     # by its link, and makes it if there is none.
-    kind = built.kind.replace("create_", "update_")
-    payload = dict(built.payload)
-    payload.setdefault(
-        "document_id", payload["document"]["flags"]["quest-board"]["link"]
-    )
+    kind, payload = _as_update(built)
     cmd.status, cmd.done_at = "cancelled", now
     cmd.error = MSG_NEWER
     await db.flush()
@@ -1261,7 +1328,7 @@ async def expire_commands(
         .values(
             status="failed",
             error_code="expired",
-            error=f"It waited more than {COMMAND_LIFETIME.days} days for Foundry.",
+            error=MSG_EXPIRED,
             done_at=now,
         )
         .returning(FoundryCommand.id)
@@ -1358,9 +1425,10 @@ async def apply_result(
     in one transaction (the caller commits). None when the command is not this
     campaign's, or is not waiting for an answer.
 
-    A command failed for ``no_answer`` still takes its answer: that failure is
-    only Quest Board giving up waiting, and the work may well have landed in
-    Foundry (#1443: a character send that outlasted five waits)."""
+    A command failed for ``no_answer``, or that expired after it went out, still
+    takes its answer: that failure is only Quest Board giving up waiting, and
+    the work may well have landed in Foundry (#1443: a character send that
+    outlasted five waits; #1776)."""
     cmd = (
         await db.execute(
             select(FoundryCommand)
@@ -1371,7 +1439,8 @@ async def apply_result(
                     FoundryCommand.status.in_(ACTIVE),
                     and_(
                         FoundryCommand.status == "failed",
-                        FoundryCommand.error_code == "no_answer",
+                        FoundryCommand.error_code.in_(GAVE_UP),
+                        FoundryCommand.attempts > 0,
                     ),
                 ),
             )
@@ -1500,14 +1569,39 @@ async def waiting_count(db: AsyncSession, campaign_id: uuid.UUID) -> int:
 async def list_commands(
     db: AsyncSession, campaign_id: uuid.UUID, which: str
 ) -> list[FoundryCommand]:
+    """What waits, or the 20 newest. The newest leave out what there is nothing
+    to do about (#1776): a map that wasn't shown to the GM, and a failure whose
+    source has been sent since."""
     stmt = select(FoundryCommand).where(FoundryCommand.campaign_id == campaign_id)
     if which == "waiting":
         stmt = stmt.where(FoundryCommand.status.in_(ACTIVE)).order_by(
             FoundryCommand.created_at, FoundryCommand.id
         )
     else:
-        stmt = stmt.order_by(FoundryCommand.created_at.desc(), FoundryCommand.id).limit(
-            20
+        later = aliased(FoundryCommand)
+        sent_since = (
+            select(later.id)
+            .where(
+                later.campaign_id == FoundryCommand.campaign_id,
+                later.source_type == FoundryCommand.source_type,
+                later.source_id == FoundryCommand.source_id,
+                # A handout's index is only its place behind one in flight.
+                or_(
+                    later.source_index == FoundryCommand.source_index,
+                    later.kind == "show_journal",
+                ),
+                later.status == "done",
+                later.created_at > FoundryCommand.created_at,
+            )
+            .exists()
+        )
+        stmt = (
+            stmt.where(
+                FoundryCommand.kind != "view_scene",
+                or_(FoundryCommand.status != "failed", ~sent_since),
+            )
+            .order_by(FoundryCommand.created_at.desc(), FoundryCommand.id)
+            .limit(20)
         )
     return list((await db.execute(stmt)).scalars())
 

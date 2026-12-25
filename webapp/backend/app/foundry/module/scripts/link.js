@@ -5,6 +5,8 @@
 
 export const BACKOFF_SECONDS = [1, 2, 4, 8, 16, 30];
 export const STABLE_AFTER_MS = 60_000;
+/** How long a refused code is on the form before the old link opens again. */
+export const BAD_CODE_SHOWN_MS = 8_000;
 export const GM_ROLE = 4;
 
 // Link states. The indicator shows connected / waiting / not_connected; the
@@ -56,6 +58,7 @@ export function createLink(deps) {
   let attempt = 0;
   let openedAt = null;
   let holder = false;
+  let pairing = false; // the open socket was opened with a typed code
   let serverError = null; // the last error frame's message, shown as sent
   let state = { status: State.NOT_CONNECTED, heldBy: null, message: "", messageKey: "" };
 
@@ -83,11 +86,22 @@ export function createLink(deps) {
     }
   }
 
-  function open(first) {
+  function open(first, forCode = false) {
     detach();
     serverError = null;
+    pairing = forCode;
     update(State.CONNECTING);
-    const ws = new WebSocket(url);
+    let ws;
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      // The browser refuses the address itself: a page on https may not open a
+      // plain connection. Trying again would be refused the same way (#1776).
+      log.debug("quest-board | the browser refused the address");
+      hook("onStopped");
+      update(State.NOT_CONNECTED, { messageKey: "refused" });
+      return;
+    }
     socket = ws;
     ws.onopen = () => {
       openedAt = now();
@@ -107,6 +121,7 @@ export function createLink(deps) {
     switch (frame.type) {
       case "paired":
         if (typeof frame.token === "string" && frame.token) {
+          pairing = false;
           setToken(frame.token);
           setCampaign(frame.campaign?.name ?? "");
           hook("onPaired", frame.campaign?.name ?? "");
@@ -160,6 +175,15 @@ export function createLink(deps) {
     if (openedAt !== null && now() - openedAt >= STABLE_AFTER_MS) attempt = 0;
     openedAt = null;
     const why = serverError ? { message: serverError } : null;
+    const mistyped = pairing && Boolean(getToken());
+    pairing = false;
+    if (code === 4401 && mistyped) {
+      // The code was refused, not the pairing this browser already has: say
+      // so, and go back to it (#1776).
+      update(State.NOT_CONNECTED, why ?? { messageKey: "badCode" });
+      retryTimer = setTimeout(() => { retryTimer = null; connect(); }, BAD_CODE_SHOWN_MS);
+      return;
+    }
     if (code === 4401) {
       setToken("");
       setCampaign("");
@@ -221,7 +245,7 @@ export function createLink(deps) {
         return false;
       }
       attempt = 0;
-      open(() => ({ type: "pair", code })); // the code lives in this closure only
+      open(() => ({ type: "pair", code }), true); // the code lives in this closure only
       return true;
     },
     /** Clear this user's pairing and close the socket. */

@@ -32,6 +32,13 @@ import {
 } from "../../api/foundry.js";
 import { agoText } from "../discussions/talk.js";
 
+/** Which line says who keeps the character's play values up to date. */
+function whoKeeps(state) {
+  if (state.in_world === false) return "notInWorld";
+  if (state.watched === false) return "notWatched";
+  return state.connected ? "controlsLocked" : "controlsClosed";
+}
+
 export const SAYS = {
   send: "Send to Foundry",
   sendSub: "Adds this character to the Foundry world.",
@@ -70,6 +77,9 @@ export const SAYS = {
   updated: "Updated from Foundry.",
   notHeard: "Foundry hasn’t reported this character yet. Open the world and look again.",
   controlsLocked: "Foundry keeps this up to date.",
+  // #1776: linked, but Foundry isn't keeping this one up to date.
+  notInWorld: "This character isn’t in the Foundry world anymore. You can keep their hit points and spells up to date here.",
+  notWatched: "Foundry keeps 20 characters up to date at a time, and this isn’t one of them. You can keep their hit points and spells up to date here.",
   controlsClosed: "Foundry will replace this when the world opens.",
   confirm: "Use this version",
   cancel: "Cancel",
@@ -455,8 +465,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
         ) : null}
         {!linked && state.can_send ? <span className="cs-foundry__fine">{SAYS.sendSub}</span> : null}
       </div>
-      {linked && state.connected ? <p className="cs-foundry__fine">{SAYS.controlsLocked}</p> : null}
-      {linked && !state.connected ? <p className="cs-foundry__fine">{SAYS.controlsClosed}</p> : null}
+      {linked ? <p className="cs-foundry__fine">{SAYS[whoKeeps(state)]}</p> : null}
       {state.waiting && !busy && !state.connected ? <p className="cs-foundry__fine">{SAYS.waiting}</p> : null}
       {gaveUp && !busy ? (
         <p role="status" className="cs-foundry__fine">

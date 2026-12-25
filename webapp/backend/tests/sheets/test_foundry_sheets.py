@@ -21,13 +21,19 @@ from sqlalchemy import select
 from app.foundry.adapters import pf2e_character as C
 from app.models.campaign import Campaign
 from app.models.content_pack import ContentPack
-from app.models.foundry import FoundryCommand, FoundryLink, FoundryWorld
+from app.models.foundry import (
+    FoundryActor,
+    FoundryCommand,
+    FoundryLink,
+    FoundryWorld,
+)
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.milestone import Milestone
 from app.models.reference_entry import ReferenceEntry
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.services import (
     foundry_link,
+    foundry_members,
     foundry_push,
     foundry_sheets,
     game_system_service,
@@ -1496,3 +1502,60 @@ async def test_stacks_of_a_consumable_keep_their_total(
 async def test_a_consumable_foundry_does_not_have_is_left_alone(db, world, redis):
     got = await play_over(db, world, [potion_row("p", 4, "Elixir")], stacks(1))
     assert got == {"p": 4}
+
+
+async def test_a_character_foundry_does_not_keep_is_kept_here(
+    api, world, db, redis, monkeypatch
+):
+    """Its controls are Foundry's only while Foundry reports on it (#1776)."""
+    page, sheet, row, character = await chosen(db, world, level=1)
+    link = await link_of(db, row, character)
+    link.last_pushed_at = NOW
+
+    async def held(*a, **k):
+        return True
+
+    monkeypatch.setattr(foundry_sheets, "_holder", held)
+
+    async def state():
+        r = await api("priya", "GET", url(world, character, "sheet"))
+        body = r.json()
+        return body["watched"], body["in_world"], body["controls_locked"]
+
+    def listed(doc, at):
+        return FoundryActor(
+            campaign_id=row.campaign_id,
+            world_id=row.id,
+            document_id=doc,
+            name=doc,
+            owners=[],
+            values={},
+            synced_at=at,
+        )
+
+    assert await state() == (True, True, True)  # no list has said otherwise
+    db.add(listed("Other", NOW - timedelta(minutes=1)))  # one from before the send
+    await db.flush()
+    assert await state() == (True, True, True)
+    db.add(listed("Another", NOW + timedelta(minutes=1)))
+    await db.flush()
+    assert await state() == (True, False, False)
+    db.add(listed(ACTOR, NOW))
+    await db.flush()
+    assert await state() == (True, True, True)
+    await foundry_members.actor_gone(db, row.id, ACTOR)
+    assert await state() == (True, False, False)
+
+    monkeypatch.setattr(foundry_sheets, "MAX_WATCHED", 0)
+    db.add(listed(ACTOR, NOW))
+    await db.flush()
+    assert await state() == (False, True, False)
+
+
+async def test_the_characters_being_played_are_watched_first(db, world, monkeypatch):
+    mine, other = world.characters["Ossian Vale"], world.characters["Wren Halloway"]
+    mine.foundry_document_id, other.foundry_document_id = "Zlast", "Afirst"
+    other.is_active = False
+    await db.flush()
+    monkeypatch.setattr(foundry_sheets, "MAX_WATCHED", 1)
+    assert await foundry_sheets.watched_ids(db, world.campaign.id) == ["Zlast"]

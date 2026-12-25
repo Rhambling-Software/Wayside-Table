@@ -94,3 +94,20 @@ async def test_hello_reconnect_after_close_is_holder_again(env, campaign, gm_use
     _, ws = await hello(env, token)
     await until(lambda: "holder" in ws.types())
     assert FAST.holder_ttl
+
+
+async def test_a_takeover_does_all_a_new_holder_does(env, campaign, gm_user):
+    """A browser that takes the link from a crashed one is a new holder like any
+    other: the recap goes, as it does on connecting (#1776)."""
+    task_a, _, task_b, ws_b = await _two(env, campaign, gm_user)
+    asked = []
+    session = env.tasks[-1].session
+
+    async def recap(ident):
+        asked.append(ident.campaign_id)
+
+    session._queue_recap = recap
+    task_a.cancel()
+    env.redis.advance(foundry_link.Timings().holder_ttl + 1)
+    await until(lambda: "holder" in ws_b.types())
+    await until(lambda: asked == [campaign.id])

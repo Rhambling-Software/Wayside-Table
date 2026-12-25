@@ -31,7 +31,9 @@
       "OtherWorld": "This campaign is paired with another world.",
       "Reconnecting": "The module is trying to reconnect to Quest Board.",
       "Forgotten": "Foundry forgot this user's pairing.",
-      "BadCodeShape": "A pairing code has 8 letters or numbers, like ABCD-EFGH."
+      "BadCodeShape": "A pairing code has 8 letters or numbers, like ABCD-EFGH.",
+      "BadCode": "Quest Board didn't take that code. This world is still paired.",
+      "Refused": "Your browser won't open a connection to Quest Board. If Foundry is on an https address, Quest Board needs one too."
     },
     "Bookmark": {
       "MacroName": "Mark this moment",
@@ -45,6 +47,10 @@
       "CharacterArrived": "Quest Board added {name} to Foundry. Give its player Owner permission so they can play it.",
       "Arrived": "Quest Board added {name}.",
       "Updated": "Quest Board updated {name}.",
+      "TakenBack": "Quest Board hid {name} from the players again.",
+      "NotUpdated": "Quest Board couldn't update {name}. Send it again from Quest Board. Details: {error}",
+      "NotTakenBack": "Quest Board couldn't hide {name} from the players. Hide it in Foundry. Details: {error}",
+      "NotShown": "Quest Board couldn't show {name}. Details: {error}",
       "Backlog": "{count} things from Quest Board arrived while the world was closed.",
       "Failed": "Quest Board couldn't add {name}. Send it again from Quest Board. Details: {error}",
       "Paired": "This world is now paired with Quest Board ({campaign}).",

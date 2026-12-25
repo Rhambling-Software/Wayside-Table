@@ -13714,12 +13714,14 @@ Returns the state of a character's link to Foundry, for the sheet page.
   "last_pushed_at": "datetime | null",
   "report": [],
   "held": false,
+  "watched": true,
+  "in_world": true,
   "controls_locked": false,
   "differs": { "count": 0, "summary": ["string"] }
 }
 ```
 
-`state` is `none` (no linked actor), `pending` (linked, no choice made yet), `linked` or `differs`. `observed_at` is in `pending`, `linked` and `differs`. `play_at`, `last_pushed_at`, `report` (at most 40 entries), `held` and `controls_locked` are in `linked` and `differs`. `differs` is in `differs` only. `old_module` is true when the module in Foundry is too old for this game system. `controls_locked` is true while a Foundry GM's browser holds the link to a linked, chosen character.
+`state` is `none` (no linked actor), `pending` (linked, no choice made yet), `linked` or `differs`. `observed_at` is in `pending`, `linked` and `differs`. `play_at`, `last_pushed_at`, `report` (at most 40 entries), `held` and `controls_locked` are in `linked` and `differs`. `differs` is in `differs` only. `old_module` is true when the module in Foundry is too old for this game system. `watched` is false for a character past the 20 Foundry reports on at a time, and `in_world` is false when the world's last list of actors, made after the last send, doesn't have it. Both are in `linked` and `differs`. `controls_locked` is true while a Foundry GM's browser holds the link to a linked, chosen character that is watched and in the world.
 
 - `403`: `"Only a GM or the character's player can do that."`
 - `404`: `"Character not found"`

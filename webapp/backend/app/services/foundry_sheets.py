@@ -271,8 +271,8 @@ async def state(
     """``GET .../foundry/sheet``. ``state`` is ``none`` (nothing to show or
     not linked), ``pending`` (linked on Members, no choice yet), ``linked`` or
     ``differs``. ``controls_locked`` is true while a holder is connected and
-    the character is linked and chosen (the sheet's hot controls are
-    Foundry's, D369)."""
+    the character is linked, chosen, watched and in the world (the sheet's hot
+    controls are Foundry's, D369)."""
     character = await _character(db, campaign_id, character_id)
     if not await _may(db, campaign_id, character, user):
         raise SheetFoundryError(403, MSG_NOT_YOURS)
@@ -327,7 +327,15 @@ async def state(
     out["held"] = (out["state"] == "differs" and _is_held(link)) or _verify_expired(
         link, utcnow()
     )
-    out["controls_locked"] = bool(connected)
+    from app.services import foundry_members
+
+    out["watched"] = character.foundry_document_id in await watched_ids(db, campaign_id)
+    out["in_world"] = await foundry_members.in_world(
+        db, campaign_id, character.foundry_document_id, since=link.last_pushed_at
+    )
+    # Foundry's only while it keeps them: a character it doesn't report on is
+    # kept here (#1776).
+    out["controls_locked"] = bool(connected) and out["watched"] and out["in_world"]
     if out["state"] == "differs":
         lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
         out["differs"] = {"count": len(lines), "summary": summarise(lines)}
@@ -1169,13 +1177,17 @@ def watch_frame(
 
 
 async def watched_ids(db: AsyncSession, campaign_id: uuid.UUID) -> list[str]:
+    """The actors the module reports on, 20 at most: the characters being
+    played now before the ones put aside."""
     rows = await db.scalars(
         select(CampaignCharacter.foundry_document_id)
         .where(
             CampaignCharacter.campaign_id == campaign_id,
             CampaignCharacter.foundry_document_id.is_not(None),
         )
-        .order_by(CampaignCharacter.foundry_document_id)
+        .order_by(
+            CampaignCharacter.is_active.desc(), CampaignCharacter.foundry_document_id
+        )
     )
     return [r for r in rows if r][:MAX_WATCHED]
 

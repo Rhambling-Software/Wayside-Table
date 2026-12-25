@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createLink } from "../scripts/link.js";
 import { createApplier, sceneEvent } from "../scripts/apply.js";
 import { createWhispers, DOWN_AFTER_MS } from "../scripts/whispers.js";
@@ -450,4 +451,28 @@ test("create applies only allowlisted keys and our own flag scope", async () => 
   assert.equal(d.flags["quest-board"].command, "c-allow");
   assert.equal(d.flags["quest-board"].link, "L-allow");
   assert.equal(d.flags["quest-board"].extra, undefined);
+});
+
+test("a whisper says what was done, not always that something was added (#1776)", async () => {
+  const cases = [
+    [{ kind: "show_journal", ok: true, created: true }, ["Arrived"]],
+    [{ kind: "show_journal", ok: true, created: false }, ["Updated"]],
+    [{ kind: "update_actor", ok: true, created: true }, ["Arrived"]],
+    [{ kind: "show_journal", ok: true, revoke: true, created: false }, ["TakenBack"]],
+    [{ kind: "create_actor", ok: true, duplicate: true, created: false }, []],
+    [{ kind: "create_actor", ok: false, error: "x" }, ["Failed"]],
+    [{ kind: "update_journal", ok: false, error: "x" }, ["NotUpdated"]],
+    [{ kind: "set_play", ok: false, error: "x" }, ["NotUpdated"]],
+    [{ kind: "view_scene", ok: false, error: "x" }, ["NotShown"]],
+    [{ kind: "show_journal", ok: false, revoke: true, error: "x" }, ["NotTakenBack"]],
+  ];
+  const strings = JSON.parse(readFileSync(new URL("../lang/en.json", import.meta.url), "utf8")).QUESTBOARD.Whisper;
+  for (const [result, want] of cases) {
+    const e = whisperEnv();
+    e.w.result({ name: "The warrant", ...result });
+    e.fire();
+    await flushed();
+    assert.deepEqual(e.msgs.map((m) => m.content.split("|")[0]), want, JSON.stringify(result));
+    for (const key of want) assert.ok(strings[key], key);
+  }
 });

@@ -242,3 +242,26 @@ async def test_a_claimed_placement_without_a_scene_is_not_believed(
     done = await finish(db, await only_command(db, ready), "actor-1", placed=True)
     assert done.result["placed"] is False
     assert "scene_id" not in done.result
+
+
+async def test_a_send_already_with_foundry_is_not_said_to_be_on_the_map(
+    db, ready, gm_user, gm_client, env
+):
+    """It went out without the token, and the module knows it by its id (#1776)."""
+    await play(db, ready, gm_user)
+    await open_world(env, ready)
+    run = await npc_run(db, ready)
+    await push(gm_client, ready, "generation_result", run.id)
+    cmd = await only_command(db, ready)
+    for status in ("sent", "queued"):  # and one that came back unanswered
+        cmd.status, cmd.attempts = status, 1
+        await db.flush()
+        r = await push(gm_client, ready, "generation_result", run.id, **LIVE)
+        assert r.status_code == 409
+        assert r.json() == {"detail": foundry_push.MSG_STILL_ADDING}
+    cmd.attempts = 0
+    await db.flush()
+    r = await push(gm_client, ready, "generation_result", run.id, **LIVE)
+    assert r.status_code == 200
+    await db.refresh(cmd)
+    assert cmd.payload["place_token"] is True

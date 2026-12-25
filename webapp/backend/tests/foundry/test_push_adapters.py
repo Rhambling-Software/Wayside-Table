@@ -323,3 +323,26 @@ def test_compendium_ref_needs_a_foundry_npc():
     )
     assert adapter.compendium_ref({**ok, "id": ""}, {"foundry_type": "npc"}) is None
     assert adapter.compendium_ref({}, {}) is None
+
+
+@pytest.mark.parametrize("system", ["pf2e", "dnd5e"])
+def test_what_a_stat_row_says_after_its_number_is_kept(system):
+    """#1776: the field takes the number, the notes keep the row, on the side
+    the row is for."""
+    from app.foundry.adapters import adapter_for
+
+    def notes(visibility, value="115, regeneration 20 (deactivated by acid)"):
+        row = {"label": "HP", "value": value, "visibility": visibility}
+        doc = adapter_for(system).npc_actor(NpcSource(name="Troll", sidebar=[row]))
+        assert doc["system"]["attributes"]["hp"]["max"] == 115
+        details = doc["system"].get("details") or {}
+        if system == "pf2e":
+            return details.get("publicNotes", ""), details.get("privateNotes", "")
+        bio = details.get("biography") or {}
+        return bio.get("public", ""), bio.get("value", "")
+
+    public, _ = notes("public")
+    assert "regeneration 20" in public
+    public, private = notes("gm")
+    assert "regeneration 20" not in public and "regeneration 20" in private
+    assert "115" not in "".join(notes("public", "115"))

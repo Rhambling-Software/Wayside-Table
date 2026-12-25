@@ -111,6 +111,12 @@ def _as_int(value: Any) -> int | None:
     return None
 
 
+def only_a_number(text: str) -> bool:
+    """Whether a row's value is its number and nothing else: "115" is, "115,
+    regeneration 20" isn't."""
+    return re.fullmatch(r"\s*[-+]?\d+\s*\.?\s*", text) is not None
+
+
 def first_number(text: Any) -> int | None:
     """The first whole number in *text* ("25 feet, fly 40 feet" is 25)."""
     if isinstance(text, (int, float)) and not isinstance(text, bool):
@@ -407,7 +413,10 @@ class Pf2eAdapter:
                     values[key] = parsed
                     if row.get("visibility") == "gm":
                         gm_keys.add(key)
-                    continue
+                    # The field takes the number. A row that says more goes to
+                    # the notes as well, whole (#1776); Speed has its own rest.
+                    if key in ("speed", "size") or only_a_number(text):
+                        continue
             (private_rows if row.get("visibility") == "gm" else public_rows).append(
                 _row(label, text)
             )

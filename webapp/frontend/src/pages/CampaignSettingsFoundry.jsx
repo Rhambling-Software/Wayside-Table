@@ -70,6 +70,8 @@ const SAYS = {
   failed: (name, error) => `Foundry couldn\u2019t add ${name}: ${error}`,
   expired:
     "Quest Board waited 14 days for the world to open, so it didn\u2019t send it. Send it again from its page.",
+  // A handout waits 10 minutes, not 14 days (#1776).
+  notShown: "Foundry didn\u2019t open in time, so the handout wasn\u2019t updated there. Show it again from Quest Board.",
   mismatch: (game, system) =>
     `This campaign plays ${game}, but the paired world runs ${system}. Sending to Foundry is off until they match.`,
 };
@@ -355,7 +357,9 @@ function Failures({ campaignId, count }) {
         <li key={c.id} className="fdy__pair fdy__pair--fail">
           <Icon name="warning" />
           <span className="fdy__who">
-            {c.error_code === "expired" ? `${c.label} \u00b7 ${SAYS.expired}` : SAYS.failed(c.label, c.error)}
+            {c.error_code === "expired"
+              ? `${c.label} \u00b7 ${c.kind === "show_journal" ? SAYS.notShown : SAYS.expired}`
+              : SAYS.failed(c.label, c.error)}
           </span>
         </li>
       ))}

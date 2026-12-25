@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.foundry import FoundryCommand, FoundryWorld
@@ -246,6 +247,17 @@ async def unpair(db: AsyncSession, scene: Scene) -> None:
     await db.refresh(scene)
 
 
+async def clear_pairings(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """The world is unpaired: no scene, in the trash or out of it, stands for
+    one of its maps any longer. The caller commits."""
+    await db.execute(
+        update(Scene)
+        .where(Scene.campaign_id == campaign_id, Scene.foundry_scene_id.is_not(None))
+        .values(foundry_scene_id=None, foundry_scene_name=None)
+        .execution_options(synchronize_session="fetch")
+    )
+
+
 # ── Showing the map to the GM ───────────────────────────────────────────────
 
 
@@ -296,6 +308,11 @@ async def queue_view(
             expires_at=now + VIEW_LIFETIME,
         )
     )
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Another GM opened the scene in the same moment: theirs is on its way.
+        await db.rollback()
+        return True
     await foundry_push.publish_nudge(redis, campaign_id)
     return True

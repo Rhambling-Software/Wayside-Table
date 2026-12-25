@@ -353,3 +353,14 @@ describe("a send nobody answers (#1747)", () => {
     expect(screen.queryByRole("button", { name: SAYS.checkAgain })).toBeNull();
   });
 });
+
+test("says when Foundry isn’t keeping this character up to date (#1776)", async () => {
+  ask({ state: "linked", can_send: true, connected: true, watched: true, in_world: false });
+  const { unmount } = draw();
+  expect(await screen.findByText(SAYS.notInWorld)).toBeInTheDocument();
+  expect(screen.queryByText(SAYS.controlsLocked)).toBeNull();
+  unmount();
+  ask({ state: "linked", can_send: true, connected: true, watched: false, in_world: true });
+  draw();
+  expect(await screen.findByText(SAYS.notWatched)).toBeInTheDocument();
+});

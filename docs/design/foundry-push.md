@@ -127,6 +127,10 @@ queued ──the GM cancels──▶ cancelled
 - **Retry:** a `sent` command with no result within 60 s goes back to `queued`.
   So does every `sent` command of a holder that closes. After 5 attempts it is
   `failed`, with `error_code "no_answer"`.
+- **After no answer (#1776):** a command that went out and then failed with
+  `no_answer` or `expired` may have been applied. A late answer is still taken,
+  and sending the source again names the same link and goes as an update, which
+  the module turns into a create if it finds nothing: never a second document.
 - **Expiry:** a command not done within 14 days fails with `expired`. D335
   queues for a closed world, but not forever. A daily Beat task does it.
 - **Order:** commands go oldest first, at most 10 in flight per campaign.
@@ -173,11 +177,14 @@ A result commits the command and the link in one transaction:
 
 `ChatMessage.create({content, whisper: ChatMessage.getWhisperRecipients("GM")})`,
 sent only by the holder's browser, so one message reaches all GMs. Never sent to
-players. Proposed strings (`QUESTBOARD.Whisper.*`), for wording review:
+players. The strings are `QUESTBOARD.Whisper.*` in `lang/en.json`:
 - **Arrived:** "{name} was added from Quest Board." (create_actor done)
 - **Updated:** "{name} was updated from Quest Board." (update_actor done)
 - **Backlog:** "{count} things from Quest Board arrived while the world was closed." When the holder drains more than one command that waited longer than a minute, those get this one whisper instead of one each.
 - **Failed:** "{name} couldn't be added from Quest Board: {error}"
+- **By what was done (#1776):** a handout taken back, an update that failed, a
+  map that couldn't be shown and a handout that couldn't be hidden each have a
+  line of their own, and a command answered a second time says nothing.
 - **Paired:** "This world is now paired with Quest Board ({campaign})." (after `paired`)
 - **Unpaired:** "This world is no longer paired with Quest Board." (on 4401 `unpaired`)
 - **Down:** "Quest Board has been out of reach for {minutes} minutes. Things sent from it will wait until it's back." Once, after 5 minutes of not connected while this browser was the holder; not repeated until it reconnects.

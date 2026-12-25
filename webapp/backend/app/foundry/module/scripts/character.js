@@ -206,7 +206,10 @@ export function createCharacters(deps) {
     const actor = getActor(id);
     if (!actor) return null;
     const frame = { type: "event", name: "character_build", data: { id, actor: readActor(actor, buildSpec, getProperty) } };
-    if (bytes(frame) > BUILD_FRAME_BYTES) return null; // too large to report
+    if (bytes(frame) > BUILD_FRAME_BYTES) {
+      log.debug("quest-board | a character's build is too large to report");
+      return null;
+    }
     return frame;
   }
 
@@ -261,6 +264,13 @@ export function createCharacters(deps) {
       watched = new Set(actors.map((a) => a.id));
       // A full snapshot of every watched actor, hooks or not: it covers the
       // time between sessions and a world nobody had open.
+      // An actor deleted while nobody was connected is said to be gone now:
+      // its delete hook had no one to tell (#1776).
+      for (const id of [...watched]) {
+        if (getActor(id)) continue;
+        watched.delete(id);
+        send({ type: "event", name: "character_gone", data: { id } });
+      }
       for (const f of playFrames([...watched])) send(f);
       for (const id of watched) {
         const b = buildFrame(id);

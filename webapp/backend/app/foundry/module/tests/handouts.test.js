@@ -149,7 +149,7 @@ test("a show that fails is not reported", async () => {
 // ── Quest Board -> Foundry: show_journal ────────────────────────────────────
 
 function world() {
-  const w = { journals: [], shown: [], n: 0 };
+  const w = { journals: [], shown: [], added: [], n: 0 };
   const mk = (data) => {
     const j = { id: `J${++w.n}`, uuid: `JournalEntry.J${w.n}`, ...data, pages: [] };
     j.pages = (data.pages ?? []).map((p, i) => {
@@ -180,7 +180,11 @@ function world() {
       }
       return j;
     },
-    showJournal: async (j, users) => w.shown.push({ id: j.id, users }),
+    createPage: async (j, page) => { w.added.push(page); j.pages.push(page); },
+    showJournal: async (j, users) => {
+      if (w.failShow) throw new Error("socket lost");
+      w.shown.push({ id: j.id, users });
+    },
     log: { debug() {} },
   });
   return w;
@@ -301,4 +305,47 @@ test("an unknown player list or a world that cannot show is refused", async () =
   const w = world();
   const r = await w.applier.apply({ id: "c1", kind: "show_journal", payload: body({ show_users: ["bad id"] }) });
   assert.equal(r.ok, false);
+});
+
+test("a handout made but not shown is shown when it is sent again, and then never twice (#1776)", async () => {
+  for (const second of [false, true]) {
+    const w = world();
+    if (second) await w.applier.apply({ id: "c0", kind: "show_journal", payload: body() }); // so c1 is an update
+    w.shown.length = 0;
+    w.failShow = true;
+    const lost = await w.applier.apply({ id: "c1", kind: "show_journal", payload: body() });
+    assert.equal(lost.ok, false);
+    w.failShow = false;
+    const again = await w.applier.apply({ id: "c1", kind: "show_journal", payload: body() });
+    assert.equal(again.ok, true);
+    assert.equal(w.shown.length, 1);
+    await w.applier.apply({ id: "c1", kind: "show_journal", payload: body() });
+    assert.equal(w.shown.length, 1);
+    assert.equal(w.journals.length, 1);
+    assert.equal(w.journals[0].flags["quest-board"].link, "L1");
+  }
+});
+
+test("a page the GM wrote in a handout's journal is never written over (#1776)", async () => {
+  const w = world();
+  await w.applier.apply({ id: "c1", kind: "show_journal", payload: body() });
+  const mine = { name: "My notes", flags: {}, text: { content: "keep me" }, update: async (p) => Object.assign(mine, p) };
+  w.journals[0].pages = [mine];
+  const r = await w.applier.apply({ id: "c2", kind: "show_journal", payload: body() });
+  assert.equal(r.ok, true);
+  assert.equal(mine.name, "My notes");
+  assert.equal(mine.text.content, "keep me");
+  assert.equal(w.added.length, 1);
+  assert.equal(w.added[0].name, "The warrant");
+});
+
+test("a handout made before the page flag is found by its old name", async () => {
+  const w = world();
+  await w.applier.apply({ id: "c1", kind: "show_journal", payload: body() });
+  delete w.journals[0].pages[0].flags;
+  const renamed = body({ document: { ...doc({ default: 2, users: {} }), name: "The second warrant" } });
+  await w.applier.apply({ id: "c2", kind: "show_journal", payload: renamed });
+  assert.equal(w.journals[0].pages.length, 1);
+  assert.equal(w.journals[0].pages[0].name, "The second warrant");
+  assert.equal(w.added.length, 0);
 });

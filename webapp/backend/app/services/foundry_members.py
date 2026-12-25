@@ -1059,6 +1059,32 @@ async def clear_links(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     await db.execute(delete(FoundryUser).where(FoundryUser.campaign_id == campaign_id))
 
 
+async def in_world(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    document_id: str,
+    since: datetime | None = None,
+) -> bool:
+    """Whether the paired world still has this actor, as its last list says.
+    True while no list says otherwise: there is none, or none since *since*
+    (an actor just made is in the next one)."""
+    listed = select(FoundryActor.id).where(FoundryActor.campaign_id == campaign_id)
+    if await db.scalar(listed.where(FoundryActor.document_id == document_id).limit(1)):
+        return True
+    if since is not None:
+        listed = listed.where(FoundryActor.synced_at > since)
+    return await db.scalar(listed.limit(1)) is None
+
+
+async def actor_gone(db: AsyncSession, world_id: uuid.UUID, document_id: str) -> None:
+    """The module says an actor was deleted. The caller commits."""
+    await db.execute(
+        delete(FoundryActor).where(
+            FoundryActor.world_id == world_id, FoundryActor.document_id == document_id
+        )
+    )
+
+
 async def snapshot_rows(db: AsyncSession, campaign_id: uuid.UUID) -> list[FoundryActor]:
     return list(
         (

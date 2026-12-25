@@ -918,3 +918,65 @@ async def test_linking_another_actor_ends_what_was_on_its_way(api, world, db, re
     )
     await db.refresh(character)
     assert character.foundry_document_id is None
+
+
+# ── Smaller faults (#1776) ───────────────────────────────────────────────────
+
+
+async def test_an_old_suggestion_never_takes_an_item_from_who_holds_it_now(
+    api, world, db, redis
+):
+    page, sheet, row, character = await linked(db, world)
+    wren = world.characters["Wren Halloway"]
+    line = LootEntry(
+        campaign_id=world.campaign.id,
+        name="Ring of Feather Falling",
+        qty=1,
+        holder_kind="character",
+        holder_character_id=character.id,
+        foundry_item_id="RING1",
+    )
+    db.add(line)
+    await db.flush()
+    await report(db, row, actor_with())
+    [old] = [s for s in await suggestions(db, character) if s.kind == "removed"]
+    old_id = old.id
+    line.holder_character_id = wren.id
+    await db.flush()
+    r = await api(
+        "dana",
+        "POST",
+        ledger_url(world, f"foundry/suggestions/{old_id}/accept"),
+        json={},
+    )
+    assert r.status_code == 409
+    assert r.json() == {"detail": foundry_ledger.MSG_MOVED_ON}
+    await db.refresh(line)
+    assert line.deleted_at is None and line.holder_character_id == wren.id
+    left = [s.kind for s in await suggestions(db, character)]
+    assert "removed" not in left
+
+
+async def test_items_past_the_limit_are_said(api, world, db, redis, monkeypatch):
+    monkeypatch.setattr(foundry_ledger, "MAX_LOOT", 2)
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    ids = [await _idol(api, world, character, name=f"Idol {n}") for n in range(3)]
+
+    async def sent():
+        await foundry_ledger.flush(db, redis, character.id, now=NOW)
+        cmd = await ledger_command(db, character)
+        assert len(cmd.payload["ledger"]["loot"]["entries"]) == 2
+        await foundry_push.apply_result(
+            db,
+            world.campaign.id,
+            cmd.id,
+            {"ok": True, "result": {"document_id": ACTOR, "loot": {"items": {}}}},
+            NOW,
+        )
+        return await foundry_ledger.problem_for(db, world.campaign.id, character.id)
+
+    assert "1 more isn't in Foundry" in await sent()
+    r = await api("dana", "DELETE", ledger_url(world, f"loot/{ids[0]}"))
+    assert r.status_code in (200, 204), r.text
+    assert await sent() is None

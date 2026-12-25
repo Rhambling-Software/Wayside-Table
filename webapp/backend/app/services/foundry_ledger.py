@@ -44,6 +44,7 @@ Three flows, all for a character whose Foundry link is chosen (not pending):
      "loot_sent": {entry id: qty},
      "loot_failures": 0,
      "carried": [...],           # what Foundry last reported carrying
+     "left_out": 3,              # items past the 100 a send can carry
      "problem": "..."}           # why the last ledger command failed
 """
 
@@ -85,6 +86,7 @@ MAX_SUGGESTIONS = 200
 
 MSG_NOT_FOUND = "That suggestion isn't there anymore."
 MSG_DECIDED = "Someone has already decided that suggestion."
+MSG_MOVED_ON = "Someone else holds that item now, so the suggestion is gone."
 MSG_BAD_ACTION = "That isn't something this suggestion can do."
 
 _FLUSH = "qb_foundry_ledger_flush"
@@ -334,7 +336,8 @@ async def _loot_payload(
     campaign = await db.get(Campaign, character.campaign_id)
     sent = state.get("loot_sent") or {}
     entries = []
-    for line in (await _held_lines(db, character.campaign_id, character.id))[:MAX_LOOT]:
+    held = await _held_lines(db, character.campaign_id, character.id)
+    for line in held[:MAX_LOOT]:
         key = str(line.id)
         qty = max(1, int(line.qty or 1))
         prior = sent.get(key)
@@ -349,6 +352,8 @@ async def _loot_payload(
         )
     packs = L.LOOT_PACKS.get(system, {})
     return {
+        # Not read by the module: what the answer tells the GM (``on_result``).
+        "left_out": max(0, len(held) - MAX_LOOT),
         "entries": entries,
         "packs": packs.get(_rules(campaign) if system == "dnd5e" else "", []),
         "fallback_type": L.FALLBACK_TYPE.get(system, "loot"),
@@ -534,6 +539,10 @@ async def on_result(
             if isinstance(made, dict):
                 await _remember_items(db, cmd, made)
             state["loot_failures"] = 0
+            if loot.get("left_out"):
+                state["left_out"] = int(loot["left_out"])
+            else:
+                state.pop("left_out", None)
     else:
         state["problem"] = (cmd.error or "Foundry could not make that change.")[:300]
         if isinstance(ledger.get("coins_cp"), int) and carried:
@@ -998,7 +1007,17 @@ async def problem_for(
     found = await _chosen(db, campaign_id, character_id)
     if found is None:
         return None
-    return _state(found[2]).get("problem")
+    state = _state(found[2])
+    if state.get("problem"):
+        return state["problem"]
+    left_out = state.get("left_out")
+    if not left_out:
+        return None
+    rest = "1 more isn't" if left_out == 1 else f"{left_out} more aren't"
+    return (
+        f"Foundry holds the first {MAX_LOOT} of this character's ledger items. "
+        f"{rest} in Foundry."
+    )
 
 
 async def _suggestion(
@@ -1087,10 +1106,17 @@ async def accept(
         await db.commit()
         return {"status": "accepted", "loot_entry_id": line.id}
     line = await db.get(LootEntry, row.loot_entry_id) if row.loot_entry_id else None
-    if line is None or line.campaign_id != campaign_id:
+    if line is None or line.campaign_id != campaign_id or line.deleted_at is not None:
         await db.delete(row)
         await db.commit()
         raise LedgerSyncError(404, MSG_NOT_FOUND)
+    # The suggestion is about the item as this character held it. Given to
+    # someone else since, it is not theirs to lose (#1776).
+    holder = row.from_character_id if row.kind == "moved" else row.character_id
+    if line.holder_kind != HOLDER_CHARACTER or line.holder_character_id != holder:
+        await db.delete(row)
+        await db.commit()
+        raise LedgerSyncError(409, MSG_MOVED_ON)
     row.status = "accepted"
     row.decided_at = utcnow()
     row.decided_by_id = user.id

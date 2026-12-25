@@ -38,6 +38,7 @@ from app.foundry.adapters.pf2e import (
     _set,
     _whole,
     safe_img,
+    only_a_number,
 )
 from app.reference.sanitize import clean_html
 
@@ -323,6 +324,16 @@ def parse_creature_type(text: str) -> tuple[str, str, str]:
     if key in CREATURE_TYPES:
         return key, subtype, ""
     return "", subtype, text.strip()
+
+
+def _says_no_more(key: str, text: str) -> bool:
+    """Whether the field holds all of a row whose value it took. What is left
+    of a speed or a creature type is kept where those are read."""
+    if key in ("speed", "size", "creature_type"):
+        return True
+    if key == "challenge_rating":
+        return re.fullmatch(r"\s*\d+(\s*/\s*\d+|\.\d+)?\s*", text) is not None
+    return only_a_number(text)
 
 
 def _sidebar_value(key: str, text: str) -> Any | None:
@@ -717,7 +728,10 @@ class Dnd5eAdapter:
                     values[key] = parsed
                     if gm_row:
                         gm_keys.add(key)
-                    continue
+                    # The field takes the value. A row that says more goes to
+                    # the notes as well, whole (#1776).
+                    if _says_no_more(key, text):
+                        continue
             (private_rows if gm_row else public_rows).append(_row(label, text))
 
         system: dict[str, Any] = {}

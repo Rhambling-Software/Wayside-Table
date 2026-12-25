@@ -453,7 +453,20 @@ when a character is added to the campaign's linked set.
   An item that is added or deleted marks both: a potion more or fewer is a
   change of build, while a count that moved is play alone (#1770).
 - `deleteActor`: tells the server (`character_gone`), which marks the link
-  "not in the world" (the existing wording), and stops watching.
+  "not in the world" (the existing wording), and stops watching. An actor on
+  the watch list that the world doesn't have is reported the same way, which
+  covers one deleted while no GM was connected (#1776).
+
+**Who is watched (#1776).** Of more than 20 linked characters, the ones being
+played come first. The sheet of a linked character that isn't watched, or that
+isn't in the world, says so and keeps its own hot controls: they are locked only
+while Foundry really reports on it.
+
+**Pointing a character at another actor** ends everything that belonged to the
+old one: the sheet's choice is asked about again, waiting commands are
+cancelled, and the party ledger starts again from the new actor's coins. Items
+the ledger put on the old actor stay on it, as everything in Foundry does when
+a link ends. The GM removes them there.
 
 **Batching and throttling.** A dirty actor is flushed after **2 s of quiet**
 (trailing debounce, per actor) and at most once every **2 s per actor**; one

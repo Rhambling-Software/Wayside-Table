@@ -921,3 +921,120 @@ async def test_sidebar_rows_go_by_an_allowlist(db, ready, gm_client):
         "Legacy weird",
     ):
         assert gone not in everything
+
+
+# ── Small faults in the queue (#1776) ────────────────────────────────────────
+
+
+async def _give_up(db, cmd, code="no_answer"):
+    cmd.status, cmd.error_code, cmd.attempts = "failed", code, 5
+    cmd.created_at = NOW - timedelta(hours=1)
+    await db.flush()
+
+
+@pytest.mark.parametrize("code", ["no_answer", "expired"])
+async def test_an_answer_after_quest_board_gave_up_is_still_taken(
+    db, ready, gm_client, code
+):
+    run = await npc_run(db, ready)
+    await push(gm_client, ready, "generation_result", run.id)
+    cmd = await only_command(db, ready)
+    await _give_up(db, cmd, code)
+    assert (await finish(db, cmd, "actor-1")).status == "done"
+    assert (await db.scalar(select(FoundryLink.document_id))) == "actor-1"
+
+
+async def test_a_command_that_expired_unsent_takes_no_answer(db, ready, gm_client):
+    run = await npc_run(db, ready)
+    await push(gm_client, ready, "generation_result", run.id)
+    cmd = await only_command(db, ready)
+    await _give_up(db, cmd, "expired")
+    cmd.attempts = 0
+    await db.flush()
+    assert await finish(db, cmd, "actor-1") is None
+
+
+async def test_trying_again_after_no_answer_names_the_same_document(
+    db, ready, gm_client
+):
+    """Foundry may have made it: a create under a new link would be a second."""
+    run = await npc_run(db, ready)
+    await push(gm_client, ready, "generation_result", run.id)
+    first = await only_command(db, ready)
+    link = first.payload["document"]["flags"]["quest-board"]["link"]
+    await _give_up(db, first)
+    r = await push(gm_client, ready, "generation_result", run.id)
+    assert r.status_code == 202
+    again = (
+        await db.execute(select(FoundryCommand).where(FoundryCommand.id != first.id))
+    ).scalar_one()
+    assert again.kind == "update_actor" and again.payload["document_id"] == link
+    assert again.payload["document"]["flags"]["quest-board"]["link"] == link
+
+
+async def test_trying_again_after_a_refusal_is_a_new_document(db, ready, gm_client):
+    run = await npc_run(db, ready)
+    await push(gm_client, ready, "generation_result", run.id)
+    first = await only_command(db, ready)
+    await _give_up(db, first, "foundry_error")
+    await push(gm_client, ready, "generation_result", run.id)
+    again = (
+        await db.execute(select(FoundryCommand).where(FoundryCommand.id != first.id))
+    ).scalar_one()
+    assert again.kind == "create_actor"
+
+
+async def test_a_failure_goes_from_the_list_once_the_thing_is_sent(
+    db, ready, gm_client
+):
+    run, other = await npc_run(db, ready), await npc_run(db, ready, name="Second")
+    await push(gm_client, ready, "generation_result", other.id)
+    await _give_up(db, await only_command(db, ready), "foundry_error")
+    await push(gm_client, ready, "generation_result", run.id)
+    first = (
+        await db.execute(
+            select(FoundryCommand).where(FoundryCommand.source_id == run.id)
+        )
+    ).scalar_one()
+    await _give_up(db, first, "foundry_error")
+    listed = "/commands?status=recent"
+
+    async def failed():
+        body = (await gm_client.get(url(ready, listed))).json()
+        return sorted(c["label"] for c in body["commands"] if c["status"] == "failed")
+
+    assert await failed() == ["Aldous Pellow", "Second"]
+    await push(gm_client, ready, "generation_result", run.id)
+    assert await failed() == ["Aldous Pellow", "Second"]  # sent, not there yet
+    second = (
+        await db.execute(
+            select(FoundryCommand).where(
+                FoundryCommand.source_id == run.id, FoundryCommand.id != first.id
+            )
+        )
+    ).scalar_one()
+    await finish(db, second)
+    assert await failed() == ["Second"]
+
+
+async def test_a_map_that_was_not_shown_is_not_a_failure_to_act_on(
+    db, ready, gm_client
+):
+    db.add(
+        FoundryCommand(
+            campaign_id=ready.id,
+            kind="view_scene",
+            payload={"scene_id": "M1"},
+            source_type="scene",
+            source_id=uuid.uuid4(),
+            source_index=0,
+            label="The coast road",
+            status="failed",
+            error_code="expired",
+            created_at=NOW,
+            expires_at=NOW,
+        )
+    )
+    await db.flush()
+    body = (await gm_client.get(url(ready, "/commands?status=recent"))).json()
+    assert body["commands"] == []

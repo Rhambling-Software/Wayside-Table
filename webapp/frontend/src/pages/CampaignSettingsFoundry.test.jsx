@@ -417,6 +417,17 @@ describe("Foundry · recent failures", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/couldn’t be added/)).not.toBeInTheDocument();
   });
+
+  it("an expired handout waited minutes, and says so (#1776)", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected());
+    commandsAre({
+      recent: [cmd({ kind: "show_journal", label: "The warrant", status: "failed", error_code: "expired", error: "x", done_at: hoursAgo(1) })],
+    });
+    renderPage();
+    await paired();
+    expect(await screen.findByText(/^The warrant · Foundry didn’t open in time/)).toBeInTheDocument();
+    expect(screen.queryByText(/14 days/)).not.toBeInTheDocument();
+  });
 });
 
 describe("Foundry · the generic fallback (#10)", () => {

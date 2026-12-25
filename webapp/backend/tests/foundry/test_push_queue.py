@@ -211,7 +211,7 @@ async def test_expiry_fails_queued_and_sent_with_a_reason(db, campaign):
     for cmd in (queued, sent):
         await fresh(db, cmd)
         assert (cmd.status, cmd.error_code) == ("failed", "expired")
-        assert "14 days" in cmd.error and cmd.done_at == past
+        assert cmd.error == foundry_push.MSG_EXPIRED and cmd.done_at == past
     assert (await fresh(db, live)).status == "queued"
     assert (await fresh(db, done)).status == "done"
 

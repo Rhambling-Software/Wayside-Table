@@ -768,3 +768,43 @@ async def test_a_finished_view_makes_no_link(
     )
     assert done.status == "done"
     assert (await db.scalar(select(FoundryLink.id))) is None
+
+
+async def test_unpairing_the_world_forgets_its_maps(db, campaign, world_open):
+    """The next world has none of them (#1776)."""
+    scene = await make_scene(
+        db,
+        campaign,
+        "The coast road",
+        foundry_scene_id="Map1coast",
+        foundry_scene_name="Coast",
+    )
+    await foundry_link.unpair_world(db, campaign.id)
+    await db.refresh(scene)
+    assert (scene.foundry_scene_id, scene.foundry_scene_name) == (None, None)
+
+
+async def test_two_gms_opening_a_scene_at_once_is_no_error(
+    db, env, campaign, gm_user, world_open, monkeypatch
+):
+    scene = await make_scene(
+        db, campaign, "The coast road", foundry_scene_id="Map1coast"
+    )
+    args = (db, env.redis, campaign.id, scene, gm_user.id)
+
+    async def none(*a, **k):
+        return None
+
+    async def beaten():
+        raise IntegrityError("insert", {}, Exception("uq_foundry_commands_active"))
+
+    monkeypatch.setattr(foundry_push, "_active_command", none)
+    monkeypatch.setattr(db, "commit", beaten)
+    rolled = []
+
+    async def rollback():
+        rolled.append(1)
+
+    monkeypatch.setattr(db, "rollback", rollback)
+    assert await foundry_scenes.queue_view(*args) is True
+    assert rolled

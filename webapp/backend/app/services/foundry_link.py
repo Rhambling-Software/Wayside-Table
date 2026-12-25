@@ -38,6 +38,7 @@ from urllib.parse import urlparse
 
 from redis.exceptions import RedisError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.websockets import WebSocketDisconnect
 
@@ -202,6 +203,8 @@ async def unpair_world(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     # What was waiting for this world is not for the next one (links go with
     # the world, by cascade).
     await foundry_push.cancel_all_for_unpair(db, campaign_id, _utcnow())
+    # Its scenes were paired with the old world's maps (#1776).
+    await foundry_scenes.clear_pairings(db, campaign_id)
     # The characters' links to the old world's actors (its snapshot cascades).
     await foundry_members.clear_links(db, campaign_id)
     # A combat it was running has nobody left to end it (#1640).
@@ -622,34 +625,34 @@ class FoundrySession:
             if not still_gm:
                 bad = True
             else:
-                existing = (
-                    await db.execute(
-                        select(FoundryWorld).where(
-                            FoundryWorld.campaign_id == campaign.id
-                        )
-                    )
-                ).scalar_one_or_none()
-                if existing is not None and existing.world_id != world["id"]:
+                now = self._now()
+                paired_world = select(FoundryWorld).where(
+                    FoundryWorld.campaign_id == campaign.id
+                )
+                existing = (await db.execute(paired_world)).scalar_one_or_none()
+                if existing is None:
+                    try:
+                        async with db.begin_nested():
+                            existing = FoundryWorld(
+                                campaign_id=campaign.id,
+                                world_id=world["id"],
+                                world_title=world["title"],
+                                system_id=world["system_id"],
+                                system_version=world["system_version"],
+                                core_version=world["core_version"],
+                                module_version=module_version,
+                                paired_at=now,
+                                paired_by_user_id=spent["user_id"],
+                            )
+                            db.add(existing)
+                    except IntegrityError:
+                        # Another GM paired the campaign in the same moment.
+                        existing = (await db.execute(paired_world)).scalar_one()
+                if existing.world_id != world["id"]:
                     other_title = existing.world_title
                 else:
                     other_title = None
-                    now = self._now()
-                    if existing is None:
-                        existing = FoundryWorld(
-                            campaign_id=campaign.id,
-                            world_id=world["id"],
-                            world_title=world["title"],
-                            system_id=world["system_id"],
-                            system_version=world["system_version"],
-                            core_version=world["core_version"],
-                            module_version=module_version,
-                            paired_at=now,
-                            paired_by_user_id=spent["user_id"],
-                        )
-                        db.add(existing)
-                        await db.flush()
-                    else:
-                        self._apply_world(existing, world, module_version)
+                    self._apply_world(existing, world, module_version)
                     # The origin is bound here, by a GM's pairing code, and
                     # nowhere else (#1428): a later socket cannot move it.
                     bound = foundry_members.socket_origin(self.origin)
@@ -811,11 +814,7 @@ class FoundrySession:
 
     async def _serve(self, ident: _Ident) -> None:
         if await self._try_hold(ident):
-            await self._announce_holder()
-            await self._ask_for_actors(ident)
-            await self._send_watch(ident)
-            await self._sync_events(ident)
-            await self._queue_recap(ident)
+            await self._now_holder(ident)
         else:
             await self._enter_standby(ident)
 
@@ -1441,8 +1440,11 @@ class FoundrySession:
                     system_key=ready.system_key,
                 )
                 out = f"{received}/{written}"
-            else:
-                out = None  # character_gone: the next snapshot says so
+            else:  # character_gone
+                out = None
+                gone = data.get("id") if isinstance(data, dict) else None
+                if isinstance(gone, str):
+                    await foundry_members.actor_gone(db, tok.world_id, gone)
             await db.commit()
             return out
 
@@ -1533,6 +1535,15 @@ class FoundrySession:
             )
             await db.commit()
 
+    async def _now_holder(self, ident: _Ident) -> None:
+        """This browser has just taken the link, on connecting or from one that
+        went quiet: everything a new holder is told and asked."""
+        await self._announce_holder()
+        await self._ask_for_actors(ident)
+        await self._send_watch(ident)
+        await self._sync_events(ident)
+        await self._queue_recap(ident)
+
     async def _announce_holder(self) -> None:
         await self._send({"type": "holder"})
         if self._pending_paired is not None:
@@ -1545,10 +1556,7 @@ class FoundrySession:
         while True:
             await asyncio.sleep(self.t.takeover_poll)
             if not self.is_holder and await self._try_hold(ident):
-                await self._announce_holder()
-                await self._ask_for_actors(ident)
-                await self._send_watch(ident)
-                await self._sync_events(ident)
+                await self._now_holder(ident)
 
     async def _heartbeat(self, ident: _Ident) -> None:
         loop = asyncio.get_running_loop()

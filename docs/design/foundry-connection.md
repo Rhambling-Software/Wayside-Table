@@ -142,6 +142,11 @@ From the #4 test module, with the two findings applied:
 - **The token** is a `scope: "user"` setting (`config: false`), falling back to `client` if `user` is unavailable, as in the test. The pairing code is never stored: it is typed into the form and sent once.
 - **The form** shows the status line, the paired campaign's name, a code field with "Pair", and "Forget this pairing" (clears the token on this user only).
 - **A lasting indicator** for GMs: a small dot and word under the players list (the players-list render hook in v14): Connected, Waiting (held by Ryan), Not connected. It is also the status line in the form.
+- **A refused code (#1776):** a GM who is already paired and mistypes a new code
+  keeps the pairing they have. The 4401 is shown on the form and, 8 seconds
+  later, the module goes back to its own token.
+- **A refused address (#1776):** a browser on https won't open a plain
+  connection. The form says so, and the module doesn't try again.
 - **Reconnect:** backoff 1, 2, 4, 8, 16, 30 s (cap), reset after a connection has held for 60 s. No reconnect after 4401, 4403 or 4409 until the GM pairs again.
 - **Wording:** every string in `lang/en.json`, reviewed on the Wording Review page before merge.
 
