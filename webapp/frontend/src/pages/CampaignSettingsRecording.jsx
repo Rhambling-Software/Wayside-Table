@@ -2,7 +2,7 @@
  * Settings → Recording, retention & AI (CAMP-13): what the bot records, what
  * gets made from it afterwards, and how long any of it is kept.
  *
- * Twenty-six features, the largest section, and really **three unrelated
+ * The largest section, and really **three unrelated
  * things**. They are three headings, in the order a GM thinks about them: what
  * comes out of a session, how long it lasts, and — only if you care — what
  * made it. The third is operator-grade (endpoints, keys, context windows) in

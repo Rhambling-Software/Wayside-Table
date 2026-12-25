@@ -909,7 +909,7 @@ def lore_consolidate_proposals(
 ) -> None:
     """Phase 5 — collect match results, write final proposals, update session status.
 
-    Retries up to 3 times (with backoff) if not all match tasks have finished yet.
+    Retries with backoff if not all match tasks have finished yet.
 
     Takes a row lock on the session before reading anything, and re-checks
     "already ready, nothing left in the cache" after acquiring it — see the
@@ -1221,13 +1221,11 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
     default_retry_delay=30,
 )
 def generate_lore_entry_draft(self, draft_id: str, had_text: bool = False) -> None:
-    """Run the LLM for a wiki entry draft (rephrase or merge) and update the row.
+    """Run the LLM for a wiki entry draft and update the row.
 
-    The draft enters this task with status='generating'. The task runs either
-    `rephrase_lore_entry_body` (for a plain rephrase, identified by
-    source_proposal_id IS NULL) or `merge_lore_entry_body` (when seeded with
-    a bot proposal as source), updates `current_body` with the LLM result,
-    and flips status to 'ready'. On failure, status flips to 'failed' and
+    The draft enters this task with status='generating'. The task runs the flow
+    its ``LoreDraftMode`` names, stages the result on the draft and flips status
+    to 'ready'. On failure, status flips to 'failed' and
     `last_error` is populated; the GM can iterate or discard. With *had_text*
     the draft already had a finished text, so it goes back to 'ready' with
     `last_error` set (#1695).
@@ -1529,7 +1527,7 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
             )
             # Stage the values, stamped from the target (the review notes never
             # reach them). The prose and loose sidebar_fields are left
-            # UNCHANGED — approve writes ONLY the page's sheet (append-only).
+            # UNCHANGED — approving adds the values to the page's sheet.
             draft.current_stats = fields.staged(result["values"], "gm")
             # Review-only per-field provenance (not persisted to entry.stats).
             draft.current_stats_notes = result.get("notes") or []

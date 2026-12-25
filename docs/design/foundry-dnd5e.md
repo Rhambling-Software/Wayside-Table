@@ -215,8 +215,7 @@ The mirror of pf2e's `project_build`, from the same paths:
 - subclass, species and background names;
 - ability scores, save and skill proficiencies, training and languages;
 - items with their compendium source, quantity and equipped state;
-- spells with method and prepared;
-- the HitPoints advancement value.
+- spells with method and prepared.
 
 Play state is read separately: HP value and temp, death saves, inspiration,
 exhaustion, spell slots left (`spells.spellN.value`), items' `uses.spent`,
@@ -259,6 +258,11 @@ Where the build differs from the plan above:
   - tool proficiencies, which the sheet keeps as free text and dnd5e as keys;
   - limited uses;
   - the 2024-only partial weapon trainings.
+- **Multiclass:** the sheet has one class. On an actor with more than one, a
+  send leaves the class levels and hit points to Foundry and says so.
+- **Weapon and armor proficiencies:** only the groups are sent and read. A
+  single weapon's proficiency (a longsword) stays on the actor and never
+  reaches the sheet.
 - **Not read back:** the class's HitPoints value. The advancement map is too
   big for the build frame, so Update from Foundry leaves "Hit points by
   level" as the sheet has it.

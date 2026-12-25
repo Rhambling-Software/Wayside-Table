@@ -77,9 +77,9 @@ constraints, not PG enums.
 **`foundry_commands`**: what Wayside Table has asked the world to do.
 - `id` uuid pk. This is also the command id on the wire.
 - `campaign_id` fk → campaigns `ON DELETE CASCADE`, indexed with `status`.
-- `kind` text, CHECK `kind IN ('create_actor', 'update_actor')`.
+- `kind` text, CHECK `kind IN ('create_actor', 'update_actor', 'create_journal', 'update_journal', 'create_character', 'update_character', 'set_play', 'view_scene', 'show_journal')`. This slice added the first two; later ones added the rest.
 - `payload` jsonb: the built document, at most 256 KiB, checked before insert.
-- `source_type` text, CHECK `IN ('generation_result', 'lore_entry', 'reference_entry')`, and `source_id` uuid (no FK; the source may be deleted while the command waits). Plus `source_index` int, default 0: which NPC of a run.
+- `source_type` text, CHECK `IN ('generation_result', 'lore_entry', 'reference_entry', 'character_sheet', 'scene', 'shelf_reveal', 'session_recap')`, and `source_id` uuid (no FK; the source may be deleted while the command waits). Plus `source_index` int, default 0: which NPC of a run.
 - `link_id` fk → foundry_links `ON DELETE SET NULL`, null on a first send.
 - `label` text: the name shown in Wayside Table and in the whisper, at most 200 characters.
 - `status` text, CHECK `IN ('queued', 'sent', 'done', 'failed', 'cancelled')`.
@@ -92,7 +92,7 @@ constraints, not PG enums.
 **`foundry_links`** (#146): which Foundry document a Wayside Table thing became.
 - `id` uuid pk; `campaign_id` fk `ON DELETE CASCADE`; `world_id` fk → foundry_worlds `ON DELETE CASCADE`. Unpairing drops the links, because a new world shares none of the old world's documents.
 - `source_type`, `source_id`, `source_index`: as above.
-- `document_type` text, CHECK `IN ('Actor')` (more in later slices); `document_id` text, the Foundry id.
+- `document_type` text, CHECK `IN ('Actor', 'JournalEntry')`; `document_id` text, the Foundry id.
 - `last_pushed_at`, `last_push_hash` text (sha256 of the canonical payload JSON, so an unchanged re-send is skipped).
 - Unique `(world_id, source_type, source_id, source_index, document_type)`.
 
@@ -101,10 +101,12 @@ constraints, not PG enums.
 Every command payload is a whole document the module can hand to Foundry, built
 on the server by the adapter, never by the browser. The module checks `kind`
 and `document_type` against its own allow-list. It never runs code from a
-payload, and never touches a document type other than `Actor`.
+payload. The two commands below are this slice's; journals
+(`foundry-journals-images.md`), sheets (`foundry-sheets.md`) and play
+(`foundry-sync.md`) added their own.
 
 - **`create_actor`:** `{"document": {name, type: "npc", img?, system: {...}, flags: {"quest-board": {link: "<link uuid>"}}}, "compendium": null | {"pack": "pf2e.pathfinder-bestiary", "id": "<_id>"}}`.
-- **`update_actor`:** `{"document_id": "<Foundry id>", "document": {...as above...}}`. It updates `name`, `img` and `system` only, never ownership or permissions.
+- **`update_actor`:** `{"document_id": "<Foundry id>", "document": {...as above...}}`. It updates `name`, `img`, the token's picture and `system` only, never ownership or permissions.
 
 `compendium` is set only for a rules-library creature whose `source_ref.path`
 names a pf2e system pack (Open question 1). The module tries
@@ -166,7 +168,7 @@ commands in a restart. Redis DB 0 is the app's own, never Celery's DB 1 or 2.
 
 - server → module: `{"type": "command", "id": "<uuid>", "kind": "create_actor", "payload": {...}, "label": "Aldous Pellow", "created_at": "<ISO 8601 UTC, the command row's created time>"}`. The module uses `created_at` to batch the Backlog whisper (D342).
 - module → server: `{"type": "result", "id": "<uuid>", "ok": true, "result": {"document_id": "…", "duplicate": false, "created": false, "from_compendium": false}}`, or `{"type": "result", "id": "…", "ok": false, "error_code": "invalid | not_allowed | foundry_error", "error": "<Foundry's message, at most 500 characters>"}`
-- module → server: `{"type": "event", "name": "scene_activated", "data": {"id": "…", "name": "…"}}`. This slice logs the event's name at info level and stores nothing. A result for an unknown id, or one from a non-holder, is ignored and logged at debug level.
+- module → server: `{"type": "event", "name": "scene_activated", "data": {"id": "…", "name": "…"}}`. Wayside Table keeps it on the world (`active_scene`) to offer that map at the GM's table. A result for an unknown id, or one from a non-holder, is ignored and logged at debug level.
 - server → module: `{"type": "notice", "kind": "<whisper kind>", "data": {...}}`. These are the whispers the server asks for (below), so their text lives in the module's `lang/en.json`, not on the server.
 
 A result commits the command and the link in one transaction:
@@ -178,16 +180,16 @@ A result commits the command and the link in one transaction:
 `ChatMessage.create({content, whisper: ChatMessage.getWhisperRecipients("GM")})`,
 sent only by the holder's browser, so one message reaches all GMs. Never sent to
 players. The strings are `QUESTBOARD.Whisper.*` in `lang/en.json`:
-- **Arrived:** "{name} was added from Wayside Table." (create_actor done)
-- **Updated:** "{name} was updated from Wayside Table." (update_actor done)
+- **Arrived:** "Wayside Table added {name}." (create_actor done)
+- **Updated:** "Wayside Table updated {name}." (update_actor done)
 - **Backlog:** "{count} things from Wayside Table arrived while the world was closed." When the holder drains more than one command that waited longer than a minute, those get this one whisper instead of one each.
-- **Failed:** "{name} couldn't be added from Wayside Table: {error}"
+- **Failed:** "Wayside Table couldn't add {name}. Send it again from Wayside Table. Details: {error}"
 - **By what was done (#1776):** a handout taken back, an update that failed, a
   map that couldn't be shown and a handout that couldn't be hidden each have a
   line of their own, and a command answered a second time says nothing.
 - **Paired:** "This world is now paired with Wayside Table ({campaign})." (after `paired`)
 - **Unpaired:** "This world is no longer paired with Wayside Table." (on 4401 `unpaired`)
-- **Down:** "Wayside Table has been out of reach for {minutes} minutes. Things sent from it will wait until it's back." Once, after 5 minutes of not connected while this browser was the holder; not repeated until it reconnects.
+- **Down:** "The module hasn't reached Wayside Table for {minutes} minutes. Anything Wayside Table sends waits until it's back." Once, after 5 minutes of not connected while this browser was the holder; not repeated until it reconnects.
 
 Not whispered: reconnects, handoffs, standby, and events going out.
 
@@ -233,13 +235,15 @@ class FoundryAdapter(Protocol):
 | `speed` (text) | `system.attributes.speed.value` | the first number in the text; the whole text also goes into the notes |
 | reference `extra.system` | `system` (merged under the mapped values) | only for a Foundry-imported creature; mapped values win |
 | occupation, want, voice cue, summary, body, unmapped sidebar rows, unparsed speed | `system.details.publicNotes` | HTML: Markdown rendered, then `sanitize_markdown` / `clean_html` (`app/reference/sanitize.py`), at most 64 KiB |
-| secret, `gm_notes`, `visibility: gm` sidebar rows | `system.details.privateNotes` | the same sanitising. GM-only in pf2e; Foundry restricts npc actors to GMs by default |
+| secret, `gm_notes`, `visibility: gm` sidebar rows that fill no field | `system.details.privateNotes` | the same sanitising. GM-only in pf2e; Foundry restricts npc actors to GMs by default |
 
 **Sidebar rows (#148):** a row whose label matches a schema field's label or
 key, case and spacing aside ("AC", "Armor Class", "HP", "Level", "Perception",
 "Speed", "Str"…), and whose value parses (the first signed integer), fills that
 field when `values` lacks it. Everything else goes, as "**Label:** value",
-into the notes for its visibility. **Nothing is dropped.**
+into the notes for its visibility. A row that fills a field also goes into the
+notes when it says more than a number; a size row does not. A GM-only row's
+value goes into the field itself, on an actor only GMs see.
 
 **Visibility:** the push is GM-made and lands in a GM-only actor, so it reads
 the source as a GM reads it (`sheet_projection.for_viewer` with a GM viewer for
@@ -320,7 +324,8 @@ New user-facing features get CATALOGUE rows: IS-277 and IS-285 move from
 - Commands are delivered only to the holder of **this campaign's** socket; the
   holder's identity comes from its token's `campaign_id`, never from a frame.
 - Documents are built on the server. Kinds and document types are allow-listed
-  on both sides. `update_actor` writes only `name`, `img` and `system`; never
+  on both sides. `update_actor` writes only `name`, `img`, the token's picture
+  and `system`; never
   `ownership`, folders, scripts or macros.
 - Size caps: payload 256 KiB (checked at insert); notes 64 KiB each; label 200
   characters; error 500. uvicorn's `--ws-max-size 65536` (slice 1) limits frames the

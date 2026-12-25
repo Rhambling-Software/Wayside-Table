@@ -74,9 +74,9 @@ def check_dump_client_compatibility(
     """Raise if a dump written here could not be restored by the server.
 
     A client **newer** than the server is the dangerous direction: it writes an
-    archive version the server's ``pg_restore`` refuses. The reverse (an older
-    client) produces an archive the newer server reads fine, so it is allowed
-    and merely noted.
+    archive version the server's ``pg_restore`` refuses. An older client passes
+    here with a warning; ``pg_dump`` itself refuses a server of a newer major
+    version, so that run fails at the dump.
 
     Unknown versions are allowed through with a warning rather than blocking the
     backup: refusing to back up because a version string could not be parsed

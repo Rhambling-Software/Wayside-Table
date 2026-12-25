@@ -176,6 +176,8 @@ Nothing is counted twice, and nothing Foundry had is lost.
   ledger's own total for that character, so a ledger that already tracked
   some of it isn't counted twice. Gold recorded before the first report isn't
   sent (the opening reconciles it).
+- **Limit:** one command carries at most 100 ledger items per character. The
+  rest stay out of Foundry, and the GM is told how many.
 - **Not built:** a ledger line's *name* change doesn't rename the Foundry
   item (the item is Foundry's once it's there); a gold line in a currency that
   isn't a coin ("favours") is never synced; a failed coin change isn't

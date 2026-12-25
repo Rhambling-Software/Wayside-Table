@@ -12,7 +12,7 @@ export gives them; a marker names its page, its organisation's page and the
 map it zooms into the same way, a stop its party and its session. Each map's
 **original image** travels, under ``media/maps/``. **Tiles do not**: they are
 cut again on the new server. An audience goes out by kind; a party other than
-the main one goes out as the GMs' (the import has one party to give it), and
+the main one goes out as the GMs' ("party" in the file means the main one), and
 the marker loses its "revealed" with it.
 
 **What comes back in** is a new campaign whose only account is the

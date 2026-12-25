@@ -1159,7 +1159,8 @@ def clear_stuck_upload(m) -> bool:
     """A replacement upload to a map that **already has** a picture, whose
     worker task was lost between the row's commit and the enqueue (#1078
     fix 3): remove the file that was waiting and leave the map on the picture
-    it still has, its tiles cut. ``True`` if there was such a file.
+    it still has, "ready" if its tiles are whole and "failed" if not. ``True``
+    if there was such a file.
 
     Only for a map that is "cutting" with a picture: one with no picture goes
     to :func:`fail_lost_imported_map` instead, and one that is genuinely

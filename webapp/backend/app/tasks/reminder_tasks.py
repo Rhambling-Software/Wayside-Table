@@ -216,7 +216,8 @@ def poll_session_reminders() -> None:
 
     Runs every minute via Celery Beat and is the only reminder delivery path.
     Uses the session_reminders_sent table as the idempotency record so reminders
-    survive broker/worker restarts and are delivered exactly once per offset.
+    survive broker/worker restarts and are delivered once per offset. The
+    publish comes before the commit, so a commit that fails can send one again.
 
     For each scheduled session, checks every configured reminder offset. If
     it came due since the poll before this one (``poll_heartbeat``) and no row

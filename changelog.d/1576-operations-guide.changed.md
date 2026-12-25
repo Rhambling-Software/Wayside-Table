@@ -1,0 +1,1 @@
+- **[docs] The operations guide's section on exports, imports and pictures** is short enough to read before you need it. What was measured to set each limit moved to `docs/design/import-and-picture-limits.md`.

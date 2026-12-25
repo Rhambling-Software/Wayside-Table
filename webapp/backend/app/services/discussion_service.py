@@ -119,7 +119,7 @@ STARTER_MAY_NARROW = False
 #: restriction this used to hold (narrower answers were refused outright,
 #: since the wiki had no audience-scoped blocks yet): every answer may now be
 #: made canon, wrapped in the block its own audience needs
-#: (:func:`_canon_block_header`).
+#: (:func:`_canon_block_header`). Kept only as a record: nothing reads it.
 CANON_AUDIENCES = (AUDIENCE_TABLE,)
 #: The picker's defaults, when a new thread names no audience.
 DEFAULT_AUDIENCE = {"player": AUDIENCE_MINE, "gm": AUDIENCE_TABLE}
@@ -929,7 +929,8 @@ async def list_threads(
     limit: int = PAGE_SIZE,
 ) -> dict:
     """The board for one reader: newest activity first, one query for the
-    page. A filter on something the reader can't see finds nothing."""
+    page. A filter on something the reader can't see finds nothing.
+    ``plot_thread_id`` is a quest page's id."""
     roster = await aud.load_roster(db, campaign_id)
     viewer = roster.viewer(user_id)
     if not await _filter_target_visible(

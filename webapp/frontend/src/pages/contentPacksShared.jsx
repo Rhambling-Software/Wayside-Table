@@ -268,7 +268,7 @@ export function PackRow({ pack, campaignId, admin, systemName, importer, turning
         )}
         {settled && licensed && !blocked && (
           // A link, not a fetch: the zip's filename comes with it, and a pack
-          // can be 50 MB (the reason `components/ContentPacks.jsx` gives, too).
+          // can be 50 MB.
           <a className="btn btn--ghost btn--sm" href={exportPackUrl(pack.id, { campaignId })} download>
             Export
           </a>

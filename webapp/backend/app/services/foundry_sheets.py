@@ -92,6 +92,9 @@ HELD = "held"
 VERIFY = "verify"
 #: How long a send waits for that report; after it, the send is held.
 VERIFY_SECONDS = 90
+#: The most actors one ``watch`` names, to bound what the module reports. The
+#: module refuses a longer request (``MAX_WATCHED`` in its ``character.js``):
+#: change both.
 MAX_WATCHED = 20
 MAX_PLAY_ACTORS = 20
 

@@ -1,7 +1,7 @@
 """Redis helpers for backend ↔ bot messaging.
 
 Bot session events (``session_proposed``, ``session_confirmed``,
-``session_reminder``, ``session_completed``, ``session_summarised``,
+``session_reminder``, ``session_completed``,
 ``vote_update``, ``session_summary_approved`` …) are delivered over a Redis
 **Stream** (:data:`BOT_EVENTS_STREAM`) consumed by the bot through a consumer
 group. The stream gives at-least-once delivery: an event ``XADD``-ed while the
@@ -127,7 +127,7 @@ def stamp_event_id(payload: dict) -> str:
 # ── Deep links (#391) ─────────────────────────────────────────────────────────
 #
 # Every notification the bot posts is about something with a page in Wayside
-# Table, and until now only one of thirteen templates said where. These build
+# Table. These build
 # that URL in one place so the answer cannot drift between call sites, and they
 # live next to the publish helpers because the URL is part of the event payload
 # rather than part of any one task.

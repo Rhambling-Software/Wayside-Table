@@ -845,7 +845,7 @@ async def restore_deleted_campaign(
 ) -> Campaign:
     """Take a campaign back out of the trash (#405).
 
-    Deliberately *not* named `restore_campaign` — that already exists above and
+    Deliberately *not* named `restore_campaign` — that exists below and
     means un-archive. Two different states, two different verbs; a shared name
     is how someone ends up calling one meaning the other.
 

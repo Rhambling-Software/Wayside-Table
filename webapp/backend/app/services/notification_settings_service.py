@@ -4,7 +4,7 @@ One module owns three questions, so that nothing else has to hold an opinion
 about them:
 
 1. **Which category does a kind belong to?** ``CATEGORY_FOR_KIND``. The grid a
-   person sees has a handful of rows, not twelve, because "sessions" is the
+   person sees has a handful of rows, not one per kind, because "sessions" is the
    unit people actually think in.
 2. **Is this channel on for this person and category?** ``channel_enabled``.
    An absent settings row is the *default*, and the default is off — with one
@@ -363,7 +363,7 @@ async def enabled_user_ids(
 
 
 async def get_grid(db: AsyncSession, user_id: uuid.UUID) -> dict[str, dict[str, bool]]:
-    """The whole four-by-two grid for one user, defaults filled in."""
+    """The whole grid for one user, defaults filled in."""
     explicit = await _explicit_rows(db, [user_id])
     recap_default = (await _recap_defaults(db, [user_id])).get(user_id, False)
     grid: dict[str, dict[str, bool]] = {}

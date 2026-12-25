@@ -82,7 +82,7 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
 | `PUT /api/sessions/{id}/room-recording/parts/{seq}?offset=N[&seconds=S]` | raw bytes, `application/octet-stream`, at most `chunk_bytes` | 200 `Part` |
 | `POST /api/sessions/{id}/room-recording/parts/{seq}/close` | | 200 `Part` |
 | `POST /api/sessions/{id}/room-recording/finish` | `{end_session: bool}` | 202 `{status: "processing"}` |
-| `DELETE /api/sessions/{id}/room-recording` | | 204 (only before finish) |
+| `DELETE /api/sessions/{id}/room-recording` | | 204 (before finish, or once processing has failed) |
 | `DELETE /api/sessions/{id}/room-recording/parts/{seq}` | | 204 (only before finish); the other parts stay |
 
 `Part` = `{seq, kind, filename, content_type, size, bytes_received, seconds_received, created_at, closed_at}`.
@@ -100,10 +100,11 @@ Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
 - A mic part needs a confirmed or in-progress session (D10). A file part needs a
   session that is confirmed, in progress or played. Either is 409 when the
   session already has a transcript, or Discord audio is processing.
-- A file's type is checked on its first chunk (libmagic: `audio/*`, or
-  `video/webm`/`video/mp4` audio-only containers): 415 "Wayside Table can't use
-  this file. Choose an .mp3, .m4a, .wav or .opus file." The extension is checked
-  when the part is created, with the same message.
+- A file's extension (`.mp3`, `.m4a`, `.wav`, `.opus`, `.ogg`, `.flac`,
+  `.webm`, `.mp4`, `.aac`) and content type are checked when its part is
+  created, and its first chunk must look like audio (a known container, or
+  libmagic naming one): 415 "Wayside Table can't use this file. Choose an .mp3,
+  .m4a, .wav or .opus file."
 - `finish` closes any open part, needs at least 1 part with bytes, sets
   `recording_source = room`, `audio_file_path`, `audio_processing_status =
   processing`, `audio_processing_started_at`, `audio_received_at` (write-once),

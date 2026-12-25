@@ -1,4 +1,4 @@
-"""One search box over a whole campaign — ``GET /api/campaigns/{id}/search`` (SH-9, #667).
+"""One search box over a whole campaign — ``GET /api/campaigns/{id}/search-all`` (SH-9, #667).
 
 Four sources, one shape. Sessions, the people at the table and their
 characters, the wiki, and the rules the campaign has loaded all answer the same
@@ -537,16 +537,12 @@ async def search_campaign(
     **Why ``search-all`` and not ``search``.** ``GET /api/campaigns/{id}/search``
     is taken: it is the session-memory search
     (``campaigns.search_session_memory``), a full-text search over summaries and
-    transcripts that returns a bare JSON array, and today's Campaign page is its
-    only caller. This endpoint supersedes it — its ``session`` kind plus
+    transcripts that returns a bare JSON array. This endpoint supersedes it — its ``session`` kind plus
     ``transcripts=1`` is everything that one does — but the two response shapes
-    cannot share a path, and taking the path in a backend-only change would
-    break that page on main.
+    cannot share a path.
 
-    So the name is transitional. When the Campaign page is rebuilt onto this
-    endpoint, the old handler goes and this moves to ``/search``. Until then a
-    path that is obviously the new one is better than a shape that is sometimes
-    the old one.
+    So the name is transitional: the web app no longer calls the old one, and
+    once it is removed this can move to ``/search``.
     """
     query = q.strip()
     if len(query) < MIN_QUERY:

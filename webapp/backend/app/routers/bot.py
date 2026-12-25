@@ -1,7 +1,7 @@
 """Bot API routes — authenticated via X-Bot-Key header.
 
 All endpoints in this router are intended for use by the Discord bot
-(a separate repository).  They accept the shared API key in the
+(``bot/``).  They accept the shared API key in the
 X-Bot-Key header instead of the user-session cookie.
 """
 
@@ -1448,12 +1448,6 @@ class SessionSummaryResponse(BaseModel):
     # that identity for exactly the sessions that already went wrong.
     guild_id: str | None = None
     # The campaign's notification channel (#399), for the same recovery path.
-    # process_audio passes the channel it was handed straight through to the
-    # session_summarised event, and the bot drops an event with an empty
-    # channel_id with a log warning — so a recovered recording would be
-    # transcribed and summarised and then say nothing in Discord, which looks
-    # exactly like the recovery having done nothing at all.
-    #
     # Since D96 process_audio posts nothing to the channel, so the value no
     # longer decides whether anything is said; the field stays because the
     # bot still sends it on, and removing it would be a contract change for

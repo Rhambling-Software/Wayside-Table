@@ -294,8 +294,9 @@ export function createCharacterApplier(deps) {
     return { name: spec.name, type: spec.type, system: sys, flags: { [FLAG_SCOPE]: { row: spec.row } } };
   }
 
-  /** The item of *actor* a spec is: ours by row, else the same compendium
-   *  document or slug (updated, never stamped), else a lore of that name. */
+  /** The item of *actor* a spec is: ours by row; else a lore of that name, or
+   *  one without our row from the same compendium entry (updated, never
+   *  stamped). */
   function findItem(items, spec) {
     const byRow = items.find((i) => qb(i)?.row === spec.row);
     if (byRow) return byRow;
@@ -326,7 +327,6 @@ export function createCharacterApplier(deps) {
     return entry;
   }
 
-  /** Create or reconcile the items of a payload on *actor*. */
   /** The names the sheet chose (the subclass, its feats and class features),
    *  for answering pf2e's questions while this payload is applied (D370). */
   function answersOf(payload) {
@@ -335,6 +335,7 @@ export function createCharacterApplier(deps) {
       .slice(0, 100);
   }
 
+  /** Create or reconcile the items of a payload on *actor*. */
   async function reconcile(actor, payload, { create, name }) {
     // While this runs, a pf2e question whose option matches one of the sheet's
     // names is answered with it; anything else is left for the GM (D370).

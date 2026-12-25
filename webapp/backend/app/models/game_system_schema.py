@@ -2,9 +2,10 @@
 
 A ``GameSystemSchema`` is a versioned description of the structured stat fields
 a ``GameSystem`` supports for each applicable lore ``entry_type`` (v1 covers
-``npc`` and ``creature``). The ``definition`` JSON drives both server-side
-validation (``app.services.game_system_service.validate_stats_values``) and the
-frontend stat-block editor (#140).
+``npc`` and ``creature``). The ``definition`` JSON lists the fields: the
+frontend stat-block editor (#140) draws from it, and a system without a sheet
+definition of its own gets one generated from it
+(``sheet_definitions_service``).
 
 Rows for the built-in systems are seeded by migration with the schema JSON files
 under ``app/game_systems/<key>/schema_v1.json``; the test harness (which builds

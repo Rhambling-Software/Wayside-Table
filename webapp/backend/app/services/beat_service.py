@@ -702,12 +702,11 @@ def validate_beats(
         # sort key is now derived from transcript-verified timestamps rather
         # than from a field the model was trusted to fill in.
         #
-        # Only resolvable stamps count. A citation that is not in the transcript
-        # is reported above and must not also become an anchor — re-anchoring
-        # onto a hallucinated timestamp would move the beat somewhere nothing
-        # supports.
         # Only resolvable stamps count: the start of every line relied on, and
-        # a cited moment inside a range line (#1189), which the range covers.
+        # a cited moment inside a range line (#1189), which the range covers. A
+        # citation that is not in the transcript is reported above and must not
+        # also become an anchor, which would move the beat somewhere nothing
+        # supports.
         resolvable = sorted(anchors)
         if resolvable and not any(
             beat.t_start <= stamp <= beat.t_end for stamp in resolvable

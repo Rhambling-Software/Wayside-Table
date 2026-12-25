@@ -603,8 +603,8 @@ async def build_campaign_export(
     )
 
     # ── Loot ledger, XP, gold (#112) ──────────────────────────────────────────
-    # A party other than the main one goes out as the GMs' (lane 8 PR 3): an
-    # import has one party to give it, and must never widen.
+    # A party other than the main one goes out as the GMs' (lane 8 PR 3):
+    # "party" in the file means the main one (D168), and it must never widen.
 
     loot_entries_data = list(
         (

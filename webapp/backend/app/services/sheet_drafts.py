@@ -14,12 +14,12 @@ The draft stages ``current_stats`` as::
     {"kind": "sheet_draft", "system", "definition_id", "definition_version",
      "values": {path: value}, "labels": {path: label}, "visibility": "gm"}
 
-(``labels`` so the review can name each line before PR 14 draws it). A draft
+(``labels`` so the review can name each line). A draft
 staged before the upgrade still holds a legacy envelope; it is approved
 through the compat shim.
 
-Converting between *systems* is phase 2 (#958): a draft targets the
-campaign's own system.
+A draft targets the campaign's own system; converting between systems is
+:mod:`app.services.sheet_convert`.
 """
 
 from __future__ import annotations

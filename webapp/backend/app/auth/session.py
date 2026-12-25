@@ -55,7 +55,8 @@ async def create_session(user_id: str) -> str:
 async def get_session(session_id: str) -> str | None:
     """Return the user_id for a valid session, or None if missing/expired.
 
-    Refreshes the TTL on each successful lookup (sliding expiry).
+    Refreshes the Redis TTL on each successful lookup. The cookie's max-age is
+    set at sign-in and not renewed, so a sign-in still ends then.
     """
     key = f"{_SESSION_PREFIX}{session_id}"
     async with _redis() as r:

@@ -1,9 +1,9 @@
 """ORM model for user platform account links.
 
-Stores Discord/Matrix account IDs linked to a Wayside Table user.
-Used in v2.0 by the Discord bot for reaction-based voting and
-attendance detection.  The table exists in v1.0 but has no UI or
-endpoints yet — v2.0 bot integration will populate it.
+Stores Discord/Matrix account IDs linked to a Wayside Table user. A Discord
+link is made when the user confirms the page behind the bot's ``/link``
+(``GET``/``POST /auth/link``); the bot's votes and attendance are matched to
+people through it.
 """
 
 import enum

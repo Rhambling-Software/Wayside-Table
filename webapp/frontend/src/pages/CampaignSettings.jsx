@@ -1,5 +1,5 @@
 /**
- * Settings — the index, and the frame its nine sections hang off (CAMP-9…17).
+ * Settings — the index, and the frame its sections hang off (CAMP-9…17).
  *
  * Two rules live here and nothing else does.
  *
@@ -10,12 +10,12 @@
  * control on the member page. The list itself is `shell/settingsSections.js`,
  * where the Contents reads it too.
  *
- * **`IS-310`: how you get between the nine, and back out.** Each section is a
+ * **`IS-310`: how you get between the sections, and back out.** Each section is a
  * page with its own address, which is what makes it linkable, makes Back work,
  * and makes D22's unsaved-changes prompt fire at all — `SH-036` only triggers
- * on a change of *pathname*, so nine sections built as tabs of one page would
+ * on a change of *pathname*, so sections built as tabs of one page would
  * lose an edit with the guard sitting right there. On a desktop the Contents
- * opens into the nine and the highlighted "Settings" row is the way out; on a
+ * opens into the sections and the highlighted "Settings" row is the way out; on a
  * phone there is no Contents on screen, so a section carries a "‹ Settings"
  * bar of its own. `CampaignSettings.css` is what makes that bar a phone's —
  * a container query, not a prop.
@@ -234,10 +234,8 @@ export default function CampaignSettings() {
       className="qb qb-set"
       label={SETTINGS}
       title={SETTINGS}
-      // The drawing says "Nine sections", and nine is where this ends up. It
-      // counts what is on the page instead, because the rebuild lands a
-      // section at a time (build plan §2) and a page that says nine while
-      // showing three is the one thing an index must not do.
+      // Counted from what is on the page, which differs between a GM and an
+      // owner: an index must not claim sections it isn't showing.
       lead={`${count(sections.length)}. Each says whose it is.`}
     >
       <nav className="setnav" aria-label={SETTINGS}>

@@ -25,7 +25,7 @@ party's trail.
 
 Atlases and maps are soft-deleted (``deleted_at``/``deleted_by_id``, the wiki
 bin's pattern, #408): the row, its markers and its picture stay for the
-grace period; every read excludes it, and ``purge_trashed_maps`` does the
+grace period; every read excludes it, and ``map_service.purge_trashed`` does the
 real deletion. A binned atlas hides all its maps.
 
 Every audience column here is lane 7's model
@@ -64,8 +64,8 @@ MAP_AUDIENCE_CHECK_SQL = "audience_kind IN ({})".format(
 MAP_PERSON_WHO_CHECK_SQL = "num_nonnulls(user_id, character_id) = 1"
 
 #: A map's tiling job, polled by the page while "Cutting it into tiles" is on
-#: screen (§4). ``none`` is a map with no image yet (should not occur once
-#: upload requires one, kept for the state machine's sake).
+#: screen (§4). ``none`` is a map with no picture: none given yet, or one
+#: removed from the campaign's files.
 TILE_STATUSES = ("none", "cutting", "ready", "failed")
 TILE_STATUS_CHECK_SQL = "tiles_status IN ({})".format(
     ", ".join(f"'{s}'" for s in TILE_STATUSES)
@@ -176,7 +176,7 @@ class AtlasAudiencePerson(Base):
 class Map(Base):
     """One map image, tiled for panning and zooming (W7, W9).
 
-    ``image_path`` is ``campaigns/{cid}/maps/{id}/original.<ext>`` — relative
+    ``image_path`` is ``campaigns/{cid}/maps/{id}/original.<sha12>.<ext>``, relative
     to ``settings.media_root/private`` (**never** bare ``media_root``, which
     nginx's public ``/media/`` also serves), the exact shape
     :mod:`app.services.files_service` already uses for handouts. Tiles live

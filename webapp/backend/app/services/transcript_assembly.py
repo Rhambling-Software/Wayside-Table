@@ -234,7 +234,7 @@ def order_segments(all_segments: list[dict]) -> list[dict]:
 
     Sorting by start time alone left the order of two segments sharing a start
     dependent on which path produced them — the VAD path feeds them in filename
-    order, the session endpoint in whatever order the server returned. Adding
+    order, the untrimmed path in whatever order it got them back. Adding
     the track owner as a tie-break makes the rendered transcript reproducible
     across runs, which matters now that beat evidence cites timestamps: the same
     input must always render the same lines (part of #345).

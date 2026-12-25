@@ -5,7 +5,7 @@
  * — the frame itself is a fixed height and the window never scrolls — and
  * nothing reset it before this: a new page opened wherever the last one had
  * left the scrollbar. On a **forward navigation** (a new pathname) this puts
- * `.book__main` back at its top, or at the element the address's fragment
+ * `.book__scroll` back at its top, or at the element the address's fragment
  * names if it has one — the same target `useRouteFocus` moves focus to
  * (`fragmentTarget`), reached independently here because focusing an element
  * does not reliably scroll the container that holds it, least of all when
@@ -13,7 +13,7 @@
  *
  * **Back and forward.** React Router's own `ScrollRestoration` restores the
  * *window's* position, which is not this app's problem — the window never
- * moves, `.book__main` does — so it cannot be reused here. This hook keeps
+ * moves, `.book__scroll` does — so it cannot be reused here. This hook keeps
  * its own `pathname → scrollTop` map instead, written as the reader scrolls
  * and read back on a `POP` (`useNavigationType`, which is what a browser's
  * back or forward button produces, as against a `PUSH` for a followed link).
@@ -30,7 +30,7 @@
  * **Coordination with `useRouteFocus`.** Both hooks resolve the same element
  * for a fragment, so a fragment navigation scrolls to and focuses the one
  * place rather than two a moment apart. `AppFrame` calls this hook before
- * `useRouteFocus`, so by the time focus moves, `.book__main` is already where
+ * `useRouteFocus`, so by the time focus moves, `.book__scroll` is already where
  * it needs to be and a focus-triggered scroll — where a browser does one —
  * finds the target already in view and does nothing further.
  *

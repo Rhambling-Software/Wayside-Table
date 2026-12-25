@@ -5,9 +5,8 @@
  * The types stay — a page is still an NPC or a Settlement, and that decides
  * its fields (`entryTypes.js`) — but for browsing they sort into #593's six
  * groups, and a group with more than one type can be narrowed to one
- * (`Group.jsx`'s type chips). Quests (`IS-025`) becomes a seventh group once
- * lane 8 PR 4 gives it a `quest` type; nothing here names it yet, so a group
- * with no types in `ENTRY_TYPES` simply has nothing to browse.
+ * (`Group.jsx`'s type chips). A quest (`IS-025`) is a page type in none of
+ * these groups: the quest log (`Quests.jsx`) is where quests are browsed.
  *
  * `WK-132`: "each group has a colour; the type is its label" — the redesign
  * moves the coloured badge from being per-type (thirteen colours) to being

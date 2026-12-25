@@ -489,7 +489,8 @@ def _confidence(value: Any) -> str | None:
 
 def _read(answer: Mapping[str, Any], source: Source, target: Target) -> Proposal:
     """The model's answer as an :class:`ImportResult`, before it is held to the
-    definition. A malformed item is skipped into the report, not trusted."""
+    definition. An item of the wrong shape is dropped without a report; a
+    value that doesn't fit its field is reported."""
     result = ImportResult(format="convert", source_ref={"kind": SOURCE})
     notes: dict[str, dict[str, Any]] = {}
     entry_notes: dict[str, dict[str, Any]] = {}

@@ -426,6 +426,8 @@ def remove_room_files(session_id: uuid.UUID) -> None:
 
 # ── Joining the parts ────────────────────────────────────────────────────────
 
+# Hours of audio are decoded and resampled here; the limit only stops a hung
+# ffmpeg from holding the worker.
 _FFMPEG_JOIN_TIMEOUT = 3600
 
 

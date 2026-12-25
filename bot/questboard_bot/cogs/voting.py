@@ -9,11 +9,11 @@ the message mapping stored by NotificationsCog:
     Calls PUT /api/bot/sessions/{id}/timeslots/{slot_id}/vote
 
   "attendance"          (session_confirmed embeds)
-    ✅ → attended=True, ❌ → attended=False
+    ✅ → attended=True, ❌ → attended=False, ❔ → a soft "maybe"
     Calls PUT /api/bot/sessions/{id}/attendance/{discord_user_id}
     All other emojis are ignored.
 
-  "transcript_feedback" (session_summarised embeds)
+  "transcript_feedback" (draft summaries posted before D96; none are now)
     👍 → "accurate", ⚠️ → "issues", ❌ → "wrong"
     Add → PUT /api/bot/sessions/{id}/transcript-feedback
     Remove → DELETE /api/bot/sessions/{id}/transcript-feedback/{discord_user_id}

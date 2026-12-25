@@ -1486,7 +1486,7 @@ async def _tell_admins_a_backup_failed(db, log_ids: list) -> None:
 
 # ── Stuck-task watchdog (#398) ────────────────────────────────────────────────
 #
-# Four independent pipelines share one failure shape: a row is flipped to an
+# Several independent pipelines share one failure shape: a row is flipped to an
 # in-progress state, the worker dies, and nothing ever flips it back. Every
 # retry path in the product — the GM's button, the admin console's — requires a
 # terminal `failed` state and 409s on an in-progress one, so the only exit was
@@ -1700,9 +1700,9 @@ async def _unstick_lost_tasks_async(
         # the cutoff is still waiting its turn and is let be; one older than
         # the cutoff is lost. A map with no picture is failed (an import, or a
         # first upload); a map that **had** a picture — a replacement upload
-        # whose task was lost — keeps it, its tiles intact, and is put back to
-        # "ready" (#1078 fix 3). The same threshold as the rest, not a shorter
-        # one: 200 maps wait their turn one at a time.
+        # whose task was lost — keeps it, and is "ready" again if its tiles
+        # are whole, "failed" if not (#1078 fix 3). The same threshold as the
+        # rest, not a shorter one: 200 maps wait their turn one at a time.
         #
         # An import's maps are taken in turn by one task (#1077), which
         # writes its place to a file at every step. While that file is newer

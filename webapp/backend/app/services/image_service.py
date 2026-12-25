@@ -296,7 +296,8 @@ def allowed_image_type(data: bytes) -> str:
 #: 7.2 MB JPEG of noise that comes out as 10 MB, took 69 MB with the file
 #: and the result counted. That fits beside a backend at 425 MB of its
 #: 512 MB. 4096×4096 took 84 MB, and does not. The table is in
-#: ``docs/OPERATIONS.md``, "How many pixels a picture may have".
+#: ``docs/design/import-and-picture-limits.md``, "How many pixels a
+#: picture may have".
 PICTURE_MAX_PIXELS = 4080 * 3072
 
 #: The most pixels a map's picture may have: an 8K map export, 8192×6144,
@@ -349,7 +350,8 @@ _JPEG_MAX_SCANS = 32
 # within the bound, and that is what is stored (the owner's decision of
 # 5 October 2026: "Shrink a too-large picture on the way in to the largest
 # size taken, and store that"). Three things about it, each measured
-# (``docs/OPERATIONS.md``, "A JPEG over the bound is made smaller"):
+# (``docs/design/import-and-picture-limits.md``, "A JPEG over the bound
+# is made smaller"):
 #
 # * **There is no resize step, and so never an upscale.** The scales are
 #   powers of two, so what is stored has between a quarter of the bound and
@@ -511,7 +513,7 @@ _STRIP_INFO = frozenset(
 #   ``Image.transpose``, and ``ImageOps.exif_transpose`` with or without
 #   ``in_place``, build the turned picture beside the one it came from, which
 #   at the picture bound is another 50 MB, and that does not fit beside a warm
-#   backend. The table is in ``docs/OPERATIONS.md``.
+#   backend. The table is in ``docs/design/import-and-picture-limits.md``.
 
 _EXIF_ORIENTATION = 0x0112
 
@@ -616,7 +618,7 @@ def exif_orientation(exif) -> int:
 #   :data:`_MAX_PIECES` also caps because each is one loop step, and a GIF's
 #   sub-blocks in :func:`_strip_gif` (the same walk :func:`_gif_screen_and_frames`
 #   already makes). The worst measured at 8 MB is about 2–3 s; see
-#   ``docs/OPERATIONS.md``.
+#   ``docs/design/import-and-picture-limits.md``.
 #
 # When nothing is removed (a picture with no metadata, the common map) the
 # original object is returned, so a clean upload is never copied here; when
@@ -1923,7 +1925,7 @@ def save_uploaded_image(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
 ) -> str:
-    """Validate and persist an uploaded image. Returns the public URL."""
+    """Validate and persist an uploaded image. Returns the authorised URL."""
     return _validate_and_save(data, campaign_id, entry_id)
 
 
@@ -2112,7 +2114,8 @@ async def import_image_from_url(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
 ) -> str:
-    """Fetch a remote image, validate it, persist it. Returns the public URL."""
+    """Fetch a remote image, validate it, persist it. Returns the authorised
+    route's URL."""
     data = await fetch_remote_image(url)
     # The decode is off the event loop, like the upload route's (#1078).
     return await run_off_loop(_validate_and_save, data, campaign_id, entry_id)

@@ -331,8 +331,9 @@ class Settings(BaseSettings):
     @field_validator("secret_key")
     @classmethod
     def validate_secret_key(cls, v: str) -> str:
-        # SECRET_KEY signs sessions AND derives the AES-GCM key that encrypts
-        # every credential in the settings table (app/crypto.py).
+        # SECRET_KEY derives the AES-GCM key that encrypts every credential in
+        # the settings table (app/crypto.py) and keys the HMACs on emailed and
+        # file links. Sessions don't use it: they are random keys in Redis.
         if v.strip() == _SECRET_KEY_PLACEHOLDER:
             raise ValueError(
                 f"SECRET_KEY is still the .env.example placeholder. {_GENERATE_HINT}"

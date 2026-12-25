@@ -11,14 +11,15 @@
  * off it), which this PR deletes along with its test.
  *
  * **What is simplified from the drawing, and why:**
- * - Wiki health's fold shows only the five counts; "The full page" opens
+ * - Wiki health's fold shows only counts; "The full page" opens
  *   WIKI-16 (lane 8 PR P4) for the lists and their fixes.
  * - "Waiting for you" reads real proposal titles and summaries, but not the
  *   drawing's session timestamp or "Probably the same person" — that needs
  *   fields `GET /lore/proposals` does not carry, and PR P1 makes no backend
  *   change. It is still the *first* of the real queue, not a second copy of
- *   it (IS-203) — the count is the same count `/wiki/proposals` shows, and
- *   the rows link there.
+ *   it (IS-203). Its count is of new pages and updates, players' changes and
+ *   relationships; it leaves out the fact suggestions `/wiki/proposals` also
+ *   counts.
  * - Browse by group's counts and "People you've met" both read from one
  *   fetch of the campaign's whole lore list (`wiki/everyPage.js`).
  */

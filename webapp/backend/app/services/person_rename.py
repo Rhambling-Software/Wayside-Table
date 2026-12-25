@@ -14,16 +14,14 @@ Three kinds of copy, three rules:
   whole word, case-sensitive.
 * **speakers.json** in a kept audio directory, where the value is the old name.
 
-A session is found by the person's track (verified Discord ids on their links,
-matched to ``transcript_segments.track_owner_id``), or, for a session with no
+A session is found by the person's track (the verified Discord ids on their
+links, matched to ``transcript_segments.track_owner_id``), or, for a session with no
 segment rows (recorded before #335, or imported), by a transcript line label
 equal to the old name in a campaign they belong to. A label another track in the
 same session also carries is never renamed. Prose is rewritten only where a
 label was renamed (evidence they were recorded under the old name) and only
 when the old name cannot mean something else in that campaign.
 
-A person is found by their track: the verified Discord ids on their links, and
-the sessions whose transcript segments carry those ids as ``track_owner_id``.
 Messages already posted to Discord and emails already sent are not reachable
 and keep the old name.
 """

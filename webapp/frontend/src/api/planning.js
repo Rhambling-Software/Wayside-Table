@@ -68,9 +68,6 @@ export const deleteArc = (campaignId, arcId) =>
 export const fetchQuestPages = (campaignId) =>
   request(`/api/campaigns/${campaignId}/lore/quests`);
 
-/** The Quests drawer's quick add (GM-only). `audience_kind` is `"table"` or
- * `"gm"` — `"gm"` (the default) matches what the old drawer's quick add did
- * (`player_visible: false`). */
 /** A quest page's own facts (#925, D242): status, main, giver, reward,
  * sessions, and the objectives this reader may see. */
 export const fetchQuestDetails = (campaignId, entryId) =>
@@ -84,6 +81,8 @@ export const updateQuestDetails = (campaignId, entryId, data) =>
     cache: false,
   });
 
+/** A new quest page (GM-only). `audience_kind` is `"table"` or `"gm"`, and the
+ * server's default is `"gm"`. */
 export const createQuestPage = (campaignId, data) =>
   request(`/api/campaigns/${campaignId}/lore/quests`, {
     method: "POST",

@@ -350,7 +350,7 @@ async def validate_entry_stats(
 ) -> dict | None:
     """Check a page's old-style stat block (``{values, visibility}`` in the
     legacy keys) — the compatibility shim's first half (lane 11 PR 7, D205;
-    until PR 13 retires the old editor).
+    for a draft staged in those keys).
 
     Returns None when *stats* is None. Otherwise checks each value against
     the field it becomes on the campaign's **creature sheet definition**

@@ -16,9 +16,9 @@
 import { request } from "./client.js";
 
 /**
- * The one session to ask about, or `{ prompt: null }` — which is the ordinary
- * answer, and is not an error. Home draws nothing at all rather than an empty
- * card.
+ * The sessions to ask about: `{ prompts, prompt }`, newest first, `prompt`
+ * being the first. None (`prompt: null`) is the ordinary answer, and is not an
+ * error. Home draws nothing at all rather than an empty card.
  */
 export const fetchStarWish = (options = {}) => request("/api/me/star-wish", options);
 

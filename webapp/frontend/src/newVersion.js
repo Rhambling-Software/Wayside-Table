@@ -6,8 +6,8 @@
  * the server. Vite fires `vite:preloadError` when that import 404s, and
  * `main.jsx` has reloaded once on it — time-guarded, so a chunk that is
  * genuinely missing cannot spin — since long before this lane. The service
- * worker is the other half (`vite.config.js`): `registerType: "autoUpdate"`
- * with `skipWaiting`, so the precache is never a build behind the page.
+ * worker is apart from this: a new one waits (`vite.config.js`, `registerType:
+ * "prompt"`) until the page applies it.
  *
  * What was missing is that none of it **said anything**. The reload was
  * silent, and a page that blanks and comes back by itself reads as a fault.
@@ -15,10 +15,10 @@
  * version…*, on the same plain wait screen every other wait uses, while the
  * reload it announces is already in flight.
  *
- * This is not D13. That is the *quiet* notice for a version that is ready but
- * not needed yet — nothing is broken, nothing must happen now — and it belongs
- * to lane 8. This one is the opposite case: the files the page is asking for
- * are gone, so it is not a choice and there is nothing to dismiss.
+ * This is not D13, the *quiet* update for a version that is ready but not
+ * needed yet (`pwaUpdate.js`). This one is the opposite case: the files the
+ * page is asking for are gone, so it is not a choice and there is nothing to
+ * dismiss.
  *
  * The state is a module-level store rather than React state because the event
  * arrives from outside React, on `window`, possibly before the tree that will

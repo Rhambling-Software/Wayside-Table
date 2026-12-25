@@ -63,7 +63,7 @@ def resolved_speaker_name(name: str | None, discord_id: str) -> str:
 
     Which is a live path, not a hypothetical. Every ``speakers.json`` written
     before that fix has exactly that shape; the per-session audio directory is
-    never deleted automatically; and reprocess is one of four documented routes
+    kept after processing (until retention); and reprocess is one of four documented routes
     back into ``process_audio``. So an old recording reprocessed on a new
     backend reproduces the original bug in full.
 
@@ -146,8 +146,7 @@ class SpeakerIdentity:
 def _disambiguate(preferred: list[tuple[str, str]]) -> dict[str, str]:
     """Map owner_id → a unique label, given (owner_id, preferred_label) pairs.
 
-    Collisions are resolved by qualifying with the display name, and only if
-    that still collides by a short id suffix. Uniqueness matters more than
+    Collisions are resolved by qualifying each with a short id suffix. Uniqueness matters more than
     prettiness here: two different people sharing one transcript label is a
     silent misattribution, which is exactly what this exists to prevent.
     """

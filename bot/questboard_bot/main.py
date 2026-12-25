@@ -284,9 +284,9 @@ class QuestBoardBot(commands.Bot):
             )
 
     async def close(self) -> None:
-        # Cancelling mid-recovery is safe: a raw track is only unlinked after
-        # its handoff is acked, so an interrupted run finds the same work again
-        # on the next start (#399).
+        # Cancelling mid-recovery is safe: recovery keeps a raw track with
+        # speech until the backend has answered for its WAV, so the next start
+        # finds the same work again (#399).
         if self._recovery_task is not None:
             self._recovery_task.cancel()
             try:
@@ -846,11 +846,9 @@ def _cleanup_audio_temp(
     Ownership rule: once RecordingCog._process gets a successful ack from
     POST /audio, it writes a HANDOFF_MARKER file into the session dir — from
     that point the backend owns the directory (process_audio does NOT delete
-    it on success; per its own docstring it stays on the volume until a GM
-    approves/trashes the session, with the backend's retention
-    sweep handling it afterwards). A marked directory is skipped here regardless of
-    age — it may legitimately sit for days awaiting Whisper/Celery or GM
-    review, and there is no age at which deleting it would be safe.
+    it on success; how long it stays is the backend's retention policy).
+    A marked directory is skipped here regardless of age — there is no age at
+    which the bot deleting it would be safe.
 
     Unmarked directories are subject to an age gate (*min_age_minutes*,
     default 60): a directory younger than that at process start may belong

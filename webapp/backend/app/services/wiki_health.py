@@ -1,4 +1,4 @@
-"""Wiki health: five lists a GM can act on (lane 8 PR 2b, #734, IS-055 to
+"""Wiki health: lists a GM can act on (lane 8 PR 2b, #734, IS-055 to
 IS-060).
 
 GM-only (``GET /campaigns/{id}/wiki/health``), so nothing here filters by
@@ -19,6 +19,8 @@ than the cap has bigger problems than this page can show at once.
 * **Orphans** — a live page nothing links to.
 * **Stale** — a page last edited before a session it appeared in: the story
   moved past it without anyone going back to update it.
+* **Outside pictures** — a page showing a picture from another site, which
+  :func:`bring_pictures_in` can copy here.
 """
 
 from __future__ import annotations

@@ -2,10 +2,10 @@
 
 Startup order matters:
   1. Rate-limiting exception handler is registered first.
-  2. Middleware is applied in reverse registration order (outermost first):
-       request → SecurityHeaders → RequestID → CORS → route handler → CORS → RequestID → SecurityHeaders → response
-     This means SecurityHeaders runs on both inbound and outbound paths,
-     ensuring headers are always present even when CORS rejects the request.
+  2. Middleware is applied in reverse registration order, so a request passes
+     CORS → Prometheus → RequestScope → RequestID → SecurityHeaders →
+     SessionCookie → route handler. CORS answers a preflight itself, so those
+     replies carry no security headers.
   3. Routers are mounted with their URL prefixes.
   4. A catch-all exception handler prevents internal stack traces leaking to clients.
 """
@@ -270,8 +270,7 @@ app.include_router(maps.router, prefix="/api/campaigns", tags=["maps"])
 # Character sheets and stat blocks (lane 11 PR 3); route #1 names no campaign.
 app.include_router(sheets.router, prefix="/api/campaigns", tags=["sheets"])
 app.include_router(sheets.definitions_router, prefix="/api", tags=["sheets"])
-# Unauthenticated by design — see app/routers/invites.py. The only /api route
-# that does not require a session.
+# Unauthenticated by design — see app/routers/invites.py.
 app.include_router(invites.router, prefix="/api/invites", tags=["invites"])
 app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
 # The Foundry socket is a long-lived web connection, not a Celery task, so it

@@ -255,7 +255,8 @@ def visible_timeline_events(entry: LoreEntry, viewer: Viewer) -> list[dict]:
 #: Which chapter of the wiki each entry type sorts into. The grouping the wiki
 #: is drawn with (lane 6b, ``TYPE_GROUP``); it lives here because it is a fact
 #: about the type, and the campaign timeline needs it to say "From her page,
-#: People" without a second, drifting copy.
+#: People" without a second, drifting copy. ``quest`` has no group (the quest
+#: log lists quests), so :func:`chapter_for` answers ``Lore`` for it.
 WIKI_CHAPTERS: dict[LoreType, str] = {
     LoreType.player_character: "People",
     LoreType.npc: "People",
@@ -1381,7 +1382,7 @@ async def update_lore_entry(
     this save made them, so a caller never has to look them up after the commit
     (when a concurrent save could have been the newest).
 
-    A version is written whenever body, title, or entry_type changes.
+    A version is written whenever ``updates`` holds any field a version keeps.
     Only keys present in `updates` are written.
 
     Lane 8 PR 2a: the page's ``version_id`` moves on with every snapshot
@@ -1616,7 +1617,7 @@ async def restore_lore_version(
     changing anything, so a restore is itself recorded as a version and is
     itself undoable — which is the difference between an undo and a second way
     to lose the text you had. It also means restore inherits the rest of that
-    path's behaviour (search vector, summary regeneration, alias handling)
+    path's behaviour (summary regeneration, alias handling)
     instead of quietly diverging from it.
     """
     return await update_lore_entry(

@@ -146,7 +146,7 @@ emberhollow-bestiary.qbpack
 {"kind":"spell","slug":"lantern-of-quiet-hours","name":"Lantern of Quiet Hours","level":2,"traits":["light","ritual"],"summary":"A lamp that shines only for the one who lit it.","body_md":"The light cannot be seen by anyone else, and casts no shadow."}
 ```
 
-It uses JSON Lines instead of one big array, so a pack of 20,000 records can be written and read one line at a time.
+It uses JSON Lines instead of one big array, so each record stands alone and a bad one is reported by its line number.
 
 **`system.json`** (optional, **administrator imports only**) describes a game system the pack needs:
 
@@ -160,7 +160,7 @@ It uses JSON Lines instead of one big array, so a pack of 20,000 records can be 
 }
 ```
 
-It **creates** a system that doesn't exist yet, with its v1 stat schema if one is given. It never changes a system that already exists. Wayside Table leaves an existing key alone and the import warns. Every campaign on the instance shares a game system's stat schema, and so does every wiki stat block already validated against it, so an uploaded file doesn't get to redefine one. A GM's campaign-scope import ignores `system.json` and warns.
+It **creates** a system that doesn't exist yet, with its v1 stat schema if one is given. The pack that brought a system can update it by being imported again: its names, publisher and aliases follow the file, and a changed schema is added as a new version. Any other existing system is left alone and the import warns. Every campaign on the instance shares a game system's stat schema, and so does every wiki stat block already validated against it, so an uploaded file doesn't get to redefine one. A GM's campaign-scope import ignores `system.json` and warns.
 
 Wayside Table reads **`assets/`** and notes its filenames on the pack, but it **doesn't store the image data yet**. Reference an image from `body_md` only if you also host it somewhere the browser can reach.
 
@@ -274,7 +274,7 @@ An administrator lists and loads them from `GET /api/admin/content-packs/starter
 
 | Field | Type | Notes |
 |---|---|---|
-| `kind` | string | `creature`, `spell`, `item`, `condition`, `action`, `rule`, `feat`, `hazard`, `class`, `background`, `other` |
+| `kind` | string | `creature`, `spell`, `item`, `condition`, `action`, `rule`, `feat`, `hazard`, `class`, `background`, `ancestry`, `heritage`, `other` |
 | `slug` | string | Stable within the pack and kind. Derived from `name` if absent |
 | `name` | string | Required |
 | `level` | number \| null | PF2e level, 5e challenge rating as a number, or null |
@@ -282,6 +282,7 @@ An administrator lists and loads them from `GET /api/admin/content-packs/starter
 | `summary` | string | One line, ≤ 200 characters |
 | `body_md` | string | Markdown, ≤ 64 KiB. HTML is converted; see below |
 | `stats` | object \| null | A Wayside Table stat envelope, `{"values": {…}}` |
+| `fields` | object | The kind's structured properties, such as a spell's traditions. One of the wrong shape moves to `extra` with a warning |
 | `extra` | object | Anything the source carried that does not map. Kept for export |
 | `visibility` | string | `members` or `gm` |
 | `source_ref` | object | `{"format", "id", "path"}` back into the source file |
@@ -300,7 +301,7 @@ Wayside Table validates **stats** against the game system's stat schema for that
 
 **Sanitization.** Descriptions arrive as arbitrary third-party HTML, and Wayside Table renders `body_md` as Markdown, which passes raw HTML through. So Wayside Table cleans text that contains tags against a small allowlist, then converts it to Markdown. It removes `<script>`, `<style>` and `<iframe>` with their *contents*, and removes event handlers and `javascript:` URLs. Text with no tags is left exactly as written, because a converter would escape your `**bold**` and eat the blank lines between your paragraphs. On both paths, Wayside Table strips `javascript:` and `data:` targets from Markdown links. A picture stored somewhere else becomes a link, so reading an entry never contacts another site. Very long text is cut before it's cleaned, and text with more than 100 tags inside each other keeps its words and loses its tags.
 
-**Size.** A pack of 2 MiB or less imports inside the request, and the response carries the warnings. For a larger pack, Wayside Table reads its metadata, gives it a pack row with `status: "importing"`, and hands it to a background worker. Poll `GET /api/admin/content-packs/{id}` (or the campaign equivalent) until `status` becomes `active` or `failed`. A failure leaves `status: "failed"`, the reason in `status_detail` and no records. It never leaves a partial pack.
+**Size.** A pack of 2 MiB or less imports inside the request, and the response carries the warnings. For a larger pack, Wayside Table reads its metadata, gives it a pack row with `status: "importing"`, and hands it to a background worker. Poll `GET /api/admin/content-packs/{id}` (or the campaign equivalent) until `status` becomes `active` or `failed`. A new pack that fails is left with `status: "failed"`, the reason in `status_detail` and no records. It never leaves a partial pack.
 
 Importing a large file over a pack that's already in use doesn't interrupt it. The old records stay in use while the worker reads the new file, and `pending_update` on the pack says `reading`. When the file has been read, the new records take their place and `pending_update` becomes `null`. If the file fails, `pending_update` says `failed` with the reason, and the pack carries on as it was.
 

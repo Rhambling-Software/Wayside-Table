@@ -1,8 +1,8 @@
 /**
  * The frame every Admin section opens in (D21, lane 9 page 4a) — the same
  * shape as `CampaignSettings.jsx`'s `SettingsSection`, and for the same
- * reasons: each section is a page with its own address (Back works, D22's
- * unsaved-changes prompt fires on a pathname change), the Contents highlights
+ * reasons: each section is a page with its own address (Back works), the
+ * Contents highlights
  * "Admin" as the way out on a desktop, and a phone — with no Contents on
  * screen — carries a "‹ Admin" bar of its own. `Admin.css`'s container query
  * is what makes that bar a phone's, not a prop.

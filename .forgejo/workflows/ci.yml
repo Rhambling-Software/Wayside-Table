@@ -569,8 +569,9 @@ jobs:
   # A push to main and a manual dispatch always run all three, so main is never
   # unproved; the cost is that a phone-only or keyboard-only regression in
   # product code is caught there rather than on its pull request. Anything that
-  # cannot be read fails open: all three run. Same shape as `audio_paths`, whose
-  # comment records that branch protection accepts a skipped `CI / *` check.
+  # cannot be read fails open: all three run. Same shape as the recording-path
+  # decision below, whose comment records that branch protection accepts a
+  # skipped `CI / *` check.
   #
   # The recording-path decision used to be its own job (`audio_paths`). Both
   # are a full-history checkout and a grep; as one job they cost one runner

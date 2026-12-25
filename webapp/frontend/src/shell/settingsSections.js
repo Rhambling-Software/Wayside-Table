@@ -1,10 +1,10 @@
 /**
- * The nine sections of a campaign's Settings, in one list (IS-199, IS-310).
+ * The sections of a campaign's Settings, in one list (IS-199, IS-310).
  *
- * Settings is a cupboard with one door (D21): one Contents entry, nine
+ * Settings is a cupboard with one door (D21): one Contents entry, the
  * sections behind it, each with its own address so Back works, a section can
  * be sent to someone, and D22's unsaved-changes prompt fires at all —
- * `SH-036` only triggers on a change of *pathname*, so nine sections built as
+ * `SH-036` only triggers on a change of *pathname*, so sections built as
  * tabs of one page would lose an edit with the guard sitting right there.
  *
  * Two things are read from here and must not drift apart: the **index**
@@ -21,7 +21,7 @@
  * member page.
  *
  * **`built` is the rollout rule (build plan §2), not a feature flag.** The
- * nine are settled and written down here so the order, the summaries and the
+ * sections are settled and written down here so the order, the summaries and the
  * `who` labels are reviewable as one thing; only the ones with a page are
  * listed and linked, because a Contents full of doors that lead nowhere is
  * worse than a short one. The PR that builds a section flips one word.

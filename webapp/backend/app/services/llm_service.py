@@ -29,7 +29,8 @@ so letting one through would silently discard results.
 
 This module must not import from the services above it.
 
-Neither the prompt nor the raw model response is ever written to logs.
+Neither the prompt nor the raw model response is ever written to logs. The
+error for a non-200 reply does carry the first 200 characters of its body.
 """
 
 import json

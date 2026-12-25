@@ -21,7 +21,7 @@ What these tests hold:
   sessions' numbers are taken in one.
 
 None of them builds the rows of a file at the real bounds: that is measured,
-not unit-tested (the figures are in ``docs/OPERATIONS.md``).
+not unit-tested (the figures are in ``docs/design/import-and-picture-limits.md``).
 """
 
 from __future__ import annotations

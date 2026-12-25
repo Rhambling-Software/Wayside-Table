@@ -82,15 +82,16 @@ An unknown rating key is rejected either way, but the allowed set differs:
 - **`round2`** (round two): name, `choice` (`a`, `b`, or `both`; the one
   required pick alongside the name), ratings 1–5 for `a_find`, `a_table`,
   `b_find`, `b_table` (*"I could find what I needed"* / *"I would want to use
-  this at the table"*, once per mockup), one comment per mockup (`a`, `b`),
-  and one free-text answer (`change`) for "if you could change one thing,
-  what?". Everything but the name and `choice` is optional.
+  this at the table"*, once per mockup) and for each mockup's wiki (`a_wiki`,
+  `b_wiki`), one comment per mockup (`a`, `b`), one free-text answer (`change`)
+  for "if you could change one thing, what?" and one about the wiki (`wiki`).
+  Everything but the name and `choice` is optional.
 
 ## Names
 
 `/names` (#1257) is a rating page for the built-in name generator, which is
 plain word lists and rules with no AI. A tester draws sets of 12 names in
-one of 5 styles (`hearth`, `elf`, `dwarf`, `town`, `inn`), marks each name
+one style (the ids are in `static/name-styles.js`), marks each name
 👍 (sounds right) or 👎 (sounds wrong), and leaves a note per style. The
 generator is a straight port of the prototype, running in the browser; the page
 needs no key to open or to draw, and only saving is gated by the share key, as

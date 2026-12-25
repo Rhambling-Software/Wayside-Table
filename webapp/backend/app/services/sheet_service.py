@@ -380,8 +380,8 @@ async def open_sheet(
         raise SheetError(SHEET_NOT_FOUND, 404)
     campaign = await db.get(Campaign, campaign_id)
     ctx = await _ctx(db, campaign, entry, sheet, roster, user)
-    # A character still being started is its player's and the GMs' alone
-    # (wave B): nobody else knows it is there.
+    # A character still being started opens for its player and the GMs alone.
+    # (``page_sheets`` still tells every reader of the page that it exists.)
     if sheet.status == "creating" and not ctx.access.can_edit:
         raise SheetError(SHEET_NOT_FOUND, 404)
     return ctx
@@ -1201,10 +1201,9 @@ def _hot_member(ctx: Ctx, state: Mapping[str, Any], value_of) -> dict[str, Any]:
 
 
 def _legacy_member(ctx: Ctx, state: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The block in the old editor's keys, so ``StatBlockEditor`` keeps
-    working on a converted block until PR 13 retires it (GMs only: every
-    other reader goes through ``sheet_projection.for_viewer``, which drops
-    it). A block that fell back to the generic creature shows its old
+    """The block in the old stat-block keys, which the projection carries for
+    the Foundry push (GMs only: ``sheet_projection.for_viewer`` drops it for
+    every other reader). A block that fell back to the generic creature shows its old
     envelope, read-only (it is not the campaign's system). The values are
     what was typed (``data``), not defaults the evaluator fills in."""
     if ctx.sheet.entity_kind != "creature":
@@ -3268,11 +3267,11 @@ async def write_legacy_stats(
     user: User,
     envelope: Mapping[str, Any],
 ) -> None:
-    """The compat shim (until PR 13): the old editor's ``stats`` —
+    """The compat shim for a draft staged in the old keys: its ``stats`` —
     ``{values, visibility}`` in the legacy keys, already checked by
     ``game_system_service.validate_entry_stats`` — written into the page's
-    creature sheet (made if there is none), not the raw envelope. The old
-    editor always sends the whole block, so a legacy key it leaves out is
+    creature sheet (made if there is none), not the raw envelope. The
+    envelope is the whole block, so a legacy key it leaves out is
     cleared; the sheet's other fields are left alone. Its one visibility
     covers the whole block only when it changes."""
     sheet = await _sheet(db, CharacterSheet.lore_entry_id == entry.id, for_update=True)

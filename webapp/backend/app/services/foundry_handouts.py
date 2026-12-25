@@ -111,8 +111,9 @@ async def _queue(
     now: datetime | None = None,
 ) -> FoundryCommand:
     """Queue one ``show_journal`` for a source. A command for the same source
-    that has not been sent is replaced by this one (the newest state wins); one
-    already sent is left to finish, and this one waits behind it. Commits."""
+    that has not been sent is replaced by this one (the newest state wins). One
+    already sent is left alone, and both can be with Foundry at once.
+    Commits."""
     now = now or _utcnow()
     campaign_id = world.campaign_id
     # Whatever still waits for this source is stale.

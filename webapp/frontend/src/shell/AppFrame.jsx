@@ -13,19 +13,14 @@
  *   ContentsSheet the same Contents on a phone, with the account menu in it
  *
  * **What is not in the frame, and why.** The base type rules are scoped to
- * `.qb` (`src/ui/base.css`) so that the pages not yet rebuilt keep their own
- * look until their lane replaces them — and every one of those pages renders
- * inside this component now. So `.qb` goes on each chrome piece and never on
- * anything the page is inside; `AppShell` dropped it for the same reason. The
- * Outlet sits in a plain `div` carrying the Tailwind colours the layout div it
- * replaced used to carry, so an old page is the same colour inside the frame
- * as it was outside it.
+ * `.qb` (`src/ui/base.css`), which pages put on their own root. So the frame
+ * puts `.qb` on each chrome piece and never on anything the page is inside;
+ * `AppShell` leaves it off for the same reason.
  *
  * **Everything the frame asks the server for is optional.** The campaign list,
  * the attention count, the notifications, the version, the live session: a
  * failure on any of them means that piece is simply not drawn. A frame is on
- * every screen, so a banner in it is a banner on every screen, and three of
- * these endpoints do not exist until their own PR lands. The one exception is
+ * every screen, so a banner in it is a banner on every screen. The one exception is
  * the notifications *panel*, which says it did not load — because by then
  * somebody has asked.
  */
@@ -95,8 +90,7 @@ import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
- * The server's twenty-five notification kinds (#655, D96; lane 7's five, lane
- * 9's two, lane 10's five) against the
+ * The server's notification kinds (#655, D96) against the
  * kinds the kit's bell draws (`NOTE_ICON`). `AppFrame.test.jsx` holds the
  * server's list and fails when a kind has no entry here.
  *
@@ -108,7 +102,7 @@ import "./AppFrame.css";
  * needs you". The journeys' J2 found it (#726).
  *
  * A kind that is not here still drops, which is the rule worth keeping: a
- * server that learns a fourteenth shows nothing rather than a wrong icon.
+ * server that learns a new one shows nothing rather than a wrong icon.
  */
 export const NOTE_KIND = {
   session_scheduled: "session",
@@ -171,7 +165,7 @@ export const NOTE_KIND = {
   // A time vote came to its closing time with nobody free (D405).
   vote_undecided: "vote",
 };
-/** Which of a campaign's nine settings sections an address is, if it is one. */
+/** Which of a campaign's settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
 /** Which of Admin's sections an address is, if it is one (lane 9 page 4a). */
 const ADMIN_PATH = /^\/admin\/([^/]+)$/;

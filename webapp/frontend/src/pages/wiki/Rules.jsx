@@ -24,7 +24,7 @@
  * shared with the server's rules library (#1241), which "The whole library"
  * leads to.
  *
- * No new server: the search and the read are API-008 and API-009. "Ask the
+ * The search and the read are API-008 and API-009. "Ask the
  * rules" (IS-189) is deferred and not drawn.
  */
 

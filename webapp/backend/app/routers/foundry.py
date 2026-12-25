@@ -1,9 +1,10 @@
 """The Foundry connection's HTTP and WebSocket surface (#5, #6).
 
-Mounted at ``/api``. The campaign routes are Wayside Table's own pages; the three
-``/foundry/...`` routes are the module's: its manifest and zip are public (a
-Foundry server downloads them with no cookie), and the socket authenticates by
-token, not by cookie. Contract: ``docs/design/foundry-connection.md``.
+Mounted at ``/api``. The campaign routes are Wayside Table's own pages; the
+``/foundry/...`` routes are Foundry's: the module's manifest and zip are public
+(a Foundry server downloads them with no cookie), a page's picture is served to
+whoever holds its signed link, and the socket authenticates by token, not by
+cookie. Contract: ``docs/design/foundry-connection.md``.
 """
 
 import json
@@ -359,8 +360,8 @@ async def set_foundry_user_link(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Say which member a Foundry user is, or (``member_id`` null) that no one
-    is (D368). A GM's choice wins over the automatic link and survives a
-    refresh."""
+    is (D368). A member the GM names wins over the automatic link and survives
+    a refresh; unlinking hands the user back to automatic matching."""
     if not foundry_members.USER_ID_RE.match(foundry_user_id):
         raise HTTPException(status_code=422, detail="That isn't a Foundry user ID.")
     try:

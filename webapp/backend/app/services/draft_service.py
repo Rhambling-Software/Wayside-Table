@@ -406,8 +406,9 @@ async def start_convert_stats_draft(
     ``sidebar_fields``) into the creature sheet's draft fields for review.
     So the draft is seeded with the entry's current title / pronouns / body
     UNCHANGED, and ``current_sidebar_fields`` stays None (the worker leaves it
-    None too). On approve this writes ONLY the page's sheet — the body and
-    sidebar_fields are left untouched (append-only). The npc/creature gate and
+    None too). On approve the values go into the page's sheet and
+    sidebar_fields are left alone; the name and text change only if the review
+    changed them. The npc/creature gate and
     the "campaign's stat block must have draft fields" gate live in the router.
     """
     if await get_draft_for_entry(db, entry.id) is not None:
@@ -684,10 +685,11 @@ async def approve_draft(
     written (#1648).
 
     Reuses ``update_lore_entry`` so the existing ``LoreEntryVersion`` snapshot
-    logic runs unchanged. If the draft was created by approving a bot
-    proposal, the proposal row is deleted in the same commit. If it merges two
-    live pages, the other page is folded in and trashed in the same commit, or
-    ``wiki_merge.MergeRefused`` is raised and nothing has changed.
+    logic runs unchanged, and commits the page. The draft, and the bot proposal
+    it was created from, are deleted in a second commit. If it merges two live
+    pages, the text, the merge (the other page is folded in and trashed) and the
+    deletion are one commit, or ``wiki_merge.MergeRefused`` is raised and
+    nothing has changed.
 
     The names of the stat block's values that no longer fit the page's sheet
     are added to *left_out*. When the draft holds nothing but the block,
@@ -819,7 +821,7 @@ async def approve_draft(
         if left_out is not None:
             left_out.extend(missed)
 
-    # Delete the draft and the source proposal (if any) in the same transaction.
+    # Delete the draft and the source proposal (if any) together.
     await db.delete(draft)
     if merging:
         # Everything that points at `proposal` moves onto `updated`, and it is

@@ -20,7 +20,8 @@
  * **States.** `push-status` on mount says where the source stands. Pressing
  * posts the push; while it is queued or sent `push-status` is read every 2 s
  * for 30 s. Then: sending, done, waiting (no GM has the world open, or still
- * queued after 30 s), failed (with Try again), and unchanged (nothing differs
+ * queued after 30 s; no button, so nothing can be resent from here), failed
+ * (with Try again), and unchanged (nothing differs
  * since the last send; Send again sends `force`). A source already sent reads
  * "Send again", and its done reads "Updated in Foundry".
  *

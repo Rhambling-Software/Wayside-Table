@@ -9,7 +9,7 @@ right now. None of it was visible from the front page, so the app's answer to
 
 Design constraints worth keeping:
 
-**One query per kind, five kinds.** A user with a dozen campaigns must not cost
+**One query per kind.** A user with a dozen campaigns must not cost
 a dozen round trips per kind — every query is scoped by ``campaign_id IN (...)``
 against the membership set fetched once up front, and the "has this user
 already answered?" tests are correlated ``EXISTS`` subqueries rather than a
@@ -105,7 +105,7 @@ async def _memberships(
 async def get_attention_items(
     db: AsyncSession, user_id: uuid.UUID
 ) -> list[AttentionItem]:
-    """Everything currently waiting on ``user_id``, newest concern first."""
+    """Everything currently waiting on ``user_id``, in ``_KIND_ORDER``."""
     items: list[AttentionItem] = []
 
     # ── The server itself, offered to you (D141) ──────────────────────────────

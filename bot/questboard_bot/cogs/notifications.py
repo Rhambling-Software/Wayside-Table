@@ -12,10 +12,7 @@ time slots without a round-trip to Wayside Table.
 Payload shape from Wayside Table (all events):
     {
         "event_id": "<UUID>",   # stamped by the backend; used for idempotency
-        "event_type": "session_proposed" | "session_confirmed"
-                     | "session_reminder" | "session_vote_reminder"
-                     | "rsvp_nudge"
-                     | "session_cancelled" | "vote_update",
+        "event_type": "<one of those listed below>",
         "session_id": "<UUID>",
         "campaign_id": "<UUID>",
         "guild_id": "<snowflake string>",

@@ -267,7 +267,8 @@ def process_audio(
     *from_transcript* says the same for a GM's Try again: the run it follows
     had already saved its transcript.
 
-    The session directory is NEVER deleted here — it stays until a GM approves it.
+    The session directory is NEVER deleted here — how long it stays is the
+    retention policy's business.
     """
     import asyncio
     import json as _json
@@ -500,7 +501,7 @@ def process_audio(
                 # catches a *missing* key; a snowflake **present as the value** is
                 # truthy and walks straight through. That is not hypothetical: every
                 # speakers.json the bot wrote before 2114f42 has exactly that shape, the
-                # per-session audio directory is never deleted automatically, and
+                # per-session audio directory outlives this run (until retention), and
                 # reprocess is one of four documented ways back into this task. So an
                 # old recording reprocessed on a new backend would reproduce #344
                 # verbatim. Checked symmetrically against the stem instead.
@@ -762,7 +763,7 @@ def process_audio(
                     return
 
                 # When VAD is disabled this is byte-identical to the untrimmed
-                # path (single /transcribe/session request).  When enabled, each
+                # path (whole tracks, one request each).  When enabled, each
                 # track is trimmed to its speech spans, transcribed per-span, and
                 # every segment offset back onto the session timeline.
                 # A GM who has told us what their table speaks beats any guess

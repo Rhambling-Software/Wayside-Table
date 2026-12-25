@@ -31,8 +31,7 @@
 export const SESSIONS = "Sessions";
 /**
  * The GM's prep sheet, one per session, at `/sessions/:id/prep` (PREP-1, P1).
- * The old palette page is still at `/campaigns/:id/planning` until lane 6's
- * PR 4c makes that address Planning (D41).
+ * Campaign-wide work is Planning, at `/campaigns/:id/planning` (D41).
  */
 export const PREP = "Prep";
 /** The campaign wiki. Never "lore", never "storyline". */
@@ -122,7 +121,7 @@ export const TABLE_RULES = "Table rules & safety";
 /** The campaign's people and who they play (CAMP-8). */
 export const MEMBERS = "Members & characters";
 /**
- * The campaign's cupboard: one Contents entry, nine sections behind it (D21).
+ * The campaign's cupboard: one Contents entry, its sections behind it (D21).
  * The sections' own names live in `shell/settingsSections.js`, where the index
  * and the Contents both read them, and where each one carries the `built` flag
  * that keeps an unbuilt section out of the rail.

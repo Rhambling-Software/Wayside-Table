@@ -2,10 +2,8 @@
  * The bell's API (#655, SH-5).
  *
  * Four calls against `/api/me/notifications`, the same family as
- * `/api/me/attention`. The backend lands in its own PR; until it does every
- * one of these answers 404, which is why the shell treats a failure as "no
- * badge" rather than as an error (a self-hoster mid-upgrade should see the app,
- * not a broken bell).
+ * `/api/me/attention`. The shell treats a failure as "no badge" rather than as
+ * an error: a self-hoster mid-upgrade should see the app, not a broken bell.
  *
  * The contract:
  *

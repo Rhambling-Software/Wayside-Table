@@ -1262,11 +1262,7 @@ async def set_attendance(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AttendanceEntry:
-    """Mark a member as attended or not attended (GM only).
-
-    In v2.0 the Discord recording bot will call this same endpoint to
-    auto-set attendance when it detects users joining a voice channel.
-    """
+    """Mark a member as attended or not attended (GM only)."""
     from app.models.campaign import CampaignMember
     from sqlalchemy import select
 

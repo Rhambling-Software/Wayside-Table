@@ -2,8 +2,8 @@
  * A session being played (SESS-2; the drawing's `liveDoc`; #730, lane 4).
  *
  * SE-013's status with no colour, drawn: **Being played now**, a word and the
- * live colour. The way to the table is the page's first action (SE-005) —
- * "Open the table" for the GM, "At the table" for a player — and nobody is
+ * live colour. The way to the table is the page's first action (SE-005),
+ * "Open the table" for everybody, and nobody is
  * asked whether they are in: none of that is any use after eight o'clock.
  *
  * The lead says when it started: the server's `started_at` since D116 (the

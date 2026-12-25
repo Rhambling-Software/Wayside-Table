@@ -1437,7 +1437,7 @@ async def get_campaign_notes(
     """The old campaign journal, which D47 retired, answered from D97's notes.
 
     Per session, the reader's own "just me and the GM" note and the table
-    note, in date order. Kept until the old campaign page stops asking.
+    note, in date order. The frontend no longer calls it.
     """
     return await session_note_service.get_campaign_notes(
         db, current_user.id, campaign_id

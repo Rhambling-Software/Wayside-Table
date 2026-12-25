@@ -17,7 +17,7 @@
  * - anyone edits their own post and a GM anyone's, and an edit says so
  *   (T9(a): "Edited", "Edited by Dana");
  * - only a GM hides, deletes, locks, decides a rumour, or makes an answer
- *   canon — and canon only for a thread the table or the party can read
+ *   canon — and canon only for a thread the whole table can read
  *   (T7(a)).
  *
  * **Deleting the thread is reversible** (D12's first tier): it goes at once,
@@ -358,9 +358,8 @@ export default function Thread() {
   const locked = thread.locked;
   const asker = thread.started_by_you;
   const about = thread.about;
-  // What may be made canon: the server's `CANON_AUDIENCES`, table-wide only
-  // (T7(a)). A party thread's answer would land in a wiki page the whole table
-  // reads; lane 8's party blocks widen it again, on both sides.
+  // The page offers canon on table-wide threads only (T7(a)). The server takes
+  // a narrower answer too, in a block for its audience (D219).
   const wide = thread.audience?.kind === "table";
   const shownAudience = draft ?? thread.audience;
 

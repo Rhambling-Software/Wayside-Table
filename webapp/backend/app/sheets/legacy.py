@@ -8,7 +8,7 @@ the whole block. D205: those blocks become creature sheets on upgrade,
 **keeping who could see them**.
 
 Everything here is pure (no database, no ORM), so the data migration's frozen
-copy, the compatibility shim for the old editor (until PR 13), the importer
+copy, the compatibility shim for old-style drafts, the importer
 and the drafts all read legacy values the same way:
 
 * :func:`convert` maps legacy ``values`` through a creature definition's
@@ -42,7 +42,7 @@ from typing import Any
 #: (``8a1b2c3d4e5f``). One place to change.
 AUDIENCE_OF = {"public": "table", "gm": "gm", "player_private": "gm"}
 LEGACY_VISIBILITIES = tuple(AUDIENCE_OF)
-#: What the old editor's one select shows for a sheet's ``*`` audience.
+#: The ``*`` audiences the old one-visibility envelope calls ``public``.
 _PUBLIC_KINDS = ("table", "party")
 
 #: Legacy sections a schema may describe a creature with, in preference order.
@@ -294,7 +294,7 @@ def schema_labels(schema_definition: Mapping[str, Any] | None) -> dict[str, str]
 
 
 def legacy_values(legacy_map: Mapping[str, str], value_of) -> dict[str, Any]:
-    """The reverse of :func:`convert`, for the old editor (until PR 13):
+    """The reverse of :func:`convert`, for readers of the old keys:
     ``{legacy key: value}`` read from a sheet through *value_of(path)*."""
     out: dict[str, Any] = {}
     for key, path in legacy_map.items():

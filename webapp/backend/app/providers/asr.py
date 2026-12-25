@@ -685,10 +685,9 @@ def degradation_codes(words: tuple[Word, ...] | list[Word]) -> tuple[str, ...]:
 def retry_after_seconds(header_value: str | None) -> float | None:
     """Parse a ``Retry-After`` header, tolerating anything that is not seconds.
 
-    The HTTP-date form is legal and some providers send it; nothing here acts
-    on the number yet (#356), so parsing dates would be effort spent on a value
-    with no consumer. Unparseable means ``None``, which is honestly "the
-    provider gave no usable advice".
+    The HTTP-date form is legal and some providers send it; it is not parsed.
+    The number is the countdown before the task is queued again. Unparseable
+    means ``None``, which is honestly "the provider gave no usable advice".
     """
     if not header_value:
         return None
@@ -1143,16 +1142,15 @@ class LocalWhisperProvider:
     session's spans share one), and any async caller whose behaviour turns on
     the answer resolves it through :func:`resolve_capabilities`.
 
-    Vocabulary is sent as Whisper's ``initial_prompt`` (#355) — a real bias
+    Vocabulary can go as Whisper's ``initial_prompt`` (#355) — a real bias
     mechanism on a v2 server, though a much blunter one than a managed
     provider's keyterms — and is **not sent at all** to a server that has not
     said it honours it, because a request nothing reads is a request worth not
     making.
 
-    Since #577 a server that also declares ``hotwords`` can be biased through
-    that instead, on ``QB_ASR_VOCABULARY_STYLE``. Exactly one of the two fields
-    is ever sent; the default is ``initial_prompt``, so an unset deployment
-    makes byte-identical requests to the ones it made before.
+    A server that also declares ``hotwords`` is biased through that instead,
+    which is the default of ``QB_ASR_VOCABULARY_STYLE``; one that does not gets
+    the prompt. Exactly one of the two fields is ever sent.
     """
 
     def __init__(

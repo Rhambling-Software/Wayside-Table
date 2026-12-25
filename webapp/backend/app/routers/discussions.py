@@ -428,8 +428,8 @@ async def make_discussion_post_canon(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Make a marked answer, or a confirmed rumor, canon (a GM; IS-146): a new
-    article, or a section of one. T7(a): only what the table or the party can
-    read; 409 when it is canon already."""
+    article, or a section of one, in a block of its own audience if narrower
+    than the table (D219); 409 when it is canon already."""
     ctx, post = await _post(db, post_id, user)
     try:
         lore_entry_id = await talk.make_canon(db, ctx, post, payload)

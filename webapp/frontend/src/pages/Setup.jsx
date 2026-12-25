@@ -670,12 +670,9 @@ function RetentionStep({ foot, registerSave }) {
         </div>
       )}
 
-      {/* The drawing says "A GM can be stricter, never looser", and the code
-          does not do that: a campaign's override is validated but not clamped
-          against the instance default, so a GM can set a longer span as easily
-          as a shorter one. D24 makes this two numbers — a default and a cap —
-          in lanes 3 and 9; until both land, the privacy page says what is true
-          instead of what is intended, and so does this. */}
+      {/* The drawing says "A GM can be stricter, never looser". That is not so
+          of this default: D24 keeps a default and a cap, and a campaign may
+          set a longer span than the default, up to the cap. */}
       <p className="pub__small">
         A campaign’s GM can set a different span for their own campaign. This is what this
         server does otherwise.

@@ -107,9 +107,8 @@
 // test file that imports this module, at import time, rather than quietly
 // keeping a violation nobody is on the hook for.
 
-// Empty since lane 2 (#728), and the machinery above is kept for the lane that
-// next needs it rather than deleted with the last entry — the redesign has
-// five lanes still to land on pages a journey walks.
+// Empty since lane 2 (#728). The machinery above is kept for whoever next
+// needs it rather than deleted with the last entry.
 export const A11Y_BASELINE = {};
 
 const ISSUE_REF = /#\d+/;

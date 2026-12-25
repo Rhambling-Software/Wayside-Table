@@ -95,14 +95,14 @@ export function currentOf(raw, max) {
   return raw.current ?? raw.value ?? max;
 }
 
+const isLockRefusal = (e) => e?.status === 403 && /locked by the GM/i.test(e?.message ?? "");
+
 /**
  * The page's hand on the hot half: `apply(ops)`, `rest(key, body)`, `busy`
  * while a write is in flight, and the last `error` (the text of a refusal).
  * `onHot(answer)` lays each answer over the sheet. Polls while `enabled`, until
  * the sheet is gone or no longer this reader's (`onGone`).
  */
-const isLockRefusal = (e) => e?.status === 403 && /locked by the GM/i.test(e?.message ?? "");
-
 export function useHotHalf({ campaignId, sheetId, rev, onHot, onRefused, onGone, enabled = true }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);

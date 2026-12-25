@@ -39,9 +39,10 @@ logger = logging.getLogger(__name__)
 def _archived_so_stays_quiet(campaign: Campaign, task_name: str, subject) -> bool:
     """True when *campaign* is archived, having logged why nothing was sent.
 
-    The six callers are the whole of Wayside Table's unprompted outbound traffic
-    (#479) — the reminder poller, the at-risk warning, the three-day vote nudge,
-    the vote that closes itself (#1592), the recap email and the attendance post. Everything else resolved through
+    Its callers are the whole of Wayside Table's unprompted outbound traffic
+    (#479) — the reminder poller, the RSVP nudge, the at-risk warning, the
+    three-day vote nudge, the vote that closes itself (#1592), the recap email
+    and the attendance post. Everything else resolved through
     `get_live_campaign` keeps running on an archived campaign on purpose; see
     `campaign_service.campaign_accepts_outbound` for why that distinction is
     load-bearing rather than fussy.
@@ -420,7 +421,7 @@ def send_session_confirmed(
 def send_recap_email(self, session_id: str) -> None:
     """Send a post-session recap email to opted-in attendees.
 
-    Fired after the bot uploads a transcript via POST /api/bot/sessions/{id}/transcript.
+    Queued when a GM approves the session (D162).
     Only sends if:
       - The campaign has recap_email_enabled = True
       - The recipient user has recap_email_opt_in = True and has an email address

@@ -51,6 +51,10 @@ from app.sheets.evaluator import (
 )
 from app.sheets.definition_model import digest as definition_digest
 
+# A definition can come from an uploaded pack, so its size is bounded: bytes
+# because it is stored and sent to every browser, fields because repeat groups
+# multiply and each is evaluated, nesting so the recursive walks can't overflow
+# the stack. What evaluating it may cost is bounded by ``expr.MAX_WORK``.
 MAX_BYTES = 512 * 1024
 MAX_FIELDS = 2000
 MAX_NESTING = 64

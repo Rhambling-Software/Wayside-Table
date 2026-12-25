@@ -64,8 +64,12 @@ Recommended permissions:
 - Embed Links
 - Read Message History
 - Add Reactions
+- Manage Messages
 - Connect
+- Speak
 - Use Voice Activity
+
+Without Add Reactions the bot can't put the reactions on a vote or an RSVP post: players can add them themselves or answer in Wayside Table, and the campaign page says what is wrong. Manage Messages lets the bot take back a reaction it turned down or replaced. Speak is for the chime.
 
 ### 2. Set up the bot in Wayside Table
 
@@ -131,7 +135,9 @@ Slash commands are registered **globally**, and Discord spreads a global command
 
 ### Recording and restarts
 
-`/record start` offers the server's upcoming and in-progress sessions as you type. It refuses a session that doesn't exist at the start, not at the stop. The bot also saves the active recording in Redis (`qb:bot:recording:<guild_id>`). If the bot restarts mid-session, it tells the channel what happened to the audio: recovered and being transcribed, kept and waiting for a retry, or never captured. The channel isn't left with a "Recording started" message that never ends.
+`/record start` offers the server's upcoming and in-progress sessions as you type. It refuses a session that doesn't exist at the start, not at the stop. The bot also saves the active recording in Redis (`qb:bot:recording:<guild_id>`). If the bot restarts mid-session, it tells the channel what happened to the audio: recovered and being transcribed, kept and waiting for a retry, not sent because the session already has a transcript, or never captured. The channel isn't left with a "Recording started" message that never ends.
+
+If someone takes the bot out of the voice channel, the recording ends there and what it captured is sent as at any other stop. If the connection is lost instead, the bot tries to rejoin for up to 15 minutes; the time away is silence in the recording. If it can't get back, the recording ends the same way.
 
 `/record` is for the Discord path only. A table in one room records from the session page in Wayside Table, from a device microphone or a file, and doesn't need the bot. That path needs the WhisperX server with voice separation (ASR API v3).
 

@@ -34,7 +34,7 @@ export const PENCILLED_SECTIONS = [
 /** The one time a pencilled-in session has, or null for one with none yet. */
 export const pencilledAt = (session) => session.time_slots?.[0]?.proposed_time ?? null;
 
-/** "Pencilled in for Monday. Not fixed yet." — the reader's Monday (D17). */
+/** "Penciled in for Monday. Not confirmed yet." — the reader's Monday (D17). */
 export function pencilledLead(session) {
   const at = pencilledAt(session);
   return at ? `Penciled in for ${weekdayOf(at)}. Not confirmed yet.` : "Penciled in, with no time yet.";

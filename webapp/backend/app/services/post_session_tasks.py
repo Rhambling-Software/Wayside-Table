@@ -1,11 +1,11 @@
-"""The four invisible post-session tasks, made visible (#380).
+"""The invisible post-session tasks, made visible (#380).
 
-``summary_events.on_session_summary_available`` fans one event out to six
-downstream tasks. Two of them report for themselves: transcription writes
+Some of the work a session sets off reports for itself: transcription writes
 ``audio_processing_status`` and lore extraction writes
-``lore_generation_status``, and both appear on the session page. The other four
-— the campaign-storyline rebuild, the journal entry, the next-session title
-suggestions and the party-wide recap email — wrote nothing anywhere. A broker
+``lore_generation_status``, and both appear on the session page. The rest — the
+campaign-storyline rebuild and the next-session title suggestions
+(``summary_events.on_session_summary_available``), and the party-wide recap
+email (queued on approval, D162) — wrote nothing anywhere. A broker
 that dropped the enqueue, an LLM that was not configured, an SMTP host that
 refused the connection: all of them looked exactly like a task that simply had
 not run yet, which is to say like nothing at all.
@@ -16,8 +16,8 @@ This module owns every write to ``sessions.post_session_tasks``:
 
 Two properties worth not breaking:
 
-**The merge is atomic.** The four tasks run concurrently in separate workers.
-Read-modify-write on a JSONB column from four processes loses updates, and the
+**The merge is atomic.** The tasks run concurrently in separate workers.
+Read-modify-write on a JSONB column from several processes loses updates, and the
 one it loses is somebody's failure. So every write is a single
 ``post_session_tasks = COALESCE(post_session_tasks,'{}') || :patch`` statement,
 which touches only the key it names.
@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
-# The four tasks this tracks, in the order a GM sees them happen. The two
+# The tasks this tracks, in the order a GM sees them happen. The two
 # self-reporting ones (audio, lore) are deliberately absent: they have their own
 # columns and duplicating them here would give the UI two sources for one fact.
 CAMPAIGN_STORYLINE = "campaign_storyline"

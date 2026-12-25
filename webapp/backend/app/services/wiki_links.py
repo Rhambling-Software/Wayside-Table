@@ -910,8 +910,8 @@ async def references_for(
 
 def rewrite_link_names(text: str | None, old_title: str, new_title: str) -> str:
     """*text* with every link to *old_title* (by name, any case) pointing at
-    *new_title* instead; sections, what is shown, and embeds kept. Code and
-    marker lines are left alone."""
+    *new_title* instead; sections, what is shown, and embeds kept. Fenced code
+    and marker lines are left alone; inline code is not."""
     old_key = key(old_title)
     lines = wiki_text.normalise(text).split("\n")
     fenced = wiki_text._fenced(lines)

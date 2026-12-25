@@ -4,9 +4,9 @@
  *
  * Both are facts about the *app*, not about any one page, so they are drawn
  * once in the frame rather than by each page that might care. Offline is an
- * `alert` (WCAG expects a lost connection to interrupt); the update notice is
- * `quiet` — nothing is broken, nothing must happen now, so it waits to be
- * dismissed with **Reload** rather than announcing itself.
+ * `alert` (WCAG expects a lost connection to interrupt). A waiting version
+ * applies itself at a safe moment (`autoUpdate.js`); only if none comes does a
+ * `quiet` banner offer **Reload**.
  *
  * `useAppUpdate` is the only caller of `pwaUpdate.js`'s real hook, which needs
  * the `VitePWA` plugin's virtual module and so cannot run under `npm test`'s

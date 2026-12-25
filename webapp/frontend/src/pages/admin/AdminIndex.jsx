@@ -22,7 +22,7 @@ import { whyNot } from "../../utils/plainError.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 
-/** The groups the drawing sorts the fifteen sections into (§2.1). A section
+/** The groups the drawing sorts the sections into (§2.1). A section
  *  not built yet (`adminSections.js`) is simply absent from its group, the
  *  same rule `settingsSections.js` follows — never a dead row (D36). Plans &
  *  entitlements is filtered a second way below (`hostedOnly`): it is

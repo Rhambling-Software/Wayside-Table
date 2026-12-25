@@ -262,9 +262,8 @@ class EmailNotificationBackend:
         stop_url: str | None = None,
     ) -> None:
         """Email one person the post-session recap (EX-039), through the one
-        template. GM- and LLM-controlled text is escaped by the caller's
-        convention throughout this module: escape here, once, at the point
-        each piece of free text enters the HTML.
+        template. Pass the title, campaign name and summary raw:
+        ``build_recap_email`` escapes them.
         """
         cfg = self._load_config()
         if cfg is None:

@@ -247,8 +247,7 @@ async def require_membership_manager(
     return campaign
 
 
-# ── Session-scoped authorisation ───────────────────────────────────────────────
-# These resolve the campaign from the session, so callers only need session_id.
+# ── Site admin ─────────────────────────────────────────────────────────────────
 
 
 async def require_admin(

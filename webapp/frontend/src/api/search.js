@@ -7,10 +7,9 @@
  *       → { q, items: [{ id, kind, title, line, href, gm, spoken }],
  *           total, by_kind }
  *
- * `search-all`, not `search`: `/api/campaigns/{id}/search` is the old campaign
- * page's session-memory search, which returns a bare array and is still what
- * that page calls. The two shapes cannot share a path, so this one is named
- * apart until lane 3 rebuilds that page and the old handler goes.
+ * `search-all`, not `search`: `/api/campaigns/{id}/search` is an older search of
+ * session summaries and transcripts that returns a bare array. Nothing here
+ * calls it.
  *
  * One campaign, never across them: the box only exists inside a campaign, and
  * the scope is the whole of the scoping (settled 15 September).

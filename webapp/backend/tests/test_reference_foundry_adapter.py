@@ -856,8 +856,9 @@ def test_a_missing_path_raises():
 def test_an_oversized_zip_entry_is_refused_before_it_is_decompressed(
     tmp_path, monkeypatch
 ):
-    """A 50 MiB upload can still expand without bound; the guard is the size
-    the archive *declares*, checked before anything is read."""
+    """A 50 MiB upload can still expand without bound, so the size the archive
+    *declares* is checked before anything is read. The read is bounded too, and
+    this passes on either guard: it does not tell them apart."""
     archive_path = zip_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.zip")
     monkeypatch.setattr(foundry, "_MAX_ENTRY_BYTES", 32)
     with pytest.raises(AdapterError) as caught:

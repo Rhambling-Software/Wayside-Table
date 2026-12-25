@@ -202,7 +202,6 @@ export function ownershipPatch(existing, wanted) {
  *   createJournal(data)       creates a JournalEntry, returns it ({ id, uuid })
  *   updateJournal(j, patch, options)  updates a JournalEntry, returns it;
  *                             options go to Foundry's update as they are
- *   updateJournalPage(j, patch)  updates the first text page of the journal
  *   journalFolder()           the id of the "Wayside Table" JournalEntry folder,
  *                             made on first use
  *   cleanHtml(html)           Foundry's own HTML cleaning, when the core has it

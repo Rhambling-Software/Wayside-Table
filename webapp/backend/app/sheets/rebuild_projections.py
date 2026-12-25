@@ -10,7 +10,8 @@ Converts every creature page still holding an old stat envelope and no sheet
 (one that arrived after the upgrade, from a campaign import), then rebuilds
 every page's ``stats`` that isn't its sheet's projection — the converted
 blocks the upgrade left holding their old envelope, until first read.
-Idempotent: a second run finds nothing. The worker runs the same pass once at
+All of it is loaded and written in one transaction. Idempotent: a second run
+finds nothing. The worker runs the same pass once at
 start-up (``app.tasks.sheet_tasks``).
 
 This is the one module under ``app/sheets`` that touches the database, and it

@@ -303,11 +303,8 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: four of the
- * wiki's six browsing groups have pages now (lane 8 PR P1), and so do
- * Quests, The map and The party (P5, P7), Handouts and Rules & bestiary (P6)
- * and, for a GM, Wiki health (P4). Discussions
- * is lane 7's, with its count from the frame's `talk` counts.
+ * The campaign's own pages, the wiki's, and for a GM Running it. Discussions'
+ * count comes from the frame's `talk` counts.
  *
  * `talk` is the frame's one read of `…/talk-counts`: Discussions' unread
  * count, and — for a GM only — how many wait in Table rules & safety

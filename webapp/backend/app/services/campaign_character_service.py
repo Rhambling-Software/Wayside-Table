@@ -5,7 +5,7 @@ The only place `campaign_characters` rows are written. `CampaignMember`'s
 `character_sheet_url` / `character_sheet_notes` are read-only properties over the
 active character, so a caller that wants to *change* one comes here.
 
-Two invariants live here rather than in the callers:
+These invariants live here rather than in the callers:
 
 * **At most one active character per member.** The partial unique index is the
   real enforcement; `set_active` exists so callers never have to know they must
@@ -781,6 +781,9 @@ async def _ensure_lore_link(
     Carried over from `campaign_service._ensure_character_lore_link`, which did
     this for the one inline character. Keyed per character now, so a player's
     second character gets its own page rather than retitling the first's.
+
+    A free page with the character's name is adopted (``_page_to_adopt``), and
+    linking makes the player its owner.
 
     *page_chosen* says this change is what set the page, so one in the trash is
     refused. A character whose page was thrown away later can still be edited.

@@ -348,7 +348,7 @@ Archived and trashed campaigns contribute nothing.
 {
   "items": [
     {
-      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions | question_for_you | question_for_party | rumours_to_decide | questions_waiting | server_owner_offer",
+      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions | question_for_you | question_for_party | rumours_to_decide | questions_waiting | server_owner_offer | archive_one_shot",
       "campaign_id": "uuid | null",
       "campaign_name": "string | null",
       "session_id": "uuid | null",
@@ -373,6 +373,7 @@ Archived and trashed campaigns contribute nothing.
 | `rumours_to_decide` | GM only | Rumors not yet confirmed or denied, one row per campaign with a `count`; `href` the board filtered to them | null |
 | `questions_waiting` | GM only | Players' open questions no GM has posted in, one row per campaign with a `count` | null |
 | `server_owner_offer` | the offer's recipient | D68/D141: the server itself has been offered to this administrator; `href` is `/admin`, where the index draws the accept/decline banner | null |
+| `archive_one_shot` | GM only | A one-shot has been played and its campaign isn't archived; `href` is the campaign's Archive settings | null |
 
 `title` is the *subject* (a session title, or the campaign name for
 `wiki_suggestions`), not a rendered sentence; the per-kind label is the
@@ -485,7 +486,9 @@ traveling should still read the same one.
 
 `vote.closes_at` is when this vote closes by itself: the campaign's
 `vote_auto_close_hours` measured from when the vote opened, settled then, so
-changing the setting counts from the next vote on. It is null when the campaign
+changing the setting counts from the next vote on. When it passes, the time
+still to come that most people can make is confirmed (the earliest on a tie).
+It is null when the campaign
 doesn't auto-close (the default), and once that time has passed: a vote still
 open then had nobody free at any time still to come, so it stays open and its
 GMs are told (`vote_undecided`, D405).
@@ -1595,11 +1598,10 @@ stop can read as `stale` for a few minutes.
 One search box over a whole campaign (SH-9, #667). Members only.
 
 > **The name is transitional.** `GET /api/campaigns/{id}/search` is taken by the
-> older session-memory search, which returns a bare JSON array and is still what
-> today's Campaign page calls. This endpoint supersedes it: its `session` kind
+> older session-memory search, which returns a bare JSON array. This endpoint supersedes it: its `session` kind
 > with `transcripts=1` covers everything that one does, but two response shapes
-> can't share a path. When the Campaign page moves onto this endpoint, the old
-> handler goes and this moves to `/search`.
+> can't share a path. The web app no longer calls the old one; once it is
+> removed, this can move to `/search`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -2310,6 +2312,23 @@ Lists the imported member stubs that no user account has claimed yet.
 
 ---
 
+### `POST /api/campaigns/{campaign_id}/unlinked-members/{unlinked_member_id}/assign`
+
+Gives an imported member to a real account, with their character and wiki page ownership.
+
+**Auth:** `require_gm`.
+
+**Request body:** `{"user_id": "uuid"}`
+
+The person joins with the imported role only when the campaign's **owner** assigns them. Assigned by any other GM, they join as a player.
+
+**Response `201`:** the member, as in the members list.
+
+- `400`: `"That user is already a member of this campaign"`
+- `404`: `"Imported member stub not found"`
+
+---
+
 
 ---
 
@@ -2528,7 +2547,9 @@ from this character (see `mode`).
   `replace=1` to commit, and its earlier state stays in the sheet's history).
 - An update replaces the rows an earlier import made and every value the
   import reads, and leaves rows a person added and everything the import does
-  not read. The hot half (current hit points, conditions) isn't touched.
+  not read. The notes, place, invested and prepared state on a replaced row
+  carry over to the new one. The hot half (current hit points, conditions)
+  isn't touched.
 - Feats, class features, items and spells are matched **by name** to the
   campaign's rules records (its system, the packs it may use, what the reader
   may see). `status: "matched"` rows carry the record's `ref`; `text` rows are
@@ -6730,7 +6751,8 @@ Returns all milestones for a campaign in chronological order. Requires campaign 
     "session_id": "uuid | null",
     "created_by": "uuid | null",
     "milestone_date": "datetime | null",
-    "created_at": "datetime"
+    "created_at": "datetime",
+    "icon": "string | null"
   }
 ]
 ```
@@ -6756,6 +6778,9 @@ Creates a new milestone. Requires GM role.
 [timeline](#get-apicampaignscampaign_idtimeline) and must be one of those
 eight; anything else is a `422`. A row written before that rule existed keeps
 its value and reads back on the timeline as no mark at all.
+
+`session_id` must be a session of this campaign, here and on `PATCH`; anything
+else is a `400`, `"That session isn't in this campaign."`
 
 **Response `201`:** `MilestoneResponse`.
 
@@ -7164,7 +7189,7 @@ The worker must be running for a map to get its picture (`docs/OPERATIONS.md`, "
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json`: everything, for `POST /api/campaigns/import` (schema version 21: a sheet holds no id of a content pack or a record, and names each record it came from as `rule_ref`, described below (#1095); since 19, a rule names its content pack and its record in it, as `rule_ref` on a shelf card, a pin and a prep item and `based_on_rule` on a page, described below (#1070); since 18, each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the trash, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references: not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121): never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility`: `mine`, `table` or `gm`: and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
+- `data.json`: everything, for `POST /api/campaigns/import` (schema version 21: a sheet holds no id of a content pack or a record, and names each record it came from as `rule_ref`, described below (#1095); since 19, a rule names its content pack and its record in it, as `rule_ref` on a shelf card, a pin and a prep item and `based_on_rule` on a page, described below (#1070); since 18, each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the trash, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references: not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121): never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility`: `mine`, `table` or `gm`: and there is no `session_notes`; since 21, the in-world calendar and its dates; the import takes versions 2–21, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md`: one file per non-canceled session (title, date, summary, transcript if present, the table note under `## Notes`). Where two would have one name, in any mix of capitals, the later one gets a number (`…_untitled_2.md`), here and under `wiki/` (#1652)
 - `wiki/<type>_<title>.md`: one file per approved page that isn't in the trash. A quest's file has a `## Quest` section (status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives), and a page with a sheet a `## Stat block` section (the block as the page prints it). Both are the GM's own view: an objective or a line the table doesn't read is there, followed by `  - Visibility: <kind>`, as a fact is
 - `media/lore/<key>.<ext>`: a live page's picture; `media/bin/lore/<key>.<ext>`: the picture of a page in the trash
@@ -7236,6 +7261,8 @@ The fixed bounds (`data.json`'s 24 MB and 1,200,000 values, 20,000 entries, how 
 The `campaign` object carries `rsvp_nudge_minutes`, the lead time of the automatic "who hasn't answered" nudge (#1158); `null` is "off" and imports as off, and a file without the key (one made before it existed) imports with the default of 2880. It is an optional setting like the others in that object, so the schema version is unchanged.
 
 **Settings, ledger and holders (#1653).** Every export carries `campaign.setup_settings`, all the settings a copy of the campaign takes (retention overrides, quorum, transcription language, scheduling and attendance defaults and the rest), and beside it `is_one_shot`, `join_requires_approval` and `media_add_mode`. The import reads them by the same rules as a setup file: a value that is not a valid one is ignored and the default stands. A loot entry adds `entry_key` (its wiki page), `party_key`, `holder_kind`, `holder_entry_key` (the page of an NPC or place that holds it) and `holder_character` (`{"name": …}`); a gold entry adds `party_key` and `character`. Loot, gold and milestones keep the `created_at` in the file, never later than the import. An import makes no characters, so what a character held goes to the party's pool with "Held by <name> before the import." added to its notes. A reveal shown on the shared screen keeps that target. All of these keys are optional, so the schema version is unchanged.
+
+An import does not bring back who answered for a session, proposed times and their votes, how a standing changed over time, or who held an item before its present holder. The archive's README says so.
 
 An import of a file whose `schema_version` is newer than this server reads is refused with a `422` that says so: `This archive was made by a newer Wayside Table (export schema version N); this one reads up to version M. Update this Wayside Table, then import it again.` (A server older than #1009 words it `Unsupported export schema version 'N'. Supported versions: …`.)
 
@@ -10823,7 +10850,13 @@ Returns a character being started, in the shape `POST .../sheets/creations` answ
 
 ---
 
-### `PATCH /api/campaigns/{campaign_id}/sheets/{sheet_id}`: a player's level
+### `PATCH /api/campaigns/{campaign_id}/sheets/{sheet_id}`
+
+Autosave. Requires campaign membership, and the reader must be able to edit the sheet. It saves a new version of the sheet.
+
+**Request body:** `expected_version` (required), and any of `resources_rev`, `data`, `entries` (`{add, update, remove}`), `overrides`, `visibility`, `locks`, `summary_hint` and `creation`. A `null` value clears. `resources_rev` is the one the lists were read with: without the current one, a list's table state (a use's `spent`) keeps the sheet's own.
+
+**Response `200`:** the sheet. `409` with `current` when `expected_version` is stale; `422` with `errors`.
 
 A sheet's answer has `level_held`: the path of the level when this reader may edit the sheet but not type its level, else `null`. A player types their own level only on a sheet filled in by hand; on one that was imported, converted or made step by step, a changed level in `data` or `overrides` is `403`: `"Only a GM can type a new level on this sheet. When a level is waiting, use Level up."` The same level sent again is fine. A GM is never held.
 
@@ -10983,6 +11016,36 @@ Shows the level's steps, what's chosen, and what changes. It changes nothing. Re
 - `403`: `"You can't edit this sheet."`, `"Only a GM says when a character can level up."`, `"This character isn't ready to level up yet."`, or `"In this campaign the GM says when a character reaches a level."`
 - `404`: `"Wayside Table can't find that sheet."`
 - `409`: `"A character goes up one level at a time."`, `"Only a character levels up."`, `"This sheet has no levels."`, `"This character is at the last level there is."`, `"In this campaign a level is waiting when the XP reaches it."`, or `"Nobody plays this character yet."`
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-up/apply`
+
+Takes the next level. Who may is as for the preview.
+
+**Request body:** the preview's, plus `expected_version` (required).
+
+**Response `200`:** the sheet, plus `milestone`: `{ "id", "title", "session_id", "session_title" }`, the campaign history entry for the level.
+
+- `403`: as the preview, or a lock message.
+- `409`: as the preview, or a stale `expected_version` (`{detail, current}`).
+- `422`: `"Some steps aren't finished yet: {labels}."` or `"Some of that doesn't fit the sheet."`, with `errors`.
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/versions/{version_id}/restore`
+
+Puts back an earlier version, as a new version. Requires the reader to be able to edit the sheet.
+
+**Request body:** `{ "expected_version": 1 }`
+
+What happened at the table since stays: damage, uses and spells cast. Who sees what goes back with the version, except that no field becomes less private than it is now. A player's Put back keeps what the GM locked as it is.
+
+**Response `200`:** the sheet.
+
+- `403`: `"You can't edit this sheet."`, or the version is from a different version of the rules and the reader isn't a GM.
+- `404`: `"That version isn't this sheet's."`
+- `409`: a stale `expected_version` (`{detail, current}`), or the version is from before the sheet was converted to another game.
 
 ---
 
@@ -13593,7 +13656,7 @@ protocol, 4401 unpaired or bad code, 4403 not a Gamemaster, 4409 another world
 is paired, 1009 too big. Behind a proxy the path needs the WebSocket upgrade
 headers (the bundled `nginx.conf` has them).
 
-Slice 2 fills the reserved frames. Server to module: `command` `{id, kind: "create_actor" \| "update_actor", payload, label, created_at}` (to the holder only), and `notice` `{kind: "paired" \| "unpaired", data}`. Module to server: `result` `{id, ok, result?: {document_id, duplicate, created, from_compendium}, error_code?, error?}` (trusted only from the holder, for a command it was sent) and `event` `{name, data}`. Wayside Table reads these event names: `actors`, `play`, `combat`, `scenes`, `scene_activated`, `clock`, `handout_shown`, `portrait`, `portrait_unavailable`, `character_build`, `character_play` and `character_gone`. It logs the name of any other event and stores nothing. The `combat` event (#1553, v5.4.0, D398) is trusted only from the holder. It reports the world's combat as `{combat_id, round, turn, combatants: [{id, name, initiative, hidden, defeated}]}`, or an empty combat when it ends. While a session is being played, Wayside Table keeps it as that session's fight with `source: "foundry"`, without defeated combatants, and `turn` moves to the next combatant still standing. See [Turns](#turns). A report with no combat ends a Foundry fight. A frame in any other shape is refused. A command not answered in 60 seconds goes back to the queue, as does every command a closing holder had sent; after 5 attempts it fails with `no_answer`, and after 14 days waiting it fails with `expired`.
+Slice 2 fills the reserved frames. Server to module: `command` `{id, kind, payload, label, created_at}` (to the holder only; `kind` is `create_actor`, `update_actor`, `create_journal`, `update_journal`, `create_character`, `update_character`, `set_play`, `view_scene` or `show_journal`), and `notice` `{kind: "paired" \| "unpaired", data}`. Module to server: `result` `{id, ok, result?: {document_id, duplicate, created, from_compendium}, error_code?, error?}` (trusted only from the holder, for a command it was sent) and `event` `{name, data}`. Wayside Table reads these event names: `actors`, `play`, `combat`, `scenes`, `scene_activated`, `clock`, `handout_shown`, `portrait`, `portrait_unavailable`, `character_build`, `character_play` and `character_gone`. It logs the name of any other event and stores nothing. The `combat` event (#1553, v5.4.0, D398) is trusted only from the holder. It reports the world's combat as `{combat_id, round, turn, combatants: [{id, name, initiative, hidden, defeated}]}`, or an empty combat when it ends. While a session is being played, Wayside Table keeps it as that session's fight with `source: "foundry"`, without defeated combatants, and `turn` moves to the next combatant still standing. See [Turns](#turns). A report with no combat ends a Foundry fight. A frame in any other shape is refused. A command not answered in 60 seconds goes back to the queue, as does every command a closing holder had sent; after 5 attempts it fails with `no_answer`, and after 14 days waiting it fails with `expired`.
 
 The routes below need a signed-in user: GM routes use `require_gm`, the rest `require_campaign_member` or a session dependency. Their shared errors aren't repeated: `401` when not signed in, `403` `"Only a GM of this campaign can do this."` or `"You aren't a member of this campaign. Ask its GM for an invite link."`, and `404` `"Wayside Table can't find that campaign. Check the link and try again."` for a campaign in the trash. Session routes answer `404` `"Wayside Table can't find that session. Check the link and try again."` for an unknown session.
 
@@ -14975,7 +15038,6 @@ Each of these is described with its feature above, or does only what its line sa
 | `GET /api/campaigns/{campaign_id}/search` | Member | Searches session summaries, and transcripts for a GM. |
 | `GET /api/campaigns/{campaign_id}/stored-files/{file_id}/content` | GM | A stored file at full size. |
 | `POST /api/campaigns/{campaign_id}/members` | GM or owner | `201`. Adds a user as a player. |
-| `POST /api/campaigns/{campaign_id}/unlinked-members/{unlinked_member_id}/assign` | GM | `201`. Gives an imported member to a real account. |
 | `GET /api/campaigns/{campaign_id}/members/{user_id}/characters` | Member | The characters a member plays. |
 | `POST /api/campaigns/{campaign_id}/members/{user_id}/characters` | GM or that member | `201`. Adds a character. |
 | `PATCH /api/campaigns/{campaign_id}/members/{user_id}/characters/{character_id}` | GM or that member | Changes a character. |
@@ -15042,7 +15104,7 @@ Each of these is described with its feature above, or does only what its line sa
 | `DELETE /api/campaigns/{campaign_id}/sheets/{sheet_id}` | GM or the character's player | Discards a character that is still being started. `409` for any other. |
 | `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/level-up/apply` | GM or the character's player | Takes the next level. |
 | `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/rest` | GM or the character's player | Takes a rest, or previews one. |
-| `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/versions` | Who may read the sheet | The sheet's earlier versions. |
+| `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/versions` | GM or the character's player | The sheet's earlier versions. |
 | `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/versions/{version_id}/restore` | GM or the character's player | Puts back an earlier version. |
 | `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/export` | Who may read the sheet | The sheet as Wayside Table JSON, with only what you may read. |
 | `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/reveal` | GM | What the party can read of a creature's sheet. |

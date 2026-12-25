@@ -354,7 +354,7 @@ async def admin_retry_audio(
     return {"detail": "Audio processing re-queued."}
 
 
-# ── Grace period configuration ─────────────────────────────────────────────────
+# ── AI provider queue ──────────────────────────────────────────────────────────
 
 
 class ProviderQueueRow(BaseModel):

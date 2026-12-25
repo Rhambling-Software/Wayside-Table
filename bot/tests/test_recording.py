@@ -938,12 +938,12 @@ class _FakeClock:
 
 
 def _read_raw(path: Path) -> bytes:
-    """Read a headerless 48 kHz stereo s16le capture track."""
+    """Read a headerless 16 kHz mono s16le capture track."""
     return path.read_bytes()
 
 
 def _sec(seconds: float) -> int:
-    """Frame-aligned byte offset of *seconds* into a 48 kHz stereo s16le track."""
+    """Frame-aligned byte offset of *seconds* into a 16 kHz mono s16le track."""
     n = int(seconds * PerUserPCMSink.BYTES_PER_SECOND)
     return n - (n % PerUserPCMSink.FRAME_ALIGN)
 
@@ -1135,7 +1135,7 @@ async def test_sink_tracks_speech_separately_from_track_position(tmp_path):
 
 
 async def test_sink_cleanup_pads_using_the_clock(tmp_path):
-    """voice_recv calls cleanup() on stop_listening(), where no duration exists."""
+    """cleanup() has no duration to pad to."""
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
     with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):

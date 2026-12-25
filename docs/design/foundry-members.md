@@ -93,11 +93,14 @@ out of the summary, never an error.
   At most 20 fields. Sent (a) right after this session becomes the holder
   **[FM2]**, and (b) when a Refresh was asked for.
 - **module → server:** `{"type": "event", "name": "actors", "data": {"actors":
-  [{"id", "name", "owners": ["Ryan", ...], "values": {"level": 8, ...}}]}}`.
+  [{"id", "name", "owners": ["Ryan", ...], "values": {"level": 8, ...},
+  "img": "..."}]}}`. `img` (at most 300 characters, optional) is not stored; it
+  is read once, to fetch a portrait.
   - The module checks each `path` against `^[A-Za-z][A-Za-z0-9_.]{0,99}$` and
     rejects the whole request otherwise. It never reads a path the server did
     not send, never runs anything, and keeps only values that are strings (cut
-    to 200 characters), finite numbers, booleans or null.
+    to 200 characters), finite numbers, booleans or null. The server drops the
+    booleans.
   - At most 50 actors. The whole frame stays under the 64 KiB transport cap;
     the module drops actors past the cap rather than sending an oversized frame.
 - **Refresh across workers:** the route sets `qb:foundry:want-actors:<campaign>`

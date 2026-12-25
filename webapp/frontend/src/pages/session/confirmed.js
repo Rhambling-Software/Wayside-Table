@@ -14,7 +14,7 @@ import { daysAway, weekdayOf } from "./sessionText.js";
 export { playersOf };
 
 /**
- * "Three in, one maybe, one out." — only the answers there are. With no
+ * "3 in, 1 maybe, 1 out." — only the answers there are. With no
  * player answer yet it says so ("No players" when the reader has answered
  * themselves, as a GM does), and with no players at all it says nothing.
  */
@@ -36,7 +36,7 @@ export function tallyWords(roster, me) {
 }
 
 /**
- * "Monday, in five days. Three in, one maybe, one out." — the reader's
+ * "Monday, in 5 days. 3 in, 1 maybe, 1 out." — the reader's
  * Monday (D17), counted in the reader's own days. The roster half waits for
  * the roster.
  */
@@ -49,13 +49,13 @@ export function confirmedLead(session, roster, now, me) {
   return words ? `${when} ${words}` : when;
 }
 
-/** "At risk — below the four you set" (the GM) / "…this campaign needs". */
+/** "At risk: below the 4 you set" (the GM) / "…this campaign needs". */
 export function atRiskTitle(detail, isGm) {
   const q = detail.quorum_min_players;
   return isGm ? `At risk: below the ${q} you set` : `At risk: below the ${q} this campaign needs`;
 }
 
-/** "Three have said yes. Nothing has been cancelled and nobody has to do anything." */
+/** "3 have said yes. Nothing has been canceled and nobody has to do anything." */
 export function atRiskBody(roster) {
   const yes = tallyOf(playersOf(roster)).yes;
   const said =
@@ -87,7 +87,7 @@ export function carriedOver(session, roster, now) {
   ).length;
 }
 
-/** "The three answers you had while it was pencilled in carry over." */
+/** "The 3 answers you had while it was penciled in carry over. …" */
 export function carriedWords(n) {
   return n === 1
     ? "The 1 answer you had while it was penciled in carries over. Wayside Table is asking everyone else now."

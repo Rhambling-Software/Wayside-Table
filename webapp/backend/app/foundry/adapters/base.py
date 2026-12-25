@@ -6,8 +6,7 @@ touches no database, network or Redis. The service fills the source from any of
 Wayside Table's three kinds of thing and adds the link flag; the adapter only
 knows its own system's actor.
 
-Later slices add ``member_to_actor``, ``journal_entry`` and ``item`` to the
-adapters that support them. An adapter that lacks a method does not support it.
+An adapter that lacks a method does not support it.
 """
 
 from __future__ import annotations

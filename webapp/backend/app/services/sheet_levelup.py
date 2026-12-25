@@ -2047,14 +2047,13 @@ async def options(
     page: int = 1,
     per_page: int = 20,
 ) -> dict[str, Any]:
-    """The feats a level's step may take, each with ``eligible`` and, when
-    not, ``why`` (its level, its prerequisites, already on the sheet).
+    """The feats a level's step may take, as ``results``; ``fits``,
+    ``fits_label``, ``filters`` and ``total`` come with it (#1243, D314).
 
-    ``results`` is that list; ``fits``, ``fits_label``, ``filters`` and
-    ``total`` come with it (#1243, D314). With *widen* (an ``f_*`` or
-    ``all=1``) the step's own narrowing is skipped and the request's
-    *selection* applies, one page of it: every row says whether it can be
-    taken, and the apply still refuses one that cannot (D291)."""
+    Without an ``f_*`` filter or *show_all*, only what can be taken now is
+    listed. With either, the step's own narrowing is skipped and one page of
+    every match is listed: each row has ``eligible`` and, when false,
+    ``why``, and the apply still refuses one that cannot be taken (D291)."""
     S._editor(ctx)
     resolved = await S.resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
     evaluation = S.run(ctx, S._state(ctx.sheet), resolved)

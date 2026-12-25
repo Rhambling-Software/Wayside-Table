@@ -12,8 +12,8 @@ repos:
       - id: detect-private-key
 
   # ── Python linting/formatting ───────────────────────────────────────────────
-  # The paths must match the `lint-backend` CI job's `ruff check` / `ruff
-  # format --check` exactly, or the hook passes and the merge gate fails —
+  # The paths must match the `ruff check` / `ruff format --check` steps of CI's
+  # "Quick checks" job exactly, or the hook passes and the merge gate fails —
   # which is the whole reason the ruff *version* here is pinned to CI's.
   # scripts/ is repo tooling; webapp/frontend/e2e/ is the journeys harness's
   # fakes and seed (#726), Python that happens to live under the frontend.

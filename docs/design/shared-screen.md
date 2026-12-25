@@ -45,8 +45,8 @@ more than a day ago, and revokes screens 12 h after their session ended.
 
 | Method and path | Answer |
 |---|---|
-| `POST /api/screens` | 201 `{screen_id, token, code, code_expires_at}`. Rate-limited per client IP (10 a minute). |
-| `GET /api/screens/me` | `{paired: false, code, code_expires_at}` before pairing (a fresh code once the old one expires); after: `{paired: true, campaign_name, session_title, showing: {id, kind, title, player_text, revealed_at} \| null}`. 401 when the token is unknown or revoked; the page then starts again with a new screen. |
+| `POST /api/screens` | 201 `{screen_id, token, code, code_expires_at}`. Rate-limited per client IP (10 a minute, 30 an hour). |
+| `GET /api/screens/me` | `{paired: false, code, code_expires_at}` before pairing (a fresh code once the old one expires); after: `{paired: true, campaign_name, session_title, showing: {id, kind, title, player_text, revealed_at} \| null, turns, lines: {lines, veils} \| null, paused}`. 401 when the token is unknown or revoked; the page then starts again with a new screen. |
 
 - The token is 32 random bytes, URL-safe; the page keeps it in `localStorage`
   so a reload stays paired. Only its sha256 is stored.
@@ -61,7 +61,11 @@ more than a day ago, and revokes screens 12 h after their session ended.
 | Method and path | Body | Answer |
 |---|---|---|
 | `POST /api/sessions/{id}/screens` | `{code}` | 201 `Screen` |
-| `GET /api/sessions/{id}/screens` | | `{screens: [Screen]}` (not revoked) |
+| `GET /api/sessions/{id}/screens` | | `{screens: [Screen], lines_shown}` (not revoked) |
+| `POST /api/sessions/{id}/screens/lines` | | `{lines_shown: true}`; 409 with no paired screen |
+| `DELETE /api/sessions/{id}/screens/lines` | | 204 |
+| `POST /api/sessions/{id}/break` | | `{break_started_at}` |
+| `DELETE /api/sessions/{id}/break` | | 204 |
 | `DELETE /api/sessions/{id}/screens/{screen_id}` | | 204 |
 
 `Screen` = `{id, number, paired_at, last_seen_at}`.
@@ -107,6 +111,3 @@ more than a day ago, and revokes screens 12 h after their session ended.
   one is paired.
 - The "paired at" time is the campaign's zone (`session.campaign_timezone`)
   with its zone label.
-- The stat-block reveal (`RevealByField`, `POST .../sheets/.../reveal`) does
-  not offer the screen yet: its targets come from the sheet route, which this
-  contract does not extend.

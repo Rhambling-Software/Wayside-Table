@@ -13,9 +13,8 @@ from app_settings (``whisper_config``). The bundled one is a WhisperX server:
     POST {url}/transcribe          one file; form: audio, speaker
                                    returns {"segments": [{start, end, text,
                                    speaker}], "language"}
-    POST {url}/transcribe/session  several tracks; form: audio (each file),
-                                   speakers (a JSON list of names), language;
-                                   returns the same, merged and in order
+
+Each track is its own request.
 
 Never log transcript text or audio content: ids, counts and durations only.
 """

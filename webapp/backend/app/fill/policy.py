@@ -1,7 +1,8 @@
-"""The four decisions still open with the owner (#1328, Q255 to Q258).
+"""Four of the owner's decisions, in one place (#1328, Q255 to Q258).
 
-Each is built to the recommended answer and lives here, behind one name, so a
-different answer is a small change in this file and nowhere else.
+The owner took the recommended answer to each (D347 to D350). Each lives here,
+behind one name, so a change of mind is a small change in this file and nowhere
+else.
 """
 
 from __future__ import annotations

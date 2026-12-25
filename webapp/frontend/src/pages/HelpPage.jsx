@@ -1,9 +1,10 @@
 /**
  * Help — the end-user guides, in the app (PUB-5, D63; #390; Foundry #1426).
  *
- * `docs/` is entirely developer- and operator-facing. These two are for the
- * people who use Wayside Table: a GM setting up their first campaign, and a
- * player who has just been handed an invite link. They live in `src/help/*.md`
+ * `docs/` is entirely developer- and operator-facing. These guides are for the
+ * people who use Wayside Table: a GM setting up their first campaign, a player
+ * who has just been handed an invite link, and a GM connecting Foundry. They
+ * live in `src/help/*.md`
  * and are pulled in with Vite's `?raw`, so they are plain markdown a
  * non-programmer can edit and review, they are version-controlled next to the
  * features they describe, and they ship in the bundle rather than being
@@ -59,8 +60,7 @@ export function titleOf(markdown) {
 }
 
 /**
- * A guide's `##` headings, in order — the twenty sections of the two of them
- * (SH-098 to SH-119). Fenced blocks are skipped, so a `## ` inside an example
+ * A guide's `##` headings, in order (SH-098 to SH-119). Fenced blocks are skipped, so a `## ` inside an example
  * is not mistaken for a section, and `###` sub-headings are not sections.
  */
 export function sectionsOf(markdown) {

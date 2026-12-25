@@ -13,6 +13,8 @@ export const TYPE_RE = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 export const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 export const MAX_PATHS = 80;
 export const MAX_ITEM_TYPES = 30;
+// The server's MAX_WATCHED (services/foundry_sheets.py): a longer watch request
+// is refused, so change both.
 export const MAX_WATCHED = 20;
 export const PLAY_QUIET_MS = 2000;
 export const BUILD_QUIET_MS = 30_000;

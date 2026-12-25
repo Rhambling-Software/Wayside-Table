@@ -3,9 +3,8 @@
  *
  * The three buttons in a session-news email (I'm in / Maybe / I can't) each
  * link here with the answer they carry in `a`, so the page opens with it
- * already chosen (`describeAnswer`'s `current_answer` wins if the reader has
- * answered since the email went out — a stale link should not silently
- * overwrite a newer answer). Nothing is recorded until **Confirm** is
+ * already chosen, even over an answer given since the email went out (the
+ * page says what that was). Nothing is recorded until **Confirm** is
  * pressed, which is the same `attendance_service` writer the session page
  * uses, so the session page agrees the moment this page does.
  *

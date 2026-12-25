@@ -2,7 +2,7 @@
  * Settings → Wiki (CAMP-14, lane 8 PR P3, #734; the drawing is
  * `lane2b.html:762-801`, and the templates `lane6c.html`'s `templateDoc`).
  *
- * Five things, each saved on its own:
+ * Each of these is saved on its own:
  * - **Who may edit** (IS-053, #593): four answers rather than a toggle,
  *   because "players suggest, I decide" is a different shape from more or
  *   less permission. Each says what it means for a player. The server

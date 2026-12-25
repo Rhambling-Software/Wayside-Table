@@ -315,6 +315,10 @@ function parseLinkInner(inner) {
   return { title, section, display };
 }
 
+import { isOwnPicture, outsidePictureHref } from "./ownPicture.js";
+
+const SAFE_HREF =/^(https?:\/\/|mailto:)/i;
+
 /**
  * Atomic runs — a code span, a link/embed, a footnote reference — never split
  * by emphasis, and never looked inside by it either (`` `*not em*` `` stays
@@ -324,10 +328,6 @@ function parseLinkInner(inner) {
  * `**` are adjacent in one continuous string again, which they are not if
  * atoms are cut out of it only after emphasis has already looked for them.
  */
-import { isOwnPicture, outsidePictureHref } from "./ownPicture.js";
-
-const SAFE_HREF =/^(https?:\/\/|mailto:)/i;
-
 export function extractAtoms(src) {
   const keep = [];
   const put = (atom) => {

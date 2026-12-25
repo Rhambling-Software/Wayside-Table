@@ -3,9 +3,10 @@
 Once each worker is ready it queues :func:`rebuild_sheet_projections`: the
 pass ``python -m app.sheets.rebuild_projections`` runs — convert any old stat
 envelope that arrived after the upgrade, rebuild every projection that isn't
-its sheet's. Idempotent and cheap when there is nothing to do (two indexed
-queries), so several workers each queuing it costs nothing; reads rebuild
-lazily in the meantime anyway.
+its sheet's. Idempotent, and two queries when there is nothing to do, so
+several workers may each queue it. When there is work, every page that needs
+it is loaded and written in one transaction. Reads rebuild lazily in the
+meantime anyway.
 """
 
 from __future__ import annotations

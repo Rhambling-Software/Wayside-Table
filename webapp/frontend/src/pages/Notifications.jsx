@@ -16,10 +16,10 @@
  *
  * **A column is drawn only where it can work** (D36). `channels[].available`
  * is the server's answer and the grid takes it as given rather than
- * second-guessing it; `why` is the sentence to show instead. Discord DM is
- * always unavailable today, because nothing delivers one until lane 10
- * (#736) — a switch that does nothing is worse than no switch, since it reads
- * as a setting somebody made.
+ * second-guessing it; `why` is the sentence to show instead: a switch that
+ * does nothing is worse than no switch, since it reads as a setting somebody
+ * made. Discord DM needs a configured bot that can send DMs and the reader's
+ * verified Discord link.
  *
  * The per-campaign mutes are not part of Save. Mute and Unmute are their own
  * endpoints and take effect at once, because a mute is a thing you do to a

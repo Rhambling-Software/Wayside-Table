@@ -344,8 +344,8 @@ def audience_out(
 ) -> dict:
     """A stored field audience as the file writes it: its kind, and the
     people it names by member key. A party other than the main one is the
-    GMs' (the import has one party to give it), and so is anything that is
-    not an audience."""
+    GMs' ("party" in the file means the main one, D168), and so is anything
+    that is not an audience."""
     try:
         audience = audience_from_json(raw)
     except (ValueError, TypeError):

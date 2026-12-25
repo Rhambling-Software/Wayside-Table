@@ -306,8 +306,8 @@ async def append_quick(
 ) -> SessionNote:
     """Add a quick note's *line* to the end of a note, and commit.
 
-    Unlike :func:`append`, the note row is locked while it is read and written,
-    so two GMs noting at the same moment both keep their line. A shared note
+    The note row is locked while it is read and written, so two GMs noting at
+    the same moment both keep their line. A shared note
     records a ``quick_note`` version — or, when its newest version is this
     person's quick note from under :data:`QUICK_NOTE_COALESCE` ago, brings that
     one up to date instead. Any other save in between (an edit, a put-back,

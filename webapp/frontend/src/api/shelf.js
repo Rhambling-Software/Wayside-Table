@@ -75,12 +75,12 @@ export const fetchShelfColdOpen = (sessionId) =>
 //
 // A card is GM-only until revealed. Revealing shows its *player-safe layer*
 // (`player_text`) on the chosen surfaces and records what was shown, frozen at
-// that moment. `targets` is a list of surface names — currently "players" (the
-// logged-in table view) and "discord"; the backend registry is what decides the
-// full set, so a future surface needs no change here beyond passing its name.
+// that moment. `targets` is a list of surface names: "players" (the logged-in
+// table view), "screen" (a paired shared screen) and "discord". The server
+// holds the set (`REVEAL_TARGETS`).
 //
-// 422 if the card has no player-safe text yet, or a target can't be dispatched
-// to (e.g. Discord without a channel configured) — dispatch is all-or-nothing.
+// Refused if the card has no player-safe text yet, or a surface can't take it
+// (Discord without a channel, no paired screen); nothing is shown then.
 
 export const revealShelfCard = (sessionId, cardId, { playerText, targets }) =>
   request(`/api/sessions/${sessionId}/shelf/${cardId}/reveal`, {

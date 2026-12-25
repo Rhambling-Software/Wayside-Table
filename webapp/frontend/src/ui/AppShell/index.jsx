@@ -25,13 +25,10 @@
  * `.book__main` is a `<main>`: it is the app's one document region, and a page
  * built on the Book should not have to add a landmark the frame already owns.
  *
- * **No `qb` here** (lane 1). The base type rules are scoped to `.qb`
- * (`base.css`) so the pages not yet rebuilt keep their own look until their
- * lane replaces them — and every one of them renders inside this shell now, as
- * the Book's children. So `.qb` cannot be on the element they sit in: the
- * frame puts it on each chrome piece instead (`src/shell/AppFrame.jsx`), and
- * `/design` puts it on its own root. It goes back on this element on the day
- * the last old page goes.
+ * **No `qb` here.** The base type rules are scoped to `.qb` (`base.css`), and
+ * the pages, which are the Book's children, put it on their own root. The
+ * frame puts it on each chrome piece (`src/shell/AppFrame.jsx`), and `/design`
+ * on its own root.
  */
 
 import { cx } from "../cx.js";

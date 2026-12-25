@@ -5,7 +5,7 @@
  *
  * Every time is the reader's own (D17), and the times on the sheet itself —
  * when it was saved, when the plan was drafted, when an item went in — are a
- * weekday and a 24-hour clock, as the drawing sets them ("Drafted Wed 08:31"):
+ * weekday and a 24-hour clock with the zone ("Drafted Wed 08:31 CDT"):
  * a sheet is written over a few evenings, and the day is what tells them apart.
  */
 
@@ -16,10 +16,10 @@ import { slotDay, slotTime } from "../session/sessionText.js";
 const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
 const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 
-/** "08:31". */
+/** "08:31 CDT". */
 export const clock = (iso) => (iso ? CLOCK.format(new Date(iso)) : "");
 
-/** "Wed 08:31". */
+/** "Wed 08:31 CDT". */
 export const dayClock = (iso) => (iso ? `${WEEKDAY.format(new Date(iso))} ${clock(iso)}` : "");
 
 /** "Mon, 29 Sep, 7:00 PM CDT" — or what the session is waiting on. */

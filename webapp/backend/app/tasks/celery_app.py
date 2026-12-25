@@ -129,7 +129,9 @@ celery_app.conf.update(
     # three-hour transcription was enough to cause it.
     #
     # Acknowledging after completion instead means the broker redelivers what a
-    # dying worker was holding. Safe only because the re-submission guard landed
+    # dying worker was holding: at once for a killed child process, but only
+    # after visibility_timeout (8 days) for a killed container, so the hourly
+    # watchdog releases the row long before. Safe only because the re-submission guard landed
     # first (#397, recording_tasks.py): a redelivered process_audio refuses to
     # overwrite an existing transcript rather than clobbering GM edits. That
     # ordering was a stated precondition of this change, not an accident.

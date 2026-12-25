@@ -9,8 +9,8 @@
  * whether the bot is recording are **independent facts**. A table can sit down,
  * mark the session in progress and never start the bot; the bot can drop out of
  * the voice channel while the session carries on. A bar with one state would
- * tell five people their evening is being captured when it is not — so there
- * are three, and none of them leans on its colour:
+ * tell five people their evening is being captured when it is not — so each
+ * has its own state, and none of them leans on its colour:
  *
  *   recording  it is being captured, and the clock is the proof
  *   playing    in progress, nothing being recorded — deliberately not the live
@@ -35,7 +35,7 @@
  *   mic-unsent   stopped, and the end couldn't be sent
  *   mic-stopped  the microphone stopped by itself
  *
- * `since` is the figure that moves. Only `recording` draws one — a bar that
+ * `since` is the figure that moves. Only `recording` and `mic` draw one — a bar that
  * claims to be recording has to show something running — and it is the pulsing
  * `.dot--live` beside it that says so without words, standing still for anyone
  * who asked for less motion. The bar is a live region, so the figure is kept out

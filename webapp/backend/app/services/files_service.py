@@ -3,7 +3,7 @@
 An attachment is a file on a wiki page — a handout's PDF, or any other
 document a GM wants to keep with an entry. It is stored under a **random**
 name (``media_root/private/campaigns/{cid}/files/{uuid}.{ext}``), unlike a
-page's public picture (``.../lore/{entry_id}/image.<ext>``), so the address
+page's own picture (``.../lore/{entry_id}/image.<ext>``), so the address
 itself carries no information about which page it belongs to.
 
 **The ``private/`` subtree is load-bearing, not decorative.** nginx's public
@@ -41,9 +41,10 @@ for both halves of that guarantee.
   (no JavaScript, no forms) — it only walks the page tree.
 * Plain text is stored as given, within the same size cap.
 
-No attachment is re-encoded and served inline in a browser tab the way a page
-picture is: private files are always downloaded through the authenticated
-route, at ``Cache-Control: private, no-store``.
+No attachment is served inline in a browser tab the way a page picture is: it
+is downloaded through the authenticated route, at ``Cache-Control: private,
+no-store`` when its page is narrower than the table, else with an hour's
+private cache.
 """
 
 from __future__ import annotations
@@ -62,9 +63,7 @@ from app.services import image_service
 _PDF_EXTENSION = ".pdf"
 _TEXT_EXTENSION = ".txt"
 
-#: Maps that were public pictures narrower than the table (W7): moved to the
-#: files route rather than ``/media``. Only images the image service already
-#: validates use this path.
+#: The types attached as pictures: the ones the image service can re-encode.
 _IMAGE_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
@@ -217,7 +216,7 @@ def save_map_image(
     capped at. Re-encoded through :func:`app.services.image_service`'s same
     EXIF-stripping, polyglot-refusing pipeline as a page picture and an
     attachment, with its own cap passed through. Stored under
-    ``media_root/private/campaigns/{cid}/maps/{map_id}/original.<ext>`` — one
+    ``media_root/private/campaigns/{cid}/maps/{map_id}/original.<sha12>.<ext>`` — one
     level below the public media root, exactly like an attachment (module
     docstring): a map narrower than the table is a private file from the
     moment it's saved, never briefly public while nobody has set its

@@ -5,7 +5,7 @@ The rest still import: this map takes the fields every Foundry document shares
 — name, type, a description somewhere under ``system`` — and keeps the whole
 ``system`` block in ``extra`` so nothing is lost and an export can round-trip
 it. ``stats`` is always None: there is no schema to key values by, and a
-guessed envelope would fail ``validate_stats_values`` anyway.
+guessed envelope would fit none.
 
 ``CONSUMED_SYSTEM_KEYS`` is deliberately empty. The pf2e and dnd5e maps drop
 the sub-blocks they fully consumed to avoid storing the description twice;

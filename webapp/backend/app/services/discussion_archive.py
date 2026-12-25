@@ -21,7 +21,7 @@ so nobody an audience names exists there yet:
 
 * ``table`` and ``party`` come back as they were (``party`` as the new
   campaign's main party: a thread for any *other* party is exported as
-  ``gm``, since the import has only one party to give it — lane 8 PR 3);
+  ``gm``, since "party" in the file means the main one — D168);
 * ``mine``, ``chosen`` and ``gm`` come back as **GMs only** — narrowed, never
   widened, since an import must not show anyone what they could not see
   before. A GM can widen it again once people have joined;

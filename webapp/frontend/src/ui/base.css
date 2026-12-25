@@ -1,9 +1,7 @@
 /*
  * Base type and the small shared classes, from the kit (kit.css "Base" and
- * looks.css). Scoped to `.qb`, the class the new shell and the /design page
- * put on their root, so the pages not yet rebuilt keep their own look until
- * their lane replaces them (build plan §2). When the last old page goes, the
- * scope goes with it.
+ * looks.css). Scoped to `.qb`, the class pages, the shell's chrome pieces and
+ * the /design page put on their own root.
  */
 
 .qb {

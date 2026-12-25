@@ -14,6 +14,11 @@
  *   ruled    text on ruled lines
  *   toggle   one bool, a box to tick (Heroic Inspiration)
  *   checks   a tags field's fixed choices, each a diamond with its name
+ *   stats    the spellcasting ability, then each figure boxed with its label
+ *   slots    each level's spell slots, a diamond per slot
+ *   spells   cantrips and spells in one table, by level
+ *   attune   a line per attunement slot, with the item in it
+ *   levels   a block per spell level: its slots and its spells
  *
  * Nothing here works anything out: every figure is the server's. What may be
  * changed at the table is changed through `hot`, exactly as elsewhere.

@@ -312,7 +312,6 @@ function StopPanel({ place, sessions, gm, onRemove, onClose }) {
   );
 }
 
-/** The party's own marker (IS-082): where, which session, the days on the road. */
 /* ── "On this map", kept short (#1276) ────────────────────────────────── */
 
 /**
@@ -469,6 +468,7 @@ function TrailList({ groups, gm, sessionOf, currentId, maps, via, onOpenMap, onM
   );
 }
 
+/** The party's own marker (IS-082): where, which session, the days on the road. */
 function PartyPanel({ here, party, manyParties, stop, session, maps, onOpen, onClose }) {
   const at = stop && maps.find((m) => m.id === stop.map_id);
   const text = session ? `${sessionLabel(session)}${session.title && session.number != null ? ` · ${session.title}` : ""}` : null;

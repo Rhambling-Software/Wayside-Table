@@ -12,9 +12,7 @@ memory from within Discord:
   /ask <question>— answer a question using campaign session history
 
 /note and /ask require the user to have linked their Discord account to Wayside
-Table via /link.  /note and /ask also require the Wayside Table backend endpoints
-added in v0.9.0 and v0.10.0 respectively — until those are deployed the
-commands will return a clear "not yet available" message rather than crashing.
+Table via /link.
 """
 
 import logging

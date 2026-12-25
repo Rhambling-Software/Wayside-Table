@@ -33,21 +33,18 @@
  *   explaining roles and no pointer at Settings. The character *editor* is a
  *   form and keeps its field help, which D20 exempts; so do the one-off flows
  *   (an unfinished import, leaving, erasing a member's recordings).
+ * - **D23** — the newest invite link is got here; managing links is Settings →
+ *   Invites & joining (CAMP-10).
  * - **D12** — the erase is the typed-name tier, because it reaches every
  *   session this campaign has ever recorded and cannot be undone. Deleting a
  *   character and leaving the campaign are the stated-consequence tier.
  *
+ * A character linked to a Foundry actor (#8) has a second line with its level,
+ * class, HP and AC, and a GM links, changes and unlinks it here. The
+ * character's own line carries none of those: pronouns and heard-as only.
+ *
  * What the drawing has and this does not, because the server has not got it:
  *
- * - **A character's class and level** ("Rogue 6"). `CharacterResponse` is a
- *   name, pronouns, a wiki link, a sheet URL, notes and the heard-as list;
- *   there is nowhere for a class to come from, so the line reads pronouns and
- *   heard-as and stops. Lane 11's sheet is where that fact will live.
- * - **The Foundry panel** (`IS-272` to `IS-275`): looking an actor up by name,
- *   its AC/HP/Perception, "Synced 2 hours ago", Refresh. Nothing in the
- *   backend fetches a Foundry actor — the only Foundry code here imports
- *   *reference* content — so by D36 the target is not drawn at all rather than
- *   drawn dead. `IS-276`, the typed sheet link that is its fallback, is built.
  * - **"Named in four approved summaries"**, inside the erase confirmation. It
  *   is not on the wire, and an invented number in a confirmation is worse
  *   than none. The *reach* of the erase is (#778): `GET …/members/{id}/
@@ -599,8 +596,8 @@ function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing, s
       )}
       {past ? <Chip>Past character</Chip> : several ? <Chip kind="on">Playing now</Chip> : null}
       {meta && <span className="char__meta">{meta}</span>}
-      {/* IS-276: a typed sheet link, which in a Foundry campaign would give
-          way to the actor — see the head of this file for why it does not. */}
+      {/* IS-276: a typed sheet link. It stays when a Foundry actor is
+          linked too. */}
       {character.sheet_url && !past && (
         <a
           className="char__sheet"

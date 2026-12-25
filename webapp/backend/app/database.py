@@ -78,7 +78,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     returns, before a byte is sent, so a failed commit is a 500.
 
     Every use must agree: FastAPI caches a dependency per scope, so a default-
-    scoped ``Depends(get_db, scope="function")`` beside a function-scoped one would give one
+    scoped ``Depends(get_db)`` beside a function-scoped one would give one
     request two sessions on two connections. ``test_commit_before_response``
     fails the build on one that is not function-scoped.
 

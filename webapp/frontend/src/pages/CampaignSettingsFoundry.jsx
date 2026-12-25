@@ -57,8 +57,7 @@ const LEAD =
   "Pair a Foundry world with this campaign, so you can send what you prepare here to that world.";
 const POLL_MS = 15000;
 
-// What the sending adds to this page (#9, D343 to D345). Proposed wording
-// (Wording Review part "ad"): one place, so a change is a one-line swap.
+// The wording the sending adds to this page (#9, D343 to D345), in one place.
 const SAYS = {
   waiting: (n) => (n === 1 ? "1 thing waiting for Foundry" : `${n} things waiting for Foundry`),
   see: "See them",

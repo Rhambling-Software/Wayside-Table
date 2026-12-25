@@ -323,7 +323,7 @@ class LoreAttachment(Base):
     campaign document.
 
     ``path`` is ``campaigns/{cid}/files/{uuid}.{ext}`` (a random name, unlike
-    a page's public picture) — relative to ``settings.media_root/private``,
+    a page's own picture) — relative to ``settings.media_root/private``,
     **not** ``media_root`` itself, which nginx's public ``/media/`` location
     also serves; ``app.services.files_service.absolute_path`` and
     ``internal_redirect_path`` both add the ``private/`` prefix back. It is

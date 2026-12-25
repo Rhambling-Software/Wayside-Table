@@ -29,8 +29,7 @@
  * **Not built, for want of a server (say so rather than add one):**
  * "Allies and enemies" (IS-117) and the party's level (IS-115) have no backend
  * concept; an NPC or a place as a holder (IS-120) and "Make it a page"
- * (IS-119) need a page picker this page doesn't have yet; Handouts in the
- * margin are lane 8 P6's; "Who has been in it" is a list rather than the
+ * (IS-119) need a page picker this page doesn't have yet; "Who has been in it" is a list rather than the
  * drawing's bars over sessions, because sessions have no numbers yet (lane 1's
  * finding) and the bars are drawn against them.
  */

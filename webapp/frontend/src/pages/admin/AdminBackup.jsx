@@ -1,8 +1,8 @@
 /**
  * ADMIN-7 · Backup (AD-089 to AD-098, IS-081, IS-396).
  *
- * A copy of everything, made on a schedule: the database, and — on, on both
- * counts by default (D143) — the recordings and the uploaded media. **Back up
+ * A copy made on a schedule: the database, the uploaded media (on by default,
+ * D143) and, if asked for, the recordings (off by default). **Back up
  * now does not ask first** (D12/AD-096): running one loses nothing, so it
  * queues immediately and the running row shows in the list below, polled
  * every 3 s until it settles.

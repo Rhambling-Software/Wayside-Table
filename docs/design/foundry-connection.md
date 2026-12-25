@@ -26,6 +26,10 @@ One migration, revising the current head.
 - `system_id` text, `system_version` text, `core_version` text, `module_version` text (as last reported)
 - `paired_at` timestamptz, `paired_by_user_id` fk → users `ON DELETE SET NULL`
 - `last_seen_at` timestamptz null
+- Added by later slices: `picture_tag`; `origin` and the administrator's local
+  network trust (`local_network_trusted_at`, `_origin`, `_by_id`); the maps
+  (`scenes`, and `active_scene`, the one last activated); and the clock
+  (`world_time`, `date_label`, `clock_reported_at`)
 
 **`foundry_tokens`**: one per Foundry GM who paired (the test's "token per user").
 - `id` uuid pk; `world_id` fk → foundry_worlds `ON DELETE CASCADE`; `campaign_id` fk (denormalised, indexed)

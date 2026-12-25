@@ -205,10 +205,6 @@ const zoneOptions = () => {
 
 /**
  * A registry system whose name or alias is what was typed, or null.
- *
- * Copied from `CampaignDetail.jsx` rather than imported: that page is the
- * holding pen for what this lane has not replaced, it is being edited on
- * another branch right now, and this is twelve pure lines.
  */
 function findGameSystemMatch(systems, text) {
   const needle = (text ?? "").trim().toLocaleLowerCase();

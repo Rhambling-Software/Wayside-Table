@@ -20,8 +20,8 @@ Three flows, all for a character whose Foundry link is chosen (not pending):
   while no ledger command is with Foundry, is written as a
   :class:`GoldLedgerEntry` "Changed in Foundry" (``foundry_origin='change'``),
   which is never sent back. The first report after the link is chosen writes
-  the difference between Foundry's coins and the ledger's as "In Foundry when
-  linked" (``'opening'``), so nothing is counted twice and nothing Foundry had
+  the difference between Foundry's coins and the ledger's as
+  :data:`DESC_OPENING` (``'opening'``), so nothing is counted twice and nothing Foundry had
   is lost.
 * **Items changed in Foundry → suggested updates.** The same report's carried
   items are compared with the ledger (:func:`recompute`). What differs becomes
@@ -79,6 +79,9 @@ LEDGER_MIN_MODULE = "5.1.0-rc1"
 DESC_CHANGE = "Changed in Foundry"
 DESC_OPENING = "Matched to Foundry's coins when linked"
 
+#: The most ledger items one command carries: the module refuses more
+#: (``LOOT_MAX`` in its ``ledger.js``). The rest stay out of Foundry and the GM
+#: is told how many.
 MAX_LOOT = 100
 MAX_LOOT_FAILURES = 3
 MAX_REFUSED = 200

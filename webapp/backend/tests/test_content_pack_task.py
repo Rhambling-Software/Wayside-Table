@@ -7,7 +7,9 @@ correct in production — the pack row was committed by the request before the
 task started, so the rollback cannot reach it — but the test harness runs the
 whole test inside one connection transaction, where a rollback *would* take the
 pack row with it. The test that checks "the failure is recorded on the row"
-therefore neutralises that one call and says so.
+therefore neutralises that one call and says so. With it neutralised that test
+does not show the rollback; the test of a failure part-way does, by putting a
+savepoint's rollback in its place.
 """
 
 from __future__ import annotations

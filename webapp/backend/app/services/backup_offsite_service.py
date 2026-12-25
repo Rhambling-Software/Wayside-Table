@@ -193,13 +193,12 @@ def snapshot_directory(
     restore would know what to do with one.
 
     Shared by the audio and media snapshots (#795, IS-396, A6) — same volume
-    shape, same caveats, different directory. Originally written for audio
-    alone (as ``snapshot_audio_volume``); the DB dump cannot contain either:
+    shape, same caveats, different directory. The DB dump cannot contain either:
     the recordings and the uploaded media are files on their own volumes, and
     only their metadata is in Postgres. `docs/OPERATIONS.md` used to call the
     audio volume "transient scratch … nothing here needs to survive a
     restore", and that stopped being true some time ago — `process_audio`
-    never deletes a session directory (it waits for a GM to approve it),
+    never deletes a session directory (retention decides),
     `retain_indefinitely` is a supported retention mode, and a session whose
     transcription *failed* has its audio as the only copy of anything at all.
     Uploaded media (a scene's image, a handout) is content someone put there

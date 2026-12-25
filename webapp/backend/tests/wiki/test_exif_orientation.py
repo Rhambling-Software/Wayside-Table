@@ -576,7 +576,8 @@ def test_the_turn_never_holds_two_copies_of_the_picture(
     """``transpose`` builds the turned picture beside the original, and at
     the picture bound that is 50 MB more than a warm backend has. So the
     picture is turned a strip at a time, and the original is let go before
-    the turned picture is made. Measured in ``docs/OPERATIONS.md``."""
+    the turned picture is made. Measured in
+    ``docs/design/import-and-picture-limits.md``."""
     original = _noise("RGB", (64, 40))
     area = 64 * 40
     turned_sizes: list[int] = []

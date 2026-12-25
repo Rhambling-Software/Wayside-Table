@@ -83,8 +83,9 @@ _SEND_CHUNK = 256 * 1024
 #: leaves the reading process under the 500 MB at which an import is stopped
 #: for what it builds (``IMPORT_MEMORY_BYTES``), and the worker under 600 MB.
 #: Until #1054 this was parsed in the backend, which has 512 MB and 120 MB to
-#: spare, and the caps were 8 MB and 400,000. A real export's is a few
-#: megabytes.
+#: spare, and the caps were 8 MB and 400,000. A long campaign's export can
+#: pass the cap with its older transcript versions (#1491), so
+#: ``versions_archive`` leaves the oldest out.
 DATA_JSON_MAX_BYTES = 24 * 1024 * 1024
 
 #: Counted before parsing by :func:`count_json_values`: every comma, colon and

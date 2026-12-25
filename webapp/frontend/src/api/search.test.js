@@ -4,7 +4,7 @@
  * `request` itself is covered by client.test.js — here we only check that the
  * path and the query string are built right. The path in particular is worth a
  * test of its own: `/search` is a *different*, still-live endpoint (the old
- * campaign page's session-memory search, which returns a bare array), so a
+ * session-memory search, which returns a bare array), so a
  * one-character slip here would reach a real endpoint and get a shape this
  * module's caller cannot read.
  */

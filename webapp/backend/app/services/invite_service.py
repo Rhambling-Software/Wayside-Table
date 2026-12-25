@@ -140,7 +140,8 @@ async def redeem_invite(db: AsyncSession, code: str, user: User) -> Redemption:
        nothing and consume no use: re-clicking a link you already used must not
        burn a place someone else was sent it for.
     5. Otherwise count the use, record the redemption, and either add *user* as
-       a player or queue a join request, per ``join_requires_approval``.
+       in the invite's role or queue a join request, per
+       ``join_requires_approval``.
 
     Never commits. The dashboard join commits straight after; the sign-up
     callback creates the user in the same transaction, so a refusal here leaves
@@ -364,7 +365,7 @@ async def approve_join_request(
     *,
     actor_id: uuid.UUID | None = None,
 ) -> None:
-    """Let the requester in as a player. The caller commits.
+    """Let the requester in, in their invite's role. The caller commits.
 
     If they became a member some other way meanwhile (a GM added them from the
     member search), the request is simply cleared.

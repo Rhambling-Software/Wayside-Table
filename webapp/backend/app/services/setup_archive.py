@@ -630,8 +630,8 @@ def _cleanse_page(page: dict, chosen: set[str], words) -> None:
 
 
 def _without_pages(source_ref):
-    """A sheet's ``source_ref`` can name the page it was made from by key; the
-    copy starts fresh."""
+    """Unchanged. A ``source_ref`` can name by key the page it was projected
+    from; the import drops the link if that page wasn't copied."""
     return None if source_ref is None else source_ref
 
 

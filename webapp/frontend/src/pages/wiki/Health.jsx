@@ -1,9 +1,9 @@
 /**
- * Health — Wiki health, the GM's five kinds of loose end (WIKI-16, lane 8 PR
+ * Health — Wiki health, the GM's kinds of loose end (WIKI-16, lane 8 PR
  * P4, #734, 6c:766-780; WJ `health`, `wiki.js:1294-1306`).
  * `/campaigns/:id/wiki/health`.
  *
- * `GET /wiki/health` (lane 8 PR 2b, GM-only) sends the five lists, each
+ * `GET /wiki/health` (lane 8 PR 2b, GM-only) sends the lists, each
  * capped at a hundred: wanted pages (IS-055), unlinked mentions (IS-056),
  * possible duplicates (IS-057), orphans (IS-058) and stale pages (IS-059).
  * Every row carries its fix:
@@ -30,7 +30,7 @@
  * two are different", so a GM's Keep both is remembered in this browser, per
  * campaign, and the pair comes back on another device. Said in the report.
  *
- * The front page folds the five counts away (WIKI-1); this is the whole
+ * The front page folds counts of them away (WIKI-1); this is the whole
  * list. Deleted articles is reached from its foot. A player is told it is
  * the GM's, and nothing is fetched.
  */

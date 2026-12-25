@@ -12,7 +12,7 @@
  *
  * **A player's page** lists what was shown to her, by session, from the
  * server's own `GET /campaigns/{cid}/handouts` (#916): each piece of a torn
- * letter on its own line, "Just you" on the ones for her alone (IS-097). A
+ * letter on its own line, "Only you" on the ones for her alone (IS-097). A
  * live reveal also opens the handout's page to her, so every title is a link.
  * The handouts she added herself follow, and "Add one" is there where the
  * campaign's Who may edit lets her write pages directly (IS-099); hers start

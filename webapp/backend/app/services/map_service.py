@@ -376,9 +376,9 @@ async def upload_map_image(db: AsyncSession, map_: Map, upload) -> Map:
     pixels by its header.
 
     The map answers "cutting" until the worker is done, which is what its
-    page already polls on (§4). A map that had a picture keeps it, and keeps
-    showing it, until the new one has passed; if the new one fails, the
-    page says why and the old one stays.
+    page already polls on (§4). A map that had a picture keeps it until the
+    new one has passed, though its tiles and thumbnail answer 404 while it is
+    "cutting"; if the new one fails, the page says why and the old one stays.
 
     The row is committed before the task is queued, so the worker never
     finishes ahead of a "cutting" that would then be written over its

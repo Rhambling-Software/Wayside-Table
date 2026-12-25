@@ -554,9 +554,8 @@ const TYPE_OPTIONS = Object.entries(ENTRY_TYPE_LABELS).map(([value, label]) => (
 
 /**
  * Make it canon (IS-146): a new article starting from the answer, or a section
- * of one that exists. Only for a thread the table or the party can read
- * (T7(a)); a narrower one waits for the wiki lane's private blocks, so its
- * GMs are never offered a button that cannot work.
+ * of one that exists. The page offers it only on a thread the whole table can
+ * read (T7(a)).
  */
 export function CanonDialog({ post, thread, campaignId, busy, error, onMake, onCancel }) {
   const [target, setTarget] = useState("new");

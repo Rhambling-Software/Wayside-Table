@@ -29,10 +29,10 @@ router = APIRouter()
 #
 # Three things are load-bearing about this surface and easy to get wrong:
 #
-# 1. **The admin still holds the switch.** Every route below refuses with 403
-#    when ``allow_campaign_ai_overrides`` is off, including the read. A GM
-#    cannot make this instance call an arbitrary host because they found the
-#    URL of an endpoint.
+# 1. **The admin still holds the switch.** When ``allow_campaign_ai_overrides``
+#    is off, every route below but the read refuses with 403 (the read says so
+#    in ``overrides_allowed``, #777). A GM cannot make this instance call an
+#    arbitrary host because they found the URL of an endpoint.
 # 2. **A key goes in and never comes out.** The response carries
 #    ``*_api_key_set`` booleans and no ciphertext, no plaintext, no prefix, no
 #    length. Blank on write preserves what is stored; clearing is an explicit

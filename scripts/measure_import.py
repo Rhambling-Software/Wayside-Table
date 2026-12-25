@@ -1,7 +1,7 @@
 """Measure one campaign import at given row counts (#1105).
 
-How the figures in ``docs/OPERATIONS.md``, "How much one import takes", were
-taken: peak growth of the reading process, and wall time, for a file with so
+How the figures in ``docs/design/import-and-picture-limits.md``,
+"How much one import takes", were taken: peak growth of the reading process, and wall time, for a file with so
 many rows of each kind. One case per process, in the backend image against a
 throwaway PostgreSQL (never a database with anything in it: the campaigns and
 import jobs tables are emptied first):

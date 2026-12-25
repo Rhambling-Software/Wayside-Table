@@ -85,7 +85,7 @@ async def upload_lore_image(
 
     Validates MIME type via file header, re-encodes through Pillow to strip
     EXIF and neutralise polyglot files, then saves to the media volume.
-    Returns the public URL stored on the entry.
+    Returns the authorised route's URL stored on the entry.
     """
     from app.services import image_service
     from app.services.image_service import ImageError, save_uploaded_image
@@ -194,7 +194,7 @@ async def import_lore_image_from_url(
     SSRF blocklist (RFC 1918, loopback, link-local) both before and after
     the request to guard against DNS rebinding. The downloaded bytes go
     through the same Pillow re-encode pipeline as file uploads.
-    Returns the public URL stored on the entry.
+    Returns the authorised route's URL stored on the entry.
     """
     from app.services.image_service import ImageError, import_image_from_url
 

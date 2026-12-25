@@ -25,7 +25,8 @@ What is held here:
 The suite has no running worker, so "a task that is not a map's starts while
 the maps are done" is shown here by its parts (one slot at most holds the
 lock or waits for it, and never for more than ``LOCK_WAIT_SECONDS``) and end
-to end on a real stack (the figures are in ``docs/OPERATIONS.md``).
+to end on a real stack (the figures are in
+``docs/design/import-and-picture-limits.md``).
 """
 
 from __future__ import annotations

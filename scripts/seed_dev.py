@@ -2,6 +2,8 @@
 Dev seed script — creates a rich test campaign via the API.
 Run from the repo root on the dev server:
   python3 scripts/seed_dev.py
+The GM is the hard-coded GM_USER_ID, and the three PLAYERS must already be in
+the database.
 """
 
 import asyncio

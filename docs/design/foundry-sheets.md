@@ -368,8 +368,9 @@ adopted actor to manual.
 3. Consumables and ammunition are **created if absent and otherwise left**
    (count, uses): the pull owns them (1b).
 4. Conditions, effects, `action` items and every unflagged item are not
-   touched. Items are matched by `flags.quest-board.row`, then by `(compendium
-   id, slug)`, then by name for a `lore`; a match gets the overlay, a flagged
+   touched. Items are matched by `flags.quest-board.row`; then a `lore` by
+   name, and anything else by compendium id among items without that flag. A
+   match gets the overlay, a flagged
    item whose row left the sheet is deleted, nothing else is.
 
 **Items the sheet does not know about.** An item added in Foundry is neither
@@ -386,8 +387,7 @@ still unwanted they delete it in Foundry.
   rows are already there by flag, and makes the rest. A new actor carries
   `flags["quest-board"].building: true` until its last step, and only an actor
   still carrying it is given the starting play state, so a character that has
-  been played is never healed by a send (#1766). The actor's `flags["quest-board"].sheet = {hash, at}` records the last
-  applied build hash.
+  been played is never healed by a send (#1766).
 - `update_character` is **convergent**: applying it twice changes nothing the
   second time. The server also short-circuits an unchanged send:
   `foundry_links.last_push_hash` (sha256 of the canonical command payload, as

@@ -17,7 +17,7 @@ bundled adapter and as keyterms by a managed one. This module is what fills it.
 The list is rebuilt from the database on every transcription. "Refreshed as the
 wiki changes" is then true by construction rather than by an invalidation rule
 somebody has to remember to fire when an entry is renamed, aliased, trashed or
-restored. The cost is three small SELECTs *once per recorded session* — against
+restored. The cost is a few small SELECTs *once per recorded session* — against
 a transcription that takes minutes — so a cache would buy nothing measurable
 and would introduce the one failure mode that matters here: a stale list that
 biases the model toward a name the campaign no longer uses.
@@ -405,6 +405,8 @@ async def _lore_candidates(
         for entry_id, _title, updated_at, mentions in rows
     }
     if by_entry:
+        # Former names too, the GMs-only ones included, on purpose (#1377):
+        # the table may still say them.
         aliases = (
             await db.execute(
                 select(LoreEntryAlias.lore_entry_id, LoreEntryAlias.alias)

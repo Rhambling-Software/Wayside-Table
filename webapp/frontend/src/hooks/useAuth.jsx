@@ -101,11 +101,14 @@ export function AuthProvider({ children }) {
 }
 
 /**
- * Returns { user, loading, setUser } from the nearest AuthProvider.
+ * Returns the nearest AuthProvider's value.
  *
  * user    — authenticated User object, or null if not logged in
  * loading — true while the initial /api/me check is in flight
+ * retrying — true while that check has failed (not a 401) and is being retried
+ * expired — true once the session has run out mid-use
  * setUser — call with null to reflect a logout in UI state
+ * refreshUser — read /api/me again
  */
 export function useAuth() {
   const ctx = useContext(AuthContext);

@@ -14,8 +14,8 @@ Who may do what is :func:`session_note_service.audience_error`: a player writes
 GMs can read everything. Any member of the campaign may reach these; anyone
 else gets the 403 every member endpoint gives.
 
-The old page's ``/my-notes`` and ``/my-note`` stay in ``routers/sessions.py``
-until lane 4's pages replace it.
+The old page's ``/my-notes`` and ``/my-note`` are still in
+``routers/sessions.py``; the frontend no longer calls them.
 """
 
 import uuid

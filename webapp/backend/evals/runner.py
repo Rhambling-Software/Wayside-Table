@@ -409,7 +409,7 @@ def check_thresholds(
 ) -> list[str]:
     """Return breach messages for any threshold the mean aggregate falls below.
 
-    Chronology is checked on the **normalised** (0-1) scale so all four
+    Chronology is checked on the **normalised** (0-1) scale so all the
     thresholds share the same range — pass the same 0-1 numbers you would for
     coverage or attribution.
     """

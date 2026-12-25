@@ -7,18 +7,18 @@ Flow:
   3. An auto-stop is scheduled for MAX_RECORDING_HOURS.
   4. GM runs /record stop (or auto-stop fires).
   5. Bot stops listening and leaves voice.
-  6. Each user's 48 kHz stereo PCM has already been streamed to an on-disk
-     headerless .s16le track during capture, placed against a single session
-     wall clock so every track covers the same span; on stop those writers are
-     tail-padded to the session duration, closed, and each raw track is
-     resampled to 16 kHz mono WAV in
+  6. Each user's audio has already been converted to 16 kHz mono and streamed
+     to an on-disk headerless .s16le track during capture, placed against a
+     single session wall clock so every track covers the same span; on stop
+     those writers are tail-padded to the session duration, closed, and each
+     raw track is wrapped in a WAV header as
      {audio_temp_dir}/{session_id}/{discord_user_id}.wav (utils/audio.py).
   7. A speakers.json is written to the session directory mapping
      discord_user_id → display_name for backend speaker attribution.
   8. Bot notifies the backend via POST /api/bot/sessions/{id}/audio
      with the session directory path.
-  9. Backend Celery task reads the WAVs, transcribes each speaker in
-     parallel via Whisper, merges an attributed transcript, and
+  9. Backend Celery task reads the WAVs, transcribes each speaker's track
+     via Whisper, merges an attributed transcript, and
      summarises with the configured LLM.
 
 Only one recording can be active per guild at a time.
@@ -1001,10 +1001,9 @@ class PerUserPCMSink(voice_recv.AudioSink):
                 )
 
     def cleanup(self) -> None:
-        # Called by voice_recv on stop_listening(). Close the writers but leave
-        # the files on disk — _process() reads them. Padding to the true session
-        # duration happens in _process, which knows it; this path is the
-        # fallback and uses the clock.
+        # The library listens to a voice_link.Feed, not to this sink, so
+        # stopping doesn't call this: the cog calls close(pad_to=...) itself.
+        # This is the AudioSink fallback and pads by the clock.
         self.close()
 
     def close(self, pad_to: float | None = None) -> None:
@@ -2622,11 +2621,11 @@ class RecordingCog(commands.Cog, name="Recording"):
         duration_s: int,
         uncaptured_member_ids: list[str] | None = None,
     ) -> None:
-        """Resample the streamed per-user raw tracks → 16 kHz WAVs → notify backend."""
+        """Wrap the streamed per-user raw tracks as WAVs and notify the backend."""
         # Close every writer before we read the files, tail-padding each track to
         # the exact duration we are about to report to the backend so all tracks
-        # are the same length and the duration invariant (#324) holds. Idempotent
-        # — cleanup() normally closed them at stop, using the clock instead.
+        # are the same length and the duration invariant (#324) holds. Idempotent:
+        # a recording that lost its connection was closed at its last audio.
         rec.sink.close(pad_to=float(duration_s))
         duration_s = _recorded_seconds(rec, duration_s)
         health = _assess_capture(rec)
@@ -2686,7 +2685,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             # the payload.
             _mark_conversion_incomplete(session_dir, {}, duration_s)
 
-            # ── Resample each user's streamed raw WAV to 16 kHz mono ──────────
+            # ── Wrap each user's streamed raw track as a 16 kHz mono WAV ──────
             total_size = 0
             speech_bytes = rec.sink.speech_bytes_written()
             silent_user_ids: list[str] = []

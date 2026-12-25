@@ -101,8 +101,8 @@ async def put_back(
     in-flight and concurrency checks are the router's, made before this runs.
 
     The follow-ups are exactly a hand edit's (``announce_summary_changed``,
-    ``first_time=False``): the storyline, journal and title suggestions follow
-    the new text, and stale wiki suggestions are cleared.
+    ``first_time=False``): the storyline and title suggestions follow the new
+    text, and stale wiki suggestions are cleared.
     """
     from app.services.summary_recompose_service import announce_summary_changed
 

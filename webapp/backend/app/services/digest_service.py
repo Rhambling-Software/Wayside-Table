@@ -363,8 +363,9 @@ async def queue_due_digests(
     (``digest_sent_at``) is written and committed per person right after the
     enqueue succeeds: a failed enqueue leaves that person
     unstamped, so the next hourly poll of their day tries again,
-    and a stamped person is never queued twice. A person with nothing to say is
-    not stamped either, so something that appears later the same day is
+    and a stamped person is never queued again. A commit that fails after the
+    enqueue leaves no stamp, so that one is repeated. A person with nothing to
+    say is not stamped either, so something that appears later the same day is
     still sent.
 
     One person whose digest cannot be read or built is logged and passed over;

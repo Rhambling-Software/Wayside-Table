@@ -835,7 +835,7 @@ async def run_recompose(
     )
 
     # A summary changed after the fact, exactly as a hand edit changes it: the
-    # storyline, journal and title suggestions follow it; the once-only side
+    # storyline and title suggestions follow it; the once-only side
     # effects (recap email, lore proposals) do not fire again.
     await announce_summary_changed(db, locked)
 

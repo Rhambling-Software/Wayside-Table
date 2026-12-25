@@ -35,7 +35,7 @@ export const fetchAttention = (options = {}) =>
  * the frame reads the list again after any of these writes, through the same
  * `onApiWrite` announcement the campaign list uses (B11).
  *
- * - **Any write to a session but its notes.** Four of the five kinds are about
+ * - **Any write to a session but its notes.** Several of the kinds are about
  *   a session, and the ways to answer them are spread across a dozen routes
  *   (vote, rsvp, attendance, attendance-proposals, approve, confirm, cancel,
  *   complete…). Naming each would be a list that goes stale the first time a
@@ -109,8 +109,7 @@ export const pingBot = () =>
  * `/identity` and can tell "reachable but the wrong key" and "an older bot
  * with no `/identity` route" apart from "actually ready".
  *
- * `{reachable, key_ok, discord, user, guild_count, detail}`. No UI reads this
- * yet — lane 9's page draws it.
+ * `{reachable, key_ok, discord, user, guild_count, detail}`.
  */
 export const getBotIdentity = () =>
   request("/api/admin/settings/bot/identity");

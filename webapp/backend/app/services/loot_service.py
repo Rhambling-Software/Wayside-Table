@@ -9,8 +9,8 @@ combined ledger-totals endpoint.
 
 * Everything belongs to **characters**. A line's holder is the pool, a
   character, or an NPC's or a place's page; an award or a movement names a
-  character. The old per-player columns are written alongside (the
-  character's player) for one release. A request that still names a player
+  character. The old per-player columns are still written alongside (the
+  character's player). A request that still names a player
   gets the character that player was playing at the row's session
   (``party_service.played_character``), the same rule the migration used; a
   player with no character leaves the line in the pool and the award or
