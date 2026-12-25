@@ -12,7 +12,11 @@ for anything else, and no other HMAC under the raw secret can mint one). The
 ids and the picture's *version* (the ``?v=`` of the page's stored
 ``image_url``) are inside the MAC, so a token for one campaign's page is not a
 token for any other page, and a picture that changes gets a new link while the
-old one stops working. The extension (``webp``, ``png``, ``jpg``, ``gif``, ``avif``) is there because
+old one stops working. After the version comes the pairing's own tag
+(``FoundryWorld.picture_tag``): a world that was unpaired holds links with
+another tag, and they stay dead when the next world is paired (#1775). A world
+paired before the tag existed has none, and its links are as they were. The
+extension (``webp``, ``png``, ``jpg``, ``gif``, ``avif``) is there because
 Foundry refuses an ``img`` with no file extension; it is inside the MAC too, so
 the link has one spelling and ``.png`` cannot be swapped for ``.webp`` by hand.
 It is the stored file's real type, read from its bytes. The ids are 16 raw bytes each: a token carries no path,
@@ -170,6 +174,13 @@ def picture_version(image_url: str | None) -> str:
     return match.group(1) if match else ""
 
 
+def link_version(image_url: str | None, tag: str | None) -> str:
+    """What a link to the page's picture carries for this pairing: the
+    picture's version, and the pairing's tag when it has one."""
+    version = picture_version(image_url)
+    return f"{version}.{tag}" if tag else version
+
+
 def split_name(name: str) -> tuple[str, str] | None:
     """``(token, ext)`` from the route's ``{token}.{ext}``, else None."""
     token, dot, ext = name.rpartition(".")
@@ -197,7 +208,10 @@ def stored_extension(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str | None:
 
 
 def signed_url(
-    campaign_id: uuid.UUID, entry_id: uuid.UUID, image_url: str | None
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    image_url: str | None,
+    tag: str | None = None,
 ) -> str | None:
     """The link Foundry loads a page's stored picture by, or None when the page
     has none. The picture's version is inside the token, so a replaced picture
@@ -208,5 +222,5 @@ def signed_url(
     ext = stored_extension(campaign_id, entry_id)
     if ext is None:
         return None
-    token = make_token(campaign_id, entry_id, picture_version(image_url), ext)
+    token = make_token(campaign_id, entry_id, link_version(image_url, tag), ext)
     return f"{url_prefix()}{token}.{ext}"

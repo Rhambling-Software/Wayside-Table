@@ -38,16 +38,20 @@ async def update_user(
     return user
 
 
-async def get_all_users(db: AsyncSession) -> list[User]:
-    """Return all real users ordered by creation date (admin view).
+async def get_all_users(
+    db: AsyncSession, *, admins_only: bool = False, limit: int | None = None
+) -> list[User]:
+    """Return real users ordered by creation date (admin view): all of them, or
+    the first *limit*; with *admins_only*, only the administrators.
 
     The reserved "Deleted user" tombstone (``is_system``) is never listed.
     """
     from sqlalchemy import select
 
-    result = await db.execute(
-        select(User).where(User.is_system.is_(False)).order_by(User.created_at)
-    )
+    stmt = select(User).where(User.is_system.is_(False))
+    if admins_only:
+        stmt = stmt.where(User.is_admin.is_(True))
+    result = await db.execute(stmt.order_by(User.created_at, User.id).limit(limit))
     return list(result.scalars().all())
 
 

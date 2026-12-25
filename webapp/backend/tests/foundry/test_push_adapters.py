@@ -98,6 +98,23 @@ def test_a_plain_mapped_speed_is_never_repeated_in_the_notes(text):
     assert "details" not in doc["system"]
 
 
+def test_what_is_left_of_a_gm_only_speed_stays_with_the_gm():
+    """Players read the public notes of an actor that is shared (#1775)."""
+    doc = actor(
+        sidebar=[
+            {
+                "label": "Speed",
+                "value": "25 feet, fly 60 feet in true form",
+                "visibility": "gm",
+            }
+        ]
+    )
+    details = doc["system"]["details"]
+    assert doc["system"]["attributes"]["speed"]["value"] == 25
+    assert "fly 60 feet" in details["privateNotes"]
+    assert "fly 60 feet" not in details.get("publicNotes", "")
+
+
 def test_a_mapped_sidebar_speed_is_not_repeated_either():
     doc = actor(
         sidebar=[{"label": "Speed", "value": "20 feet", "visibility": "public"}]

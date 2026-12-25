@@ -53,6 +53,7 @@ from app.providers.registry import (
     openai_output_cap,
     resolve_llm_provider,
 )
+from app.providers.errors import ProviderError
 from app.services import provider_slots
 from app.services.guarded_http import ai_client
 from app.services.provider_slots import raise_for_rate_limit
@@ -545,7 +546,11 @@ def _raise_for_transport_error(
             estimated_tokens=estimated,
             provider=provider,
         )
-    raise RuntimeError(f"{label} returned {resp.status_code}: {resp.text[:200]}")
+    raise ProviderError(
+        f"{label} returned {resp.status_code}: {resp.text[:200]}",
+        provider=provider,
+        status_code=resp.status_code,
+    )
 
 
 def _reject_if_truncated(
@@ -1249,8 +1254,10 @@ async def _structured_anthropic(
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
-        raise RuntimeError(
-            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
+        raise ProviderError(
+            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}",
+            provider="anthropic",
+            status_code=resp.status_code,
         )
     data = resp.json()
     content = data.get("content", [])
@@ -1318,7 +1325,11 @@ async def _structured_openai(
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
-        raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
+        raise ProviderError(
+            f"OpenAI API returned {resp.status_code}: {resp.text[:200]}",
+            provider="openai",
+            status_code=resp.status_code,
+        )
     data = resp.json()
     choices = data.get("choices", [])
     if not choices:

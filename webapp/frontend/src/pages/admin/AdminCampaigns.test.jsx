@@ -87,7 +87,7 @@ describe("AdminCampaigns", () => {
     renderPage();
 
     await screen.findByText("The Amberwake Accord");
-    expect(api.fetchAdminCampaigns).toHaveBeenCalledWith({ includeDeleted: true });
+    expect(api.fetchAdminCampaigns).toHaveBeenCalledWith({ includeDeleted: true, limit: 101 });
     const r = row("The Amberwake Accord");
     expect(within(r).getByText("Dana, Marcus")).toBeVisible();
     expect(within(r).getByText("2 GMs")).toBeVisible();
@@ -280,4 +280,15 @@ describe("AdminCampaigns", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The Amberwake Accord")).toBeVisible();
   });
+});
+
+it("shows the first hundred campaigns, and the rest on Show more (#1670)", async () => {
+  const many = Array.from({ length: 101 }, (_, i) => CAMPAIGN({ id: `c${i}`, name: `Table ${i}` }));
+  api.fetchAdminCampaigns.mockImplementation(({ limit }) => Promise.resolve(many.slice(0, limit)));
+  render(<MemoryRouter><AdminCampaigns /></MemoryRouter>);
+  expect(await screen.findByText("Table 99")).toBeInTheDocument();
+  expect(screen.queryByText("Table 100")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByText("Table 100")).toBeInTheDocument();
+  expect(api.fetchAdminCampaigns).toHaveBeenLastCalledWith({ includeDeleted: true, limit: 201 });
 });

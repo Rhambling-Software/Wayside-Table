@@ -1737,6 +1737,41 @@ async def test_primary_owner_can_view_filtered_lore_history(
     assert data[0]["timeline_events"][0]["title"] == "Promoted"
 
 
+async def test_the_newest_versions_only(
+    gm_client: AsyncClient, db: AsyncSession, campaign_with_player: Campaign
+):
+    """`limit` counts the versions the reader gets (#1670): one that shows them
+    nothing new is skipped, not counted."""
+    from datetime import timedelta
+
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type="npc",
+        title="Odile",
+        body="Now",
+    )
+    db.add(entry)
+    await db.flush()
+    at = datetime(2026, 4, 1, tzinfo=timezone.utc)
+    for hours, body in enumerate(["First", "Second", "Now", "Third", "Now"]):
+        db.add(
+            LoreEntryVersion(
+                lore_entry_id=entry.id,
+                entry_type="npc",
+                title="Odile",
+                body=body,
+                created_at=at + timedelta(hours=hours),
+            )
+        )
+    await db.flush()
+    url = f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}/versions"
+
+    whole = [v["body"] for v in (await gm_client.get(url)).json()]
+    assert whole == ["Third", "Now", "Second", "First"]
+    newest = (await gm_client.get(url, params={"limit": 2})).json()
+    assert [v["body"] for v in newest] == ["Third", "Now"]
+
+
 async def test_gm_search_includes_player_private_notes(
     gm_client: AsyncClient,
     campaign: Campaign,

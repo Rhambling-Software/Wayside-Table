@@ -7073,6 +7073,12 @@ it by then. A name the page no longer goes by is given only if they can see it
 among its other names. `POST …/versions/{version_id}/restore` takes the same
 versions, and answers `404` for any other.
 
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `limit` | integer | No | Only the newest this many of the versions the reader gets. Without it, all of them |
+
 **Response `200`:**
 ```json
 [
@@ -11450,7 +11456,14 @@ All admin endpoints require the `is_admin` flag to be set on the requesting user
 
 ### `GET /api/admin/users`
 
-Returns all registered users.
+Returns all registered users, the oldest account first.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `admins_only` | boolean | No | Default `false`. When `true`, only the administrators |
+| `limit` | integer | No | Only the first this many. Without it, all of them |
 
 **Response `200`:** Array of `UserResponse` objects (includes `last_login_at`, `is_admin`).
 
@@ -11530,7 +11543,7 @@ who runs it, and carries no campaign content; no notes, summaries, wiki
 entries, transcripts or descriptions. Admins don't open a campaign from here;
 drill-through would be a separate decision, with an audit entry.
 
-Unpaginated, like `GET /api/admin/users`. Sorted by name, case-insensitively.
+Whole unless `limit` is given, like `GET /api/admin/users`. Sorted by name, case-insensitively.
 Archived campaigns are always included (archiving is a lifecycle state, not a
 deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
@@ -11539,6 +11552,7 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `include_deleted` | boolean | No | Default `false`. When `true`, soft-deleted campaigns are included, with `deleted_at` populated |
+| `limit` | integer | No | Only the first this many. Without it, all of them |
 
 **Response `200`:**
 ```json
@@ -13919,7 +13933,7 @@ Serves one wiki page's stored picture to a Foundry world that was sent its link.
 
 **Response `200`:** the image, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=300`, `Access-Control-Allow-Origin: *` and `Content-Disposition: inline`.
 
-A campaign with no paired world serves nothing, so unpairing revokes every link. An outside address typed by a GM is never served, and an old version's link stops working once the picture changes.
+A campaign with no paired world serves nothing, so unpairing revokes every link, and pairing again makes new ones. An outside address typed by a GM is never served, and an old version's link stops working once the picture changes.
 
 - `404`: `"Quest Board can't find that picture."` for every reason: a bad or wrong token, a page in the trash, an unpaired campaign, no stored picture, an old version, or a mismatched extension.
 
@@ -14923,12 +14937,20 @@ Validation errors (422) include a `detail` array:
 
 | HTTP Status | Meaning |
 |-------------|---------|
-| `400` | Bad request: business rule violation |
+| `400` | Bad request: a rule was broken, on older routes only (see below) |
 | `401` | Not authenticated: missing or expired session cookie |
 | `403` | Forbidden: insufficient role (not a member / not GM / not admin) |
 | `404` | Resource not found |
 | `409` | Conflict: e.g. Discord ID already linked to another account |
-| `422` | Validation error: request body fails schema validation |
+| `422` | The request can't be accepted as it is: it fails validation, or it breaks a rule |
 | `429` | Rate limit exceeded |
 | `500` | Internal server error (details not exposed) |
 | `502` | Bad gateway: upstream OIDC provider error |
+
+**Choosing a code for a new refusal (#1670).** A request that would be refused
+however often it was sent, because of what it asks for, is a `422`, whether the
+schema or a rule in the code refuses it. One that is refused because of how
+things stand now (someone else changed it, it's already done, it's in the
+trash) is a `409`. New code doesn't answer `400`. About half the older routes
+do, for the same thing a `422` means here. Clients show `detail` either way, so
+those change only when the code around them does.

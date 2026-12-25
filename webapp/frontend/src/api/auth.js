@@ -62,10 +62,16 @@ export async function signOutAndLeave() {
 }
 
 /**
- * Admin: list all users.
+ * Admin: list all users, or only the first `limit` of them.
  */
-export const fetchAdminUsers = () =>
-  request("/api/admin/users", { errorMessage: "Not authorized" });
+export const fetchAdminUsers = ({ limit } = {}) =>
+  request(`/api/admin/users${limit ? `?limit=${limit}` : ""}`, { errorMessage: "Not authorized" });
+
+/**
+ * Admin: only the administrators, for a page that picks one or names one.
+ */
+export const fetchAdministrators = () =>
+  request("/api/admin/users?admins_only=true", { errorMessage: "Not authorized" });
 
 /**
  * Admin: grant or revoke admin status.

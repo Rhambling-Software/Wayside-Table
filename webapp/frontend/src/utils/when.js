@@ -42,8 +42,9 @@ export function gap(iso, now) {
   const minutes = Math.floor(ms / MINUTE);
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
-  if (days > 0) return `${plural(days, "day")}, ${plural(hours, "hour")}`;
-  if (hours > 0) return `${plural(hours, "hour")}, ${plural(minutes % 60, "minute")}`;
+  const two = (n, word, m, smaller) => (m > 0 ? `${plural(n, word)}, ${plural(m, smaller)}` : plural(n, word));
+  if (days > 0) return two(days, "day", hours, "hour");
+  if (hours > 0) return two(hours, "hour", minutes % 60, "minute");
   return plural(Math.max(1, minutes), "minute");
 }
 

@@ -317,11 +317,18 @@ def is_actor_page(entry: LoreEntry) -> bool:
     return getattr(entry.entry_type, "value", entry.entry_type) in ACTOR_PAGE_TYPES
 
 
-def _page_picture(entry: LoreEntry) -> tuple[str | None, bool]:
+def _page_picture(
+    entry: LoreEntry, world: FoundryWorld | None
+) -> tuple[str | None, bool]:
     """The page's picture for Foundry and whether the link is ours: a signed
     link for a stored picture; a GM-typed address as it is (the adapter keeps
     only an ``https:`` one); nothing else."""
-    signed = foundry_images.signed_url(entry.campaign_id, entry.id, entry.image_url)
+    signed = foundry_images.signed_url(
+        entry.campaign_id,
+        entry.id,
+        entry.image_url,
+        world.picture_tag if world else None,
+    )
     if signed is not None:
         return signed, True
     return entry.image_url, False
@@ -424,7 +431,7 @@ def _lore_source(
     gm_parts = [
         p for p in (_s(entry.gm_notes), "" if for_table else summary, gm_extra) if p
     ]
-    img, own_img = _page_picture(entry)
+    img, own_img = _page_picture(entry, ready.world)
     return NpcSource(
         name=_s(name),
         pronouns=_s(entry.pronouns),
@@ -463,7 +470,9 @@ async def _entry_links(
 
 
 def _journal_source(
-    entry: LoreEntry, links: tuple[LinkMap, LinkMap] | None = None
+    entry: LoreEntry,
+    world: FoundryWorld | None,
+    links: tuple[LinkMap, LinkMap] | None = None,
 ) -> foundry_journal.JournalSource:
     """A wiki page as the journal builder reads it (D362). Only the table's
     text and the GM's text are read: never ``:::for`` or ``:::party``, and
@@ -480,7 +489,7 @@ def _journal_source(
         if p
     ]
     rows = _sidebar_rows(entry.sidebar_fields)
-    image, _own = _page_picture(entry)
+    image, _own = _page_picture(entry, world)
     return foundry_journal.JournalSource(
         title=_s(wiki_audience.table_title(entry)),
         table_md="\n\n".join(
@@ -766,7 +775,7 @@ async def _build(
     compendium = None
     if as_journal:
         document = foundry_journal.journal(
-            _journal_source(entry, await _entry_links(db, ready, entry))
+            _journal_source(entry, ready.world, await _entry_links(db, ready, entry))
         )
     else:
         _check_takes_actors(ready)

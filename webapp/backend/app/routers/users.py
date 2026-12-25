@@ -564,11 +564,13 @@ async def delete_my_absence(
 
 @router.get("/admin/users", response_model=list[UserResponse])
 async def admin_list_users(
+    admins_only: bool = Query(False),
+    limit: int | None = Query(None, ge=1, le=100_000),
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[User]:
-    """Return all users (admin only)."""
-    return await user_service.get_all_users(db)
+    """Return all users, or the first ``limit`` of them (admin only)."""
+    return await user_service.get_all_users(db, admins_only=admins_only, limit=limit)
 
 
 @router.patch("/admin/users/{user_id}/admin", response_model=UserResponse)

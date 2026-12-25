@@ -36,7 +36,7 @@ import {
   updateNotice,
 } from "../../api/contentNotices.js";
 import { listPacks } from "../../api/contentPacks.js";
-import { fetchAdminUsers } from "../../api/auth.js";
+import { fetchAdministrators } from "../../api/auth.js";
 import { todayInput } from "../../utils/datetime.js";
 import { plainError, whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
@@ -321,7 +321,7 @@ export default function AdminNotices() {
   const contact = useAsync(fetchNoticeContact, { immediate: true });
   const list = useAsync(() => fetchNotices({}), { immediate: true });
   const packs = useAsync(() => listPacks({ scope: "instance" }), { immediate: true });
-  const admins = useAsync(fetchAdminUsers, { immediate: true });
+  const admins = useAsync(fetchAdministrators, { immediate: true });
 
   const [filter, setFilter] = useState("all");
   const [openId, setOpenId] = useState(null);

@@ -42,6 +42,7 @@
  * the attribute is taken off again on blur, so the page's markup is the page's.
  */
 
+import { fragmentId } from "../utils/fragment.js";
 import { useEffect, useRef } from "react";
 import { SECTION_ALIASES } from "./useContents.js";
 
@@ -59,7 +60,7 @@ const FIELD = "input, textarea, select, [contenteditable]:not([contenteditable='
  * focuses the one place, not two the reader has to reconcile.
  */
 export function fragmentTarget(main, hash) {
-  const id = decodeURIComponent((hash || "").replace(/^#/, ""));
+  const id = fragmentId(hash);
   if (!id) return null;
   const alias = Object.hasOwn(SECTION_ALIASES, id) ? SECTION_ALIASES[id] : null;
   const el = document.getElementById(id) ?? (alias ? document.getElementById(alias) : null);

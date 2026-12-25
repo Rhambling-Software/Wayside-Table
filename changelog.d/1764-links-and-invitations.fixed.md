@@ -1,0 +1,2 @@
+- **[webapp] An invite link is called dead only when it is** (#1764). If Quest Board couldn't check a link, Home now says why instead of saying the link doesn't work. "Not now" and "Skip" also say when they failed, and a star or wish that had already been sent counts as sent.
+- **[webapp] Calendar feeds and pictures opened in the browser load from the server**, not from the installed app's stored copy, and links to a section with an accent or a space in its name go to that section. (#1764)

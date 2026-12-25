@@ -6069,10 +6069,12 @@ async def get_lore_entry(
 async def list_lore_versions(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
+    limit: int | None = Query(None, ge=1, le=100_000),
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list:
-    """Return edit history for a lore entry, newest first.
+    """Return edit history for a lore entry, newest first: all of it, or the
+    newest ``limit`` versions of what this reader gets.
 
     Every version's text is rendered for the reader, as the page is: an old
     version never shows a block the reader couldn't read today (lane 8). For a
@@ -6099,6 +6101,8 @@ async def list_lore_versions(
     newer_view = wiki_feed.reader_view(entry, entry, reader.viewer, reader.roster)
     out = []
     for v in versions:
+        if limit is not None and len(out) == limit:
+            break
         this_view = wiki_feed.reader_view(v, entry, reader.viewer, reader.roster)
         if this_view == newer_view:
             continue

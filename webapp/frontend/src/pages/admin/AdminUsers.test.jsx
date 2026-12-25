@@ -24,6 +24,7 @@ import AdminUsers from "./AdminUsers.jsx";
 
 const api = vi.hoisted(() => ({
   fetchAdminUsers: vi.fn(),
+  fetchAdministrators: vi.fn(),
   setAdminStatus: vi.fn(),
   adminDeleteUser: vi.fn(),
 }));
@@ -75,6 +76,7 @@ beforeEach(() => {
   admin.fetchServerOwner.mockResolvedValue({ owner_name: "Dana", open_offer: null });
   admin.fetchMemberSearchScope.mockResolvedValue({ scope: "anyone" });
   api.fetchAdminUsers.mockResolvedValue([buildUser()]);
+  api.fetchAdministrators.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -172,7 +174,7 @@ describe("administrator status", () => {
 /* #1680: each of these failed without a word, or waited for ever. */
 it("offers the server to the administrator chosen, not the first in the list (#1683)", async () => {
   me.is_server_owner = true;
-  api.fetchAdminUsers.mockResolvedValue([
+  const everyone = [
     buildUser({
       id: "admin-1",
       display_name: "Dana",
@@ -183,7 +185,9 @@ it("offers the server to the administrator chosen, not the first in the list (#1
     }),
     buildUser({ is_admin: true }),
     buildUser({ id: "user-3", display_name: "Marcus", effective_display_name: "Marcus", email: "marcus@example.com", is_admin: true }),
-  ]);
+  ];
+  api.fetchAdminUsers.mockResolvedValue(everyone);
+  api.fetchAdministrators.mockResolvedValue(everyone);
   admin.offerServerOwnership.mockResolvedValue({});
   const user = userEvent.setup();
   await renderPage();
@@ -316,4 +320,34 @@ describe("by keyboard and by ear (#1686)", () => {
     expect(await screen.findByText(/may be out of date/)).toBeInTheDocument();
     expect(row).toBeInTheDocument();
   });
+});
+
+describe("a server with more accounts than one read (#1670)", () => {
+  const many = Array.from({ length: 150 }, (_, i) => buildUser({ id: `u${i}`, display_name: `P${i}`, effective_display_name: `P${i}` }));
+
+  it("shows the first hundred, and the rest on Show more, leaving the keyboard on the table", async () => {
+    api.fetchAdminUsers.mockImplementation(({ limit }) => Promise.resolve(many.slice(0, limit)));
+    const user = userEvent.setup();
+    render(<MemoryRouter><AdminUsers /></MemoryRouter>);
+    expect(await screen.findByText("P99")).toBeInTheDocument();
+    expect(screen.queryByText("P100")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByText("P149")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Everyone on this server" })).toHaveFocus());
+  });
+});
+
+it("says the administrators couldn’t be loaded, rather than that there are none (#1670)", async () => {
+  me.is_server_owner = true;
+  api.fetchAdminUsers.mockResolvedValue([buildUser({ id: "admin-1", is_admin: true, is_server_owner: true })]);
+  api.fetchAdministrators.mockRejectedValueOnce(new Error("no"));
+  const user = userEvent.setup();
+  render(<MemoryRouter><AdminUsers /></MemoryRouter>);
+  await user.click(await screen.findByRole("button", { name: "Hand the server on…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Hand this server on" });
+  expect(within(dialog).queryByText(/no other administrator/)).toBeNull();
+  api.fetchAdministrators.mockResolvedValue([buildUser({ id: "user-3", effective_display_name: "Marcus", is_admin: true })]);
+  await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+  expect(await within(dialog).findByRole("option", { name: "Marcus" })).toBeInTheDocument();
 });

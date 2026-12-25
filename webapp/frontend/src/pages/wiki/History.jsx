@@ -25,16 +25,21 @@
  * side-by-side diff view is deferred — flagged in this PR's report.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, List, useAsync } from "../../ui/index.js";
 import { fetchLoreEntry, fetchLoreVersions, restoreLoreVersion } from "../../api/campaigns.js";
+import ShowMore from "../../components/ShowMore.jsx";
+import { useShowMore } from "../../hooks/useShowMore.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WIKI } from "../../vocabulary.js";
 import { agoText } from "../discussions/talk.js";
 import { ArticleTabs } from "../discussions/ArticleTalk.jsx";
 import { useTalkCount } from "../discussions/useTalk.js";
 import { useRouted } from "../session/useRouted.js";
+
+/** How many versions one read brings back (#1670). */
+const VERSIONS_SHOWN = 30;
 
 export default function History() {
   const { id: campaignId, entryId } = useParams();
@@ -46,20 +51,19 @@ export default function History() {
   const entryLoad = useAsync(() => fetchLoreEntry(campaignId, entryId));
   // The list stays while it is read again after a restore, so the button that
   // was pressed does too (#1723).
-  const versionsLoad = useAsync(() => fetchLoreVersions(campaignId, entryId), { keep: true });
+  const versionsLoad = useShowMore((limit) => fetchLoreVersions(campaignId, entryId, { limit }), VERSIONS_SHOWN);
+  const list = useRef(null);
   const { run: loadEntry } = entryLoad;
-  const { run: loadVersions } = versionsLoad;
   useEffect(() => {
     loadEntry();
-    loadVersions();
-  }, [loadEntry, loadVersions]);
+  }, [loadEntry]);
 
   const handleRestore = async (version) => {
     setRestoring(version.id);
     setRestoreError(null);
     try {
       await restoreLoreVersion(campaignId, entryId, version.id);
-      await loadVersions();
+      await versionsLoad.retry();
     } catch (e) {
       setRestoreError(e.message);
     } finally {
@@ -107,7 +111,7 @@ export default function History() {
     );
   }
 
-  const versions = versionsLoad.result;
+  const versions = versionsLoad.rows;
 
   return (
     <Doc className="qb qb-wiki" label={type ? `${WIKI} · ${type}` : WIKI} title={`History · ${entry.title}`}>
@@ -123,23 +127,27 @@ export default function History() {
       {versions.length === 0 ? (
         <p className="muted" style={{ marginTop: "var(--sp-4)" }}>No edit history yet.</p>
       ) : (
-        <List>
-          {versions.map((v) => (
-            <li key={v.id}>
-              <div className="list__main">
-                <div className="list__title">
-                  {v.title} <span className="faint">· {agoText(v.created_at)}</span>
+        // Focusable so the last "Show more" has somewhere to leave the keyboard.
+        <div ref={list} tabIndex={-1} role="group" aria-label="Versions of this page">
+          <List>
+            {versions.map((v) => (
+              <li key={v.id}>
+                <div className="list__main">
+                  <div className="list__title">
+                    {v.title} <span className="faint">· {agoText(v.created_at)}</span>
+                  </div>
+                  {v.body && <div className="list__sub wiki-history__preview">{v.body.slice(0, 240)}</div>}
                 </div>
-                {v.body && <div className="list__sub wiki-history__preview">{v.body.slice(0, 240)}</div>}
-              </div>
-              <span className="list__end">
-                <Button size="sm" onClick={() => handleRestore(v)} busy={restoring === v.id}>
-                  Put back
-                </Button>
-              </span>
-            </li>
-          ))}
-        </List>
+                <span className="list__end">
+                  <Button size="sm" onClick={() => handleRestore(v)} busy={restoring === v.id}>
+                    Put back
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </List>
+          <ShowMore list={versionsLoad} focusList={() => list.current} />
+        </div>
       )}
     </Doc>
   );

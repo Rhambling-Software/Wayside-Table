@@ -1170,12 +1170,18 @@ class LoreGenerationTask(celery_app.Task):
         )
 
 
+#: What an AI service answers when it will answer the same again: a request it
+#: cannot read, a key it rejects, a model it does not have, a prompt too large.
+FINAL_REFUSALS = frozenset({400, 401, 402, 403, 404, 413, 422})
+
+
 def _retry_unless_permanent(task, exc):
     """Retry transient failures; let permanent ones fail straight through.
 
     An unconfigured LLM will still be unconfigured after every backoff, so
     retrying it just delays the inevitable by minutes and makes the eventual
     failure look like a timeout rather than a configuration problem (#287).
+    The same goes for a key the service rejects or a request it refuses (#1670).
     Raising here reaches ``on_failure``, which records a terminal status.
 
     ``exc`` can itself already be a ``celery.exceptions.Retry`` — the one
@@ -1189,11 +1195,14 @@ def _retry_unless_permanent(task, exc):
     its job by the time it reaches here, so let it straight through instead
     of retrying the retry.
     """
+    from app.providers.errors import ProviderError
     from app.services.settings_service import LlmNotConfiguredError
 
     if isinstance(exc, CeleryRetry):
         raise exc
     if isinstance(exc, LlmNotConfiguredError):
+        raise exc
+    if isinstance(exc, ProviderError) and exc.status_code in FINAL_REFUSALS:
         raise exc
     raise task.retry(
         exc=exc, countdown=task.default_retry_delay * (2**task.request.retries)

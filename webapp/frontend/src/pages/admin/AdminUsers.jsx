@@ -22,7 +22,7 @@ import {
   Select,
   useAsync,
 } from "../../ui/index.js";
-import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../../api/auth.js";
+import { adminDeleteUser, fetchAdministrators, fetchAdminUsers, setAdminStatus } from "../../api/auth.js";
 import { fetchAdminUserDetail } from "../../api/sessions.js";
 import {
   cancelServerOwnershipOffer,
@@ -31,6 +31,8 @@ import {
   offerServerOwnership,
   saveMemberSearchScope,
 } from "../../api/admin.js";
+import ShowMore from "../../components/ShowMore.jsx";
+import { useShowMore } from "../../hooks/useShowMore.js";
 import { focusSoon } from "../../utils/focusSoon.js";
 import { whyNot } from "../../utils/plainError.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
@@ -175,7 +177,8 @@ function DeleteUserModal({ target, open, onClose, onDone }) {
 
 /* ── Handing the server on (D68, IS-397) ─────────────────────────────────── */
 
-function HandServerModal({ open, onClose, admins, onDone }) {
+/** `admins` is undefined until they are read; `onRetry` is for when that failed. */
+function HandServerModal({ open, onClose, admins = [], loading, failed, onRetry, onDone }) {
   // Not reset by an effect: the parent remounts this component (a fresh `to`)
   // each time it opens, per its own `key`. Until it is touched, `value` below
   // falls back to the first administrator, which is what a fresh open shows.
@@ -194,14 +197,26 @@ function HandServerModal({ open, onClose, admins, onDone }) {
       confirmLabel={offer.busy ? "Offering…" : "Offer it"}
       confirmVariant="primary"
       busy={offer.busy}
-      confirmWhy={admins.length === 0 ? "There’s no other administrator to offer it to yet." : undefined}
+      confirmWhy={
+        admins.length > 0
+          ? undefined
+          : failed
+            ? "Quest Board couldn’t load the administrators."
+            : loading
+              ? "The list of administrators is loading."
+              : "There’s no other administrator to offer it to yet."
+      }
       onConfirm={() => offer.run()}
     >
       <p style={{ margin: 0 }}>
         Only another administrator can take it. They get an offer and have 7 days to accept; until they do
         nothing changes, and you stay its owner. Afterwards you stay an administrator.
       </p>
-      {admins.length === 0 ? (
+      {admins.length === 0 && failed ? (
+        <InlineError onRetry={onRetry}>Quest Board couldn’t load the administrators.</InlineError>
+      ) : admins.length === 0 && loading ? (
+        <Busy>Loading the administrators…</Busy>
+      ) : admins.length === 0 ? (
         <p className="form__hint">There is no other administrator to offer it to yet.</p>
       ) : (
         <Select
@@ -269,11 +284,16 @@ function SearchScope() {
 
 const detailsId = (userId) => `user-${userId}-details`;
 
+/** How many accounts one read brings back (#1670). */
+const USERS_SHOWN = 100;
+
 export default function AdminUsers() {
   const { user: me } = useAuth();
   // `keep`: a change reads the list again, and the table must not go away
   // under the button that was just pressed (#1686).
-  const list = useAsync(fetchAdminUsers, { immediate: true, keep: true });
+  const list = useShowMore((limit) => fetchAdminUsers({ limit }), USERS_SHOWN);
+  // Their own read: an administrator can be past the end of the rows shown.
+  const adminList = useAsync(fetchAdministrators, { immediate: true, keep: true });
   const ownerInfo = useAsync(fetchServerOwner, { immediate: true, keep: true });
   const [working, setWorking] = useState(false); // Undo or Withdraw, on its way
   const [expanded, setExpanded] = useState(null);
@@ -288,8 +308,13 @@ export default function AdminUsers() {
   const offered = ownerInfo.result?.open_offer ?? null;
   const openOffer = offered && offered.id !== withdrawn ? offered : null;
 
-  const reload = () => {
+  const readPeople = () => {
     list.retry();
+    adminList.retry();
+  };
+
+  const reload = () => {
+    readPeople();
     ownerInfo.retry();
   };
 
@@ -298,7 +323,7 @@ export default function AdminUsers() {
     try {
       await setAdminStatus(target.id, false);
       setUndo({ user: target });
-      list.retry();
+      readPeople();
     } catch (e) {
       setActionError(
         `${target.effective_display_name} is still an administrator. ${whyNot(e, "make the change")}`,
@@ -313,7 +338,7 @@ export default function AdminUsers() {
     try {
       await setAdminStatus(undo.user.id, true);
       setUndo(null);
-      list.retry();
+      readPeople();
       // The banner goes and takes its button with it: back to their row.
       focusSoon(() => document.getElementById(detailsId(undo.user.id)) ?? table.current);
     } catch (e) {
@@ -341,8 +366,8 @@ export default function AdminUsers() {
     }
   };
 
-  const users = list.result ?? [];
-  const admins = users.filter((u) => u.is_admin && u.id !== me?.id);
+  const users = list.rows ?? [];
+  const admins = adminList.result?.filter((u) => u.is_admin && u.id !== me?.id);
 
   return (
     <AdminDoc section="Users" lead="Everyone with an account on this server. Open a row to see their campaigns.">
@@ -370,7 +395,7 @@ export default function AdminUsers() {
       {me?.is_server_owner && openOffer && (
         <Banner
           kind="quiet"
-          title={`Offered to ${admins.find((a) => a.id === openOffer.to_user_id)?.effective_display_name ?? "an administrator"}`}
+          title={`Offered to ${admins?.find((a) => a.id === openOffer.to_user_id)?.effective_display_name ?? "an administrator"}`}
           actions={
             <Button size="sm" busy={working} onClick={cancelOffer}>
               Withdraw the offer
@@ -386,7 +411,7 @@ export default function AdminUsers() {
           {list.result ? "What’s shown here may be out of date." : "Nothing has changed."}
         </Banner>
       )}
-      {!list.result ? (
+      {!list.rows ? (
         !list.failed && <Busy>Loading everyone…</Busy>
       ) : (
         <Section first>
@@ -479,6 +504,7 @@ export default function AdminUsers() {
               </tbody>
             </table>
           </div>
+          <ShowMore list={list} focusList={() => table.current} />
         </Section>
       )}
 
@@ -490,7 +516,7 @@ export default function AdminUsers() {
         onClose={() => setMakeTarget(null)}
         onDone={() => {
           setMakeTarget(null);
-          list.retry();
+          readPeople();
         }}
       />
       <DeleteUserModal
@@ -503,7 +529,7 @@ export default function AdminUsers() {
         onClose={() => setDeleteTarget(null)}
         onDone={() => {
           setDeleteTarget(null);
-          list.retry();
+          readPeople();
           // Their row is about to go, and the Delete button with it.
           focusSoon(() => table.current);
         }}
@@ -513,6 +539,9 @@ export default function AdminUsers() {
         open={handingOn}
         onClose={() => setHandingOn(false)}
         admins={admins}
+        loading={!adminList.result && !adminList.failed}
+        failed={adminList.failed}
+        onRetry={adminList.retry}
         onDone={() => {
           setHandingOn(false);
           reload();

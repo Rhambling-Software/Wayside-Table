@@ -68,7 +68,9 @@ The extension is **inside the HMAC**, so a link has exactly one spelling and
 "foundry-img:" ‖ campaign_id ‖ entry_id ‖ len ‖ version ‖ "." ‖ ext)[:16])`, where the key is
 derived from `SECRET_KEY` with its own label, so it is useless for anything
 else, and `version` is the `?v=` of the page's stored picture (empty when it
-has none). A new picture is a new version, so it gets a new link, "Send again"
+has none). After it, `version` carries a dot and the pairing's own random tag
+(`foundry_worlds.picture_tag`, #1775), so links belong to one pairing. A world
+paired before v5.5.0 has no tag, and the links it was sent keep working. A new picture is a new version, so it gets a new link, "Send again"
 carries it, and the old link stops working. The route checks the token first
 (length, alphabet, one HMAC with `hmac.compare_digest`) and touches the database
 only after it passes. A name that is not `{token}.{ext}` with a known

@@ -118,12 +118,16 @@ export const setFoundryWorldTrust = (id, trusted, origin) =>
 // `includeDeleted` also lists the campaigns in the bin (they come back with
 // `deleted_at` and `purge_at`); off by default, which is what the other
 // callers (a picker of live campaigns) want.
-export const fetchAdminCampaigns = ({ includeDeleted = false, ...options } = {}) =>
-  request(`/api/admin/campaigns${includeDeleted ? "?include_deleted=true" : ""}`, {
+export const fetchAdminCampaigns = ({ includeDeleted = false, limit, ...options } = {}) => {
+  const query = new URLSearchParams();
+  if (includeDeleted) query.set("include_deleted", "true");
+  if (limit) query.set("limit", limit);
+  return request(`/api/admin/campaigns${query.size ? `?${query}` : ""}`, {
     ...options,
     cache: false,
     errorMessage: "The campaigns would not load",
   });
+};
 
 export const fetchAdminCampaignMembers = (campaignId, options = {}) =>
   request(`/api/admin/campaigns/${campaignId}/members`, {

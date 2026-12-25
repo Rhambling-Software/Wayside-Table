@@ -634,6 +634,48 @@ async def _finish(db, row, character, cmd):
     return link
 
 
+async def test_someone_who_can_no_longer_edit_the_sheet_sends_nothing(db, world, redis):
+    """A change waits, and goes in its author's name. One who may not edit the
+    character by then sends nothing of what they see of it (#1775)."""
+    page, sheet, row, character = await chosen(db, world, level=5)
+    out = await foundry_sheets.auto_send(
+        db, redis, _sheet_id(sheet), world.users["marcus"].id, now=NOW
+    )
+    assert out == "no_access"
+    assert not await _commands(db, kind="update_character")
+
+
+async def test_the_next_report_is_the_baseline_after_a_send_with_no_read_back(
+    db, world, redis
+):
+    """A large character's read-back is left out, every time (#1772)."""
+    page, sheet, row, character = await chosen(db, world, level=1)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+
+    async def report(level):
+        await foundry_sheets.store_build(
+            db,
+            world.campaign.id,
+            row.id,
+            {"id": character.foundry_document_id, "actor": seelah(level)},
+            NOW,
+        )
+        return await link_of(db, row, character)
+
+    for level, answer in ((5, 5), (3, 1)):
+        await _level_up(db, sid, level)
+        assert (
+            await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
+        )
+        cmd = (await _commands(db, kind="update_character"))[-1]
+        link = await _finish(db, row, character, cmd)
+        assert not foundry_sheets._differs(link)
+        # Foundry reports what it was sent: that is what both sides agree on.
+        assert not foundry_sheets._differs(await report(answer))
+    # And from there, a change made in Foundry is seen as one.
+    assert foundry_sheets._differs(await report(5))
+
+
 async def test_a_level_up_saved_while_a_send_waits_rides_on_it(db, world, redis):
     page, sheet, row, character = await chosen(db, world, level=1)
     sid, author = _sheet_id(sheet), world.users["priya"].id

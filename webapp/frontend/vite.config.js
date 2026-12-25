@@ -58,8 +58,9 @@ export default defineConfig({
         // origin for the v4.4.0 design review (tools/feedback-site); without
         // this entry the worker answers its navigations with the app shell and
         // the router bounces them to the dashboard. Any non-app path served on
-        // this hostname needs the same treatment.
-        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/public\//, /^\/feedback(\/|$)/],
+        // this hostname needs the same treatment: a calendar feed's address,
+        // and a stored file's, opened in a tab (#1764).
+        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/public\//, /^\/calendar\//, /^\/media\//, /^\/feedback(\/|$)/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         // No `skipWaiting` (D13): baking it in would activate a new worker on

@@ -1837,6 +1837,7 @@ def _delivery_failing_since(status_blob: dict | None) -> datetime | None:
 @router.get("/admin/campaigns", response_model=list[AdminCampaignListItem])
 async def list_all_campaigns(
     include_deleted: bool = Query(False),
+    limit: int | None = Query(None, ge=1, le=100_000),
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AdminCampaignListItem]:
@@ -1850,9 +1851,8 @@ async def list_all_campaigns(
     is a lifecycle state, not a deletion, and an operator asking what exists here
     wants them.
 
-    Unpaginated, like the other admin lists: a self-hosted instance has tens of
-    campaigns, and a page control is one more thing to get wrong for no answer
-    it does not already give.
+    Whole unless ``limit`` asks for the first few (#1670): Admin's own list
+    reads a hundred at a time, and the pickers that name a campaign need all.
 
     Two queries regardless of how many campaigns there are — the counts are
     correlated subqueries and the GMs are one keyed fetch — rather than the
@@ -1910,7 +1910,7 @@ async def list_all_campaigns(
     # Case-insensitive: an operator scans this list as names, not as bytes, and
     # the C collation would file "aztec" after "Zephyr". Id breaks ties so the
     # order is stable across requests.
-    stmt = stmt.order_by(func.lower(Campaign.name), Campaign.id)
+    stmt = stmt.order_by(func.lower(Campaign.name), Campaign.id).limit(limit)
 
     rows = list(await db.execute(stmt))
     if not rows:

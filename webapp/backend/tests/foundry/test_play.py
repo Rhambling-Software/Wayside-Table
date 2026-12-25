@@ -1118,6 +1118,28 @@ async def test_a_hidden_target_keeps_the_event_public_and_names_a_creature(
     assert row.data["target"] == "the goblin"
 
 
+@pytest.mark.parametrize("whispered", [False, True])
+async def test_an_event_with_no_readable_public_form_is_the_gms_alone(
+    db, pf2e_campaign, world_row, playing, monkeypatch, whispered
+):
+    """The safety net under the hidden names (#1775): when the version without
+    them can't be made, nobody but a GM reads the one that has them."""
+    real, seen = foundry_play.read_event, []
+
+    def read(adapter, raw):
+        seen.append(raw)
+        return real(adapter, raw) if len(seen) == 1 else None
+
+    monkeypatch.setattr(foundry_play, "read_event", read)
+    extra = {"audience": "gm", "whisper_ids": ["FP"]} if whispered else {}
+    await store(db, pf2e_campaign, world_row, [named("chat:t", ["target"], **extra)])
+    [row] = await rows(db)
+    assert len(seen) == 2
+    assert row.audience == "gm"
+    assert row.public_summary is None
+    assert not row.party_member_ids
+
+
 async def test_a_hidden_speaker_reads_a_creature_with_a_capital(
     db, pf2e_campaign, world_row, playing
 ):

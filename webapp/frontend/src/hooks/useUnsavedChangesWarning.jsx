@@ -36,6 +36,7 @@
  * guarding for want of a dialog.
  */
 
+import { fragmentId } from "../utils/fragment.js";
 import { createContext, useContext, useEffect, useId, useRef } from "react";
 import {
   UNSAFE_DataRouterContext,
@@ -118,7 +119,7 @@ export function leavesTheEdit(current, next) {
   if (current.pathname !== next.pathname) return true;
   if (current.search !== next.search) return true;
   if (current.hash === next.hash) return false;
-  const id = decodeURIComponent(next.hash.replace(/^#/, ""));
+  const id = fragmentId(next.hash);
   if (!id) return false;
   if (typeof document === "undefined") return true;
   const alias = Object.hasOwn(SECTION_ALIASES, id) ? SECTION_ALIASES[id] : null;

@@ -196,6 +196,17 @@ describe("Home · Needs you", () => {
     await waitFor(() => expect(screen.queryByText(/was a one-shot/)).toBeNull());
   });
 
+  it("says so when putting it off didn't get through (#1764)", async () => {
+    api.dismissArchiveSuggestion.mockRejectedValue(new Error("network down"));
+    api.fetchAttention.mockResolvedValue({
+      items: [{ kind: "archive_one_shot", campaign_id: "c5", campaign_name: "The Salt Chapel", title: "The Salt Chapel", href: "/x" }],
+    });
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Don’t archive it" }));
+    expect(await screen.findByText("Quest Board couldn’t save that. Try again.")).toBeInTheDocument();
+    expect(screen.getByText(/was a one-shot/)).toBeInTheDocument();
+  });
+
   it("shows the offer of the server, which belongs to no campaign (#1759)", async () => {
     api.fetchAttention.mockResolvedValue({
       items: [{ kind: "server_owner_offer", title: "This server", href: "/admin", when: "2026-09-22T01:00:00Z" }],
@@ -689,6 +700,18 @@ describe("Home · joining a campaign", () => {
     expect(api.fetchHome).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [400, "That link is no longer valid"],
+    [429, "Quest Board couldn’t use that link"],
+    [undefined, "Quest Board couldn’t use that link"],
+  ])("calls a link dead only when the server refused it (%s, #1764)", async (status, title) => {
+    api.joinCampaign.mockRejectedValue(Object.assign(new Error("Too many tries."), { status }));
+    const field = await openJoin();
+    await userEvent.type(field, "HX7-KQ2");
+    await userEvent.click(screen.getByRole("button", { name: "Join the campaign" }));
+    expect(await screen.findByText(title)).toBeInTheDocument();
+  });
+
   it("adds no card when the GM has still to approve it (SH-057)", async () => {
     api.joinCampaign.mockResolvedValue({
       outcome: "requested",
@@ -723,7 +746,7 @@ describe("Home · joining a campaign", () => {
   });
 
   it("gives one answer for every dead invite, with a way to try again", async () => {
-    api.joinCampaign.mockRejectedValue(new Error("This invite link is no longer valid."));
+    api.joinCampaign.mockRejectedValue(Object.assign(new Error("This invite link is no longer valid."), { status: 400 }));
     const field = await openJoin();
     await userEvent.type(field, "HX7-KQ2");
     await userEvent.click(screen.getByRole("button", { name: "Join the campaign" }));
@@ -987,6 +1010,18 @@ describe("Home · one star, one wish", () => {
 
     expect(await screen.findByText("Quest Board couldn’t send your star and wish.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("thanks for one already sent from another tab, and says when Skip didn't get through (#1764)", async () => {
+    api.fetchStarWish.mockResolvedValue(PROMPT);
+    api.sendStarWish.mockRejectedValue(Object.assign(new Error("You've already answered this one."), { status: 409 }));
+    api.dismissStarWish.mockRejectedValue(new Error("network down"));
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Skip the star and wish" }));
+    expect(await screen.findByText("Quest Board couldn’t skip this. Try again.")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("A star: what shone"), "The gate.");
+    await userEvent.click(screen.getByRole("button", { name: "Send star and wish" }));
+    expect(await screen.findByText("Thank you")).toBeInTheDocument();
   });
 
   // #980: two campaigns played last night; both are asked at once, each

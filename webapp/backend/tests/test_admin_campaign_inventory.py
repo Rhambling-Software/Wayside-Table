@@ -177,6 +177,33 @@ async def test_admin_sees_campaigns_they_are_not_a_member_of(
     assert all(row["gms"][0]["id"] == str(gm_user.id) for row in body)
 
 
+async def test_the_first_few_only(
+    admin_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    """`limit` cuts the sorted list (#1670), so its first names are the list's."""
+    for name in ("Zephyr Company", "aztec Nights", "Middle Table"):
+        await _join(db, await _campaign(db, name), gm_user, MemberRole.gm)
+
+    resp = await admin_client.get("/api/admin/campaigns", params={"limit": 2})
+
+    assert [row["name"] for row in resp.json()] == ["aztec Nights", "Middle Table"]
+    none = await admin_client.get("/api/admin/campaigns", params={"limit": 0})
+    assert none.status_code == 422
+
+
+async def test_people_first_few_and_only_administrators(
+    admin_client: AsyncClient, admin_user: User, gm_user: User, player_user: User
+):
+    everyone = (await admin_client.get("/api/admin/users")).json()
+    assert len(everyone) >= 3
+    two = await admin_client.get("/api/admin/users", params={"limit": 2})
+    assert [u["id"] for u in two.json()] == [u["id"] for u in everyone[:2]]
+    admins = await admin_client.get("/api/admin/users", params={"admins_only": True})
+    assert [u["id"] for u in admins.json()] == [
+        u["id"] for u in everyone if u["is_admin"]
+    ]
+
+
 async def test_non_admin_is_forbidden(gm_client: AsyncClient, db: AsyncSession):
     """A GM gains no new visibility from this endpoint existing."""
     await _campaign(db, "Someone Else's Table")

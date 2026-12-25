@@ -21,7 +21,7 @@ vi.mock("../../api/contentNotices.js", () => noticesApi);
 const packsApi = vi.hoisted(() => ({ listPacks: vi.fn() }));
 vi.mock("../../api/contentPacks.js", () => packsApi);
 
-const authApi = vi.hoisted(() => ({ fetchAdminUsers: vi.fn() }));
+const authApi = vi.hoisted(() => ({ fetchAdministrators: vi.fn() }));
 vi.mock("../../api/auth.js", () => authApi);
 
 vi.mock("../../hooks/useAuth.jsx", () => ({
@@ -71,7 +71,7 @@ beforeEach(() => {
   noticesApi.fetchNoticeContact.mockResolvedValue(CONTACT);
   noticesApi.fetchNotices.mockResolvedValue([]);
   packsApi.listPacks.mockResolvedValue([]);
-  authApi.fetchAdminUsers.mockResolvedValue([{ id: "admin-1", is_admin: true, effective_display_name: "Dana" }]);
+  authApi.fetchAdministrators.mockResolvedValue([{ id: "admin-1", is_admin: true, effective_display_name: "Dana" }]);
 });
 
 afterEach(() => {

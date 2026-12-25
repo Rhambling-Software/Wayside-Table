@@ -391,6 +391,9 @@ class Pf2eAdapter:
         }
         public_rows: list[str] = []
         private_rows: list[str] = []
+        # Values a GM-only row supplied: the text left over from one goes to
+        # the GM's notes, never the public ones (#1775, as dnd5e's #1458).
+        gm_keys: set[str] = set()
         for row in source.sidebar or []:
             label = str(row.get("label") or "").strip()
             raw = row.get("value")
@@ -402,6 +405,8 @@ class Pf2eAdapter:
                 parsed = self._parse_row(key, text)
                 if parsed is not None:
                     values[key] = parsed
+                    if row.get("visibility") == "gm":
+                        gm_keys.add(key)
                     continue
             (private_rows if row.get("visibility") == "gm" else public_rows).append(
                 _row(label, text)
@@ -457,7 +462,7 @@ class Pf2eAdapter:
             public.append(source.summary_md)
         if source.body_md:
             public.append(source.body_md)
-        if speed_note:
+        if speed_note and "speed" not in gm_keys:
             public.append(_row("Speed", speed_note))
         public.extend(public_rows)
         if source.lacks_attacks:
@@ -468,6 +473,8 @@ class Pf2eAdapter:
             private.append(_row("Secret", source.secret))
         if source.gm_notes_md:
             private.append(source.gm_notes_md)
+        if speed_note and "speed" in gm_keys:
+            private.append(_row("Speed", speed_note))
         private.extend(private_rows)
 
         public_html = cap_bytes(

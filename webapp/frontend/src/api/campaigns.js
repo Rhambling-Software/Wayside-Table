@@ -515,8 +515,8 @@ export const fetchLoreSuggestions = (campaignId, options = {}) =>
 export const approveLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/approve`, { method: "POST" });
 
-export const fetchLoreVersions = (campaignId, entryId) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}/versions`);
+export const fetchLoreVersions = (campaignId, entryId, { limit } = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/versions${limit ? `?limit=${limit}` : ""}`);
 
 /**
  * Roll a lore entry back to an earlier version (#408, lane 8 PR P2): the

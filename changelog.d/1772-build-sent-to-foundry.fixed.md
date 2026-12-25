@@ -1,0 +1,1 @@
+- **[webapp] A build sent to Foundry isn't reported as changed there before Foundry has reported it back** (#1772). When Foundry took a build without sending a copy back, the sheet compared it with an older report. It now waits for the next one.

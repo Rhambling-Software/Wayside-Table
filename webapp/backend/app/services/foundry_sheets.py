@@ -206,11 +206,19 @@ async def link_for(
     )
 
 
+#: ``baseline_hash`` after a send Foundry confirmed without reading the actor
+#: back (a large character's read-back is left out): both sides agree, and the
+#: next build it reports is what they agreed on (#1772).
+AWAITS_REPORT = ""
+
+
 def _differs(link: FoundryLink | None) -> bool:
     """Foundry's build is not the last one both sides agreed on: the hash of
     the build moved, or a consumable was added or removed (D374; their counts
     are play state and never count)."""
     if link is None or link.baseline_hash is None or link.foundry_build_hash is None:
+        return False
+    if link.baseline_hash == AWAITS_REPORT:
         return False
     if link.foundry_build_hash != link.baseline_hash:
         return True
@@ -936,7 +944,7 @@ async def auto_picture(
     ctx = await _open_ctx(db, character.campaign_id, character, user)
     if ctx is None or not ctx.access.can_edit:
         return "no_access"
-    img, own = foundry_push._page_picture(entry)
+    img, own = foundry_push._page_picture(entry, ready.world)
     if not own:
         img = safe_img(img)
     if not img:
@@ -1100,10 +1108,10 @@ async def on_result(
         link.foundry_build_at = now
         link.baseline_build = projection
         link.baseline_hash = digest
-    elif link.baseline_hash is None:
-        # No read-back: the link is made, and the next report sets the baseline.
-        link.baseline_hash = link.foundry_build_hash or ""
-        link.baseline_build = link.foundry_build
+    else:
+        # No read-back: what was kept is from before this send, so the next
+        # report sets the baseline (``store_build``), after every such send.
+        link.baseline_hash = AWAITS_REPORT
     sheet = None
     if character is not None and character.lore_entry_id is not None:
         sheet = await db.scalar(
@@ -1224,6 +1232,9 @@ async def store_build(
     link.foundry_build = projection
     link.foundry_build_hash = digest
     link.foundry_build_at = now
+    if link.baseline_hash == AWAITS_REPORT:
+        link.baseline_build = projection
+        link.baseline_hash = digest
     marker = _clear_verifying(link) if not _pending(link) else None
     release = None
     if marker is not None:

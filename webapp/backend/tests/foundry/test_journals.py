@@ -39,7 +39,11 @@ async def page(db, campaign, entry_type=LoreType.settlement, **kw):
 
 @pytest_asyncio.fixture
 async def ready(db, pf2e_campaign, gm_user):
-    await make_world(db, pf2e_campaign, gm_user)
+    world = await make_world(db, pf2e_campaign, gm_user)
+    # A world paired before links carried a tag (#1775); the tagged ones have
+    # their own tests.
+    world.picture_tag = None
+    await db.flush()
     return pf2e_campaign
 
 
@@ -629,6 +633,18 @@ async def test_a_tampered_token_is_the_404(db, ready, stored, anon_client):
         assert (r.status_code, r.json()) == (404, NOT_FOUND)
 
 
+@pytest.fixture
+def make_another_world(db, ready, gm_user):
+    """Unpair the campaign's world, and pair a new one."""
+
+    async def make():
+        await db.delete((await db.execute(select(FoundryWorld))).scalar_one())
+        await db.flush()
+        return await make_world(db, ready, gm_user)
+
+    return make
+
+
 async def test_every_failure_is_the_same_404(db, ready, stored, anon_client, gm_user):
     good = tok(ready, stored)
     seen = []
@@ -655,12 +671,45 @@ async def test_every_failure_is_the_same_404(db, ready, stored, anon_client, gm_
     await db.flush()
     await get(good)
     stored.deleted_at = None
+    # A campaign in the trash.
+    ready.deleted_at = NOW
+    await db.flush()
+    await get(good)
+    ready.deleted_at = None
+    await db.flush()
     # An unpaired campaign.
     world = (await db.execute(select(FoundryWorld))).scalar_one()
     await db.delete(world)
     await db.flush()
     await get(good)
-    assert seen == [(404, NOT_FOUND)] * 7
+    assert seen == [(404, NOT_FOUND)] * 8
+
+
+async def test_an_unpaired_worlds_links_stay_dead_when_another_is_paired(
+    db, ready, stored, anon_client, gm_user, make_another_world
+):
+    """The link names its pairing (#1775). A world paired before links did
+    keeps the ones it holds."""
+    held = tok(ready, stored)
+    assert (await anon_client.get(img_path(held))).status_code == 200
+
+    async def link():
+        world = (await db.execute(select(FoundryWorld))).scalar_one()
+        signed = foundry_images.signed_url(
+            ready.id, stored.id, stored.image_url, world.picture_tag
+        )
+        return signed.rsplit("/", 1)[1]
+
+    async def status(name):
+        return (await anon_client.get(f"/api/foundry/img/{name}")).status_code
+
+    await make_another_world()
+    assert await status(f"{held}.png") == 404
+    second = await link()
+    assert await status(second) == 200
+    await make_another_world()
+    assert await status(second) == 404
+    assert await status(await link()) == 200
 
 
 async def test_a_token_never_serves_another_pages_file(

@@ -51,6 +51,7 @@ import {
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useFirstRunOffer } from "../firstRun.js";
 import { fetchAttention, fetchHome } from "../api/users.js";
+import { whyNot } from "../utils/plainError.js";
 import { dismissStarWish, fetchStarWish, sendStarWish } from "../api/feedback.js";
 import { dismissArchiveSuggestion, joinCampaign, restoreCampaign, undeleteCampaign } from "../api/campaigns.js";
 import { inviteCodeFrom } from "../api/invites.js";
@@ -167,9 +168,12 @@ function NotNow({ item, onGone }) {
     onGone();
   });
   return (
-    <Button size="sm" variant="ghost" busy={dismiss.busy} onClick={() => dismiss.run()}>
-      Don’t archive it
-    </Button>
+    <>
+      <Button size="sm" variant="ghost" busy={dismiss.busy} onClick={() => dismiss.run()}>
+        Don’t archive it
+      </Button>
+      {dismiss.failed && <InlineError>Quest Board couldn’t save that. Try again.</InlineError>}
+    </>
   );
 }
 
@@ -267,7 +271,12 @@ function StarWish({ prompt, many = false, onDone }) {
   const [sent, setSent] = useState(false);
 
   const send = useAsync(async () => {
-    await sendStarWish(prompt.session_id, { star, wish, signed });
+    try {
+      await sendStarWish(prompt.session_id, { star, wish, signed });
+    } catch (e) {
+      // Already sent, from another tab: that is thanked for, not failed.
+      if (e?.status !== 409) throw e;
+    }
     setSent(true);
   });
   const dismiss = useAsync(async () => {
@@ -315,6 +324,7 @@ function StarWish({ prompt, many = false, onDone }) {
       {send.failed && (
         <InlineError onRetry={send.retry}>Quest Board couldn’t send your star and wish.</InlineError>
       )}
+      {dismiss.failed && <InlineError>Quest Board couldn’t skip this. Try again.</InlineError>}
       <FormActions>
         <Button
           variant="primary"
@@ -343,7 +353,9 @@ function StarWish({ prompt, many = false, onDone }) {
  * The refusal says one thing for every dead invite, because the server does:
  * unknown, revoked, expired and used-up share one message on purpose (#643),
  * so that a stranger with a guessed code learns nothing from which one they
- * got. The prototype's "That code has expired" would have told them.
+ * got. The prototype's "That code has expired" would have told them. Only that
+ * refusal says it: a server that didn't answer, or one asked too often, says
+ * nothing about the link (#1764).
  */
 function JoinForm({ onClose, onJoined, routed }) {
   const [code, setCode] = useState("");
@@ -354,6 +366,7 @@ function JoinForm({ onClose, onJoined, routed }) {
   });
 
   const outcome = join.status === "done" ? join.result : null;
+  const refused = join.error?.status === 400 || join.error?.status === 404;
   const open = (id) => (
     <Button size="sm" {...routed(`/campaigns/${id}`)}>
       Open it
@@ -396,14 +409,14 @@ function JoinForm({ onClose, onJoined, routed }) {
           {join.failed && (
             <Banner
               kind="warn"
-              title="That link is no longer valid"
+              title={refused ? "That link is no longer valid" : "Quest Board couldn’t use that link"}
               actions={
                 <Button size="sm" onClick={join.retry}>
                   Try again
                 </Button>
               }
             >
-              Ask the GM for a new link.
+              {refused ? "Ask the GM for a new link." : whyNot(join.error, "join the campaign")}
             </Banner>
           )}
           <FormActions>

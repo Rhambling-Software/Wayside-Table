@@ -1,0 +1,1 @@
+- **[webapp] Foundry is sent less that players shouldn't see** (#1775). GM-only details of a creature stay out of the notes players can read, and picture links stop working for good when a world is unpaired. Worlds paired before this version keep the links they have; pair one again to get the new kind.

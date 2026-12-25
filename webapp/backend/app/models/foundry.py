@@ -5,6 +5,7 @@ the sha256 hex of the secret only; the secret itself is shown once, in the
 socket's ``paired`` frame, and is never stored or logged.
 """
 
+import secrets
 import uuid
 from datetime import datetime
 
@@ -57,6 +58,12 @@ class FoundryWorld(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    picture_tag: Mapped[str | None] = mapped_column(
+        Text, nullable=True, default=lambda: secrets.token_hex(8)
+    )
+    """In every picture link this pairing is sent, so that the links of one
+    that was unpaired stay dead (#1775). None for a world paired before v5.5.0,
+    whose links are the ones it was sent."""
     origin: Mapped[str | None] = mapped_column(Text, nullable=True)
     """``https://host[:port]`` as reported when a GM paired the world (#1428):
     the only place a portrait is fetched from. None until (re)paired."""

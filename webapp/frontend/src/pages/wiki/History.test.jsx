@@ -100,3 +100,26 @@ describe("the list while it is read again (#1723)", () => {
     expect(screen.getByText("An older bio.")).toBeInTheDocument();
   });
 });
+
+it("shows thirty versions, and reads as many again after a restore (#1670)", async () => {
+  const many = Array.from({ length: 45 }, (_, i) => ({
+    id: `v${i}`, title: "Odile Marsh", body: `Bio number ${i}.`, created_at: "2026-04-01T12:00:00Z",
+  }));
+  api.restoreLoreVersion.mockResolvedValue({});
+  api.fetchLoreVersions.mockImplementation((_c, _e, { limit }) => Promise.resolve(many.slice(0, limit)));
+  render(
+    <MemoryRouter>
+      <History />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Bio number 29.")).toBeInTheDocument();
+  expect(screen.queryByText("Bio number 30.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByText("Bio number 44.")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("group", { name: "Versions of this page" })).toHaveFocus());
+
+  await userEvent.click(screen.getAllByRole("button", { name: "Put back" })[40]);
+  await waitFor(() => expect(api.fetchLoreVersions).toHaveBeenCalledTimes(3));
+  expect(api.fetchLoreVersions).toHaveBeenLastCalledWith("campaign-1", "entry-1", { limit: 61 });
+  expect(screen.getByText("Bio number 44.")).toBeInTheDocument();
+});

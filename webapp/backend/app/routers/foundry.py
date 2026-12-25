@@ -572,7 +572,8 @@ async def foundry_picture(
 
     The token is checked first (length, alphabet, one HMAC) and the database
     is not touched until it passes. A campaign with no paired world serves
-    nothing, so unpairing revokes every link at once. The file is found from
+    nothing, and a link carries its pairing's tag, so unpairing revokes every
+    link for good, whatever is paired next (#1775). The file is found from
     the two ids in the token and never from a path; a GM-typed outside address
     is never served (Foundry loads those itself)."""
     split = foundry_images.split_name(name)
@@ -584,23 +585,23 @@ async def foundry_picture(
         raise _no_picture()
     campaign_id, entry_id, version = ids
 
-    paired = select(FoundryWorld.id).where(FoundryWorld.campaign_id == campaign_id)
-    image_url = await db.scalar(
-        select(LoreEntry.image_url)
+    found = await db.execute(
+        select(LoreEntry.image_url, FoundryWorld.picture_tag)
         .join(Campaign, Campaign.id == LoreEntry.campaign_id)
+        .join(FoundryWorld, FoundryWorld.campaign_id == Campaign.id)
         .where(
             LoreEntry.id == entry_id,
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.deleted_at.is_(None),
             Campaign.deleted_at.is_(None),
-            paired.exists(),
         )
     )
+    image_url, tag = found.one_or_none() or (None, None)
     # The page's picture *now*: a file left on disk after the GM removed it or
     # set an outside address, or an old version's link, is not served.
     if not foundry_images.is_stored_picture(
         image_url, campaign_id, entry_id
-    ) or version != foundry_images.picture_version(image_url):
+    ) or version != foundry_images.link_version(image_url, tag):
         raise _no_picture()
 
     path = image_service.get_entry_image_path(campaign_id, entry_id)

@@ -14,9 +14,11 @@
  * as gone, and the dialog says which is true this time.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Banner, Busy, Button, Chip, InlineError, Modal, Section, Select, useAsync } from "../../ui/index.js";
 import { fetchAdminCampaignMembers, fetchAdminCampaigns, reassignAdminCampaignOwner } from "../../api/admin.js";
+import ShowMore from "../../components/ShowMore.jsx";
+import { useShowMore } from "../../hooks/useShowMore.js";
 import { whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -112,14 +114,17 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
 
 /** The drawing lists a campaign in the bin in the same table, dimmed ("In the
  *  bin, gone 3 October"), so the page always asks for them. */
-const fetchEveryCampaign = () => fetchAdminCampaigns({ includeDeleted: true });
+/** How many campaigns one read brings back (#1670). */
+const CAMPAIGNS_SHOWN = 100;
+const fetchEveryCampaign = (limit) => fetchAdminCampaigns({ includeDeleted: true, limit });
 
 function fmtDay(iso) {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long" });
 }
 
 export default function AdminCampaigns() {
-  const load = useAsync(fetchEveryCampaign, { immediate: true, keep: true });
+  const load = useShowMore(fetchEveryCampaign, CAMPAIGNS_SHOWN);
+  const table = useRef(null);
   const [handingOn, setHandingOn] = useState(null);
 
   return (
@@ -130,15 +135,15 @@ export default function AdminCampaigns() {
       {load.failed && (
         <Banner kind="warn" title="Quest Board couldn’t load the campaigns" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
-      {!load.result ? (
+      {!load.rows ? (
         !load.failed && <Busy>Loading every campaign…</Busy>
-      ) : load.result.length === 0 ? (
+      ) : load.rows.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>No campaigns on this server yet.</p>
       ) : (
         <Section first>
           {/* A tab stop on the scrolling box is what lets a keyboard scroll it. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-          <div className="tscroll" role="region" aria-label="Every campaign on this server" tabIndex={0}>
+          <div className="tscroll" role="region" aria-label="Every campaign on this server" tabIndex={0} ref={table}>
             <table className="atbl atbl--wider">
               <thead>
                 <tr>
@@ -155,7 +160,7 @@ export default function AdminCampaigns() {
                 </tr>
               </thead>
               <tbody>
-                {load.result.map((c) => (
+                {load.rows.map((c) => (
                   <tr key={c.id} className={c.is_archived || c.deleted_at ? "is-dim" : ""}>
                     <td>
                       <b>{c.name}</b>
@@ -202,6 +207,7 @@ export default function AdminCampaigns() {
               </tbody>
             </table>
           </div>
+          <ShowMore list={load} focusList={() => table.current} />
         </Section>
       )}
 

@@ -27,6 +27,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
+from app.providers.errors import ProviderError
 from app.services.settings_service import LlmNotConfiguredError
 from unittest.mock import patch
 
@@ -76,6 +77,27 @@ def test_unconfigured_llm_is_not_retried():
 
     assert caught.value is original, "must propagate unchanged, reaching on_failure"
     assert task.calls == [], "must not consume a retry"
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422])
+def test_a_refusal_the_service_would_repeat_is_not_retried(status):
+    """A rejected key was tried twice more, minutes apart, before anyone heard (#1670)."""
+    task = _fake_task()
+    refused = ProviderError("no", provider="openai", status_code=status)
+    with pytest.raises(ProviderError) as caught:
+        _retry_unless_permanent(task, refused)
+    assert caught.value is refused
+    assert task.calls == []
+
+
+@pytest.mark.parametrize("status", [408, 429, 500, 503, None])
+def test_a_service_that_may_answer_later_is_asked_again(status):
+    task = _fake_task()
+    with pytest.raises(RuntimeError, match="retry-sentinel"):
+        _retry_unless_permanent(
+            task, ProviderError("no", provider="openai", status_code=status)
+        )
+    assert len(task.calls) == 1
 
 
 def test_backoff_grows_with_retry_count():
