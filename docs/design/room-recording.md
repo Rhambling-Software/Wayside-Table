@@ -176,7 +176,9 @@ typed by hand stays as it is (#1610).
   1. Join the parts with ffmpeg into `room.wav` (16 kHz mono s16).
   2. The ASR provider must be the bundled server and declare `diarization`
      (`/health` capabilities); otherwise fail with "The transcription server
-     can't separate voices. An administrator can update it."
+     can't separate voices. An administrator can update it." A server that does
+     not answer `/health` is not taken for an old one: the task tries again, and
+     fails with "The transcription server didn't answer" only after that.
   3. Submit `room.wav` with `diarize=true` and the campaign's language and
      vocabulary. Split a segment where its words change speaker. A line the
      server gave no speaker is kept, never dropped (#1610).

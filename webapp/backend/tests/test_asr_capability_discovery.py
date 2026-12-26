@@ -15,6 +15,8 @@ spends a wiki query per session on a field nothing reads.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import httpx
 import pytest
 
@@ -165,6 +167,61 @@ async def test_an_unreadable_health_is_the_pessimistic_declaration(
     assert caps.name == "local_whisper"
     assert caps.word_timestamps is False
     assert caps.vocabulary is VocabularyStyle.NONE
+
+
+@pytest.mark.parametrize("slow", [1, 2])
+async def test_a_slow_answer_is_asked_for_once_more(monkeypatch, slow):
+    """An idle server whose memory was swapped out is slow once, then quick."""
+    tries = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tries["n"] += 1
+        if tries["n"] <= slow:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json=V2_HEALTH)
+
+    _install(monkeypatch, handler)
+
+    caps = await probe_local_whisper_capabilities(ENDPOINT)
+
+    assert tries["n"] == 2
+    assert caps.answered is (slow == 1)
+    assert caps.word_timestamps is (slow == 1)
+
+
+async def test_silence_is_not_taken_for_an_old_server_and_is_soon_forgotten(
+    monkeypatch,
+):
+    from app.providers import asr
+
+    up = {"yes": False}
+    clock = {"now": 1000.0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not up["yes"]:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200, json=V2_HEALTH)
+
+    calls = _install(monkeypatch, handler)
+    monkeypatch.setattr(asr, "time", SimpleNamespace(monotonic=lambda: clock["now"]))
+
+    assert (await probe_local_whisper_capabilities(ENDPOINT)).answered is False
+    assert len(calls) == 1  # refused, so not asked again
+    up["yes"] = True
+    clock["now"] += 29
+    assert (await probe_local_whisper_capabilities(ENDPOINT)).answered is False
+    clock["now"] += 2
+    caps = await probe_local_whisper_capabilities(ENDPOINT)
+    assert (caps.answered, caps.word_timestamps) == (True, True)
+
+
+@pytest.mark.parametrize(
+    "status, answered", [(200, True), (404, True), (502, False), (503, False)]
+)
+async def test_which_answers_count_as_one(monkeypatch, status, answered):
+    _install(monkeypatch, _json(V1_HEALTH, status))
+    caps = await probe_local_whisper_capabilities(ENDPOINT)
+    assert caps.answered is answered
 
 
 # ── The cache ─────────────────────────────────────────────────────────────────

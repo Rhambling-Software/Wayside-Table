@@ -2871,6 +2871,9 @@ so the container stays up rather than restart-looping.
 
 ### A room recording fails, or never reaches a transcript
 
+- "The transcription server didn't answer": Wayside Table asked it 3 times over a
+  few minutes. Check that the server is running and that the worker can reach
+  its `/health`, then use **Try again**
 - "The transcription server can't separate voices": the server isn't at API
   version 3. `curl -s http://<your-asr-host>:8091/health` must show
   `"diarization": true` under `capabilities`. Update the server and give it its

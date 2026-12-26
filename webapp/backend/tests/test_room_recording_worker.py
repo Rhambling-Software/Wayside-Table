@@ -1,5 +1,6 @@
 """``process_room_audio``: join, diarize, number the voices, no summary (#1541)."""
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -154,7 +155,7 @@ async def finished_session(db, campaign, gm_user, audio_root) -> Session:
     return s
 
 
-def run_worker(session, provider, db, same_task_session):
+def run_worker(session, provider, db, same_task_session, retries=0):
     from app.tasks import room_tasks
 
     def fake_join(inputs, output):
@@ -163,7 +164,9 @@ def run_worker(session, provider, db, same_task_session):
     cfg = WhisperConfig(
         endpoint_url="http://asr.invalid", api_key="", provider="local_whisper"
     )
-    task = SimpleNamespace(request=SimpleNamespace(retries=0))
+    task = SimpleNamespace(
+        request=SimpleNamespace(retries=retries, called_directly=False), max_retries=2
+    )
     patches = [
         patch.object(rr, "join_parts", fake_join),
         patch("app.providers.registry.resolve_asr_provider", lambda *a, **k: provider),
@@ -183,8 +186,8 @@ def run_worker(session, provider, db, same_task_session):
     return patches, room_tasks._run_process_room_audio(task, str(session.id))
 
 
-async def run(session, provider, db, same_task_session):
-    patches, coro = run_worker(session, provider, db, same_task_session)
+async def run(session, provider, db, same_task_session, retries=0):
+    patches, coro = run_worker(session, provider, db, same_task_session, retries)
     for p in patches:
         p.start()
     try:
@@ -330,6 +333,31 @@ async def test_a_server_that_cannot_separate_voices_fails_the_run_plainly(
         .all()
     )
     assert len(failed) == 1
+
+
+@pytest.mark.parametrize("retries, given_up", [(0, False), (2, True)])
+async def test_a_server_that_does_not_answer_is_tried_again(
+    db,
+    finished_session,
+    same_task_session,
+    rollback_to_the_start_of_the_run,
+    retries,
+    given_up,
+):
+    """It used to fail at once as too old to separate voices."""
+    provider = StubProvider(diarization=False)
+    provider.capabilities = replace(provider.capabilities, answered=False)
+    with pytest.raises(ConnectionError):
+        await run(finished_session, provider, db, same_task_session, retries=retries)
+    await db.refresh(finished_session)
+    if given_up:
+        assert finished_session.audio_processing_status == AudioProcessingStatus.failed
+        assert "didn't answer" in finished_session.audio_processing_error
+    else:
+        assert (
+            finished_session.audio_processing_status == AudioProcessingStatus.processing
+        )
+        assert finished_session.audio_processing_error is None
 
 
 def test_pick_clips_skips_short_lines():

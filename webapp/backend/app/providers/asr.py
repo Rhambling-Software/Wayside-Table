@@ -75,11 +75,13 @@ import logging
 import re
 import time
 import wave
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+
+import httpx
 
 from app.services.guarded_http import AddressRefused, ai_client
 from app.providers.errors import (
@@ -100,10 +102,11 @@ log = logging.getLogger(__name__)
 # figure per request from ``QB_ASR_TIMEOUT_SECONDS`` / ``QB_AI_PROFILE`` (#353).
 _TRANSCRIBE_TIMEOUT = 600.0
 
-# ``GET /health`` answers from memory, so a server that has not replied in five
-# seconds is not a slow server, it is an absent one — and the answer to an
-# absent one is the pessimistic declaration below, not a stalled pipeline.
-_HEALTH_TIMEOUT = 5.0
+# How long each try at ``GET /health`` waits. It answers from memory, so five
+# seconds is plenty, except for a server that has sat idle until its memory was
+# swapped to disk: its first answer can take longer, and the next is quick. So
+# a timeout is tried once more; a refused connection is not.
+_HEALTH_TIMEOUTS = (5.0, 10.0)
 
 # The least a diarized request may wait (#1541): a 3-hour file takes about ten
 # minutes on the bundled server, and the ordinary per-track deadline is set for
@@ -117,6 +120,16 @@ _DIARIZE_TIMEOUT = 3600.0
 # invalidates it, which covers the case that actually matters — the server was
 # replaced and the request that noticed is the one that failed.
 _CAPABILITY_TTL_SECONDS = 600.0
+
+# How long "it did not answer" is trusted: enough for a session's clips to share
+# it, and gone by the time anybody tries again.
+_NO_ANSWER_TTL_SECONDS = 30.0
+
+#: What a room recording's GMs read when the server stays silent.
+NO_ANSWER = (
+    "The transcription server didn't answer. The recording is safe. Try again in a "
+    "few minutes."
+)
 
 # The API version that carries word timings and honours ``initial_prompt``. A
 # server reporting no ``api_version`` at all is v1 by definition (#352).
@@ -280,6 +293,10 @@ class AsrCapabilities:
     #: True when the server separates voices on request (``diarize=true``,
     #: ``/health`` ``capabilities.diarization``, ASR API v3; #1541).
     diarization: bool = False
+    #: False when the server was asked and did not answer, so the rest is the
+    #: careful guess and not what the server said. A caller that would fail
+    #: over a missing capability waits instead.
+    answered: bool = True
 
     @property
     def needs_chunking(self) -> bool:
@@ -986,6 +1003,24 @@ def _local_whisper_capabilities(payload: dict | None) -> AsrCapabilities:
     )
 
 
+async def _ask_health(
+    address: str, headers: dict[str, str], campaign_address: bool
+) -> httpx.Response:
+    """``GET /health``, tried once more if the first try times out."""
+    for timeout in _HEALTH_TIMEOUTS[:-1]:
+        try:
+            async with ai_client(
+                timeout=timeout, campaign_address=campaign_address
+            ) as client:
+                return await client.get(f"{address}/health", headers=headers)
+        except httpx.TimeoutException:
+            log.info("ASR capability probe: %s/health is slow; asking again", address)
+    async with ai_client(
+        timeout=_HEALTH_TIMEOUTS[-1], campaign_address=campaign_address
+    ) as client:
+        return await client.get(f"{address}/health", headers=headers)
+
+
 async def probe_local_whisper_capabilities(
     endpoint_url: str,
     *,
@@ -998,9 +1033,10 @@ async def probe_local_whisper_capabilities(
     Returns the cached answer when it is still fresh unless *force*. Never
     raises: every failure — connection refused, a timeout, an HTML error page
     from a reverse proxy, a 500 from a server whose model has not loaded — is
-    the pessimistic v1 declaration, and is cached for the same TTL so a
-    genuinely absent server costs one request every ten minutes rather than one
-    per VAD span.
+    the pessimistic v1 declaration. One that did not answer at all says so
+    (``answered``) and is remembered only briefly: long enough that an absent
+    server is not asked once per VAD span, and short enough that one slow answer
+    does not decide the next ten minutes.
     """
     key = endpoint_url.rstrip("/")
     now = time.monotonic()
@@ -1010,12 +1046,12 @@ async def probe_local_whisper_capabilities(
             return cached.capabilities
 
     payload: dict | None = None
+    answered = True
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:
-        async with ai_client(
-            timeout=_HEALTH_TIMEOUT, campaign_address=campaign_address
-        ) as client:
-            resp = await client.get(f"{key}/health", headers=headers)
+        resp = await _ask_health(key, headers, campaign_address)
+        # A 5xx is a server, or a proxy before it, that is not up yet.
+        answered = resp.status_code < 500
         if resp.status_code == 200:
             body = resp.json()
             payload = body if isinstance(body, dict) else None
@@ -1025,6 +1061,7 @@ async def probe_local_whisper_capabilities(
         log.info("ASR capability probe: %s", exc)
         return _local_whisper_capabilities(None)
     except Exception as exc:  # noqa: BLE001 — any failure means "assume v1"
+        answered = not isinstance(exc, httpx.TransportError)
         log.info(
             "ASR capability probe: %s/health did not answer (%s: %s); assuming "
             "the pre-#352 server — no word timings and no vocabulary bias",
@@ -1033,10 +1070,11 @@ async def probe_local_whisper_capabilities(
             exc,
         )
 
-    capabilities = _local_whisper_capabilities(payload)
+    capabilities = replace(_local_whisper_capabilities(payload), answered=answered)
     _capability_cache[key] = _CachedCapabilities(
         capabilities=capabilities,
-        expires_at=now + _CAPABILITY_TTL_SECONDS,
+        expires_at=time.monotonic()
+        + (_CAPABILITY_TTL_SECONDS if answered else _NO_ANSWER_TTL_SECONDS),
     )
     log.info(
         "ASR capability probe: %s api_version=%s model=%s word_timestamps=%s "
@@ -1051,7 +1089,7 @@ async def probe_local_whisper_capabilities(
     return capabilities
 
 
-def _invalidate_capabilities(endpoint_url: str) -> None:
+def forget_capabilities(endpoint_url: str) -> None:
     """Drop the cached probe for *endpoint_url* so the next read re-probes."""
     _capability_cache.pop(endpoint_url.rstrip("/"), None)
 
@@ -1230,6 +1268,8 @@ class LocalWhisperProvider:
         # find the voices itself, and a named speaker would pin the whole file
         # to one of them.
         form = {"diarize": "true"} if diarize else {"speaker": track_id}
+        if diarize and not capabilities.answered:
+            raise ConnectionError(NO_ANSWER)
         if diarize and not capabilities.diarization:
             raise ProviderError(
                 "The transcription server can't separate voices.",
@@ -1295,7 +1335,7 @@ class LocalWhisperProvider:
             # container was rebuilt, the URL now points somewhere else — and the
             # next attempt should learn what is really there rather than parse
             # its answer against a ten-minute-old belief.
-            _invalidate_capabilities(self.endpoint_url)
+            forget_capabilities(self.endpoint_url)
             raise ProviderError(
                 f"Whisper service returned {resp.status_code}: {resp.text[:200]}",
                 provider=capabilities.name,
