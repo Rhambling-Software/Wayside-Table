@@ -1539,9 +1539,11 @@ install updates as usual, and four things need care:
   `-bot`. A host that checks out release tags gets them from
   `docker-compose.images.yml`. If you wrote the image names somewhere yourself,
   change them now: 5.5 is also published as `quest-board-*`, and 5.6 won't be.
-- **The repository moved** to `rbrooks/Wayside-Table`. The old address
-  redirects. To update a checkout: `git remote set-url origin
-  https://git.rhoving.com/rbrooks/Wayside-Table.git`.
+- **The repository moved** to `rbrooks/Wayside-Table`. Web links and `https://`
+  checkouts follow the old address, but a checkout that uses SSH stops with
+  "Cannot find repository". To update a checkout: `git remote set-url origin
+  https://git.rhoving.com/rbrooks/Wayside-Table.git`, or the same change to
+  your SSH address.
 - **An install from before the database roles were split** may have two tables,
   `npcs` and `npc_appearances`, that the administrative role still owns. The
   update then says "Left out the index ix_npc_appearances_session_id" and goes
