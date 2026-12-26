@@ -1,2 +1,0 @@
-- **[webapp] [bot] Linking a Discord account asks you to confirm first.** The link from `/link` now opens a page that names the Discord account and your Wayside Table account, and nothing is linked until you press **Link Discord account**. (#1621)
-- **[webapp] A sign-in has to finish in the browser it started in.** If your identity provider opens its last step in another browser, Wayside Table asks you to start again there. (#1621)

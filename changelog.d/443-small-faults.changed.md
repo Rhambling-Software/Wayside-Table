@@ -1,3 +1,0 @@
-- **[webapp] Pathfinder 2e sheet** says that fractions of Bulk are ignored when the total is compared with the limits.
-- **[webapp] The audit log** records members added or leaving, and public analytics links made or revoked.
-- **[webapp] An import** writes to the server's log how many rows it couldn't read.

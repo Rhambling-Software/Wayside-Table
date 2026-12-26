@@ -1,1 +1,0 @@
-- **[webapp] The server's logs no longer say what happened in a session.** When an event the AI found failed its check, or the summary left one out, the log line included the event's text. It now has the time and a count.

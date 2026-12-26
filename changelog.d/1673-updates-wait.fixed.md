@@ -1,2 +1,0 @@
-- **[webapp]** **An update lets running jobs finish.** `docker compose up -d` now waits up to 5 minutes for the worker instead of 10 seconds. (#1673)
-- **[webapp]** **The scheduler's health check notices a scheduler that has stopped working.** The container counted as healthy as long as it ran, even if reminders, backups and clean-up had stopped. (#1673)

@@ -1,2 +1,0 @@
-- **[webapp] A page's History starts where the page was shared (#1644).** When a GM shares a page with players, they see the versions from then on, and GMs keep all of them. Versions saved before this release have no record of who could read them, so a player sees those only on a page they made or had already edited.
-- **[webapp] History uses a page's current name for players when the old one is a former name they can't see (#1644).**

@@ -1,1 +1,0 @@
-- **[webapp] A campaign in the trash stays quiet.** Its votes no longer close and announce a session, its sessions leave the calendar feed, and the Discord bot, series pages and emailed answer links treat it as gone. Its trashed pages and maps wait until it is restored or purged. (#1592)

@@ -1,1 +1,0 @@
-- **[webapp] Changing a series to end on a date, or after a number of sessions, asks for the date or the number.** Left empty, the series used to repeat for ever. (#1684)

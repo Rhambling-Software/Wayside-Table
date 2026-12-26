@@ -1,1 +1,0 @@
-- **[webapp] A reply you are writing stays on screen when the thread is locked.** You can read and copy it, and the page says why it was not posted. Acting on a reply somebody else has just deleted no longer replaces the whole discussion with "This thread isn't here". (#1750)

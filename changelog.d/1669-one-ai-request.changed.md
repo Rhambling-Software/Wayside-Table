@@ -1,1 +1,0 @@
-- **[webapp] Every request to an AI provider goes out through one module (#1669).** Summaries, questions, structured answers and the connection test each had their own copy for each provider. What is sent is unchanged.

@@ -1,1 +1,0 @@
-- **[webapp] A wiki page or a milestone can be linked only to a session in its own campaign.** An unknown session is now refused with a clear message instead of a server error, and the list of who has seen a handout is read only within its own campaign. (#1626)

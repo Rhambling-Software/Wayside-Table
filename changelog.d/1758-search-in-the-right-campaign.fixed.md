@@ -1,1 +1,0 @@
-- **[webapp] Search stays in the campaign you are in.** After you went to another campaign, the same words could show the results of the one you had left. A GM who had been searching transcripts could also find that search stopped working in a campaign where they only play. (#1758)

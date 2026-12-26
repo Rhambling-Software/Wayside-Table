@@ -1,1 +1,0 @@
-- **[webapp] An offer to take over the server shows on the home page.** It was counted among the things waiting for you, and its row was missing. (#1759)

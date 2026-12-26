@@ -1,1 +1,0 @@
-- **[webapp] Cards on the GM's table stay up to date.** A card you already have now picks up changes made elsewhere, so hit points and a co-GM's notes no longer go stale. If somebody else changed a card's notes while you were writing, Wayside Table says so instead of saving over them, and two hit point changes at the same moment both count. (#1659)

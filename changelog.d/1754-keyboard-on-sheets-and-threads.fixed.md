@@ -1,1 +1,0 @@
-- **[webapp] Sheets and discussions keep your place on the keyboard.** Casting a spell, marking a slot, changing a condition, removing a row and editing a reply no longer send you back to the top of the page. A screen reader is told when hit points, slots and conditions change, how many articles a search found, and which box an error is about. (#1754)

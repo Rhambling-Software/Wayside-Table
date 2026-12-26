@@ -1,1 +1,0 @@
-- **[webapp] An app update no longer reloads a page with unsaved text in it.** It waits for text boxes in every open tab, and the update message no longer promises that nothing will be lost when something could be. A short network failure no longer shows as an update. (#1755)

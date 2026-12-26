@@ -1,1 +1,0 @@
-- **[webapp] "Revealed" in the wiki's recent changes** lists pages again: showing a GMs' page to anyone, or a page to the whole table, is now recorded. Pages shown before this release aren't listed.

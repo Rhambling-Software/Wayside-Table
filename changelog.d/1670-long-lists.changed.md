@@ -1,2 +1,0 @@
-- **[webapp] Long lists open a part at a time** (#1670). A wiki page's history shows its newest 30 versions, and Admin's Users and Campaigns show the first 100 rows, with "Show more" for the rest.
-- **[webapp] An AI provider that refuses a request isn't asked again** (#1670). A rejected key or a request the provider won't take is reported straight away. Outages are still tried again.

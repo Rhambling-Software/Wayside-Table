@@ -1,3 +1,0 @@
-- **[webapp] Only a verified Discord link** says whose voice a recording is.
-- **[bot] A recording started from the web** keeps its audio folder private, as one started in Discord does.
-- **[webapp] Adding someone to a campaign by their account** follows the server's member search setting, as the search does.

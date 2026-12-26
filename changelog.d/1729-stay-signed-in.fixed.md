@@ -1,1 +1,0 @@
-- **[webapp] You stay signed in for as long as you are using Wayside Table.** Sign-in used to end eight hours after you signed in, even in the middle of a session or a recording. It now ends eight hours after you last used it. (#1729)

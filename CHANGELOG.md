@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Quest Board are documented here.
+All notable changes to Wayside Table, called Quest Board until 5.5.0, are documented here.
 Entries are tagged **[webapp]** or **[bot]** where the change applies to only one component.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
@@ -9,6 +9,676 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ---
 
 ## [Unreleased]
+
+## [5.5.0] — 2026-12-26
+
+The Full Review & the New Name. Quest Board is now **Wayside Table**. This
+release also fixes what a review of the whole codebase found. Recordings survive
+crashes, dropped connections and short outages. Erasing a person's data reaches
+everything it should. Summaries, notices and page history no longer tell players
+what the GM has hidden. Typing isn't lost during a save, and scheduled backups
+run when they say they do.
+
+**17 migrations** (up to `f1555a1b2c3d`). They run by themselves, and one drops
+five old columns that nothing has read since 4.x, so back up first.
+`BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from 5.4.0: `make
+backup-now`, then `git checkout v5.5.0`, `make migrate-safe` and `docker compose
+up -d`. Read "Upgrading to 5.5.0" in `docs/OPERATIONS.md` first: the images and
+the repository have new names, the checkout's directory must keep its name, and
+an older install may have two tables to hand over afterwards. Then update the
+Foundry module from its manifest in Setup. Tried on the dev server as
+`5.5.0-rc1` to `5.5.0-rc3`.
+
+**Added**
+
+- **[webapp] The shared screen says when the table is on a break.** **Pause for a break** in Table mode now also puts "Paused for a break" on the paired screen, until the GM ends the break, starts recording again, or shows something. With a screen paired, the GM can pause without recording. (#1555)
+
+**Changed**
+
+- **[docs] Every document follows the wording framework, and every feature and endpoint is documented (#1573).** The operations guide covers room recording (WhisperX voice separation, upload limits, the microphone header), the shared screen (rate limits, the forwarded-address rule for a proxy) and upgrading to 5.4.0, and its Admin labels match the reworked Admin pages. The API reference now covers every route the backend serves, 285 more than before. The README, architecture and integration guides describe v5.4.0, and Help explains recording a room, the shared screen, turns, printing handouts and confirming another time.
+- **[webapp] [bot] Messages say what to do in plain words, and name things as the pages do.** Errors about AI models and the bot now send you to **Admin → AI models** and **Admin → Discord**; they named a page that no longer exists. Deleted things wait in the **trash** everywhere (some pages said "bin"). Spelling is American throughout, and messages that quoted a field's internal name now say what's wrong. The statement you agree to when you import a content pack is spelled the same way, so its version is now `2026-12`; packs you already imported keep the version you agreed to. (#1574)
+- **[docs] The API document has every route**, and a test keeps it that way. The operations guide names the settings for upload sizes and sign-in length, and the developer notes match the code again. (#1576)
+- **[docs] The operations guide's section on exports, imports and pictures** is short enough to read before you need it. What was measured to set each limit moved to `docs/design/import-and-picture-limits.md`.
+- **[webapp] The instance's limit on recordings applies to unapproved ones too.** Under "Bin it once approved", a recording nobody approved was kept for as long as that took. If an administrator has set a limit in days, the recording now goes to the trash when it is that old. The usual warning still comes before it is deleted. (#1590)
+- **[webapp] Every request to an AI provider goes out through one module (#1669).** Summaries, questions, structured answers and the connection test each had their own copy for each provider. What is sent is unchanged.
+- **[repo] The largest backend files are divided by what they do (#1669).** Background jobs, campaign and wiki routes, and transcription and summaries each had one very long file. The jobs keep their registered names and every route is the same.
+- **[webapp] Long lists open a part at a time** (#1670). A wiki page's history shows its newest 30 versions, and Admin's Users and Campaigns show the first 100 rows, with "Show more" for the rest.
+- **[webapp] An AI provider that refuses a request isn't asked again** (#1670). A rejected key or a request the provider won't take is reported straight away. Outages are still tried again.
+- **[repo] The safety steps around updates and backups are tested.** The order
+  of `make migrate-safe`, the comparison at the end of the PostgreSQL upgrade,
+  the refusal to write a backup that can't be restored, and the compose files'
+  start order and private ports. (#1675)
+- **[webapp] [bot] Quest Board is now called Wayside Table (#1798).** The app, the bot's posts, emails, calendar feeds, the Foundry module, Help and the docs all use the new name, and the footer says what it used to be called. Your address, sign-in, campaigns, saved files and paired Foundry worlds are unchanged. If you run a server, the Docker images and the repository have new names too: see "Upgrading to 5.5.0" in `docs/OPERATIONS.md`.
+- **[webapp] Profile no longer offers to link a Matrix account, because nothing used it.**
+  One you linked before is still listed, and can be unlinked. (#440)
+- **[webapp] Pathfinder 2e sheet** says that fractions of Bulk are ignored when the total is compared with the limits.
+- **[webapp] The audit log** records members added or leaving, and public analytics links made or revoked.
+- **[webapp] An import** writes to the server's log how many rows it couldn't read.
+- **[webapp] A player can type their own level only on a sheet filled in by hand.** On a sheet that was imported, converted or made step by step, the GM types it, or the player uses Level up when a level is waiting. (#1710)
+
+**Removed**
+
+- **[webapp]** The `/api/campaigns/{id}/npcs` routes (list, add, change, delete).
+  Nothing in Wayside Table, the bot or the Foundry module called them: people a
+  party meets have been wiki pages for a long time. NPCs already stored are
+  still exported, imported and erased as before. (#1668)
+- **[repo]** About 80 functions, components and labels that nothing used, and
+  the exact copies of five helpers, now one of each. One of them decides who may
+  see a post in Discussions, so there is a single rule for it. (#1668)
+- **[repo] `scripts/seed_dev.py`**, which nothing used. The demo campaign in `webapp/backend/demo` replaces it.
+
+**Fixed**
+
+- **[webapp] "Too many tries" answers in the same shape as every other error**, and says how long to wait. The bot's session history request reads one campaign, and refuses when it can't tell which campaign is meant. (#1577)
+- **[bot] Restarting the bot no longer deletes in-person recordings.** Any that were more than an hour old were removed, finished or not. At startup it now removes a session's folder only when nothing in it, at any level, holds anything. (#1580)
+- **[webapp] Erasing one person's recordings no longer touches anyone else's words.** A name that several people have spoken under, such as "GM" when two people take turns running the game, is now matched only in the sessions where it was theirs. Where Wayside Table can't tell whose words they are, it leaves them and says so in the audit log. (#1581)
+- **[webapp] Erasing one person's recordings now reaches everything it should.** It works when two erasures run together, when the person is removed or deletes their account straight after, and when a recording is still being captured or transcribed. Whoever asked is told when it's done, or that something couldn't be erased. Removing someone, or leaving, now says that recordings stay. There is a database migration. (#1582)
+- **[webapp] Erasing somebody's recordings now reaches the words it used to miss.** It also takes the
+  word timings behind their lines, lines and quotes under the name they chose to be called or under
+  "Name (Character)", the second paragraph of a line edited by hand, quotes whose speaker was typed
+  with different capitals, and their Discord nickname in the recording's own files. Leaving a campaign,
+  being removed from it, or deleting a character or an account now also takes the Foundry sheet link and
+  anything still queued for it. (#1583)
+- **[webapp] The erase confirmation counts what the erase will really do.** It names a recording of the
+  whole room that goes with everyone's voices in it, messages typed in Foundry, lines and quotes that
+  will be left because they may be somebody else's, and recordings that aren't ready to erase yet.
+  (#1584)
+- **[webapp] One campaign can't stop the nightly clean-up for the others.** A very large number of days or months for keeping recordings or transcripts used to stop every campaign's clean-up, and Admin's list of recordings wouldn't open. Days now go up to 36,500 and months to 1,200, and both settings pages say so. If one campaign can't be cleaned up, the others still are, and it is tried again the next night. (#1587)
+- **[webapp] Something restored from the trash while the nightly purge runs is kept.** The purge checks each campaign, page, map, recording and transcript again just before it deletes it. (#1588)
+- **[webapp] Audio and transcripts are never deleted without the 3-day warning.** That now holds after a campaign is restored, after the trash's days are shortened and after a session is recorded again. A restored recording goes back to the state it was in, and the admin page says so if it will go back to the trash the same night. (#1589)
+- **[webapp] Retention reaches every recording.** All takes of a re-recorded session are deleted together, and in-person recordings that nobody finished now go to the trash when the campaign's window for audio runs out. (#1590)
+- **[webapp] A campaign in the trash stays quiet.** Its votes no longer close and announce a session, its sessions leave the calendar feed, and the Discord bot, series pages and emailed answer links treat it as gone. Its trashed pages and maps wait until it is restored or purged. (#1592)
+- **[webapp] Merging two wiki pages keeps everything that belonged to both.** Files, a character sheet, map markers, quest details, treasure, party places, notes and more used to stay behind on the merged-away page, and were lost when the bin was emptied. They now move to the page you keep. Wayside Table says so, and changes nothing, when a merge would show someone a page they can't read, when the pages have different players and one holds something private, or when both have a character sheet. (#1594)
+- **[webapp] A party can no longer be deleted while a map, an atlas, a map pin or something shown at the table is shown to that party only.** Deleting it used to change who could see them. A party with a trail on a map now says so instead of failing. (#1595)
+- **[webapp] A wiki page's facts and events can be edited after something they link to is deleted for good.** One dead link used to stop every change to the list. It is now left out when you save, and the fact or event stays. (#1596)
+- **[webapp] Pinning something again puts it back on the later shelves as it was.** Unpinning used to delete the cards on later sessions with their notes, scenes and hit points, and Undo only made empty ones. A card you took off a shelf yourself still stays off. (#1597)
+- **[webapp] The Files page knows about every place a file is used.** A file pointed at from a page's facts or timeline, from a discussion, or from another page when its own page is in the trash is now listed as in use, and removing it shows you the lines that would break. A full disk no longer costs a page its old picture when you replace it. The files of pages and maps deleted for good are now cleared from the server. (#1598)
+- **[webapp] A set of noble house names is varied (#1601).** No two share a first letter, like the other styles, and a set no longer takes the server up to half a second.
+- **[webapp] Scheduled backups run on every instance (#1602, #1603)** — The
+  admin page said backups were on, but the nightly job did nothing until
+  someone pressed Save on that page. It now runs at 3:00 AM UTC unless you turn
+  it off. If you never saved the page, your first scheduled backup will be the
+  one after this update.
+- **[webapp] Administrators are told when a scheduled backup fails (#1603)** —
+  The notification links to Admin → Backup. A backup cut short by a restart is
+  marked as failed instead of leaving no record.
+- **[webapp] An unfinished backup no longer replaces a good one (#1602)** — A
+  dump that timed out or ran out of disk was counted as the newest backup, so
+  several in a row deleted the good ones. A dump now has an hour instead of
+  five minutes; `BACKUP_DUMP_TIMEOUT_SECONDS` changes that.
+- **[webapp] Daily and monthly jobs run on time after a redeploy (#1602)** —
+  Their timers restarted with each new container, so an instance redeployed
+  daily could go without them.
+- **[webapp] `/metrics` reports what the worker counts (#1603)** — Failed tasks,
+  failed bot deliveries and failed backups always read 0 there. It also gives
+  the time of the last successful backup.
+- **[webapp] Changing the folder of an off-site backup keeps its saved keys.** Editing the destination on the Backup page used to save the placeholder shown there in place of the keys, so the next backup could not be sent. If you change more than the folder, Wayside Table now asks for the whole destination again. The backup settings are also encrypted in the database from now on; if your destination has keys typed into it, the server log asks you to replace them after the upgrade. (#1604)
+- **[webapp] A session's recordings are transcribed one at a time (#1608).** Two
+  recordings of one session could be transcribed at once, and the last to finish
+  replaced the other. The bot now keeps the second one and sends it again when it
+  next starts, including when the session is being recorded in the room. A
+  transcript a GM writes while a recording is being transcribed is
+  kept, and the new one goes in Versions. A new transcript no longer inherits the
+  deletion date of an old one in the bin.
+- **[webapp] A short speech server outage no longer loses speech (#1609).** While
+  the server is busy or can't be reached, the transcription waits and tries
+  again. If a few clips still can't be transcribed, the session's review says how
+  much speech is missing. If more than a quarter is missing, the transcription
+  fails so that you can process the recording again.
+- **[webapp] Naming the voices keeps your corrections to the transcript (#1610).**
+  Naming voices again after editing the transcript changes who spoke and leaves
+  your words alone. Lines the server couldn't match to a voice are kept, as a
+  last voice of their own. Lines you took out one by one stay out, and naming
+  lines one after another no longer pushes the first transcript out of Versions.
+- **[webapp] An uploaded recording no longer guesses when it started (#1611).**
+  Wayside Table used the time of the upload, which put Foundry's rolls and chat in
+  the wrong place in the transcript. It now uses the time the session started.
+  Deleting a room recording also clears its start time, so the next one gets its
+  own.
+- **[bot] Recording a session again after a restart no longer loses audio.** If the bot restarted while recording and you recorded the same session again, the second recording could overwrite the first, or be deleted as a leftover because Wayside Table already had an earlier one. Each recording of a session is now kept and sent separately. A restart while a recording was being saved no longer sends an incomplete one. (#1613)
+- **[bot] A full disk or a lost voice connection no longer spoils a recording.** One failed write to disk used to end every speaker's track while the bot still said it was recording, and Wayside Table then refused what had been captured. The bot now keeps recording through a disk error, says so in the channel and on the recording panel, and fills what it couldn't save with silence. If someone disconnects it from the voice channel, it ends the recording, says so, and sends what it captured. (#1614)
+- **[bot] A network drop no longer ends a recording.** The bot goes back to the voice channel and carries on in the same recording. It says in the channel how long it was away, and the recording panel says when it is trying to get back. The time it was away is silent in the recording. If it can't get back within 15 minutes, or if someone disconnected it, it stops and sends what it has. (#1614)
+- **[bot] Changing your RSVP in Discord keeps the new answer.** The bot takes your old reaction off, and it was recording that as another answer, so a "coming" could turn into "can't make it". Taking a reaction off yourself now takes the RSVP back. (#1615)
+- **[bot] Removing a time from a vote no longer moves the other letters.** Each letter keeps the time people pressed it for, and the removed time's letter is retired. (#1615)
+- **[bot] Wayside Table says when the bot can't add reactions to a post.** A poll or confirmation posted without them used to ignore every answer. Now answers count if players add the reactions themselves, and the campaign page says which permission is missing. (#1615)
+- **[bot] You're told when a reaction couldn't be recorded** because Wayside Table couldn't be reached. (#1615)
+- **[webapp] [bot] Votes, RSVPs, notes and ratings sent from Discord follow the same rules as the ones made in Wayside Table.** They count only for members of the campaign, and an RSVP counts only while RSVPs are open. A reaction that can't count is taken off, with the reason (#1616).
+- **[bot] A brief Discord outage no longer loses a post.** The bot tries again for a short while before giving up, never posts the same thing twice, and tells Wayside Table when a post did not get through (#1617).
+- **[webapp] Undoing a reveal also removes a Discord post that was still on its way.** Pressing Undo while the bot was posting used to leave the message in the channel or DM (#1618).
+- **[bot] A full disk no longer stops the bot from starting** when it has a recording to hand over again (#1619).
+- **[webapp] A new character only picks up a wiki page that is free.** Adding a
+  character links it to a page already waiting under the same name. It now does
+  so only when that page belongs to nobody else; otherwise the character gets a
+  page of its own. A GM can still choose any player character page, except one
+  in the trash.
+- **[webapp] A one-shot is always made together with its session.** If the
+  session could not be made, the campaign used to be left behind without one.
+  (#1624)
+- **[webapp] The loot list keeps an unidentified item's real name from players even when they can't open its page.** Before, the party's name for the item was used only when the player could read the page. (#1627)
+- **[webapp] Saying you're coming no longer decides whether you turned up.** A ✅ in Discord marked the player as attended before the session had happened, and any RSVP stopped the recording from filling in their attendance. The two are now separate, and the "attendance" list after a session leaves out anyone nobody has marked. Until attendance is filled in, recap emails go to the people who said they were coming. They only ever go to people still in the campaign. (#1634)
+- **[webapp] Everyone hears when a session is called off, moved or put back** — Stopping a series and canceling its sessions, changing the time of a whole series, and putting a canceled session back now tell everyone, as doing it to one session already did. Changing a series' time also asks for answers again, because the old ones were about the old time. Sending a confirmed session back to a vote takes the old time off people's calendars. A campaign that posts to its own Discord webhook now gets a message when a session is canceled (#1635).
+- **[webapp] A vote nobody can make no longer confirms a time, and a session you move or reopen stays the way you left it (#1636).**
+  When a time vote reached its closing time with nobody free, Wayside Table confirmed the first time anyway, sometimes one that had already passed. Now the vote stays open and the GMs are told. A tie goes to the earliest time, and only times still to come count.
+  - A vote you start again keeps its own closing time and reminder. The first vote's timer could close it early.
+  - A session in progress that you move to a later day is confirmed again, instead of being marked as played.
+  - A session you move back from completed stays there, instead of being completed again within five minutes.
+  - A session still being recorded in Discord isn't completed until the recording stops.
+  - One session that fails to update no longer holds up everyone else's.
+- **[webapp] Taking a session out of its series no longer leads to a second one at the same time.**
+  A series that can't be worked out no longer stops new sessions being made for
+  the others, a session you titled yourself keeps its title when you rename the
+  series, and a series can't be saved with a required part missing or with its
+  last date before its first. (#1637)
+- **[webapp] A time zone is checked when it is saved.** The older names some
+  browsers still report, such as Asia/Calcutta, are understood. (#1637)
+- **[webapp] Removing every reminder from a campaign turns reminders off.** It used
+  to bring back the usual three (7 days, 24 hours and 1 hour), and a campaign that
+  had never chosen showed none in its settings while three went out. (#1638)
+- **[webapp] A reminder that came due while the server was away for up to an hour is
+  sent when it is back,** saying how long is really left. If several were missed, only
+  the nearest is sent. (#1638)
+- **[webapp] Reminders posted through a Discord webhook say the right time left** for any
+  reminder time, not only the usual three. (#1638)
+- **[webapp] "Add to calendar" works for any session title,** including one with a curly
+  apostrophe, an accent or an emoji. (#1639)
+- **[webapp] The turn order can be edited after Next, and a fight can always be ended.** That includes a fight from Foundry after Foundry is disconnected. Completing a session ends its fight, and two GMs changing the turn order at once no longer overwrite each other. (#1640)
+- **[webapp] Two people starting a fight, adding the same card to the table, or moving the same character to a party at the same moment no longer get a server error.** (#1640)
+- **[webapp] A highlight a GM adds after approving the session is shown to players.** (#1641)
+- **[webapp] One person's weekly digest failing no longer stops everyone else's,** and a
+  digest missed at its usual hour is sent later the same day. (#1641)
+- **[webapp] A page's History starts where the page was shared (#1644).** When a GM shares a page with players, they see the versions from then on, and GMs keep all of them. Versions saved before this release have no record of who could read them, so a player sees those only on a page they made or had already edited.
+- **[webapp] History uses a page's current name for players when the old one is a former name they can't see (#1644).**
+- **[webapp]** **A page's summary no longer tells players what you've just hidden.** When you hide or remove text, rename a page, or change the name players see, the old summary goes at once and a new one is written. A summary that was being written while you made the change is thrown away. (#1646)
+- **[webapp] Saving and opening a very long wiki page no longer slows Wayside
+  Table down for everyone.** Pages with thousands of blank lines, or long runs
+  of spaces in a heading or a footnote, took far longer to read and compare
+  than they should. (#1647)
+- **[webapp] Accepting a draft of a wiki page no longer undoes edits made after
+  the draft was written.** If the page has changed, Wayside Table says so and
+  shows it as it is now before the draft can replace it. A rename made in the
+  meantime is kept, and a stat block draft leaves the page's text alone. The
+  same goes for a suggestion being merged into a page while someone edits it.
+  (#1648)
+- **[webapp] A wiki page's History and the Recent changes list now include
+  renames and timeline edits.** A change that only GMs can see is no longer
+  announced to players after a later edit. (#1649)
+- **[webapp] A campaign's export can be imported again.** An import refused the
+  file when two sessions had no title, or when two wiki pages had the same
+  title, because their text files got the same name. Each now gets its own name,
+  and exports made before this fix can be imported too. A long campaign's
+  export could also be larger than an import reads. It no longer holds each
+  transcript twice, and if it is still too large, the oldest versions of
+  transcripts and summaries are left out and the README lists them. (#1652)
+- **[webapp] An imported campaign keeps its settings and its ledger.** An
+  export now carries every campaign setting, such as how long recordings and
+  transcripts are kept, the quorum and the transcription language; before, most
+  came back as the server's defaults, so a transcript a GM had chosen to keep
+  could be deleted. Loot, gold and milestones keep their dates, and loot held by
+  an NPC or a place stays with them. What a character held goes to the party's
+  pool with a note of who had it. Something shown only on the shared screen no
+  longer appears in every player's list. (#1653)
+- **[webapp] A campaign file's settings are checked when it is imported.** A time zone,
+  reminder time or voting setting that the settings page would refuse is left at its
+  default; before, it was stored as it was or the import failed with a server error. (#1654)
+- **[webapp] One campaign whose reminders can't be sent no longer holds up reminders for
+  the others,** and a reminder can be at most 30 days before a session. (#1654)
+- **[webapp] "Start from this" copies what it can and says what it couldn't.**
+  One content pack that couldn't be copied used to cost the new campaign its
+  other packs and every invitation, while the page said it was done. Now only
+  that pack is left out, and the page names it before it opens the new
+  campaign. (#1655)
+- **[webapp] Cards on the GM's table stay up to date.** A card you already have now picks up changes made elsewhere, so hit points and a co-GM's notes no longer go stale. If somebody else changed a card's notes while you were writing, Wayside Table says so instead of saving over them, and two hit point changes at the same moment both count. (#1659)
+- **[webapp] Anything shown on Discord can be taken back.** What you show the table is saved before it is sent to Discord. If it can't be sent, Wayside Table says so and nothing counts as shown. (#1660)
+- **[webapp] Everyone sees whether their own session is being recorded (#1661, #1757).**
+  When two campaigns share a Discord server, only the one being recorded says so.
+  When a microphone in the room is recording, players are told as well as the GM.
+- **[webapp]** **A reputation change recorded without a session no longer stays the current one for good.** It used to count as later than every session's. It now takes its place after the sessions recorded before it, so the next change you record becomes the current standing. (#1662)
+- **[webapp] The database is tidied, and checked against the app's own description of it** (#1666). Twenty-two indexes that repeated another are gone, four useful ones are added, and a test now fails if a migration and the app disagree. The upgrade also drops five old columns that held each member's character from before a player could have several: the app moved that data in an earlier release and hasn't read them since. Downgrading past 4.5.0 works again. On an older install where the administrative database role still owns the two NPC tables, the upgrade leaves one index out and says so: see "Upgrading to 5.5.0" in `docs/OPERATIONS.md`.
+- **[webapp] A GM can record where the party stands, and change a party** (#1667). The party page showed standings but had no way to add one. Now you can record a standing with an organization, change it as the story moves on, correct or remove a line (with Undo), and choose who sees it. You can also rename a party, set its home base and page, correct someone's place in it, put back someone who left, and delete a party nobody has been in.
+- **[repo] Restoring a backup is one command and can't damage the database
+  (#1671)** — `make restore FILE=backups/…` restores beside the live database,
+  checks the result, then swaps the two. The steps in the operations guide
+  failed when an update had added tables since the backup, and left a mixture
+  of old and new data.
+- **[webapp]** **An update lets running jobs finish.** `docker compose up -d` now waits up to 5 minutes for the worker instead of 10 seconds. (#1673)
+- **[webapp]** **The scheduler's health check notices a scheduler that has stopped working.** The container counted as healthy as long as it ran, even if reminders, backups and clean-up had stopped. (#1673)
+- **[webapp]** **A vote on session times closes when it said it would, even if Wayside Table was updated or restarted in between.** So does the reminder for people who haven't voted. Before, either could arrive days late if the update came while a transcription was running. Changing how long votes stay open now affects the next vote and leaves an open one alone. (#1673)
+- **[repo] A release tag is checked before anything is published.** The tag
+  must be the version in the code, CI must have passed on that exact commit, and
+  a final release must have its changelog section. `:latest` moves only to the
+  newest final release, so a patch to an older version no longer takes it back.
+  (#1674)
+- **[repo] CI no longer skips what a failed or cancelled run left untested.** A
+  push is compared with the last push run that passed on its branch. A backend
+  change to the text the frontend tests read now runs those tests too. (#1674)
+- **[repo] The dependency audit stops when it can't read its results**, instead
+  of passing. (#1674)
+- **[repo] The Foundry module's tests run in CI again.** The step passed without
+  finding a single test; it now fails when it runs none. (#1674)
+- **[repo] The Playwright image and package can't drift apart.** The image is
+  named once, and the version check compares the two. (#1674)
+- **[webapp] An empty number box in the settings is an error, not a 1.** Clearing
+  how many backups to keep, or how long recordings and transcripts stay, and
+  saving stored 1, so the next nightly run removed far more than anyone chose.
+  Backup, Recording & retention, Email, Plans & entitlements and the setup pages
+  now say what to type, and save nothing until the box holds a number the
+  setting can take. (#1678)
+- **[webapp] Clearing an AI address or model in Admin now clears it.** The page
+  said "Saved" while the server kept the old one, so recordings went on being
+  sent there. The form is now redrawn from what was stored. (#1679)
+- **[webapp] Saving AI models or Email saves everything or nothing, and says
+  why it was refused.** A refused value could leave half the form stored, and
+  the page blamed the connection. An emptied number box is now an error on that
+  box, and a context window nobody typed is no longer stored as if someone had.
+  (#1622)
+- **[webapp] A saved key or email password belongs to the server it was entered
+  for.** Changing to a different server removes it, the page says so before you
+  save, and a key can be removed on its own. (#1623)
+- **[webapp] A page that couldn't load something now says so, instead of showing it as empty.**
+  Weekly times, time away and the calendar link in Profile offer Try again, and can't be saved over or replaced until they have loaded.
+  An invitation or an email stop link is only called dead when it is; anything else offers Try again.
+  Ownership, and Users, Campaigns and Plans in Admin, no longer stay on a busy sign when a request fails. (#1680)
+- **[webapp] Setup and Admin no longer report what they haven't checked.**
+  A setup step whose settings never loaded isn't marked done, and Admin's front page says when work is waiting for the AI, instead of always "Nothing stuck". (#1680)
+- **[webapp] When something can't be saved, the page says why.**
+  The server's own reason is shown when it refused, and "didn't answer" only when it didn't. A refused field no longer reads `[object Object]`. (#1681)
+- **[webapp] Failures that went unsaid are now shown.**
+  Turning off a calendar link, replacing or turning off an analytics link, leaving a campaign, shortening how long recordings stay and deleting a test of the bot each say so in the dialog when they fail. (#1681)
+- **[webapp] Weekly times that run past midnight are explained, and a channel ID can be typed when the bot can't list the channels.** (#1681)
+- **[webapp] What you type while a settings form is saving is kept.**
+  Resetting a wiki template no longer puts its text in another kind's box, and opening another character's form on the People page asks before it discards the one you were writing. (#1682)
+- **[webapp] Admin's Health, recordings and backup tables keep their rows while they refresh.** (#1682)
+- **[webapp] Handing on a second campaign no longer keeps the person picked for the first.** The dialog in Admin → Campaigns showed one person and sent another. (#1683)
+- **[webapp] Changing a series to end on a date, or after a number of sessions, asks for the date or the number.** Left empty, the series used to repeat for ever. (#1684)
+- **[webapp] Settings, Profile, Setup and Admin work better by keyboard and with a screen reader.** "Saved", "Copied" and test results are read out. When the button you pressed goes away, the keyboard moves to what took its place, instead of the top of the page. Row buttons in Admin say whose row they open. (#1686)
+- **[webapp] Admin's Users and Campaigns tables keep their rows while they refresh.** (#1686)
+- **[webapp] A worker that stops in the middle of an AI job no longer blocks
+  the queue.** Opening the queue page in Admin could leave the lost job first
+  in line for good, so no summary or transcription ran after it. (#1688)
+- **[webapp] A long transcription keeps its place in the queue**, so a second
+  job no longer starts on the same GPU beside it. (#1688)
+- **[webapp] An AI rewrite that was cut off is no longer offered as finished.**
+  Approving one replaced the rest of the page with nothing. The draft now fails
+  and says why, and the page stays as it was. (#1689)
+- **[webapp] A handout that can't be posted to Discord isn't shown either.**
+  Wayside Table could say a handout failed after players had already been shown
+  it. It now checks for a Discord channel first, takes the handout back if
+  Discord can't be reached, and says so. The "post to Discord" choice appears
+  only when the campaign has a channel. (#1700)
+- **[webapp] A handout can only show a file from its own page.** (#1699)
+- **[webapp] A map's new picture shows straight away.** After a GM replaced a
+  map's picture, browsers could keep showing the old one for up to an hour.
+  (#1701)
+- **[webapp] Taking back what is on the shared screen clears it (#1703).** The thing shown before it used to come up again.
+- **[webapp] Smaller map and scene fixes (#1703).** Two people naming a scene the same at the same moment are told the name is taken, instead of seeing an error. A new map can open only from a marker in its own campaign, and a marker can't be placed at a position no map has.
+- **[webapp] Pathfinder 2e sheets work out Bulk and Strike damage by the
+  rules.** Light items no longer tip a character over their Bulk limit, thrown
+  weapons add Strength to damage, and being enfeebled lowers it. Weapon
+  specialization can be switched on under Strikes. (#1705)
+- **[webapp] D&D 5e sheets handle low scores by the rules.** Heavy armor ignores
+  a negative Dexterity modifier, and every level adds at least 1 hit point.
+  (#1705)
+- **[webapp] Putting back an older version of a sheet no longer undoes what has happened since (#1708).** Uses spent, spells cast and rests taken stay as they are now, and so does damage: levelling up, putting the sheet back and levelling up again used to add hit points each time. A field you have hidden since stays hidden, and one that was hidden then is hidden again.
+- **[webapp] Editing a list on a sheet no longer gives back uses spent in the meantime (#1708).** A list is saved whole, so a page that had been open for a while put its old counts back.
+- **[webapp]** **Saving a wiki page no longer writes over someone else's work.** (#1715)
+  "Keep mine" while editing one section finds that section again if the page has changed, and never replaces another.
+  After someone else saves, facts, pronouns and other fields you didn't change keep their newer values, and the page says what you both changed.
+  "Save, and make pages" now notices when someone else has saved, and pressing Ctrl+S twice saves once.
+- **[webapp] Words typed while a picture uploads are kept.** The picture goes in
+  where it was asked for, in the text as it now is. A new wiki page that was
+  never created is offered again the next time you open the editor on the same
+  device, where before the kept copy was wiped. (#1716)
+- **[webapp] A player's suggestion says everything it changes.** A change to the
+  facts or the timeline is named beside the text, on the list of suggestions and
+  on the page where the GM reads it. A player suggesting a change to a page is no
+  longer offered dice that make new pages, which the server always refused.
+  (#1717)
+- **[webapp] "Add a chapter" adds one to a story you have edited (#1718).** Nothing was ever added to an edited story,
+  although the page said the chapter was being written. The new chapter now goes after your text, which stays as it is.
+  The page also waits until the chapter or the rewrite has really arrived, says so when it takes too long, and no
+  longer closes and reopens the story each time it checks.
+- **[webapp] The world calendar's date picker saves the date it shows.** Choosing
+  another month or year takes the chosen day along. In the calendar editor,
+  typing a new week length no longer wipes the names of the days, and leap-year
+  rules with large numbers get an explanation where they used to freeze the page.
+  (#1719)
+- **[webapp] Moving a map marker stays on its own map.** Opening another map puts
+  down the marker being added or moved, so a click there can't save that map's
+  position. (#1720)
+- **[webapp] "Link all" links names in ordinary text only.** Notes for one
+  person, headings, code, footnote marks and web addresses are left alone, and
+  names with accented letters are found. Links and emphasis in a heading now show
+  as they do in the text. (#1721)
+- **[webapp] Wiki pages say when they couldn't load.** The editor, drafts,
+  suggestions, wiki health and handouts used to say "Loading…" for good if the
+  list of campaigns failed. They now show what happened with a "Try again"
+  button, and so do the campaign's settings. (#1722)
+- **[webapp] The wiki and calendar pages work better with a keyboard and a
+  screen reader.** Focus moves to the next sensible place when something is
+  removed, linked, put back or saved, and lists stay on the page while they are
+  read again. What is wrong is tied to its box, and a search says how many
+  results it found where it used to read out the whole list. (#1723)
+- **[webapp] Leaving the session page no longer stops a microphone recording
+  (#1726)** — the recording carries on while you use Wayside Table's other pages,
+  and every page says it is running, with a way back to it. Signing out and
+  deleting your account wait until it is stopped and sent. A session that runs
+  long isn't marked played while its microphone is still recording.
+- **[webapp] Canceling an uploaded recording removes that file only (#1727)** —
+  it no longer deletes what the microphone recorded for the same session. A
+  canceled upload stops even while it is starting, and Wayside Table says when it
+  couldn't cancel. Resuming an upload with a different file is refused, so 2
+  files can't be joined into one. A session marked played before its microphone
+  recording was finished now shows that recording, with a button to end it.
+- **[webapp] Recording in the room holds up with two devices, a phone call and a bad connection (#1728).** A second device says the session is being recorded and offers only "Take over", instead of calling it stopped. The device that was taken over stops and says what it hadn't sent. A muted microphone is said on every page. A send that hangs is tried again, a refused one can be tried again without stopping, and a finish whose answer was lost no longer shows an error.
+- **[webapp] You stay signed in for as long as you are using Wayside Table.** Sign-in used to end eight hours after you signed in, even in the middle of a session or a recording. It now ends eight hours after you last used it. (#1729)
+- **[webapp] A repeating session needs the campaign's time zone.** Without one, the sessions were set up in UTC, hours away from the time that was typed. The form now asks for the time zone first and links to the setting. Series you already have are unchanged. (#1731)
+- **[webapp] Typing quickly on a session no longer loses text.** This covers initiatives and session notes. If someone else changed the session while you were editing it, **Try again** now works, and saving a summary or transcript warns you instead of overwriting their version. (#1732)
+- **[webapp] Updating a content pack keeps everything linked to it.** Wiki pages,
+  prep and pinned cards stay linked to their rules when a newer version is
+  loaded. While a large file is being read, and if it fails, the version you have
+  stays in use. A sheet the new version no longer has isn't offered for new
+  characters, and loading a pack under another game system now warns. (#1739)
+- **[webapp] A content pack that an administrator turns off stays off.** Loading
+  its file again doesn't turn it back on, and the campaign's GM can't replace,
+  export or remove it. Its character sheets are turned off with it, also when
+  that happens through a rightsholder notice, and wiki pages stop showing facts
+  from it. (#1740)
+- **[webapp] Rules show the credit their own license asks for.** An entry with
+  its own license shows it beside the text, and a pack lists every license its
+  entries carry. License notices from 5etools files are kept complete. Import a
+  5etools pack again to get the full notice. (#1741)
+- **[webapp] Imported D&D rules keep their higher-level text and weapon damage.**
+  Open5e spells say what they do at higher levels, and Open5e creatures list
+  reactions, legendary actions and the rest under their own headings with their
+  limits. Attacks from current Foundry D&D packs have their damage. Import a
+  pack again to get these. (#1742)
+- **[webapp]** After "Update from Foundry" or "See what's different" failed,
+  "Try again" sent the Wayside Table sheet to Foundry and wrote over the changes
+  made there. It now repeats what failed. A send Foundry doesn't answer within
+  30 seconds now says so and offers "Check again". (#1747)
+- **[webapp] Character sheets and prep sheets no longer lose what you type during a save.** Leaving the page mid-save, putting a value back, and typing after a refused save all keep your last edit, and **Draft the plan** waits until the sheet is saved. (#1748)
+- **[webapp] Leaving a hit point box you didn't change no longer undoes damage somebody else recorded.** (#1749)
+- **[webapp] A reply you are writing stays on screen when the thread is locked.** You can read and copy it, and the page says why it was not posted. Acting on a reply somebody else has just deleted no longer replaces the whole discussion with "This thread isn't here". (#1750)
+- **[webapp] A rumor can be posted in a campaign with no quests.** The page said it could start without one and then refused to post it. When the list of quests can't be loaded, the page now says that instead of saying there are none. (#1751)
+- **[webapp] Prep sheets keep links and results with what they belong to.** Deleting or adding a line in the drafted plan no longer moves shelf cards and wiki links to the next scene or NPC, and voice cues or read-aloud text stay with the article they were made for after you pick another. (#1752)
+- **[webapp] Sheets and discussions keep your place on the keyboard.** Casting a spell, marking a slot, changing a condition, removing a row and editing a reply no longer send you back to the top of the page. A screen reader is told when hit points, slots and conditions change, how many articles a search found, and which box an error is about. (#1754)
+- **[webapp] An app update no longer reloads a page with unsaved text in it.** It waits for text boxes in every open tab, and the update message no longer promises that nothing will be lost when something could be. A short network failure no longer shows as an update. (#1755)
+- **[webapp] Search stays in the campaign you are in.** After you went to another campaign, the same words could show the results of the one you had left. A GM who had been searching transcripts could also find that search stopped working in a campaign where they only play. (#1758)
+- **[webapp] An offer to take over the server shows on the home page.** It was counted among the things waiting for you, and its row was missing. (#1759)
+- **[webapp] Signing in takes you to the page you were opening.** Links from email and Discord, and the page you were on when your sign-in ran out, are no longer swapped for the dashboard. The sign-in page also says when your sign-in ran out. (#1760)
+- **[webapp] The keyboard ring and the edges of controls are easier to see.** The ring stands out on the top bar and the Contents, and search boxes and switches have a stronger outline. Tabs with nothing chosen can be reached with the keyboard, errors under a box are read out as they appear, and the recording clock is no longer read out every second. Bringing a campaign back takes you to it, and if that fails, the message says what went wrong. (#1761)
+- **[webapp] An invite link is called dead only when it is** (#1764). If Wayside Table couldn't check a link, Home now says why instead of saying the link doesn't work. "Not now" and "Skip" also say when they failed, and a star or wish that had already been sent counts as sent.
+- **[webapp] Calendar feeds and pictures opened in the browser load from the server**, not from the installed app's stored copy, and links to a section with an accent or a space in its name go to that section. (#1764)
+- **[webapp]** After a GM kept Foundry's version of a character, every later
+  update and portrait from Wayside Table was refused in Foundry. They now go
+  through. The same is fixed for a character whose first "Use Wayside Table's"
+  send failed. Portraits need the updated Foundry module. (#1765)
+- **[webapp]** A character whose first send to Foundry was interrupted, by a
+  closed tab or a lost connection, stayed in Foundry without most of its items.
+  The next send now finishes it. When the link moves to another GM's browser
+  during a send, the first browser stops, so items are no longer made twice.
+  Needs the updated Foundry module. (#1766)
+- **[webapp]** What Foundry keeps from the players now stays with the GM in
+  Wayside Table. Secret blocks and GM-only notes are left out of handouts, rolls
+  and chat, and a creature whose name the players can't see is "A creature" in
+  the turn order, on the players' view and the shared screen. Needs the updated
+  Foundry module. (#1768)
+- **[webapp] A build sent to Foundry isn't reported as changed there before Foundry has reported it back** (#1772). When Foundry took a build without sending a copy back, the sheet compared it with an older report. It now waits for the next one.
+- **[webapp] Sending to Foundry says what really happened** (#1776). "Send to the live scene" no longer reports success when the same NPC was already on its way without a token. A failed send goes from Settings once the thing has been sent, a handout that ran out of time isn't said to have waited 14 days, and trying again after Foundry didn't answer can't make a second copy.
+- **[webapp] A linked character's sheet says when Foundry isn't keeping it up to date** (#1776): when the character is gone from the world, or when more than 20 are linked. Its hit points and spells can then be changed in Wayside Table. A character with more than 100 ledger items says how many aren't in Foundry.
+- **[webapp] The Foundry module keeps a working pairing when a new code is mistyped**, says when the browser refuses the connection, shows a handout that was saved but never shown, and leaves pages the GM wrote in a handout's journal alone. Its whispers say whether something was added, updated or taken back. (#1776)
+- **[webapp] Unpairing a world also unties its maps from the campaign's scenes**, "Previously on" goes out when another GM's browser takes over, and an old "no longer in Foundry" suggestion can't take an item from whoever holds it now. (#1776)
+- **[webapp] A creature's stat row keeps its words in Foundry** (#1776). "115, regeneration 20" fills in the hit points, and the whole line goes in the notes.
+- **[webapp]** Erasing someone's recordings now covers in-person recordings that
+  are being transcribed, and says so when one is still waiting to be. (#1785)
+- **[webapp] "Revealed" in the wiki's recent changes** lists pages again: showing a GMs' page to anyone, or a page to the whole table, is now recorded. Pages shown before this release aren't listed.
+- **[webapp] Character import preview** shows lists as words, and no longer leaves out a change near the end of a long list.
+- **[webapp] Level-up** no longer offers an empty feat list when a feat on the sheet has an unreadable rules link.
+- **[webapp] A slow message broker** no longer stalls requests when a gold or loot change is queued for Foundry.
+- **[webapp] Lost connections and server errors** show a plain sentence instead of "Failed to fetch" or "Internal server error".
+- **[webapp] Admin pages** no longer say "Saved" after you change the form again, and backup sizes use the same units as other file sizes.
+- **[webapp] An open "Update to version" dialog** no longer closes when the sheet saves, and "Confirm the session" can't be pressed twice.
+- **[webapp] A prep tool's run** isn't called failed after one missed check, older discussion threads that couldn't load say so, and a deleted page in the wiki's recent changes says it was deleted.
+- **[webapp] A struck event** says "struck by a GM" instead of "struck by you", since another GM may have struck it.
+- **[webapp] Trying a failed recording again** is recorded in the audit log, and is refused for an approved session or a transcript in the trash.
+- **[webapp] Changing your name** also updates it in the campaign's story.
+- **[webapp] A rate-limited AI service** no longer leaves a page waiting while Wayside Table tries again.
+- **[webapp] Error messages** in Admin, the health check, wiki suggestions and content pack warnings no longer show internal error text.
+- **[webapp] Admin:** the system user can't be made an administrator, a price can't be zero, and the bot's status page copes with a reply it can't read.
+- **[webapp] Command-line admin and owner changes** are recorded in the audit log, and find an email address whatever its capitals.
+- **[webapp] A rewritten summary** keeps the notes about how much of the transcript was read, and a chapter without a title shows the right session number.
+- **[webapp] [bot] A malformed key or request** between the bot and the app gets a 401 or 400 instead of a 500.
+- **[webapp] The recording panel** says again when the bot didn't answer.
+- **[webapp] Adding a quick note from Discord** no longer replaces a note another GM creates at the same moment.
+- **[webapp] Putting back a canceled session whose time has passed** no longer says that everyone is told.
+- **[webapp] Errors from Discord tests, the bot, PDFs and pictures** no longer show technical text.
+- **[webapp] The last two administrators can't both leave at once,** which left
+  a server without one. A deleted account is also forgotten by the campaign's
+  linked Foundry world. (#1585)
+- **[webapp] Lost background jobs are found one by one.** An error in one kind no
+  longer leaves the others stuck, a lost summary regenerate is released too, and a
+  Workbench run that couldn't be queued says so at once. (#1697)
+- **[webapp] Eight more languages reach OpenAI-style transcription servers:**
+  Basque, Galician, Georgian, Malayalam, Norwegian Nynorsk, Persian, Telugu and
+  Urdu. (#1697)
+- **[webapp] An AI job no longer writes over a GM's edits.** A summary edited
+  while it is being regenerated is kept, and the page says so. A wiki draft can't
+  be edited while it is being written, and a job delivered twice does its work
+  once. (#1694)
+- **[webapp] AI cost estimates use the price of the model that ran.** The price
+  table matched on the start of a model's name, so a newer model was priced as
+  the older one its name begins with, sometimes many times too low. Names now
+  have to match, a longer prompt is charged at the vendor's higher rate where
+  there is one, and the prices were read again on 24 December 2026. Runs already
+  recorded keep the estimate they were given. (#1711)
+- **[webapp] Refused and cleared suggestions stay away.** A suggested fact a GM
+  refused isn't offered again when the session is processed again, and wiki
+  suggestions cleared after a summary changed don't come back from a run that was
+  still going. (#1696)
+- **[webapp] Renaming someone called Will or May leaves the ordinary words
+  alone,** as in "Will the party survive?" and "the 3rd of May". (#1696)
+- **[webapp] An AI answer with nothing in it counts as a failure.** The Workbench
+  offers another try instead of keeping an empty table or an apology, and a wiki
+  draft whose rewrite fails can still be approved as it was. (#1695)
+- **[webapp] A page no longer shows old content right after a save or a sign-out.** A
+  request already on its way could be reused afterwards. (#1756)
+- **[webapp] A slow transcription server is no longer mistaken for an old one.** If the server took more than 5 seconds to say what it can do, a room recording failed with "can't separate voices", and Discord recordings lost their exact word timings and your campaign's names for the next 10 minutes. Wayside Table now asks again. A room recording waits and retries, and says so if the server never answers.
+- **[webapp] The audit log filters and campaign search take % and _ as typed.**
+  They matched anything before. Backup, bot key, Foundry world and recording
+  clean-up events now appear under their headings in the audit log. (#1632)
+- **[webapp] Verifying a backup reads all of it.** Only the list at the front of
+  the database dump was read, so one that was cut short passed. It is now
+  unpacked from start to end, and a damaged recordings or pictures archive is
+  reported instead of failing the check with an error. (#1632)
+- **[webapp] The recordings bin shows the wait it really uses.** The clean-up
+  never waits less than 7 days, but a smaller number could be saved and shown.
+  The smallest is now 7. (#1632)
+- **[bot] `/quests`, `/ask`, `/link` and handouts handle the awkward cases.** Long
+  quests are shortened to fit, `/ask` waits for a slow answer, running `/link`
+  again no longer sends contradictory messages, and answers meant for one person
+  are private. A handout sent as a direct message says when its file is too
+  large, and a file name in any language keeps its extension. (#1629)
+- **[bot] Recording recovers better when something goes wrong.** The bot leaves
+  the voice channel if a recording can't start, two people can stop at once, and
+  a recording that was sent is no longer reported as unsent. After a crash,
+  someone whose microphone was silent all session is listed as not recorded, and
+  the bot keeps answering while it saves a long recording. (#1629)
+- **[webapp] Mistakes in campaign, loot, XP and member requests get a clear answer.**
+  A missing value, a number that is too large, an unknown person, or two people
+  joining or approving at the same moment ended in a server error. A campaign
+  also always needs a name now. (#1633)
+- **[webapp] Two GMs can change campaign settings or story arcs at the same time.**
+  The General and Recording settings now save only what was changed. A story arc
+  that someone else has changed isn't written over: the page says so and offers
+  their version. An arc's notes can be cleared again. (#1633)
+- **[webapp] A content pack that can't be read says why.** A damaged, locked or
+  very deeply nested file, an address that isn't one, and two people adding the
+  same pack at once each get a sentence instead of an error page, and characters
+  that can't be stored are taken out of a pack's text. A large file is now named
+  after itself when it doesn't say what pack it is, and an import that stopped
+  part-way is ended after six hours so it can be tried again. (#1744)
+- **[webapp] Content packs are read more completely.** A pack exported from Wayside
+  Table keeps line separators in its text, an OrcPub or Dungeon Master's Vault
+  export of every source at once is read source by source, and Pathfinder
+  conditions such as Stupefied lower what they should. (#1744)
+- **[webapp] "Make it ours" carries the rules entry's text.** The new page starts
+  with the text and where it came from, is filed as the right kind of page, and
+  must have a name. (#1744)
+- **[webapp] The Discord warning is about the channel the campaign uses.** Testing
+  a channel that wasn't saved could mark a working campaign as failing, and
+  changing to a working channel didn't clear an old warning. The list of pages
+  to convert to stat blocks no longer counts pages in the bin. (#1633)
+- **[webapp] A batch of smaller faults in the campaign export.** A former name shown only to chosen people no longer puts their account ids in the file, and comes in as the GMs' only. Footnotes that cite a session, a discussion or a post still work after an import. The readable wiki pages say who can read each fact and event. Copying a page keeps its nested lists. (#1657)
+- **[repo] The development stack starts again, and a first start is steadier.** The development overlay named a volume that no longer exists, so Compose refused it. On a new install, the migrations no longer start before the database is ready, and a quote or a dollar sign in a database password no longer breaks the setup. `make migrate-safe` on an empty database explains what is wrong. (#1676)
+- **[webapp] "Mark this moment" in Foundry says when a moment wasn't kept.** A second
+  GM's browser could also tell everyone that recording of the table was off while
+  it was on. (#1773)
+- **[webapp] Sending a character leaves alone what only Foundry knows.** For D&D 5e,
+  the levels of a character with two classes, hit points rolled in Foundry, single
+  weapon proficiencies and half proficiency are kept. A potion added or deleted
+  in Foundry now holds the automatic send. (#1770)
+- **[webapp] Party treasure reaches Foundry once.** Gold and item counts could be
+  added twice when Foundry's answer was lost, dropped without a word when a send
+  was cancelled or expired, or given to the actor a character used to be linked
+  to. A change Foundry didn't confirm is now shown to the GM. (#1769)
+- **[webapp] Spent spells and used potions land on the right rows.** Prepared spells
+  spent in Foundry are marked on the sheet, and several rows with the same name
+  share out Foundry's counts. Large groups no longer lose play updates. (#1771)
+- **[webapp] A page waiting for Foundry goes out as it is when Foundry opens.** It
+  went out as it was when Send was pressed, which could be days earlier. A page
+  moved to the bin in the meantime isn't sent, and a handout that was taken back
+  isn't shown again. (#1767)
+- **[webapp] Opening another character sheet while one is still saving no longer mixes the two** — each page now starts afresh when you go to another campaign, session, wiki page, sheet or discussion (#1745)
+- **[webapp] A field or list the GM locks no longer stops the rest of a player's sheet from saving** — what is locked is dropped, the rest is saved, and the page says what could not be kept. A row the server refused saves by itself once it is put right (#1746)
+- **[webapp] A button pressed the moment a list appears acts on that list.** The first press on
+  a list that had only just loaded could be worked out from the empty list before it, so
+  deciding one of Foundry's suggested updates took them all off the page until it was opened
+  again. (#1686)
+- **[webapp] Smaller faults when a map's picture is cut into tiles.** If a new picture is refused, the map keeps the old one, still in tiles, and says why. A picture that is removed while it is being cut leaves nothing behind. A map whose cut was lost is cut again by itself. A map in the trash no longer counts as using its picture in Files. (#1702)
+- **[webapp] Uploaded files are served with the same browser protections as pages.**
+  The page policy also covers embedded objects, the base address and forms. (#1762)
+- **[webapp] OpenAI's reasoning models can be used for summaries and drafts.**
+  OpenAI says several of them refuse a request that names the limit on the
+  reply's length the old way, as Wayside Table did. Other servers that speak the same format still get the name
+  they know. With no model chosen, an OpenAI address now uses `gpt-6-luna`:
+  `gpt-4o-mini`, the default until now, stops working on 14 January 2027. (#1712)
+- **[webapp] A long recording works with silence trimming off.** Each long track
+  is sent to the speech server in thirty-minute parts instead of all at once, and
+  a player who hardly spoke no longer fails the transcript for everyone. (#1628)
+- **[webapp] An odd answer from the AI model does less harm.** Key moments that
+  come back unreadable no longer replace a good quote board, a title or wiki
+  suggestion that isn't text is left out by itself, and a problem while saving
+  key moments no longer loses the summary. (#1628)
+- **[webapp] A plain `.aac` file can be used as a session's recording.** (#1628)
+- **[webapp] A recording that fails is shown as failed, and Try again picks up where it stopped (#1605, #1606, #1607).** A recording that could not be processed because it was silent, too short, or missing a file used to say it was being processed for up to a day, and then failed without telling the GMs. It now says so at once. The transcript is saved as soon as it is made, so when only the summary fails, Try again writes the summary instead of transcribing everything again. Try again on an in-person recording now runs the right job. If Wayside Table can't start the job, it says so, and you can press Try again later.
+- **[webapp] The retention settings say what they will do.** Changing the
+  instance's default now asks first when it would catch recordings of campaigns
+  that follow it, not only a new limit. Audio whose files are gone or partly
+  deleted isn't offered as restored, audio of a campaign in the trash shows no
+  deletion date, and a campaign's settings name how long the trash really keeps
+  audio. (#1591)
+- **[webapp] An imported campaign set to keep recordings forever gets the longest
+  time the server allows,** instead of the shorter default. (#1591)
+- **[webapp] A summary written on a second try still says how much speech was
+  missing.** When the AI service was down after a recording was transcribed, the
+  retried summary had forgotten which clips could not be transcribed. (#1794)
+- **[webapp] A series has its sessions as soon as you save it.** They used to appear up to an hour later, so a new series, or a finished one you had set to continue, looked empty. The message after making a series also says how far ahead they go: 4 weeks.
+- **[webapp] Two notes saved at the same moment are both kept.** `/note` from two
+  people at once lost a line, and two GMs could overwrite each other without
+  being told. (#1663)
+- **[webapp] Better keyboard and screen reader use on sessions and at the table** (#1735). The keyboard stays where you were working when an editor closes, a turn is removed or a card is swept. Errors and saved answers are read out, a player hears what has just been shown to the table, and the scene buttons are named for what they do.
+- **[webapp] Smaller faults on sessions and at the table** (#1733). The sessions list is read again after a series changes and never shows a session twice. This week stays on screen while it refreshes, and says when it is out of date. Change and "couldn't save" messages work on the Review and Talk tabs too. Two quick changes to a shelf card no longer undo each other, a shared screen that gets no answer asks again, lines spoken in the same second are told apart, and an email link is only called run out when it has.
+- **[webapp] Discord hears about a session only once it is saved.** A poll could
+  be posted half empty, or for a session that was never saved. A poll's times
+  also always come in the same order, so its letters keep their meaning. (#1629)
+- **[webapp] A batch of smaller session faults.** The "everyone has voted" notice is sent once for each vote, and a former member's vote no longer counts. A session that has been played can't be canceled by mistake, which used to tell everyone it was off. When two people change a session's status at the same moment, the second is told instead of overwriting the first. A weekly time you can play may now run past midnight, such as 20:00 to 01:00. (#1643)
+- **[webapp] A batch of smaller faults in settings and admin.** A new takedown notice starts empty and says what is missing. If the content-pack statement is reworded while you copy a campaign, the new words are shown. "Check it" for the Discord bot waits until the address is saved. The audit log's From and To are your own days. Removing an AI key asks first and saves nothing else you were typing. Lists that didn't load say so, and don't claim to be empty. (#1687)
+- **[webapp] Smaller faults on character sheets, prep and packs** (#1753). On the printed-style sheets, death saves, slots and the shield can't be pressed when the GM has locked them or Foundry owns them. Those sheets also show every attuned item, list spells with no known level, and draw links and bold text properly. A number that is too big no longer saves its first digits. A save that is refused says why. Trying again after a lost answer no longer makes a second character or story arc. Failed searches say so instead of "nothing found".
+- **[webapp] A batch of smaller faults in character sheets.** Importing a Pathbuilder character again keeps the notes you wrote on its rows, and where each item is. A character that came from Pathbuilder can still be updated from it after a campaign import. An old speed such as "25 feet, fly 60 feet" keeps the part the new field can't hold. A stat-block draft that no longer fits its page is kept and says which values to change. One broken sheet no longer costs everyone else their hero points, or stops the other stat blocks from being rebuilt. Starting a character over no longer deletes a sheet that has a history or a GM's locks. A level that is put back leaves the campaign's history. (#1706, #1707, #1710)
+- **[webapp] Signing in checks more of what the identity provider sends.** The
+  ID token is now required, has to belong to the sign-in that asked for it, and
+  names the person. A provider that is down, or that sends someone back without
+  signing them in, gets a plain message instead of an error page, and new
+  signing keys are picked up at once. (#1631)
+- **[webapp] A batch of smaller faults in cards, prep and discussions.** Opening a session's cards in two places at once no longer adds a carried card twice. Notes on copied cards aren't added to the wiki a second time, and every copy of a rule is copied. Two GMs moving or pinning the same prep item at once no longer get in each other's way. A GM's private note no longer moves a discussion to the top of the players' list, and a reply that arrives while you read stays unread. The limit on private safety messages from Discord counts each person instead of the whole server. (#1665)
+- **[webapp] Pages in the trash are left alone.** Tonight's notes stay on the
+  card instead of going into a page in the trash, and such a page can't be put on
+  a shelf or merged into. A suggestion you discard keeps its full time in the
+  trash. The calendar says when the page that stops a change is in the trash. (#1599)
+- **[webapp] Two people deciding at once do it once.** Gold removed from two tabs
+  is taken from Foundry once, and an anonymous safety suggestion accepted twice
+  makes one line. (#1599)
+- **[webapp] Deleting a character or a relationship says what goes.** A
+  relationship now asks first, and a player's next character takes the deleted
+  one's place in its party. An item's history leaves out loot that was deleted. (#1599)
+- **[webapp] A session that was posted to Discord can only be cancelled,** even
+  when the GM is the campaign's only member, and an answer sent while a session is
+  being deleted is never lost. A campaign whose name ends in a space can be
+  deleted. (#1593)
+- **[webapp] Merging wiki pages and drafting with the AI work again, and other small wiki faults** (#1725). "Merge a page into this one", "Rephrase with the LLM" and the other drafts opened a dialog with no button to go ahead. Both have one now, and a merge only takes a page named in full, never the nearest match. Long groups, the front page and handouts list every page. Maps, quest facts, handouts and licenses that couldn't be loaded say so, a link to a section of a page goes to that section, and XP and gold lists name the character.
+- **[webapp] A batch of smaller wiki faults.** Restoring an old version of an article after the calendar changed brings back the day it named. Two GMs saving the calendar at the same moment no longer overwrite each other. A character can't be renamed to another character's name, which could hand text kept for one player to another. Recent changes no longer skips an entry between pages, and has "Show older". Hidden characters in pasted text, or a huge time in a footnote, no longer make a save fail without a reason. (#1651)
+- **[webapp] Smaller faults in the wiki editor and drafts** (#1724). A draft that can't be approved now says why. An autosave that got no answer is tried again by itself, and leaving the page asks first while words are unsaved. A single roll no longer replaces what you had typed, a suggested fact is shown to everyone who may see it, and text pasted from another page keeps its words together.
+- **[webapp] The worker container no longer collects zombie processes.** Its
+  health check could leave finished `celery` processes behind that nothing
+  cleaned up. The container now runs an init process that does (`init: true`).
+
+**Security**
+
+- **[webapp] [bot] Linking a Discord account asks you to confirm first.** The link from `/link` now opens a page that names the Discord account and your Wayside Table account, and nothing is linked until you press **Link Discord account**. (#1621)
+- **[webapp] A sign-in has to finish in the browser it started in.** If your identity provider opens its last step in another browser, Wayside Table asks you to start again there. (#1621)
+- **[webapp] Assigning an imported member no longer hands out the GM role unless the campaign's owner does it.** For any other GM, the person joins as a player. Assigning someone also clears their waiting request to join, tells the GMs they joined, and is written to the audit log. (#1625)
+- **[webapp] A wiki page or a milestone can be linked only to a session in its own campaign.** An unknown session is now refused with a clear message instead of a server error, and the list of who has seen a handout is read only within its own campaign. (#1626)
+- **[webapp] An unidentified item no longer gives away the rules it is based on.** Players could be sent the link to the rules entry, and facts such as its level and price, before a GM identified the item. They now get both once it is identified. (#1645)
+- **[webapp]** **Showing a wiki card to the table uses the page as it is now.** Wayside Table used the title and summary from when the card was added to the shelf, so a name or a line you had since hidden could still be shown. "Show to the table" now also opens with the words the players will see, so you can read them first. (#1658)
+- **[webapp]** **The database keeps a party that something is shown to.** Wayside Table already refused to delete a party while a map, an atlas, a marker or something from the shelf was shown to it. The database now refuses too. (#1672)
+- **[repo] Each container is given only the settings it uses** (#1677). The public web server had every secret in `.env` in its environment and now has none, the bot and the database get only their own, and the app no longer gets the database's administrator password or the Discord token. Nothing in `.env` needs to change. Database dumps and `.env` files in any folder are left out of image builds.
+- **[repo] The feedback site limits what a visitor can send** (#1677). A saved document can be 2 MB at most, an answer that looks like a formula is plain text in the exports, a key with an unusual character is refused instead of causing an error, and visitors can no longer choose the address their saves are counted under. If you run it behind a proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address.
+- **[webapp] A suggested fact quotes only what the transcript still says.**
+  Lines that were erased, corrected or put in the trash while the AI was
+  reading no longer come back in a suggestion. (#1690)
+- **[webapp] A campaign's own AI address is checked where it leads, not only as
+  it is written.** Wayside Table doesn't connect when the name leads to a private
+  or local address, unless your server's settings allow it. If a group uses an
+  AI server on your own network by name, set `ALLOW_PRIVATE_SERVICE_URLS=true`
+  or add the name to `TRUSTED_INTERNAL_SERVICE_HOSTS`. (#1691)
+- **[webapp] A suggested page keeps the audience chosen for it**, and the facts
+  that were turned down, when a GM approves it. (#1692)
+- **[webapp] A map tells players only about pages and maps they can open.** A
+  marker, a map or an atlas could name a page, map or marker its reader wasn't
+  allowed to see. Players now get no link for those. A map for everyone in an
+  atlas for GMs only is no longer kept in a browser's cache. (#1698)
+- **[webapp] Converting a sheet keeps hidden values hidden.** A value the player
+  or GM had hidden could become visible to the party when its field had another
+  name in the new game system. It now stays as private as before, and the
+  preview lists what stays hidden. XP waiting to be claimed survives a
+  conversion too. (#1704)
+- **[webapp]** **What a GM changes in a player's suggestion is what the page gets.** (#1713)
+  A change to who sees a suggested fact, or to its words, was shown as saved and then left out when the suggestion was accepted.
+  The review also lists the suggested timeline rows now, and any fact or row can be left out.
+  A fact you've shown to fewer people since the suggestion was made stays that way when you accept it, unless you or the player chose who sees it.
+- **[webapp] Notes for some readers inside a quotation are kept to those readers.** A `:::gm`, `:::for` or `:::party` block written inside a quotation (`> :::gm`) now works like any other block. It has to end inside the quotation too, with `> :::`. (#1714)
+  Pages that already have one lose their stored summary, and their links and footnotes show only to GMs, until the page is next saved.
+- **[webapp] Rules from a content pack no longer carry text meant only for the
+  GM.** Foundry's GM-only blocks are left out of an imported pack, with a
+  warning that says how many. Import a Foundry pack again to clear them from one
+  you already have. Entries marked GM only on the server are shown to the GMs of
+  campaigns that play that game system. Players no longer see who loaded a pack,
+  from where, or why it failed. (#1737)
+- **[webapp] Importing a content pack has firmer limits.** A zip can unpack to at
+  most 256 MiB and 25,000 files, and must use the usual compression. Very long or
+  deeply nested text is cut down before it's cleaned. The address of a pack
+  fetched from the web is checked again when connecting. Pictures stored on other
+  sites become links. (#1738)
+- **[webapp] Foundry is sent less that players shouldn't see** (#1775). GM-only details of a creature stay out of the notes players can read, and picture links stop working for good when a world is unpaired. Worlds paired before this version keep the links they have; pair one again to get the new kind.
+- **[webapp] The server's logs no longer say what happened in a session.** When an event the AI found failed its check, or the summary left one out, the log line included the event's text. It now has the time and a count.
+- **[webapp] Only a verified Discord link** says whose voice a recording is.
+- **[bot] A recording started from the web** keeps its audio folder private, as one started in Discord does.
+- **[webapp] Adding someone to a campaign by their account** follows the server's member search setting, as the search does.
+- **[webapp] A zip archive of a content pack is held to its size limits while it
+  is read.** Each file in it is unpacked no further than the size the archive
+  gives for it, and a player is no longer sent the name of the file a pack was
+  fetched from. (#1744)
+- **[webapp] A sheet definition can no longer keep the server busy without end.** Working out one sheet has a limit on steps and on the length of a text. A definition with too many fields is refused before it is expanded. (#1707)
 
 ## [5.4.0] — 2026-12-22
 

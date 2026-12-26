@@ -1,2 +1,0 @@
-- **[webapp] Putting back an older version of a sheet no longer undoes what has happened since (#1708).** Uses spent, spells cast and rests taken stay as they are now, and so does damage: levelling up, putting the sheet back and levelling up again used to add hit points each time. A field you have hidden since stays hidden, and one that was hidden then is hidden again.
-- **[webapp] Editing a list on a sheet no longer gives back uses spent in the meantime (#1708).** A list is saved whole, so a page that had been open for a while put its old counts back.

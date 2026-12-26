@@ -1,1 +1,0 @@
-- **[webapp] Smaller faults when a map's picture is cut into tiles.** If a new picture is refused, the map keeps the old one, still in tiles, and says why. A picture that is removed while it is being cut leaves nothing behind. A map whose cut was lost is cut again by itself. A map in the trash no longer counts as using its picture in Files. (#1702)

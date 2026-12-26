@@ -1,2 +1,0 @@
-- **[webapp] Settings, Profile, Setup and Admin work better by keyboard and with a screen reader.** "Saved", "Copied" and test results are read out. When the button you pressed goes away, the keyboard moves to what took its place, instead of the top of the page. Row buttons in Admin say whose row they open. (#1686)
-- **[webapp] Admin's Users and Campaigns tables keep their rows while they refresh.** (#1686)

@@ -1,1 +1,0 @@
-- **[webapp] A sheet definition can no longer keep the server busy without end.** Working out one sheet has a limit on steps and on the length of a text. A definition with too many fields is refused before it is expanded. (#1707)

@@ -1,1 +1,0 @@
-- **[webapp] Retention reaches every recording.** All takes of a re-recorded session are deleted together, and in-person recordings that nobody finished now go to the trash when the campaign's window for audio runs out. (#1590)
