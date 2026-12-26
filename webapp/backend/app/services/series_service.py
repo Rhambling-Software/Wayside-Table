@@ -16,17 +16,19 @@ This module owns two things:
 """
 
 import calendar
+import logging
 from dataclasses import dataclass, field
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.campaign import Campaign
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import SchedulingMode, Session, SessionStatus
-from app.models.session_series import SeriesCadence, SessionSeries
+from app.models.session_series import SeriesCadence, SessionSeries, SessionSeriesSkip
 from app.models.user import User
 from app.schemas.series import (
     LAST_BEFORE_FIRST,
@@ -36,6 +38,12 @@ from app.schemas.series import (
     SeriesUpdate,
 )
 from app.services import session_deletion
+from app.services.session_numbering import allocate_session_number
+
+logger = logging.getLogger(__name__)
+
+#: How far ahead a series' sessions are made: today and this many days on.
+WINDOW_DAYS = 28
 
 
 # ── Pure recurrence math ─────────────────────────────────────────────────────
@@ -495,6 +503,197 @@ async def plan_series_move(
     return plan
 
 
+# ── Making the sessions ──────────────────────────────────────────────────────
+
+
+async def how_far(
+    db: AsyncSession, series_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[datetime | None, date | None]]:
+    """Each series' latest session time and latest occurrence date (#804).
+
+    A new occurrence must sit at least half an interval past that, so a date a
+    move vacated, behind sessions the walk pushed on, is never filled in again.
+    See ``materialize_floor``. A series with no sessions is left out.
+    """
+    return {
+        row.series_id: (row.latest_time, row.latest_occurrence)
+        for row in await db.execute(
+            select(
+                Session.series_id,
+                func.max(Session.confirmed_time).label("latest_time"),
+                func.max(Session.series_occurrence_date).label("latest_occurrence"),
+            )
+            .where(Session.series_id.in_(series_ids))
+            .group_by(Session.series_id)
+        )
+    }
+
+
+async def make_missing_sessions(
+    db: AsyncSession,
+    series: SessionSeries,
+    campaign: Campaign,
+    reached: tuple[datetime | None, date | None],
+    now: datetime,
+) -> int:
+    """Create the sessions one series is missing; return how many were made.
+
+    *reached* is how far the series has got: its latest session's time and its
+    latest occurrence date.
+    """
+    # sessions.created_by is NOT NULL, but series.created_by is SET NULL
+    # when the creator deletes their account. Rather than let the group's
+    # recurring game silently stop, fall back to a current GM of the
+    # campaign; only skip if the campaign somehow has no GM at all.
+    creator_id = series.created_by
+    if creator_id is None:
+        creator_id = (
+            await db.execute(
+                select(CampaignMember.user_id)
+                .where(
+                    CampaignMember.campaign_id == series.campaign_id,
+                    CampaignMember.role == MemberRole.gm,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if creator_id is None:
+            logger.warning(
+                "materialize_session_series: skipping series=%s "
+                "(creator deleted and campaign has no GM)",
+                series.id,
+            )
+            return 0
+    tz_name = campaign.timezone
+    # Today where the campaign plays. By the server's UTC date an evening game
+    # in New York lost that evening's session once midnight had passed in
+    # London (#1637).
+    today = local_day(now, tz_name)
+    window_end = today + timedelta(days=WINDOW_DAYS)
+    # Rolling window: never materialize before today or the series start.
+    window_start = max(series.start_date, today)
+    floor = materialize_floor(series, tz_name, *reached)
+    # What this series has already made in the window. Asked first
+    # because an occurrence now takes a number from the campaign's
+    # counter (#760), and letting ON CONFLICT discover the duplicate
+    # would burn one per existing occurrence on every hourly run.
+    existing = set(
+        (
+            await db.execute(
+                select(Session.series_occurrence_date).where(
+                    Session.series_id == series.id,
+                    Session.series_occurrence_date >= window_start,
+                )
+            )
+        ).scalars()
+    )
+
+    # Dates the series must not fill: ones a GM deleted outright
+    # (D298), and days one of its own sessions already stands on
+    # because it was moved there (D299). The session standing there
+    # *is* that day's occurrence, whatever occurrence date it holds; a
+    # second one beside it is the duplicate #1156 was filed over. A
+    # cancelled session does not hold its day.
+    skipped_dates = set(
+        (
+            await db.execute(
+                select(SessionSeriesSkip.occurrence_date).where(
+                    SessionSeriesSkip.series_id == series.id
+                )
+            )
+        ).scalars()
+    )
+    standing_days = {
+        local_day(when, tz_name)
+        for when in (
+            await db.execute(
+                select(Session.confirmed_time).where(
+                    Session.series_id == series.id,
+                    Session.confirmed_time.is_not(None),
+                    Session.status != SessionStatus.cancelled,
+                )
+            )
+        ).scalars()
+    }
+
+    inserted = 0
+    for _ordinal, occ_date in iter_series_occurrences(series, window_end):
+        if occ_date < window_start or occ_date in existing:
+            continue
+        if occ_date in skipped_dates or occ_date in standing_days:
+            continue
+        if floor is not None and datetime.combine(occ_date, series.time_of_day) < floor:
+            continue
+        confirmed, end = compute_occurrence_times(
+            occ_date,
+            series.time_of_day,
+            tz_name,
+            series.default_duration_minutes,
+        )
+        # A Core INSERT, so the ORM's numbering hook never sees it: the
+        # number is claimed here. ON CONFLICT DO NOTHING still guards a
+        # concurrent run that inserts the same occurrence between the
+        # check above and this statement; that race throws away the
+        # number just claimed, which D86 allows — the sequence may have
+        # gaps, it may never repeat or move.
+        number = await allocate_session_number(db, series.campaign_id)
+        stmt = (
+            pg_insert(Session)
+            .values(
+                campaign_id=series.campaign_id,
+                number=number,
+                series_id=series.id,
+                series_occurrence_date=occ_date,
+                status=SessionStatus.confirmed,
+                scheduling_mode=SchedulingMode.direct,
+                confirmed_time=confirmed,
+                end_time=end,
+                title=series.title_template,
+                created_by=creator_id,
+            )
+            .on_conflict_do_nothing(
+                index_elements=["series_id", "series_occurrence_date"],
+                index_where=text("series_id IS NOT NULL"),
+            )
+        )
+        result = await db.execute(stmt)
+        inserted += result.rowcount or 0
+    return inserted
+
+
+async def make_sessions_now(db: AsyncSession, series: SessionSeries) -> None:
+    """Make a series' upcoming sessions as it is saved.
+
+    The hourly run would make them too, but until then a GM who had just
+    started a series, or lengthened one, saw no sessions and no reason. The
+    series is already saved: if this fails it is logged, and the hourly run
+    tries again.
+    """
+    series_id = series.id
+    try:
+        campaign = await db.get(Campaign, series.campaign_id)
+        if (
+            not series.active
+            or campaign is None
+            or campaign.is_archived
+            or campaign.deleted_at is not None
+        ):
+            return
+        async with db.begin_nested():
+            reached = await how_far(db, [series_id])
+            await make_missing_sessions(
+                db,
+                series,
+                campaign,
+                reached.get(series_id, (None, None)),
+                datetime.now(timezone.utc),
+            )
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        logger.exception("The sessions of series=%s could not be made", series_id)
+
+
 # ── Series CRUD ──────────────────────────────────────────────────────────────
 
 
@@ -504,7 +703,7 @@ async def create_series(
     creator: User,
     data: SeriesCreate,
 ) -> SessionSeries:
-    """Create a recurrence rule. Materialization is done by the Beat task."""
+    """Create a recurrence rule. ``make_sessions_now`` then makes its sessions."""
     series = SessionSeries(
         campaign_id=campaign_id,
         cadence=data.cadence,

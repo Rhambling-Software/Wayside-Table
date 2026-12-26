@@ -22,10 +22,7 @@ from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.user import User
 from app.schemas.series import SeriesCreate, SeriesEditScope, SeriesUpdate
 from app.services import series_service
-from app.tasks.reminder_tasks import (
-    _materialize_one_series,
-    _materialize_session_series_async,
-)
+from app.tasks.reminder_tasks import _materialize_session_series_async
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -319,7 +316,7 @@ async def test_tonights_game_is_made_after_midnight_in_london(
     await db.flush()
 
     now = datetime(2026, 7, 8, 0, 30, tzinfo=timezone.utc)
-    await _materialize_one_series(db, series, campaign, (None, None), now)
+    await series_service.make_missing_sessions(db, series, campaign, (None, None), now)
 
     dates = set(
         await db.scalars(
@@ -327,6 +324,93 @@ async def test_tonights_game_is_made_after_midnight_in_london(
         )
     )
     assert evening in dates
+
+
+# ── As it is saved ───────────────────────────────────────────────────────────
+
+
+def _new_series(start: date, **extra) -> dict:
+    return {
+        "cadence": "weekly",
+        "weekday": start.weekday(),
+        "time_of_day": "19:00:00",
+        "start_date": start.isoformat(),
+        "default_duration_minutes": 180,
+        **extra,
+    }
+
+
+async def test_a_new_series_has_its_sessions_at_once(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign
+):
+    campaign.timezone = "America/Chicago"
+    start = datetime.now(timezone.utc).date() + timedelta(days=2)
+    made = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/series", json=_new_series(start)
+    )
+    assert made.status_code == 201
+    listed = await gm_client.get(f"/api/series/{made.json()['id']}/sessions")
+    assert [s["series_occurrence_date"] for s in listed.json()] == [
+        (start + timedelta(weeks=w)).isoformat() for w in (3, 2, 1, 0)
+    ]
+
+    # The hourly run then has nothing to add.
+    before = await db.scalar(select(func.count()).select_from(Session))
+    await _run_materialize(db)
+    assert await db.scalar(select(func.count()).select_from(Session)) == before
+
+
+async def test_a_finished_series_goes_on_as_soon_as_its_end_is_removed(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    campaign.timezone = "America/Chicago"
+    start = datetime.now(timezone.utc).date() + timedelta(days=2)
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=start, weekday=start.weekday(), count=1
+    )
+    await _run_materialize(db)
+    assert await _count_series_sessions(db, series) == 1
+
+    saved = await gm_client.patch(f"/api/series/{series.id}", json={"count": None})
+    assert saved.status_code == 200
+    assert saved.json()["count"] is None
+    assert await _count_series_sessions(db, series) == 4
+
+
+@pytest.mark.parametrize("state", ["stopped", "archived", "trashed"])
+async def test_saving_a_series_that_is_not_running_makes_nothing(
+    db: AsyncSession, campaign: Campaign, gm_user: User, state
+):
+    start = datetime.now(timezone.utc).date() + timedelta(days=2)
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=start, weekday=start.weekday()
+    )
+    if state == "stopped":
+        series.active = False
+    elif state == "archived":
+        campaign.is_archived = True
+    else:
+        campaign.deleted_at = datetime.now(timezone.utc)
+    await db.flush()
+    await series_service.make_sessions_now(db, series)
+    assert await _count_series_sessions(db, series) == 0
+
+
+async def test_a_series_is_saved_even_if_its_sessions_cannot_be_made(
+    gm_client: AsyncClient, campaign: Campaign, monkeypatch, caplog
+):
+    campaign.timezone = "America/Chicago"
+
+    async def broken(*_args):
+        raise ValueError("cannot be worked out")
+
+    monkeypatch.setattr(series_service, "make_missing_sessions", broken)
+    start = datetime.now(timezone.utc).date() + timedelta(days=2)
+    made = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/series", json=_new_series(start)
+    )
+    assert made.status_code == 201
+    assert "could not be made" in caplog.text
 
 
 # ── Edit scope ───────────────────────────────────────────────────────────────

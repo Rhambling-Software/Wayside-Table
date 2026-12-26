@@ -576,7 +576,7 @@ export default function Sessions() {
                 is a thing said once and not a state of this list. */}
             {seriesMade && (
               <Banner kind="quiet" title="Series made">
-                Wayside Table adds its sessions here, 2 ahead at a time.
+                Wayside Table adds its sessions here 4 weeks ahead.
               </Banner>
             )}
 

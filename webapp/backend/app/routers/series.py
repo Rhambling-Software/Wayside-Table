@@ -120,7 +120,9 @@ async def create_series(
             ),
         )
     series = await series_service.create_series(db, campaign_id, current_user, data)
-    return SeriesResponse.model_validate(series)
+    answer = SeriesResponse.model_validate(series)
+    await series_service.make_sessions_now(db, series)
+    return answer
 
 
 @router.get(
@@ -167,7 +169,9 @@ async def update_series(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
-    return SeriesResponse.model_validate(updated)
+    answer = SeriesResponse.model_validate(updated)
+    await series_service.make_sessions_now(db, updated)
+    return answer
 
 
 @router.delete("/series/{series_id}", status_code=status.HTTP_204_NO_CONTENT)

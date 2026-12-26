@@ -4540,9 +4540,10 @@ Lists the XP awards recorded for this session.
 
 ## Recurring series
 
-Recurring session series (#98). A series generates future sessions
-automatically via the `materialize_session_series` Celery Beat task (hourly,
-a rolling 4-week horizon), idempotently.
+Recurring session series (#98). A series makes its sessions for the next 4
+weeks when it is created or changed. The `materialize_session_series` Celery
+Beat task then adds the later ones, every hour. Neither makes the same session
+twice.
 
 ### `POST /api/campaigns/{campaign_id}/series`
 

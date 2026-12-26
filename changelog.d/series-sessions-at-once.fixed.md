@@ -1,0 +1,1 @@
+- **[webapp] A series has its sessions as soon as you save it.** They used to appear up to an hour later, so a new series, or a finished one you had set to continue, looked empty. The message after making a series also says how far ahead they go: 4 weeks.

@@ -820,7 +820,7 @@ describe("Sessions · a recurring series", () => {
 
     expect(await screen.findByText("Series made")).toBeInTheDocument();
     expect(
-      screen.getByText("Wayside Table adds its sessions here, 2 ahead at a time."),
+      screen.getByText("Wayside Table adds its sessions here 4 weeks ahead."),
     ).toBeInTheDocument();
   });
 
