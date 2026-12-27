@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.auth.dependencies import get_current_user, get_session_for_gm
 from app.database import get_db
 from app.enqueue import enqueue
@@ -153,6 +154,11 @@ async def create_part(
         raise rr.conflict("A part of this recording is still open. Close it first.")
     if sum(int(p.bytes_received or 0) for p in parts) >= rr.MAX_BYTES:
         raise rr.too_large("This recording is too large for Wayside Table to take.")
+    if not parts:
+        # A recording that has begun is always finished (D420).
+        await policy.require_for(
+            db, "recording.start", session.campaign_id, actor_id=user.id
+        )
     part = RoomRecordingPart(
         session_id=session.id,
         seq=await rr.next_part_seq(db, session.id),

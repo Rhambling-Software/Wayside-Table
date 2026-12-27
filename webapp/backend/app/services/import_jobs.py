@@ -43,6 +43,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.config import settings
 from app.models.import_job import (
     CLONE_KIND,
@@ -283,7 +284,13 @@ async def open_job(db: AsyncSession, user_id: uuid.UUID) -> ImportJob:
     503 and ``Retry-After``. Counting and taking are one step: a
     transaction-scoped advisory lock holds every other backend process out
     for the moment between them.
+
+    The add-on is asked first, so a person who may not have another campaign
+    hears it before they send a file. It is asked again as the campaign is made.
     """
+    await policy.require(
+        policy.Question("campaign.activate", owner_id=user_id, actor_id=user_id)
+    )
     await db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"), {"key": _SLOT_LOCK_KEY}
     )

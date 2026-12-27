@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.auth.dependencies import require_campaign_member, require_gm
 from app.database import get_db
 from app.models.audience import AUDIENCE_TABLE
@@ -617,7 +618,7 @@ async def upload_map_image(
     campaign_id: uuid.UUID,
     map_id: uuid.UUID,
     file: UploadFile = File(...),
-    _current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Upload a map's image (GM only, up to the map cap, W9).
@@ -629,6 +630,9 @@ async def upload_map_image(
     map takes, or more pixels than the worker checks. A map that already had
     a picture keeps it until the new one has passed."""
     m = await _map_or_404(db, campaign_id, map_id)
+    await policy.require_for(
+        db, "file.store", campaign_id, actor_id=current_user.id, size=file.size
+    )
     try:
         m = await map_service.upload_map_image(db, m, file)
     except MapError as exc:

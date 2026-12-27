@@ -14,6 +14,7 @@ import uuid
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons.policy import AddonRefused, AddonUnavailable
 from app.providers.errors import (
     ProviderError,
     ProviderInputTooLargeError,
@@ -42,7 +43,7 @@ EVENT = "ai.request_failed"
 
 def words(exc: BaseException) -> str:
     """What the person who asked is told."""
-    if isinstance(exc, ReplyCutShort):
+    if isinstance(exc, (ReplyCutShort, AddonRefused, AddonUnavailable)):
         return str(exc)
     if isinstance(exc, OutputBudgetExhausted):
         return NOTHING

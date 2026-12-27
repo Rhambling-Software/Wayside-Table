@@ -50,6 +50,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
 from app.enqueue import off_loop
 from app.models.session import Session
 from app.models.session_beat import (
@@ -545,6 +546,7 @@ async def _compose(
             "No LLM endpoint is configured, so there is nothing to write the "
             "summary with. An admin can set one under Admin → AI models."
         )
+    await ai_use.ask(db, session.campaign_id, "summary.regenerate", llm_cfg)
 
     identities = identities_from_legend(source.speaker_legend)
     # Pronouns are read now, not taken from the source run (#999): the run

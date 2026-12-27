@@ -19,6 +19,7 @@ import uuid
 import httpx
 from celery.exceptions import Retry as CeleryRetry
 
+from app.services import ai_use
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,9 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                 raise RuntimeError(
                     "Whisper endpoint not configured. Set it in Admin → AI models."
                 )
+            await ai_use.ask(
+                db, session.campaign_id, "recording.transcript", whisper_cfg
+            )
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
 
             # ── Join the parts into one WAV ─────────────────────────────────
@@ -558,6 +562,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
                 raise RuntimeError(
                     "LLM endpoint not configured. Set it in Admin → AI models."
                 )
+            await ai_use.ask(db, session.campaign_id, "recording.summary", llm_cfg)
             llm_identity = resolve_llm_identity(llm_cfg)
 
             voices = await rr.list_voices(db, session.id)

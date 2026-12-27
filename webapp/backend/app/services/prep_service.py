@@ -32,6 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
 from app.models.campaign import Campaign
 from app.models.generation_result import (
     GENERATION_STATUS_READY,
@@ -810,6 +811,7 @@ async def draft_plan(db: AsyncSession, session: Session, user_id: uuid.UUID) -> 
         raise PlanUnavailable(
             "LLM endpoint not configured. Set it in Admin → AI models."
         )
+    await ai_use.ask(db, session.campaign_id, "workbench", llm_cfg, actor_id=user_id)
     sheet = await _sheet_for_server_write(db, session)
     tool = generation_service.get_tool(PLAN_TOOL_ID)
     params = tool.input_model(session_id=str(session.id), direction=sheet.want)

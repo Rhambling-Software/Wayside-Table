@@ -494,7 +494,7 @@ async def get_session_title_suggestions(
 )
 async def regenerate_session_title_suggestions(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Manually (re)trigger next-session title suggestion generation (GM only).
@@ -504,7 +504,7 @@ async def regenerate_session_title_suggestions(
     """
     from app.tasks.wiki_tasks import generate_session_title_suggestions
 
-    await require_llm(db, campaign_id)
+    await require_llm(db, campaign_id, "session.titles", current_user)
     await enqueue(generate_session_title_suggestions, str(campaign_id))
     return {"detail": "Generation queued."}
 

@@ -25,6 +25,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.foundry.adapters import MemberField, MemberSummary
 from app.foundry.text import clean_text
 from app.models.campaign import CampaignMember, MemberRole
@@ -444,6 +445,8 @@ async def set_portrait(
         data = await image_service.fetch_remote_image(
             url, only_host=host, allow_private_host=private_host
         )
+        if not await _may_store(campaign_id, data, added_by):
+            return False
         staged, ext, version = await image_service.run_off_loop(
             image_service.stage_picture, data
         )
@@ -495,6 +498,8 @@ async def store_portrait(
         )
     if found is None or len(data) > PORTRAIT_MAX_BYTES:
         return False
+    if not await _may_store(campaign_id, data, added_by):
+        return False
     try:
         staged, ext, version = await image_service.run_off_loop(
             image_service.stage_picture, data
@@ -505,6 +510,24 @@ async def store_portrait(
     return await _claim_picture(
         campaign_id, entry_id, staged, ext, version, source_url, added_by
     )
+
+
+async def _may_store(
+    campaign_id: uuid.UUID, data: bytes, added_by: uuid.UUID | None
+) -> bool:
+    """The add-on's answer. Nobody is waiting here, so a no only leaves the page
+    without a picture, as one that can't be read does."""
+    from app.database import task_session
+
+    try:
+        async with task_session() as db:
+            await policy.require_for(
+                db, "file.store", campaign_id, actor_id=added_by, size=len(data)
+            )
+    except (policy.AddonRefused, policy.AddonUnavailable):
+        logger.warning("Foundry portrait not stored: the add-on said no")
+        return False
+    return True
 
 
 async def _claim_picture(

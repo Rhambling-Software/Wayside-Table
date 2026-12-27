@@ -47,6 +47,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
 from app.models.campaign import Campaign
 from app.models.content_pack import utcnow
 from app.models.user import User
@@ -934,8 +935,10 @@ async def draft(
     """Ask the campaign's AI to convert the page's sheet, and answer the draft.
     Changes nothing."""
     old, ref = await _checked(db, campaign_id, entry_id, user)
-    if await settings_service.get_llm_config(db, campaign_id=campaign_id) is None:
+    llm = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    if llm is None:
         raise SheetError(NO_AI, 422)
+    await ai_use.ask(db, campaign_id, "sheet.convert", llm, actor_id=user.id)
     target_ctx = await _target_ctx(db, old, ref)
     target = _target(target_ctx)
     source = await _source(db, old)

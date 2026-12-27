@@ -17,6 +17,8 @@ from pydantic import BaseModel
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
+from app.addons import policy
 from app.enqueue import enqueue
 from app.auth.dependencies import (
     get_current_user,
@@ -686,6 +688,7 @@ async def remind_unanswered(
 async def generate_lore_proposals(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Queue async lore proposal generation for a session (GM only).
@@ -735,7 +738,7 @@ async def generate_lore_proposals(
                 detail="Wayside Table is already generating lore for this session.",
             )
 
-    await require_llm(db, session.campaign_id)
+    await require_llm(db, session.campaign_id, "wiki.suggestions", current_user)
 
     session.lore_generation_status = LoreGenerationStatus.pending
     session.lore_generation_error = None
@@ -2337,7 +2340,13 @@ async def retry_audio(
             campaign_id=session.campaign_id,
         )
 
-    await reprocess_service.retry(db, session, enqueue=enqueue, before_commit=audit)
+    await reprocess_service.retry(
+        db,
+        session,
+        enqueue=enqueue,
+        actor_id=current_user.id,
+        before_commit=audit,
+    )
     return {"detail": "Audio processing re-queued."}
 
 
@@ -2677,6 +2686,14 @@ async def session_record_start(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No bot URL is set. An admin sets it in Admin → Discord.",
         )
+    await policy.require(
+        policy.Question(
+            "recording.start",
+            campaign_id=campaign.id,
+            owner_id=campaign.owner_id,
+            actor_id=current_user.id,
+        )
+    )
 
     # The campaign's channel, only if it has one (#839). This used to send "0"
     # for none, which the bot looked up, did not find, and then recorded with
@@ -3085,6 +3102,10 @@ async def recompose_summary(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
+
+    await ai_use.button(
+        db, session.campaign_id, "summary.regenerate", actor_id=current_user.id
+    )
 
     # Which run the job expects still to be newest when it finishes; anything
     # newer means the session was summarised again meanwhile.

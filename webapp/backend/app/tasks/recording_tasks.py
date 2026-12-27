@@ -8,6 +8,7 @@ import logging
 
 import httpx
 
+from app.services import ai_use
 from app.services import campaign_service, member_erasure, post_session_tasks as pst
 from app.tasks.celery_app import celery_app
 from app.tasks.erasure_tasks import _erased_speakers, _is_erased, _without_erased_quotes
@@ -715,6 +716,16 @@ def process_audio(
                 if llm_cfg is None:
                     raise RuntimeError(
                         "LLM endpoint not configured. Set it in Admin → AI models."
+                    )
+                if not resume:
+                    # Both before anything is sent. With a transcript already
+                    # made by this run, the work has started and finishes (D420);
+                    # a GM's Try again was asked about at the button.
+                    await ai_use.ask(
+                        db, session.campaign_id, "recording.transcript", whisper_cfg
+                    )
+                    await ai_use.ask(
+                        db, session.campaign_id, "recording.summary", llm_cfg
                     )
 
                 async def _publish(**made) -> None:

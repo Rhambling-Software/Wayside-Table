@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
+from app.addons import policy
 from app.enqueue import enqueue
 from app.auth.dependencies import require_bot_auth
 from app.database import get_db
@@ -1679,6 +1681,15 @@ async def bot_recording_started(
             status_code=status.HTTP_409_CONFLICT, content=refusal.body()
         )
     if dry_run:
+        # Only here, before capture. The second call comes once the bot is
+        # recording, and nothing an add-on says stops that (D420).
+        await policy.require(
+            policy.Question(
+                "recording.start",
+                campaign_id=session.campaign_id,
+                owner_id=campaign.owner_id if campaign else None,
+            )
+        )
         return RecordingStartedResponse(
             session_id=session_id,
             status=session.status,
@@ -2649,6 +2660,8 @@ async def bot_ask_question(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
+
+    await ai_use.ask(db, campaign.id, "ask", llm_cfg)
 
     # Counted only once there is something to answer from and a model to ask.
     await ask_limit.charge(db, data.discord_user_id)

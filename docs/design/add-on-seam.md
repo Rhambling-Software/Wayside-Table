@@ -20,15 +20,16 @@ server without one behaves exactly as 5.5.0 does.
 
 One function, `app/addons/policy.py`:
 
-    decision = await policy.ask(db, Question(...))   # Allow, or Refuse(code, detail, action)
+    await policy.require(Question(...))         # raises a refusal, in a route
+    answer = await policy.ask(Question(...))    # None is yes, for a worker
 
 | Question | Asked when | Where in 5.5.0 |
 |---|---|---|
 | `campaign.activate` | A campaign starts being active for its owner: created, imported, copied, un-archived, restored from the trash, or handed to a new owner | `campaign_service.create_campaign`, `import_service.import_campaign`, `campaign_service.restore_campaign`, the un-trash route, `ownership_service.accept_offer` |
-| `campaign.join` | Someone redeems an invite, or a GM approves a request | `invite_service.redeem_invite` and the approval route |
+| `campaign.join` | Someone redeems an invite, a GM approves a request or adds a member, or an imported member is linked to an account | `invite_service`, `campaign_service.add_member` and `assign_unlinked_member` |
 | `recording.start` | Discord's `/record start`, the web page's Start, the room microphone, an uploaded recording, "Test the bot" | beside `session_service.recording_refusal` (its two callers), `room_recording.py`, `recording_tests.py` |
 | `ai.run` | Before any call that uses a language or transcription model for a campaign | every campaign-scoped caller of `get_llm_config` and `get_whisper_config` |
-| `file.store` | A file is about to be stored for a campaign (#1149) | the upload services |
+| `file.store` | A file is about to be stored for a campaign (#1149): a picture, an attachment, a map, a portrait from Foundry, or all of an import's files together | the upload routes, `handout_service.add_attachment`, `foundry_members`, `import_service` |
 | `account.create` | A new account is about to be made (#1148, #1149) | `routers/auth.py` |
 
 A question carries ids and plain facts: the campaign, its owner, the person
@@ -41,6 +42,19 @@ the way out when an owner has disappeared, so nothing may block it.
 
 **`ai.run` is asked twice** for queued work: when the person presses the button,
 so they get an answer at once, and in the worker just before the model is called.
+The feature names are in `app/services/ai_use.py` and are never renamed. A run of
+several jobs is asked about once, in the first. A recording is asked about for
+both its models before its audio is sent anywhere. An extra nobody pressed a
+button for (a page's short summary, suggested facts) is left out on a no.
+
+**Two at once.** `campaign.activate` holds a lock for the owner, and
+`campaign.join` one for the campaign, until the change is saved. Otherwise two
+at once would each be told there is room for one more. The second waits up to 2
+seconds, then gets the 503 below.
+
+**The add-on opens its own database session** (`app.addons.api.session`). It
+isn't given the caller's, because stopping a slow answer part-way through a
+query would break the save it was asked about.
 
 ### Refusing
 
@@ -50,7 +64,8 @@ A refusal is a 409 with the usual body, and two optional fields:
      "action": {"label": "See options", "href": "/addon/..."}}
 
 The frontend shows `detail` where that action's errors already go, with `action`
-as a link. The app writes none of the words.
+as a link (drawn in step 5, with the pages it leads to). Only a path on the same
+server is passed on. The app writes none of the words.
 
 **The bot contract doesn't change.** `/record start` already treats a 409 from
 `recording-started` as a refusal and shows its `detail`. `/ask` shows a 4xx
@@ -60,8 +75,8 @@ as a link. The app writes none of the words.
 
 - `recording.start` is asked before capture. Once capture has begun, nothing the
   add-on says stops it, and the audio is always kept.
-- If `ai.run` refuses a finished recording, the session shows that it is waiting
-  and why. A GM can start it later. The audio-retention clock doesn't start
+- If `ai.run` refuses a finished recording, the session shows that it wasn't
+  processed and why, and **Try again** starts it later. The audio-retention clock doesn't start
   until the audio is first processed, as today.
 - A job that was allowed to start finishes. The add-on settles the difference
   from the usage event.

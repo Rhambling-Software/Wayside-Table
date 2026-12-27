@@ -46,6 +46,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import func, select, update
 
 from app import database
+from app.addons import policy
 from app.models.import_job import (
     IMPORT_DONE,
     IMPORT_FAILED,
@@ -500,6 +501,10 @@ async def _read_import_async(job_id: str, planned: uuid.UUID | None = None) -> d
                     await _within_memory(make())
                 except ImportErr as exc:
                     words = its_own((422, str(exc)))
+                except policy.AddonRefused as exc:
+                    words = (409, str(exc))
+                except policy.AddonUnavailable as exc:
+                    words = (503, str(exc))
                 except _TooMuch:
                     words = import_jobs.TOO_MUCH
                 except _Overtaken:

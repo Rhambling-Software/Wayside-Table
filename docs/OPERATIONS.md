@@ -1142,6 +1142,10 @@ QB_ADDON=its-name
 - **If the one named can't be loaded, the server doesn't start,** and the log
   says why: it isn't installed, it failed, or it was made for another version of
   Wayside Table. To start without it, empty `QB_ADDON`.
+- **It can refuse some actions, with its own reason:** making a campaign active,
+  joining, recording, using AI, storing a file and making an account. If it fails
+  or takes longer than 2 seconds, recording starts anyway and the rest say to try
+  again in a few minutes. The log says which question it couldn't answer.
 - **Its tables are in their own database schema, `addon`.** The `migrate` service
   brings them up to date after the app's own. Backups include them. Turning the
   add-on off keeps them.

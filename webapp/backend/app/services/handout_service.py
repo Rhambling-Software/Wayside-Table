@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.addons import policy
 from app.models.lore_entry import LoreAttachment, LoreEntry
 from app.models.shelf_reveal import (
     REVEAL_KIND_HANDOUT,
@@ -67,6 +68,9 @@ async def add_attachment(
 ) -> LoreAttachment:
     """Validate and store *data* as a new attachment on *entry*. *source_url*
     and *fetched_at* are set when it was brought in from a web address (#1181)."""
+    await policy.require_for(
+        db, "file.store", entry.campaign_id, actor_id=created_by, size=len(data)
+    )
     # Off the event loop: an image attachment is decoded, which blocks (#1078).
     kind, path, size, pages = await image_service.run_off_loop(
         files_service.save_attachment, data, entry.campaign_id

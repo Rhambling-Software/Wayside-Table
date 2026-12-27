@@ -30,6 +30,8 @@ from pathlib import Path
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
+from app.services import ai_use
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.recording_test import (
@@ -592,6 +594,11 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
         if whisper_cfg is None:
             raise _Failed(TEST_TRANSCRIBING, await not_set_up(db, campaign_id, "asr"))
         llm_cfg = await get_llm_config(db, campaign_id=campaign_id)
+        try:
+            await ai_use.ask(db, campaign_id, "recording.test", whisper_cfg)
+            await ai_use.ask(db, campaign_id, "recording.test", llm_cfg)
+        except (policy.AddonRefused, policy.AddonUnavailable) as exc:
+            raise _Failed(TEST_TRANSCRIBING, str(exc)) from exc
         vad_cfg = await get_vad_config(db)
         language = campaign.transcription_language if campaign is not None else None
 

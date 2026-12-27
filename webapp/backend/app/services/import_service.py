@@ -100,6 +100,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.models.audience import (
     AUDIENCE_GM,
     AUDIENCE_KINDS,
@@ -980,6 +981,22 @@ async def import_campaign(
     # ── Campaign ──────────────────────────────────────────────────────────────
     from app.services import setup_archive
 
+    await policy.require(
+        policy.Question(
+            "campaign.activate", owner_id=importing_user.id, actor_id=importing_user.id
+        ),
+        db,
+    )
+    if archive.files_size:
+        await policy.require(
+            policy.Question(
+                "file.store",
+                campaign_id=campaign_id,
+                owner_id=importing_user.id,
+                actor_id=importing_user.id,
+                size=archive.files_size,
+            )
+        )
     campaign = Campaign(
         id=campaign_id or uuid.uuid4(),
         name=name.strip(),

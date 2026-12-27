@@ -34,6 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.models.lore_entry import (
     LoreEntry,
     LoreEntryAlias,
@@ -808,8 +809,9 @@ async def bring_pictures_in(
             )
         except picture_import.BringInError as exc:
             failed.append({"url": address, "detail": exc.detail})
-        except HTTPException:
-            # Over the fetch limit (or the counter is down): what was stored
+        except (HTTPException, policy.AddonRefused, policy.AddonUnavailable):
+            # Over the fetch limit (or the counter is down), or the add-on
+            # said no: what was stored
             # for this press is taken back, and the refusal is the answer.
             for name in list(stored):
                 await picture_import.discard(db, campaign_id, stored[name])

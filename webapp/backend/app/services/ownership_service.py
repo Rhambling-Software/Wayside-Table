@@ -31,6 +31,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.server_ownership_offer import ServerOwnershipOffer
@@ -323,10 +324,16 @@ async def accept_offer(
             status_code=409,
         )
 
-    # Hosted billing (#642) goes here: accepting must be refused unless the
-    # recipient's plan has a free campaign slot, checked under this same lock
-    # so two offers cannot both land in the last slot. Self-hosted instances
-    # have no slots and take this path unchanged. Deliberately not built yet.
+    if not campaign.is_archived:
+        await policy.require(
+            policy.Question(
+                "campaign.activate",
+                campaign_id=campaign.id,
+                owner_id=user.id,
+                actor_id=user.id,
+            ),
+            db,
+        )
 
     campaign.owner_id = user.id
     await _resolve(db, offer, "accepted")

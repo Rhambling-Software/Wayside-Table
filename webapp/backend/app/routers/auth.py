@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.auth.link_pages import (
     link_confirm_page,
     link_conflict_page,
@@ -434,6 +435,7 @@ async def callback(
             # is refused — revoked since the login began, or its last use taken
             # by someone else under the row lock — leaves no account behind.
             try:
+                await policy.require(policy.Question("account.create"))
                 async with db.begin_nested():
                     user = User(
                         id=uuid.uuid4(),
@@ -461,6 +463,8 @@ async def callback(
                     extra={"ip": _client_ip(request), "reason": "dead_invite"},
                 )
                 return _error_redirect(_DEAD_INVITE_SIGNUP_MESSAGE)
+            except (policy.AddonRefused, policy.AddonUnavailable) as exc:
+                return _error_redirect(str(exc))
         else:
             # Existing user — refresh profile from provider
             old_name = user.effective_display_name

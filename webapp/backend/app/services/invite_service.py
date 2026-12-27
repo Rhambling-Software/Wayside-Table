@@ -30,6 +30,7 @@ from typing import Literal
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_invite import (
     CampaignInvite,
@@ -186,6 +187,17 @@ async def redeem_invite(db: AsyncSession, code: str, user: User) -> Redemption:
     )
     if pending is not None:
         return Redemption(outcome="requested", campaign=campaign)
+
+    await policy.require(
+        policy.Question(
+            "campaign.join",
+            campaign_id=campaign.id,
+            owner_id=campaign.owner_id,
+            actor_id=user.id,
+            person_id=user.id,
+        ),
+        db,
+    )
 
     invite.use_count += 1
     outcome: RedemptionOutcome = (
@@ -377,6 +389,9 @@ async def approve_join_request(
     await member_lock.lock(db, campaign_id, user_id)
     existing = await db.get(CampaignMember, (campaign_id, user_id))
     if existing is None:
+        await policy.require_for(
+            db, "campaign.join", campaign_id, actor_id=actor_id, person_id=user_id
+        )
         db.add(
             CampaignMember(
                 campaign_id=request.campaign_id,

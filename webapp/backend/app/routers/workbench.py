@@ -11,6 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
 from app.auth.dependencies import require_gm
 from app.database import get_db
 from app.enqueue import enqueue
@@ -87,6 +88,7 @@ async def describe_name(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=name_service.NO_AI_DETAIL
         )
+    await ai_use.ask(db, campaign_id, "names.describe", llm_cfg, actor_id=_user.id)
     campaign = await generation_service.load_campaign(db, campaign_id)
     system_context = await game_system_service.resolve_system_prompt_context(
         db, campaign
@@ -322,6 +324,8 @@ async def run_workbench_tool(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
+    if tool.needs_llm:
+        await ai_use.ask(db, campaign_id, "workbench", llm_cfg, actor_id=user.id)
 
     if tool.sync_allowed:
         # Fast, small-JSON tools run inline: create the row, execute, then flip
@@ -405,6 +409,7 @@ async def trigger_workbench_prefetch(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
+    await ai_use.ask(db, campaign_id, "workbench", llm_cfg, actor_id=_user.id)
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
     await enqueue(prefetch_workbench_pool, str(campaign_id), tool_id)
@@ -482,6 +487,7 @@ async def draw_workbench_item(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
+    await ai_use.ask(db, campaign_id, "workbench", llm_cfg, actor_id=user.id)
     params = tool.input_model().model_dump()
     # Recorded like every other inline tool run (#288). A cold-pool draw
     # generates a whole batch and buffers the remainder in Redis; without this

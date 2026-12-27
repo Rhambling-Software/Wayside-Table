@@ -24,6 +24,7 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
         from app import redis_pool
         from app.database import task_session
         from app.services import (
+            ai_use,
             generation_service,
             settings_service,
             workbench_pool_service,
@@ -52,6 +53,10 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
                     )
                     if llm_cfg is None:
                         return {"skipped": True, "reason": "llm_not_configured"}
+                    if not await ai_use.allowed(
+                        db, uuid.UUID(campaign_id), "workbench", llm_cfg
+                    ):
+                        return {"skipped": True, "reason": "refused"}
                     campaign = await generation_service.load_campaign(
                         db, uuid.UUID(campaign_id)
                     )

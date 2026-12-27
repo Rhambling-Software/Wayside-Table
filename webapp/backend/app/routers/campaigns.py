@@ -1028,7 +1028,9 @@ async def undelete_campaign(
             detail="That campaign isn't in the trash.",
         )
 
-    restored = await campaign_service.restore_deleted_campaign(db, campaign)
+    restored = await campaign_service.restore_deleted_campaign(
+        db, campaign, actor_id=current_user.id
+    )
     await audit_service.log_event(
         db,
         event="campaign.untrashed",
@@ -1107,7 +1109,9 @@ async def restore_campaign(
             detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
     try:
-        restored = await campaign_service.restore_campaign(db, campaign)
+        restored = await campaign_service.restore_campaign(
+            db, campaign, actor_id=current_user.id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     await audit_service.log_event(

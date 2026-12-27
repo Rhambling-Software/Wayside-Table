@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import policy
 from app.auth.dependencies import require_campaign_member, require_gm
 from app.database import get_db
 from app.models.campaign import Campaign
@@ -98,6 +99,9 @@ async def upload_lore_image(
     try:
         data = await files_service.read_upload(
             file, settings.media_max_upload_bytes, "Image"
+        )
+        await policy.require_for(
+            db, "file.store", campaign_id, actor_id=current_user.id, size=len(data)
         )
         # Off the event loop: the decode blocks and waits on a lock (#1078).
         image_url = await image_service.run_off_loop(

@@ -44,6 +44,9 @@ from collections.abc import Awaitable, Callable
 from enum import Enum
 from typing import Any
 
+from app.addons import policy
+from app.services import ai_use
+
 
 class LlmPolicy(Enum):
     """Which of settings_service's LLM-missing policies a task follows.
@@ -152,6 +155,7 @@ def llm_task(
     subject: str,
     loads: Any | None = None,
     llm: LlmPolicy,
+    feature: ai_use.Feature,
     skip_level: int = logging.WARNING,
     on_missing: Callable[[Any, Any], Awaitable[None]] | None = None,
 ) -> Callable[[AsyncBody], AsyncBody]:
@@ -200,10 +204,22 @@ def llm_task(
                     )
                     if cfg is None:
                         raise _LlmNotAvailable()
+                    await ai_use.ask(db, campaign_id, feature, cfg)
                     return cfg
 
                 try:
                     await func(db, obj, llm=resolve_llm, **body_kwargs)
+                except policy.AddonRefused:
+                    # Nobody waits for these; whoever pressed a button was
+                    # told there. A policy that must be heard re-raises.
+                    if llm is not LlmPolicy.SKIP:
+                        raise
+                    logger.info(
+                        "%s: the add-on said no, skipping %s %s",
+                        task_name,
+                        subject,
+                        raw_id,
+                    )
                 except _LlmNotAvailable:
                     if llm is LlmPolicy.REQUIRE:
                         from app.services import settings_service

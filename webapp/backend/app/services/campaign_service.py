@@ -15,6 +15,7 @@ from sqlalchemy import func, null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.addons import policy
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.schemas.campaign import (
@@ -489,6 +490,11 @@ async def create_campaign(
     """
     await game_system_service.validate_game_system_id(db, data.game_system_id)
 
+    await policy.require(
+        policy.Question("campaign.activate", owner_id=creator.id, actor_id=creator.id),
+        db,
+    )
+
     settings: dict[str, Any] = {}
     if data.template is not None:
         # Deep-copied, not referenced: the presets hold lists, and handing the
@@ -843,6 +849,8 @@ async def delete_campaign(
 async def restore_deleted_campaign(
     db: AsyncSession,
     campaign: Campaign,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> Campaign:
     """Take a campaign back out of the trash (#405).
 
@@ -855,6 +863,16 @@ async def restore_deleted_campaign(
     """
     if campaign.deleted_at is None:
         raise ValueError("Campaign is not in the trash")
+    if not campaign.is_archived:
+        await policy.require(
+            policy.Question(
+                "campaign.activate",
+                campaign_id=campaign.id,
+                owner_id=campaign.owner_id,
+                actor_id=actor_id,
+            ),
+            db,
+        )
     campaign.deleted_at = None
     campaign.deleted_by_id = None
     await db.commit()
@@ -1016,10 +1034,21 @@ async def archive_campaign(
 async def restore_campaign(
     db: AsyncSession,
     campaign: Campaign,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> Campaign:
     """Restore an archived campaign back to the active lifecycle."""
     if not campaign.is_archived:
         raise ValueError("Campaign is not archived")
+    await policy.require(
+        policy.Question(
+            "campaign.activate",
+            campaign_id=campaign.id,
+            owner_id=campaign.owner_id,
+            actor_id=actor_id,
+        ),
+        db,
+    )
     campaign.is_archived = False
     campaign.archived_at = None
     await db.commit()
@@ -1048,6 +1077,9 @@ async def add_member(
     )
     if existing.scalar_one_or_none() is not None:
         raise ValueError("User is already a member of this campaign")
+    await policy.require_for(
+        db, "campaign.join", campaign_id, actor_id=actor_id, person_id=user_id
+    )
 
     db.add(
         CampaignMember(
@@ -1430,6 +1462,9 @@ async def assign_unlinked_member(
 
     owner_id = await db.scalar(
         select(Campaign.owner_id).where(Campaign.id == campaign_id)
+    )
+    await policy.require_for(
+        db, "campaign.join", campaign_id, actor_id=actor_id, person_id=user_id
     )
     member = CampaignMember(
         campaign_id=campaign_id,

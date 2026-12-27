@@ -29,6 +29,7 @@ from fastapi import HTTPException, status as http_status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
 from app.models.session import AudioProcessingStatus, Session
 
 logger = logging.getLogger(__name__)
@@ -126,6 +127,7 @@ async def start(
         )
     except ValueError:
         raise ValueError(FILES_MISSING) from None
+    await ai_use.recording_button(db, session.campaign_id, actor_id=actor_id)
 
     duration_seconds = _recording_length(session, audio_path)
     previous = snapshot(session)
@@ -240,7 +242,12 @@ async def publish(
 
 
 async def retry(
-    db: AsyncSession, session: Session, *, enqueue, before_commit=None
+    db: AsyncSession,
+    session: Session,
+    *,
+    enqueue,
+    actor_id: uuid.UUID | None = None,
+    before_commit=None,
 ) -> None:
     """Try again after a failed run, for the GM's route and the admin's.
 
@@ -291,11 +298,8 @@ async def retry(
     if session.recording_source == "room":
         from app.tasks.room_tasks import process_room_audio, summarise_session
 
-        task = (
-            summarise_session
-            if session.transcript_updated_at is not None
-            else process_room_audio
-        )
+        resume = session.transcript_updated_at is not None
+        task = summarise_session if resume else process_room_audio
 
         async def send() -> None:
             await enqueue(task, str(session.id))
@@ -311,6 +315,9 @@ async def retry(
             enqueue,
             **({"from_transcript": True} if resume else {}),
         )
+    await ai_use.recording_button(
+        db, session.campaign_id, actor_id=actor_id, transcribe=not resume
+    )
 
     previous = snapshot(session)
     session.audio_processing_status = AudioProcessingStatus.processing

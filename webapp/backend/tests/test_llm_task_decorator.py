@@ -119,7 +119,12 @@ async def test_kwargs_are_forwarded_to_the_body():
 async def test_skip_policy_stops_right_after_awaiting_llm(caplog):
     calls = {"before": 0, "after": 0}
 
-    @llm_task(task_name="do_thing", subject="widget", llm=LlmPolicy.SKIP)
+    @llm_task(
+        task_name="do_thing",
+        subject="widget",
+        feature="wiki.summary",
+        llm=LlmPolicy.SKIP,
+    )
     async def _body(db, obj, llm):
         calls["before"] += 1
         await llm()
@@ -149,6 +154,7 @@ async def test_skip_level_is_respected(caplog):
     @llm_task(
         task_name="do_thing",
         subject="widget",
+        feature="wiki.summary",
         llm=LlmPolicy.SKIP,
         skip_level=logging.INFO,
     )
@@ -178,7 +184,12 @@ async def test_skip_level_is_respected(caplog):
 
 
 async def test_require_policy_raises_llm_not_configured_error():
-    @llm_task(task_name="do_thing", subject="widget", llm=LlmPolicy.REQUIRE)
+    @llm_task(
+        task_name="do_thing",
+        subject="widget",
+        feature="wiki.summary",
+        llm=LlmPolicy.REQUIRE,
+    )
     async def _body(db, obj, llm):
         await llm()
         pytest.fail("body must not continue past the raised sentinel")
@@ -206,6 +217,7 @@ async def test_record_on_row_calls_on_missing_with_db_and_obj():
     @llm_task(
         task_name="do_thing",
         subject="widget",
+        feature="wiki.summary",
         llm=LlmPolicy.RECORD_ON_ROW,
         on_missing=_on_missing,
     )
@@ -231,7 +243,12 @@ async def test_record_on_row_calls_on_missing_with_db_and_obj():
 
 def test_record_on_row_without_on_missing_raises_at_decoration_time():
     with pytest.raises(ValueError):
-        llm_task(task_name="do_thing", subject="widget", llm=LlmPolicy.RECORD_ON_ROW)
+        llm_task(
+            task_name="do_thing",
+            subject="widget",
+            feature="wiki.summary",
+            llm=LlmPolicy.RECORD_ON_ROW,
+        )
 
 
 def test_omitting_the_policy_is_an_error_rather_than_a_silent_default():
@@ -241,7 +258,7 @@ def test_omitting_the_policy_is_an_error_rather_than_a_silent_default():
     that drift one level up, so the argument is required.
     """
     with pytest.raises(TypeError):
-        llm_task(task_name="do_thing", subject="widget")
+        llm_task(task_name="do_thing", subject="widget", feature="wiki.summary")
 
 
 async def test_sentinel_survives_a_bodys_own_except_exception(caplog):
@@ -255,7 +272,12 @@ async def test_sentinel_survives_a_bodys_own_except_exception(caplog):
     """
     reached_after_reraise = {"value": False}
 
-    @llm_task(task_name="do_thing", subject="widget", llm=LlmPolicy.SKIP)
+    @llm_task(
+        task_name="do_thing",
+        subject="widget",
+        feature="wiki.summary",
+        llm=LlmPolicy.SKIP,
+    )
     async def _body(db, obj, llm):
         try:
             cfg = await llm()
@@ -292,7 +314,13 @@ async def test_llm_kwargs_and_loaded_row_reach_the_body_on_the_happy_path():
     fake_cfg = object()
     seen = {}
 
-    @llm_task(task_name="do_thing", subject="widget", loads=_Widget, llm=LlmPolicy.SKIP)
+    @llm_task(
+        task_name="do_thing",
+        subject="widget",
+        loads=_Widget,
+        feature="wiki.summary",
+        llm=LlmPolicy.SKIP,
+    )
     async def _body(db, obj, llm, **kwargs):
         seen["db"] = db
         seen["obj"] = obj

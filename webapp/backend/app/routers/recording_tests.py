@@ -35,6 +35,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
+from app.addons import policy
 from app.auth.dependencies import require_gm
 from app.database import get_db
 from app.models.campaign import Campaign
@@ -248,6 +250,19 @@ async def start_recording_test(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT, content={"detail": busy}
         )
+
+    await policy.require(
+        policy.Question(
+            "recording.start",
+            campaign_id=campaign_id,
+            owner_id=campaign.owner_id,
+            actor_id=current_user.id,
+        )
+    )
+    await ai_use.button(
+        db, campaign_id, "recording.test", actor_id=current_user.id, model="whisper"
+    )
+    await ai_use.button(db, campaign_id, "recording.test", actor_id=current_user.id)
 
     now = datetime.now(timezone.utc)
     test = RecordingTest(

@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from celery import Celery
     from fastapi import APIRouter, FastAPI
 
+    from app.addons.policy import Policy
+
 logger = logging.getLogger(__name__)
 
 #: The entry point group an add-on's package declares itself in.
@@ -42,6 +44,8 @@ class Addon:
 
     #: The ``ADDON_API_VERSION`` it was written for.
     api_version: int
+    #: Answers what the app asks (``app.addons.policy``). None: always yes.
+    policy: Policy | None = None
     #: Mounted under ``/api/addon``. Each route does its own sign-in check, with
     #: the app's dependencies.
     routers: Sequence[APIRouter] = ()
@@ -108,6 +112,10 @@ def _check(name: str, addon: Addon) -> None:
 
 
 def add_routes(app: FastAPI) -> None:
+    from app.addons import policy
+
+    app.add_exception_handler(policy.AddonRefused, policy.refused_handler)
+    app.add_exception_handler(policy.AddonUnavailable, policy.unavailable_handler)
     addon = current()
     for router in addon.routers if addon else ():
         app.include_router(router, prefix=ROUTE_PREFIX, tags=["addon"])

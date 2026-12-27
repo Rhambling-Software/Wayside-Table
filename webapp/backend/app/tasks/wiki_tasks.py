@@ -11,6 +11,8 @@ import re
 
 from celery.exceptions import Retry as CeleryRetry
 
+from app.addons import policy
+from app.services import ai_use
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry
 from app.models.session import Session
@@ -89,6 +91,22 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     session.lore_generation_error = (
                         "No summary or transcript available."
                     )
+                    await db.commit()
+                    return
+
+                # Once, for the whole run: the tasks below don't ask again.
+                try:
+                    await ai_use.button(
+                        db, session.campaign_id, "wiki.suggestions", actor_id=None
+                    )
+                except (policy.AddonRefused, policy.AddonUnavailable) as exc:
+                    if (
+                        isinstance(exc, policy.AddonUnavailable)
+                        and self.request.retries < self.max_retries
+                    ):
+                        raise
+                    session.lore_generation_status = LoreGenerationStatus.failed
+                    session.lore_generation_error = str(exc)
                     await db.commit()
                     return
 
@@ -429,7 +447,7 @@ def _retry_unless_permanent(task, exc):
 
     if isinstance(exc, CeleryRetry):
         raise exc
-    if isinstance(exc, LlmNotConfiguredError):
+    if isinstance(exc, (LlmNotConfiguredError, policy.AddonRefused)):
         raise exc
     if isinstance(exc, ProviderError) and exc.status_code in FINAL_REFUSALS:
         raise exc
@@ -1140,6 +1158,7 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     task_name="generate_lore_entry_summary",
     subject="entry",
     loads=LoreEntry,
+    feature="wiki.summary",
     llm=LlmPolicy.SKIP,
 )
 async def _generate_lore_entry_summary_async(
@@ -1368,6 +1387,7 @@ async def run_lore_entry_draft_generation(
     )
 
     try:
+        await ai_use.ask(db, campaign_id, "wiki.draft", llm_cfg)
         if mode_value in ("expand_backstory", "generate_statblock"):
             # NPC/creature "flesh out" flows (#130). Both read the entry's
             # persisted body as context (not the possibly-mutated draft body) so
@@ -1763,6 +1783,7 @@ async def run_workbench_generation_core(db, result_id) -> None:
     # a change the GM makes while it drafts leaves it stale (lane 6, IS-329).
     started_at = datetime.now(timezone.utc)
     try:
+        await ai_use.ask(db, row.campaign_id, "workbench", llm_cfg)
         result = await generation_service.run_tool(
             db, tool, campaign, row.params or {}, llm_cfg
         )
@@ -1830,7 +1851,10 @@ def propose_lore_relationships(self, campaign_id: str) -> None:
 
 
 @llm_task(
-    task_name="propose_lore_relationships", subject="campaign", llm=LlmPolicy.SKIP
+    task_name="propose_lore_relationships",
+    subject="campaign",
+    feature="wiki.relationships",
+    llm=LlmPolicy.SKIP,
 )
 async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
     import uuid as _uuid
@@ -2245,6 +2269,7 @@ def generate_session_title_suggestions(
     task_name="generate_session_title_suggestions",
     subject="campaign",
     loads=Campaign,
+    feature="session.titles",
     llm=LlmPolicy.SKIP,
     # Logged at INFO rather than the SKIP default of WARNING — this task
     # fires on a schedule, not on user action, so an install with no LLM
@@ -2276,10 +2301,12 @@ async def _generate_session_title_suggestions_async(
     # apply the SKIP policy.
     try:
         llm_cfg = await llm()
-    except Exception:
+    except Exception as exc:
         await _mark(
             pst.SKIPPED,
-            "No LLM endpoint is set. An admin sets one in Admin → AI models.",
+            str(exc)
+            if isinstance(exc, (policy.AddonRefused, policy.AddonUnavailable))
+            else "No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
         raise
 

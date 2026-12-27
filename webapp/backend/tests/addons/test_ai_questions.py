@@ -1,0 +1,219 @@
+"""Every use of a campaign's AI is asked about first (#1143, step 2)."""
+
+import ast
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from app.addons import policy
+from app.addons.policy import Question
+from app.models.session import AudioProcessingStatus, LoreGenerationStatus, Session
+from app.services import ai_failure, ai_use, settings_service
+from app.tasks.llm_task import LlmPolicy, llm_task
+from tests.addons.test_questions import NO, asked, refused  # noqa: F401 - fixture
+
+APP = Path(settings_service.__file__).parents[1]
+PICKS = {"get_llm_config", "get_whisper_config", "require_llm_config"}
+ASKS = {"ask", "allowed"}
+
+#: Picks a campaign's model and doesn't ask, and why that is right.
+UNASKED = {
+    # Only says whether there is one.
+    ("routers/campaign_ai.py", "test_campaign_llm"): "a GM checks the settings",
+    ("routers/campaign_ai.py", "test_campaign_asr"): "a GM checks the settings",
+    ("routers/workbench.py", "list_name_styles"): "says whether there is a model",
+    ("services/capability_service.py", "describe_asr"): "says what it can do",
+    ("services/capability_service.py", "describe_llm"): "says what it can do",
+    ("services/settings_service.py", "require_llm_config"): "the picker itself",
+    ("services/sheet_convert.py", "offer"): "says whether there is a model",
+    # Asked by whoever calls it.
+    ("routers/lore.py", "approve_lore_entry"): "approve_lore_proposal asks",
+    ("services/sheet_convert.py", "_ask"): "draft asks",
+    # Part of a run that generate_lore_proposals was allowed to start.
+    ("services/lore_service.py", "generate_session_lore_proposals"): "same run",
+    ("tasks/wiki_tasks.py", "lore_chunk_extract"): "same run",
+    ("tasks/wiki_tasks.py", "lore_deduplicate_extracts"): "same run",
+    ("tasks/wiki_tasks.py", "lore_match_category"): "same run",
+}
+
+
+def uses() -> dict:
+    """``(file, function)`` that picks a model for a campaign: does it ask?"""
+    found = {}
+    for path in sorted(APP.rglob("*.py")):
+        for top in ast.parse(path.read_text()).body:
+            functions = [top] if not isinstance(top, ast.ClassDef) else top.body
+            for function in functions:
+                if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                picks = asks = False
+                for node in ast.walk(function):
+                    if not isinstance(node, ast.Call):
+                        continue
+                    name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                    owner = getattr(getattr(node.func, "value", None), "id", "")
+                    if name in PICKS and (len(node.args) > 1 or node.keywords):
+                        picks = True
+                    if name in ASKS and owner == "ai_use":
+                        asks = True
+                if picks:
+                    key = (path.relative_to(APP).as_posix(), function.name)
+                    found[key] = asks
+    return found
+
+
+def test_every_use_of_a_campaigns_model_is_asked_about():
+    found = uses()
+    assert len(found) > 25, "the search has stopped finding them"
+    silent = {key for key, asks in found.items() if not asks}
+    assert silent == set(UNASKED), "ask with ai_use.ask, or say here why not"
+
+
+# ── The question ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("own", [False, True])
+async def test_what_is_asked(db, campaign, gm_user, asked, own):  # noqa: F811
+    config = SimpleNamespace(campaign_address=own)
+    await ai_use.ask(db, campaign.id, "wiki.draft", config, actor_id=gm_user.id)
+    assert asked == [
+        Question(
+            "ai.run",
+            campaign_id=campaign.id,
+            owner_id=campaign.owner_id,
+            actor_id=gm_user.id,
+            feature="wiki.draft",
+            own_keys=own,
+        )
+    ]
+
+
+async def test_no_model_is_no_question(db, campaign, asked):  # noqa: F811
+    await ai_use.ask(db, campaign.id, "wiki.draft", None)
+    await ai_use.button(db, campaign.id, "wiki.draft", actor_id=None)
+    assert not asked
+
+
+@pytest.mark.parametrize(
+    ("exc", "passing"),
+    [(policy.AddonRefused(NO), False), (policy.AddonUnavailable(), True)],
+)
+async def test_the_person_reads_the_add_ons_own_words(exc, passing):
+    assert ai_failure.words(exc) == str(exc)
+    assert ai_failure.is_passing(exc) is passing
+
+
+# ── Buttons ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def refusing(asked, llm_is_set):  # noqa: F811
+    asked.answer = NO
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "feature"),
+    [
+        (
+            "names/describe",
+            {"kind": "npc", "style": "elf", "name": "Odile"},
+            "names.describe",
+        ),
+        ("workbench/instant_npc/prefetch", {}, "workbench"),
+        ("workbench/instant_npc/draw", {}, "workbench"),
+    ],
+)
+async def test_a_workbench_button(gm_client, campaign, refusing, path, body, feature):
+    empty = patch(
+        "app.services.workbench_pool_service.draw_from_pool",
+        AsyncMock(return_value=None),
+    )
+    with empty:
+        refused(await gm_client.post(f"/api/campaigns/{campaign.id}/{path}", json=body))
+    assert [q.feature for q in refusing] == [feature]
+
+
+async def test_suggesting_wiki_updates(gm_client, confirmed_session, db, refusing):
+    confirmed_session.summary = "They crossed the bridge."
+    await db.flush()
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/lore-proposals/generate"
+    )
+    refused(resp)
+    assert confirmed_session.lore_generation_status is None
+
+
+async def test_trying_a_recording_again(
+    gm_client,
+    failed_audio_session,
+    refusing,
+    tmp_path,
+    monkeypatch,
+    db,
+):
+    monkeypatch.setattr("app.config.settings.audio_temp_dir", str(tmp_path))
+    folder = tmp_path / str(failed_audio_session.id)
+    folder.mkdir()
+    failed_audio_session.audio_file_path = str(folder)
+    await db.flush()
+    resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/retry")
+    refused(resp)
+    assert failed_audio_session.audio_processing_status == AudioProcessingStatus.failed
+
+
+# ── Workers ──────────────────────────────────────────────────────────────────
+
+
+async def test_the_lore_run_is_asked_about_once_and_says_why_not(
+    db, confirmed_session, refusing, same_task_session
+):
+    from app.tasks import wiki_tasks
+
+    confirmed_session.summary = "They crossed the bridge."
+    confirmed_session.lore_generation_status = LoreGenerationStatus.pending
+    await db.flush()
+    await run_task(wiki_tasks.generate_lore_proposals, str(confirmed_session.id))
+    session = await db.get(Session, confirmed_session.id)
+    assert session.lore_generation_status == LoreGenerationStatus.failed
+    assert session.lore_generation_error == NO.detail
+    assert [q.feature for q in refusing] == ["wiki.suggestions"]
+
+
+async def run_task(task, *args) -> None:
+    """A task that calls ``asyncio.run`` itself, in this test's loop."""
+    held = []
+    with patch("asyncio.run", held.append):
+        task.run(*args)
+    for coroutine in held:
+        await coroutine
+
+
+@pytest.mark.parametrize("how", [LlmPolicy.SKIP, LlmPolicy.REQUIRE])
+async def test_background_work_is_left_out_or_says_no(
+    db, campaign, refusing, same_task_session, how
+):
+    reached = AsyncMock()
+
+    @llm_task(task_name="t", subject="campaign", llm=how, feature="wiki.summary")
+    async def body(db, obj, llm):
+        await llm()
+        await reached()
+
+    if how is LlmPolicy.SKIP:
+        await body(str(campaign.id))
+    else:
+        with pytest.raises(policy.AddonRefused):
+            await body(str(campaign.id))
+    reached.assert_not_awaited()
+    assert [q.feature for q in refusing] == ["wiki.summary"]
+
+
+async def test_a_no_costs_the_merge_and_not_the_approval(db, campaign, refusing):
+    config = SimpleNamespace(campaign_address=False)
+    assert not await ai_use.allowed(db, campaign.id, "wiki.merge", config)
+    refusing.answer = KeyError()
+    with pytest.raises(policy.AddonUnavailable):
+        await ai_use.allowed(db, campaign.id, "wiki.merge", config)

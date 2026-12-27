@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import ai_use
 from app.auth.dependencies import require_gm
 from app.database import get_db
 from app.enqueue import enqueue
@@ -200,6 +201,7 @@ async def start_lore_merge(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refused
         )
+    await ai_use.button(db, campaign_id, "wiki.draft", actor_id=current_user.id)
     try:
         draft = await draft_service.start_merge_draft(
             db, entry, other, requested_by=current_user.id
@@ -302,6 +304,7 @@ async def create_lore_draft(
             detail="This page is itself a waiting suggestion. Approve or discard it first.",
         )
 
+    await ai_use.button(db, campaign_id, "wiki.draft", actor_id=current_user.id)
     try:
         if payload.mode in ("expand_backstory", "generate_statblock", "convert_stats"):
             # One-click NPC/creature flesh-out flows are gated to those types.
@@ -431,6 +434,7 @@ async def create_sheet_draft(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="This campaign's game has no stat block to draft.",
         )
+    await ai_use.button(db, campaign_id, "wiki.draft", actor_id=current_user.id)
     try:
         draft = await draft_service.start_generate_statblock_draft(
             db, entry, directives=payload.note, requested_by=current_user.id
@@ -516,7 +520,7 @@ async def iterate_lore_draft(
     entry_id: uuid.UUID,
     draft_id: uuid.UUID,
     payload: LoreDraftIterate,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> LoreDraftResponse:
     """Send the current draft back to the LLM with GM feedback. Returns the draft in 'generating' state."""
@@ -536,6 +540,7 @@ async def iterate_lore_draft(
             detail="Wayside Table can't find that draft. Check the link and try again.",
         )
 
+    await ai_use.button(db, campaign_id, "wiki.draft", actor_id=current_user.id)
     try:
         updated = await draft_service.iterate_draft(
             db, draft, comments=payload.comments
@@ -745,7 +750,7 @@ async def create_lore_append_draft(
 async def regenerate_lore_summary(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Trigger an LLM summary regeneration for a lore entry (GM only)."""
@@ -757,6 +762,6 @@ async def regenerate_lore_summary(
         )
     from app.tasks.wiki_tasks import generate_lore_entry_summary
 
-    await require_llm(db, campaign_id)
+    await require_llm(db, campaign_id, "wiki.summary", current_user)
     await enqueue(generate_lore_entry_summary, str(entry_id))
     return {"status": "queued"}

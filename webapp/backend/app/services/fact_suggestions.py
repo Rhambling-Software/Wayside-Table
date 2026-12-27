@@ -29,6 +29,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.services import ai_use
 from app.models.fact_suggestion import (
     CHANGED,
     PENDING,
@@ -669,6 +670,8 @@ async def suggest_for_session(
             db, campaign_id=session.campaign_id
         )
     except settings_service.LlmNotConfiguredError:
+        return None
+    if not await ai_use.allowed(db, session.campaign_id, "wiki.facts", llm_cfg):
         return None
 
     entries, skipped_cap = await _candidates(db, session, segments)

@@ -709,6 +709,16 @@ class Archive:
         info = self._entries.get(name) if isinstance(name, str) else None
         return None if info is None else info.file_size
 
+    @property
+    def files_size(self) -> int:
+        """What everything but ``data.json`` says it unpacks to. An entry that
+        turns out larger is refused as it is read."""
+        return sum(
+            info.file_size
+            for name, info in self._entries.items()
+            if name != "data.json"
+        )
+
     def fits(self, name: Any) -> bool:
         """Whether entry *name*, at the size it declares, is within what the
         archive has left to unpack. For a file that may be **left out**

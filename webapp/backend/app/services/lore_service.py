@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.services import ai_use
 from app.enqueue import enqueue, off_loop
 from app.models.campaign import Campaign
 from app.models.lore_entry import (
@@ -1271,6 +1272,12 @@ async def approve_lore_proposal(
             ).strip()
             new_body = wiki_text.escape_markers(entry.body or "").strip()
 
+            if existing_body and new_body:
+                # A no costs the merge, never the approval.
+                if not await ai_use.allowed(
+                    db, entry.campaign_id, "wiki.merge", llm_cfg
+                ):
+                    llm_cfg = None
             if existing_body and new_body and llm_cfg is not None:
                 from app.services.lore_writer import merge_lore_entry_body
 
