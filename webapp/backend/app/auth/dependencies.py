@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
+from app.auth import passkeys
 from app.auth.cookies import SESSION_COOKIE
 from app.auth.session import get_session
 from app.config import settings
@@ -20,6 +21,7 @@ from app.middleware.session_cookie import keep_signed_in
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.user import User
+from app.models.user_passkey import UserPasskey
 from app.services import campaign_access, session_service
 
 logger = logging.getLogger(__name__)
@@ -92,6 +94,19 @@ async def get_current_user(
 PROOF_SECONDS = 600
 
 
+async def hold_account(db: AsyncSession, user: User) -> None:
+    """Hold *user*'s row until the caller commits, or 401 if they were signed
+    out everywhere since this request began. A change that gives a new way into
+    the account calls it, so one sent just before can't outlive that."""
+    number = user.session_number
+    await db.refresh(user, with_for_update=True)
+    if user.session_number != number:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your sign-in has expired. Sign in again.",
+        )
+
+
 class ProofNeeded(Exception):
     """This needs proof from the last 10 minutes, and there isn't any. ``ways``
     is how the person can give it."""
@@ -118,14 +133,22 @@ async def proof_needed_handler(_request: Request, exc: ProofNeeded) -> JSONRespo
 async def require_recent_proof(
     cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
-    """Refuse unless this session's person used a code, or signed in again with
+    """Refuse unless this session's person used a code or a passkey, or signed in again with
     the identity provider, in the last 10 minutes.
 
     Someone who can't be sent one isn't asked: they have only an identity
     provider, or this server doesn't email codes.
     """
-    if not settings.signs_in_with_email or not current_user.sign_in_email:
+    ways = []
+    if passkeys.enabled() and await db.scalar(
+        select(UserPasskey.id).where(UserPasskey.user_id == current_user.id).limit(1)
+    ):
+        ways.append("passkey")
+    if settings.signs_in_with_email and current_user.sign_in_email:
+        ways.append("code")
+    if not ways:
         return current_user
     session = await get_session(cookie_token) if cookie_token else None
     if (
@@ -136,8 +159,9 @@ async def require_recent_proof(
         # The provider counts too: whoever took the session of an account from
         # the provider can have added an address of their own, and a code to
         # that one mustn't be the owner's only way to put it right.
-        by_provider = settings.signs_in_with_provider and current_user.oidc_sub
-        raise ProofNeeded(["code", "provider"] if by_provider else ["code"])
+        if settings.signs_in_with_provider and current_user.oidc_sub:
+            ways.append("provider")
+        raise ProofNeeded(ways)
     return current_user
 
 

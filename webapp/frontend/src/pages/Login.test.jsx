@@ -31,6 +31,19 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock("../api/auth.js", () => auth);
 
+const keys = vi.hoisted(() => ({
+  signInWithPasskey: vi.fn(),
+  addPasskey: vi.fn(),
+  notePasskeyOffered: vi.fn(),
+}));
+vi.mock("../api/passkeys.js", () => keys);
+const device = vi.hoisted(() => ({
+  canUsePasskeys: vi.fn(),
+  canOfferInField: vi.fn(),
+  deviceHoldsPasskeys: vi.fn(),
+}));
+vi.mock("../passkeys.js", async () => ({ ...(await vi.importActual("../passkeys.js")), ...device }));
+
 const PROVIDER = { email: false, provider: true, provider_name: "" };
 const EMAIL = { email: true, provider: false, provider_name: "" };
 const BOTH = { email: true, provider: true, provider_name: "Amberwake ID" };
@@ -54,6 +67,12 @@ async function renderLogin(at) {
 }
 
 beforeEach(() => {
+  device.canUsePasskeys.mockReset().mockReturnValue(true);
+  device.canOfferInField.mockReset().mockResolvedValue(false);
+  device.deviceHoldsPasskeys.mockReset().mockResolvedValue(true);
+  keys.signInWithPasskey.mockReset();
+  keys.addPasskey.mockReset();
+  keys.notePasskeyOffered.mockReset().mockResolvedValue(undefined);
   mockNavigate.mockReset();
   mockAuth = { user: null, loading: false };
   // The footer's version is the frame's business and is tested there; left
@@ -351,5 +370,87 @@ describe("Signing in with a code (D421)", () => {
     await enter();
     await screen.findByRole("heading", { name: "This account can’t use codes yet" });
     expect(screen.queryByRole("link", { name: /^Sign in/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("passkeys (#1148)", () => {
+  const WITH = { ...EMAIL, passkeys: true };
+  const DONE = { state: "signed_in", redirect: "/campaigns/7", offer_passkey: false };
+  const cancelled = () => new DOMException("", "NotAllowedError");
+  const assign = vi.fn();
+
+  beforeEach(() => {
+    assign.mockReset();
+    auth.fetchWays.mockResolvedValue(WITH);
+    vi.stubGlobal("location", { ...window.location, assign });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("signs in with one", async () => {
+    keys.signInWithPasskey.mockRejectedValueOnce(cancelled()).mockResolvedValueOnce(DONE);
+    await renderLogin("/login?next=/campaigns/7");
+    await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
+    expect(await screen.findByText("The passkey didn’t sign you in")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/campaigns/7"));
+    expect(keys.signInWithPasskey.mock.calls[1][0]).toBe("/campaigns/7");
+  });
+
+  it("offers the browser's own in the address box, until the button is used", async () => {
+    device.canOfferInField.mockResolvedValue(true);
+    keys.signInWithPasskey.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(DONE);
+    await renderLogin();
+    await waitFor(() => expect(keys.signInWithPasskey).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "email webauthn");
+    const [, box] = keys.signInWithPasskey.mock.calls[0];
+    expect(box.inField).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
+    expect(box.signal.aborted).toBe(true);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/campaigns/7"));
+  });
+
+  it("says when the one picked there is refused", async () => {
+    device.canOfferInField.mockResolvedValue(true);
+    keys.signInWithPasskey.mockRejectedValueOnce(refusal(400, "The passkey didn't sign you in."));
+    await renderLogin();
+    expect(await screen.findByText("The passkey didn’t sign you in")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the server has none", { ...EMAIL, passkeys: false }, true],
+    ["the browser has none", WITH, false],
+  ])("isn't there when %s", async (_why, ways, can) => {
+    auth.fetchWays.mockResolvedValue(ways);
+    device.canUsePasskeys.mockReturnValue(can);
+    await renderLogin();
+    expect(screen.queryByRole("button", { name: "Use a passkey" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "email");
+  });
+
+  async function byCode() {
+    auth.askForCode.mockResolvedValue({ email: "priya@example.com", in_log: false });
+    auth.checkCode.mockResolvedValue({ ...DONE, offer_passkey: true });
+    await renderLogin();
+    await userEvent.type(screen.getByLabelText("Email address"), "priya@example.com{Enter}");
+    await userEvent.type(await screen.findByLabelText("Code"), "48217703{Enter}");
+  }
+
+  it("is offered after a code, and can be put off", async () => {
+    await byCode();
+    expect(await screen.findByRole("heading", { name: "Add a passkey" })).toHaveFocus();
+    expect(keys.notePasskeyOffered).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+    keys.addPasskey.mockRejectedValueOnce(cancelled());
+    await userEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
+    expect(await screen.findByText("The passkey wasn’t added. Try again.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(assign).toHaveBeenCalledWith("/campaigns/7");
+  });
+
+  it("is not offered on a device that can't hold one", async () => {
+    device.deviceHoldsPasskeys.mockResolvedValue(false);
+    await byCode();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/campaigns/7"));
+    expect(keys.notePasskeyOffered).not.toHaveBeenCalled();
   });
 });

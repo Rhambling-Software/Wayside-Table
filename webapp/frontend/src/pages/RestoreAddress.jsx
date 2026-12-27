@@ -51,7 +51,7 @@ export default function RestoreAddress() {
     return (
       <PublicPage head={SIGN_IN}>
         <Banner title="Your address is restored">
-          Sign in with {restore.result.email}. Every device is signed out.
+          Sign in with {restore.result.email}. Every device is signed out, and your passkeys are removed.
         </Banner>
         <div className="row-wrap">
           <Button variant="primary" href="/login">
@@ -65,7 +65,7 @@ export default function RestoreAddress() {
     <PublicPage head={SIGN_IN}>
       <h1>{TITLE}</h1>
       <p className="pub__lead">
-        You’ll sign in with <b>{load.result.email}</b> again, and every device will be signed out.
+        You’ll sign in with <b>{load.result.email}</b> again. Every device will be signed out, and your passkeys will be removed.
       </p>
       <div className="row-wrap">
         <Button variant="primary" busy={restore.busy} onClick={() => restore.run()}>

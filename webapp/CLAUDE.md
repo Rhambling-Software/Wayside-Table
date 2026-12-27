@@ -131,6 +131,7 @@ migration.
 | Model | Table | Notes |
 |---|---|---|
 | `User` | `users` | Unique on `(oidc_sub, oidc_issuer)` (both null without a provider) and on `sign_in_email` (#1148). Has `display_name_override`, `timezone`, `is_admin`, `recap_email_opt_in`. |
+| `UserPasskey` | `user_passkeys` | The public half of a passkey (#1148). Nothing in it is secret. |
 | `Campaign` | `campaigns` | Has `guild_id`, `notification_channel_id` for bot routing; `reminder_offsets_minutes` JSONB. |
 | `CampaignMember` | `campaign_members` | PK is `(campaign_id, user_id)`. Roles: `gm`, `player`. Has `character_sheet_url`. A campaign may have no GM (#644). |
 | `CampaignOwnershipOffer` | `campaign_ownership_offers` | An offer to transfer `campaigns.owner_id` (#644). One open per campaign (partial unique index); expiry is lazy, resolved on read by `ownership_service`. The owner is a campaign property, not a role, and always a member. |
@@ -174,6 +175,11 @@ v3.6.0 also added columns: `sessions.series_id`/`series_occurrence_date`/`update
 - `users.sign_in_email` is the address a code signs in; `users.email` is only what
   the provider or the person gave. Accounts are **never** joined because addresses
   match (D421). Both ways make accounts through `auth/accounts.py`.
+- Passkeys (`routers/passkeys.py`, `auth/passkeys.py`, `user_passkeys`) go with codes
+  and need a host name in `APP_URL`, which is the address they belong to. Each
+  challenge (`qb:passkey:`) belongs to a browser (cookie `qb_passkey`) and a purpose,
+  and works once. Taking an account back removes them all
+  (`services/sign_in_address.py`).
 - Provider flow: `GET /auth/login` → OIDC provider → `GET /auth/callback` →
   session written to Redis → `qb_session` cookie set → redirect to frontend.
 - Cookie: `qb_session`, HttpOnly, SameSite=Lax, Secure (in prod).
@@ -193,7 +199,7 @@ require_membership_manager  # Returns Campaign; "GM or owner" via invite_service
 get_session_for_member   # Returns Session or raises 403/404 (needs session_id path param)
 get_session_for_gm       # Returns Session or raises 403/404 (needs session_id path param)
 require_admin            # Returns User or raises 403
-require_recent_proof     # Needs a code, or a fresh provider sign-in, from the last 10 minutes (#1148); the app asks for one and sends the request again
+require_recent_proof     # Needs a code, a passkey or a fresh provider sign-in, from the last 10 minutes (#1148); the app asks for one and sends the request again
 require_bot_auth         # Validates X-Bot-Key header; raises 401 on mismatch
 ```
 
@@ -211,7 +217,7 @@ Routers are mounted in `main.py`:
 
 | Prefix | Router file | Who uses it |
 |---|---|---|
-| `/auth` | `routers/auth.py`, `sign_in.py` | Browser (OIDC flow, emailed codes) |
+| `/auth` | `routers/auth.py`, `sign_in.py`, `sign_in_address.py`, `passkeys.py` | Browser (OIDC flow, emailed codes, passkeys) |
 | `/api` | `routers/users.py` | Frontend + admin |
 | `/api/campaigns` | `routers/campaigns.py`, `campaign_*.py`, `lore*.py`, `wiki_tools.py`, `ledger.py`, `workbench.py` | Frontend. Routes are matched in the order `main.py` mounts them (`tests/test_routes_resolve.py`, #1669) |
 | `/api` | `routers/sessions.py` | Frontend |
@@ -274,7 +280,7 @@ Every task that sends a notification follows this pattern:
 
 ## Important constraints
 
-- **No local passwords.** People sign in with an emailed code or through OIDC; never store or accept passwords.
+- **No local passwords.** People sign in with an emailed code, a passkey or through OIDC; never store or accept passwords.
 - **No TLS in this codebase.** It's terminated by the external reverse proxy.
 - **All UUIDs, no integer PKs.**
 - **`votes.updated_at` has `server_default` only** — the service layer must set

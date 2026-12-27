@@ -201,7 +201,7 @@ function AddressModal({ target, open, onClose, onDone }) {
       <Form noValidate onSubmit={() => save.run()}>
         <p>
           Check that {name} is the one asking: whoever has the new address can open the account. Wayside Table
-          signs {name} out everywhere{told ? ` and emails ${told}` : ""}.
+          signs {name} out everywhere, removes their passkeys{told ? `, and emails ${told}` : ""}.
         </p>
         <Field
           label="New email address"

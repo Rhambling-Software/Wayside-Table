@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import accounts, codes
+from app.auth import accounts, codes, passkeys
 from app.auth.cookies import SESSION_COOKIE, cookie_options, cookie_secure
 from app.auth.session import create_session
 from app.config import settings
@@ -44,6 +44,7 @@ class WaysOut(BaseModel):
     email: bool
     provider: bool
     provider_name: str
+    passkeys: bool
 
 
 class AskIn(BaseModel):
@@ -70,10 +71,12 @@ class SignInOut(BaseModel):
     """``signed_in`` says where to go. ``name``: there is no account, so ask
     for a name and make one. ``invite``: a new account here needs an invite.
     ``provider``: an account shows this address from the identity provider,
-    and is signed in to that way."""
+    and is signed in to that way. ``offer_passkey``: the first time here with a
+    code, so offer one (section 3)."""
 
     state: Literal["signed_in", "name", "invite", "provider"]
     redirect: str | None = None
+    offer_passkey: bool = False
 
 
 def email_codes_only() -> None:
@@ -125,6 +128,7 @@ async def ways_to_sign_in() -> WaysOut:
         email=settings.signs_in_with_email,
         provider=settings.signs_in_with_provider,
         provider_name=settings.oidc_name.strip(),
+        passkeys=passkeys.enabled(),
     )
 
 
@@ -271,7 +275,10 @@ async def check_code(
         user.last_login_at = datetime.now(timezone.utc)
         await db.commit()
         return await _signed_in(
-            response, user, accounts.landing(None, "", asked.next_url)
+            response,
+            user,
+            accounts.landing(None, "", asked.next_url),
+            offer=user.passkey_offered_at is None,
         )
 
     # Never joined because the addresses match (D421): a provider may let
@@ -350,26 +357,43 @@ async def make_my_account(
         await codes.forget(qb_code)
     except RedisError:
         pass  # It can only make this same account again, which is refused.
-    return await _signed_in(response, user, redirect, is_new=True)
+    return await _signed_in(response, user, redirect, is_new=True, offer=True)
 
 
-async def _signed_in(
-    response: Response, user: User, redirect: str, *, is_new: bool = False
-) -> SignInOut:
+async def sign_in_here(
+    response: Response, user: User, *, by_provider: bool = False
+) -> None:
+    """Start a session in this browser for someone who has just shown who they
+    are."""
     try:
         session_id = await create_session(
-            str(user.id), user.session_number, proved=True
+            str(user.id), user.session_number, proved=True, by_provider=by_provider
         )
     except RedisError:
         raise _unavailable() from None
-    logger.info("login_success", extra={"user_id": str(user.id), "is_new_user": is_new})
     response.set_cookie(
         key=SESSION_COOKIE,
         value=session_id,
         max_age=settings.session_ttl_seconds,
         **cookie_options(),
     )
+
+
+async def _signed_in(
+    response: Response,
+    user: User,
+    redirect: str,
+    *,
+    is_new: bool = False,
+    offer: bool = False,
+) -> SignInOut:
+    await sign_in_here(response, user)
+    logger.info("login_success", extra={"user_id": str(user.id), "is_new_user": is_new})
     response.delete_cookie(
         key=codes.CODE_COOKIE, path="/auth", samesite="lax", secure=cookie_secure()
     )
-    return SignInOut(state="signed_in", redirect=redirect)
+    return SignInOut(
+        state="signed_in",
+        redirect=redirect,
+        offer_passkey=offer and passkeys.enabled(),
+    )

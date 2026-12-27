@@ -175,6 +175,21 @@ def build_address_added_email(*, address: str, since: str) -> tuple[str, str, st
     return "Your Wayside Table account has a new address", html_body, text_body
 
 
+def build_passkey_added_email(name: str) -> tuple[str, str, str]:
+    """To the account's own address, whoever added it (#1148)."""
+    html_body, text_body = render(
+        heading=None,
+        body_html=(
+            f"<p>The passkey “{html.escape(name)}” can now sign in to your "
+            "account.</p>"
+            "<p>If you didn’t add it, remove it in Profile → Signing in, then "
+            "sign out everywhere.</p>"
+        ),
+        footer_html="Wayside Table sends this whenever a passkey is added.",
+    )
+    return "Your Wayside Table account has a new passkey", html_body, text_body
+
+
 class EmailNotificationBackend:
     """Sends HTML notification emails via SMTP.
 

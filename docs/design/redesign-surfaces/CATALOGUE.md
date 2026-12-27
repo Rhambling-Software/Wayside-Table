@@ -3599,9 +3599,12 @@ _Today:_ WikiArticle version history
 | IS-568 | Sign in with an emailed code (#1148, D421): the address, the code, and for a new address the name other people see. It says what else is needed when a new account needs an invite, or when the account belongs to the identity provider | public | #1148; `Login.jsx`; `routers/sign_in.py` | on a server whose `SIGN_IN` is `email` or `both` · also: PUB-1 |
 | IS-569 | Sign-in codes an hour (#1148): the most the whole server emails | administrator | #1148; `AdminEmail.jsx` | in Admin → Email, on a server that emails codes · also: ADMIN-3 |
 | IS-570 | Profile → Signing in (#1148, D421): the ways into the account, changing or adding the address with a code to the new one, and signing out everywhere | everyone, their own account | #1148; `SigningIn.jsx`; `routers/sign_in_address.py` | in Profile · also: HOME-5 |
-| IS-571 | Confirm it’s you (#1148, D421): a code when a change needs one from the last 10 minutes. The change then goes ahead by itself | everyone with a sign-in address | #1148; `ConfirmItsYou.jsx`; `require_recent_proof` | on changing the address, deleting the account, and handing over a campaign or the server |
+| IS-571 | Confirm it’s you (#1148, D421): a code, a passkey or a new sign-in with the provider, when a change needs one from the last 10 minutes. The change then goes ahead by itself | everyone with a sign-in address | #1148; `ConfirmItsYou.jsx`; `require_recent_proof` | on changing the address, deleting the account, and handing over a campaign or the server |
 | IS-572 | Restore this address (#1148, D421): the old address takes the account back for 7 days | public, with the link | #1148; `RestoreAddress.jsx` | from the email about a changed address |
 | IS-573 | Set a new address for someone who has lost theirs (#1148, D421) | administrator | #1148; `AdminUsers.jsx` | in Admin → Users, on a server that emails codes · also: ADMIN-1 |
+| IS-574 | Sign in with a passkey (#1148, D421): the button, and the browser’s own offer in the address box | public | #1148; `Login.jsx`; `routers/passkeys.py` | on the sign-in page, over HTTPS, on a server that emails codes · also: PUB-1 |
+| IS-575 | Add a passkey (#1148, D421): offered once after signing in with a code, on a device that can hold one | everyone, once | #1148; `Login.jsx` `OfferStep` | before the page they were going to |
+| IS-576 | Profile → Signing in → Passkeys (#1148, D421): the list, adding, renaming and removing | everyone, their own account | #1148; `SigningIn.jsx`; `src/passkeys.js` | in Profile · also: HOME-5 |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

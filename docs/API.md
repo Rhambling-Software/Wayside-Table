@@ -146,10 +146,10 @@ How people sign in to this server. Needs no session.
 
 **Response `200`:**
 ```json
-{"email": true, "provider": true, "provider_name": "Amberwake ID"}
+{"email": true, "provider": true, "provider_name": "Amberwake ID", "passkeys": true}
 ```
 
-`provider_name` is `OIDC_NAME`, or empty.
+`provider_name` is `OIDC_NAME`, or empty. `passkeys` is `true` on a server that emails codes and whose `APP_URL` has a name, not an IP address.
 
 ---
 
@@ -173,7 +173,7 @@ Emails a sign-in code, and marks this browser as the one that can use it (`qb_co
 
 **Request body:** `{"code": "4821 7703"}`. Spaces don't matter.
 
-**Response `200`:** `{"state": "...", "redirect": null}`. The code is used up.
+**Response `200`:** `{"state": "...", "redirect": null, "offer_passkey": false}`. The code is used up. `offer_passkey` is `true` with `signed_in` until the person has been offered a passkey once.
 
 | `state` | Meaning |
 |---------|---------|
@@ -210,7 +210,8 @@ How the signed-in user signs in.
   "email": "priya@example.com",
   "confirmed_at": "2026-12-27T18:00:00Z",
   "provider": false,
-  "provider_used_at": null
+  "provider_used_at": null,
+  "by_provider": false
 }
 ```
 
@@ -218,7 +219,7 @@ How the signed-in user signs in.
 
 ### `POST /auth/address/code`, `POST /auth/address`
 
-Sign in with another address from now on, or add a first one. `POST /auth/address/code` with `{"email": "..."}` sends it a code, as `POST /auth/code` does (same limits, same answer and errors). `POST /auth/address` with `{"code": "..."}` uses it, and answers what `GET /auth/address` does. The old address is emailed a link that restores it for 7 days, unless this session confirmed with the identity provider.
+Sign in with another address from now on, or add a first one. `POST /auth/address/code` with `{"email": "..."}` sends it a code, as `POST /auth/code` does (same limits, same answer and errors). `POST /auth/address` with `{"code": "..."}` uses it, and answers what `GET /auth/address` does. The old address is emailed a link that restores it for 7 days, unless this session confirmed with the identity provider (`by_provider`). Then replacing an address takes the account back: earlier restore links stop working, the passkeys are removed, and every other device is signed out.
 
 The first needs a [recent code](#a-recent-code). A code asked for here can't sign anyone in, and only the person who asked can use it.
 
@@ -228,18 +229,36 @@ The first needs a [recent code](#a-recent-code). A code asked for here can't sig
 
 ### `POST /auth/address/restore`
 
-The link in that email. Needs no session. **Request body:** `{"token": "..."}`. Puts the old address back and signs out every device. With `?look=true` it changes nothing.
+The link in that email. Needs no session. **Request body:** `{"token": "..."}`. Puts the old address back, signs out every device and removes the passkeys. Links sent after this one stop working. With `?look=true` it changes nothing.
 
 **Response `200`:** `{"email": "..."}`, the address it puts back. **Errors:** `409` another account signs in with it now; `410` the link has run out, or an administrator has set the address since.
 
 ---
 
+### Passkeys
+
+On a server without them, every one of these answers `404`. Each use starts with options for the browser's `navigator.credentials`, which set `qb_passkey` (an HTTP-only cookie on `/auth`) and work once, for 10 minutes, in that browser. The device must check who the person is (`userVerification: "required"`). `credential` below is what the browser made, in the form its `toJSON()` gives.
+
+| Endpoint | |
+|---|---|
+| `GET /auth/passkeys` | The signed-in user's: `[{"id", "name", "created_at", "last_used_at"}]` |
+| `POST /auth/passkeys/options` | To make one. Needs a [recent code](#a-recent-code). `409` at 20 |
+| `POST /auth/passkeys` | `{"credential", "name"}`. `201` with the passkey. The account's addresses are told. `400` it can't be used, or the name is empty or over 60 characters |
+| `PATCH /auth/passkeys/{id}` | `{"name"}` |
+| `DELETE /auth/passkeys/{id}` | `204`. Needs a [recent code](#a-recent-code) |
+| `POST /auth/passkeys/offered` | `204`. The person has seen the offer made after signing in |
+| `POST /auth/passkey/options` | To sign in. Needs no session |
+| `POST /auth/passkey/check` | `{"credential", "next"}`. Signs in and answers as `POST /auth/code/check` does. `400` for every refusal |
+| `POST /auth/confirm/passkey/options`, `POST /auth/confirm/passkey` | To confirm who the signed-in user is. `{"credential"}` answers `204` |
+
+---
+
 ### A recent code
 
-These need a code used in this session in the last 10 minutes: `POST /auth/address/code`, `DELETE /api/me`, `POST /api/campaigns/{id}/ownership/offer`, `POST /api/admin/server-owner/offers` and `PUT /api/admin/users/{id}/sign-in-address`. Without one they answer `403` with `{"detail": "...", "confirm": true, "ways": ["code"], "provider_name": "..."}`. Signing in with a code counts. When `ways` has `provider` too, so does `GET /auth/login?again=true`, which has the identity provider check who it is again. The provider's ID token must then have an `auth_time`. Someone with no sign-in address isn't asked, nor is anyone on a server that doesn't email codes.
+These need a code or a passkey used in this session in the last 10 minutes: `POST /auth/address/code`, `POST /auth/passkeys/options`, `DELETE /auth/passkeys/{id}`, `DELETE /api/me`, `POST /api/campaigns/{id}/ownership/offer`, `POST /api/admin/server-owner/offers` and `PUT /api/admin/users/{id}/sign-in-address`. Without one they answer `403` with `{"detail": "...", "confirm": true, "ways": ["code"], "provider_name": "..."}`. Signing in with either counts. `ways` lists `passkey` and `code` as the account has them. When `ways` has `provider` too, so does `GET /auth/login?again=true`, which has the identity provider check who it is again. The provider's ID token must then have an `auth_time`. Someone with neither an address nor a passkey isn't asked, nor is anyone on a server that doesn't email codes.
 
 - `POST /auth/confirm/code` emails a code to the user's own address (as `POST /auth/code`; `409` if there is none).
-- `POST /auth/confirm` with `{"code": "..."}` answers `204`. Then send the refused request again.
+- `POST /auth/confirm` with `{"code": "..."}` answers `204`. Then send the refused request again. For a passkey, see [above](#passkeys).
 
 ---
 

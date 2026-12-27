@@ -67,6 +67,7 @@ from app.models.user import (
     User,
 )
 from app.models.user_availability import UserAbsence, UserWeeklyAvailability
+from app.models.user_passkey import UserPasskey
 from app.models.vote import Vote
 from app.services import audit_service
 
@@ -341,6 +342,9 @@ async def delete_user_account(
     )
     counts["weekly_availability"] = await _delete_where(
         db, UserWeeklyAvailability, UserWeeklyAvailability.user_id == uid
+    )
+    counts["passkeys"] = await _delete_where(
+        db, UserPasskey, UserPasskey.user_id == uid
     )
     counts["absences"] = await _delete_where(
         db, UserAbsence, UserAbsence.user_id == uid

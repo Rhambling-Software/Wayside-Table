@@ -72,6 +72,7 @@ from app.models.user_availability import (
     UserWeeklyAvailability as UserWeeklyAvailability,
     UserAbsence as UserAbsence,
 )  # noqa: F401
+from app.models.user_passkey import UserPasskey as UserPasskey  # noqa: F401
 from app.models.session_at_risk_notified import (
     SessionAtRiskNotified as SessionAtRiskNotified,
 )  # noqa: F401

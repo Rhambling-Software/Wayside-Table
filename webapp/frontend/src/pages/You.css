@@ -60,3 +60,11 @@
 .qb-you .sec > h2 + h3 {
   margin-top: var(--sp-3);
 }
+/* On a phone the buttons of a way to sign in go under its name and dates. */
+.qb-ways > li {
+  flex-wrap: wrap;
+}
+.qb-ways .list__main {
+  flex-basis: 14rem;
+  overflow-wrap: anywhere;
+}

@@ -13,7 +13,7 @@ import pytest
 from redis.exceptions import ConnectionError as RedisDown
 from sqlalchemy import func, select
 
-from app.auth import codes
+from app.auth import codes, passkeys
 from app.config import settings
 from app.models.campaign_invite import CampaignInvite
 from app.models.user import User
@@ -51,6 +51,11 @@ class FakeRedis:
     async def get(self, key):
         return self._live(key)
 
+    async def getdel(self, key):
+        value = self._live(key)
+        self.kept.pop(key, None)
+        return value
+
     async def setex(self, key, seconds, value):
         self.kept[key] = (value, self.clock.now + seconds)
 
@@ -78,7 +83,9 @@ def clock():
 @pytest.fixture
 def store(monkeypatch, clock):
     fake = FakeRedis(clock)
-    monkeypatch.setattr(codes, "redis_pool", SimpleNamespace(client=lambda: fake))
+    pool = SimpleNamespace(client=lambda: fake)
+    monkeypatch.setattr(codes, "redis_pool", pool)
+    monkeypatch.setattr(passkeys, "redis_pool", pool)
     monkeypatch.setattr("app.auth.session._redis", lambda: fake)
     return fake
 
@@ -154,7 +161,11 @@ async def test_the_code_signs_in(db, client, posted, store):
     assert code not in str(store.kept) and ADDRESS not in str(list(store.kept))
 
     done = await enter(client, f"{code[:4]} {code[4:]}")
-    assert done.json() == {"state": "signed_in", "redirect": "/campaigns/7"}
+    assert done.json() == {
+        "state": "signed_in",
+        "redirect": "/campaigns/7",
+        "offer_passkey": True,
+    }
     cookie = done.headers.get_list("set-cookie")
     session = next(c for c in cookie if c.startswith("qb_session="))
     assert "HttpOnly" in session and "samesite=lax" in session.lower()
@@ -374,6 +385,7 @@ async def test_a_providers_account_is_never_joined(db, client, posted):
     assert (await confirmed(client, posted)).json() == {
         "state": "provider",
         "redirect": None,
+        "offer_passkey": False,
     }
     assert "qb_session" not in client.cookies
     assert (await make(client)).status_code == 410

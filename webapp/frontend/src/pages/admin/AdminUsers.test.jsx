@@ -374,7 +374,7 @@ describe("a new address for someone locked out (#1148)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Details for Alice" }));
     await userEvent.click(await screen.findByRole("button", { name: "Set a new address" }));
     const dialog = screen.getByRole("dialog", { name: "Set a new address for Alice" });
-    expect(dialog).toHaveTextContent("signs Alice out everywhere and emails alice@example.com.");
+    expect(dialog).toHaveTextContent("signs Alice out everywhere, removes their passkeys, and emails alice@example.com.");
     await userEvent.type(within(dialog).getByLabelText("New email address"), "new@example.com");
     await userEvent.click(within(dialog).getByRole("button", { name: "Set a new address" }));
     expect(signIn.setSignInAddress).toHaveBeenCalledWith("user-2", "new@example.com");

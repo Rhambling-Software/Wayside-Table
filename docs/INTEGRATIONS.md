@@ -12,12 +12,12 @@ player the link before they have an account. Their source is
 
 ## Signing in
 
-People sign in with an emailed code, with your identity provider, or with either. Wayside Table never stores passwords. `SIGN_IN` chooses:
+People sign in with an emailed code or a passkey, with your identity provider, or with either. Wayside Table never stores passwords. `SIGN_IN` chooses:
 
 | `SIGN_IN` | How people sign in |
 | --- | --- |
 | `provider` | Your identity provider only. The default when the OIDC settings are filled in |
-| `email` | A code by email only. The default when all four OIDC settings are blank |
+| `email` | A code by email, or a passkey. The default when all four OIDC settings are blank |
 | `both` | They choose |
 
 Wayside Table doesn't start when `SIGN_IN` names a provider and an OIDC setting is missing.
@@ -42,9 +42,16 @@ docker compose exec backend python -m app.cli sign_in_code --email you@example.c
 
 **Accounts are never joined because their addresses match.** Someone whose account came from your identity provider keeps signing in that way, and is told so if they ask for a code. Once signed in, they can add an address in **Profile → Signing in** and use either.
 
-**Someone who has lost their email** can be given a new address in **Admin → Users**: open their row and choose **Set a new address**. Check who is asking: whoever has the address can open the account. The server's owner can't be given one there. If that is you, make yourself a code with the command above, then change the address in Profile.
+**Someone who has lost their email** can be given a new address in **Admin → Users**: open their row and choose **Set a new address**. Check who is asking: whoever has the address can open the account. Their passkeys are removed. The server's owner can't be given one there. If that is you, make yourself a code with the command above, then change the address in Profile.
 
-`INVITE_CODE` applies to both ways in.
+### Passkeys
+
+A server that emails codes also has passkeys: people sign in with their device's fingerprint, face or PIN. Wayside Table offers one after the first code, and **Profile → Signing in** adds and removes them. There is nothing to set up, but:
+
+- **Browsers need HTTPS** for passkeys (or `localhost`), and `APP_URL` needs a name, not an IP address. Otherwise people aren't offered them.
+- **A passkey belongs to the host name in `APP_URL`.** If you change it, the passkeys stop working. People sign in with a code and add new ones.
+
+`INVITE_CODE` applies to codes and to the provider. A passkey only opens an account that exists.
 
 ### An identity provider (OIDC)
 

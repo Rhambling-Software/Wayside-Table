@@ -71,6 +71,10 @@ class User(Base):
     restore_links_ended: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default="[]"
     )
+    # When a passkey was offered after signing in with a code: once each.
+    passkey_offered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # The last sign-in through the identity provider. ``last_login_at`` is the
     # last of any kind.
     provider_used_at: Mapped[datetime | None] = mapped_column(

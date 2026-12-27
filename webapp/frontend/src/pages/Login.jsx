@@ -1,8 +1,8 @@
 /**
  * Sign in: a page behind the front door (PUB-1; D62, IS-386, D421).
  *
- * What it offers is the server's choice (`/auth/ways`): a code by email, the
- * operator's identity provider, or both. Wayside Table keeps no passwords.
+ * What it offers is the server's choice (`/auth/ways`): a code by email
+ * or a passkey, the operator's identity provider, or both. Wayside Table keeps no passwords.
  *
  * The steps, as drawn in lane1d.html:
  *
@@ -11,6 +11,7 @@
  *   name      the right code, and no account yet: the name other people see
  *   invite    the same, on a server that needs an invite for a new account
  *   provider  the account with this address is signed in to another way
+ *   offer     signed in with a code for the first time here: add a passkey?
  *
  * Nothing before the right code says whether an address has an account.
  *
@@ -28,9 +29,12 @@ import { Banner, Busy, Button, Field, Form, InlineError, useAsync } from "../ui/
 import { CodeEntry, Landing, NotSent, askTrouble, said } from "../components/CodeEntry.jsx";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { askForCode, checkCode, fetchWays, makeAccount } from "../api/auth.js";
+import { ApiError } from "../api/client.js";
+import { addPasskey, notePasskeyOffered, signInWithPasskey } from "../api/passkeys.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { withNext } from "../hooks/useSignInLink.js";
+import { canOfferInField, canUsePasskeys, deviceHoldsPasskeys, deviceName, whyNoPasskey } from "../passkeys.js";
 import { DELETED, EXPIRED, clearSignInReason, peekSignInReason } from "../signInReason.js";
 import { whyNot } from "../utils/plainError.js";
 import { SIGN_IN, pageTitle } from "../vocabulary.js";
@@ -62,11 +66,76 @@ function ProviderButton({ ways, carry, primary }) {
   );
 }
 
-function AskStep({ ways, carry, address, setAddress, ask, again }) {
+/**
+ * Signing in with a passkey: from its button, and from the address box, where
+ * browsers that can offer the ones they have. Only one request to the browser
+ * can be open, so the button's stops the box's.
+ */
+function usePasskey({ on, next, onState }) {
+  const [round, setRound] = useState(0);
+  const inField = useRef(null);
+  const latest = useRef(onState);
+  useEffect(() => {
+    latest.current = onState;
+  });
+  const use = useAsync(async (how) => {
+    if (how?.refused) throw how.refused;
+    const answer = await signInWithPasskey(next, how);
+    latest.current(answer);
+    return true;
+  });
+  const { run } = use;
+
+  useEffect(() => {
+    if (!on) return undefined;
+    const stop = new AbortController();
+    inField.current = stop;
+    canOfferInField()
+      .then((can) => can && !stop.signal.aborted && signInWithPasskey(next, { signal: stop.signal, inField: true }))
+      .then((answer) => answer && latest.current(answer))
+      .catch((error) => {
+        // Closed, replaced or never offered: nobody asked for anything. The
+        // server's refusal is of a passkey somebody picked.
+        if (error instanceof ApiError && error.status === 400) run({ refused: error });
+      });
+    // The server forgets what the box is waiting with after 10 minutes.
+    const renew = setTimeout(() => setRound((n) => n + 1), 9 * 60 * 1000);
+    return () => {
+      clearTimeout(renew);
+      stop.abort();
+    };
+  }, [on, next, round, run]);
+
+  return {
+    ...use,
+    start: async () => {
+      inField.current?.abort();
+      // Then the box can offer them again.
+      if (!(await run())) setRound((n) => n + 1);
+    },
+  };
+}
+
+/** The server's reasons are worth saying. The browser's are "it didn't happen". */
+function PasskeyTrouble({ error }) {
+  if (error instanceof ApiError && error.status !== 400) {
+    return <InlineError>{said(error, "sign you in")}</InlineError>;
+  }
+  return (
+    <Banner kind="warn" title="The passkey didn’t sign you in">
+      Try again, or use a code.
+    </Banner>
+  );
+}
+
+function AskStep({ ways, carry, address, setAddress, ask, again, onState }) {
   const { onField, notSent, other } = askTrouble(ask);
+  const [usable] = useState(() => Boolean(ways.passkeys) && canUsePasskeys());
+  const passkey = usePasskey({ on: usable, next: carry.next, onState });
   return (
     <>
       {notSent && <NotSent />}
+      {passkey.failed && <PasskeyTrouble error={passkey.error} />}
       <h1>{SIGN_IN}</h1>
       {ways.email && (
         <Form noValidate onSubmit={() => ask.run(address)}>
@@ -74,7 +143,7 @@ function AskStep({ ways, carry, address, setAddress, ask, again }) {
             <Field
               label="Email address"
               type="email"
-              autoComplete="email"
+              autoComplete={usable ? "email webauthn" : "email"}
               value={address}
               error={onField}
               onChange={(e) => setAddress(e.target.value)}
@@ -86,7 +155,12 @@ function AskStep({ ways, carry, address, setAddress, ask, again }) {
           </Button>
         </Form>
       )}
-      {ways.email && ways.provider && <div className="signin__or">or</div>}
+      {ways.email && (usable || ways.provider) && <div className="signin__or">or</div>}
+      {usable && (
+        <Button busy={passkey.busy} onClick={passkey.start}>
+          Use a passkey
+        </Button>
+      )}
       {ways.provider && <ProviderButton ways={ways} carry={carry} primary={!ways.email} />}
       {ways.email && <p className="pub__small">To make an account, ask for a code.</p>}
     </>
@@ -198,6 +272,38 @@ function ProviderStep({ email, ways, carry, onOther }) {
   );
 }
 
+/** Once for each account, on a device that can hold one. */
+function OfferStep({ redirect }) {
+  const leave = () => window.location.assign(redirect);
+  const add = useAsync(async () => {
+    await addPasskey(deviceName());
+    leave();
+    return true;
+  });
+  useEffect(() => {
+    notePasskeyOffered().catch(() => {}); // then it is offered once more
+  }, []);
+  return (
+    <>
+      <StepHeading>Add a passkey</StepHeading>
+      <p className="pub__lead">
+        Sign in with this device’s fingerprint, face or PIN instead of a code.
+      </p>
+      {add.failed && (
+        <InlineError>{whyNoPasskey(add.error) ?? said(add.error, "add the passkey")}</InlineError>
+      )}
+      <div className="row-wrap">
+        <Button variant="primary" busy={add.busy} onClick={() => add.run()}>
+          {add.busy ? "Adding…" : "Add a passkey"}
+        </Button>
+        <Button variant="ghost" disabled={add.busy} onClick={leave}>
+          Not now
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export default function Login() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
@@ -206,6 +312,7 @@ export default function Login() {
   const [address, setAddress] = useState("");
   const [sent, setSent] = useState(null);
   const [again, setAgain] = useState(false);
+  const [landing, setLanding] = useState(null);
   const ways = useAsync(fetchWays, { immediate: true });
   const head = step === "name" || step === "invite" ? NEW_ACCOUNT : SIGN_IN;
   useDocumentTitle(pageTitle(head));
@@ -235,10 +342,15 @@ export default function Login() {
     return true;
   });
 
-  const onState = ({ state, redirect }) => {
+  const onState = async ({ state, redirect, offer_passkey: offer }) => {
+    if (state !== "signed_in") return setStep(state);
+    const to = redirect || "/dashboard";
+    if (offer && (await deviceHoldsPasskeys())) {
+      setLanding(to);
+      return setStep("offer");
+    }
     // A full page load: everything asked before now was asked signed out.
-    if (state === "signed_in") window.location.assign(redirect || "/dashboard");
-    else setStep(state);
+    return window.location.assign(to);
   };
   const onOther = () => {
     ask.reset();
@@ -284,6 +396,7 @@ export default function Login() {
       )}
       {step === "code" && <CodeStep {...shared} sent={sent} ask={ask} />}
       {step === "name" && <NameStep {...shared} />}
+      {step === "offer" && <OfferStep redirect={landing} />}
       {step === "invite" && <InviteStep {...shared} />}
       {step === "provider" && <ProviderStep {...shared} />}
     </PublicPage>

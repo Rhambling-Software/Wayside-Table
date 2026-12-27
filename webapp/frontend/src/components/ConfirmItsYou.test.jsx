@@ -8,6 +8,9 @@ import userEvent from "@testing-library/user-event";
 import { ConfirmItsYou } from "./ConfirmItsYou.jsx";
 import { NOT_CONFIRMED, request } from "../api/client.js";
 
+const device = vi.hoisted(() => ({ canUsePasskeys: vi.fn(), readPasskey: vi.fn() }));
+vi.mock("../passkeys.js", () => device);
+
 const json = (status, body) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
 
@@ -17,6 +20,8 @@ let codeAnswer;
 let ways;
 
 beforeEach(() => {
+  device.canUsePasskeys.mockReturnValue(true);
+  device.readPasskey.mockReset().mockResolvedValue({ id: "AQ" });
   calls = [];
   ways = { ways: ["code"], provider_name: "" };
   proved = false;
@@ -30,6 +35,8 @@ beforeEach(() => {
       calls.push(`${init.method} ${path}`);
       if (path === "/auth/confirm/code") return json(200, { email: "priya@example.com", in_log: false });
       if (path === "/auth/confirm") return codeAnswer();
+      if (path === "/auth/confirm/passkey/options") return json(200, { challenge: "AQ" });
+      if (path === "/auth/confirm/passkey") return codeAnswer();
       return proved ? json(200, { done: true }) : json(403, { detail: "Confirm it's you first.", confirm: true, ...ways });
     }),
   );
@@ -97,4 +104,26 @@ it("doesn't offer one to anyone else", async () => {
   change().catch(() => {});
   await screen.findByRole("dialog");
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});
+
+it("takes a passkey instead of a code", async () => {
+  ways = { ways: ["passkey", "code"], provider_name: "" };
+  device.readPasskey.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
+  render(<ConfirmItsYou />);
+  const made = change();
+  expect(await screen.findByText("This change needs a passkey or a new code.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
+  expect(await screen.findByText("The passkey wasn’t used. Try again.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
+  expect(await made).toEqual({ done: true });
+  expect(calls).toContain("POST /auth/confirm/passkey");
+});
+
+it("offers no passkey in a browser without them", async () => {
+  ways = { ways: ["passkey", "code"], provider_name: "" };
+  device.canUsePasskeys.mockReturnValue(false);
+  render(<ConfirmItsYou />);
+  change().catch(() => {});
+  expect(await screen.findByRole("button", { name: "Email me a code" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use a passkey" })).not.toBeInTheDocument();
 });

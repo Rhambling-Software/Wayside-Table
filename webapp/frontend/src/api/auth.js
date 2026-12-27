@@ -36,7 +36,7 @@ export const updateMe = (data) =>
 
 /**
  * How people sign in to this server (#1148): `{ email, provider,
- * provider_name }`. Asked by pages nobody is signed in to yet.
+ * provider_name, passkeys }`. Asked by pages nobody is signed in to yet.
  */
 export const fetchWays = (options = {}) =>
   request("/auth/ways", { ...options, handleUnauthorized: false });
@@ -53,7 +53,7 @@ const codeStep = (path, data) =>
 /** Email a code. `{ email, in_log }`. */
 export const askForCode = (data) => codeStep("/auth/code", data);
 
-/** `{ state: "signed_in" | "name" | "invite" | "provider", redirect }`. */
+/** `{ state: "signed_in" | "name" | "invite" | "provider", redirect, offer_passkey }`. */
 export const checkCode = (code) => codeStep("/auth/code/check", { code });
 
 /** Make the account for the address this browser has just confirmed. */

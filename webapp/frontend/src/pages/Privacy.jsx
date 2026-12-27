@@ -266,8 +266,9 @@ export default function Privacy() {
       <h2>What is kept</h2>
       <ul>
         <li>
-          <b>Your account</b>: the name and email your sign-in provider gives us, your
-          pronouns if you choose to add them, and which campaigns you are in. Your
+          <b>Your account</b>: the name and email you or your sign-in provider gives us, your
+          pronouns if you choose to add them, the names of your passkeys, and which campaigns
+          you are in. Your
           email is shown to the GMs and the owner of the campaigns you are in and to this
           server&apos;s administrators; other players do not see it.
         </li>

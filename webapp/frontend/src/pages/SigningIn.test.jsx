@@ -21,6 +21,17 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../api/signIn.js", () => api);
 
+const keys = vi.hoisted(() => ({
+  fetchPasskeys: vi.fn(),
+  addPasskey: vi.fn(),
+  renamePasskey: vi.fn(),
+  removePasskey: vi.fn(),
+}));
+vi.mock("../api/passkeys.js", () => keys);
+const device = vi.hoisted(() => ({ canUsePasskeys: vi.fn(), deviceName: vi.fn() }));
+vi.mock("../passkeys.js", async () => ({ ...(await vi.importActual("../passkeys.js")), ...device }));
+
+const PHONE = { id: "p1", name: "Priya’s phone", created_at: "2026-12-27T18:00:00Z", last_used_at: null };
 const CODES = { email: "priya@example.com", confirmed_at: "2026-12-27T18:00:00Z", provider: false, provider_used_at: null };
 const PROVIDER = { email: null, confirmed_at: null, provider: true, provider_used_at: "2026-12-26T18:00:00Z" };
 const assign = vi.fn();
@@ -108,5 +119,70 @@ describe("Restore this address", () => {
     draw();
     expect(await screen.findByText("This link has run out")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore this address" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Profile → Signing in → Passkeys", () => {
+  beforeEach(() => {
+    auth.fetchWays.mockResolvedValue({ email: true, provider: false, provider_name: "", passkeys: true });
+    keys.fetchPasskeys.mockResolvedValue([PHONE]);
+    device.canUsePasskeys.mockReturnValue(true);
+    device.deviceName.mockReturnValue("Mac");
+  });
+
+  it("adds one, named after the device", async () => {
+    keys.fetchPasskeys.mockResolvedValue([]);
+    keys.addPasskey
+      .mockRejectedValueOnce(new DOMException("", "InvalidStateError"))
+      .mockResolvedValueOnce({ ...PHONE, name: "Mac" });
+    render(<SigningIn />);
+    expect(await screen.findByText("You have no passkeys.")).toBeInTheDocument();
+    const add = screen.getByRole("button", { name: "Add a passkey" });
+    await userEvent.click(add);
+    expect(await screen.findByText("This device already has a passkey for your account.")).toBeInTheDocument();
+    await userEvent.click(add);
+    expect(await screen.findByText("Mac")).toBeInTheDocument();
+    expect(screen.getByText(/^Added .* · never used$/)).toBeInTheDocument();
+    expect(keys.addPasskey).toHaveBeenLastCalledWith("Mac");
+  });
+
+  it("renames one", async () => {
+    keys.renamePasskey
+      .mockRejectedValueOnce(new ApiError("Enter a name.", 400, {}))
+      .mockResolvedValueOnce({ ...PHONE, name: "Old phone" });
+    render(<SigningIn />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename passkey “Priya’s phone”" }));
+    const field = within(screen.getByRole("dialog", { name: "Rename passkey" })).getByLabelText("Name");
+    await userEvent.clear(field);
+    await userEvent.type(field, "{Enter}");
+    expect(await screen.findByText("Enter a name.")).toBeInTheDocument();
+    await userEvent.type(field, "Old phone{Enter}");
+    expect(await screen.findByText("Old phone")).toBeInTheDocument();
+    expect(keys.renamePasskey).toHaveBeenLastCalledWith("p1", "Old phone");
+  });
+
+  it("removes one, even if it is gone already", async () => {
+    keys.removePasskey.mockRejectedValue(new ApiError("Your account doesn't have that passkey any more.", 404, {}));
+    render(<SigningIn />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove passkey “Priya’s phone”" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove passkey “Priya’s phone”" });
+    expect(within(dialog).getByText(/will need a code to sign in/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove passkey" }));
+    expect(await screen.findByText("You have no passkeys.")).toBeInTheDocument();
+  });
+
+  it("says why a browser can't add one", async () => {
+    device.canUsePasskeys.mockReturnValue(false);
+    render(<SigningIn />);
+    await screen.findByText("Priya’s phone");
+    expect(screen.getByText("This browser can’t add passkeys here.")).toBeInTheDocument();
+  });
+
+  it("isn't there on a server without them", async () => {
+    auth.fetchWays.mockResolvedValue({ email: true, provider: false, provider_name: "", passkeys: false });
+    render(<SigningIn />);
+    await screen.findByText("Email address");
+    expect(screen.queryByText("Passkeys")).not.toBeInTheDocument();
+    expect(keys.fetchPasskeys).not.toHaveBeenCalled();
   });
 });

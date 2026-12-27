@@ -12,12 +12,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import BackgroundTasks
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.user import User
+from app.models.user_passkey import UserPasskey
 from app.notifications.email import (
     build_address_added_email,
     build_address_changed_email,
@@ -92,19 +93,29 @@ def _end_links(user: User, after: float, now: datetime) -> None:
     user.restore_links_ended = [*kept, [after, until]]
 
 
+async def _remove_passkeys(db: AsyncSession, user: User) -> None:
+    """Whoever had the account can have added one, and before they changed the
+    address, so none is trusted once it is taken back."""
+    await db.execute(delete(UserPasskey).where(UserPasskey.user_id == user.id))
+
+
 async def set_by_owner(
     db: AsyncSession, user: User, address: str, *, by_provider: bool = False
 ) -> list[Notice]:
     """The person's own change, after a code to the new address was right.
 
     ``by_provider``: they confirmed who they are with the identity provider, so
-    they may not have the old address. It may be one that somebody else added,
-    so no link gives the account back to it, or to one before it."""
+    they may not have the old address. It may be one that somebody else added.
+    So this takes the account back, as the two below do: no link restores the
+    old address or one before it, every device is signed out, and the passkeys
+    go. The caller signs this one in again."""
     now = datetime.now(timezone.utc)
     provider_email = user.email
     old = await _set(db, user, address, now)
-    if by_provider:
+    if by_provider and old and old != address:
         _end_links(user, 0, now)
+        await _remove_passkeys(db, user)
+        user.session_number += 1
     if old and old != address:
         return [_changed(user, old, now, restore=not by_provider)]
     if not old and provider_email and provider_email.lower() != address:
@@ -116,13 +127,14 @@ async def set_by_owner(
 async def set_by_administrator(
     db: AsyncSession, user: User, address: str
 ) -> list[Notice]:
-    """An administrator's change. Signs out every device, and ends the restore
-    links sent before: whoever has the lost mailbox must not get back in with
+    """An administrator's change. Signs out every device, removes the passkeys
+    and ends the restore links sent before: whoever has the lost mailbox must not get back in with
     one. For the same reason the old address gets no new link."""
     now = datetime.now(timezone.utc)
     provider_email = user.email
     old = await _set(db, user, address, now)
     _end_links(user, 0, now)
+    await _remove_passkeys(db, user)
     user.session_number += 1
     told = old or provider_email
     if told is None or told.lower() == address:
@@ -153,7 +165,7 @@ async def read_restore_link(
 async def restore(
     db: AsyncSession, user: User, address: str, made: datetime
 ) -> list[Notice]:
-    """Put the old address back, and sign out every device.
+    """Put the old address back, sign out every device and remove the passkeys.
 
     Every link made after this one ends. Someone who took the account and moved
     it twice has a link to the address in between. The earlier link always wins,
@@ -161,6 +173,7 @@ async def restore(
     now = datetime.now(timezone.utc)
     replaced = await _set(db, user, address, now)
     _end_links(user, made.timestamp(), now)
+    await _remove_passkeys(db, user)
     user.session_number += 1
     if replaced and replaced != address:
         return [_changed(user, replaced, now, restore=False)]

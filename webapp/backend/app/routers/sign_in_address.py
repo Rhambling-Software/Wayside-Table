@@ -23,7 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import codes
 from app.auth.cookies import SESSION_COOKIE, cookie_secure
-from app.auth.dependencies import get_current_user, require_recent_proof
+from app.auth.dependencies import (
+    get_current_user,
+    hold_account,
+    require_recent_proof,
+)
 from app.auth.session import get_session, prove_session
 from app.config import settings
 from app.database import get_db
@@ -34,6 +38,7 @@ from app.routers.sign_in import (
     CodeIn,
     email_codes_only,
     send_code,
+    sign_in_here,
     typed_address,
     use_code,
 )
@@ -55,6 +60,9 @@ class HowISignIn(BaseModel):
     confirmed_at: datetime | None
     provider: bool
     provider_used_at: datetime | None
+    # This session confirmed with the provider, so changing the address takes
+    # the account back (``sign_in_address.set_by_owner``).
+    by_provider: bool = False
 
 
 class NewAddressIn(BaseModel):
@@ -83,8 +91,14 @@ def _mine(user: User) -> HowISignIn:
 
 
 @router.get("/address", response_model=HowISignIn)
-async def how_i_sign_in(current_user: User = Depends(get_current_user)) -> HowISignIn:
-    return _mine(current_user)
+async def how_i_sign_in(
+    qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    current_user: User = Depends(get_current_user),
+) -> HowISignIn:
+    session = await get_session(qb_session) if qb_session else None
+    mine = _mine(current_user)
+    mine.by_provider = session is not None and session.by_provider
+    return mine
 
 
 # ── Confirming that it's you ──────────────────────────────────────────────────
@@ -177,6 +191,7 @@ async def ask_for_new_address(
 @limiter.limit("20/minute")
 async def use_new_address(
     request: Request,
+    response: Response,
     body: CodeIn,
     tell: BackgroundTasks,
     qb_code: str | None = Cookie(default=None, alias=codes.CODE_COOKIE),
@@ -190,6 +205,8 @@ async def use_new_address(
     asked = await use_code(qb_code, body.code, codes.ADDRESS, str(current_user.id))
     session = await get_session(qb_session) if qb_session else None
     smtp = await settings_service.get_smtp_config(db)
+    await hold_account(db, current_user)
+    number = current_user.session_number
     try:
         notices = await sign_in_address.set_by_owner(
             db,
@@ -205,6 +222,9 @@ async def use_new_address(
     await db.commit()
     await db.refresh(current_user)
     logger.info("sign_in_address_changed", extra={"user_id": str(current_user.id)})
+    if current_user.session_number != number:
+        # Every device was signed out. This is the one that took it back.
+        await sign_in_here(response, current_user, by_provider=True)
     sign_in_address.send(tell, smtp, notices)
     return _mine(current_user)
 
