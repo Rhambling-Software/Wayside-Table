@@ -35,7 +35,8 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``f1555a1b2c3d``, a break at the table, #1555, which
+    the head is now ``a1430b2c3d4e``, what an add-on is told, #1143, which revises
+    ``f1555a1b2c3d``, a break at the table, #1555, which
     revises ``f1775a1b2c3d``, a pairing's own tag for its picture
     links, #1775, which revises ``f1666a1b2c3d``, the schema the models describe, #1666,
     which revises ``f1643a1b2c3d``, when everyone had voted, #1643, which
@@ -60,7 +61,7 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f1555a1b2c3d"]
+    assert list(scripts.get_heads()) == ["a1430b2c3d4e"]
     assert scripts.get_revision("f1555a1b2c3d").down_revision == "f1775a1b2c3d"
     assert scripts.get_revision("f1775a1b2c3d").down_revision == "f1666a1b2c3d"
     assert scripts.get_revision("f1666a1b2c3d").down_revision == "f1643a1b2c3d"
