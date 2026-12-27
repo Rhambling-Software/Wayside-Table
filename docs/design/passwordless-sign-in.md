@@ -1,6 +1,6 @@
 # Signing in without a password
 
-Design for #1148. **For the owner to agree; nothing is built.** Written against
+Design for #1148. **Agreed by the owner on 2026-12-27 (D421); nothing is built.** Written against
 5.5.0. The screens are drawn in the prototype, page 1d.
 
 Decided on 2026-10-12: no passwords, no Discord or Google sign-in. Emailed codes
@@ -144,9 +144,7 @@ existing account. Both need access to the server itself.
 
 Each is its own pull request into `develop/5.6`.
 
-## 11. For the owner
-
-The recommendations. Each is a question on the Questions page (SI1 to SI5).
+## 11. What the owner decided (D421)
 
 1. The email has a code only, no link.
 2. Wayside Table never joins accounts because their addresses match.

@@ -198,7 +198,7 @@
       <button type="button" class="btn btn--sm" data-theme="dark">Dark</button></div>
   </header>
   <p class="intro">You sign in with an 8-digit code from an email, or with a passkey. The rules are in <code>docs/design/passwordless-sign-in.md</code>.</p>
-  <nav class="jump" aria-label="Sections"><a href="#ask">Questions for you</a><a href="#signin">The sign-in page</a><a href="#code">The code</a><a href="#new">A new account</a>
+  <nav class="jump" aria-label="Sections"><a href="#ask">What you decided</a><a href="#signin">The sign-in page</a><a href="#code">The code</a><a href="#new">A new account</a>
     <a href="#passkey">Passkeys</a><a href="#profile">Profile</a><a href="#lost">Getting back in</a><a href="#phone">On a phone</a><a href="#emails">The emails</a><a href="#limits">The limits</a></nav>
   <main data-lane></main>
 </div>
@@ -235,7 +235,7 @@ const code = o => { o = o || {}; return pub('Sign in', `<h1>Enter your code</h1>
   ${field('Code', o.v, { code: true, err: o.err })}${o.dead ? btn('Email me a new code', { primary: true }) : btn('Sign in', { primary: true })}
   <div class="row-wrap">${o.dead ? '' : btn('Email me a new code', { ghost: true, sm: true })}${btn('Use another address', { ghost: true, sm: true })}</div>`); };
 
-screen('ask', 'Questions for you', 'Each line is the recommendation. The reasons and the answer boxes are on the Questions page.', `<ol class="prose">
+screen('ask', 'What you decided', 'On December 27, 2026 (D421).', `<ol class="prose">
   <li>The email has a code only, no link.</li>
   <li>Wayside Table never joins 2 accounts because their addresses match.</li>
   <li>An administrator can set a new address for someone who lost both their email and their passkey.</li>
