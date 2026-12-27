@@ -70,7 +70,7 @@ export default function Deleted() {
   return (
     <Doc className="qb qb-wiki" label={WIKI} title="Deleted articles">
       {restoreError && (
-        <Banner kind="warn" title="Wayside Table couldn’t put that page back">
+        <Banner kind="warn" title="Wayside Table couldn’t restore that page">
           {restoreError}
         </Banner>
       )}
@@ -106,7 +106,7 @@ export default function Deleted() {
                   onClick={(e) => handleRestore(entry, e.currentTarget)}
                   busy={restoring === entry.id}
                 >
-                  Put it back
+                  Restore
                 </Button>
               </span>
             </li>

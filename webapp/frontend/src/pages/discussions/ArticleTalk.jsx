@@ -126,7 +126,7 @@ export default function ArticleTalk() {
         entryId={entryId}
         active="talk"
         talk={talk}
-        history={gm || entry.viewer_owner_role === "primary"}
+        history={gm || Boolean(entry.can_edit)}
         routed={routed}
       />
       <TalkTab campaignId={campaignId} about={{ kind: "wiki", id: entryId }} noun="article" routed={routed} />

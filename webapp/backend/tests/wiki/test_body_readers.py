@@ -39,6 +39,7 @@ PAGE_TEXT_RAW = {
     ("services/draft_service.py", "_table_view", "entry"): "the table's view",
     ("routers/lore.py", "get_lore_section", "entry"): "rendered for the reader",
     ("services/wiki_feed.py", "reader_view", "page"): "rendered for the reader",
+    ("routers/lore_history.py", "_cut", "source"): "rendered for the reader",
     ("services/shelf_service.py", "_lore_snapshot", "entry"): "the table's view",
     ("services/lore_service.py", "enqueue_lore_entry_summary", "entry"): (
         "the table's view, to decide there is anything to summarise"

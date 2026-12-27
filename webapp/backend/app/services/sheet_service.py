@@ -2056,7 +2056,7 @@ async def restore(
     if version.system_id is not None and version.system_id != ctx.sheet.system_id:
         raise SheetError(
             "That version is from before this sheet was converted to another "
-            "game's. It is kept, but can't be put back onto this sheet.",
+            "game's. It is kept, but can't be restored onto this sheet.",
             409,
         )
     before = await resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
@@ -2068,7 +2068,7 @@ async def restore(
         # back onto the definition it had then, which only a GM may decide.
         if not ctx.access.can_upgrade:
             raise SheetError(
-                "Only a GM can put back a version from a different version of the rules.",
+                "Only a GM can restore a version from a different version of the rules.",
                 403,
             )
         then = await defs.ref_for_version(
@@ -2131,7 +2131,7 @@ async def restore(
     )
     await _hold_level(db, change)
     resolved, evaluation = await _save(
-        db, ctx, change, kind="restore", summary=f"Put back version {version.number}"
+        db, ctx, change, kind="restore", summary=f"Restored version {version.number}"
     )
     from app.services import sheet_levelup
 

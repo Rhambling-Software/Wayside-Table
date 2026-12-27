@@ -93,9 +93,12 @@ __all__ = [
     "Section",
     "WikiTextError",
     "append_gm_note",
+    "as_read",
     "blocks_visible",
     "check_writable",
+    "compare_cost",
     "compose_legacy",
+    "equal_runs",
     "escape_markers",
     "header_for",
     "line_blocks",
@@ -439,6 +442,22 @@ def gm_block_text(text: str | None) -> str:
     return "\n".join(out).strip()
 
 
+_BLANK_LINES = re.compile(r"\n(?:[ \t]*\n){2,}")
+
+
+def as_read(text: str | None, viewer: Viewer, roster: Roster | None = None) -> str:
+    """:func:`render_for`, for telling whether two versions differ to *viewer*.
+
+    A block they are outside can leave the blank lines that were around it.
+    Those draw as nothing, but compared as they are they say something was
+    there (#1825), so for anyone but a GM a run of them counts as one.
+    """
+    rendered = render_for(text, viewer, roster)
+    if viewer.is_gm:
+        return rendered
+    return _BLANK_LINES.sub("\n\n", rendered).strip("\n")
+
+
 def strip_markers(text: str | None) -> str:
     """A rendered text without its marker lines: for a search haystack, an
     excerpt, or a prompt, where ``:::for Ossian Vale`` is not prose."""
@@ -515,7 +534,7 @@ def check_writable(
 _COMPARE_BUDGET = 5_000_000
 
 
-def _compare_cost(old: list[str], new: list[str]) -> int:
+def compare_cost(old: list[str], new: list[str]) -> int:
     """The most steps the longest-match search could take over these lines."""
     counts = Counter(new)
     pairs = sum(counts[line] for line in old)
@@ -554,7 +573,7 @@ def _unique_anchors(old: list[str], new: list[str]) -> list[tuple[int, int]]:
     return out
 
 
-def _equal_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int]]:
+def equal_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int]]:
     """The runs of lines *old* and *new* share, in order, as (place in *old*,
     place in *new*, length).
 
@@ -562,7 +581,7 @@ def _equal_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int]]:
     line by line is first split at the lines it holds only once; a stretch still
     too large after that counts as rewritten.
     """
-    if _compare_cost(old, new) <= _COMPARE_BUDGET:
+    if compare_cost(old, new) <= _COMPARE_BUDGET:
         matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
         return [(m.a, m.b, m.size) for m in matcher.get_matching_blocks() if m.size]
     runs: list[tuple[int, int, int]] = []
@@ -586,7 +605,7 @@ def _equal_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int]]:
         i2, j2 = i2 - tail, j2 - tail
         if i1 < i2 and j1 < j2:
             a, b = old[i1:i2], new[j1:j2]
-            cost = _compare_cost(a, b)
+            cost = compare_cost(a, b)
             if cost <= budget:
                 budget -= cost
                 matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
@@ -615,7 +634,7 @@ def _position_map(old: list[str], new: list[str]) -> list[int]:
     what replaced it; the place just before a change stays before it."""
     where = [0] * (len(old) + 1)
     i = j = 0
-    for at, to, size in [*_equal_runs(old, new), (len(old), len(new), 0)]:
+    for at, to, size in [*equal_runs(old, new), (len(old), len(new), 0)]:
         if at > i:
             where[i] = j
             for p in range(i + 1, at + 1):

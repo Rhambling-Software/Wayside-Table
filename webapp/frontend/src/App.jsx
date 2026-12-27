@@ -147,6 +147,8 @@ const WikiGroupPage = lazy(() => import("./pages/wiki/Group.jsx"));
 // (WIKI-3, WIKI-5, WIKI-17, WIKI-18, lane 8 PR P2, #734).
 const WikiArticlePage = lazy(() => import("./pages/wiki/Article.jsx"));
 const WikiHistoryPage = lazy(() => import("./pages/wiki/History.jsx"));
+const WikiComparePage = lazy(() => import("./pages/wiki/HistoryCompare.jsx"));
+const WikiVersionPage = lazy(() => import("./pages/wiki/HistoryVersion.jsx"));
 // A character's or a creature's sheet, read (lane 11 PR 9, #737, WIKI-19).
 const SheetPage = lazy(() => import("./pages/sheet/SheetPage.jsx"));
 // Start a character (lane 11 PR 15, #737, WIKI-19): from Members, or carried on.
@@ -542,6 +544,8 @@ export const routes = createRoutesFromElements(
         <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiEditorPage key="edit" />} />
         <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftPage />} />
         <Route path="/campaigns/:id/wiki/:entryId/history" element={<WikiHistoryPage />} />
+        <Route path="/campaigns/:id/wiki/:entryId/history/compare" element={<WikiComparePage />} />
+        <Route path="/campaigns/:id/wiki/:entryId/history/:versionId" element={<WikiVersionPage />} />
         <Route path="/campaigns/:id/wiki/:entryId/sheet" element={<SheetPage />} />
         <Route path="/campaigns/:id/wiki/:entryId/sheet/level-up" element={<LevelUp />} />
         <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticlePage />} />

@@ -807,6 +807,32 @@ async def _with_infobox(
         )
 
 
+async def _article_links(db, campaign_id, entry_out, viewer, names) -> list[dict]:
+    """What each name in the body and the facts means to this reader (D296),
+    then the pages a fact links to by id that they may open, once each."""
+    rows = await wiki_links.links_for(
+        db,
+        campaign_id,
+        "\n\n".join(
+            [
+                entry_out.text or "",
+                *(
+                    str(f.get("value") or "")
+                    for f in entry_out.sidebar_fields or []
+                    if isinstance(f, dict)
+                ),
+            ]
+        ),
+        viewer,
+        names,
+    )
+    have = {r.get("entry_id") for r in rows if r.get("state") == "page"}
+    for row in await wiki_links.fact_links(db, viewer, entry_out.sidebar_fields, names):
+        if row["entry_id"] not in have:
+            rows.append(row)
+    return rows
+
+
 def _legacy_view(entry, reader: _PageReader, stored_text: str | None = None):
     """``(text, split)``: the page's text as *reader* reads it, and the old
     page's three boxes read out of it."""

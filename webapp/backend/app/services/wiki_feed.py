@@ -152,7 +152,7 @@ def reader_view(
         # Beside a name kept from a player, the old pronouns say as much as
         # the name would.
         (page.pronouns if viewer.is_gm else entry.pronouns) or None,
-        wiki_text.render_for(page.body, viewer, roster),
+        wiki_text.as_read(page.body, viewer, roster),
         _items_as_read(viewer, page.sidebar_fields, entry),
         _items_as_read(viewer, page.timeline_events, entry),
     )

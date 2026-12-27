@@ -309,7 +309,7 @@ export default function ReviewVoices({ session, members, onChanged }) {
         >
           <p className="voices__ask">
             Wayside Table writes a new summary with the names you choose. The current summary stays in Versions, and
-            you can put it back.
+            you can restore it.
           </p>
         </Modal>
       </>

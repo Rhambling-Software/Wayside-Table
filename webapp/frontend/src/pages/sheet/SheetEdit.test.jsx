@@ -594,11 +594,11 @@ describe("versions (D69, D74)", () => {
     expect(items[2]).toHaveTextContent(/imported/);
     // The newest is the sheet as it is; the rest can be put back.
     expect(within(items[0]).queryByRole("button")).toBeNull();
-    await userEvent.click(within(items[1]).getByRole("button", { name: /^Put back/ }));
+    await userEvent.click(within(items[1]).getByRole("button", { name: /^Restore/ }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("kept as a version");
     expect(sheets.restoreSheetVersion).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Put back" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(sheets.restoreSheetVersion).toHaveBeenCalledWith("campaign-1", SHEET_ID, "v2", 3));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -611,8 +611,8 @@ describe("versions (D69, D74)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "More" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Versions" }));
     const panel = await screen.findByRole("region", { name: /^Versions/ });
-    await userEvent.click((await within(panel).findAllByRole("button", { name: /^Put back/ }))[0]);
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Put back" }));
+    await userEvent.click((await within(panel).findAllByRole("button", { name: /^Restore/ }))[0]);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(sheets.fetchSheetVersions).toHaveBeenCalledTimes(2));
     expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
   });
@@ -638,8 +638,8 @@ describe("versions (D69, D74)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "More" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Versions" }));
     const items = await within(await screen.findByRole("region", { name: /^Versions/ })).findAllByRole("listitem");
-    await userEvent.click(within(items[1]).getByRole("button", { name: /^Put back/ }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Put back" }));
+    await userEvent.click(within(items[1]).getByRole("button", { name: /^Restore/ }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Restore" }));
     expect(await screen.findByText("This sheet changed somewhere else.")).toBeInTheDocument();
   });
 

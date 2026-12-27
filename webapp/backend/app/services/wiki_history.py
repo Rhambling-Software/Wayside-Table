@@ -9,12 +9,17 @@ open to them earlier still.
 Versions from before the audience was recorded have none. One counts as shared
 with a reader only when something shows they already had the page: they made it,
 or they had edited it by then.
+
+:func:`pages` turns those versions into the History a reader is shown (#1825):
+the page now and each page it was, with who saved it and when.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Hashable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
@@ -70,4 +75,88 @@ def version_title(viewer: Viewer, version: LoreEntryVersion, entry: LoreEntry) -
     return version.title if version.title.casefold() in names else now
 
 
-__all__ = ["readable_versions", "version_title", "was_outside"]
+NOW = "now"
+"""The id of the page as it is, which has no version row of its own."""
+
+
+@dataclass
+class Page:
+    """The page as it was between two saves, or as it is now."""
+
+    id: str
+    source: LoreEntry | LoreEntryVersion
+    saved_at: datetime | None
+    saved_by: uuid.UUID | None
+    ids: frozenset[str]
+    """Every version that reads the same to this reader. ``id`` is the newest."""
+    first: bool = False
+    """The page as it was made."""
+    shared: bool = False
+    """The page as it was when it was shared with this reader."""
+    same_as: Page | None = None
+    """The newest earlier page that reads the same: a restore."""
+
+
+def pages(
+    viewer: Viewer,
+    versions: Sequence[LoreEntryVersion],
+    entry: LoreEntry,
+    view: Callable[[LoreEntry | LoreEntryVersion], Hashable],
+) -> list[Page]:
+    """The page's History for *viewer*, newest first. *versions* is all of the
+    page's, newest first, and *view* what this reader sees of one, as something
+    to compare.
+
+    A version row is the page **before** a save, and carries that save's author
+    and time. So the page that save made is the next newer row (or the page
+    now), and the oldest row is the page as it was made.
+
+    Saves that changed nothing *viewer* can see aren't told: pages in a row
+    that read the same are one, saved when it first read so.
+    """
+    readable = readable_versions(viewer, versions, entry)
+    sources: list[LoreEntry | LoreEntryVersion] = [entry, *readable]
+    out: list[Page] = []
+    looks: list[Hashable] = []
+    for i, source in enumerate(sources):
+        look = view(source)
+        page_id = NOW if i == 0 else str(source.id)
+        first = shared = False
+        if i < len(versions):
+            saved_at, saved_by = versions[i].created_at, versions[i].edited_by
+            if i == len(readable):
+                # The last this reader may have. If the one before is known to
+                # have been closed to them, this save is the one that shared it.
+                # Otherwise nothing is known about it that is theirs to know.
+                shared = True
+                if not was_outside(viewer, versions[i], entry):
+                    saved_at = saved_by = None
+        else:
+            first = True
+            saved_at, saved_by = entry.created_at, entry.created_by
+        if looks and looks[-1] == look:
+            held = out[-1]
+            held.saved_at, held.saved_by = saved_at, saved_by
+            held.ids |= {page_id}
+            held.first, held.shared = first, shared
+            continue
+        looks.append(look)
+        out.append(
+            Page(
+                id=page_id,
+                source=source,
+                saved_at=saved_at,
+                saved_by=saved_by,
+                ids=frozenset({page_id}),
+                first=first,
+                shared=shared,
+            )
+        )
+    newest: dict[Hashable, Page] = {}
+    for page, look in zip(reversed(out), reversed(looks), strict=True):
+        page.same_as = newest.get(look)
+        newest[look] = page
+    return out
+
+
+__all__ = ["NOW", "Page", "pages", "readable_versions", "version_title", "was_outside"]

@@ -28,7 +28,7 @@ export default {
           </Button>
           <Button size="sm">Try again</Button>
           <Button size="sm" variant="ghost">
-            Put back
+            Restore
           </Button>
         </div>
       ),

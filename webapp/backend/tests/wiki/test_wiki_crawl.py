@@ -447,6 +447,11 @@ async def _walk(api, world, who: str, pages: dict) -> tuple[str, dict]:
             continue
         entry_id = pages[key]["id"]
         urls.append(f"/api/campaigns/{cid}/lore/{entry_id}/versions")
+        history = f"/api/campaigns/{cid}/lore/{entry_id}/history"
+        rows = (await api(who, "GET", history)).json().get("versions", [])
+        urls.append(history)
+        for row in rows:
+            urls += [f"{history}/{row['id']}", f"{history}/compare?before={row['id']}"]
         response = await api(who, "GET", f"/api/campaigns/{cid}/lore/{entry_id}")
         status[key] = response.status_code
         urls.append(f"/api/campaigns/{cid}/lore/{entry_id}")

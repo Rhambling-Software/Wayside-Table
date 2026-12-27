@@ -65,6 +65,7 @@ import { WikiText } from "../../wiki/WikiText.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
 import { Picture } from "../../wiki/Picture.jsx";
 import { HAS_PRONOUNS, infoboxRows } from "../../wiki/infobox.js";
+import { linkResolver } from "../../wiki/linkResolver.js";
 import { mapHref, mapImageUrl, mapThumbUrl } from "../../api/maps.js";
 import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
@@ -254,7 +255,7 @@ function WorldWhen({ definition, event }) {
   return <div className="list__sub tl__when">{w.age ? <em>{w.text}</em> : w.text}</div>;
 }
 
-function Timeline({ campaignId, events }) {
+export function Timeline({ campaignId, events }) {
   const dated = Boolean(events?.some((e) => e.world_date));
   const cal = useAsync(() => fetchCalendar(campaignId));
   const { run: loadCal } = cal;
@@ -361,7 +362,7 @@ function InfoValue({ row, links, campaignId }) {
 }
 
 /** The page's name in a bar, its kind, the picture or map with a caption, then the facts that are filled (#1279, D319 to D322). */
-function Infobox({ campaignId, entry, typeLabel, isGm, links }) {
+export function Infobox({ campaignId, entry, typeLabel, isGm, links }) {
   const rows = infoboxRows(entry);
   const name = displayTitle(entry);
   const caption = entry.image_caption || "";
@@ -560,17 +561,10 @@ export default function Article() {
   // A quest is a page kind of its own (lane 8 PR 4), made from the quest log
   // rather than picked from the new page's kinds, so it isn't in that list.
   const typeLabel = ENTRY_TYPE_LABELS[entry.entry_type] ?? (entry.entry_type === "quest" ? "Quest" : entry.entry_type);
-  const canHistory = isGm || entry.viewer_owner_role === "primary";
+  // Whoever may edit the page has its History (D69), as the server answers.
+  const canHistory = isGm || Boolean(entry.can_edit);
 
-  const resolveLink = (title) => {
-    const l = (links ?? []).find((x) => x.title.toLowerCase() === title.toLowerCase());
-    if (!l) return null;
-    if (l.state === "page") return { kind: "page", href: `/campaigns/${campaignId}/wiki/${l.entry_id}` };
-    if (l.state === "wanted") return { kind: "wanted", title: l.title };
-    // D72: a name two pages share opens the page that lists both.
-    if (l.state === "name") return { kind: "page", href: `/campaigns/${campaignId}/wiki/name/${encodeURIComponent(l.title)}` };
-    return null; // "plain": text
-  };
+  const resolveLink = linkResolver(campaignId, links);
 
   return (
     <Doc

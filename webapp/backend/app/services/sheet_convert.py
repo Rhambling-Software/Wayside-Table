@@ -94,7 +94,7 @@ AI_DOWN = "The AI could not convert this sheet. Nothing has changed. Try again."
 AI_UNREADABLE = "The AI's answer could not be read. Nothing has changed. Try again."
 REPLACE_FIRST = (
     "Converting replaces this page's {old} sheet with a {new} one. The {old} "
-    "sheet stays in its history, but can't be put back onto the new one. "
+    "sheet stays in its history, but can't be restored onto the new one. "
     "Confirm to go on."
 )
 LOCKS_LOST = (

@@ -167,7 +167,7 @@ export function ProcessAgainQuestion({ open, minutes, busy, error, onKeep, onGo 
     >
       <p>
         It makes a new transcript and summary from the recording. The current transcript and summary are kept as
-        versions you can put back.
+        versions you can restore.
       </p>
       <p>{processAgainTakes(minutes)}</p>
       {error && (

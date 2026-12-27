@@ -3589,11 +3589,12 @@ _Today:_ WikiArticle version history
 |---|---|---|---|---|
 | API-007 | One-click revert a wiki entry to an earlier version (server snapshots the current state first, so the revert is itself undoable, and restores the sidebar/timeline JSON structurally) (`POST /api/campaigns/{id}/lore/{entry_id}/versions/{version_id}/restore`) | GM | `campaigns.py:3621`. **Not dead code, but not called either**: `WikiArticle.jsx`'s "Restore to version" button (`handleRestoreVersion`, `pages/WikiArticle.jsx:1542`) reimplements this client-side as a plain `PATCH .../lore/{entry_id}` built from the old version's fields, so the dedicated restore endpoint — with its "restoring is itself a version" guarantee — is never actually reached |  |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-050 | Version history: side-by-side comparison, restore an old version | member/GM | #593 | — |
+| IS-566 | History as lane 6m drew it (#1825, D419): each row says what its save changed, worked out from what the reader can see; **Read** opens a version as the page it was, with older and newer; **Compare** shows what changed between any two versions in one column (words, facts, timeline, "The stat block changed"); **Restore** while reading or comparing, at once, with Undo on the list. In place of IS-050's side by side | who may edit the page; Restore is the GM's and a character's own player's | #1825; `History.jsx`, `HistoryVersion.jsx`, `HistoryCompare.jsx`; `lore_history.py` | loading; didn't load; no earlier versions; GMs only (a GM's row); first shared with you; the same; not this reader's; changed while reading (Restore refused) |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

@@ -103,7 +103,7 @@ A character linked on Members can go to and from Foundry (Pathfinder 2e).
 - **If the build changes in Foundry** (a level-up, a new feat or item), the sheet
   says **Foundry’s build differs**. **See what’s different** lists the changes,
   and **Update from Foundry** brings them in as a new version of the sheet,
-  which you can put back.
+  which you can restore.
 - **A character already in both places**, like one you made by hand in
   Foundry, asks once which version should be used: **Keep Wayside Table’s**
   (update Foundry to match) or **Keep Foundry’s** (update the sheet to match).

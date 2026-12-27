@@ -108,7 +108,7 @@ test.describe("J8 — Link it on Wiki health (#1157)", () => {
       const section = page.getByRole("heading", { name: /Unlinked mentions/ }).locator("xpath=ancestor::section");
       await activate(project, section.getByRole("button", { name: `Link it: ${targetTitle} in ${second.title}` }));
       await activate(project, section.getByRole("button", { name: `Undo: linked in ${second.title}` }));
-      await expect(section.getByText("Put back.")).toBeVisible();
+      await expect(section.getByText("Undone.")).toBeVisible();
       const now = await api(page, "GET", `/api/campaigns/${campaignId}/lore/${second.id}`);
       expect(now.entry.body).toBe(`Again to ${targetTitle}.`);
     } finally {

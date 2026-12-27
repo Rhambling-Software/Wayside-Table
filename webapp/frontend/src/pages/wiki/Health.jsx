@@ -325,14 +325,14 @@ export default function Health() {
     mark(setUndoing, key, true);
     try {
       await restoreLoreVersion(campaignId, u.from.id, line.undo.versionId, { ifVersionId: line.undo.pageVersionId });
-      setLines((prev) => ({ ...prev, [key]: { ...line, linked: false, text: "Put back.", undo: null } }));
+      setLines((prev) => ({ ...prev, [key]: { ...line, linked: false, text: "Undone.", undo: null } }));
     } catch (e) {
       const text =
         e?.status === 409
           ? `${u.from.title} has changed since. See its History.`
           : e?.status === 404
             ? "That page is gone."
-            : "Not put back. Try again.";
+            : "Not undone. Try again.";
       setLines((prev) => ({
         ...prev,
         [key]: { ...line, linked: false, text, undo: e?.status === 409 || e?.status === 404 ? null : line.undo },
@@ -387,14 +387,14 @@ export default function Health() {
     mark(setBringUndoing, p.id, true);
     try {
       await restoreLoreVersion(campaignId, p.id, line.undo.versionId, { ifVersionId: line.undo.pageVersionId });
-      setBrought((prev) => ({ ...prev, [p.id]: { ...line, done: null, text: "Put back.", undo: null } }));
+      setBrought((prev) => ({ ...prev, [p.id]: { ...line, done: null, text: "Undone.", undo: null } }));
     } catch (e) {
       const text =
         e?.status === 409
           ? `${p.title} has changed since. See its History.`
           : e?.status === 404
             ? "That page is gone."
-            : "Not put back. Try again.";
+            : "Not undone. Try again.";
       setBrought((prev) => ({
         ...prev,
         [p.id]: { ...line, done: null, text, undo: e?.status === 409 || e?.status === 404 ? null : line.undo },

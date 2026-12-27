@@ -262,14 +262,14 @@ export function DeletedBanner({ campaignId, entry, onUndo }) {
   const undo = useAsync(onUndo);
   return (
     <Banner kind="info" title={`${entry.title} is in Deleted articles`}>
-      It is gone for good unless you put it back.
+      It is gone for good unless you restore it.
       <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
         <Button id={undoId} busy={undo.busy} onClick={() => undo.run()}>Undo</Button>
         <Link className="btn btn--ghost" to={`/campaigns/${campaignId}/wiki/deleted`}>
           Deleted articles
         </Link>
       </div>
-      {undo.failed && <InlineError>Wayside Table couldn’t put it back. It is still in Deleted articles.</InlineError>}
+      {undo.failed && <InlineError>Wayside Table couldn’t restore it. It is still in Deleted articles.</InlineError>}
     </Banner>
   );
 }

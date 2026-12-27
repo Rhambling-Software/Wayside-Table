@@ -4,10 +4,10 @@
  *
  * Every text the summary has held, newest first — "Versions · 3 · any can be
  * put back" — each saying what made it and when: "Rewritten after two
- * corrections · Mon, Sep 15", "Your edit", "From the recording", "Put back".
- * The one showing says so; any other can be put back, which asks first
+ * corrections · Mon, Sep 15", "Your edit", "From the recording", "Restored".
+ * The one showing says so; any other can be restored, which asks first
  * (SE-068) and is itself reversible, because the version it replaces stays
- * in the list. Put back carries the session's #403 token, so a summary
+ * in the list. A restore carries the session's #403 token, so a summary
  * changed somewhere else since this page read it is never overwritten unseen.
  */
 
@@ -49,7 +49,7 @@ export default function SummaryVersions({ read, session, me, running, onPutBack 
           ›
         </span>
         <span className="log__sum">Versions</span>
-        <span className="log__sub">{n === 1 ? "1 · the only one so far" : `${n} · any can be put back`}</span>
+        <span className="log__sub">{n === 1 ? "1 · the only one so far" : `${n} · any can be restored`}</span>
       </summary>
       <div className="log__body">
         <ul className="list">
@@ -72,7 +72,7 @@ export default function SummaryVersions({ read, session, me, running, onPutBack 
                       setAsking(v);
                     }}
                   >
-                    Put this one back
+                    Restore this version
                   </Button>
                 )}
               </span>

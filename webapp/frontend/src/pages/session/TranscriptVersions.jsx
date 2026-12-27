@@ -2,7 +2,7 @@
  * The transcript's Versions (#1491), beside the summary's (`SummaryVersions`).
  *
  * The last five texts the transcript has held, newest first — "Versions · 3 ·
- * any can be put back" — each saying what made it and when: "From the
+ * any can be restored" — each saying what made it and when: "From the
  * recording", "Your edit", "Put back", "A member’s lines removed". The one
  * showing says so; any other can be put back, which asks first and is itself
  * reversible, because the version it replaces stays in the list (until five
@@ -44,7 +44,7 @@ export default function TranscriptVersions({ read, session, me, processing, onPu
           ›
         </span>
         <span className="log__sum">Transcript versions</span>
-        <span className="log__sub">{n === 1 ? "1 · the only one so far" : `${n} · any can be put back`}</span>
+        <span className="log__sub">{n === 1 ? "1 · the only one so far" : `${n} · any can be restored`}</span>
       </summary>
       <div className="log__body">
         <ul className="list">
@@ -67,7 +67,7 @@ export default function TranscriptVersions({ read, session, me, processing, onPu
                       setAsking(v);
                     }}
                   >
-                    Put this one back
+                    Restore this version
                   </Button>
                 )}
               </span>

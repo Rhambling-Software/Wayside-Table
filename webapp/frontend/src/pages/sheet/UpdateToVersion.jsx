@@ -82,7 +82,7 @@ export function Changes({ preview, caption }) {
       {dropped > 0 && (
         <p className="form__hint">
           {dropped === 1 ? "The dropped value stays" : "The dropped values stay"} in the sheet’s history, under Versions,
-          and can be put back.
+          and can be restored.
         </p>
       )}
     </>
@@ -167,7 +167,7 @@ export function UpdateToVersion({ campaignId, sheet, onUpdate }) {
         consequence={
           `The sheet moves onto version ${latest}.` +
           (hasChanges ? ` ${preview.summary}.` : "") +
-          ` How it is now is kept as a version first${dropped ? `, with ${dropped === 1 ? "the value that is dropped" : "the values that are dropped"}` : ""}, so this can be put back from Versions.`
+          ` How it is now is kept as a version first${dropped ? `, with ${dropped === 1 ? "the value that is dropped" : "the values that are dropped"}` : ""}, so it can be restored from Versions.`
         }
         confirmLabel={updateToVersion(latest)}
         busy={apply.busy}

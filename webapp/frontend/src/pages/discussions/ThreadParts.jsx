@@ -476,7 +476,7 @@ export function DeletePostDialog({ post, busy, onHide, onDelete, onCancel }) {
     >
       <p className="prose">
         It goes for everyone, {who} included.
-        {!post.hidden && " Hiding it instead keeps it where you can put it back."}
+        {!post.hidden && " Hiding it instead keeps it where you can show it again."}
       </p>
     </Modal>
   );

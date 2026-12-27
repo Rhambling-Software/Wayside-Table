@@ -303,7 +303,7 @@ test.describe("J5 after the session", () => {
 
     // ── Versions: two ────────────────────────────────────────────────────
     const versionsFold = summary.locator("summary").filter({ hasText: "Versions" });
-    await expect(versionsFold).toContainText("2 · any can be put back");
+    await expect(versionsFold).toContainText("2 · any can be restored");
     await versionsFold.press("Enter");
     const versions = summary.getByRole("listitem").filter({ has: page.getByText(/^(Rewritten|From the recording)/) });
     await expect(versions).toHaveCount(2);
@@ -314,12 +314,12 @@ test.describe("J5 after the session", () => {
     await scan(page);
 
     // ── Put the first one back ───────────────────────────────────────────
-    await activate(project, first.getByRole("button", { name: "Put this one back" }));
-    const putBack = page.getByRole("dialog", { name: /^Put back the version from the recording from / });
+    await activate(project, first.getByRole("button", { name: "Restore this version" }));
+    const putBack = page.getByRole("dialog", { name: /^Restore the version from the recording from / });
     await expect(putBack).toBeVisible();
     await expect(putBack).toContainText("It replaces the summary you have now, which stays in Versions.");
     await scan(page);
-    await activate(project, putBack.getByRole("button", { name: "Put it back" }));
+    await activate(project, putBack.getByRole("button", { name: "Restore" }));
     await expect(putBack).toBeHidden();
 
     // The first version's text, all of it, and none of the rewrite's.
@@ -328,7 +328,7 @@ test.describe("J5 after the session", () => {
     await expect(summary).not.toContainText(REWORDING);
     // And the rewrite is still there to go back to.
     await expect(summary.locator("summary").filter({ hasText: "Versions" })).toContainText(
-      "any can be put back",
+      "any can be restored",
     );
     await expect(versions.filter({ hasText: "Rewritten after 2 corrections" })).toHaveCount(1);
   });

@@ -327,7 +327,7 @@ export default function Thread() {
                 size="sm"
                 busy={busy === "restore"}
                 onClick={async () => {
-                  const t = await act("restore", () => restoreThread(deleted.id), "The thread was not put back");
+                  const t = await act("restore", () => restoreThread(deleted.id), "The thread was not restored");
                   if (t) {
                     setThread(t);
                     setDeleted(null);
@@ -550,7 +550,7 @@ export default function Thread() {
                 setCanon(post);
               }}
               onHide={(post) =>
-                postAction("hide", () => hidePost(post.id, !post.hidden), post.hidden ? "The post was not put back" : "The post was not hidden")
+                postAction("hide", () => hidePost(post.id, !post.hidden), post.hidden ? "The post is still hidden" : "The post was not hidden")
               }
               onDelete={(post) => setDeleting(post)}
               onEdit={async (post, body) => {

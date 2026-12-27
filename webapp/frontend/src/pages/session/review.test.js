@@ -150,16 +150,16 @@ describe("versions (D51)", () => {
     ]);
     expect(versionWhat(VERSIONS[1], "u-marcus")).toBe("Dana’s edit");
     expect(versionWhat({ source: "put_back", created_by: { id: "u-dana", name: "Dana Whitlock" } }, "u-dana")).toBe(
-      "Put back by you",
+      "Restored by you",
     );
     expect(versionWhat({ source: "rewrite", correction_count: 0 }, "u-dana")).toBe("Rewritten from the events");
     expect(versionWhat({ source: "legacy" }, "u-dana")).toBe("From before versions were kept");
   });
 
   it("are named in the question that puts one back", () => {
-    expect(putBackTitle(VERSIONS[1], "u-dana", LATER)).toBe("Put back your edit from Wednesday?");
+    expect(putBackTitle(VERSIONS[1], "u-dana", LATER)).toBe("Restore your edit from Wednesday?");
     expect(putBackTitle(VERSIONS[2], "u-dana", LATER)).toBe(
-      "Put back the version from the recording from Tuesday?",
+      "Restore the version from the recording from Tuesday?",
     );
   });
 });

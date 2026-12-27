@@ -770,7 +770,7 @@ export default function SheetPage() {
   const onPutBack = async (versionId) => {
     const { status, version } = await editor.flush();
     if (status === "failed" || status === "conflict") {
-      throw new Error("What you typed isn’t saved yet. Save it first, then put a version back.");
+      throw new Error("What you typed isn’t saved yet. Save it first, then restore a version.");
     }
     const fresh = await restoreSheetVersion(campaignId, sheet.id, versionId, version);
     editor.adopt(fresh);
@@ -912,7 +912,7 @@ export default function SheetPage() {
               ) : null
             }
           >
-            The sheet as it was is kept in its versions, and can be put back.
+            The sheet as it was is kept in its versions, and can be restored.
           </Banner>
         )}
         <UpdateToVersion campaignId={campaignId} sheet={editor.sheet} onUpdate={onUpdate} />

@@ -1128,7 +1128,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
             </Button>
           }
         >
-          {undo.failed ? "Wayside Table couldn’t put it back. Try again." : null}
+          {undo.failed ? "Wayside Table couldn’t undo that. Try again." : null}
         </Banner>
       )}
     </Section>

@@ -158,7 +158,7 @@ export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard })
   );
 }
 
-const PUT_BACK_409 = {
+const RESTORE_409 = {
   summary:
     "The summary changed, or is being rewritten, since this page loaded it. Wayside Table has loaded it again. Look at Versions, then try again.",
   transcript:
@@ -175,16 +175,16 @@ export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack, w
         <>
           <Button onClick={onKeep}>Cancel</Button>
           <Button variant="primary" busy={busy} onClick={onPutBack}>
-            Put it back
+            Restore
           </Button>
         </>
       }
     >
       <p>It replaces the {what} you have now, which stays in Versions.</p>
       {error && (
-        <Failed title="Wayside Table couldn’t put it back">
+        <Failed title="Wayside Table couldn’t restore it">
           {error.status === 409
-            ? PUT_BACK_409[what]
+            ? RESTORE_409[what]
             : `Something went wrong on our side. The ${what} is as it was — try again.`}
         </Failed>
       )}

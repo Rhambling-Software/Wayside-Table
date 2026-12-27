@@ -13,6 +13,9 @@ test.describe("A11y wiki pages (#367)", () => {
     const entry = entries.find((e) => e.title === canon.wiki.title);
     expect(entry?.id, `the seed made ${canon.wiki.title}'s page`).toBeTruthy();
 
+    const { versions } = await api(page, `/api/campaigns/${id}/lore/${entry.id}/history`);
+    const oldest = versions.at(-1).id;
+
     const wiki = `/campaigns/${id}/wiki`;
     const paths = [
       `${wiki}/health`,
@@ -24,6 +27,8 @@ test.describe("A11y wiki pages (#367)", () => {
       `${wiki}/name/${encodeURIComponent(entry.title)}`,
       `${wiki}/${entry.id}/edit`,
       `${wiki}/${entry.id}/history`,
+      `${wiki}/${entry.id}/history/compare?from=${oldest}&to=now`,
+      ...(oldest === "now" ? [] : [`${wiki}/${entry.id}/history/${oldest}`]),
       `${wiki}/${entry.id}/talk`,
     ];
     await scanAll(page, axe, paths);

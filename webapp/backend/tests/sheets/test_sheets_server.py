@@ -723,7 +723,7 @@ async def test_put_back_restores_a_version_as_a_new_one(api, world, db):
     assert body["version"] == sheet["version"] + 1
     top = (await _versions(api, "priya", body))[0]
     assert top["kind"] == "restore"
-    assert top["summary"] == "Put back version 1"
+    assert top["summary"] == "Restored version 1"
     r = await api("marcus", "POST", url, json={"expected_version": body["version"]})
     assert r.status_code == 403
 

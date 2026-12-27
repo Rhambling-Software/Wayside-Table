@@ -441,7 +441,7 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
         )}
         {r.audio_processing_status === "trashed" && (
           <Button size="sm" variant="ghost" busy={busy} onClick={() => onRestore(r.session_id)}>
-            {busy ? "Putting back…" : "Put it back"}
+            {busy ? "Restoring…" : "Restore"}
           </Button>
         )}
       </td>
@@ -478,7 +478,7 @@ function RecordingsTable() {
   return (
     <Section title={<><Icon name="record" /> On disk now</>}>
       {error && <Banner kind="warn" title="It didn’t go">{error}</Banner>}
-      {goesBack && <Banner kind="warn" title="Put back for tonight only">{goesBack}</Banner>}
+      {goesBack && <Banner kind="warn" title="Restored for tonight only">{goesBack}</Banner>}
       {load.failed && (
         <Banner kind="warn" title="Wayside Table couldn’t load the recordings" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
@@ -507,7 +507,7 @@ function RecordingsTable() {
                   r={r}
                   busyId={busyId}
                   onRetry={(id) => act(adminRetryAudio, id, "start it again")}
-                  onRestore={(id) => act(adminRestoreAudio, id, "put it back")}
+                  onRestore={(id) => act(adminRestoreAudio, id, "restore it")}
                 />
               ))}
             </tbody>

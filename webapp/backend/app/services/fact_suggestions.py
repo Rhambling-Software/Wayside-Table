@@ -1014,7 +1014,7 @@ ALREADY_DECIDED = "That suggestion has already been decided."
 PAGE_GONE = "That page is no longer there."
 EDITED_SINCE = "This fact was changed after it was used, so it can't be undone."
 NEWER_WAITING = (
-    "A newer suggestion for this fact is waiting, so this one can't be put back."
+    "A newer suggestion for this fact is waiting, so this one can't be restored."
 )
 NOT_USED = "That suggestion has not been used."
 VALUE_MISSING = "A fact needs a value."

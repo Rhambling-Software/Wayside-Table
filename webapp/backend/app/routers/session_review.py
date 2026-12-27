@@ -363,7 +363,7 @@ async def put_back_summary_version(
         db,
         event="session.summary_put_back",
         description=(
-            f"An earlier summary was put back for session "
+            f"An earlier summary was restored for session "
             f"{session.title or 'Untitled'} ({session_id})"
         ),
         actor_id=current_user.id,
@@ -517,7 +517,7 @@ async def put_back_transcript_version(
         db,
         event="session.transcript_put_back",
         description=(
-            f"An earlier transcript was put back for session "
+            f"An earlier transcript was restored for session "
             f"{session.title or 'Untitled'} ({session_id})"
         ),
         actor_id=current_user.id,

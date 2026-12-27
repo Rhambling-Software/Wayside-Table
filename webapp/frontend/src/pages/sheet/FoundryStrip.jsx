@@ -65,7 +65,7 @@ export const SAYS = {
   useMine: "Keep Wayside Table’s",
   useMineHelp: "Update Foundry to match.",
   useTheirs: "Keep Foundry’s",
-  useTheirsHelp: "Update this sheet to match. The old sheet is kept as a version you can put back.",
+  useTheirsHelp: "Update this sheet to match. The old sheet is kept as a version you can restore.",
   makeFromFoundry: "Make this character’s sheet from Foundry’s",
   willChange: "Foundry will change:",
   asOf: (when) => `As of ${when}, the last time Foundry was open.`,

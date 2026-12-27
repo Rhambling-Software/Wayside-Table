@@ -56,6 +56,7 @@ from app.routers import (
     lore,
     lore_drafts,
     lore_files,
+    lore_history,
     lore_links,
     maps,
     notifications,
@@ -253,6 +254,7 @@ for part in (
     wiki_tools,
     lore_drafts,
     lore_files,
+    lore_history,
     lore,
 ):
     app.include_router(part.router, prefix="/api/campaigns", tags=["campaigns"])

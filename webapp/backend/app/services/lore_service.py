@@ -1604,6 +1604,7 @@ async def restore_lore_version(
     version: LoreEntryVersion,
     *,
     editor_id: uuid.UUID | None = None,
+    made: dict | None = None,
 ) -> LoreEntry:
     """Roll *entry* back to *version* (#408).
 
@@ -1639,6 +1640,7 @@ async def restore_lore_version(
             else version.stats,
         },
         editor_id=editor_id,
+        made=made,
     )
 
 

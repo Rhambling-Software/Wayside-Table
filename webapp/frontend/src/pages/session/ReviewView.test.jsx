@@ -649,7 +649,7 @@ describe("the summary", () => {
     const reads = sessionsApi.fetchSummaryVersions.mock.calls.length;
     await tick();
     expect(await within(summary).findByText("Rewritten from the events")).toBeInTheDocument();
-    expect(within(summary).getByText("The earlier version is in Versions, and you can put it back.")).toBeInTheDocument();
+    expect(within(summary).getByText("The earlier version is in Versions, and you can restore it.")).toBeInTheDocument();
     await waitFor(() => expect(sessionsApi.fetchSummaryVersions.mock.calls.length).toBeGreaterThan(reads));
   });
 
@@ -702,18 +702,18 @@ describe("versions", () => {
     renderReview();
     const summary = await section("The summary");
     const fold = (await within(summary).findByText("Versions")).closest("details");
-    expect(fold).toHaveTextContent("3 · any can be put back");
+    expect(fold).toHaveTextContent("3 · any can be restored");
     const rows = within(fold).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Rewritten after 2 corrections");
     expect(rows[0]).toHaveTextContent("Showing");
     expect(rows[1]).toHaveTextContent("Your edit");
     expect(rows[2]).toHaveTextContent("From the recording");
 
-    await userEvent.click(within(rows[1]).getByRole("button", { name: "Put this one back" }));
+    await userEvent.click(within(rows[1]).getByRole("button", { name: "Restore this version" }));
     const ask = await dialog();
-    expect(within(ask).getByRole("heading", { name: "Put back your edit from Wednesday?" })).toBeInTheDocument();
+    expect(within(ask).getByRole("heading", { name: "Restore your edit from Wednesday?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent("It replaces the summary you have now, which stays in Versions.");
-    await userEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Restore" }));
 
     expect(sessionsApi.putBackSummaryVersion).toHaveBeenCalledWith("s-13", "v-2", "2026-09-10T15:00:00Z");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -726,11 +726,11 @@ describe("versions", () => {
     renderReview();
     const summary = await section("The summary");
     const fold = (await within(summary).findByText("Versions")).closest("details");
-    await userEvent.click(within(fold).getAllByRole("button", { name: "Put this one back" })[0]);
+    await userEvent.click(within(fold).getAllByRole("button", { name: "Restore this version" })[0]);
     const reads = sessionsApi.fetchSession.mock.calls.length;
-    await userEvent.click(within(await dialog()).getByRole("button", { name: "Put it back" }));
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Restore" }));
 
-    expect(await within(await dialog()).findByText("Wayside Table couldn’t put it back")).toBeInTheDocument();
+    expect(await within(await dialog()).findByText("Wayside Table couldn’t restore it")).toBeInTheDocument();
     await waitFor(() => expect(sessionsApi.fetchSession.mock.calls.length).toBeGreaterThan(reads));
   });
 });
@@ -809,7 +809,7 @@ describe("process again", () => {
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Process the recording again?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent(
-      "It makes a new transcript and summary from the recording. The current transcript and summary are kept as versions you can put back.",
+      "It makes a new transcript and summary from the recording. The current transcript and summary are kept as versions you can restore.",
     );
     expect(ask).toHaveTextContent("It takes about 40 minutes.");
     await userEvent.click(within(ask).getByRole("button", { name: "Process the recording again" }));
@@ -848,17 +848,17 @@ describe("the transcript's versions", () => {
     renderReview();
     const rec = await section("The recording");
     const fold = (await within(rec).findByText("Transcript versions")).closest("details");
-    expect(fold).toHaveTextContent("2 · any can be put back");
+    expect(fold).toHaveTextContent("2 · any can be restored");
     const rows = within(fold).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("From the recording");
     expect(rows[0]).toHaveTextContent("Showing");
     expect(rows[1]).toHaveTextContent("Your edit");
 
-    await userEvent.click(within(rows[1]).getByRole("button", { name: "Put this one back" }));
+    await userEvent.click(within(rows[1]).getByRole("button", { name: "Restore this version" }));
     const ask = await dialog();
-    expect(within(ask).getByRole("heading", { name: "Put back your edit from Wednesday?" })).toBeInTheDocument();
+    expect(within(ask).getByRole("heading", { name: "Restore your edit from Wednesday?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent("It replaces the transcript you have now, which stays in Versions.");
-    await userEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Restore" }));
 
     expect(sessionsApi.putBackTranscriptVersion).toHaveBeenCalledWith("s-13", "tv-1", "2026-09-10T15:00:00Z");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

@@ -542,6 +542,14 @@ NOT_A_PAGE = {
     ("routers/lore_common.py", "_normalise_timeline_events", "event"),
     ("routers/campaigns.py", "_preview_session", "session"),
     ("routers/lore_common.py", "_settle_name", "choice"),  # the writer's own words
+    # A version already cut for its reader (``_cut``: title_for, version_title).
+    ("routers/lore_history.py", "_look", "cut"),
+    ("routers/lore_history.py", "_compare", "a"),
+    ("routers/lore_history.py", "_compare", "b"),
+    ("routers/lore_history.py", "read_page_version", "cut"),
+    # ``_History.title``, which is title_for.
+    ("routers/lore_history.py", "list_page_history", "history"),
+    ("routers/lore_history.py", "compare_page_versions", "history"),
     ("routers/campaign_story.py", "create_arc", "data"),
     ("routers/lore.py", "create_lore_entry", "data"),  # the request's
     # Fill it in (#1328): a draft's own title, in the engine's dataclasses and

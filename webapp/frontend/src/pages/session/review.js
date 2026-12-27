@@ -206,7 +206,7 @@ export function versionWhat(v, me) {
     case "gm_edit":
       return who === "you" ? "Your edit" : who ? `${who}’s edit` : "An edit";
     case "put_back":
-      return who ? `Put back by ${who}` : "Put back";
+      return who ? `Restored by ${who}` : "Restored";
     case "import":
       return "Imported";
     case "erasure":
@@ -217,7 +217,7 @@ export function versionWhat(v, me) {
 }
 
 /**
- * A version named in a sentence: "Put back **your edit** from Sunday?".
+ * A version named in a sentence: "Restore **your edit** from Sunday?".
  * `what` is the text it is a version of: "summary" or "transcript" (#1491).
  */
 export function versionName(v, me, what = "summary") {
@@ -240,9 +240,9 @@ export function versionName(v, me, what = "summary") {
   }
 }
 
-/** "Put back your edit from Sunday?" */
+/** "Restore your edit from Sunday?" */
 export const putBackTitle = (v, me, now = Date.now(), what = "summary") =>
-  `Put back ${versionName(v, me, what)} from ${whichDay(v.created_at, now)}?`;
+  `Restore ${versionName(v, me, what)} from ${whichDay(v.created_at, now)}?`;
 
 /**
  * Process again's question (#1491): what it replaces, what it keeps, and

@@ -42,7 +42,7 @@ it("lists trashed pages with when each is gone for good, and restores one", asyn
   expect(await screen.findByText("The old mill")).toBeInTheDocument();
   expect(screen.getByText("15 October")).toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole("button", { name: "Put it back" }));
+  await userEvent.click(screen.getByRole("button", { name: "Restore" }));
   await waitFor(() => expect(api.undeleteLoreEntry).toHaveBeenCalledWith("campaign-1", "entry-1"));
 });
 
@@ -68,7 +68,7 @@ describe("putting pages back one after another (#1723)", () => {
         <Deleted />
       </MemoryRouter>,
     );
-  const back = () => screen.getByRole("button", { name: "Put it back" });
+  const back = () => screen.getByRole("button", { name: "Restore" });
 
   it("keeps the list while it is read again, and moves the keyboard to the next page, then to the line that says there are none", async () => {
     let answer;
@@ -79,7 +79,7 @@ describe("putting pages back one after another (#1723)", () => {
       .mockResolvedValueOnce([]);
     show();
     await screen.findByText("The old mill");
-    await userEvent.click(screen.getAllByRole("button", { name: "Put it back" })[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Restore" })[0]);
     await waitFor(() => expect(api.fetchLoreTrash).toHaveBeenCalledTimes(2));
     expect(screen.getByText("The ford")).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).toBeNull();
@@ -98,7 +98,7 @@ describe("putting pages back one after another (#1723)", () => {
     api.fetchLoreTrash.mockResolvedValueOnce([MILL, FORD]).mockRejectedValueOnce(new Error("no"));
     show();
     await screen.findByText("The old mill");
-    await userEvent.click(screen.getAllByRole("button", { name: "Put it back" })[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Restore" })[0]);
     expect(await screen.findByText("Wayside Table couldn’t load deleted articles")).toBeInTheDocument();
     expect(screen.getByText("The ford")).toBeInTheDocument();
     expect(screen.queryByText("The old mill")).toBeNull();

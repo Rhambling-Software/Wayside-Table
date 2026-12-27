@@ -35,6 +35,7 @@ from app.routers.lore_common import (
     _JSONAnswer,
     _NOT_THIS_CAMPAIGNS_MAP,
     _PageReader,
+    _article_links,
     _as_someone,
     _audience_error,
     _check_infobox_writes,
@@ -967,32 +968,6 @@ async def _conflict(
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=content)
 
 
-async def _article_links(db, campaign_id, entry_out, viewer, names) -> list[dict]:
-    """What each name in the body and the facts means to this reader (D296),
-    then the pages a fact links to by id that they may open, once each."""
-    rows = await wiki_links.links_for(
-        db,
-        campaign_id,
-        "\n\n".join(
-            [
-                entry_out.text or "",
-                *(
-                    str(f.get("value") or "")
-                    for f in entry_out.sidebar_fields or []
-                    if isinstance(f, dict)
-                ),
-            ]
-        ),
-        viewer,
-        names,
-    )
-    have = {r.get("entry_id") for r in rows if r.get("state") == "page"}
-    for row in await wiki_links.fact_links(db, viewer, entry_out.sidebar_fields, names):
-        if row["entry_id"] not in have:
-            rows.append(row)
-    return rows
-
-
 async def _rewrite_links_to(
     db: AsyncSession,
     entry,
@@ -1427,8 +1402,12 @@ async def restore_lore_version(
 ):
     """Roll a lore entry back to one of its earlier versions (#408).
 
-    ``if_version_id`` (D301, Wiki health's Undo): put it back only if the page
-    is still at that version; otherwise 409 and nothing changes.
+    The answer is the page, with ``version_id`` (the page's version this restore
+    made) and ``undo_version_id`` (the page as it was just before): restoring
+    that one with ``if_version_id`` undoes this.
+
+    ``if_version_id`` (D301, Wiki health's Undo): restore only if the page is
+    still at that version; otherwise 409 and nothing changes.
 
     The version history has always been visible and never actionable, so
     recovering from a bad edit meant copying an old body out of the history
@@ -1481,9 +1460,10 @@ async def restore_lore_version(
             detail="Wayside Table can't find that version. Check the link and try again.",
         )
 
+    made: dict = {}
     if reader.is_gm:
         entry = await lore_service.restore_lore_version(
-            db, entry, version, editor_id=current_user.id
+            db, entry, version, editor_id=current_user.id, made=made
         )
     else:
         # A player's restore is her own save wearing a different hat: it must
@@ -1502,7 +1482,7 @@ async def restore_lore_version(
         except wiki_text.WikiTextError as exc:
             raise _text_error(exc) from None
         entry = await lore_service.update_lore_entry(
-            db, entry, {"body": merged_body}, editor_id=current_user.id
+            db, entry, {"body": merged_body}, editor_id=current_user.id, made=made
         )
 
     from app.services import audit_service
@@ -1525,9 +1505,16 @@ async def restore_lore_version(
     # a lazy load with no greenlet to run in. get_lore_entry eager-loads them.
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
 
-    return _lore_response(
+    out = _lore_response(
         entry, reader=await _page_reader(db, campaign_id, current_user.id)
     )
+    # What Undo sends back: this restore's own two versions, whoever has saved
+    # the page since.
+    return {
+        **out.model_dump(mode="json"),
+        "version_id": str(made["version_id"]),
+        "undo_version_id": str(made["snapshot_id"]),
+    }
 
 
 @router.delete(

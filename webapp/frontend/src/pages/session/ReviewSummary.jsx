@@ -110,7 +110,7 @@ function RewriteLine({ rewrite }) {
         className="sess-rev__failed"
         title={rewrite.doneHere.corrected ? "Rewritten from the corrected events" : "Rewritten from the events"}
       >
-        The earlier version is in Versions, and you can put it back.
+        The earlier version is in Versions, and you can restore it.
       </Banner>
     );
   }

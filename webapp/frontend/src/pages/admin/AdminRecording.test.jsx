@@ -260,9 +260,9 @@ describe("AdminRecording", () => {
     expect(await screen.findByText(/Moved to the trash by Tomás/)).toBeVisible();
     expect(screen.getByText(/goes for good/)).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Put it back" }));
+    await user.click(screen.getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(api.adminRestoreAudio).toHaveBeenCalledWith("s1"));
-    expect(screen.queryByText("Put back for tonight only")).not.toBeInTheDocument();
+    expect(screen.queryByText("Restored for tonight only")).not.toBeInTheDocument();
   });
 
   it("says so when the campaign’s window will bin it again tonight", async () => {
@@ -275,9 +275,9 @@ describe("AdminRecording", () => {
     });
     renderPage();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Put it back" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
 
-    const note = (await screen.findByText("Put back for tonight only")).closest(".banner");
+    const note = (await screen.findByText("Restored for tonight only")).closest(".banner");
     expect(note).toHaveTextContent("It goes back tonight.");
   });
 

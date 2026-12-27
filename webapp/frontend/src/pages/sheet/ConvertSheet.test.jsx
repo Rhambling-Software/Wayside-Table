@@ -163,7 +163,7 @@ describe("the draft", () => {
     expect(sheets.draftSheetConversion).toHaveBeenCalledWith("c-1", "e-1");
     expect(sheets.applySheetConversion).not.toHaveBeenCalled();
     expect(
-      screen.getByText("Converting replaces this page’s D&D 5e sheet with a PF2e one. The D&D 5e sheet stays in its history, but you can’t put it back onto the new one."),
+      screen.getByText("Converting replaces this page’s D&D 5e sheet with a PF2e one. The D&D 5e sheet stays in its history, but you can’t restore it onto the new one."),
     ).toBeInTheDocument();
     // How sure, and why where it was not sure.
     expect(screen.getAllByText("a guess", { selector: ".chip" })).toHaveLength(2);
@@ -247,7 +247,7 @@ describe("the draft", () => {
 });
 
 describe("versions written for the other game", () => {
-  it("are listed and kept, with no Put back", async () => {
+  it("are listed and kept, with no Restore", async () => {
     sheets.fetchSheetVersions.mockResolvedValue([
       { id: "v3", number: 3, kind: "conversion", summary: "Converted from D&D 5e", created_at: "2026-11-07T10:00:00Z", author: { name: "Priya" }, system: null, restorable: true },
       { id: "v2", number: 2, kind: "conversion", summary: "Before converting to PF2e", created_at: "2026-11-07T10:00:00Z", author: { name: "Priya" }, system: { short_name: "D&D 5e" }, restorable: false },
@@ -257,6 +257,6 @@ describe("versions written for the other game", () => {
     const items = await screen.findAllByRole("listitem");
     expect(within(items[1]).getByText("Kept: written for D&D 5e")).toBeInTheDocument();
     expect(within(items[1]).queryByRole("button")).toBeNull();
-    expect(within(items[2]).getByRole("button", { name: /Put back/ })).toBeInTheDocument();
+    expect(within(items[2]).getByRole("button", { name: /Restore/ })).toBeInTheDocument();
   });
 });

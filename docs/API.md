@@ -3930,7 +3930,7 @@ Says whether the session's recording can be processed again, and why not when it
 
 ### `POST /api/sessions/{session_id}/audio/reprocess`
 
-Processes the session's recording again. The current transcript and summary are kept as versions the GM can put back. Administrators use `POST /api/admin/sessions/{session_id}/audio/reprocess`.
+Processes the session's recording again. The current transcript and summary are kept as versions the GM can restore. Administrators use `POST /api/admin/sessions/{session_id}/audio/reprocess`.
 
 **Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Wayside Table can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
 
@@ -4698,7 +4698,7 @@ from the GMs.
 | `gm`: "GMs only" | a GM | the GMs | one per session |
 
 A GM has no `mine`. Every save of a `table` or `gm` note is kept as a version,
-with who and when, and any version can be put back. `mine` keeps no history.
+with who and when, and any version can be restored. `mine` keeps no history.
 
 A note is `{content, updated_at, updated_by: {id, name} | null}`. `updated_by`
 is who saved it last; it is null on a note the upgrade assembled from older
@@ -7062,6 +7062,99 @@ the pages being suggestions (`proposed_by_bot`), and `403` for facts on an exist
 
 ---
 
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/history`
+
+The page's versions as its History draws them (#1825), newest first, starting
+with the page as it is. For anyone who may edit the page, and starting where it
+was last shared with them, as `GET …/versions` below.
+
+Each version here is **the page a save made**, with that save's author and time.
+(A row of `GET …/versions` is the page *before* a save, with the save's.) Every
+version is cut for the reader before it is counted or compared. Saves that
+changed nothing the reader can see are left out, and their versions are one.
+
+**Query parameters:** `limit` (1 to 500, default 30).
+
+**Response `200`:**
+```json
+{
+  "title": "Odile Marsh",
+  "entry_type": "npc",
+  "total": 5,
+  "version_id": "uuid",
+  "can_restore": true,
+  "versions": [
+    {
+      "id": "now",
+      "saved_at": "2026-09-16T21:40:00Z",
+      "saved_by": "Dana",
+      "is_now": true,
+      "is_first": false,
+      "is_shared": false,
+      "before_id": "uuid",
+      "changes": {
+        "renamed_from": null, "kind": false, "pronouns": false,
+        "paragraphs_added": 1, "paragraphs_removed": 0, "paragraphs_changed": 0,
+        "spacing": false, "facts": 0, "timeline": 0, "reordered": false, "stats": false
+      },
+      "same_as": null,
+      "gm_only": true
+    }
+  ]
+}
+```
+
+- `id` is `now` for the page as it is, else a version's id, which `POST …/versions/{version_id}/restore` takes.
+- `version_id` is the page's own, to send as `if_version_id` with a restore.
+- `is_first` is the page as it was made. `is_shared` is the page as it was when it was shared with this reader; its `saved_at` and `saved_by` are `null` when that isn't known.
+- `changes` is against `before_id`, and `null` on the oldest version.
+- `same_as` is the newest earlier version this one is the same as: a restore.
+- `gm_only` is for GMs: no player who can open the page can see what this save changed.
+
+**Errors:** `403` for someone who can't open or can't edit the page.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/history/{version_id}`
+
+One version as the page it was. `version_id` is an `id` from the list, or `now`.
+
+**Response `200`:** the list's `id`, `saved_at`, `saved_by`, `is_now`, `is_first`
+and `is_shared`, with `title`, `entry_type`, `pronouns`, `text`,
+`sidebar_fields`, `timeline_events`, `links` (as `GET …/lore/{entry_id}` gives
+them: where each name goes today), `older_id`, `newer_id`, `version_id` and
+`can_restore`.
+
+**Errors:** `404` for a version that isn't in this reader's list.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/history/compare`
+
+What changed from one version to another, for this reader.
+
+**Query parameters:** `before` (required) and `after` (default `now`): any two ids
+from the list, in either order.
+
+**Response `200`:** `title`, `before` and `after` (as in the list), `version_id`,
+`can_restore`, `versions` (every version there is to choose from), `same`, and:
+
+- `name`, `kind`, `pronouns`: `{was, now}`, or `null` when unchanged.
+- `text`: the steps in the page's order, or `[]` when unchanged. Each is
+  `{op: "same", paragraphs: [{text, block}]}`, `{op: "added" | "removed", text, block}`,
+  or `{op: "changed", words: [{op, text}], block, was_block}`. `block` is the block
+  the paragraph is in, `{kind: "gm" | "party" | "for" | "unknown", who: [], party}`, or `null`.
+  `spacing` is `true` when only the spacing differs.
+- `facts`, `timeline`: `[{op, was, now, only_details}]`, each row whole.
+  `only_details` means the words are the same, and what the row links to or who
+  can see it isn't. A GM's rows have an `audience`. `facts_reordered` and
+  `timeline_reordered` are `true` for the same rows in another order.
+- `stats`: whether the page's own stat block changed. A sheet has its own versions.
+
+**Errors:** `404` for a version that isn't in this reader's list.
+
+---
+
 ### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/versions`
 
 Returns the edit history for a page, newest first, to anyone who may edit the
@@ -7408,7 +7501,7 @@ Before schema 17 a quest came back as a plain page (no status, giver, reward or 
 - **What travels**: the sheet as it stands (`data`, `entries`, `overrides`, the audiences and the locks), the hot half (`resources`: hit points, conditions, slots), the kept rolls (`rolls_log`), and where it came from (`source_ref`: an old stat block's envelope, what creation and each level-up chose, and the page a creature was made from, by its key). `created_at` travels because a character's XP is the ledger's awards since the sheet was made, and for the same reason an import of a schema 17 file keeps each XP award's `created_at` (never later than now).
 - **Whose it is.** A character's sheet is its player's through the character's page, which a member's placeholder already carries (`characters[].lore_entry_key`): when the GM gives the placeholder to an account, that person owns the sheet again. Whoever added a row, made a roll or levelled the character is a member key in the file and nobody in the new campaign; `created_by` and `updated_by` are the importer.
 - **Audiences are never widened.** A field's audience is `{kind, member_keys?, characters?}`. `table` and `party` (the main party) come back as they were, so what "Show the table" showed stays shown. `mine`, `chosen` and a party other than the main one come back as `gm` (D263). A narrowed audience is written as `gm`, never dropped: dropping it would hand the field back to its default, which for a character is the party's. The page's printed block (`stats`) carries each line's audience the same way and is narrowed the same way, in a file of any schema version; it is then written again from the sheet.
-- **A sheet's version history doesn't travel.** The sheet arrives with one version, "Imported with the campaign" (kind `import`), and "Put back" has nothing older to offer. No history in a campaign's export travels (not a page's, a summary's or a note's); `history.versions_left_behind` says how many versions stayed on the old server.
+- **A sheet's version history doesn't travel.** The sheet arrives with one version, "Imported with the campaign" (kind `import`), and "Restore" has nothing older to offer. No history in a campaign's export travels (not a page's, a summary's or a note's); `history.versions_left_behind` says how many versions stayed on the old server.
 - **A character still being started doesn't travel** (`status: creating`): it is its player's unfinished work and is tied to their account. Its player starts it again in the new campaign.
 - **Rows from content** keep their `ref` and `snapshot`, and since schema 20 name their record instead of holding its id: see "A sheet's rows and their content packs", below. A row whose record this server doesn't have reads from its snapshot and its name, marked as removed, as it does when a pack is taken away.
 - **The definition is matched, never substituted.** A built-in definition is found by system, kind, version and key. Any other is found by system, kind, version and **digest**: only the same document (a generated one is made first if this server has that system's schema). **The import installs no definition**: only an administrator's content pack may bring one to a server. A sheet whose definition isn't found is left out; its page arrives with the block it printed, as it did before schema 17, and the import's response names it:
@@ -8301,7 +8394,7 @@ Wiki health's "Link it": links the first bare mention of another page in this pa
 }
 ```
 
-`written` is the link text that went into the page. `undo_version_id` is the version to put back with `.../versions/{id}/restore?if_version_id=...`.
+`written` is the link text that went into the page. `undo_version_id` is the version to restore with `.../versions/{id}/restore?if_version_id=...`.
 
 **Errors:**
 - `404`: `"Wayside Table can't find that page."`
@@ -8611,7 +8704,7 @@ Puts a used fact back as it was.
 - `409`: `"That suggestion has not been used."`
 - `409`: `"That page is no longer there."`
 - `409`: `"This fact was changed after it was used, so it can't be undone."`
-- `409`: `"A newer suggestion for this fact is waiting, so this one can't be put back."`
+- `409`: `"A newer suggestion for this fact is waiting, so this one can't be restored."`
 
 ---
 
@@ -11043,7 +11136,7 @@ Puts back an earlier version, as a new version. Requires the reader to be able t
 
 **Request body:** `{ "expected_version": 1 }`
 
-What happened at the table since stays: damage, uses and spells cast. Who sees what goes back with the version, except that no field becomes less private than it is now. A player's Put back keeps what the GM locked as it is.
+What happened at the table since stays: damage, uses and spells cast. Who sees what goes back with the version, except that no field becomes less private than it is now. A player's restore keeps what the GM locked as it is.
 
 **Response `200`:** the sheet.
 
@@ -15051,7 +15144,7 @@ Each of these is described with its feature above, or does only what its line sa
 | `POST /api/campaigns/{campaign_id}/foundry/suggestions/{suggestion_id}/accept` | GM | Adds what Foundry shows to the party ledger. |
 | `GET /api/campaigns/{campaign_id}/lore/{entry_id}` | Who may read the page | One wiki page, with its relationships and sessions. |
 | `POST /api/campaigns/{campaign_id}/lore/{entry_id}/restore` | GM | Takes a page out of the trash. |
-| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/versions/{version_id}/restore` | Who may edit the page | Puts back an earlier version of a page. |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/versions/{version_id}/restore` | Who may edit the page | Restores an earlier version of a page. Answers the page, with `version_id` and `undo_version_id`: restoring that one with `if_version_id={version_id}` undoes it. |
 | `GET /api/campaigns/{campaign_id}/lore/{entry_id}/owners` | GM | The players who own a character's page. |
 | `PUT /api/campaigns/{campaign_id}/lore/{entry_id}/owners` | GM | Replaces the players who own a character's page. |
 | `GET /api/campaigns/{campaign_id}/lore/{entry_id}/notes` | Who may read the page | Your own private note on a page. |

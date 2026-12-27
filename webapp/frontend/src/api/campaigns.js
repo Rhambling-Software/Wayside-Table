@@ -515,14 +515,29 @@ export const fetchLoreSuggestions = (campaignId, options = {}) =>
 export const approveLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/approve`, { method: "POST" });
 
-export const fetchLoreVersions = (campaignId, entryId, { limit } = {}) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}/versions${limit ? `?limit=${limit}` : ""}`);
+/* A page's History (#1825). A version's id is `now` for the page as it is. */
+
+/** `{title, entry_type, total, version_id, can_restore, versions}`, newest first. */
+export const fetchPageHistory = (campaignId, entryId, { limit = 30 } = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/history?limit=${limit}`);
+
+/** One version as the page it was. */
+export const fetchPageVersion = (campaignId, entryId, versionId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/history/${encodeURIComponent(versionId)}`);
+
+/** What changed from one version to another. */
+export const comparePageVersions = (campaignId, entryId, before, after = "now") =>
+  request(
+    `${BASE}/${campaignId}/lore/${entryId}/history/compare?${new URLSearchParams({ before, after })}`,
+  );
 
 /**
  * Roll a lore entry back to an earlier version (#408, lane 8 PR P2): the
  * server's own restore, which snapshots the current state first so the
  * restore is itself undoable — never the old plain PATCH the pre-lane-8
- * article page did instead (the survey's "never called" bug).
+ * article page did instead (the survey's "never called" bug). Answers the page
+ * with `version_id` and `undo_version_id`: restoring that one, with
+ * `{ifVersionId: version_id}`, undoes this.
  */
 export const restoreLoreVersion = (campaignId, entryId, versionId, { ifVersionId = null } = {}) =>
   request(

@@ -297,7 +297,7 @@ export function BinList({ campaignId, onRestored }) {
       onRestored();
       run();
     } catch (e) {
-      setFailed((f) => ({ ...f, [key]: e?.message || "It wasn’t put back." }));
+      setFailed((f) => ({ ...f, [key]: e?.message || "It wasn’t restored." }));
     } finally {
       setBusy(null);
     }
@@ -334,7 +334,7 @@ export function BinList({ campaignId, onRestored }) {
             </div>
             {failed[key] && (
               <InlineError onRetry={() => restore(r)}>
-                {r.name} wasn’t put back. {failed[key]}
+                {r.name} wasn’t restored. {failed[key]}
               </InlineError>
             )}
           </li>

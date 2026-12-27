@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Banner, Busy, Button, InlineError, Modal, useAsync } from "../../ui/index.js";
 import { fetchSheetVersions } from "../../api/sheets.js";
 import { focusSoon } from "../../utils/focusSoon.js";
-import { PUT_BACK, VERSIONS } from "../../vocabulary.js";
+import { RESTORE, VERSIONS } from "../../vocabulary.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
@@ -30,7 +30,7 @@ export function whenText(iso, now = new Date()) {
 
 const KIND_WORD = {
   created: "made",
-  restore: "put back",
+  restore: "restored",
   level: "levelled up",
   import: "imported",
   migration: "updated",
@@ -89,22 +89,22 @@ export function Versions({ campaignId, sheetId, version, onPutBack, onClose }) {
               ) : v.restorable === false ? (
                 <span className="rem">{`Kept: written for ${v.system?.short_name ?? "another game"}`}</span>
               ) : (
-                <Button variant="ghost" size="sm" onClick={() => setAsking(v)} aria-label={`${PUT_BACK}: ${whenText(v.created_at)}`}>
-                  {PUT_BACK}
+                <Button variant="ghost" size="sm" onClick={() => setAsking(v)} aria-label={`${RESTORE}: ${whenText(v.created_at)}`}>
+                  {RESTORE}
                 </Button>
               )}
             </li>
           ))}
         </ul>
       )}
-      {restore.failed && <InlineError>{restore.error?.message || "Wayside Table couldn’t put that version back."}</InlineError>}
+      {restore.failed && <InlineError>{restore.error?.message || "Wayside Table couldn’t restore that version."}</InlineError>}
       <Modal
         open={Boolean(asking)}
         onClose={() => setAsking(null)}
         tier="confirm"
-        title={asking ? `Put back the version from ${whenText(asking.created_at)}?` : ""}
-        consequence="The sheet goes back to how it was then. How it is now is kept as a version, so this can be put back too."
-        confirmLabel={PUT_BACK}
+        title={asking ? `Restore the version from ${whenText(asking.created_at)}?` : ""}
+        consequence="The sheet goes back to how it was then. How it is now is kept as a version, so it can be restored too."
+        confirmLabel={RESTORE}
         busy={restore.busy}
         onConfirm={async () => {
           const done = await restore.run(asking);

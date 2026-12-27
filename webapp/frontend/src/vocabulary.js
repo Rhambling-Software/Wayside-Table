@@ -206,7 +206,7 @@ export const LOCKED_BY_THE_GM = "locked by the GM";
 /** A level a player can’t type on a sheet that wasn’t filled in by hand (D415). */
 export const SET_BY_THE_GM = "set by the GM or Level up";
 export const VERSIONS = "Versions";
-export const PUT_BACK = "Put back";
+export const RESTORE = "Restore";
 export const MAKE_A_SHEET = "Make a sheet";
 
 /** Update to version n (#958, D83, IS-423): offered to the GM, never forced. */
@@ -255,7 +255,7 @@ export const ASKING_THE_AI = "Asking the AI to convert the sheet…";
 export const convertHeading = (name, to) => `Convert ${name} into ${to}`;
 export const CONVERT_THE_SHEET = "Convert the sheet";
 export const convertConsequence = (from, to) =>
-  `Converting replaces this page’s ${from} sheet with a ${to} one. The ${from} sheet stays in its history, but you can’t put it back onto the new one.`;
+  `Converting replaces this page’s ${from} sheet with a ${to} one. The ${from} sheet stays in its history, but you can’t restore it onto the new one.`;
 export const stayHidden = (labels) => `Players who couldn’t see what these came from won’t see them either: ${labels.join(", ")}.`;
 export const CONVERTED = "Converted";
 export const LEFT_AS_LOCKED = "Kept as the GM locked it";
@@ -370,7 +370,7 @@ export const WHY = "Why";
  */
 export const NOTE_VERSION_WORDS = {
   edit: "An edit",
-  put_back: "Put back",
+  put_back: "Restored",
   legacy: "From before Wayside Table kept versions",
   migrated: "Brought together from the old notes",
   moved: "Moved from a canceled session",

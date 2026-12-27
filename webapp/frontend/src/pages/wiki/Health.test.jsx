@@ -141,7 +141,7 @@ describe("Link it (D301)", () => {
     await waitFor(() =>
       expect(api.restoreLoreVersion).toHaveBeenCalledWith("c1", "e-odile", "v-1", { ifVersionId: "v-2" }),
     );
-    expect(await screen.findByText("Put back.")).toBeInTheDocument();
+    expect(await screen.findByText("Undone.")).toBeInTheDocument();
   });
 
   it("refuses an Undo once the page has changed, with a sentence", async () => {
@@ -216,7 +216,7 @@ describe("Link it (D301)", () => {
     api.fetchWikiHealth.mockResolvedValue({ ...REPORT, unlinked_mentions: [], orphans: [] });
     await userEvent.click(await screen.findByRole("button", { name: "Undo: linked in Odile Marsh" }));
     await waitFor(() => expect(api.fetchWikiHealth).toHaveBeenCalledTimes(3));
-    expect(await screen.findByText("Put back.")).toBeInTheDocument();
+    expect(await screen.findByText("Undone.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Find a home for Garrow" })).not.toBeInTheDocument();
   });
 
@@ -309,7 +309,7 @@ describe("Pictures still on other sites (#1181)", () => {
     await waitFor(() =>
       expect(api.restoreLoreVersion).toHaveBeenCalledWith("c1", "e-heron", "v-1", { ifVersionId: "v-2" }),
     );
-    expect(await screen.findByText("Put back.")).toBeInTheDocument();
+    expect(await screen.findByText("Undone.")).toBeInTheDocument();
   });
 
   it("refuses an Undo once the page has changed, with a sentence", async () => {

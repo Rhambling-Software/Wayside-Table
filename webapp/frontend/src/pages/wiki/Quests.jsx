@@ -270,7 +270,7 @@ export default function Quests() {
         onClose={() => setDropping(null)}
         tier="confirm"
         title={dropping ? `${dropping.q.title} isn’t canon?` : "Not canon?"}
-        consequence="The rumor goes from the quest log. It’s kept in Deleted articles, where you can put it back."
+        consequence="The rumor goes from the quest log. It’s kept in Deleted articles, where you can restore it."
         confirmLabel="Not canon"
         confirmVariant="danger"
         onConfirm={() => dropping && drop(dropping)}

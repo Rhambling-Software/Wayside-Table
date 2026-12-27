@@ -582,7 +582,7 @@ async def test_applying_converts_the_sheet_and_keeps_the_old_one_in_history(
         f"/api/campaigns/{world.campaign.id}/sheets/{sheet_id}/versions/{pre.id}/restore",
         json={"expected_version": sheet["version"]},
     )
-    assert r.status_code == 409 and "can't be put back" in r.json()["detail"]
+    assert r.status_code == 409 and "can't be restored" in r.json()["detail"]
     # A version of the new system still can be.
     assert listing[0]["restorable"] is True
 

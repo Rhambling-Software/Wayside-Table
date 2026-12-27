@@ -746,7 +746,7 @@ describe("looking after maps and atlases", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore The Cellar" }));
     await waitFor(() => expect(api.restoreMap).toHaveBeenCalledWith("c-1", "m-old"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore Under" }));
-    expect(await within(dialog).findByText(/Under wasn’t put back\. That atlas is in the trash\./)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Under wasn’t restored\. That atlas is in the trash\./)).toBeInTheDocument();
     expect(api.restoreAtlas).toHaveBeenCalledWith("c-1", "a-old");
   });
 
