@@ -138,8 +138,34 @@ async def require_recent_proof(
     of the session in another browser doesn't count (``PROOF_COOKIE``).
 
     Someone who can't be sent one isn't asked: they have only an identity
-    provider, or this server doesn't email codes.
+    provider, or this server doesn't email codes. What gives them their first
+    way in of their own asks all the same (:func:`require_proof_to_add`).
     """
+    await _ask_again(db, current_user, cookie_token, proof)
+    return current_user
+
+
+async def require_proof_to_add(
+    cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    proof: str | None = Cookie(default=None, alias=PROOF_COOKIE),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> User:
+    """As :func:`require_recent_proof`, for adding a way to sign in. Someone with
+    only an identity provider signs in there again first (D422): otherwise
+    whoever has their open session could add an address and keep getting in."""
+    await _ask_again(db, current_user, cookie_token, proof, provider_alone=True)
+    return current_user
+
+
+async def _ask_again(
+    db: AsyncSession,
+    current_user: User,
+    cookie_token: str | None,
+    proof: str | None,
+    *,
+    provider_alone: bool = False,
+) -> None:
     ways = []
     if passkeys.enabled() and await db.scalar(
         select(UserPasskey.id).where(UserPasskey.user_id == current_user.id).limit(1)
@@ -147,8 +173,14 @@ async def require_recent_proof(
         ways.append("passkey")
     if settings.signs_in_with_email and current_user.sign_in_email:
         ways.append("code")
+    # The provider counts too: whoever took the session of an account from
+    # the provider can have added an address of their own, and a code to
+    # that one mustn't be the owner's only way to put it right.
+    if settings.signs_in_with_provider and current_user.oidc_sub:
+        if ways or provider_alone:
+            ways.append("provider")
     if not ways:
-        return current_user
+        return
     session = await get_session(cookie_token) if cookie_token else None
     if (
         session is None
@@ -158,13 +190,7 @@ async def require_recent_proof(
             (proof or "").encode(), proof_of(cookie_token, session).encode()
         )
     ):
-        # The provider counts too: whoever took the session of an account from
-        # the provider can have added an address of their own, and a code to
-        # that one mustn't be the owner's only way to put it right.
-        if settings.signs_in_with_provider and current_user.oidc_sub:
-            ways.append("provider")
         raise ProofNeeded(ways)
-    return current_user
 
 
 # ── Authorisation ─────────────────────────────────────────────────────────────

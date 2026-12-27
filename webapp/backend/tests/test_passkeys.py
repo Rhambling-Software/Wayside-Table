@@ -305,8 +305,13 @@ async def test_an_account_with_only_a_passkey_is_asked(
 ):
     monkeypatch.setattr(settings, "sign_in", "both")
     await sign_in(client, player_user)
+    # With only the provider, they sign in there again for the first (D422).
+    refused = await client.post("/auth/passkeys/options")
+    assert refused.json()["ways"] == ["provider"]
+    await sign_in(client, player_user, proved=True, by_provider=True)
     device = Device()
     assert (await add(client, device)).status_code == 201
+    await sign_in(client, player_user)
     refused = await client.post("/auth/passkeys/options")
     assert refused.json()["ways"] == ["passkey", "provider"]
     assert (await confirm_with(client, device)).status_code == 204

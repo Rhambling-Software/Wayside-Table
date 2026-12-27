@@ -377,7 +377,8 @@ async def callback(
         logger.info("auth_not_checked_again", extra={"ip": _client_ip(request)})
         return _error_redirect(
             "Your identity provider didn’t say that it checked who you are again. "
-            "Go back and use a code instead."
+            "Go back and use a code instead. If you have no address to send one to, "
+            "ask this server’s owner to set it."
         )
 
     # ── 3. Fetch user profile from provider ───────────────────────────────────

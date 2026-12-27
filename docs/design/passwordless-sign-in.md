@@ -101,8 +101,11 @@ or both.
 - **Sign out everywhere** in Profile → Signing in ends every session of the account.
 - **Asked again.** These ask for a new code or passkey when the last one was more
   than 10 minutes ago: changing the address, adding or removing a passkey,
-  deleting the account, and handing over a campaign or the server. Someone who
-  only uses an identity provider isn't asked, as today.
+  deleting the account, and handing over a campaign or the server. So do an
+  administrator's: setting someone's address, making or removing an
+  administrator, deleting an account, and giving a campaign to someone else.
+- **Someone who only uses an identity provider** isn't asked, as today, except
+  before adding a first address or passkey: they sign in with the provider again.
 - **It counts only in the browser that did it,** which gets a cookie of its own
   for 10 minutes. A copy of the session in another browser is still asked. A
   code or passkey asked for in time can be finished in the next 10 minutes.
@@ -159,3 +162,7 @@ Each is its own pull request into `develop/5.6`.
 4. The actions in section 6 need a code or passkey from the last 10 minutes.
 5. The owner's own server doesn't change with 5.6.0. It adds codes and passkeys
    once its new web address is in use (#1802).
+6. Someone who only uses an identity provider signs in there again before adding
+   a first address or passkey (D422).
+7. Making or removing an administrator, deleting someone's account, and giving
+   someone's campaign to another person ask too (D422).

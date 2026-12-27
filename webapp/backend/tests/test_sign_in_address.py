@@ -198,12 +198,16 @@ async def test_an_account_from_the_provider_adds_an_address(
     posted,  # noqa: F811
     told,
 ):
-    """It has no address to send a code to, so it isn't asked to confirm."""
+    """It has no address to send a code to, so it signs in with the provider
+    again first (D422)."""
     player_user.email = "sam@provider.example"
     await db.flush()
     await sign_in(client, player_user)
     before = (await client.get("/auth/address")).json()
     assert (before["email"], before["provider"]) == (None, True)
+    asked = await client.post("/auth/address/code", json={"email": NEW})
+    assert asked.json()["ways"] == ["provider"]
+    await sign_in(client, player_user, proved=True, by_provider=True)
     assert (await change_to(client, posted)).status_code == 200
     await db.refresh(player_user)
     assert player_user.sign_in_email == NEW
@@ -333,6 +337,19 @@ async def test_what_asks_again(client, priya, gm_user, campaign):  # noqa: F811
         f"/api/admin/users/{gm_user.id}/sign-in-address", json={"email": NEW}
     )
     assert address.json().get("confirm") is True
+    someone = f"/api/admin/users/{gm_user.id}"
+    for method, path, body in (
+        ("PATCH", f"{someone}/admin?is_admin=true", None),
+        ("PATCH", f"{someone}/admin?is_admin=false", None),
+        ("DELETE", someone, None),
+        (
+            "PUT",
+            f"/api/admin/campaigns/{campaign.id}/owner",
+            {"user_id": str(gm_user.id)},
+        ),
+    ):
+        refused = await client.request(method, path, json=body)
+        assert refused.json().get("confirm") is True, (method, path)
     campaign.owner_id = priya.id
     handed = await client.post(
         f"/api/campaigns/{campaign.id}/ownership/offer",

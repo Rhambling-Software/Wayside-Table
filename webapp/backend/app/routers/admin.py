@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
-from app.auth.dependencies import require_admin
+from app.auth.dependencies import require_admin, require_recent_proof
 from app.database import get_db
 from app.retention import audio_expires_at, permanent_deletion_at, trash_purge_at
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -2041,6 +2041,7 @@ async def reassign_campaign_owner(
     campaign_id: uuid.UUID,
     body: AdminOwnerUpdate,
     current_user: User = Depends(require_admin),
+    _: User = Depends(require_recent_proof),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AdminOwnerResponse:
     """Hand a campaign to another of its members, without an offer (#644).

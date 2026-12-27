@@ -26,7 +26,7 @@ from app.auth.cookies import SESSION_COOKIE, cookie_secure
 from app.auth.dependencies import (
     get_current_user,
     hold_account,
-    require_recent_proof,
+    require_proof_to_add,
 )
 from app.auth.session import get_session
 from app.config import settings
@@ -168,7 +168,7 @@ async def ask_for_new_address(
     response: Response,
     body: NewAddressIn,
     qb_code: str | None = Cookie(default=None, alias=codes.CODE_COOKIE),
-    current_user: User = Depends(require_recent_proof),
+    current_user: User = Depends(require_proof_to_add),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AskOut:
     """Email a code to the address the caller wants to sign in with."""

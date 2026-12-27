@@ -30,6 +30,7 @@ from app.auth.cookies import SESSION_COOKIE, cookie_options
 from app.auth.dependencies import (
     get_current_user,
     hold_account,
+    require_proof_to_add,
     require_recent_proof,
 )
 from app.database import get_db
@@ -182,7 +183,7 @@ async def start_adding(
     request: Request,
     response: Response,
     qb_passkey: str | None = Cookie(default=None, alias=passkeys.PASSKEY_COOKIE),
-    current_user: User = Depends(require_recent_proof),
+    current_user: User = Depends(require_proof_to_add),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """What the browser needs to make a passkey."""

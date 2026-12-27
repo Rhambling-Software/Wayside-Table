@@ -606,6 +606,7 @@ async def admin_set_admin(
     user_id: uuid.UUID,
     is_admin: bool,
     current_user: User = Depends(require_admin),
+    _: User = Depends(require_recent_proof),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Grant or revoke admin status for a user (admin only).
@@ -664,6 +665,7 @@ async def admin_set_admin(
 async def admin_delete_user(
     user_id: uuid.UUID,
     current_user: User = Depends(require_admin),
+    _: User = Depends(require_recent_proof),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete a user account (admin only), same cascade as self-service.
