@@ -12,10 +12,11 @@ import { useEffect, useState } from "react";
 import { fetchWays } from "../api/auth.js";
 
 /** `/auth/login` or `/login`, carrying where to go afterwards. */
-export function withNext(path, { next, inviteCode } = {}) {
+export function withNext(path, { next, inviteCode, again } = {}) {
   const query = new URLSearchParams();
   if (next) query.set("next", next);
   if (inviteCode) query.set("invite_code", inviteCode);
+  if (again) query.set("again", "true"); // the provider checks who it is again
   const text = query.toString();
   return text ? `${path}?${text}` : path;
 }

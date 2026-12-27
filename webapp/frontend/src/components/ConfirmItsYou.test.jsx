@@ -14,9 +14,11 @@ const json = (status, body) =>
 let calls;
 let proved;
 let codeAnswer;
+let ways;
 
 beforeEach(() => {
   calls = [];
+  ways = { ways: ["code"], provider_name: "" };
   proved = false;
   codeAnswer = () => {
     proved = true;
@@ -28,7 +30,7 @@ beforeEach(() => {
       calls.push(`${init.method} ${path}`);
       if (path === "/auth/confirm/code") return json(200, { email: "priya@example.com", in_log: false });
       if (path === "/auth/confirm") return codeAnswer();
-      return proved ? json(200, { done: true }) : json(403, { detail: "Confirm it's you first.", confirm: true });
+      return proved ? json(200, { done: true }) : json(403, { detail: "Confirm it's you first.", confirm: true, ...ways });
     }),
   );
 });
@@ -77,4 +79,22 @@ it("asks once for two changes refused together", async () => {
   await userEvent.type(await screen.findByLabelText("Code"), "48217703{Enter}");
   expect(await both).toEqual([{ done: true }, { done: true }]);
   expect(calls.filter((c) => c === "POST /auth/confirm")).toHaveLength(1);
+});
+
+it("offers the identity provider to someone who has one", async () => {
+  ways = { ways: ["code", "provider"], provider_name: "Amberwake ID" };
+  history.replaceState(null, "", "/profile?section=signing-in");
+  render(<ConfirmItsYou />);
+  change().catch(() => {});
+  expect(await screen.findByRole("link", { name: "sign in again with Amberwake ID" })).toHaveAttribute(
+    "href",
+    "/auth/login?next=%2Fprofile%3Fsection%3Dsigning-in&again=true",
+  );
+});
+
+it("doesn't offer one to anyone else", async () => {
+  render(<ConfirmItsYou />);
+  change().catch(() => {});
+  await screen.findByRole("dialog");
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });

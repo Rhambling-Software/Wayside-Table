@@ -20,7 +20,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -65,10 +65,11 @@ class User(Base):
     session_number: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
-    # Set when an administrator gives the account a new address: "Restore this
-    # address" links from before it don't work.
-    restore_links_from: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+    # "Restore this address" links that don't work any more: ``[after, until]``
+    # pairs of epoch seconds, by when the link was made
+    # (``services/sign_in_address.py``).
+    restore_links_ended: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
     )
     # The last sign-in through the identity provider. ``last_login_at`` is the
     # last of any kind.

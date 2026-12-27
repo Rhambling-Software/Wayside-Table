@@ -93,15 +93,25 @@ PROOF_SECONDS = 600
 
 
 class ProofNeeded(Exception):
-    """This needs a code from the last 10 minutes, and there isn't one."""
+    """This needs proof from the last 10 minutes, and there isn't any. ``ways``
+    is how the person can give it."""
+
+    def __init__(self, ways: list[str]) -> None:
+        super().__init__("Confirm it's you first.")
+        self.ways = ways
 
 
-async def proof_needed_handler(_request: Request, _exc: ProofNeeded) -> JSONResponse:
+async def proof_needed_handler(_request: Request, exc: ProofNeeded) -> JSONResponse:
     # ``confirm`` is what the app looks for: it asks for a code, then sends the
-    # same request again.
+    # same request again. Or it sends them to the identity provider.
     return JSONResponse(
         status_code=status.HTTP_403_FORBIDDEN,
-        content={"detail": "Confirm it's you first.", "confirm": True},
+        content={
+            "detail": str(exc),
+            "confirm": True,
+            "ways": exc.ways,
+            "provider_name": settings.oidc_name.strip(),
+        },
     )
 
 
@@ -109,7 +119,8 @@ async def require_recent_proof(
     cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     current_user: User = Depends(get_current_user),
 ) -> User:
-    """Refuse unless this session used a code in the last 10 minutes.
+    """Refuse unless this session's person used a code, or signed in again with
+    the identity provider, in the last 10 minutes.
 
     Someone who can't be sent one isn't asked: they have only an identity
     provider, or this server doesn't email codes.
@@ -122,7 +133,11 @@ async def require_recent_proof(
         or session.proved_at is None
         or time.time() - session.proved_at > PROOF_SECONDS
     ):
-        raise ProofNeeded()
+        # The provider counts too: whoever took the session of an account from
+        # the provider can have added an address of their own, and a code to
+        # that one mustn't be the owner's only way to put it right.
+        by_provider = settings.signs_in_with_provider and current_user.oidc_sub
+        raise ProofNeeded(["code", "provider"] if by_provider else ["code"])
     return current_user
 
 

@@ -162,7 +162,7 @@ def make_restore_token(
 
 def read_restore_token(token: str) -> tuple[uuid.UUID, str, datetime, datetime] | None:
     """``(user_id, address, made, until)``, or ``None`` for a bad or old token.
-    The caller checks ``users.restore_links_from``."""
+    The caller checks ``users.restore_links_ended``."""
     data = _read(token)
     if not data or data.get("k") != _RESTORE:
         return None

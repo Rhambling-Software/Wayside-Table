@@ -117,6 +117,38 @@ async def test_the_old_address_takes_it_back(
     assert "/restore-address" not in told[-1][2]
 
 
+async def test_the_earliest_restore_link_wins(
+    db,
+    client,  # noqa: F811
+    priya,
+    posted,  # noqa: F811
+    told,
+):
+    """Someone took the account and moved it twice. Their link to the address in
+    between must not undo the owner's restore, nor end the owner's link."""
+    await change_to(client, posted, "taker@example.com")
+    owners = link_in(told[-1][2])
+    await change_to(client, posted, "taker.two@example.com")
+    takers = link_in(told[-1][2])
+    assert told[-1][0] == "taker@example.com"
+
+    async def restore(token):
+        return await client.post("/auth/address/restore", json={"token": token})
+
+    assert (await restore(takers)).status_code == 200
+    assert (await restore(owners)).status_code == 200
+    await db.refresh(priya)
+    assert priya.sign_in_email == ADDRESS
+    assert (await restore(takers)).status_code == 410
+    await db.refresh(priya)
+    assert priya.sign_in_email == ADDRESS
+
+    # A change after that has a link of its own, which works.
+    await sign_in(client, priya, proved=True)
+    await change_to(client, posted, "taker@example.com")
+    assert (await restore(link_in(told[-1][2]))).status_code == 200
+
+
 async def test_a_restore_link_ends(db, client, priya):  # noqa: F811
     now = datetime.now(timezone.utc)
     make = email_tokens.make_restore_token
@@ -191,7 +223,12 @@ async def test_an_old_proof_is_asked_for_again(
     await sign_in(client, priya)
     refused = await client.post("/auth/address/code", json={"email": NEW})
     assert refused.status_code == 403
-    assert refused.json() == {"detail": "Confirm it's you first.", "confirm": True}
+    assert refused.json() == {
+        "detail": "Confirm it's you first.",
+        "confirm": True,
+        "ways": ["code"],
+        "provider_name": settings.oidc_name.strip(),
+    }
 
     asked = await client.post("/auth/confirm/code")
     assert asked.json()["email"] == ADDRESS
@@ -205,6 +242,21 @@ async def test_an_old_proof_is_asked_for_again(
     monkeypatch.setattr(dependencies, "PROOF_SECONDS", -1)
     later = await client.post("/auth/address/code", json={"email": NEW})
     assert later.status_code == 403
+
+
+async def test_the_provider_counts_as_proof(
+    db,
+    client,  # noqa: F811
+    player_user,
+    monkeypatch,
+):
+    """An address someone else added must not lock the owner out of the change."""
+    monkeypatch.setattr(settings, "sign_in", "both")
+    player_user.sign_in_email = "taker@example.com"
+    await db.flush()
+    await sign_in(client, player_user)
+    refused = await client.post("/auth/address/code", json={"email": NEW})
+    assert refused.json()["ways"] == ["code", "provider"]
 
 
 async def test_what_asks_again(client, priya, gm_user, campaign):  # noqa: F811

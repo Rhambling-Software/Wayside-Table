@@ -2,8 +2,8 @@
 
 ``users.session_number`` is raised by "Sign out everywhere": a session carries
 the number it began with, and only the current one counts. ``provider_used_at``
-is the last sign-in through the identity provider. ``restore_links_from`` voids
-the "Restore this address" links sent before an administrator set the address.
+is the last sign-in through the identity provider. ``restore_links_ended`` is the
+spans of time whose "Restore this address" links don't work any more.
 
 **Downgrade** drops all three. A session ended by "Sign out everywhere" and still in
 Redis would work again until it expires, within 8 hours.
@@ -26,7 +26,7 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE users "
         "ADD COLUMN session_number INTEGER NOT NULL DEFAULT 0, "
-        "ADD COLUMN restore_links_from TIMESTAMPTZ, "
+        "ADD COLUMN restore_links_ended JSONB NOT NULL DEFAULT '[]', "
         "ADD COLUMN provider_used_at TIMESTAMPTZ"
     )
 
@@ -34,5 +34,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute(
         "ALTER TABLE users DROP COLUMN session_number, "
-        "DROP COLUMN restore_links_from, DROP COLUMN provider_used_at"
+        "DROP COLUMN restore_links_ended, DROP COLUMN provider_used_at"
     )

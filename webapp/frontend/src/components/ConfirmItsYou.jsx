@@ -11,11 +11,14 @@ import { useEffect, useRef, useState } from "react";
 import { Button, InlineError, Modal, useAsync } from "../ui/index.js";
 import { setConfirmHandler } from "../api/client.js";
 import { askToConfirm, confirmItsMe } from "../api/signIn.js";
+import { withNext } from "../hooks/useSignInLink.js";
 import { CodeEntry, NotSent, askTrouble } from "./CodeEntry.jsx";
 
 export function ConfirmItsYou() {
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(null);
+  // The provider's name ("" without one), or null when it can't be used.
+  const [provider, setProvider] = useState(null);
   // Everyone waiting for the answer: two changes can be refused together.
   const waiting = useRef([]);
 
@@ -28,8 +31,9 @@ export function ConfirmItsYou() {
   useEffect(
     () =>
       setConfirmHandler(
-        () =>
+        ({ ways, provider_name: name }) =>
           new Promise((resolve) => {
+            setProvider(ways?.includes("provider") ? name : null);
             waiting.current.push(resolve);
             setOpen(true);
           }),
@@ -75,6 +79,18 @@ export function ConfirmItsYou() {
               {notSent && <NotSent />}
               <p>This change needs a new code. Wayside Table emails it to the address you sign in with.</p>
               {(onField || other) && <InlineError>{onField || other}</InlineError>}
+              {provider !== null && (
+                <p>
+                  You can also{" "}
+                  <a
+                    href={withNext("/auth/login", { next: location.pathname + location.search, again: true })}
+                    rel="external"
+                  >
+                    sign in again with {provider || "your identity provider"}
+                  </a>
+                  . You come back to this page, and can then make the change.
+                </p>
+              )}
             </>
           ))}
       </Modal>

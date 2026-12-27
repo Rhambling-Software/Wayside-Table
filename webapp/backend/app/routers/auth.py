@@ -4,6 +4,7 @@ import hmac
 import logging
 import re
 import secrets
+import time
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -28,7 +29,7 @@ from app.auth.oidc import (
     generate_state,
     verified_claims,
 )
-from app.auth.dependencies import session_user
+from app.auth.dependencies import PROOF_SECONDS, session_user
 from app.auth.session import (
     DiscordAccount,
     consume_discord_link_token,
@@ -188,6 +189,18 @@ def _sign_in_page(next_url: str | None, invite_code: str | None = None) -> str:
     return f"{settings.app_url}/login" + (f"?{query}" if query else "")
 
 
+def _checked_just_now(claims: dict) -> bool:
+    """Whether the provider checked who this is for this sign-in. One that
+    doesn't say when it did (``auth_time``) is believed: getting through it at
+    all takes more than a copied session."""
+    checked_at = claims.get("auth_time")
+    if checked_at is None:
+        return True
+    if not isinstance(checked_at, (int, float)):
+        return False
+    return time.time() - checked_at <= PROOF_SECONDS
+
+
 def _error_redirect(message: str) -> RedirectResponse:
     """Redirect the browser to the frontend error page with a human-readable message."""
     return RedirectResponse(
@@ -209,6 +222,10 @@ async def login(
     ),
     next: str | None = Query(
         default=None, description="Path to redirect to after login"
+    ),
+    again: bool = Query(
+        default=False,
+        description="Confirming who they are: the provider checks again.",
     ),
     qb_sign_in: str | None = Cookie(default=None, alias=_SIGN_IN_COOKIE),
 ) -> RedirectResponse:
@@ -249,8 +266,11 @@ async def login(
         campaign_invite_code=campaign_invite_code,
         browser=browser,
         nonce=nonce,
+        again=again,
     )
-    auth_url = build_authorization_url(discovery, state, code_challenge, nonce)
+    auth_url = build_authorization_url(
+        discovery, state, code_challenge, nonce, again=again
+    )
     response = RedirectResponse(url=auth_url, status_code=302)
     response.set_cookie(
         key=_SIGN_IN_COOKIE,
@@ -437,7 +457,11 @@ async def callback(
     )
 
     # ── 5. Create server-side session and set cookie ───────────────────────────
-    session_id = await create_session(str(user.id), user.session_number)
+    session_id = await create_session(
+        str(user.id),
+        user.session_number,
+        proved=bool(pkce_data.get("again")) and _checked_just_now(claims),
+    )
 
     # next_url was validated by _safe_next when the sign-in began.
     redirect_target = accounts.landing(redemption, campaign_invite_code, next_url)

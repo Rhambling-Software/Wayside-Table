@@ -213,11 +213,13 @@ async def restore_address(
     """The link in the email to an old address. ``look`` only says which
     address it puts back. Needs no session: the person may be locked out."""
     try:
-        user, address = await sign_in_address.read_restore_link(db, body.token)
+        user, address, made = await sign_in_address.read_restore_link(
+            db, body.token, to_use=not look
+        )
         if look:
             return RestoreOut(email=address)
         smtp = await settings_service.get_smtp_config(db)
-        notices = await sign_in_address.restore(db, user, address)
+        notices = await sign_in_address.restore(db, user, address, made)
     except sign_in_address.RestoreLinkOld:
         raise HTTPException(
             status_code=status.HTTP_410_GONE, detail=MSG_OLD_LINK

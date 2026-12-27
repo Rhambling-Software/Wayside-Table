@@ -185,13 +185,13 @@ function subscribe(key, entry, signal) {
 // ── Confirming that it's you (#1148) ─────────────────────────────────────────
 //
 // Some changes need a code from the last 10 minutes. The server answers 403
-// with `confirm: true`; whoever draws the question registers here, and a
+// with `confirm: true` and the `ways` they can; whoever draws the question registers here, and a
 // request that was refused is sent once more after a yes. So no page has to
 // know which changes ask.
 
 let confirmHandler = null;
 
-/** Register what asks. It resolves true once the person has confirmed. */
+/** Register what asks, given that answer. It resolves true once the person has confirmed. */
 export function setConfirmHandler(handler) {
   confirmHandler = handler;
   return () => {
@@ -318,7 +318,7 @@ export async function apiRequest(path, options = {}) {
       }
       const error = await toError(response, errorMessage);
       if (response.status === 403 && error.body?.confirm && confirmHandler && !askedAlready) {
-        if (await confirmHandler()) return apiRequest(path, { ...options, askedAlready: true });
+        if (await confirmHandler(error.body)) return apiRequest(path, { ...options, askedAlready: true });
         error.message = NOT_CONFIRMED;
       }
       throw error;

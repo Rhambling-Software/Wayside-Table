@@ -140,13 +140,16 @@ def build_authorization_url(
     state: str,
     code_challenge: str,
     nonce: str,
+    *,
+    again: bool = False,
 ) -> str:
     """Build the full authorization URL to redirect the browser to.
 
     Requests the `openid profile email` scopes and uses S256 PKCE so the
     authorization code cannot be replayed even if intercepted in transit. The
     provider puts ``nonce`` in the ID token, which ties that token to this
-    sign-in.
+    sign-in. ``again`` asks the provider to check who it is even if they are
+    signed in there.
     """
     params = {
         "response_type": "code",
@@ -158,6 +161,8 @@ def build_authorization_url(
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
     }
+    if again:
+        params |= {"prompt": "login", "max_age": "0"}
     return f"{discovery['authorization_endpoint']}?{urlencode(params)}"
 
 

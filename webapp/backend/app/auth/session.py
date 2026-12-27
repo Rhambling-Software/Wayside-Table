@@ -49,13 +49,13 @@ class Session(NamedTuple):
     #: ``users.session_number`` when it began. "Sign out everywhere" raises the
     #: account's, which ends every session with an older one.
     number: int = 0
-    #: When the person last used a code here (epoch seconds), or None.
+    #: When the person last showed who they are here (epoch seconds), or None.
     proved_at: float | None = None
 
 
 async def create_session(user_id: str, number: int = 0, *, proved: bool = False) -> str:
     """Create a new session for user_id.  Returns the opaque session token.
-    ``proved``: they signed in with a code, so they aren't asked for one again
+    ``proved``: they have just shown who they are, so they aren't asked for one again
     straight away (#1148)."""
     session_id = secrets.token_urlsafe(32)
     session = Session(user_id, number, time.time() if proved else None)
@@ -112,6 +112,7 @@ async def store_pkce_state(
     campaign_invite_code: str = "",
     browser: str = "",
     nonce: str = "",
+    again: bool = False,
 ) -> None:
     """Store PKCE state with a 10-minute TTL.
 
@@ -121,7 +122,8 @@ async def store_pkce_state(
     is what lets a new player through the registration gate, and the callback
     has no other way to learn which invite they followed. ``browser`` is the
     sign-in cookie of the browser that started this, which the callback must
-    present again. ``nonce`` is what the ID token must carry.
+    present again. ``nonce`` is what the ID token must carry. ``again``: they are
+    confirming who they are (#1148).
     """
     payload = json.dumps(
         {
@@ -131,6 +133,7 @@ async def store_pkce_state(
             "campaign_invite_code": campaign_invite_code,
             "browser": browser,
             "nonce": nonce,
+            "again": again,
         }
     )
     async with _redis() as r:

@@ -193,7 +193,7 @@ require_membership_manager  # Returns Campaign; "GM or owner" via invite_service
 get_session_for_member   # Returns Session or raises 403/404 (needs session_id path param)
 get_session_for_gm       # Returns Session or raises 403/404 (needs session_id path param)
 require_admin            # Returns User or raises 403
-require_recent_proof     # Needs a code from the last 10 minutes (#1148); the app asks for one and sends the request again
+require_recent_proof     # Needs a code, or a fresh provider sign-in, from the last 10 minutes (#1148); the app asks for one and sends the request again
 require_bot_auth         # Validates X-Bot-Key header; raises 401 on mismatch
 ```
 

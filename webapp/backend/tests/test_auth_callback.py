@@ -36,7 +36,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import accounts, oidc
-from app.auth.session import store_pkce_state
+from app.auth.session import get_session, store_pkce_state
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_invite import (
     CampaignInvite,
@@ -778,3 +778,33 @@ async def test_the_first_user_is_counted_again_under_a_lock(engine, monkeypatch)
         await first.rollback()
         assert await asyncio.wait_for(waiting, timeout=10) is False
         await second.rollback()
+
+
+# ── Signing in again to confirm who it is (#1148) ─────────────────────────────
+
+
+async def test_signing_in_again_asks_the_provider_to_check(anon_client, userinfo):
+    async def sent(**params):
+        login = await anon_client.get("/auth/login", params=params)
+        return parse_qs(urlparse(login.headers["location"]).query)
+
+    again = await sent(again="true")
+    assert (again["prompt"], again["max_age"]) == (["login"], ["0"])
+    assert "prompt" not in await sent()
+
+
+@pytest.mark.parametrize(
+    "again, checked_ago, proved",
+    [
+        (True, 5, True),
+        (True, None, True),  # a provider that doesn't say
+        (True, 3600, False),  # one that was not asked again after all
+        (False, 5, False),
+    ],
+)
+async def test_what_proves_who_it_is(anon_client, id_token, again, checked_ago, proved):
+    checked = None if checked_ago is None else int(time.time()) - checked_ago
+    id_token(auth_time=checked)
+    resp = await _callback(anon_client, again=again)
+    session = await get_session(resp.cookies["qb_session"])
+    assert (session.proved_at is not None) is proved

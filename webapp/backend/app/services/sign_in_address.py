@@ -51,6 +51,8 @@ def _said(user: User, at: datetime) -> str:
 
 async def _set(db: AsyncSession, user: User, address: str, now: datetime) -> str | None:
     """Give *user* the address. Returns the one it replaces."""
+    # Two changes at once take turns, so each sees the address before it.
+    await db.refresh(user, with_for_update=True)
     taken = select(User.id).where(User.sign_in_email == address, User.id != user.id)
     if await db.scalar(taken) is not None:
         raise AddressTaken()
@@ -81,6 +83,15 @@ def _changed(user: User, to: str, now: datetime, *, restore: bool) -> Notice:
     )
 
 
+def _end_links(user: User, after: float, now: datetime) -> None:
+    """Links made later than *after*, up to now, stop working."""
+    until = now.timestamp()
+    # A link lasts RESTORE_DAYS, so older pairs have nothing left to end.
+    oldest = until - timedelta(days=RESTORE_DAYS).total_seconds()
+    kept = [pair for pair in user.restore_links_ended if pair[1] > oldest]
+    user.restore_links_ended = [*kept, [after, until]]
+
+
 async def set_by_owner(db: AsyncSession, user: User, address: str) -> list[Notice]:
     """The person's own change, after a code to the new address was right."""
     now = datetime.now(timezone.utc)
@@ -103,7 +114,7 @@ async def set_by_administrator(
     now = datetime.now(timezone.utc)
     provider_email = user.email
     old = await _set(db, user, address, now)
-    user.restore_links_from = now
+    _end_links(user, 0, now)
     user.session_number += 1
     told = old or provider_email
     if told is None or told.lower() == address:
@@ -111,22 +122,37 @@ async def set_by_administrator(
     return [_changed(user, told, now, restore=False)]
 
 
-async def read_restore_link(db: AsyncSession, token: str) -> tuple[User, str]:
-    """The account and the address the link puts back, or RestoreLinkOld."""
+async def read_restore_link(
+    db: AsyncSession, token: str, *, to_use: bool = False
+) -> tuple[User, str, datetime]:
+    """The account, the address the link puts back and when the link was made,
+    or RestoreLinkOld. ``to_use`` holds the account until the caller commits, so
+    of two links used at once the second sees what the first ended."""
     read = email_tokens.read_restore_token(token)
     if read is None:
         raise RestoreLinkOld()
     user_id, address, made, _until = read
-    user = await db.get(User, uuid.UUID(str(user_id)))
-    if user is None or (user.restore_links_from and made < user.restore_links_from):
+    user = await db.get(
+        User, uuid.UUID(str(user_id)), with_for_update=to_use, populate_existing=to_use
+    )
+    if user is None or any(
+        after < made.timestamp() <= until for after, until in user.restore_links_ended
+    ):
         raise RestoreLinkOld()
-    return user, address
+    return user, address, made
 
 
-async def restore(db: AsyncSession, user: User, address: str) -> list[Notice]:
-    """Put the old address back, and sign out every device."""
+async def restore(
+    db: AsyncSession, user: User, address: str, made: datetime
+) -> list[Notice]:
+    """Put the old address back, and sign out every device.
+
+    Every link made after this one ends. Someone who took the account and moved
+    it twice has a link to the address in between. The earlier link always wins,
+    so theirs can't end the owner's."""
     now = datetime.now(timezone.utc)
     replaced = await _set(db, user, address, now)
+    _end_links(user, made.timestamp(), now)
     user.session_number += 1
     if replaced and replaced != address:
         return [_changed(user, replaced, now, restore=False)]
