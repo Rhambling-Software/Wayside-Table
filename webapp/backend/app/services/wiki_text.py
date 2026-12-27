@@ -360,9 +360,11 @@ def _units(lines: list[str], visible: list[bool]) -> list[tuple[str, object]]:
     """The text as a reader's lines (``("v", line)``) and the runs they may
     not read (``("h", [lines])``).
 
-    A hidden run takes one blank line with it — the one after it if there is
-    one, else the one before — so removing it leaves exactly the spacing the
-    text would have had without it, and nothing says a secret was there.
+    A hidden run takes one blank line with it, so removing it leaves exactly the
+    spacing the text would have had without it, and nothing says a secret was
+    there: the one after it, or at the end of the text the one before. Text
+    straight after the run needs the one before, or two paragraphs would run
+    together (#1820).
     """
     n = len(lines)
     runs: list[list[int]] = []
@@ -382,7 +384,12 @@ def _units(lines: list[str], visible: list[bool]) -> list[tuple[str, object]]:
         if end < n and _blank(lines[end]) and end not in taken:
             taken.add(end)
             hi = end + 1
-        elif start > 0 and _blank(lines[start - 1]) and start - 1 not in taken:
+        elif (
+            end == n
+            and start > 0
+            and _blank(lines[start - 1])
+            and start - 1 not in taken
+        ):
             taken.add(start - 1)
             lo = start - 1
         extent[lo] = (lo, hi)

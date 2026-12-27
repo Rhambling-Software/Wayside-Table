@@ -442,3 +442,17 @@ def test_a_hidden_block_keeps_its_place_in_a_very_long_page():
     where = merged.index(":::gm")
     assert "Line 4000" in merged[where - 4 : where]
     assert "Line one hundred" in merged and "Line seven thousand" in merged
+
+
+@pytest.mark.parametrize(
+    ("text", "seen"),
+    [
+        ("One.\n\n:::gm\nSecret.\n:::\nTwo.", "One.\n\nTwo."),
+        ("One.\n\n:::gm\nSecret.\n:::\n\nTwo.", "One.\n\nTwo."),
+        ("One.\n\n:::gm\nSecret.\n:::", "One."),
+        (":::gm\nSecret.\n:::\n\nTwo.", "Two."),
+    ],
+)
+def test_a_hidden_block_leaves_the_paragraphs_around_it_apart(text, seen):
+    """#1820: with no blank line after the block, the two ran together."""
+    assert wt.render_for(text, wt.TABLE_VIEWER) == seen
