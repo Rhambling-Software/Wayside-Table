@@ -7,12 +7,13 @@
 // The device is Chromium's own virtual authenticator: it makes real keys, and
 // the server checks real signatures. A browser has no passkeys without HTTPS,
 // which this stack doesn't have, so this file's browser is told to treat its
-// address as if it did.
+// address as if it did. Only the full Chromium takes that: the headless shell
+// the other journeys use ignores it.
 
 import { test, expect } from "./fixtures.js";
 
 const origin = new URL(process.env.PLAYWRIGHT_BASE_URL || "http://frontend").origin;
-test.use({ launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${origin}`] } });
+test.use({ channel: "chromium", launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${origin}`] } });
 
 /** A device with a lock of its own, that says yes when `present`. */
 async function device(page) {
