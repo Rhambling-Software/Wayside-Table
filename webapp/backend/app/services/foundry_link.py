@@ -1673,6 +1673,10 @@ async def _token_authorised(
     revoked. A NULL pairer (their user was deleted) is not a GM."""
     if campaign.deleted_at is not None:
         return False
+    if campaign.read_only_since is not None:
+        # Not "unpaired", which makes the module forget its token: it tries
+        # again later, and is let in once the campaign can change.
+        raise _Close(CLOSE_GOING_AWAY, "This campaign is read-only for now.")
     pairer = token.paired_by_user_id
     if pairer is None:
         return False

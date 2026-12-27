@@ -167,7 +167,7 @@ async def collect(db: AsyncSession, user: User, now: datetime) -> DigestContent:
                 .where(
                     CampaignMember.user_id == user.id,
                     Campaign.deleted_at.is_(None),
-                    Campaign.is_archived.is_(False),
+                    ~Campaign.is_quiet,
                     # A muted campaign is "only the bell" (D48).
                     CampaignMute.user_id.is_(None),
                 )

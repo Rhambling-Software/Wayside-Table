@@ -22,8 +22,11 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     text,
+    ColumnElement,
+    or_,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -326,6 +329,23 @@ class Campaign(Base):
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Set while the campaign can be read and not changed (#1143,
+    # ``app.services.campaign_access``). The reason is a sentence for members.
+    read_only_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    read_only_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @hybrid_property
+    def is_quiet(self) -> bool:
+        """Archived or read-only: Wayside Table starts nothing here by itself."""
+        return self.is_archived or self.read_only_since is not None
+
+    @is_quiet.inplace.expression
+    @classmethod
+    def _is_quiet_sql(cls) -> ColumnElement[bool]:
+        return or_(cls.is_archived, cls.read_only_since.is_not(None))
+
     # Soft delete (#405). Deleting a campaign used to be `db.delete(campaign)`,
     # and 17 child tables are ON DELETE CASCADE — so every session, transcript,
     # summary, wiki entry, note and ledger row the group had built went in one

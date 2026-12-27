@@ -572,6 +572,17 @@ describe("inside a campaign", () => {
     expect(within(toc).getByText(/You run it/)).toBeInTheDocument();
   });
 
+  it("says why a read-only campaign can't be changed, in that campaign only (#1143)", async () => {
+    const reason = "Dana's plan has ended.";
+    api.fetchCampaigns.mockResolvedValue([{ ...RUNS, read_only_reason: reason }, PLAYS]);
+    const router = renderAt("/campaigns/c1");
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+
+    await act(() => router.navigate("/campaigns/c2"));
+    await waitFor(() => within(rail()).getByText(PLAYS.name));
+    expect(screen.queryByText(reason)).toBeNull();
+  });
+
   it("gives the GM the Running it group, and the player nothing of it", async () => {
     renderAt("/campaigns/c1");
     const asGm = await waitFor(() => {

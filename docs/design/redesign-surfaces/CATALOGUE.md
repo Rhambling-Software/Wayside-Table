@@ -3595,6 +3595,7 @@ _Today:_ WikiArticle version history
 |---|---|---|---|---|
 | IS-050 | Version history: side-by-side comparison, restore an old version | member/GM | #593 | — |
 | IS-566 | History as lane 6m drew it (#1825, D419): each row says what its save changed, worked out from what the reader can see; **Read** opens a version as the page it was, with older and newer; **Compare** shows what changed between any two versions in one column (words, facts, timeline, "The stat block changed"); **Restore** while reading or comparing, at once, with Undo on the list. In place of IS-050's side by side | who may edit the page; Restore is the GM's and a character's own player's | #1825; `History.jsx`, `HistoryVersion.jsx`, `HistoryCompare.jsx`; `lore_history.py` | loading; didn't load; no earlier versions; GMs only (a GM's row); first shared with you; the same; not this reader's; changed while reading (Restore refused) |
+| IS-567 | A read-only campaign says why (#1143, D420): one line above every page of the campaign, in the words the add-on gave. A change is refused with the same words | every member of the campaign | #1143; `StatusBanners.jsx`; `campaign_access.py` | absent in every other campaign, and on a server without an add-on |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

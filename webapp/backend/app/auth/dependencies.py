@@ -17,7 +17,7 @@ from app.middleware.session_cookie import keep_signed_in
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.user import User
-from app.services import session_service
+from app.services import campaign_access, session_service
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,8 @@ async def get_current_user(
 
 
 async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
-    """404 if the campaign is in the trash (#405).
+    """404 if the campaign is in the trash (#405); 403 if it is read-only and
+    this request would change it (``campaign_access``, #1143).
 
     This is the whole soft-delete gate for the authenticated HTTP surface, and
     it lives here rather than being repeated as a `deleted_at IS NULL` filter
@@ -114,14 +115,22 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     already 403s below and changing it here would alter behaviour unrelated to
     deletion.
     """
-    deleted_at = await db.scalar(
-        select(Campaign.deleted_at).where(Campaign.id == campaign_id)
-    )
-    if deleted_at is not None:
+    row = (
+        await db.execute(
+            select(
+                Campaign.deleted_at,
+                Campaign.read_only_since,
+                Campaign.read_only_reason,
+            ).where(Campaign.id == campaign_id)
+        )
+    ).one_or_none()
+    if row is not None and row.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
+    if row is not None:
+        campaign_access.check_values(row.read_only_since, row.read_only_reason)
 
 
 async def require_campaign_member(

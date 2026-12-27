@@ -25,7 +25,7 @@ from app.models.room_recording import RoomRecordingPart, SessionVoice
 from app.models.session import AudioProcessingStatus, Session, SessionStatus
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services import reprocess_service, room_recording as rr
+from app.services import campaign_access, reprocess_service, room_recording as rr
 
 router = APIRouter(tags=["room-recording"])
 
@@ -156,6 +156,7 @@ async def create_part(
         raise rr.too_large("This recording is too large for Wayside Table to take.")
     if not parts:
         # A recording that has begun is always finished (D420).
+        await campaign_access.refuse(db, session.campaign_id)
         await policy.require_for(
             db, "recording.start", session.campaign_id, actor_id=user.id
         )

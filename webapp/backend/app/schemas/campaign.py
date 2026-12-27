@@ -596,6 +596,8 @@ class CampaignSummary(BaseModel):
     description: str | None
     is_archived: bool = False
     archived_at: datetime | None = None
+    # Why the campaign can only be read, or null (#1143).
+    read_only_reason: str | None = None
     # In the summary as well as the detail response (#727): the dashboard's
     # campaign card wants to say what this is without a second request.
     is_one_shot: bool = False
@@ -742,6 +744,8 @@ class CampaignResponse(BaseModel):
     analytics_share_link_exists: bool = False
     is_archived: bool = False
     archived_at: datetime | None = None
+    # Why the campaign can only be read, or null (#1143).
+    read_only_reason: str | None = None
     created_at: datetime
     # How long a deleted campaign waits in the bin before it is purged for
     # good (#408). The instance's setting, read-only here — the same value

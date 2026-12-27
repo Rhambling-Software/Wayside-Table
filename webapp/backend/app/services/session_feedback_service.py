@@ -165,7 +165,7 @@ async def get_prompts(db: AsyncSession, user_id: uuid.UUID) -> list[StarWishProm
                 # "Needs you" aggregate follows: a group that has stopped
                 # playing must stop being prompted.
                 Campaign.deleted_at.is_(None),
-                Campaign.is_archived.is_(False),
+                ~Campaign.is_quiet,
                 CampaignMember.role != MemberRole.gm,
                 when.is_not(None),
                 when >= cutoff,
@@ -279,7 +279,7 @@ async def _players_asked(db: AsyncSession, session: Session) -> list[uuid.UUID]:
     if not is_open(session):
         return []
     campaign = await db.get(Campaign, session.campaign_id)
-    if campaign is None or campaign.deleted_at is not None or campaign.is_archived:
+    if campaign is None or campaign.deleted_at is not None or campaign.is_quiet:
         return []
     answered = select(SessionFeedback.user_id).where(
         SessionFeedback.session_id == session.id

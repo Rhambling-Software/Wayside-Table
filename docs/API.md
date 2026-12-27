@@ -1311,6 +1311,17 @@ campaign's name exactly (`400` otherwise).
 
 ---
 
+### Read-only campaigns (#1143)
+
+A server add-on can make a campaign read-only. `read_only_reason` in
+`CampaignSummary` and `CampaignResponse` then holds a sentence for its members;
+otherwise it is `null`. Every route that would change the campaign answers `403`
+with that sentence, for the app and for the bot. Reading, exporting, leaving,
+handing over, archiving, deleting, a person's own privacy choices and safety
+messages still work. An invite link answers as a used-up one does.
+
+---
+
 ### Ownership: `/api/campaigns/{campaign_id}/ownership` (#644)
 
 The owner is a property of the campaign, not a role: always a member, as a GM

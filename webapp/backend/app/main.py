@@ -15,7 +15,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +29,7 @@ from app.config import settings
 from app.limiter import limiter, too_many_tries
 from app.version import APP_VERSION
 from app.logging_config import configure_logging, install_unlogged_filters
+from app.services import campaign_access
 from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.request_scope import RequestScopeMiddleware
@@ -203,6 +204,8 @@ app = FastAPI(
     description="Self-hosted TTRPG session scheduling tool.",
     version=APP_VERSION,
     lifespan=lifespan,
+    # Before every route: what it does, for a read-only campaign (#1143).
+    dependencies=[Depends(campaign_access.request_is)],
 )
 
 # ── Rate limiting ───────────────────────────────────────────────────────────────

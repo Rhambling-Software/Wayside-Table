@@ -96,7 +96,7 @@ async def _memberships(
         .where(
             CampaignMember.user_id == user_id,
             Campaign.deleted_at.is_(None),
-            Campaign.is_archived.is_(False),
+            ~Campaign.is_quiet,
         )
     )
     return {row.id: (row.name, row.role, row.timezone) for row in rows}

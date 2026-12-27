@@ -88,7 +88,7 @@ async def _poll_votes_async() -> None:
                     opened <= nudge_from,
                     opened > nudge_from - _VOTE_NONRESPONDER_WINDOW,
                     Campaign.deleted_at.is_(None),
-                    Campaign.is_archived.is_(False),
+                    ~Campaign.is_quiet,
                     Campaign.guild_id.is_not(None),
                     Campaign.notification_channel_id.is_not(None),
                 )
@@ -1377,7 +1377,7 @@ async def _materialize_session_series_async() -> None:
             # deletion (#405) has even less business growing new sessions, and
             # the previous code would have materialised into it happily — the
             # `get_live_campaign` call below it only ever fed the timezone.
-            if campaign.deleted_at is not None or campaign.is_archived:
+            if campaign.deleted_at is not None or campaign.is_quiet:
                 skipped += 1
                 continue
             # Each in its own savepoint: one series that cannot be worked out

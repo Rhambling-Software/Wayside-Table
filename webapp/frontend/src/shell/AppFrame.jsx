@@ -938,6 +938,7 @@ export default function AppFrame() {
         className="qb qb-statusbanners"
         pathname={pathname}
         liveSessionId={live?.session?.id}
+        readOnlyReason={campaign?.read_only_reason}
       />
 
       <Book

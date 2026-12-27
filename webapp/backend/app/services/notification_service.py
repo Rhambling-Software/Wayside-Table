@@ -829,7 +829,7 @@ def _invitation_sentence(
         return f"{line} Someone has already used the invitation.", None
     if not invite_is_live(invite):
         return f"{line} The invitation has expired.", None
-    if campaign is None or campaign.deleted_at is not None or campaign.is_archived:
+    if campaign is None or campaign.deleted_at is not None or campaign.is_quiet:
         return f"{line} The invitation is no longer open.", None
     return line, f"/join/{invite.code}"
 

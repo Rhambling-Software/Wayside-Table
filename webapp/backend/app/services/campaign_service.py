@@ -134,6 +134,7 @@ ONE_SHOT_PRESET: dict[str, Any] = {
 #:   new campaign at another group's Discord channel, or spent their OpenAI
 #:   budget, would be a security bug wearing a convenience feature's clothes.
 #: * *Lifecycle* — ``is_archived``, ``archived_at``, ``deleted_at``,
+#:   ``read_only_since``, ``read_only_reason``,
 #:   ``created_at``, and ``is_one_shot``: a new campaign is new, and whether
 #:   the source was a one-shot is a fact about the source.
 #:
@@ -344,6 +345,7 @@ async def to_campaign_response(
         analytics_share_link_exists=campaign.analytics_share_token is not None,
         is_archived=campaign.is_archived,
         archived_at=campaign.archived_at,
+        read_only_reason=campaign.read_only_reason,
         created_at=campaign.created_at,
         trash_retention_days=trash_retention_days,
         audio_bin_days=await settings_service.get_audio_trash_retention_days(db),
@@ -618,6 +620,7 @@ async def list_user_campaigns(
             game_system_ref=game_system_service.build_game_system_ref(campaign),
             description=campaign.description,
             is_archived=campaign.is_archived,
+            read_only_reason=campaign.read_only_reason,
             archived_at=campaign.archived_at,
             is_one_shot=campaign.is_one_shot,
             dnd5e_rules=campaign.dnd5e_rules or "2024",
@@ -952,7 +955,7 @@ def campaign_accepts_outbound(campaign: Campaign) -> bool:
     at-risk warning, the three-day vote nudge, the vote that closes itself, the
     recap email and the end-of-session attendance post.
     """
-    return not campaign.is_archived
+    return not campaign.is_quiet
 
 
 async def count_future_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> int:

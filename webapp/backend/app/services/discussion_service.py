@@ -86,7 +86,7 @@ from app.schemas.discussion import (
 )
 from app.services import audience_service as aud
 from app.services import discussion_telling as telling
-from app.services import safety_service, wiki_text
+from app.services import campaign_access, safety_service, wiki_text
 from app.services.audience_service import (
     AUDIENCE_MINE,
     AUDIENCE_TABLE,
@@ -198,10 +198,12 @@ async def _people_rows(
 
 
 async def _campaign_live(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
-    deleted_at = await db.scalar(
-        select(Campaign.deleted_at).where(Campaign.id == campaign_id)
-    )
-    return deleted_at is None
+    """Not in the trash. Refuses a change to one that is read-only."""
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or campaign.deleted_at is not None:
+        return False
+    campaign_access.check(campaign)
+    return True
 
 
 async def load_thread(

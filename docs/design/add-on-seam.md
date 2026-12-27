@@ -111,6 +111,11 @@ app has 418 routes that change something. Instead the app gets a neutral feature
   retention clock. The clock carries on when read-only ends.
 - Members see one line at the top of the campaign, from `read_only_reason`.
 
+A refusal is a `403` with the same sentence. The routes that are still allowed
+are named in `campaign_access.ALLOWED`. An open Foundry connection closes as
+"try again later", not as unpaired, so the module reconnects by itself. When
+read-only ends, a GM is warned again before a recording that was due is deleted.
+
 ## 3. What the app tells
 
 | Event | When |

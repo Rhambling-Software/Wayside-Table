@@ -675,7 +675,7 @@ async def make_sessions_now(db: AsyncSession, series: SessionSeries) -> None:
         if (
             not series.active
             or campaign is None
-            or campaign.is_archived
+            or campaign.is_quiet
             or campaign.deleted_at is not None
         ):
             return

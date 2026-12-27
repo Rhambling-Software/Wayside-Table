@@ -1,8 +1,9 @@
 /**
  * StatusBanners — the installed app's two standing notices (EX-053, EX-054,
- * D13, lane 10 PR 7b, #736): offline, and a new version waiting.
+ * D13, lane 10 PR 7b, #736): offline, and a new version waiting. A read-only
+ * campaign's reason is drawn with them (#1143), above every page of it.
  *
- * Both are facts about the *app*, not about any one page, so they are drawn
+ * The first two are facts about the *app*, not about any one page, so they are drawn
  * once in the frame rather than by each page that might care. Offline is an
  * `alert` (WCAG expects a lost connection to interrupt). A waiting version
  * applies itself at a safe moment (`autoUpdate.js`); only if none comes does a
@@ -40,13 +41,13 @@ function useJustUpdated() {
   return shown;
 }
 
-export function StatusBanners({ className, pathname, liveSessionId }) {
+export function StatusBanners({ className, pathname, liveSessionId, readOnlyReason }) {
   const online = useOnline();
   const { ready, reload } = useAppUpdate();
   const { showBanner } = useAutoUpdate({ ready, apply: reload, pathname, liveSessionId });
   const justUpdated = useJustUpdated();
 
-  if (online && !showBanner && !justUpdated) return null;
+  if (online && !showBanner && !justUpdated && !readOnlyReason) return null;
 
   return (
     <div className={className}>
@@ -56,6 +57,7 @@ export function StatusBanners({ className, pathname, liveSessionId }) {
           screen.
         </Banner>
       )}
+      {readOnlyReason && <Banner kind="quiet" icon="lock" title={readOnlyReason} />}
       {justUpdated && <Banner kind="quiet" title="Wayside Table was updated" />}
       {showBanner && (
         <Banner

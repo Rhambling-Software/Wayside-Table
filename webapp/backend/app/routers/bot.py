@@ -33,6 +33,7 @@ from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.schemas.safety import SAFETY_SUBMISSION_TEXT_MAX, SafetySubmissionSent
 from app.services import (
+    campaign_access,
     campaign_service,
     reprocess_service,
     room_recording,
@@ -142,8 +143,10 @@ async def _live_session(db: AsyncSession, session_id: uuid.UUID) -> Session | No
     session = await db.get(Session, session_id)
     if session is None:
         return None
-    if await campaign_service.get_live_campaign(db, session.campaign_id) is None:
+    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+    if campaign is None:
         return None
+    campaign_access.check(campaign)
     return session
 
 
@@ -220,12 +223,15 @@ async def _resolve_guild_campaign(
     if campaign_id is not None:
         for c in campaigns:
             if c.id == campaign_id:
+                campaign_access.check(c)
                 return c
     if len(campaigns) == 1:
+        campaign_access.check(campaigns[0])
         return campaigns[0]
     if channel_id:
         for c in campaigns:
             if c.notification_channel_id == channel_id:
+                campaign_access.check(c)
                 return c
     names = ", ".join(sorted(c.name for c in campaigns))
     raise HTTPException(
@@ -654,6 +660,7 @@ async def bot_withdraw_attendance(
         session is None
         or not attendance_service.rsvp_is_open(session)
         or not await _is_member(db, session.campaign_id, link.user_id)
+        or await campaign_access.is_read_only(db, session.campaign_id)
     ):
         # Nothing here for them to take back, and nothing worth a complaint:
         # the bot takes reactions off itself.
@@ -1681,6 +1688,7 @@ async def bot_recording_started(
             status_code=status.HTTP_409_CONFLICT, content=refusal.body()
         )
     if dry_run:
+        await campaign_access.refuse(db, session.campaign_id)
         # Only here, before capture. The second call comes once the bot is
         # recording, and nothing an add-on says stops that (D420).
         await policy.require(

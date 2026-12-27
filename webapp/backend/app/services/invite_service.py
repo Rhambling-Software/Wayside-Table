@@ -103,9 +103,7 @@ def invite_is_live(invite: CampaignInvite, now: datetime | None = None) -> bool:
 def _campaign_accepts_joins(campaign: Campaign | None) -> bool:
     """A trashed (#405) or archived campaign takes nobody new."""
     return (
-        campaign is not None
-        and campaign.deleted_at is None
-        and not campaign.is_archived
+        campaign is not None and campaign.deleted_at is None and not campaign.is_quiet
     )
 
 

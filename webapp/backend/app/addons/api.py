@@ -9,5 +9,15 @@ from app.addons.events import Event
 from app.addons.loader import Addon
 from app.addons.policy import Action, Question, Refuse
 from app.database import task_session as session
+from app.services.campaign_access import clear_read_only, set_read_only
 
-__all__ = ["Action", "Addon", "Event", "Question", "Refuse", "session"]
+__all__ = [
+    "Action",
+    "Addon",
+    "Event",
+    "Question",
+    "Refuse",
+    "clear_read_only",
+    "session",
+    "set_read_only",
+]

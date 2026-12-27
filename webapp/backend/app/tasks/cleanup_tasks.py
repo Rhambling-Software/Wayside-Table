@@ -668,7 +668,7 @@ async def _warn_about_session(
     # deleted nor warned about, and the one warning must still be there to send
     # once it is restored (#1589).
     campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-    if campaign is None:
+    if campaign is None or campaign.read_only_since is not None:
         return None
 
     # Computed by the same helper the countdown uses, so what the GM is told
@@ -1068,7 +1068,15 @@ async def _enforce_retention_async() -> None:
         # purge takes the campaign and everything under it in one go, or the
         # GM restores it intact.
         campaign_ids = (
-            (await db.execute(select(Campaign.id).where(Campaign.deleted_at.is_(None))))
+            (
+                await db.execute(
+                    select(Campaign.id).where(
+                        Campaign.deleted_at.is_(None),
+                        # Nor while it is read-only (#1143).
+                        Campaign.read_only_since.is_(None),
+                    )
+                )
+            )
             .scalars()
             .all()
         )
@@ -1092,7 +1100,11 @@ async def _enforce_retention_async() -> None:
                         campaign = await db.get(
                             Campaign, campaign_id, populate_existing=True
                         )
-                        if campaign is None or campaign.deleted_at is not None:
+                        if (
+                            campaign is None
+                            or campaign.deleted_at is not None
+                            or campaign.read_only_since is not None
+                        ):
                             break
                         done = await step(campaign)
                     await db.commit()

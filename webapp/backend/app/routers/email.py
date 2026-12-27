@@ -40,6 +40,7 @@ from app.models.session import Session
 from app.models.session_attendance import RsvpStatus
 from app.models.user import User
 from app.services import (
+    campaign_access,
     attendance_service,
     campaign_service,
     email_tokens,
@@ -329,6 +330,7 @@ async def answer_email(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"{why}, so Wayside Table didn't record your answer.",
         )
+    await campaign_access.refuse(db, session.campaign_id)
     await attendance_service.upsert_rsvp(db, session.id, user.id, RsvpStatus(body.rsvp))
     return AnswerResponse(session_number=session.number, rsvp=body.rsvp)
 
