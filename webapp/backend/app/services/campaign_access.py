@@ -2,9 +2,10 @@
 
 A read-only campaign can be read, exported, handed on, archived and deleted, and
 not changed. :func:`check` is the one place that refuses. The app notes what each
-request is about to do (:func:`request_is`, before every route), and every way of finding a campaign for a request calls :func:`check`, beside its
-check for the trash. ``tests/test_read_only_campaigns.py`` fails for a new route
-that does neither.
+request is about to do (:func:`request_is`, before every route), and every way of
+finding a campaign for a request calls :func:`check` or :func:`check_id`. A person
+is checked for membership first: the reason is for members.
+``tests/test_read_only_campaigns.py`` fails for a new route that does neither.
 
 Work of the worker's own is not checked here: what has begun, such as a
 recording, is always finished. What it would start by itself goes quiet with
@@ -24,6 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
 from app.models.campaign import Campaign
+from app.models.lore_entry import LoreEntry
+from app.models.map import Atlas, Map
 from app.models.session import Session
 
 DEFAULT_REASON = "This campaign is read-only for now."
@@ -118,32 +121,44 @@ async def request_is(connection: HTTPConnection) -> None:
     _changing.set(name if changes else None)
 
 
-def refusal(reason: str | None) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN, detail=reason or DEFAULT_REASON
-    )
+def refusal(
+    reason: str | None, status_code: int = status.HTTP_403_FORBIDDEN
+) -> HTTPException:
+    return HTTPException(status_code=status_code, detail=reason or DEFAULT_REASON)
 
 
 def check(campaign: Campaign | None) -> None:
     """Refuse this request if it changes a read-only campaign."""
-    if campaign is not None:
-        check_values(campaign.read_only_since, campaign.read_only_reason)
+    if campaign is not None and campaign.read_only_since is not None and _is_change():
+        raise refusal(campaign.read_only_reason)
 
 
-def check_values(since: datetime | None, reason: str | None) -> None:
+async def check_id(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """:func:`check`, for a campaign that hasn't been read."""
+    if _is_change():
+        await refuse(db, campaign_id)
+
+
+def _is_change() -> bool:
     route = _changing.get()
-    if since is not None and route is not None and route not in ALLOWED:
-        raise refusal(reason)
+    return route is not None and route not in ALLOWED
 
 
 async def is_read_only(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
-    since = await db.scalar(
+    return await read_only_since(db, campaign_id) is not None
+
+
+async def read_only_since(db: AsyncSession, campaign_id: uuid.UUID) -> datetime | None:
+    return await db.scalar(
         select(Campaign.read_only_since).where(Campaign.id == campaign_id)
     )
-    return since is not None
 
 
-async def refuse(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+async def refuse(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    status_code: int = status.HTTP_403_FORBIDDEN,
+) -> None:
     """Refuse if *campaign_id* is read-only, whatever the request is."""
     row = (
         await db.execute(
@@ -153,7 +168,7 @@ async def refuse(db: AsyncSession, campaign_id: uuid.UUID) -> None:
         )
     ).one_or_none()
     if row is not None and row.read_only_since is not None:
-        raise refusal(row.read_only_reason)
+        raise refusal(row.read_only_reason, status_code)
 
 
 async def set_read_only(
@@ -178,16 +193,33 @@ async def clear_read_only(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     """Let the campaign be changed again. The caller commits.
 
     What was due to be deleted meanwhile is warned about anew, so its GMs get
-    the full notice (``app.retention``).
+    the full notice (``app.retention``). What was in the trash couldn't be restored
+    meanwhile, so it keeps the days it had left.
     """
-    cleared = await db.execute(
+    since = await db.scalar(
+        select(Campaign.read_only_since)
+        .where(Campaign.id == campaign_id)
+        .with_for_update()
+    )
+    if since is None:
+        return
+    await db.execute(
         update(Campaign)
-        .where(Campaign.id == campaign_id, Campaign.read_only_since.is_not(None))
+        .where(Campaign.id == campaign_id)
         .values(read_only_since=None, read_only_reason=None)
     )
-    if cleared.rowcount:
+    await db.execute(
+        update(Session)
+        .where(Session.campaign_id == campaign_id)
+        .values(audio_deletion_warned_at=None, transcript_deletion_warned_at=None)
+    )
+    now = datetime.now(timezone.utc)
+    for model in (LoreEntry, Map, Atlas):
         await db.execute(
-            update(Session)
-            .where(Session.campaign_id == campaign_id)
-            .values(audio_deletion_warned_at=None, transcript_deletion_warned_at=None)
+            update(model)
+            .where(model.campaign_id == campaign_id, model.deleted_at.is_not(None))
+            .values(
+                deleted_at=model.deleted_at
+                + (now - func.greatest(model.deleted_at, since))
+            )
         )

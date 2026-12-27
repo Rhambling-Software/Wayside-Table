@@ -14,11 +14,28 @@ const LIMIT = 50;
 const key = (text) => text.trim().replace(/[.!?…]+$/, "");
 
 /** Only a path on this server: the add-on's link never leaves it. */
-const ours = (href) => typeof href === "string" && /^\/(?![/\\])/.test(href);
+const ours = (href) => {
+  if (typeof href !== "string" || !href.startsWith("/")) return false;
+  try {
+    return new URL(href, window.location.origin).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+};
+
+/** *sentence* whole, and not as a part of another one. */
+const says = (text, sentence) => {
+  for (let at = text.indexOf(sentence); at !== -1; at = text.indexOf(sentence, at + 1)) {
+    const before = text.slice(0, at).trimEnd();
+    const after = text.slice(at + sentence.length);
+    if ((!before || /[.!?…:]$/.test(before)) && (!after.trim() || /^[.!?…]/.test(after))) return true;
+  }
+  return false;
+};
 
 export function noteRefusalAction(body) {
   const { detail, action } = body ?? {};
-  if (typeof detail !== "string" || !detail.trim()) return;
+  if (typeof detail !== "string" || !key(detail)) return;
   if (!action?.label || !ours(action.href)) {
     actions.delete(key(detail)); // the same sentence, without a link now
     return;
@@ -31,6 +48,6 @@ export function noteRefusalAction(body) {
 export function refusalAction(children) {
   if (actions.size === 0) return null;
   const said = [children].flat(3).filter((part) => typeof part === "string").join("");
-  for (const [sentence, action] of actions) if (said.includes(sentence)) return action;
+  for (const [sentence, action] of actions) if (says(said, sentence)) return action;
   return null;
 }

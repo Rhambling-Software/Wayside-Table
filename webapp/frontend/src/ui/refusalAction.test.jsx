@@ -24,7 +24,7 @@ it("is beside the sentence, in an error or a banner", async () => {
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
-it.each(["https://evil.example/", "//evil.example", "/\\evil.example", "javascript:alert(1)", undefined])(
+it.each(["https://evil.example/", "//evil.example", "/\\evil.example", "/\t/evil.example", "javascript:alert(1)", undefined])(
   "never leads off this server: %s",
   async (href) => {
     const error = await refuse(refusal({ label: "See options", href }, `No room left (${href}).`));
@@ -32,6 +32,17 @@ it.each(["https://evil.example/", "//evil.example", "/\\evil.example", "javascri
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   },
 );
+
+it("goes with its own sentence only", async () => {
+  await refuse(refusal({ label: "See options", href: "/addon/plan" }, "No room"));
+  await refuse(refusal({ label: "See options", href: "/addon/plan" }, "..."));
+  const { rerender } = render(<InlineError>No roommates found. Try again.</InlineError>);
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  rerender(<InlineError>There is No room here.</InlineError>);
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  rerender(<InlineError>It didn’t start. No room. Try again.</InlineError>);
+  expect(screen.getByRole("link", { name: "See options" })).toBeInTheDocument();
+});
 
 it("is only an add-on's", async () => {
   const error = await refuse({ detail: "Not now, thank you.", action: { label: "Go", href: "/x" } });

@@ -30,7 +30,7 @@ from app.schemas.series import (
     SeriesSessionItem,
     SeriesUpdate,
 )
-from app.services import series_service
+from app.services import campaign_access, series_service
 
 router = APIRouter()
 
@@ -60,6 +60,7 @@ async def get_series_for_gm(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only a GM of this campaign can do this.",
         )
+    await campaign_access.check_id(db, series.campaign_id)
     return series
 
 
@@ -94,6 +95,7 @@ async def get_series_for_member(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
+    await campaign_access.check_id(db, series.campaign_id)
     return series
 
 

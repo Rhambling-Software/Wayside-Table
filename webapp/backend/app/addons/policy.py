@@ -17,6 +17,7 @@ A question carries ids and plain facts, never names, text or audio
 from __future__ import annotations
 
 import asyncio
+import re
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -78,11 +79,10 @@ class Refuse:
 
     def as_answer(self) -> dict:
         body: dict = {"detail": self.detail, "code": REFUSED}
-        # Only a path here: an add-on's link never leaves the server.
-        if (
-            self.action
-            and self.action.href.startswith("/")
-            and (not self.action.href.startswith(("//", "/\\")))
+        # Only a path here: an add-on's link never leaves the server. A browser
+        # drops tabs and line breaks and reads a backslash as a slash.
+        if self.action and re.fullmatch(
+            r"/(?!/)[^\s\\\x00-\x1f\x7f]*", self.action.href
         ):
             body["action"] = {"label": self.action.label, "href": self.action.href}
         return body

@@ -339,9 +339,13 @@ async def test_a_recording_in_the_room_is_asked_about_once(
     part.closed_at = datetime.now(timezone.utc)
     await db.flush()
     asked.answer = NO
+    # Nothing arrived, so nothing has begun.
+    refused(await gm_client.post(base, json=body))
+    part.bytes_received = 9
+    await db.flush()
     resp = await gm_client.post(base, json=body)
     assert resp.status_code == 201, "a recording that has begun carries on"
-    assert len(asked) == 2
+    assert len(asked) == 3
 
 
 async def test_testing_the_bot(gm_client, campaign, db, asked):

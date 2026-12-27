@@ -119,7 +119,6 @@ export default [
       "src/pages/NewCampaign.jsx",
       "src/pages/Profile.jsx",
       "src/pages/Notifications.jsx",
-      "src/pages/Plan.jsx",
       "src/pages/ThisWeek.jsx",
       "src/pages/Sessions.jsx",
       // Lane 4 (#730): the session page as it is rebuilt, and the pieces it

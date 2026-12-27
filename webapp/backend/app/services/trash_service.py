@@ -57,12 +57,13 @@ async def due_ids(
 
     What a campaign holds is left alone while the campaign is in the trash
     itself (#1592): nobody can open it to rescue anything, and it is either
-    restored whole or purged whole.
+    restored whole or purged whole. It is left alone too while the campaign is
+    read-only (#1143), when nothing can be restored.
     """
     query = select(model.id, model.deleted_at).where(model.deleted_at.is_not(None))
     if model is not Campaign:
         query = query.join(Campaign, Campaign.id == model.campaign_id).where(
-            Campaign.deleted_at.is_(None)
+            Campaign.deleted_at.is_(None), Campaign.read_only_since.is_(None)
         )
     trashed = (await db.execute(query.order_by(model.deleted_at))).all()
     return [row.id for row in trashed if is_due(row, retention_days, now)], len(trashed)

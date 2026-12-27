@@ -58,7 +58,7 @@ from app.reference import (
     pack_state,
     search_service,
 )
-from app.services import audit_service
+from app.services import audit_service, campaign_access
 from app.version import APP_VERSION
 
 router = APIRouter()
@@ -449,6 +449,7 @@ async def _require_membership(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
+    await campaign_access.check_id(db, campaign_id)
 
 
 async def _require_gm_of(db: AsyncSession, campaign_id: uuid.UUID, user: User) -> None:
@@ -466,6 +467,7 @@ async def _require_gm_of(db: AsyncSession, campaign_id: uuid.UUID, user: User) -
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only a GM can do this.",
         )
+    await campaign_access.check_id(db, campaign_id)
 
 
 def _as_bool(value: Any) -> bool:

@@ -197,8 +197,10 @@ async def _ask_again(
 
 
 async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
-    """404 if the campaign is in the trash (#405); 403 if it is read-only and
-    this request would change it (``campaign_access``, #1143).
+    """404 if the campaign is in the trash (#405).
+
+    Whoever calls this also calls ``campaign_access.check_id`` (#1143), once it
+    knows the person belongs to the campaign: why it is read-only is for members.
 
     This is the whole soft-delete gate for the authenticated HTTP surface, and
     it lives here rather than being repeated as a `deleted_at IS NULL` filter
@@ -229,22 +231,14 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     already 403s below and changing it here would alter behaviour unrelated to
     deletion.
     """
-    row = (
-        await db.execute(
-            select(
-                Campaign.deleted_at,
-                Campaign.read_only_since,
-                Campaign.read_only_reason,
-            ).where(Campaign.id == campaign_id)
-        )
-    ).one_or_none()
-    if row is not None and row.deleted_at is not None:
+    deleted_at = await db.scalar(
+        select(Campaign.deleted_at).where(Campaign.id == campaign_id)
+    )
+    if deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Wayside Table can't find that campaign. Check the link and try again.",
         )
-    if row is not None:
-        campaign_access.check_values(row.read_only_since, row.read_only_reason)
 
 
 async def require_campaign_member(
@@ -265,6 +259,7 @@ async def require_campaign_member(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
+    await campaign_access.check_id(db, campaign_id)
     return current_user
 
 
@@ -287,6 +282,7 @@ async def require_gm(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only a GM of this campaign can do this.",
         )
+    await campaign_access.check_id(db, campaign_id)
     return current_user
 
 
@@ -319,6 +315,7 @@ async def require_owner(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the campaign's owner can do this.",
         )
+    await campaign_access.check_id(db, campaign_id)
     return current_user
 
 
@@ -340,6 +337,7 @@ async def require_owner_or_admin(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the campaign's owner or an instance admin can do this.",
         )
+    await campaign_access.check_id(db, campaign_id)
     return current_user
 
 
@@ -367,6 +365,7 @@ async def require_membership_manager(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only this campaign's GM or owner can manage who joins.",
         )
+    await campaign_access.check_id(db, campaign_id)
     return campaign
 
 
@@ -413,6 +412,7 @@ async def get_session_for_member(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
+    await campaign_access.check_id(db, session.campaign_id)
     return session
 
 
@@ -460,4 +460,5 @@ async def get_session_for_gm(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only a GM of this campaign can do this.",
         )
+    await campaign_access.check_id(db, session.campaign_id)
     return session

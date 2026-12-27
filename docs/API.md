@@ -1333,7 +1333,10 @@ campaign's name exactly (`400` otherwise).
 A server add-on can make a campaign read-only. `read_only_reason` in
 `CampaignSummary` and `CampaignResponse` then holds a sentence for its members;
 otherwise it is `null`. Every route that would change the campaign answers `403`
-with that sentence, for the app and for the bot. Reading, exporting, leaving,
+with that sentence, for the app and for the bot. The bot's dry run of
+`recording-started` answers `409`, so that it doesn't start. Someone who isn't in
+the campaign gets the usual `403`. `purge_at` in its trash is `null`, because
+the trash isn't emptied meanwhile. Reading, exporting, leaving,
 handing over, archiving, deleting, a person's own privacy choices and safety
 messages still work. An invite link answers as a used-up one does.
 
@@ -14336,7 +14339,7 @@ bot reads as "record as before".
 
 **Error responses:**
 - `404`: `"Session not found"`: no such session, or its campaign isn't bound to `guild_id`
-- `409`: the same body as the web path's refusal (`detail`, `starts_at`, `opens_at`), for example `"Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."`; the bot shows `detail` to the GM as it is
+- `409`: the same body as the web path's refusal (`detail`, `starts_at`, `opens_at`), for example `"Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT."`; the bot shows `detail` to the GM as it is. With `dry_run`, also a read-only campaign, with only `detail`
 
 ---
 

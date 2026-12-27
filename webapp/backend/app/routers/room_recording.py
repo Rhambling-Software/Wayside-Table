@@ -6,7 +6,7 @@
 
 import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -154,9 +154,18 @@ async def create_part(
         raise rr.conflict("A part of this recording is still open. Close it first.")
     if sum(int(p.bytes_received or 0) for p in parts) >= rr.MAX_BYTES:
         raise rr.too_large("This recording is too large for Wayside Table to take.")
-    if not parts:
-        # A recording that has begun is always finished (D420).
+    # A recording that has begun is always finished (D420): sound arrived within
+    # the last day, and before the campaign became read-only if it is.
+    begun = [
+        p.created_at
+        for p in parts
+        if p.bytes_received
+        and p.created_at > datetime.now(timezone.utc) - timedelta(days=1)
+    ]
+    read_only = await campaign_access.read_only_since(db, session.campaign_id)
+    if read_only and not any(at < read_only for at in begun):
         await campaign_access.refuse(db, session.campaign_id)
+    if not begun:
         await policy.require_for(
             db, "recording.start", session.campaign_id, actor_id=user.id
         )

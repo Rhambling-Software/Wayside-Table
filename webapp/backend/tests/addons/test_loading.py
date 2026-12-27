@@ -122,7 +122,7 @@ def test_the_web_process_serves_its_pages(installed):
         "got = TestClient(app).get(script)\n"
         "print(got.status_code, got.headers['content-type'],\n"
         "      got.headers['cache-control'], 'export function mount' in got.text)\n"
-        "print(TestClient(app).get('/api/addon/ui/../__init__.py').status_code)",
+        "print(TestClient(app).get('/api/addon/ui/%2e%2e/__init__.py').status_code)",
         "create",
         installed,
     )

@@ -132,8 +132,11 @@ async def _is_member(
     )
 
 
-async def _live_session(db: AsyncSession, session_id: uuid.UUID) -> Session | None:
+async def _live_session(
+    db: AsyncSession, session_id: uuid.UUID, *, check: bool = True
+) -> Session | None:
     """The session, or None when there is none or its campaign is in the trash.
+    With *check*, refuses a change to a read-only campaign.
 
     The bot has no session cookie, so ``_reject_if_trashed`` never sees it. Every
     route here that takes a session id reads it through this (#1592), except the
@@ -146,7 +149,8 @@ async def _live_session(db: AsyncSession, session_id: uuid.UUID) -> Session | No
     campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
     if campaign is None:
         return None
-    campaign_access.check(campaign)
+    if check:
+        campaign_access.check(campaign)
     return session
 
 
@@ -159,7 +163,7 @@ async def _session_for_member(
     channel can hold people from outside the campaign, so everything the bot
     writes for a person goes through this (#1616).
     """
-    session = await _live_session(db, session_id)
+    session = await _live_session(db, session_id, check=False)
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -170,6 +174,7 @@ async def _session_for_member(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You aren't a member of that campaign.",
         )
+    await campaign_access.check_id(db, session.campaign_id)
     return session
 
 
@@ -1688,7 +1693,8 @@ async def bot_recording_started(
             status_code=status.HTTP_409_CONFLICT, content=refusal.body()
         )
     if dry_run:
-        await campaign_access.refuse(db, session.campaign_id)
+        # A 409, because that is the refusal the bot stops for.
+        await campaign_access.refuse(db, session.campaign_id, status.HTTP_409_CONFLICT)
         # Only here, before capture. The second call comes once the bot is
         # recording, and nothing an add-on says stops that (D420).
         await policy.require(

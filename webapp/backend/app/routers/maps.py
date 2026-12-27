@@ -379,13 +379,16 @@ async def list_maps_bin(
     """The maps and atlases in the bin (GM only), the newest first. Each has
     ``kind`` (``atlas`` or ``map``), ``id``, ``name``, ``atlas_id`` and
     ``atlas_name`` (maps; null for an atlas), ``deleted_at``, ``deleted_by``
-    (``{user_id, name}``, or null) and ``purge_at``. A map inside a binned
-    atlas is not listed: it comes back with its atlas."""
+    (``{user_id, name}``, or null) and ``purge_at`` (null while the campaign
+    is read-only: its trash isn't emptied). A map inside a binned atlas is not
+    listed: it comes back with its atlas."""
     from app.retention import trash_purge_at
+    from app.services import campaign_access
     from app.services.settings_service import get_trash_retention_days
 
     roster = await load_roster(db, campaign_id)
     retention_days = await get_trash_retention_days(db)
+    stays = await campaign_access.is_read_only(db, campaign_id)
     atlases, maps = await map_service.list_trashed(db, campaign_id)
     names: dict = {}
     for m in maps:
@@ -394,7 +397,7 @@ async def list_maps_bin(
             names[m.atlas_id] = atlas.name if atlas is not None else None
 
     def row(kind: str, r, atlas_id, atlas_name) -> dict:
-        at = trash_purge_at(r.deleted_at, retention_days)
+        at = None if stays else trash_purge_at(r.deleted_at, retention_days)
         who = r.deleted_by_id
         return {
             "kind": kind,

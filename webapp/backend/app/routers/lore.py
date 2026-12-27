@@ -1565,13 +1565,16 @@ async def list_lore_trash(
 
     The countdown comes from ``retention.trash_purge_at``, the same function
     the purge itself uses, so what a GM is shown and what actually happens
-    cannot drift apart.
+    cannot drift apart. A read-only campaign's trash isn't emptied, so there
+    is no date.
     """
     from app.retention import trash_purge_at
+    from app.services import campaign_access
     from app.services.settings_service import get_trash_retention_days
 
     retention_days = await get_trash_retention_days(db)
     entries = await lore_service.list_trashed_lore_entries(db, campaign_id)
+    stays = await campaign_access.is_read_only(db, campaign_id)
     return [
         {
             "id": str(e.id),
@@ -1582,7 +1585,7 @@ async def list_lore_trash(
             "deleted_at": e.deleted_at.isoformat() if e.deleted_at else None,
             "purge_at": (
                 at.isoformat()
-                if (at := trash_purge_at(e.deleted_at, retention_days))
+                if not stays and (at := trash_purge_at(e.deleted_at, retention_days))
                 else None
             ),
         }

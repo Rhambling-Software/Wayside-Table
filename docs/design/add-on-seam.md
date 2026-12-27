@@ -108,10 +108,14 @@ app has 418 routes that change something. Instead the app gets a neutral feature
 - **Paused:** edits, scheduling, new recordings, AI features, Foundry sync and
   the bot's reminders. A recording in progress finishes.
 - **Retention:** while a campaign is read-only, no recording is deleted by the
-  retention clock. The clock carries on when read-only ends.
+  retention clock. The clock carries on when read-only ends. The trash of wiki
+  pages and maps waits too, and each thing in it keeps the days it had left.
 - Members see one line at the top of the campaign, from `read_only_reason`.
 
-A refusal is a `403` with the same sentence. The routes that are still allowed
+A refusal is a `403` with the same sentence, for members only: anyone else gets
+the usual answer. The bot's question before a recording gets a `409`, which it
+already stops for. A room recording goes on if sound had arrived within a day,
+before the campaign became read-only. The routes that are still allowed
 are named in `campaign_access.ALLOWED`. An open Foundry connection closes as
 "try again later", not as unpaired, so the module reconnects by itself. When
 read-only ends, a GM is warned again before a recording that was due is deleted.

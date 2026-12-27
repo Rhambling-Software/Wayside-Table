@@ -15,6 +15,8 @@ from sqlalchemy import select
 from app.main import app
 from app.models.campaign import Campaign
 from app.models.discussion import DiscussionThread
+from app.models.lore_entry import LoreEntry
+from app.models.room_recording import RoomRecordingPart
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.timeslot import TimeSlot
@@ -24,6 +26,7 @@ from app.services import (
     email_tokens,
     foundry_link,
     series_service,
+    trash_service,
 )
 from app.tasks import cleanup_tasks
 
@@ -287,6 +290,110 @@ async def test_an_email_button_records_nothing(
     assert _refused(resp)
 
 
+async def test_only_its_members_are_told_why(
+    db, player_client, bot_client, campaign, gm_user, discord_link, confirmed_session
+):
+    """The player is in no campaign here."""
+    series = SessionSeries(
+        campaign_id=campaign.id,
+        cadence=SeriesCadence.weekly,
+        weekday=2,
+        time_of_day=time(19, 0),
+        start_date=date.today(),
+        default_duration_minutes=180,
+        created_by=gm_user.id,
+    )
+    thread = DiscussionThread(
+        campaign_id=campaign.id,
+        kind="question",
+        title="Snacks",
+        started_by=gm_user.id,
+        audience_kind="party",
+    )
+    db.add_all([series, thread])
+    await _read_only(db, campaign)
+    url = f"/api/campaigns/{campaign.id}"
+    session = f"/api/sessions/{confirmed_session.id}"
+    answers = [
+        await player_client.patch(url, json={"name": "Another name"}),
+        await player_client.post(f"{url}/invites", json={}),
+        await player_client.post(f"{url}/lore", json={"title": "A page"}),
+        await player_client.patch(session, json={"title": "Another"}),
+        await player_client.delete(f"/api/series/{series.id}"),
+        await player_client.post(
+            f"/api/discussions/{thread.id}/posts", json={"body": "Me."}
+        ),
+        await bot_client.put(
+            f"/api/bot/sessions/{confirmed_session.id}/attendance",
+            json={"discord_user_id": DISCORD_ID, "rsvp": "yes"},
+        ),
+    ]
+    assert [a.status_code for a in answers[:5]] == [403] * 5
+    assert answers[5].status_code == 404
+    for answer in answers:
+        assert answer.status_code in (403, 404), answer.text
+        assert REASON not in answer.text
+
+
+# ── The room ──────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("received", "hours_ago", "goes_on"), [(9, 2, True), (0, 2, False), (9, 25, False)]
+)
+async def test_a_recording_in_the_room_goes_on_only_if_it_had_begun(
+    db, gm_client, campaign, gm_user, confirmed_session, received, hours_ago, goes_on
+):
+    confirmed_session.status = SessionStatus.in_progress
+    now = datetime.now(timezone.utc)
+    db.add(
+        RoomRecordingPart(
+            session_id=confirmed_session.id,
+            seq=1,
+            kind="mic",
+            content_type="audio/webm",
+            bytes_received=received,
+            created_at=now - timedelta(hours=hours_ago),
+            closed_at=now,
+            created_by_id=gm_user.id,
+        )
+    )
+    await _read_only(db, campaign)
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/room-recording/parts",
+        json={"kind": "mic", "content_type": "audio/webm;codecs=opus"},
+    )
+    assert resp.status_code == 201 if goes_on else _refused(resp), resp.text
+
+
+async def test_sound_from_after_it_became_read_only_starts_nothing(
+    db, gm_client, campaign, gm_user, confirmed_session
+):
+    confirmed_session.status = SessionStatus.in_progress
+    now = datetime.now(timezone.utc)
+    await _read_only(db, campaign)
+    campaign.read_only_since = now - timedelta(hours=3)
+    db.add(
+        RoomRecordingPart(
+            session_id=confirmed_session.id,
+            seq=1,
+            kind="mic",
+            content_type="audio/webm",
+            bytes_received=9,
+            created_at=now - timedelta(hours=1),
+            closed_at=now,
+            created_by_id=gm_user.id,
+        )
+    )
+    await db.flush()
+    assert _refused(
+        await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/room-recording/parts",
+            json={"kind": "mic", "content_type": "audio/webm;codecs=opus"},
+        )
+    )
+
+
 # ── The bot ───────────────────────────────────────────────────────────────────
 
 
@@ -330,7 +437,9 @@ async def test_no_recording_starts_and_one_that_has_begun_goes_on(
     url = f"/api/bot/sessions/{confirmed_session.id}/recording-started"
     body = {"guild_id": GUILD}
     # The bot asks first, and only then joins the voice channel.
-    assert _refused(await bot_client.post(url, params={"dry_run": True}, json=body))
+    # It stops for a 409, and records in spite of any other answer.
+    asked = await bot_client.post(url, params={"dry_run": True}, json=body)
+    assert (asked.status_code, asked.json()) == (409, {"detail": REASON})
     # By now it has joined, and is recording.
     assert (await bot_client.post(url, json=body)).status_code == 200
 
@@ -385,6 +494,29 @@ async def test_retention_leaves_it_alone(
     assert warned.audio_deletion_warned_at is None
     await cleanup_tasks._enforce_retention_async()
     assert swept == [campaign.id, campaign.id]
+
+
+async def test_the_trash_waits_and_keeps_its_days(db, gm_client, campaign, gm_user):
+    url = f"/api/campaigns/{campaign.id}"
+    page = {"title": "Mirela", "entry_type": "npc", "body": "A ferrier."}
+    made = (await gm_client.post(f"{url}/lore", json=page)).json()
+    entry = await db.get(LoreEntry, made["id"])
+    now = datetime.now(timezone.utc)
+    entry.deleted_at = now - timedelta(days=40)
+    await _read_only(db, campaign)
+    campaign.read_only_since = now - timedelta(days=30)
+    await db.flush()
+
+    assert await trash_service.due_ids(db, LoreEntry, 14, now) == ([], 0)
+    [listed] = (await gm_client.get(f"{url}/lore-trash")).json()
+    assert listed["purge_at"] is None
+
+    await campaign_access.clear_read_only(db, campaign.id)
+    await db.refresh(entry)
+    # Ten days had passed when it became read-only, so four are left.
+    left = entry.deleted_at + timedelta(days=14) - now
+    assert abs(left - timedelta(days=4)) < timedelta(minutes=1)
+    assert await trash_service.due_ids(db, LoreEntry, 14, now) == ([], 1)
 
 
 async def test_foundry_is_closed_for_now_and_not_unpaired(db, campaign):

@@ -198,12 +198,9 @@ async def _people_rows(
 
 
 async def _campaign_live(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
-    """Not in the trash. Refuses a change to one that is read-only."""
+    """Not in the trash."""
     campaign = await db.get(Campaign, campaign_id)
-    if campaign is None or campaign.deleted_at is not None:
-        return False
-    campaign_access.check(campaign)
-    return True
+    return campaign is not None and campaign.deleted_at is None
 
 
 async def load_thread(
@@ -214,7 +211,8 @@ async def load_thread(
     deleted: bool = False,
 ) -> ThreadContext:
     """The thread, if this reader can see it; else the 404 every missing
-    thread gets. A deleted thread is missing to everyone, unless *deleted*
+    thread gets. Refuses a change in a read-only campaign. A deleted thread
+    is missing to everyone, unless *deleted*
     (restoring it), when it is found for a GM only."""
     thread = await db.scalar(
         select(DiscussionThread)
@@ -234,6 +232,7 @@ async def load_thread(
         raise _not_found()
     if thread.deleted_at is not None and not viewer.is_gm:
         raise _not_found()
+    await campaign_access.check_id(db, thread.campaign_id)
     return ThreadContext(thread=thread, audience=audience, roster=roster, viewer=viewer)
 
 
