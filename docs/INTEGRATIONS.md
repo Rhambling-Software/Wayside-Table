@@ -40,7 +40,9 @@ Sign in with it, then make that account an administrator (see [OPERATIONS.md](OP
 docker compose exec backend python -m app.cli sign_in_code --email you@example.com
 ```
 
-**Accounts are never joined because their addresses match.** Someone whose account came from your identity provider keeps signing in that way, and is told so if they ask for a code.
+**Accounts are never joined because their addresses match.** Someone whose account came from your identity provider keeps signing in that way, and is told so if they ask for a code. Once signed in, they can add an address in **Profile → Signing in** and use either.
+
+**Someone who has lost their email** can be given a new address in **Admin → Users**: open their row and choose **Set a new address**. Check who is asking: whoever has the address can open the account. The server's owner can't be given one there. If that is you, make yourself a code with the command above, then change the address in Profile.
 
 `INVITE_CODE` applies to both ways in.
 

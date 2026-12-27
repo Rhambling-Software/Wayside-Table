@@ -89,7 +89,7 @@ def posted(monkeypatch):
     sent = []
     monkeypatch.setattr(
         "app.routers.sign_in.email_backend.send_sign_in_code",
-        lambda smtp, address, code: sent.append((address, code)),
+        lambda smtp, address, code, purpose: sent.append((address, code)),
     )
     return sent
 

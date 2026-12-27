@@ -21,6 +21,9 @@ class UserResponse(BaseModel):
     display_name_override: str | None = None
     effective_display_name: str
     email: str | None = None
+    # The address their sign-in codes go to (#1148). ``email`` above can be the
+    # identity provider's, which signs nobody in.
+    sign_in_email: str | None = None
     avatar_url: str | None = None
     # How this person is referred to, shown wherever they are named (#653).
     pronouns: str | None = None

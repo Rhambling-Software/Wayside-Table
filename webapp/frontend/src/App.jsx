@@ -18,6 +18,7 @@ import { RoomRecorderProvider } from "./pages/session/RoomRecorderProvider.jsx";
 import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
 import { CampaignProvider } from "./components/CampaignContext.jsx";
+import { ConfirmItsYou } from "./components/ConfirmItsYou.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
 import DesignAccess from "./components/DesignAccess.jsx";
 import LoadingScreen from "./components/LoadingScreen.jsx";
@@ -188,6 +189,7 @@ const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
 const JoinCampaign = lazy(() => import("./pages/JoinCampaign.jsx"));
 // The two pages an email opens, signed out (D154, D155, lane 10 PR 7b, #736).
 const EmailStop = lazy(() => import("./pages/EmailStop.jsx"));
+const RestoreAddress = lazy(() => import("./pages/RestoreAddress.jsx"));
 const EmailAnswer = lazy(() => import("./pages/EmailAnswer.jsx"));
 // A react-markdown consumer, and lazy so the markdown toolchain does not ride
 // along in the entry chunk for everyone else: the guides are read once.
@@ -283,6 +285,7 @@ function RootProviders() {
               app: a guard catches the navigation (`useLeaveGuard`), this asks.
               Inside the router, because the guards are. */}
           <LeavePrompt>
+            <ConfirmItsYou />
             {/* One boundary around the whole route table: a page chunk is only
                 fetched when its route is matched, and AuthGuard still gates
                 protected routes before their chunk is requested. */}
@@ -369,6 +372,7 @@ export const routes = createRoutesFromElements(
         the shell: the reader who clicks either is, by construction, not
         signed in anywhere the browser that opens the link. */}
     <Route path="/email/stop" element={<EmailStop />} />
+    <Route path="/restore-address" element={<RestoreAddress />} />
     <Route path="/email/answer" element={<EmailAnswer />} />
     {/* The end-user guides (#390). Public: a player reads "Joining a
         campaign" before they have an account, and the login page links

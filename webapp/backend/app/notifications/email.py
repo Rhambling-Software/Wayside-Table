@@ -102,14 +102,24 @@ def build_recap_email(
     )
 
 
-def build_sign_in_code_email(code: str) -> tuple[str, str, str]:
+#: What the code is for, by its purpose (``app.auth.codes``).
+_CODE_FOR = {
+    "sign_in": "Enter this code to sign in:",
+    "confirm": "Enter this code to confirm it’s you:",
+    "address": "Enter this code to sign in with this address from now on:",
+}
+
+
+def build_sign_in_code_email(
+    code: str, purpose: str = "sign_in"
+) -> tuple[str, str, str]:
     """The subject, HTML and text of a sign-in code (#1148). The subject has
     the code too, so a phone's notification shows it."""
     shown = f"{code[:4]} {code[4:]}"
     html_body, text_body = render(
         heading=None,
         body_html=(
-            "<p>Enter this code to sign in:</p>"
+            f"<p>{_CODE_FOR[purpose]}</p>"
             "<p style='font-size:28px;font-weight:700;letter-spacing:3px;"
             f"font-family:monospace;margin:16px 0;'>{shown}</p>"
             "<p>It works for 10 minutes in the browser where you asked for it.</p>"
@@ -119,6 +129,50 @@ def build_sign_in_code_email(code: str) -> tuple[str, str, str]:
         ),
     )
     return f"{shown} is your Wayside Table code", html_body, text_body
+
+
+def build_address_changed_email(
+    *, address: str, since: str, restore_url: str | None, until: str | None
+) -> tuple[str, str, str]:
+    """To the address an account stopped using (#1148). *restore_url* is left
+    out when an administrator made the change, or this email's own reader did
+    by restoring theirs: then the administrator is who can put it right."""
+    if restore_url:
+        what_to_do = (
+            "If you didn’t ask for this, restore this address by "
+            f"{html.escape(until or '')}. That also signs out every device."
+        )
+    else:
+        what_to_do = "If you didn’t ask for this, tell your server’s administrator."
+    html_body, text_body = render(
+        heading=None,
+        body_html=(
+            f"<p>Since {html.escape(since)}, you sign in with "
+            f"{html.escape(address)}.</p><p>{what_to_do}</p>"
+        ),
+        button=(
+            EmailButton("Restore this address", html.escape(restore_url))
+            if restore_url
+            else None
+        ),
+        footer_html="Wayside Table sends this whenever an account’s address changes.",
+    )
+    return "Your Wayside Table account has a new address", html_body, text_body
+
+
+def build_address_added_email(*, address: str, since: str) -> tuple[str, str, str]:
+    """To the address the identity provider gave, when someone can sign in with
+    a code as well from now on (#1148)."""
+    html_body, text_body = render(
+        heading=None,
+        body_html=(
+            f"<p>Since {html.escape(since)}, a code emailed to "
+            f"{html.escape(address)} signs in to your account.</p>"
+            "<p>If you didn’t ask for this, tell your server’s administrator.</p>"
+        ),
+        footer_html="Wayside Table sends this whenever an account’s address changes.",
+    )
+    return "Your Wayside Table account has a new address", html_body, text_body
 
 
 class EmailNotificationBackend:
@@ -247,19 +301,43 @@ class EmailNotificationBackend:
         smtp: "SmtpConfig",  # noqa: F821
         to_address: str,
         code: str,
+        purpose: str = "sign_in",
     ) -> None:
         """Email a sign-in code. Raises if it can't be sent, so the person is
         told now: they are waiting for it."""
-        subject, html_body, text_body = build_sign_in_code_email(code)
+        self._send_account_email(
+            smtp,
+            to_address,
+            build_sign_in_code_email(code, purpose),
+            context="Sign-in code",
+            raise_on_failure=True,
+        )
+
+    def send_account_notice(
+        self,
+        smtp: "SmtpConfig",  # noqa: F821
+        to_address: str,
+        email: tuple[str, str, str],
+    ) -> None:
+        """Email what changed about how someone signs in. A failure is logged:
+        the change is made by then."""
+        self._send_account_email(smtp, to_address, email, context="Account notice")
+
+    def _send_account_email(
+        self,
+        smtp: "SmtpConfig",  # noqa: F821
+        to_address: str,
+        email: tuple[str, str, str],
+        **how,
+    ) -> None:
+        subject, html_body, text_body = email
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
         msg["From"] = smtp.from_address
         msg["To"] = to_address
         msg.attach(MIMEText(text_body, "plain", "utf-8"))
         msg.attach(MIMEText(html_body, "html", "utf-8"))
-        self._deliver(
-            smtp, to_address, msg, context="Sign-in code", raise_on_failure=True
-        )
+        self._deliver(smtp, to_address, msg, **how)
 
     def send_digest(
         self,

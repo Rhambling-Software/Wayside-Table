@@ -42,6 +42,10 @@
   margin-top: var(--sp-6);
   margin-bottom: var(--sp-3);
 }
+/* A dialog's title is not one of the page's: the dialog spaces it. */
+.qb-you .sec .modal h3 {
+  margin: 0;
+}
 /* A list or a grid is the end of what the heading above it introduced, so the
    next heading needs the air rather than the block. */
 .qb-you .sec .list + h3,

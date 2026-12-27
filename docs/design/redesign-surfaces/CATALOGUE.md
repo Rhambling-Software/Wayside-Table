@@ -3598,6 +3598,10 @@ _Today:_ WikiArticle version history
 | IS-567 | A read-only campaign says why (#1143, D420): one line above every page of the campaign, in the words the add-on gave. A change is refused with the same words | every member of the campaign | #1143; `StatusBanners.jsx`; `campaign_access.py` | absent in every other campaign, and on a server without an add-on |
 | IS-568 | Sign in with an emailed code (#1148, D421): the address, the code, and for a new address the name other people see. It says what else is needed when a new account needs an invite, or when the account belongs to the identity provider | public | #1148; `Login.jsx`; `routers/sign_in.py` | on a server whose `SIGN_IN` is `email` or `both` · also: PUB-1 |
 | IS-569 | Sign-in codes an hour (#1148): the most the whole server emails | administrator | #1148; `AdminEmail.jsx` | in Admin → Email, on a server that emails codes · also: ADMIN-3 |
+| IS-570 | Profile → Signing in (#1148, D421): the ways into the account, changing or adding the address with a code to the new one, and signing out everywhere | everyone, their own account | #1148; `SigningIn.jsx`; `routers/sign_in_address.py` | in Profile · also: HOME-5 |
+| IS-571 | Confirm it’s you (#1148, D421): a code when a change needs one from the last 10 minutes. The change then goes ahead by itself | everyone with a sign-in address | #1148; `ConfirmItsYou.jsx`; `require_recent_proof` | on changing the address, deleting the account, and handing over a campaign or the server |
+| IS-572 | Restore this address (#1148, D421): the old address takes the account back for 7 days | public, with the link | #1148; `RestoreAddress.jsx` | from the email about a changed address |
+| IS-573 | Set a new address for someone who has lost theirs (#1148, D421) | administrator | #1148; `AdminUsers.jsx` | in Admin → Users, on a server that emails codes · also: ADMIN-1 |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

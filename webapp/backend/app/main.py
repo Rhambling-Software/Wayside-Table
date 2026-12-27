@@ -25,6 +25,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import DBAPIError
 
 from app.addons import loader as addon_loader
+from app.auth.dependencies import ProofNeeded, proof_needed_handler
 from app.config import settings
 from app.limiter import limiter, too_many_tries
 from app.version import APP_VERSION
@@ -78,6 +79,7 @@ from app.routers import (
     session_review,
     sessions,
     sign_in,
+    sign_in_address,
     setup,
     sheets,
     room_recording,
@@ -213,6 +215,7 @@ app = FastAPI(
 # Attach the limiter to app.state so slowapi's @limiter.limit decorator can find it.
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, too_many_tries)
+app.add_exception_handler(ProofNeeded, proof_needed_handler)
 
 # ── Middleware (outermost first) ────────────────────────────────────────────────
 # FastAPI/Starlette applies middleware in reverse registration order, so the last
@@ -237,6 +240,7 @@ app.add_middleware(
 # ── Routers ────────────────────────────────────────────────────────────────────
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(sign_in.router, prefix="/auth", tags=["auth"])
+app.include_router(sign_in_address.router, prefix="/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api", tags=["users"])
 # The bell. Its paths are all /api/me/…, like the users router's own, and it is
 # separate only because notifications are a feature rather than a field of the

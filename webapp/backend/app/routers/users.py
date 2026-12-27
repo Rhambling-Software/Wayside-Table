@@ -5,12 +5,25 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_user, require_admin
+from app.auth.dependencies import (
+    get_current_user,
+    require_admin,
+    require_recent_proof,
+)
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
@@ -24,6 +37,7 @@ from app.providers.registry import (
     sniff_asr_provider,
     sniff_llm_provider,
 )
+from app.routers.sign_in import typed_address
 from app.schemas.attention import AttentionResponse
 from app.schemas.calendar import CalendarFeedResponse
 from app.schemas.home import HomeResponse
@@ -44,6 +58,7 @@ from app.services import (
     platform_link_service,
     session_feedback_service,
     settings_service,
+    sign_in_address,
     user_service,
 )
 from app.schemas.availability import (
@@ -312,7 +327,7 @@ def _campaign_owner_conflict_response(
 
 @router.delete("/me")
 async def delete_my_account(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_recent_proof),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete the caller's own account (self-service).
@@ -685,6 +700,74 @@ async def admin_delete_user(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+class SignInAddressIn(BaseModel):
+    email: str = Field(max_length=500)
+
+
+@router.put("/admin/users/{user_id}/sign-in-address", response_model=UserResponse)
+async def admin_set_sign_in_address(
+    user_id: uuid.UUID,
+    body: SignInAddressIn,
+    tell: BackgroundTasks,
+    current_user: User = Depends(require_admin),
+    _: User = Depends(require_recent_proof),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> UserResponse:
+    """Give someone a new sign-in address (#1148, D421), for a person who has
+    lost their email and has no other way in. Whoever has the address can open
+    the account, so it is recorded, every device is signed out, and the old
+    address is told.
+
+    404 if unknown, or this server doesn't email codes. 400 for an address that
+    isn't one, or your own account (Profile sends a code first). 403 for the
+    server's owner. 409 when another account has the address.
+    """
+    if not settings.signs_in_with_email:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This server doesn't sign people in with emailed codes.",
+        )
+    target = await db.get(User, user_id)
+    if target is None or target.is_system:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Wayside Table can't find that person. Check the link and try again.",
+        )
+    if target.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Change your own address in Profile → Signing in.",
+        )
+    if target.is_server_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the server's owner can change the owner's address.",
+        )
+    address = typed_address(body.email)
+    smtp = await settings_service.get_smtp_config(db)
+    try:
+        notices = await sign_in_address.set_by_administrator(db, target, address)
+    except sign_in_address.AddressTaken as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
+    await audit_service.log_event(
+        db,
+        event="admin.user.sign_in_address_set",
+        description=(
+            f"New sign-in address set for user {target.effective_display_name} "
+            f"({target.id})"
+        ),
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(target.id),
+    )
+    await db.commit()
+    await db.refresh(target)
+    sign_in_address.send(tell, smtp, notices)
+    return UserResponse.model_validate(target)
+
+
 @router.get("/admin/users/{user_id}/details", response_model=UserDetailResponse)
 async def admin_get_user_detail(
     user_id: uuid.UUID,
@@ -777,6 +860,7 @@ async def get_server_owner(
 async def offer_server_ownership(
     body: ServerOwnerOfferCreate,
     current_user: User = Depends(require_admin),
+    _: User = Depends(require_recent_proof),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ServerOwnerOfferResponse:
     """The owner offers the server to another administrator. Owner only."""

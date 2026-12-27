@@ -182,6 +182,26 @@ function subscribe(key, entry, signal) {
   });
 }
 
+// ── Confirming that it's you (#1148) ─────────────────────────────────────────
+//
+// Some changes need a code from the last 10 minutes. The server answers 403
+// with `confirm: true`; whoever draws the question registers here, and a
+// request that was refused is sent once more after a yes. So no page has to
+// know which changes ask.
+
+let confirmHandler = null;
+
+/** Register what asks. It resolves true once the person has confirmed. */
+export function setConfirmHandler(handler) {
+  confirmHandler = handler;
+  return () => {
+    if (confirmHandler === handler) confirmHandler = null;
+  };
+}
+
+/** What a page says about a change whose person closed the question. */
+export const NOT_CONFIRMED = "Nothing has changed, because you didn’t confirm it’s you.";
+
 // ── Request/response plumbing ─────────────────────────────────────────────────
 
 function buildInit({ method, body, headers, auth, signal }) {
@@ -263,6 +283,7 @@ export async function apiRequest(path, options = {}) {
     cache,
     cacheTtlMs = DEFAULT_CACHE_TTL_MS,
     errorMessage,
+    askedAlready = false,
   } = options;
 
   const isGet = method === "GET";
@@ -295,7 +316,12 @@ export async function apiRequest(path, options = {}) {
       if (response.status === 401 && auth && handleUnauthorized) {
         unauthorizedHandler?.();
       }
-      throw await toError(response, errorMessage);
+      const error = await toError(response, errorMessage);
+      if (response.status === 403 && error.body?.confirm && confirmHandler && !askedAlready) {
+        if (await confirmHandler()) return apiRequest(path, { ...options, askedAlready: true });
+        error.message = NOT_CONFIRMED;
+      }
+      throw error;
     }
     return parseResponse(response, responseType);
   })();

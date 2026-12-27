@@ -28,6 +28,11 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 CODE_COOKIE = "qb_code"
+#: The purposes of a code: to sign in or make an account, to confirm that it's
+#: you before something important, and to use an address from now on.
+SIGN_IN = "sign_in"
+CONFIRM = "confirm"
+ADDRESS = "address"
 CODE_DIGITS = 8
 CODE_SECONDS = 600
 TRIES = 5
@@ -66,6 +71,10 @@ class Asked:
     next_url: str = ""
     invite_code: str = ""
     campaign_invite_code: str = ""
+    purpose: str = SIGN_IN
+    """What the code does. One asked for one purpose never does another."""
+    user_id: str = ""
+    """Who asked, for the purposes of someone signed in."""
 
 
 class TooMany(Exception):
@@ -175,10 +184,17 @@ async def _read(browser: str | None) -> Asked | None:
     return Asked(**json.loads(kept)) if kept else None
 
 
-async def use(browser: str | None, typed: str) -> Asked:
-    """What the browser asked for, if *typed* is its code. Works once."""
+async def use(
+    browser: str | None, typed: str, purpose: str = SIGN_IN, user_id: str = ""
+) -> Asked:
+    """What the browser asked for, if *typed* is its code. Works once, and only
+    for what it was asked for and whoever asked."""
     asked = await _read(browser)
-    if asked is None or not asked.code:
+    if (
+        asked is None
+        or not asked.code
+        or (asked.purpose, asked.user_id) != (purpose, user_id)
+    ):
         raise CodeGone()
     tries_key = f"{_PREFIX}tries:{asked.code_id}"
     async with redis_pool.client() as r:

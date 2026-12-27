@@ -74,9 +74,7 @@ def fake_redis(monkeypatch):
 @pytest.fixture
 def logged_in(monkeypatch, fake_redis, player_user: User):
     """Resolve the session cookie to player_user."""
-    monkeypatch.setattr(
-        auth, "get_session", AsyncMock(return_value=str(player_user.id))
-    )
+    monkeypatch.setattr(auth, "session_user", AsyncMock(return_value=player_user))
     return player_user
 
 

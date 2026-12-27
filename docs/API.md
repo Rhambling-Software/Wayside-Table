@@ -200,6 +200,55 @@ Makes the account for the address this browser has just confirmed, and signs in.
 
 ---
 
+### `GET /auth/address`
+
+How the signed-in user signs in.
+
+**Response `200`:**
+```json
+{
+  "email": "priya@example.com",
+  "confirmed_at": "2026-12-27T18:00:00Z",
+  "provider": false,
+  "provider_used_at": null
+}
+```
+
+---
+
+### `POST /auth/address/code`, `POST /auth/address`
+
+Sign in with another address from now on, or add a first one. `POST /auth/address/code` with `{"email": "..."}` sends it a code, as `POST /auth/code` does (same limits, same answer and errors). `POST /auth/address` with `{"code": "..."}` uses it, and answers what `GET /auth/address` does. The old address is emailed a link that restores it for 7 days.
+
+The first needs a [recent code](#a-recent-code). A code asked for here can't sign anyone in, and only the person who asked can use it.
+
+**Errors:** as `POST /auth/code/check`, and `409` when another account signs in with the address.
+
+---
+
+### `POST /auth/address/restore`
+
+The link in that email. Needs no session. **Request body:** `{"token": "..."}`. Puts the old address back and signs out every device. With `?look=true` it changes nothing.
+
+**Response `200`:** `{"email": "..."}`, the address it puts back. **Errors:** `409` another account signs in with it now; `410` the link has run out, or an administrator has set the address since.
+
+---
+
+### A recent code
+
+These need a code used in this session in the last 10 minutes: `POST /auth/address/code`, `DELETE /api/me`, `POST /api/campaigns/{id}/ownership/offer`, `POST /api/admin/server-owner/offers` and `PUT /api/admin/users/{id}/sign-in-address`. Without one they answer `403` with `{"detail": "...", "confirm": true}`. Signing in with a code counts. Someone with no sign-in address isn't asked, nor is anyone on a server that doesn't email codes.
+
+- `POST /auth/confirm/code` emails a code to the user's own address (as `POST /auth/code`; `409` if there is none).
+- `POST /auth/confirm` with `{"code": "..."}` answers `204`. Then send the refused request again.
+
+---
+
+### `POST /auth/sign-out-everywhere`
+
+Ends every session of the signed-in user, this one too. **Response `200`:** `{"redirect": "<APP_URL>/login"}`.
+
+---
+
 ### `GET /auth/login`
 
 Initiates the OIDC PKCE authorization flow. Redirects the browser to the identity provider. On a server without one, redirects to `{APP_URL}/login` with `next` and `invite_code`.
@@ -11667,6 +11716,16 @@ Returns all registered users, the oldest account first.
 | `limit` | integer | No | Only the first this many. Without it, all of them |
 
 **Response `200`:** Array of `UserResponse` objects (includes `last_login_at`, `is_admin`).
+
+---
+
+### `PUT /api/admin/users/{user_id}/sign-in-address`
+
+Gives someone who has lost their email a new sign-in address (#1148). Admin only, and needs a [recent code](#a-recent-code). It signs the person out everywhere, ends the restore links they were sent, emails the old address, and is written to the audit log.
+
+**Request body:** `{"email": "..."}`. **Response `200`:** `UserResponse`, with `sign_in_email`.
+
+**Errors:** `400` the address isn't complete, or it is your own account; `403` they own the server; `404` unknown, or this server doesn't email codes; `409` another account signs in with the address.
 
 ---
 

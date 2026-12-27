@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Index,
+    Integer,
     SmallInteger,
     Text,
     UniqueConstraint,
@@ -57,6 +58,21 @@ class User(Base):
     # signs anyone in.
     sign_in_email: Mapped[str | None] = mapped_column(Text, nullable=True)
     sign_in_email_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Sessions carry the number they began with, and only the current one
+    # counts: raising it signs out every device.
+    session_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    # Set when an administrator gives the account a new address: "Restore this
+    # address" links from before it don't work.
+    restore_links_from: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # The last sign-in through the identity provider. ``last_login_at`` is the
+    # last of any kind.
+    provider_used_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     display_name: Mapped[str] = mapped_column(Text, nullable=False)

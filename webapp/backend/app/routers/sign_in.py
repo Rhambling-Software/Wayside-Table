@@ -76,7 +76,7 @@ class SignInOut(BaseModel):
     redirect: str | None = None
 
 
-def _email_codes_only() -> None:
+def email_codes_only() -> None:
     if not settings.signs_in_with_email:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -139,31 +139,58 @@ async def ask_for_code(
 ) -> AskOut:
     """Email a code. The same answer whether or not the address has an account:
     this doesn't look."""
-    _email_codes_only()
-    address = codes.clean_address(body.email)
+    email_codes_only()
+    address = typed_address(body.email)
+    next_url = _safe_next(body.next)
+    invite = _SAFE_NEXT_INVITE.match(next_url)
+    in_log = await send_code(
+        request,
+        response,
+        db,
+        address,
+        browser=qb_code,
+        next_url=next_url,
+        invite_code=body.invite_code,
+        campaign_invite_code=invite.group(1) if invite else "",
+    )
+    return AskOut(email=address, in_log=in_log)
+
+
+def typed_address(typed: str) -> str:
+    address = codes.clean_address(typed)
     if address is None:
         raise _refuse(
             status.HTTP_400_BAD_REQUEST,
             "That address isn't complete. Enter one like name@example.com.",
         )
+    return address
+
+
+async def send_code(
+    request: Request,
+    response: Response,
+    db: AsyncSession,
+    address: str,
+    *,
+    browser: str | None,
+    purpose: str = codes.SIGN_IN,
+    **following: str,
+) -> bool:
+    """Email a code to *address* and give this browser the cookie that goes
+    with it, or refuse. True if the code went to the log instead."""
     server_limit = await settings_service.get_sign_in_codes_an_hour(db)
     smtp = await settings_service.get_smtp_config(db)
     first_account = smtp is None and await accounts.nobody_yet(db)
     # Not held while the mail server answers.
     await db.commit()
 
-    next_url = _safe_next(body.next)
-    invite = _SAFE_NEXT_INVITE.match(next_url)
-    following = {
-        "next_url": next_url,
-        "invite_code": body.invite_code,
-        "campaign_invite_code": invite.group(1) if invite else "",
-    }
+    following["purpose"] = purpose
     try:
         await codes.charge(address, get_rate_limit_key(request), server_limit)
-        asked = await codes.waiting(address)
+        # One the operator made at the server (``app.cli sign_in_code``) is for
+        # someone who has this address already, so not for taking a new one.
+        asked = None if purpose == codes.ADDRESS else await codes.waiting(address)
         if asked is not None:
-            # The operator made this one at the server (``app.cli sign_in_code``).
             for name, value in following.items():
                 setattr(asked, name, value)
         else:
@@ -179,19 +206,42 @@ async def ask_for_code(
             else:
                 try:
                     await asyncio.to_thread(
-                        email_backend.send_sign_in_code, smtp, address, code
+                        email_backend.send_sign_in_code, smtp, address, code, purpose
                     )
                 except Exception:  # noqa: BLE001 - logged where it is sent
                     raise _not_sent() from None
-        browser = await codes.keep(qb_code, asked)
+        new_browser = await codes.keep(browser, asked)
     except codes.TooMany as exc:
         logger.info("sign_in_code_limited", extra={"limit": exc.what})
         raise _too_many(exc) from None
     except RedisError:
         logger.warning("sign_in_code_redis_failed", exc_info=True)
         raise _unavailable() from None
-    _set_code_cookie(response, browser)
-    return AskOut(email=address, in_log=first_account)
+    _set_code_cookie(response, new_browser)
+    return first_account
+
+
+async def use_code(
+    browser: str | None, typed: str, purpose: str = codes.SIGN_IN, user_id: str = ""
+) -> codes.Asked:
+    """What this browser asked for, if the code is right, or the refusal."""
+    try:
+        return await codes.use(browser, typed, purpose, user_id)
+    except codes.CodeWrong as exc:
+        tries = "1 try" if exc.left == 1 else f"{exc.left} tries"
+        raise _refuse(
+            status.HTTP_400_BAD_REQUEST, f"That code is wrong. You have {tries} left."
+        ) from None
+    except codes.CodeGone as exc:
+        raise _refuse(
+            status.HTTP_410_GONE,
+            f"You've used all {codes.TRIES} tries. Ask for a new code."
+            if exc.tried_out
+            else "That code has expired. Ask for a new one.",
+        ) from None
+    except RedisError:
+        logger.warning("sign_in_code_redis_failed", exc_info=True)
+        raise _unavailable() from None
 
 
 def _not_sent() -> HTTPException:
@@ -213,24 +263,8 @@ async def check_code(
 ) -> SignInOut:
     """Sign in with the code, or say what this address needs instead. A wrong
     code is a 400, and one that can't be used any more a 410."""
-    _email_codes_only()
-    try:
-        asked = await codes.use(qb_code, body.code)
-    except codes.CodeWrong as exc:
-        tries = "1 try" if exc.left == 1 else f"{exc.left} tries"
-        raise _refuse(
-            status.HTTP_400_BAD_REQUEST, f"That code is wrong. You have {tries} left."
-        ) from None
-    except codes.CodeGone as exc:
-        raise _refuse(
-            status.HTTP_410_GONE,
-            f"You've used all {codes.TRIES} tries. Ask for a new code."
-            if exc.tried_out
-            else "That code has expired. Ask for a new one.",
-        ) from None
-    except RedisError:
-        logger.warning("sign_in_code_redis_failed", exc_info=True)
-        raise _unavailable() from None
+    email_codes_only()
+    asked = await use_code(qb_code, body.code)
 
     user = await db.scalar(select(User).where(User.sign_in_email == asked.address))
     if user is not None:
@@ -274,7 +308,7 @@ async def make_my_account(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SignInOut:
     """Make the account for an address this browser has just confirmed."""
-    _email_codes_only()
+    email_codes_only()
     name = clean_name(body.name)
     if not name:
         raise _refuse(status.HTTP_400_BAD_REQUEST, "Enter a name.")
@@ -323,7 +357,9 @@ async def _signed_in(
     response: Response, user: User, redirect: str, *, is_new: bool = False
 ) -> SignInOut:
     try:
-        session_id = await create_session(str(user.id))
+        session_id = await create_session(
+            str(user.id), user.session_number, proved=True
+        )
     except RedisError:
         raise _unavailable() from None
     logger.info("login_success", extra={"user_id": str(user.id), "is_new_user": is_new})

@@ -79,6 +79,7 @@ import {
   mailWorks,
   useNotificationSettings,
 } from "./Notifications.jsx";
+import { SigningIn } from "./SigningIn.jsx";
 import "./You.css";
 
 /** Weekday: 0=Monday .. 6=Sunday (the backend's `weekday()` semantics). */
@@ -142,6 +143,7 @@ export const PROFILE_SECTIONS = [
   { id: "p-you", label: "You" },
   { id: "p-when", label: "When you can play" },
   { id: "p-notify", label: "Notifications" },
+  { id: "p-signin", label: "Signing in" },
   { id: "p-accounts", label: "Connected accounts" },
   { id: "p-cal", label: "Calendar" },
   { id: "p-data", label: "Your data and leaving" },
@@ -809,7 +811,8 @@ function DataSection({ displayName, load }) {
       if (error?.status === 409 && error.body?.campaigns?.length) {
         setBlocked(error.body.campaigns);
       } else {
-        setFailed(true);
+        // They closed "Confirm it's you": nothing went wrong.
+        setFailed(error?.body?.confirm ? error.message : true);
       }
       throw error;
     }
@@ -854,7 +857,7 @@ function DataSection({ displayName, load }) {
         </List>
       )}
       <p className="muted" style={{ maxWidth: "60ch" }}>
-        Deleting your account removes you from every campaign. What you said in recorded sessions stays in their transcripts. Wayside Table doesn’t delete your sign-in account itself: signing in again starts a new, empty Wayside Table account.
+        Deleting your account removes you from every campaign. What you said in recorded sessions stays in their transcripts. If you sign in through an identity provider, your account there stays. Signing in again starts a new, empty Wayside Table account.
       </p>
       <Button
         size="lg"
@@ -916,8 +919,15 @@ function DataSection({ displayName, load }) {
           onConfirm={() => run.run()}
         >
           {failed && (
-            <Banner kind="warn" title="Wayside Table couldn’t delete your account">
-              Something went wrong on our side. Nothing has changed.
+            <Banner
+              kind="warn"
+              title={
+                failed === true
+                  ? "Wayside Table couldn’t delete your account"
+                  : "Your account isn’t deleted"
+              }
+            >
+              {failed === true ? "Something went wrong on our side. Nothing has changed." : failed}
             </Banner>
           )}
         </Modal>
@@ -968,6 +978,10 @@ export default function Profile() {
             link that scrolls nowhere. */}
         <span id="notifications" />
         <NotificationsSection state={notifications} />
+      </ProfileSection>
+
+      <ProfileSection id="p-signin" title="Signing in">
+        <SigningIn />
       </ProfileSection>
 
       <ProfileSection id="p-accounts" title="Connected accounts">

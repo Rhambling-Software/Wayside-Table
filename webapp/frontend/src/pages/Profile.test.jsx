@@ -68,6 +68,16 @@ vi.mock("../api/auth.js", () => ({
   updateMe: api.updateMe,
   deleteMe: api.deleteMe,
   signOutAndLeave: api.signOutAndLeave,
+  fetchWays: async () => ({ email: false, provider: true, provider_name: "" }),
+}));
+// Its own tests are SigningIn.test.jsx's.
+vi.mock("../api/signIn.js", () => ({
+  fetchHowISignIn: async () => ({
+    email: null,
+    confirmed_at: null,
+    provider: true,
+    provider_used_at: null,
+  }),
 }));
 vi.mock("../api/users.js", () => ({
   fetchPlatformLinks: api.fetchPlatformLinks,
@@ -188,6 +198,7 @@ describe("Profile", () => {
       ["p-you", "You"],
       ["p-when", "When you can play"],
       ["p-notify", "Notifications"],
+      ["p-signin", "Signing in"],
       ["p-accounts", "Connected accounts"],
       ["p-cal", "Calendar"],
       ["p-data", "Your data and leaving"],

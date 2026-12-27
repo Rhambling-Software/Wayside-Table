@@ -2,15 +2,18 @@
 
 import logging
 import secrets
+import time
 import uuid
 
-from fastapi import Cookie, Depends, Header, HTTPException, status
+from fastapi import Cookie, Depends, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
 from app.auth.cookies import SESSION_COOKIE
 from app.auth.session import get_session
+from app.config import settings
 from app.database import get_db
 from app.logging_config import user_id_ctx
 from app.middleware.session_cookie import keep_signed_in
@@ -44,6 +47,18 @@ async def get_screen(
 # ── Authentication ────────────────────────────────────────────────────────────
 
 
+async def session_user(db: AsyncSession, cookie_token: str | None) -> User | None:
+    """The person a session cookie signs in, or None: no session, no such
+    account any more, or a session ended by "Sign out everywhere"."""
+    session = await get_session(cookie_token) if cookie_token else None
+    if session is None:
+        return None
+    user = await db.get(User, uuid.UUID(session.user_id))
+    if user is None or user.session_number != session.number:
+        return None
+    return user
+
+
 async def get_current_user(
     connection: HTTPConnection,
     cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
@@ -59,24 +74,56 @@ async def get_current_user(
             detail="Sign in to Wayside Table to continue.",
         )
 
-    user_id = await get_session(cookie_token)
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Your sign-in has expired. Sign in again.",
-        )
-
-    result = await db.execute(select(User).where(User.id == uuid.UUID(user_id)))
-    user = result.scalar_one_or_none()
+    user = await session_user(db, cookie_token)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Wayside Table can't find that person. Check the link and try again.",
+            detail="Your sign-in has expired. Sign in again.",
         )
     keep_signed_in(connection, cookie_token)
     # Inject user_id into log context so all downstream log records include it.
     user_id_ctx.set(str(user.id))
     return user
+
+
+# ── Asking again (#1148) ──────────────────────────────────────────────────────
+
+#: How long a code is enough for (docs/design/passwordless-sign-in.md, 6).
+PROOF_SECONDS = 600
+
+
+class ProofNeeded(Exception):
+    """This needs a code from the last 10 minutes, and there isn't one."""
+
+
+async def proof_needed_handler(_request: Request, _exc: ProofNeeded) -> JSONResponse:
+    # ``confirm`` is what the app looks for: it asks for a code, then sends the
+    # same request again.
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN,
+        content={"detail": "Confirm it's you first.", "confirm": True},
+    )
+
+
+async def require_recent_proof(
+    cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Refuse unless this session used a code in the last 10 minutes.
+
+    Someone who can't be sent one isn't asked: they have only an identity
+    provider, or this server doesn't email codes.
+    """
+    if not settings.signs_in_with_email or not current_user.sign_in_email:
+        return current_user
+    session = await get_session(cookie_token) if cookie_token else None
+    if (
+        session is None
+        or session.proved_at is None
+        or time.time() - session.proved_at > PROOF_SECONDS
+    ):
+        raise ProofNeeded()
+    return current_user
 
 
 # ── Authorisation ─────────────────────────────────────────────────────────────

@@ -16,6 +16,7 @@ from app.models.user import User
 CATEGORY_EVENT_PREFIXES: dict[str, tuple[str, ...]] = {
     "accounts": (
         "admin.role.",
+        "admin.user.",
         "admin.server_owner.",
         "user.",
         "campaign.owner.",

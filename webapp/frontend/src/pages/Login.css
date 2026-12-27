@@ -1,12 +1,5 @@
 /* Sign in (PUB-1), from the drawing's own `.si` rules (lane1d.html). */
 
-/* The code is read off a phone or an email a group at a time. */
-.signin__code .field {
-  font: 600 var(--step-2) / 1.2 var(--mono);
-  letter-spacing: 0.12em;
-  text-align: center;
-}
-
 .signin__or {
   display: flex;
   align-items: center;

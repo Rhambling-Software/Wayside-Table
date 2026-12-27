@@ -5,10 +5,35 @@
 // goes through the product's own SMTP code to Mailpit, and nothing here knows
 // it any other way.
 //
+// The second test is Profile → Signing in (part 2): a new address, and the old
+// one taking the account back from the email it is sent.
+//
 // One address per project and run: an address gets three codes in fifteen
 // minutes, and the three projects share the stack.
 
 import { test, expect } from "./fixtures.js";
+
+/** The newest message to `address` that `reads` accepts and nothing has read. */
+async function newMail(mail, address, used, reads) {
+  let found;
+  await expect
+    .poll(
+      async () => {
+        found = (await mail()).find(
+          (m) => m.To.some((to) => to.Address === address) && !used.has(m.ID) && reads.test(m.Subject),
+        );
+        return Boolean(found);
+      },
+      { message: `an email to ${address}`, timeout: 20_000 },
+    )
+    .toBe(true);
+  used.add(found.ID);
+  return found;
+}
+
+const CODE = /^(\d{4} \d{4}) is your Wayside Table code$/;
+const newCode = async (mail, address, used) =>
+  CODE.exec((await newMail(mail, address, used, CODE)).Subject)[1];
 
 test("a new person makes an account with a code, and comes back with another", async ({
   page,
@@ -17,25 +42,6 @@ test("a new person makes an account with a code, and comes back with another", a
 }, testInfo) => {
   const address = `rowan-${testInfo.project.name}-${testInfo.retry}@e2e.invalid`;
   const used = new Set();
-
-  /** The newest code sent to this address that hasn't been read yet. */
-  async function newCode() {
-    let code;
-    await expect
-      .poll(
-        async () => {
-          const message = (await mail()).find(
-            (m) => m.To.some((to) => to.Address === address) && !used.has(m.ID),
-          );
-          code = /^(\d{4} \d{4}) is your Wayside Table code$/.exec(message?.Subject ?? "")?.[1];
-          if (code) used.add(message.ID);
-          return Boolean(code);
-        },
-        { message: `a code emailed to ${address}`, timeout: 20_000 },
-      )
-      .toBe(true);
-    return code;
-  }
 
   await page.goto("/login");
   await page.getByLabel("Email address").fill(address);
@@ -47,7 +53,7 @@ test("a new person makes an account with a code, and comes back with another", a
   await axe();
 
   // A wrong one first: it is told on the field, and the right one still works.
-  const code = await newCode();
+  const code = await newCode(mail, address, used);
   await field.fill(code === "1234 5678" ? "8765 4321" : "1234 5678");
   await field.press("Enter");
   await expect(page.getByText("That code is wrong. You have 4 tries left.")).toBeVisible();
@@ -69,7 +75,50 @@ test("a new person makes an account with a code, and comes back with another", a
   await page.getByLabel("Email address").fill(address);
   await page.getByLabel("Email address").press("Enter");
   await expect(field).toBeFocused();
-  await field.fill(await newCode());
+  await field.fill(await newCode(mail, address, used));
   await field.press("Enter");
   await page.waitForURL(/\/profile\b/);
+});
+
+test("a changed address can be taken back from the old one", async ({
+  page,
+  mail,
+  mailMessage,
+  axe,
+}, testInfo) => {
+  const old = `wilf-${testInfo.project.name}-${testInfo.retry}@e2e.invalid`;
+  const taken = `new-${old}`;
+  const used = new Set();
+
+  await page.goto("/login?next=%2Fprofile");
+  await page.getByLabel("Email address").fill(old);
+  await page.getByLabel("Email address").press("Enter");
+  await page.getByLabel("Code").fill(await newCode(mail, old, used));
+  await page.getByLabel("Code").press("Enter");
+  await page.getByLabel("Name other people see").fill("Wilf");
+  await page.getByLabel("Name other people see").press("Enter");
+  await page.waitForURL(/\/profile\b/);
+
+  // The sign-in's own code is recent, so nothing asks for another first.
+  await page.getByRole("button", { name: "Change address" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Change address" });
+  await dialog.getByLabel("New email address").fill(taken);
+  await axe();
+  await dialog.getByLabel("New email address").press("Enter");
+  await dialog.getByLabel("Code").fill(await newCode(mail, taken, used));
+  await dialog.getByLabel("Code").press("Enter");
+  await expect(page.getByText("Your address is saved")).toBeVisible();
+
+  const notice = await newMail(mail, old, used, /has a new address$/);
+  const link = /http\S+\/restore-address#[\w.-]+/.exec((await mailMessage(notice.ID)).Text)[0];
+  await page.goto(link);
+  const restore = page.getByRole("button", { name: "Restore this address" });
+  await expect(page.getByText(old)).toBeVisible();
+  await axe();
+  await restore.press("Enter");
+  await expect(page.getByText("Your address is restored")).toBeVisible();
+
+  // And every device is out, this one too.
+  await page.goto("/profile");
+  await expect(page).toHaveURL(/\/login\b/);
 });

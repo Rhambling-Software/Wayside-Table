@@ -56,7 +56,7 @@ async def test_get_leaves_the_session_valid_and_goes_home(anon_client, fake_redi
     assert response.status_code == 302
     assert response.headers["location"] == "http://app.test/"
     assert "set-cookie" not in response.headers
-    assert await get_session(sid) == "user-1"
+    assert (await get_session(sid)).user_id == "user-1"
 
 
 async def test_post_ends_the_session_and_clears_the_cookie(anon_client, fake_redis):
@@ -81,4 +81,4 @@ async def test_post_without_the_cookie_ends_nobody_else(anon_client, fake_redis)
     response = await anon_client.post("/auth/logout")
 
     assert response.status_code == 200
-    assert await get_session(sid) == "user-1"
+    assert (await get_session(sid)).user_id == "user-1"

@@ -136,6 +136,7 @@ export const PROFILE_SUB = [
   { id: "p-you", label: "You" },
   { id: "p-when", label: "When you can play" },
   { id: "p-notify", label: NOTIFICATIONS },
+  { id: "p-signin", label: "Signing in" },
   { id: "p-accounts", label: "Connected accounts" },
   { id: "p-cal", label: "Calendar" },
   { id: "p-data", label: "Your data and leaving" },

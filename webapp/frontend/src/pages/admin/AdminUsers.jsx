@@ -17,12 +17,16 @@ import {
   Choices,
   Icon,
   InlineError,
+  Field,
+  Form,
+  FormActions,
   Modal,
   Section,
   Select,
   useAsync,
 } from "../../ui/index.js";
-import { adminDeleteUser, fetchAdministrators, fetchAdminUsers, setAdminStatus } from "../../api/auth.js";
+import { adminDeleteUser, fetchAdministrators, fetchAdminUsers, fetchWays, setAdminStatus } from "../../api/auth.js";
+import { setSignInAddress } from "../../api/signIn.js";
 import { fetchAdminUserDetail } from "../../api/sessions.js";
 import {
   cancelServerOwnershipOffer,
@@ -175,6 +179,44 @@ function DeleteUserModal({ target, open, onClose, onDone }) {
   );
 }
 
+/* ── A new address for someone locked out (#1148, D421) ──────────────────── */
+
+function AddressModal({ target, open, onClose, onDone }) {
+  const [address, setAddress] = useState("");
+  const save = useAsync(async () => onDone(await setSignInAddress(target.id, address)));
+  if (!target) return null;
+  const name = target.effective_display_name;
+  const told = target.sign_in_email ?? target.email;
+  const onField = save.failed && [400, 409].includes(save.error.status);
+  return (
+    <Modal
+      open={open}
+      onClose={() => !save.busy && onClose()}
+      tier="confirm"
+      title={`Set a new address for ${name}`}
+      confirmLabel={save.busy ? "Saving…" : "Set a new address"}
+      busy={save.busy}
+      onConfirm={() => save.run()}
+    >
+      <Form noValidate onSubmit={() => save.run()}>
+        <p>
+          Check that {name} is the one asking: whoever has the new address can open the account. Wayside Table
+          signs {name} out everywhere{told ? ` and emails ${told}` : ""}.
+        </p>
+        <Field
+          label="New email address"
+          type="email"
+          autoComplete="off"
+          value={address}
+          error={onField ? save.error.message : undefined}
+          onChange={(e) => setAddress(e.target.value)}
+        />
+        {save.failed && !onField && <InlineError>{whyNot(save.error, "set the address")}</InlineError>}
+      </Form>
+    </Modal>
+  );
+}
+
 /* ── Handing the server on (D68, IS-397) ─────────────────────────────────── */
 
 /** `admins` is undefined until they are read; `onRetry` is for when that failed. */
@@ -301,6 +343,9 @@ export default function AdminUsers() {
   const [undo, setUndo] = useState(null); // { user } just demoted
   const [makeTarget, setMakeTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [addressTarget, setAddressTarget] = useState(null);
+  const [addressSet, setAddressSet] = useState(null); // the account just given one
+  const ways = useAsync(fetchWays, { immediate: true });
   const [handingOn, setHandingOn] = useState(false);
 
   const [withdrawn, setWithdrawn] = useState(null); // the offer just taken back, until the server says so
@@ -386,6 +431,11 @@ export default function AdminUsers() {
             </Button>
           }
         />
+      )}
+      {addressSet && (
+        <Banner title={`${addressSet.effective_display_name} has a new address`}>
+          They sign in with {addressSet.sign_in_email} from now on.
+        </Banner>
       )}
       {me?.is_server_owner && ownerInfo.failed && (
         <InlineError onRetry={ownerInfo.retry}>
@@ -495,6 +545,14 @@ export default function AdminUsers() {
                         <tr className="atbl__sub">
                           <td colSpan={6}>
                             <UserCampaigns userId={u.id} />
+                            {/* Rare, and only for someone locked out, so not on every row. */}
+                            {ways.result?.email && !isMe && !u.is_server_owner && (
+                              <FormActions>
+                                <Button size="sm" onClick={() => setAddressTarget(u)}>
+                                  Set a new address
+                                </Button>
+                              </FormActions>
+                            )}
                           </td>
                         </tr>
                       )}
@@ -532,6 +590,17 @@ export default function AdminUsers() {
           readPeople();
           // Their row is about to go, and the Delete button with it.
           focusSoon(() => table.current);
+        }}
+      />
+      <AddressModal
+        key={`address-${addressTarget?.id ?? "closed"}`}
+        target={addressTarget}
+        open={Boolean(addressTarget)}
+        onClose={() => setAddressTarget(null)}
+        onDone={(user) => {
+          setAddressTarget(null);
+          setAddressSet(user);
+          readPeople();
         }}
       />
       <HandServerModal

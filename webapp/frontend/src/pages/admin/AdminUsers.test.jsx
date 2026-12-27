@@ -27,8 +27,11 @@ const api = vi.hoisted(() => ({
   fetchAdministrators: vi.fn(),
   setAdminStatus: vi.fn(),
   adminDeleteUser: vi.fn(),
+  fetchWays: vi.fn(async () => ({ email: false, provider: true, provider_name: "" })),
 }));
 vi.mock("../../api/auth.js", () => api);
+const signIn = vi.hoisted(() => ({ setSignInAddress: vi.fn() }));
+vi.mock("../../api/signIn.js", () => signIn);
 
 const admin = vi.hoisted(() => ({
   fetchServerOwner: vi.fn(),
@@ -39,7 +42,7 @@ const admin = vi.hoisted(() => ({
 }));
 vi.mock("../../api/admin.js", () => admin);
 
-vi.mock("../../api/sessions.js", () => ({ fetchAdminUserDetail: vi.fn() }));
+vi.mock("../../api/sessions.js", () => ({ fetchAdminUserDetail: vi.fn(async () => ({ campaigns: [] })) }));
 
 const me = vi.hoisted(() => ({ id: "admin-1", is_admin: true, is_server_owner: false }));
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: me }) }));
@@ -350,4 +353,31 @@ it("says the administrators couldn’t be loaded, rather than that there are non
   api.fetchAdministrators.mockResolvedValue([buildUser({ id: "user-3", effective_display_name: "Marcus", is_admin: true })]);
   await user.click(within(dialog).getByRole("button", { name: "Try again" }));
   expect(await within(dialog).findByRole("option", { name: "Marcus" })).toBeInTheDocument();
+});
+
+describe("a new address for someone locked out (#1148)", () => {
+  it("is offered only where people sign in with a code, and never for the owner", async () => {
+    api.fetchWays.mockResolvedValueOnce({ email: true, provider: false, provider_name: "" });
+    api.fetchAdminUsers.mockResolvedValue([
+      buildUser({ sign_in_email: "alice@example.com" }),
+      buildUser({ id: "user-3", effective_display_name: "Olga", is_server_owner: true }),
+    ]);
+    signIn.setSignInAddress.mockResolvedValue(buildUser({ sign_in_email: "new@example.com" }));
+    render(
+      <MemoryRouter>
+        <AdminUsers />
+      </MemoryRouter>,
+    );
+    // The owner's address is the owner's.
+    await userEvent.click(await screen.findByRole("button", { name: "Details for Olga" }));
+    expect(screen.queryByRole("button", { name: "Set a new address" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Details for Alice" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Set a new address" }));
+    const dialog = screen.getByRole("dialog", { name: "Set a new address for Alice" });
+    expect(dialog).toHaveTextContent("signs Alice out everywhere and emails alice@example.com.");
+    await userEvent.type(within(dialog).getByLabelText("New email address"), "new@example.com");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Set a new address" }));
+    expect(signIn.setSignInAddress).toHaveBeenCalledWith("user-2", "new@example.com");
+    expect(await screen.findByText("Alice has a new address")).toBeInTheDocument();
+  });
 });

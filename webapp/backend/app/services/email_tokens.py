@@ -1,5 +1,5 @@
-"""Stateless tokens for the two things an email lets you do signed out
-(lane 10 PR 3, #736, D154/D155).
+"""Stateless tokens for the things an email lets you do signed out
+(lane 10 PR 3, #736, D154/D155; the third is #1148).
 
 Both the "stop these emails" link and the "answer from here" buttons carry a
 token instead of a session: the reader who clicks either is, by construction,
@@ -28,11 +28,13 @@ import hashlib
 import hmac
 import json
 import uuid
+from datetime import datetime, timezone
 
 from app.config import settings
 
 _STOP = "stop"
 _ANSWER = "answer"
+_RESTORE = "restore"
 
 
 def _b64_encode(data: bytes) -> str:
@@ -136,4 +138,39 @@ def read_answer_token(token: str) -> tuple[uuid.UUID, uuid.UUID] | None:
     try:
         return uuid.UUID(data["u"]), uuid.UUID(data["s"])
     except (KeyError, TypeError, ValueError):
+        return None
+
+
+# ── "Restore this address" (#1148) ──────────────────────────────────────────
+
+
+def make_restore_token(
+    user_id: uuid.UUID, address: str, made: datetime, until: datetime
+) -> str:
+    """The way back to *address*, sent to it when the account stopped using it.
+    Unlike the two above, this one ends: it can take an account back."""
+    return _make(
+        {
+            "k": _RESTORE,
+            "u": str(user_id),
+            "a": address,
+            "m": made.timestamp(),
+            "x": int(until.timestamp()),
+        }
+    )
+
+
+def read_restore_token(token: str) -> tuple[uuid.UUID, str, datetime, datetime] | None:
+    """``(user_id, address, made, until)``, or ``None`` for a bad or old token.
+    The caller checks ``users.restore_links_from``."""
+    data = _read(token)
+    if not data or data.get("k") != _RESTORE:
+        return None
+    try:
+        made = datetime.fromtimestamp(data["m"], timezone.utc)
+        until = datetime.fromtimestamp(data["x"], timezone.utc)
+        if until <= datetime.now(timezone.utc):
+            return None
+        return uuid.UUID(data["u"]), str(data["a"]), made, until
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None

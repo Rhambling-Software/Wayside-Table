@@ -25,6 +25,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Banner, Busy, Button, Field, Form, InlineError, useAsync } from "../ui/index.js";
+import { CodeEntry, Landing, NotSent, askTrouble, said } from "../components/CodeEntry.jsx";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { askForCode, checkCode, fetchWays, makeAccount } from "../api/auth.js";
 import { useAuth } from "../hooks/useAuth.jsx";
@@ -37,25 +38,6 @@ import "./Login.css";
 
 const NEW_ACCOUNT = "New account";
 
-/** "7:45 PM CST", or with its day when that isn't today. */
-function timeIn(seconds) {
-  const at = new Date(Date.now() + seconds * 1000);
-  const today = at.toDateString() === new Date().toDateString();
-  return at.toLocaleString(undefined, {
-    ...(today ? {} : { weekday: "short", month: "short", day: "numeric" }),
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
-}
-
-/** Why it didn't happen, with a wait given as a time on the reader's clock. */
-function said(error, what) {
-  const text = whyNot(error, what);
-  if (!error?.retryAfter) return text;
-  return text.replace(/Try again in [^.]*\.$/, `Try again at ${timeIn(error.retryAfter)}.`);
-}
-
 /** The heading of a step with no field to land in, so the change is heard. */
 function StepHeading({ children }) {
   const ref = useRef(null);
@@ -64,37 +46,6 @@ function StepHeading({ children }) {
     <h1 ref={ref} tabIndex={-1}>
       {children}
     </h1>
-  );
-}
-
-/** A field to type in straight away, on a step the reader has just asked for. */
-function Landing({ on = true, className, children }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (on) ref.current?.querySelector("input")?.focus();
-  }, [on]);
-  return (
-    <div ref={ref} className={className}>
-      {children}
-    </div>
-  );
-}
-
-/** What went wrong with asking: on the field, or above it when nothing typed can fix it. */
-function askTrouble(ask) {
-  if (!ask.failed) return {};
-  const { status } = ask.error;
-  if (status === 400 || status === 429) return { onField: said(ask.error, "email a code") };
-  // The banner's title says the first half of the server's sentence.
-  if (status === 502) return { notSent: true };
-  return { other: said(ask.error, "email a code") };
-}
-
-function NotSent() {
-  return (
-    <Banner kind="warn" title="Wayside Table couldn’t send the email">
-      Try again in a few minutes. If it fails again, tell this server’s administrator.
-    </Banner>
   );
 }
 
@@ -143,77 +94,16 @@ function AskStep({ ways, carry, address, setAddress, ask, again }) {
 }
 
 function CodeStep({ sent, ask, onState, onOther }) {
-  const [code, setCode] = useState("");
-  const check = useAsync(async (typed) => onState(await checkCode(typed)));
-  const trouble = askTrouble(ask);
-  const dead = check.failed && check.error.status === 410;
-  const refused = check.failed && (dead || check.error.status === 400);
-
-  // A new code empties the field of the old one, and `sent.count` lands in it.
-  const again = async () => {
-    if (!(await ask.run(sent.email))) return;
-    check.reset();
-    setCode("");
-  };
-
   return (
-    <>
-      {trouble.notSent && <NotSent />}
-      {sent.count > 1 && !ask.failed && !check.failed && (
-        <Banner title="Wayside Table made a new code">The old code no longer works.</Banner>
-      )}
-      <h1>Enter your code</h1>
-      {!dead && (
-        <p className="pub__lead" id="code-where">
-          {sent.in_log ? (
-            <>
-              This server can’t send email yet, so the code for <b>{sent.email}</b> is in its log.
-            </>
-          ) : (
-            <>
-              Wayside Table emailed it to <b>{sent.email}</b>.
-            </>
-          )}{" "}
-          It works for 10 minutes in this browser.
-        </p>
-      )}
-      <Form noValidate onSubmit={() => (dead ? again() : check.run(code))}>
-        <Landing key={sent.count} className="signin__code">
-          <Field
-            label="Code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={40}
-            value={code}
-            error={refused ? check.error.message : trouble.onField}
-            onChange={(e) => setCode(e.target.value)}
-            {...(refused || trouble.onField ? {} : { "aria-describedby": "code-where" })}
-          />
-        </Landing>
-        {refused && trouble.onField && <InlineError>{trouble.onField}</InlineError>}
-        {check.failed && !refused && <InlineError>{said(check.error, "check the code")}</InlineError>}
-        {trouble.other && <InlineError>{trouble.other}</InlineError>}
-        {dead ? (
-          <Button type="submit" variant="primary" busy={ask.busy}>
-            {ask.busy ? "Sending…" : "Email me a new code"}
-          </Button>
-        ) : (
-          <Button type="submit" variant="primary" busy={check.busy}>
-            {check.busy ? "Signing in…" : SIGN_IN}
-          </Button>
-        )}
-      </Form>
-      <div className="row-wrap">
-        {!dead && (
-          <Button variant="ghost" size="sm" busy={ask.busy} onClick={again}>
-            {ask.busy ? "Sending…" : "Email me a new code"}
-          </Button>
-        )}
-        <Button variant="ghost" size="sm" disabled={ask.busy || check.busy} onClick={onOther}>
-          Use another address
-        </Button>
-      </div>
-    </>
+    <CodeEntry
+      heading={<h1>Enter your code</h1>}
+      sent={sent}
+      ask={ask}
+      onCode={async (code) => onState(await checkCode(code))}
+      label={SIGN_IN}
+      busyLabel="Signing in…"
+      onOther={onOther}
+    />
   );
 }
 

@@ -177,7 +177,7 @@ v3.6.0 also added columns: `sessions.series_id`/`series_occurrence_date`/`update
 - Provider flow: `GET /auth/login` → OIDC provider → `GET /auth/callback` →
   session written to Redis → `qb_session` cookie set → redirect to frontend.
 - Cookie: `qb_session`, HttpOnly, SameSite=Lax, Secure (in prod).
-- Redis key: `session:{token}`, TTL 8h sliding window.
+- Redis key: `session:{token}`, TTL 8h sliding window. It carries `users.session_number`; raising that signs out every device. Read a session with `dependencies.session_user`, which checks it.
 - PKCE state key: `oidc_state:{state}`, TTL 10 min, deleted on first use.
 - After callback: redirect to `{APP_URL}/dashboard`.
 
@@ -193,6 +193,7 @@ require_membership_manager  # Returns Campaign; "GM or owner" via invite_service
 get_session_for_member   # Returns Session or raises 403/404 (needs session_id path param)
 get_session_for_gm       # Returns Session or raises 403/404 (needs session_id path param)
 require_admin            # Returns User or raises 403
+require_recent_proof     # Needs a code from the last 10 minutes (#1148); the app asks for one and sends the request again
 require_bot_auth         # Validates X-Bot-Key header; raises 401 on mismatch
 ```
 

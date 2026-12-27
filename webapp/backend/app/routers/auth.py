@@ -4,7 +4,6 @@ import hmac
 import logging
 import re
 import secrets
-import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -29,13 +28,13 @@ from app.auth.oidc import (
     generate_state,
     verified_claims,
 )
+from app.auth.dependencies import session_user
 from app.auth.session import (
     DiscordAccount,
     consume_discord_link_token,
     consume_pkce_state,
     create_session,
     delete_session,
-    get_session,
     read_discord_link_token,
     store_discord_link_done,
     store_discord_link_failure,
@@ -379,6 +378,7 @@ async def callback(
                     campaign_invite_code=campaign_invite_code,
                     oidc_sub=sub,
                     oidc_issuer=issuer,
+                    provider_used_at=datetime.now(timezone.utc),
                     display_name=_provider_name(userinfo, sub),
                     email=userinfo.get("email"),
                     avatar_url=userinfo.get("picture"),
@@ -398,6 +398,7 @@ async def callback(
             if userinfo.get("picture"):
                 user.avatar_url = userinfo["picture"]
             user.last_login_at = datetime.now(timezone.utc)
+            user.provider_used_at = user.last_login_at
             if user.effective_display_name != old_name:
                 # The provider renamed them: carry it into their past sessions
                 # (#1377). In a savepoint so a failure never blocks the login;
@@ -436,7 +437,7 @@ async def callback(
     )
 
     # ── 5. Create server-side session and set cookie ───────────────────────────
-    session_id = await create_session(str(user.id))
+    session_id = await create_session(str(user.id), user.session_number)
 
     # next_url was validated by _safe_next when the sign-in began.
     redirect_target = accounts.landing(redemption, campaign_invite_code, next_url)
@@ -480,13 +481,6 @@ async def logout(
 async def logout_link(request: Request) -> RedirectResponse:
     """Harmless since #1163: ends nothing, sends an old link or bookmark home."""
     return RedirectResponse(url=f"{settings.app_url}/", status_code=302)
-
-
-async def _session_user(db: AsyncSession, qb_session: str | None) -> User | None:
-    """The signed-in user, or None. A browser opened these routes, so the caller
-    sends it to sign in rather than answering 401."""
-    user_id = await get_session(qb_session) if qb_session else None
-    return await db.get(User, uuid.UUID(user_id)) if user_id else None
 
 
 def _sign_in_then_link(token: str) -> RedirectResponse:
@@ -549,7 +543,7 @@ async def discord_link(
     If the user is not logged in they are redirected to /auth/login with a
     next= param so they land back here after authenticating.
     """
-    user = await _session_user(db, qb_session)
+    user = await session_user(db, qb_session)
     if user is None:
         return _sign_in_then_link(token)
     account = await read_discord_link_token(token)
@@ -577,7 +571,7 @@ async def confirm_discord_link(
 
     On success, redirects to /profile?linked=discord.
     """
-    user = await _session_user(db, qb_session)
+    user = await session_user(db, qb_session)
     if user is None:
         return _sign_in_then_link(token)
     account = await consume_discord_link_token(token)

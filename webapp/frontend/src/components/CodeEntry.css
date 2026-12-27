@@ -1,0 +1,6 @@
+/* The code is read off a phone or an email a group at a time. */
+.codeentry .field {
+  font: 600 var(--step-2) / 1.2 var(--mono);
+  letter-spacing: 0.12em;
+  text-align: center;
+}

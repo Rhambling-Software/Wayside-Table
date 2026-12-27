@@ -9,6 +9,7 @@ they share the same Redis connection and follow the same pattern.
 
 import json
 import secrets
+import time
 from typing import NamedTuple
 
 import redis.asyncio as aioredis
@@ -41,10 +42,24 @@ def _redis() -> aioredis.Redis:
 # ── User sessions ─────────────────────────────────────────────────────────────
 
 
-async def create_session(user_id: str) -> str:
-    """Create a new session for user_id.  Returns the opaque session token."""
+class Session(NamedTuple):
+    """What a session cookie stands for."""
+
+    user_id: str
+    #: ``users.session_number`` when it began. "Sign out everywhere" raises the
+    #: account's, which ends every session with an older one.
+    number: int = 0
+    #: When the person last used a code here (epoch seconds), or None.
+    proved_at: float | None = None
+
+
+async def create_session(user_id: str, number: int = 0, *, proved: bool = False) -> str:
+    """Create a new session for user_id.  Returns the opaque session token.
+    ``proved``: they signed in with a code, so they aren't asked for one again
+    straight away (#1148)."""
     session_id = secrets.token_urlsafe(32)
-    payload = json.dumps({"user_id": user_id})
+    session = Session(user_id, number, time.time() if proved else None)
+    payload = json.dumps(session._asdict())
     async with _redis() as r:
         await r.setex(
             f"{_SESSION_PREFIX}{session_id}", settings.session_ttl_seconds, payload
@@ -52,8 +67,9 @@ async def create_session(user_id: str) -> str:
     return session_id
 
 
-async def get_session(session_id: str) -> str | None:
-    """Return the user_id for a valid session, or None if missing/expired.
+async def get_session(session_id: str) -> Session | None:
+    """Return a valid session, or None if missing/expired. The caller compares
+    its number with the account's (``app.auth.dependencies.session_user``).
 
     Refreshes the Redis TTL on each successful lookup. The cookie's max-age is
     set at sign-in and not renewed, so a sign-in still ends then.
@@ -65,7 +81,19 @@ async def get_session(session_id: str) -> str | None:
             return None
         # Sliding window — extend TTL on activity
         await r.expire(key, settings.session_ttl_seconds)
-        return json.loads(payload)["user_id"]
+        return Session(**json.loads(payload))
+
+
+async def prove_session(session_id: str) -> None:
+    """Note that this session's person has just used a code."""
+    session = await get_session(session_id)
+    if session is None:
+        return
+    payload = json.dumps(session._replace(proved_at=time.time())._asdict())
+    async with _redis() as r:
+        await r.setex(
+            f"{_SESSION_PREFIX}{session_id}", settings.session_ttl_seconds, payload
+        )
 
 
 async def delete_session(session_id: str) -> None:

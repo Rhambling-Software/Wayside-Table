@@ -17,6 +17,7 @@ from app.auth.dependencies import (
     require_gm,
     require_membership_manager,
     require_owner,
+    require_recent_proof,
 )
 from app.database import get_db
 from app.enqueue import enqueue
@@ -369,6 +370,7 @@ async def offer_ownership(
     campaign_id: uuid.UUID,
     body: OwnershipOfferCreate,
     current_user: User = Depends(require_owner),
+    _: User = Depends(require_recent_proof),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> OwnershipOfferResponse:
     """Offer ownership to another member. Nothing changes until they accept."""
