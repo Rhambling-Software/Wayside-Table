@@ -18,3 +18,7 @@ APP_VERSION = "5.5.0"
 #   approves it, with `summary_status` saying so, and never the accuracy tally.
 #   A version-1 bot would read that null as "nothing was recorded".
 BOT_CONTRACT_VERSION = 2
+#: The version of the add-on seam (docs/design/add-on-seam.md). It goes up only
+#: when an add-on written for the old one would break; a new question or event
+#: doesn't raise it. A server refuses to start with an add-on made for another.
+ADDON_API_VERSION = 1

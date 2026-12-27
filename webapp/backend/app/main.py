@@ -24,6 +24,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import DBAPIError
 
+from app.addons import loader as addon_loader
 from app.config import settings
 from app.limiter import limiter, too_many_tries
 from app.version import APP_VERSION
@@ -329,6 +330,8 @@ app.include_router(calendar.router, tags=["calendar"])
 # (lane 10 PR 3, #736) — public, unauthenticated, like calendar's feed above.
 app.include_router(email.router, tags=["email"])
 app.include_router(metrics_router, tags=["observability"])
+# The add-on's own, under /api/addon. Nothing without one.
+addon_loader.add_routes(app)
 
 # ── Media file serving ─────────────────────────────────────────────────────────
 # Serves uploaded images at /media/. In production nginx serves this path

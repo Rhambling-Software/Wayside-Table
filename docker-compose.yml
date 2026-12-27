@@ -195,7 +195,8 @@ services:
       && if [ \"$$(stat -c %u /app/media)\" != \"$$(id -u appuser)\" ];
       then echo 'migrate: /app/media is not owned by appuser; repairing (#1064)'
       && chown -R appuser:appuser /app/media; fi
-      && alembic upgrade head"
+      && alembic upgrade head
+      && python -m app.addons.migrate"
     restart: "no"
 
   backend:

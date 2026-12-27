@@ -36,7 +36,7 @@ logs:
 	docker compose logs -f
 
 migrate:
-	docker compose exec backend alembic upgrade head
+	docker compose exec backend sh -c "alembic upgrade head && python -m app.addons.migrate"
 
 check-versions:
 	python3 scripts/check_version_sync.py

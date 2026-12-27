@@ -1124,6 +1124,28 @@ order, and the table's lines and veils (#1552, #1553). Nobody signs in on it.
 
 ---
 
+## Add-ons
+
+An add-on is one Python package that brings its own routes, jobs and tables to
+the server. Wayside Table comes with none and needs none. How to write one is in
+[the design](design/add-on-seam.md).
+
+To use one, build an image from the backend image with the package installed in
+it, use that image for `migrate`, `backend`, `worker` and `beat`, and name the
+add-on in `.env`:
+
+```
+QB_ADDON=its-name
+```
+
+- **One at a time.** An installed add-on that isn't named is ignored.
+- **If the one named can't be loaded, the server doesn't start,** and the log
+  says why: it isn't installed, it failed, or it was made for another version of
+  Wayside Table. To start without it, empty `QB_ADDON`.
+- **Its tables are in their own database schema, `addon`.** The `migrate` service
+  brings them up to date after the app's own. Backups include them. Turning the
+  add-on off keeps them.
+
 ## Handling a rightsholder notice
 
 Wayside Table ships no game content. Everything in a content pack was loaded by

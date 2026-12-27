@@ -16,6 +16,7 @@ from celery import Celery
 from celery.schedules import crontab
 from celery.signals import after_task_publish, beat_init, task_failure
 
+from app.addons import loader as addon_loader
 from app.config import ai_timeouts, settings
 from app.metrics import celery_task_failed_total
 
@@ -407,3 +408,7 @@ def _keep_a_heartbeat(**_kwargs) -> None:
     """Only Beat sends ``beat_init``, so nothing else touches the file."""
     _beat_is_working()
     after_task_publish.connect(_beat_is_working, weak=False)
+
+
+# Last, because the add-on's jobs import ``celery_app`` from here.
+addon_loader.add_jobs(celery_app)

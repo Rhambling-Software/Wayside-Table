@@ -12,8 +12,8 @@
 #   2. `db_preflight` and `backup_now` in a throwaway `backend` container: the
 #      same user (appuser) and the same ./backups mount as `make backup-now`,
 #      so the dump lands where that one writes.
-#   3. `alembic upgrade head` in a throwaway `migrate` container, the service
-#      that carries the migrate credentials. Its own command also prepares
+#   3. `alembic upgrade head`, then the add-on's own migrations, in a throwaway
+#      `migrate` container, the service that carries the migrate credentials. Its own command also prepares
 #      ./backups (it runs as root for that, #414), so that is run as it stands.
 #
 # `--no-deps` keeps `run` from touching db or redis; the database must be up.

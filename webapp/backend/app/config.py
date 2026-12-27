@@ -320,6 +320,11 @@ class Settings(BaseSettings):
         default="self_hosted", validation_alias="QB_ENTITLEMENTS_PROVIDER"
     )
 
+    # ── Add-on (docs/design/add-on-seam.md) ───────────────────────────────────
+    # The name of the one add-on this server runs, or empty for none. Named and
+    # not loadable, the server doesn't start.
+    addon: str = Field(default="", validation_alias="QB_ADDON")
+
     # ── Error reporting (optional) ────────────────────────────────────────────
     # When set, app/main.py initializes sentry-sdk (with its Celery + FastAPI
     # integrations) at startup. Left empty by default — the app boots and runs
