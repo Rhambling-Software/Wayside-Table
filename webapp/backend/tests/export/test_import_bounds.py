@@ -294,6 +294,8 @@ class _Archive:
     """An archive that is its ``data.json`` already parsed and nothing else:
     for the tests that are about the count and not the zip."""
 
+    files_size = 0
+
     def __init__(self, data) -> None:
         self._data = data
 
