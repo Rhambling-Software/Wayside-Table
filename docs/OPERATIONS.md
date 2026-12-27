@@ -8,11 +8,11 @@ This guide covers production deployment, updates, backups, migrations, and routi
 
 - Docker 24+
 - Docker Compose v2
-- A configured OIDC provider
+- A mail server, for signing in with emailed codes, or a configured OIDC provider
 - A public domain and reverse proxy for TLS termination
 - A Discord application and bot token if you want bot features
 
-See [INTEGRATIONS.md](INTEGRATIONS.md) for OIDC and Discord setup.
+See [INTEGRATIONS.md](INTEGRATIONS.md) for sign-in and Discord setup.
 
 ---
 
@@ -2855,7 +2855,7 @@ docker compose exec backend python -m app.cli set_owner \
 ```
 
 or, for the 2-rows-share-an-email case above, `--oidc-sub`/`--oidc-issuer`
-the same way `set_admin` takes them. The target must already be an
+or `--sign-in-email` (an account that signs in with emailed codes) the same way `set_admin` takes them. The target must already be an
 administrator: `set_owner` refuses otherwise, rather than silently granting
 both flags at once, since a server with no administrators needs `set_admin`
 first.

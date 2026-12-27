@@ -3,7 +3,9 @@
 Usage (from the project root):
     docker compose exec backend python -m app.cli set_admin --email user@example.com
     docker compose exec backend python -m app.cli set_admin --oidc-sub <sub> --oidc-issuer <issuer>
+    docker compose exec backend python -m app.cli set_admin --sign-in-email user@example.com
     docker compose exec backend python -m app.cli set_owner --email user@example.com
+    docker compose exec backend python -m app.cli sign_in_code --email user@example.com
     docker compose exec backend python -m app.cli db_preflight
     docker compose exec backend python -m app.cli backup_now
     docker compose exec backend python -m app.cli refill_facets [--system pf2e]
@@ -106,6 +108,32 @@ async def _refill_facets(system_key: str | None) -> None:
     )
 
 
+async def _sign_in_code(email: str) -> None:
+    """Print a code for someone who can't get email (#1148): the way in when a
+    server's email breaks. It works once, for 10 minutes, after they ask for a
+    code on the sign-in page."""
+    from sqlalchemy import select
+
+    from app.auth import codes
+    from app.database import AsyncSessionLocal
+    from app.models.user import User
+
+    address = codes.clean_address(email)
+    async with AsyncSessionLocal() as db:
+        found = address and await db.scalar(
+            select(User.id).where(User.sign_in_email == address)
+        )
+    if not found:
+        print(f"ERROR: No account signs in with {email}.", file=sys.stderr)
+        sys.exit(1)
+    code = await codes.leave_waiting(address)
+    print(
+        f"Code for {address}: {codes.spaced(code)}\n"
+        "On the sign-in page, enter that address, choose Email me a code, and "
+        "enter this code within 10 minutes. Wayside Table won't email one."
+    )
+
+
 async def _backup_now(destination_subpath: str = "") -> None:
     from app.database import AsyncSessionLocal
     from app.services.backup_client_service import BackupClientMismatchError
@@ -148,10 +176,27 @@ async def _audit_grant(db, user) -> None:
     )
 
 
+def _picks_out(user) -> str:
+    """The options that name this account and no other, one to a line."""
+    lines = []
+    if user.oidc_sub:
+        lines += [
+            f"    --oidc-sub    {user.oidc_sub}",
+            f"    --oidc-issuer {user.oidc_issuer}",
+        ]
+    elif user.sign_in_email:
+        lines.append(f"    --sign-in-email {user.sign_in_email}")
+    return "\n".join(lines)
+
+
+_PICK_ONE = "Re-run with the options under one of them to pick it."
+
+
 async def _set_admin_by_email(email: str) -> None:
     """Grant admin to the user with this email, if exactly one has it (#436).
 
-    `users` is unique on **(oidc_sub, oidc_issuer)**, not on email, so one
+    `users` is unique on **(oidc_sub, oidc_issuer)** and on the sign-in
+    email (#1148), not on `email`, so one
     person can legitimately own several rows — most obviously after a prod→dev
     restore, where their dev identity authenticates against a different OIDC
     application and is therefore a different row.
@@ -177,7 +222,7 @@ async def _set_admin_by_email(email: str) -> None:
             # comparing two invocations should not see the rows swap places.
             select(User)
             .where(func.lower(User.email) == email.lower())
-            .order_by(User.oidc_issuer)
+            .order_by(User.oidc_issuer, User.id)
         )
         users = list(result.scalars().all())
 
@@ -188,8 +233,7 @@ async def _set_admin_by_email(email: str) -> None:
         if len(users) > 1:
             print(
                 f"ERROR: {len(users)} users share the email '{email}'. "
-                "Email does not identify a user — the unique key is "
-                "(oidc_sub, oidc_issuer).",
+                "That email does not identify one account.",
                 file=sys.stderr,
             )
             print("", file=sys.stderr)
@@ -200,14 +244,12 @@ async def _set_admin_by_email(email: str) -> None:
                 status = "admin" if candidate.is_admin else "not admin"
                 print(
                     f"  {candidate.effective_display_name} — {status}\n"
-                    f"    --oidc-sub    {candidate.oidc_sub}\n"
-                    f"    --oidc-issuer {candidate.oidc_issuer}",
+                    f"{_picks_out(candidate)}",
                     file=sys.stderr,
                 )
             print("", file=sys.stderr)
             print(
-                "Re-run with --oidc-sub and --oidc-issuer to pick one. "
-                "No user was modified.",
+                f"{_PICK_ONE} No user was modified.",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -219,33 +261,61 @@ async def _set_admin_by_email(email: str) -> None:
         print(f"✅ {user.effective_display_name} ({email}) is now an admin.")
 
 
-async def _set_admin_by_oidc(oidc_sub: str, oidc_issuer: str) -> None:
-    from sqlalchemy import select
+async def _set_admin(
+    *,
+    oidc_sub: str | None = None,
+    oidc_issuer: str | None = None,
+    sign_in_email: str | None = None,
+) -> None:
+    """Grant admin to the one account these options name."""
     from app.database import AsyncSessionLocal
-    from app.models.user import User
 
     async with AsyncSessionLocal() as db:
-        result = await db.execute(
-            select(User).where(
-                User.oidc_sub == oidc_sub,
-                User.oidc_issuer == oidc_issuer,
-            )
+        user = await _the_user(
+            db,
+            oidc_sub=oidc_sub,
+            oidc_issuer=oidc_issuer,
+            sign_in_email=sign_in_email,
         )
-        user = result.scalar_one_or_none()
-        if user is None:
-            print(
-                f"ERROR: No user found with oidc_sub='{oidc_sub}' oidc_issuer='{oidc_issuer}'",
-                file=sys.stderr,
-            )
-            sys.exit(1)
         user.is_admin = True
         await _audit_grant(db, user)
         await db.commit()
         print(f"✅ {user.effective_display_name} is now an admin.")
 
 
+async def _the_user(
+    db,
+    *,
+    oidc_sub: str | None,
+    oidc_issuer: str | None,
+    sign_in_email: str | None,
+):
+    """The account with this sign-in address, or this provider identity."""
+    from sqlalchemy import select
+    from app.models.user import User
+
+    if sign_in_email:
+        # Stored in lower case (a CHECK on `users` keeps it so).
+        address = sign_in_email.strip().lower()
+        which = User.sign_in_email == address
+        said = f"sign-in email '{address}'"
+    else:
+        which = (User.oidc_sub == oidc_sub) & (User.oidc_issuer == oidc_issuer)
+        said = f"oidc_sub='{oidc_sub}' oidc_issuer='{oidc_issuer}'"
+    user = await db.scalar(select(User).where(which))
+    if user is None:
+        print(f"ERROR: No user found with {said}", file=sys.stderr)
+        sys.exit(1)
+    return user
+
+
 async def _find_user_for_owner(
-    db, *, email: str | None, oidc_sub: str | None, oidc_issuer: str | None
+    db,
+    *,
+    email: str | None,
+    oidc_sub: str | None,
+    oidc_issuer: str | None,
+    sign_in_email: str | None,
 ):
     """Same ambiguity handling as ``_set_admin_by_email`` — see its docstring
     for why a shared email cannot be resolved by guessing."""
@@ -256,7 +326,7 @@ async def _find_user_for_owner(
         result = await db.execute(
             select(User)
             .where(func.lower(User.email) == email.lower())
-            .order_by(User.oidc_issuer)
+            .order_by(User.oidc_issuer, User.id)
         )
         users = list(result.scalars().all())
         if not users:
@@ -264,41 +334,29 @@ async def _find_user_for_owner(
             sys.exit(1)
         if len(users) > 1:
             print(
-                f"ERROR: {len(users)} users share the email '{email}'. "
-                "Re-run with --oidc-sub and --oidc-issuer to pick one.",
+                f"ERROR: {len(users)} users share the email '{email}'. " f"{_PICK_ONE}",
                 file=sys.stderr,
             )
             for candidate in users:
                 print(
                     f"  {candidate.effective_display_name}\n"
-                    f"    --oidc-sub    {candidate.oidc_sub}\n"
-                    f"    --oidc-issuer {candidate.oidc_issuer}",
+                    f"{_picks_out(candidate)}",
                     file=sys.stderr,
                 )
             sys.exit(1)
         return users[0]
 
-    result = await db.execute(
-        select(User).where(
-            User.oidc_sub == oidc_sub,
-            User.oidc_issuer == oidc_issuer,
-        )
+    return await _the_user(
+        db, oidc_sub=oidc_sub, oidc_issuer=oidc_issuer, sign_in_email=sign_in_email
     )
-    user = result.scalar_one_or_none()
-    if user is None:
-        print(
-            f"ERROR: No user found with oidc_sub='{oidc_sub}' oidc_issuer='{oidc_issuer}'",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    return user
 
 
 async def _set_owner(
     *,
-    email: str | None,
-    oidc_sub: str | None,
-    oidc_issuer: str | None,
+    email: str | None = None,
+    oidc_sub: str | None = None,
+    oidc_issuer: str | None = None,
+    sign_in_email: str | None = None,
 ) -> None:
     """Move ``users.is_server_owner`` to the named account (D68, A3).
 
@@ -316,7 +374,11 @@ async def _set_owner(
 
     async with AsyncSessionLocal() as db:
         user = await _find_user_for_owner(
-            db, email=email, oidc_sub=oidc_sub, oidc_issuer=oidc_issuer
+            db,
+            email=email,
+            oidc_sub=oidc_sub,
+            oidc_issuer=oidc_issuer,
+            sign_in_email=sign_in_email,
         )
         if not user.is_admin:
             print(
@@ -376,6 +438,9 @@ def main() -> None:
     set_admin_parser.add_argument(
         "--oidc-issuer", help="OIDC issuer URL (required with --oidc-sub)"
     )
+    set_admin_parser.add_argument(
+        "--sign-in-email", help="The address the user's sign-in codes go to"
+    )
 
     set_owner_parser = subparsers.add_parser(
         "set_owner",
@@ -389,6 +454,15 @@ def main() -> None:
     set_owner_parser.add_argument(
         "--oidc-issuer", help="OIDC issuer URL (required with --oidc-sub)"
     )
+    set_owner_parser.add_argument(
+        "--sign-in-email", help="The address the user's sign-in codes go to"
+    )
+
+    code_parser = subparsers.add_parser(
+        "sign_in_code",
+        help="Print a sign-in code for an account, when email isn't working",
+    )
+    code_parser.add_argument("--email", required=True, help="Their sign-in address")
 
     subparsers.add_parser(
         "db_preflight",
@@ -418,32 +492,28 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if args.command == "set_admin":
+    if args.command in ("set_admin", "set_owner"):
         if args.email:
+            who = {"email": args.email}
+        elif args.sign_in_email:
+            who = {"sign_in_email": args.sign_in_email}
+        elif args.oidc_sub and args.oidc_issuer:
+            who = {"oidc_sub": args.oidc_sub, "oidc_issuer": args.oidc_issuer}
+        else:
+            print(
+                "ERROR: Provide --email, --sign-in-email, or both --oidc-sub "
+                "and --oidc-issuer",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if args.command == "set_owner":
+            asyncio.run(_set_owner(**who))
+        elif args.email:
             asyncio.run(_set_admin_by_email(args.email))
-        elif args.oidc_sub and args.oidc_issuer:
-            asyncio.run(_set_admin_by_oidc(args.oidc_sub, args.oidc_issuer))
         else:
-            print(
-                "ERROR: Provide either --email or both --oidc-sub and --oidc-issuer",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    elif args.command == "set_owner":
-        if args.email:
-            asyncio.run(_set_owner(email=args.email, oidc_sub=None, oidc_issuer=None))
-        elif args.oidc_sub and args.oidc_issuer:
-            asyncio.run(
-                _set_owner(
-                    email=None, oidc_sub=args.oidc_sub, oidc_issuer=args.oidc_issuer
-                )
-            )
-        else:
-            print(
-                "ERROR: Provide either --email or both --oidc-sub and --oidc-issuer",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            asyncio.run(_set_admin(**who))
+    elif args.command == "sign_in_code":
+        asyncio.run(_sign_in_code(args.email))
     elif args.command == "db_preflight":
         asyncio.run(_db_preflight())
     elif args.command == "refill_facets":

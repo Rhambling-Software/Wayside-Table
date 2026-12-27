@@ -86,6 +86,8 @@ class SmtpConfigRequest(BaseModel):
 
 class NotificationSettingsRequest(BaseModel):
     smtp: SmtpConfigRequest | None = None
+    # Sign-in codes the whole server may email in an hour (#1148).
+    sign_in_codes_an_hour: int | None = None
 
 
 class SmtpConfigResponse(BaseModel):
@@ -100,6 +102,8 @@ class SmtpConfigResponse(BaseModel):
 
 class NotificationSettingsResponse(BaseModel):
     smtp: SmtpConfigResponse
+    # None on a server that doesn't sign people in with emailed codes.
+    sign_in_codes_an_hour: int | None = None
 
 
 # ── Platform link schemas ──────────────────────────────────────────────────────
@@ -1149,7 +1153,12 @@ async def _notification_settings_response(
             use_tls=smtp_cfg.use_tls if smtp_cfg else True,
             configured=bool(smtp_cfg and smtp_cfg.host),
             password_set=bool(smtp_cfg and smtp_cfg.password),
-        )
+        ),
+        sign_in_codes_an_hour=(
+            await settings_service.get_sign_in_codes_an_hour(db)
+            if settings.signs_in_with_email
+            else None
+        ),
     )
 
 
@@ -1323,6 +1332,18 @@ async def admin_set_notification_settings(
         }
         await settings_service.set_setting(
             db, settings_service.KEY_SMTP, smtp_dict, commit=False
+        )
+    if data.sign_in_codes_an_hour is not None:
+        codes = _checked_number(
+            data.sign_in_codes_an_hour,
+            settings_service.SIGN_IN_CODES_AN_HOUR_RANGE,
+            "The number of sign-in codes an hour",
+        )
+        await settings_service.set_setting(
+            db,
+            settings_service.KEY_SIGN_IN_CODES_AN_HOUR,
+            {"codes": codes},
+            commit=False,
         )
 
     await audit_service.log_event(

@@ -37,6 +37,8 @@ vi.mock("../api/campaigns.js", () => ({
 
 const meta = vi.hoisted(() => ({ fetchMeta: vi.fn() }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: meta.fetchMeta }));
+const ways = vi.hoisted(() => ({ fetchWays: vi.fn() }));
+vi.mock("../api/auth.js", () => ways);
 
 /** The Amberwake Accord, as `GET /api/invites/{code}` answers for it. */
 const invite = (overrides = {}) => ({
@@ -75,6 +77,7 @@ function renderPage(path = "/join/ABC123") {
 
 describe("JoinCampaign", () => {
   beforeEach(() => {
+    ways.fetchWays.mockResolvedValue({ email: false, provider: true, provider_name: "" });
     mockNavigate.mockReset();
     mockAuth = { user: null, loading: false };
     campaignsApi.fetchCampaigns.mockResolvedValue([]);
@@ -199,15 +202,27 @@ describe("JoinCampaign", () => {
     expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
   });
 
+  it("goes through the sign-in page on a server that emails codes (#1148)", async () => {
+    ways.fetchWays.mockResolvedValue({ email: true, provider: false, provider_name: "" });
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+    renderPage();
+    expect(await screen.findByRole("link", { name: "Sign in to join" })).toHaveAttribute(
+      "href",
+      `/login?next=${encodeURIComponent("/join/ABC123")}`,
+    );
+  });
+
   it("sends a signed-out visitor to sign in and back to the same link (SH-087)", async () => {
     invitesApi.fetchInvite.mockResolvedValue(invite());
 
     renderPage();
 
     const link = await screen.findByRole("link", { name: "Sign in to join" });
-    expect(link).toHaveAttribute(
-      "href",
-      `/auth/login?next=${encodeURIComponent("/join/ABC123")}`,
+    await waitFor(() =>
+      expect(link).toHaveAttribute(
+        "href",
+        `/auth/login?next=${encodeURIComponent("/join/ABC123")}`,
+      ),
     );
     // The provider's, not a route: the frame must not swallow the click.
     expect(link).toHaveAttribute("rel", "external");

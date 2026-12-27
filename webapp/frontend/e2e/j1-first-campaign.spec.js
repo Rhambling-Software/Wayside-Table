@@ -130,13 +130,14 @@ test.describe("J1 a GM's first campaign", () => {
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: "How a night runs" })).toBeVisible();
 
-    // Sign in goes straight to the provider, one click from here (#1550,
-    // D397). `.first()` is the one in the bar; the hero carries the same
-    // door, and `Front.test.jsx` holds both to the same address.
+    // This stack has two ways in (#1148), so Sign in goes to the page that
+    // offers them. `.first()` is the one in the bar; `Front.test.jsx` holds the
+    // hero's to the same address, and both to one click where a provider is
+    // the only way in (#1550, D397).
     await axe();
 
     const signIn = page.getByRole("link", { name: "Sign in" }).first();
-    await expect(signIn).toHaveAttribute("href", "/auth/login");
+    await expect(signIn).toHaveAttribute("href", "/login");
 
     // …which is the fake issuer and the product's own `/auth/login`, the only
     // step of the sign-in path the harness stands in for.
@@ -919,7 +920,7 @@ test.describe("J1 a GM's first campaign", () => {
         await expect(invitation).toBeVisible();
         await expect(page.getByText(new RegExp(`invited by ${people.dana.name}`))).toBeVisible();
         const door = page.getByRole("link", { name: "Sign in to join" });
-        await expect(door).toHaveAttribute("href", /^\/auth\/login\?next=/);
+        await expect(door).toHaveAttribute("href", /^\/login\?next=/);
         await axe();
 
         // The issuer is told who is at the keyboard — its stand-in for a login
@@ -930,11 +931,14 @@ test.describe("J1 a GM's first campaign", () => {
           `${OIDC_ORIGIN}/pick?who=newcomer&next=${encodeURIComponent(inviteUrl)}`,
         );
         await expect(invitation).toBeVisible();
+        const provider = page.getByRole("link", { name: "Sign in with Amberwake ID" });
         // The same wait-out-the-limiter as `signInAs` (fixtures.js), because
         // this is a sign-in too and the suite shares one client IP.
         for (let attempt = 0; ; attempt += 1) {
-          const login = page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/login");
           await door.press("Enter");
+          await expect(provider).toHaveAttribute("href", /^\/auth\/login\?next=/);
+          const login = page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/login");
+          await provider.press("Enter");
           const response = await login;
           if (response.status() !== 429) break;
           if (attempt >= 3) throw new Error("Sign-in stayed rate limited after a minute of waiting.");

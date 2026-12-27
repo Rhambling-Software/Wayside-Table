@@ -91,7 +91,7 @@ export default defineConfig({
         target: "http://backend:8000",
         changeOrigin: true,
       },
-      "^/auth/(login|callback|logout|link)": {
+      "^/auth/(login|callback|logout|link|ways|code)": {
         target: "http://backend:8000",
         changeOrigin: true,
       },

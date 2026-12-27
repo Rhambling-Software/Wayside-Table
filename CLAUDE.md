@@ -60,7 +60,7 @@ gathers the fragments into `CHANGELOG.md` at release time.
 | Service | Purpose |
 |---------|---------|
 | PostgreSQL | Application database |
-| Redis DB 0 | Sessions, OIDC state, linking tokens (`discord_link:<token>`) |
+| Redis DB 0 | Sessions, OIDC state, sign-in codes (`qb:code:`), linking tokens (`discord_link:<token>`) |
 | Redis DB 1 | Celery broker |
 | Redis DB 2 | Celery result backend |
 | `audio_temp` volume | Bot writes one WAV per speaker here; backend worker reads them for transcription |

@@ -1,0 +1,31 @@
+/* Sign in (PUB-1), from the drawing's own `.si` rules (lane1d.html). */
+
+/* The code is read off a phone or an email a group at a time. */
+.signin__code .field {
+  font: 600 var(--step-2) / 1.2 var(--mono);
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+
+.signin__or {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+.signin__or::before,
+.signin__or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--rule);
+}
+.signin .pub__body > .btn,
+.signin .form > .btn {
+  width: 100%;
+  justify-content: center;
+}
+/* A heading takes the focus so that it is read, not so that it can be used. */
+.signin h1:focus {
+  outline: none;
+}

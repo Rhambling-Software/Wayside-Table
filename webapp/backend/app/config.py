@@ -9,7 +9,7 @@ validation automatically.  The module exposes a single cached singleton
 from dataclasses import dataclass
 from functools import lru_cache
 
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Values shipped in .env.example.  A deployment that copies the template and
@@ -144,10 +144,18 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
 
     # ── OIDC ───────────────────────────────────────────────────────────────────
-    oidc_discovery_url: str
-    oidc_client_id: str
-    oidc_client_secret: str
-    oidc_redirect_uri: str
+    # Needed only when people sign in through a provider (``sign_in`` below).
+    oidc_discovery_url: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = ""
+    # What the provider is called on its button: "Sign in with <name>".
+    oidc_name: str = ""
+
+    # How people sign in (#1148): "provider", "email" (an emailed code) or
+    # "both". Unset is "provider" when the OIDC settings are filled in, so an
+    # existing server doesn't change, and "email" when they aren't.
+    sign_in: str = ""
 
     # ── Bot integration ────────────────────────────────────────────────────────
     # URL of the questboard-bot HTTP server. When set, campaigns with guild_id
@@ -399,6 +407,40 @@ class Settings(BaseSettings):
             env_var = f"QB_{(info.field_name or '').upper()}"
             raise ValueError(f"{env_var} must be greater than zero (got {v!r})")
         return v
+
+    @model_validator(mode="after")
+    def validate_sign_in(self) -> "Settings":
+        # Fail at boot: a server nobody can sign in to is worse than one that
+        # doesn't start and says why.
+        given = {
+            "OIDC_DISCOVERY_URL": self.oidc_discovery_url,
+            "OIDC_CLIENT_ID": self.oidc_client_id,
+            "OIDC_CLIENT_SECRET": self.oidc_client_secret,
+            "OIDC_REDIRECT_URI": self.oidc_redirect_uri,
+        }
+        missing = [name for name, value in given.items() if not value.strip()]
+        value = self.sign_in.strip().lower()
+        if not value:
+            value = "email" if len(missing) == len(given) else "provider"
+        if value not in ("provider", "email", "both"):
+            raise ValueError(
+                f"SIGN_IN must be provider, email or both (got {self.sign_in!r})"
+            )
+        if value != "email" and missing:
+            raise ValueError(
+                f"Signing in through an identity provider needs {', '.join(missing)}. "
+                "Set them, or set SIGN_IN=email."
+            )
+        self.sign_in = value
+        return self
+
+    @property
+    def signs_in_with_provider(self) -> bool:
+        return self.sign_in in ("provider", "both")
+
+    @property
+    def signs_in_with_email(self) -> bool:
+        return self.sign_in in ("email", "both")
 
     @field_validator("bot_api_key")
     @classmethod

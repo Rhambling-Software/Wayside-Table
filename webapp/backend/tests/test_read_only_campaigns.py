@@ -80,6 +80,9 @@ CHECK_THEMSELVES = {
 NEED_NO_CHECK = {
     # A person's own account, and the reminders they get.
     "logout",
+    "ask_for_code",
+    "check_code",
+    "make_my_account",
     "delete_my_account",
     "add_platform_link",
     "remove_platform_link",

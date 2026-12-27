@@ -38,7 +38,9 @@ TOMBSTONE_DISPLAY_NAME = "Deleted user"
 
 
 class User(Base):
-    """An authenticated user, keyed on (oidc_issuer, oidc_sub)."""
+    """A person with an account. They sign in through an identity provider,
+    which is (oidc_issuer, oidc_sub), with a code to ``sign_in_email``, or
+    either (#1148)."""
 
     __tablename__ = "users"
 
@@ -46,9 +48,17 @@ class User(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     # Keyed on (oidc_issuer, oidc_sub) together — multiple providers can share
-    # the same sub value, so uniqueness is per-issuer.
-    oidc_sub: Mapped[str] = mapped_column(Text, nullable=False)
-    oidc_issuer: Mapped[str] = mapped_column(Text, nullable=False)
+    # the same sub value, so uniqueness is per-issuer. Both NULL for someone
+    # who signs in only with emailed codes.
+    oidc_sub: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oidc_issuer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The address codes go to, lowercase, confirmed by a code. Not ``email``
+    # below: a provider fills that in and nobody has confirmed it, so it never
+    # signs anyone in.
+    sign_in_email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sign_in_email_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     display_name_override: Mapped[str | None] = mapped_column(Text, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -115,6 +125,18 @@ class User(Base):
     __table_args__ = (
         UniqueConstraint("calendar_feed_token", name="uq_users_calendar_feed_token"),
         UniqueConstraint("oidc_sub", "oidc_issuer", name="uq_users_oidc_sub_issuer"),
+        UniqueConstraint("sign_in_email", name="uq_users_sign_in_email"),
+        CheckConstraint(
+            "sign_in_email = lower(sign_in_email)", name="ck_users_sign_in_email_lower"
+        ),
+        CheckConstraint(
+            "(oidc_sub IS NULL) = (oidc_issuer IS NULL)", name="ck_users_oidc_pair"
+        ),
+        CheckConstraint(
+            "oidc_sub IS NOT NULL OR (sign_in_email IS NOT NULL "
+            "AND sign_in_email_confirmed_at IS NOT NULL)",
+            name="ck_users_can_sign_in",
+        ),
         CheckConstraint(
             "pronouns IS NULL OR char_length(pronouns) <= 40",
             name="ck_users_pronouns_length",

@@ -45,7 +45,7 @@ cd wayside-table
 
 # 2. Copy and edit the environment file
 cp .env.example .env
-# Edit .env — at minimum set OIDC_* and change database passwords
+# Edit .env — at minimum change the database passwords, and set OIDC_* or clear all four
 
 # 3. Install pre-commit hooks
 pre-commit install
@@ -112,6 +112,8 @@ Copy `.env.example` to `.env` and fill in the values. `.env.example` has the com
 | `OIDC_CLIENT_ID` | OAuth 2.0 client ID |
 | `OIDC_CLIENT_SECRET` | OAuth 2.0 client secret |
 | `OIDC_REDIRECT_URI` | Must match the callback URL registered with the provider: `{APP_URL}/auth/callback` |
+| `SIGN_IN` | `provider`, `email` or `both`. Blank: `provider` when the four `OIDC_*` values above are set, `email` when none is |
+| `OIDC_NAME` | The provider's name on its button |
 | `QUESTBOARD_API_URL` | URL the bot uses to call the webapp API (e.g. `http://backend:8000` in Docker) |
 | `QUESTBOARD_BOT_URL` | URL the webapp uses to call the bot (e.g. `http://bot:8080` in Docker) |
 | `BOT_API_KEY` | Shared secret for calls between the web app and the bot. It must be identical on both sides |

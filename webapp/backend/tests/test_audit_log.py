@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
@@ -346,6 +346,8 @@ async def test_get_recent_events_filters_by_since_until(db: AsyncSession):
 
 
 async def test_get_recent_events_offset_pagination_and_count(db: AsyncSession):
+    # The retention sweep's tests commit rows of their own. Undone with the test.
+    await db.execute(delete(AuditLog))
     campaign_a = uuid.uuid4()
     campaign_b = uuid.uuid4()
     await _seed_events(db, campaign_a, campaign_b)

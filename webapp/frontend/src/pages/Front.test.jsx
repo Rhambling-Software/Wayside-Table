@@ -22,6 +22,8 @@ vi.mock("../hooks/useAuth.jsx", () => ({ useAuth: () => mockAuth }));
 const api = vi.hoisted(() => ({ fetchPublicSite: vi.fn(), fetchMeta: vi.fn() }));
 vi.mock("../api/site.js", () => ({ fetchPublicSite: api.fetchPublicSite }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
+const ways = vi.hoisted(() => ({ fetchWays: vi.fn() }));
+vi.mock("../api/auth.js", () => ways);
 
 /** Amberwake, as About this server has it. */
 const AMBERWAKE = {
@@ -48,6 +50,7 @@ function renderFront() {
 }
 
 beforeEach(() => {
+  ways.fetchWays.mockResolvedValue({ email: false, provider: true, provider_name: "" });
   mockNavigate.mockReset();
   mockAuth = { user: null, loading: false };
   api.fetchPublicSite.mockResolvedValue(AMBERWAKE);
@@ -118,15 +121,26 @@ describe("the front page", () => {
     expect(screen.getByRole("heading", { level: 2, name: "This server" })).toBeInTheDocument();
   });
 
-  it("offers the way in and the guides", () => {
+  it("offers the way in and the guides", async () => {
     renderFront();
 
     const signIn = screen.getAllByRole("link", { name: "Sign in" });
-    // One in the bar, one in the hero, and both go straight to the provider
-    // (#1550, D397): one click from the front door to your games.
+    // One in the bar, one in the hero, and with only a provider both go
+    // straight to it (#1550, D397): one click from here to your games.
     expect(signIn).toHaveLength(2);
-    signIn.forEach((link) => expect(link).toHaveAttribute("href", "/auth/login"));
+    await waitFor(() =>
+      signIn.forEach((link) => expect(link).toHaveAttribute("href", "/auth/login")),
+    );
     expect(screen.getByRole("link", { name: "Read the guides" })).toHaveAttribute("href", "/help");
+  });
+
+  it("goes to the sign-in page when there is a choice to make there (#1148)", async () => {
+    ways.fetchWays.mockResolvedValue({ email: true, provider: true, provider_name: "" });
+    renderFront();
+    await screen.findByRole("heading", { level: 2, name: "On this server" });
+    screen
+      .getAllByRole("link", { name: "Sign in" })
+      .forEach((link) => expect(link).toHaveAttribute("href", "/login"));
   });
 
   it("draws this server's three numbers (IS-385)", async () => {

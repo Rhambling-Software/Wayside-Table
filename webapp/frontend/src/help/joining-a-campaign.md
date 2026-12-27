@@ -14,7 +14,7 @@ Your GM will send you a link that looks like
 
 Open it. It shows which campaign you’re invited to and who invited you, with a button to join. If you aren’t signed in, it asks you to sign in first, then brings you back to the invite.
 
-Signing in uses your group’s OAuth provider. There’s no separate Wayside Table password.
+You sign in with a code Wayside Table emails you, or with your group’s identity provider: the page offers what your server uses. There’s no Wayside Table password.
 
 If your GM approves new members, joining sends them a request instead. The page
 says **Request sent**, and the campaign appears on Home once they let
@@ -73,8 +73,8 @@ On your **Profile** you can set:
 - **A calendar feed:** a subscription URL you can paste into Google Calendar,
   Apple Calendar or Outlook so your sessions appear there automatically. You can
   regenerate or revoke it at any time. There’s also an option to get a calendar invite by email when your GM confirms or moves a session.
-- **Your display name**, if you want something other than what your sign-in
-  provider says.
+- **Your display name**, if you want something other than the name you
+  signed up with.
 
 ## During a session
 

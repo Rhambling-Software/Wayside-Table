@@ -175,9 +175,11 @@ test.describe("J0 the harness works", () => {
     // page rides along to the provider (SH-087), so a visitor sent here from
     // an invitation would have `/auth/login?next=%2Fjoin%2F…` and this would
     // be the prefix instead. Exact while the scenario is exact.
-    const signIn = page.getByRole("link", { name: "Sign in" });
+    const signIn = page.getByRole("link", { name: "Sign in with Amberwake ID" });
     await expect(signIn).toBeVisible();
     await expect(signIn).toHaveAttribute("href", "/auth/login");
+    // The stack's other way in, which J0c follows.
+    await expect(page.getByRole("button", { name: "Email me a code" })).toBeVisible();
 
     // Signed out is outside the frame: no shell, nothing to reach.
     await expect(page.getByRole("button", { name: "Your account" })).toBeHidden();
@@ -194,7 +196,7 @@ test.describe("J0 the harness works", () => {
   // must not.
   test("the keyboard project cannot use a pointer", async ({ page }, testInfo) => {
     await page.goto("/login");
-    const signIn = page.getByRole("link", { name: "Sign in" });
+    const signIn = page.getByRole("link", { name: "Sign in with Amberwake ID" });
     // Asserted before anything is asked of it, in every project: the guard
     // below refuses *before* the locator is resolved, so a locator that had
     // quietly stopped matching anything would still pass every `toThrow` and

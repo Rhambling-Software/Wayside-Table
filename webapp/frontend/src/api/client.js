@@ -40,6 +40,8 @@ export class ApiError extends Error {
     // sole-GM block — see DELETE /api/users/me, #117) so callers that need
     // more than the message can read it without a second request.
     this.body = body;
+    // Seconds until it is worth trying again, when the server said (a 429).
+    this.retryAfter = null;
   }
 }
 
@@ -220,7 +222,10 @@ async function toError(response, fallbackMessage) {
     said ??
     fallbackMessage ??
     (response.status >= 500 ? SERVER_FAILED : `Request failed: ${response.status}`);
-  return new ApiError(message, response.status, body);
+  const error = new ApiError(message, response.status, body);
+  const wait = Number.parseInt(response.headers?.get?.("Retry-After") ?? "", 10);
+  if (wait > 0) error.retryAfter = wait;
+  return error;
 }
 
 /**

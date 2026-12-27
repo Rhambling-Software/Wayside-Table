@@ -64,7 +64,7 @@ link**.
 
 Choose how long the link lasts. Links expire after 7 days unless you choose 1 day or 30 days. You can also set how many times the link can be used: 1, 5, 10 or unlimited. You can add labels to tell links apart. People who use the link can’t see the labels.
 
-You get a link that looks like `https://your-wayside-table/join/xxxxxxxxx`. Send it to your players. Whoever opens it sees the campaign’s name, who invited them, and a button to join. They don’t need a Wayside Table account before they click it, but they may need an account with your OAuth provider to sign in. They can also paste the link into the **Join a campaign** dialog on Home.
+You get a link that looks like `https://your-wayside-table/join/xxxxxxxxx`. Send it to your players. Whoever opens it sees the campaign’s name, who invited them, and a button to join. They don’t need a Wayside Table account before they click it, and signing in makes one. If your server uses an identity provider, they may need an account there first. They can also paste the link into the **Join a campaign** dialog on Home.
 
 Each link in the list shows when it will expire and how many uses are left. An
 expired or used-up link stops working and says so in the list; Wayside Table tells anyone who tries to use it to ask you for a new one. **Revoke** stops a link immediately. If a link is posted somewhere you didn’t intend, revoke it and make a new one. There are no permanent links: a link pasted into a chat once shouldn’t stay a way into your campaign’s transcripts forever.

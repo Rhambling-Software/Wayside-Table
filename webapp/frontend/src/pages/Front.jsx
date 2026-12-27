@@ -17,8 +17,9 @@
  * - **Who runs it, or that nobody has said** (IS-388). A self-hosted server
  *   says who runs it and no more; the hosted service's front door would also
  *   carry the plans (D49), which is not this PR and not this instance.
- * - **Sign in goes straight to the provider** (#1550, D397, amending D62). One
- *   click from here to your games: the sign-in page behind this one made it
+ * - **Sign in goes straight to the provider** when that is the only way in
+ *   (#1550, D397, amending D62; `useSignInLink`). One click from here to your
+ *   games: the sign-in page behind this one made it
  *   two, and the two states it exists to carry (a session that ran out, an
  *   account that has been deleted) never arrive from here. They arrive by
  *   redirect, so `/login` keeps them, and a deep link's `?next=`.
@@ -37,6 +38,7 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { Button, Icon, useAsync } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useSignInLink } from "../hooks/useSignInLink.js";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage, Wordmark } from "../shell/PublicPage.jsx";
 import { PROJECT_URL } from "../shell/publicLinks.js";
@@ -209,6 +211,7 @@ export default function Front() {
     if (!loading && user) navigate("/dashboard", { replace: true });
   }, [user, loading, navigate]);
 
+  const signIn = useSignInLink();
   const site = useAsync(fetchPublicSite, { immediate: true });
   const data = site.status === "done" ? site.result : null;
 
@@ -220,8 +223,7 @@ export default function Front() {
       <Wordmark />
       <div className="pnav__links">
         <a href="/help">{HELP}</a>
-        {/* The server's, not a route: it leaves for the provider (#1550). */}
-        <Button variant="primary" size="sm" href="/auth/login" rel="external">
+        <Button variant="primary" size="sm" {...signIn}>
           {SIGN_IN}
         </Button>
       </div>
@@ -238,7 +240,7 @@ export default function Front() {
           the whole table can read.
         </p>
         <div className="row-wrap">
-          <Button variant="primary" href="/auth/login" rel="external">
+          <Button variant="primary" {...signIn}>
             {SIGN_IN}
           </Button>
           <Button variant="ghost" href="/help">

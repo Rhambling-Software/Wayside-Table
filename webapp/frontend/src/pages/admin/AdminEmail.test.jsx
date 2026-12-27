@@ -224,3 +224,27 @@ it("sends each box as itself, in the save and in the test", async () => {
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(api.saveNotificationSettings).toHaveBeenCalledWith({ smtp: typed }));
 });
+
+it("sets the codes an hour only where people sign in with a code (#1148)", async () => {
+  renderPage();
+  await screen.findByDisplayValue("smtp.fastmail.example");
+  expect(screen.queryByLabelText("Sign-in codes an hour")).not.toBeInTheDocument();
+});
+
+it("saves the codes an hour, and refuses a number it can't take", async () => {
+  api.fetchNotificationSettings.mockResolvedValue({ ...SETTINGS, sign_in_codes_an_hour: 200 });
+  api.saveNotificationSettings.mockResolvedValue({ ...SETTINGS, sign_in_codes_an_hour: 50 });
+  renderPage();
+  const box = await screen.findByLabelText("Sign-in codes an hour");
+  await userEvent.clear(box);
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText("Type a whole number from 10 to 10000.")).toBeInTheDocument();
+  expect(api.saveNotificationSettings).not.toHaveBeenCalled();
+
+  await userEvent.type(box, "50");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved");
+  const [sent] = api.saveNotificationSettings.mock.calls[0];
+  expect(sent.sign_in_codes_an_hour).toBe(50);
+  expect(sent.smtp).not.toHaveProperty("codes");
+});

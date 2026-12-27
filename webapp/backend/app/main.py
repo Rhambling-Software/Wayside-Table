@@ -77,6 +77,7 @@ from app.routers import (
     session_notes,
     session_review,
     sessions,
+    sign_in,
     setup,
     sheets,
     room_recording,
@@ -235,6 +236,7 @@ app.add_middleware(
 
 # ── Routers ────────────────────────────────────────────────────────────────────
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
+app.include_router(sign_in.router, prefix="/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api", tags=["users"])
 # The bell. Its paths are all /api/me/…, like the users router's own, and it is
 # separate only because notifications are a feature rather than a field of the

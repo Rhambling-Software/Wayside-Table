@@ -6,14 +6,14 @@ import re
 import secrets
 import uuid
 from datetime import datetime, timezone
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, Form, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from sqlalchemy import func, select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.addons import policy
+from app.auth import accounts
 from app.auth.link_pages import (
     link_confirm_page,
     link_conflict_page,
@@ -46,7 +46,6 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.user import User
-from app.services import invite_service
 
 logger = logging.getLogger(__name__)
 
@@ -98,48 +97,9 @@ _SIGN_IN_COOKIE_SECONDS = 600  # as long as the state it is checked against
 #: never read, because only what survives `_safe_next` reaches the match.
 _SAFE_NEXT_INVITE = re.compile(r"^/join/([A-Za-z0-9_-]{1,64})$")
 
-#: The registration refusal when nothing admits a new user. It used to say
-#: "ask your GM for an invite code and try again", pointing at a login-page
-#: field bb77ceb removed — there was nowhere left to type one.
-_REGISTRATION_CLOSED_MESSAGE = (
-    "Signing up to this Wayside Table needs an invite. Ask your GM for an "
-    "invite link, open it, and sign in from there."
-)
-
-#: The refusal when a new user arrived through a campaign invite that no longer
-#: opens anything. One sentence for revoked, expired, used up and archived, as
-#: everywhere else invites are refused (#643).
-_DEAD_INVITE_SIGNUP_MESSAGE = (
-    "That invite link is no longer valid, so it can't be used to sign up. "
-    "Ask your GM for a new one."
-)
-
-
 _PROVIDER_UNREACHABLE_MESSAGE = (
     "Could not reach the identity provider. Check OIDC_DISCOVERY_URL and try again."
 )
-
-
-async def _nobody_yet(db: AsyncSession) -> bool:
-    """Whether the server has no real user (the "Deleted user" row is not one)."""
-    count = await db.scalar(
-        select(func.count()).select_from(User).where(User.is_system.is_(False))
-    )
-    return not count
-
-
-async def _is_first_user(db: AsyncSession) -> bool:
-    """Whether the account about to be made is the server's first.
-
-    Asked again under a lock, held until the account is committed: two people
-    signing in to a new server together must not both become its owner.
-    """
-    if not await _nobody_yet(db):
-        return False
-    await db.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended('qb:first-user', 0))")
-    )
-    return await _nobody_yet(db)
 
 
 def _is_safe_relative_path(value: str) -> bool:
@@ -221,19 +181,12 @@ def _safe_next(next_url: str | None) -> str:
     return ""
 
 
-def _passes_instance_gate(invite_code: str) -> bool:
-    """Whether the instance-wide registration gate admits a new user by itself.
-
-    Open when ``INVITE_CODE`` is unset; otherwise only for the matching code.
-    Compared as bytes: ``hmac.compare_digest`` raises ``TypeError`` for a ``str``
-    with non-ASCII characters, which used to surface inside the callback's
-    broad ``except`` as "A database error occurred".
-    """
-    if not settings.invite_code:
-        return True
-    return hmac.compare_digest(
-        (invite_code or "").encode("utf-8"), settings.invite_code.encode("utf-8")
-    )
+def _sign_in_page(next_url: str | None, invite_code: str | None = None) -> str:
+    """The app's sign-in page, for a server that emails codes. It hands both of
+    these on: to ``/auth/code``, which checks them, or back to ``/auth/login``."""
+    given = {"next": _safe_next(next_url), "invite_code": invite_code or ""}
+    query = urlencode({name: value for name, value in given.items() if value})
+    return f"{settings.app_url}/login" + (f"?{query}" if query else "")
 
 
 def _error_redirect(message: str) -> RedirectResponse:
@@ -269,6 +222,8 @@ async def login(
     A short-lived cookie marks this browser as the one the callback may sign in.
     """
     logger.info("login_initiated", extra={"ip": _client_ip(request)})
+    if not settings.signs_in_with_provider:
+        return RedirectResponse(url=_sign_in_page(next, invite_code), status_code=302)
     try:
         discovery = await fetch_oidc_discovery()
     except Exception:
@@ -415,55 +370,24 @@ async def callback(
         is_new_user = user is None
 
         if user is None:
-            # New user — the registration gate (#643). Admitted if INVITE_CODE
-            # is unset or matched, or if the campaign invite they followed can
-            # be redeemed right now. Between bb77ceb and #643 this refused
-            # everyone, because nothing sent a code any more.
-            admitted_by_instance = _passes_instance_gate(invite_code)
-            if not admitted_by_instance and not campaign_invite_code:
-                logger.info(
-                    "auth_registration_refused",
-                    extra={"ip": _client_ip(request), "reason": "no_invite"},
-                )
-                return _error_redirect(_REGISTRATION_CLOSED_MESSAGE)
-
-            # First user ever becomes admin automatically. Exclude the reserved
-            # "Deleted user" tombstone (is_system) so a fresh install whose only
-            # row is the seeded tombstone still auto-admins its first real user.
-            is_first = await _is_first_user(db)
-            # The user and the redemption in one savepoint, so an invite that
-            # is refused — revoked since the login began, or its last use taken
-            # by someone else under the row lock — leaves no account behind.
+            # New user — the registration gate (#643), and the first one of a
+            # server becomes its administrator (``app.auth.accounts``).
             try:
-                await policy.require(policy.Question("account.create"))
-                async with db.begin_nested():
-                    user = User(
-                        id=uuid.uuid4(),
-                        oidc_sub=sub,
-                        oidc_issuer=issuer,
-                        display_name=_provider_name(userinfo, sub),
-                        email=userinfo.get("email"),
-                        avatar_url=userinfo.get("picture"),
-                        is_admin=is_first,
-                        # The first administrator is also the server's owner
-                        # (D68): the migration's backfill only covered servers
-                        # that existed before the column did.
-                        is_server_owner=is_first,
-                        last_login_at=datetime.now(timezone.utc),
-                    )
-                    db.add(user)
-                    await db.flush()
-                    if not admitted_by_instance:
-                        redemption = await invite_service.redeem_invite(
-                            db, campaign_invite_code, user
-                        )
-            except invite_service.InviteRefused:
+                user, redemption = await accounts.make_account(
+                    db,
+                    invite_code=invite_code,
+                    campaign_invite_code=campaign_invite_code,
+                    oidc_sub=sub,
+                    oidc_issuer=issuer,
+                    display_name=_provider_name(userinfo, sub),
+                    email=userinfo.get("email"),
+                    avatar_url=userinfo.get("picture"),
+                )
+            except accounts.SignUpRefused as exc:
                 logger.info(
                     "auth_registration_refused",
-                    extra={"ip": _client_ip(request), "reason": "dead_invite"},
+                    extra={"ip": _client_ip(request), "reason": exc.reason},
                 )
-                return _error_redirect(_DEAD_INVITE_SIGNUP_MESSAGE)
-            except (policy.AddonRefused, policy.AddonUnavailable) as exc:
                 return _error_redirect(str(exc))
         else:
             # Existing user — refresh profile from provider
@@ -514,20 +438,8 @@ async def callback(
     # ── 5. Create server-side session and set cookie ───────────────────────────
     session_id = await create_session(str(user.id))
 
-    # Redirect to next_url if set (validated by _safe_next at login time),
-    # otherwise fall back to the frontend dashboard. A player admitted by a
-    # campaign invite has already been redeemed above, so they go straight to
-    # the campaign — or, when it needs approval, back to the invite page to be
-    # told they are waiting. `/join/<code>` unqualified would say "this invite
-    # link is no longer valid" whenever theirs was its last use.
-    if redemption is not None and redemption.outcome == "joined":
-        redirect_target = f"{settings.app_url}/campaigns/{redemption.campaign.id}"
-    elif redemption is not None:
-        redirect_target = f"{settings.app_url}/join/{campaign_invite_code}?requested=1"
-    elif next_url:
-        redirect_target = next_url
-    else:
-        redirect_target = f"{settings.app_url}/dashboard"
+    # next_url was validated by _safe_next when the sign-in began.
+    redirect_target = accounts.landing(redemption, campaign_invite_code, next_url)
     response = RedirectResponse(url=redirect_target, status_code=302)
     response.set_cookie(
         key=SESSION_COOKIE,
@@ -580,6 +492,8 @@ async def _session_user(db: AsyncSession, qb_session: str | None) -> User | None
 def _sign_in_then_link(token: str) -> RedirectResponse:
     """Sign in first, then come back to the page that asks to confirm."""
     next_path = f"/auth/link?token={quote(token)}"
+    if settings.signs_in_with_email:
+        return RedirectResponse(url=_sign_in_page(next_path), status_code=303)
     return RedirectResponse(url=f"/auth/login?next={quote(next_path)}", status_code=303)
 
 

@@ -35,7 +35,7 @@ from authlib.jose import JsonWebKey, jwt
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import oidc
+from app.auth import accounts, oidc
 from app.auth.session import store_pkce_state
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_invite import (
@@ -426,7 +426,7 @@ async def test_an_unexpected_failure_is_logged_not_just_redirected(
     def boom(_code):
         raise RuntimeError("the real cause")
 
-    monkeypatch.setattr(auth, "_passes_instance_gate", boom)
+    monkeypatch.setattr(accounts, "passes_instance_gate", boom)
 
     with caplog.at_level(logging.ERROR, logger="app.routers.auth"):
         resp = await _callback(anon_client)
@@ -439,10 +439,10 @@ async def test_an_unexpected_failure_is_logged_not_just_redirected(
 def test_the_refusal_redirect_is_a_302_to_the_error_page(monkeypatch):
     """docs/API.md documented a 403; it has always been this redirect."""
     monkeypatch.setattr(auth.settings, "app_url", "http://app.test")
-    resp = auth._error_redirect(auth._REGISTRATION_CLOSED_MESSAGE)
+    resp = auth._error_redirect(accounts.REGISTRATION_CLOSED)
     assert resp.status_code == 302
     assert resp.headers["location"] == (
-        f"http://app.test/auth-error?message={quote(auth._REGISTRATION_CLOSED_MESSAGE)}"
+        f"http://app.test/auth-error?message={quote(accounts.REGISTRATION_CLOSED)}"
     )
 
 
@@ -766,12 +766,12 @@ async def test_a_provider_that_is_down_is_said_to_be(
 async def test_the_first_user_is_counted_again_under_a_lock(engine, monkeypatch):
     """The second of two waits for the first's account, then sees it."""
     everyone = AsyncMock(side_effect=[True, True])
-    monkeypatch.setattr(auth, "_nobody_yet", everyone)
+    monkeypatch.setattr(accounts, "nobody_yet", everyone)
     async with AsyncSession(engine) as first, AsyncSession(engine) as second:
-        assert await auth._is_first_user(first) is True
+        assert await accounts._is_first_user(first) is True
 
         everyone.side_effect = [True, False]
-        waiting = asyncio.create_task(auth._is_first_user(second))
+        waiting = asyncio.create_task(accounts._is_first_user(second))
         done, _ = await asyncio.wait({waiting}, timeout=0.3)
         assert not done
 

@@ -51,6 +51,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Banner, Busy, Button, Icon, InlineError, Stop, useAsync } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useSignInLink } from "../hooks/useSignInLink.js";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { fetchInvite } from "../api/invites.js";
 import { fetchCampaigns, joinCampaign } from "../api/campaigns.js";
@@ -128,6 +129,7 @@ export default function JoinCampaign() {
   const { code } = useParams();
   const [searchParams] = useSearchParams();
   const { user, loading: authLoading } = useAuth();
+  const signIn = useSignInLink(`/join/${code}`);
   const navigate = useNavigate();
 
   const [invite, setInvite] = useState(null);
@@ -306,12 +308,7 @@ export default function JoinCampaign() {
           ) : (
             <>
               <div className="row-wrap">
-                {/* The server's, not a route: it leaves for the provider. */}
-                <Button
-                  variant="primary"
-                  href={`/auth/login?next=${encodeURIComponent(`/join/${code}`)}`}
-                  rel="external"
-                >
+                <Button variant="primary" {...signIn}>
                   Sign in to join
                 </Button>
               </div>

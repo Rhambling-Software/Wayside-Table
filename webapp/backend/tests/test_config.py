@@ -109,3 +109,43 @@ async def test_bot_auth_is_fail_closed_when_no_key_is_configured(
         headers={"X-Bot-Key": ""},
     )
     assert resp.status_code == 401
+
+
+# ── SIGN_IN (#1148) ───────────────────────────────────────────────────────────
+
+NO_PROVIDER = {
+    "oidc_discovery_url": "",
+    "oidc_client_id": "",
+    "oidc_client_secret": "",
+    "oidc_redirect_uri": "",
+}
+
+
+@pytest.mark.parametrize(
+    "given, provider, email",
+    [
+        ({}, True, False),
+        (NO_PROVIDER, False, True),
+        ({"sign_in": "Both"}, True, True),
+        ({"sign_in": "email"}, False, True),
+        ({"sign_in": "email", **NO_PROVIDER}, False, True),
+        ({"sign_in": " provider "}, True, False),
+    ],
+)
+def test_sign_in_follows_what_is_set(given, provider, email):
+    settings = _settings(**given)
+    assert settings.signs_in_with_provider is provider
+    assert settings.signs_in_with_email is email
+
+
+@pytest.mark.parametrize("way", ["provider", "both", ""])
+def test_a_half_set_provider_does_not_start(way):
+    # Unset, a provider with one value missing is a mistake, not a choice of
+    # codes: the server must not quietly open another way in.
+    with pytest.raises(ValidationError, match="needs OIDC_CLIENT_SECRET"):
+        _settings(sign_in=way, oidc_client_secret="")
+
+
+def test_an_unknown_way_in_does_not_start():
+    with pytest.raises(ValidationError, match="must be provider, email or both"):
+        _settings(sign_in="passkey")

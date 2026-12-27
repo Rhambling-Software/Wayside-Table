@@ -126,6 +126,8 @@ KEY_TRASH_RETENTION_DAYS = "trash_retention_days"
 KEY_CAMPAIGN_IMPORT_LIMIT = "campaign_import_limit"
 #: How many ``/ask`` questions one person may ask in a day (#1820, D418).
 KEY_ASK_DAILY_LIMIT = "ask_daily_limit"
+#: How many sign-in codes the whole server may email in an hour (#1148).
+KEY_SIGN_IN_CODES_AN_HOUR = "sign_in_codes_an_hour"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
 KEY_SUMMARISATION_MODE = "summarisation_mode"
@@ -502,6 +504,8 @@ MIN_CAMPAIGN_IMPORT_LIMIT_MB = 100
 MAX_CAMPAIGN_IMPORT_LIMIT_MB = 4096
 DEFAULT_ASK_DAILY_LIMIT = 20
 ASK_DAILY_LIMIT_RANGE = (0, 1000)
+DEFAULT_SIGN_IN_CODES_AN_HOUR = 200
+SIGN_IN_CODES_AN_HOUR_RANGE = (10, 10_000)
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 
@@ -985,6 +989,15 @@ async def get_ask_daily_limit(db: AsyncSession) -> int:
         low, high = ASK_DAILY_LIMIT_RANGE
         return min(max(low, questions), high)
     return DEFAULT_ASK_DAILY_LIMIT
+
+
+async def get_sign_in_codes_an_hour(db: AsyncSession) -> int:
+    value = await get_setting(db, KEY_SIGN_IN_CODES_AN_HOUR)
+    codes = value.get("codes") if value else None
+    if isinstance(codes, int) and not isinstance(codes, bool):
+        low, high = SIGN_IN_CODES_AN_HOUR_RANGE
+        return min(max(low, codes), high)
+    return DEFAULT_SIGN_IN_CODES_AN_HOUR
 
 
 @dataclass

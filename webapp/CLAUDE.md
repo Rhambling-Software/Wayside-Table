@@ -15,7 +15,7 @@ reaction-based voting and session recording.
 | Database | PostgreSQL 18, Alembic migrations |
 | Async driver | asyncpg |
 | Task queue | Celery 5 + Redis 7 (broker on db 1, results on db 2) |
-| Auth | Generic OIDC via authlib (Authentik, Keycloak, Google, etc.) |
+| Auth | Emailed codes, or generic OIDC via authlib (Authentik, Keycloak, Google, etc.), or both: `SIGN_IN` (#1148) |
 | Sessions | Redis (db 0), server-side, opaque cookie |
 | Frontend | React 19, Vite 8, Tailwind 4, react-router-dom 7 |
 | Container | Docker Compose — dev (bind mounts) and prod (pre-built images) |
@@ -29,7 +29,7 @@ TLS is terminated externally. Do **not** add TLS/cert logic to this project.
 ```
 webapp/backend/
   app/
-    auth/           # OIDC flow, Redis sessions, auth dependencies
+    auth/           # Emailed codes, OIDC flow, Redis sessions, auth dependencies
     middleware/     # Security headers
     models/         # SQLAlchemy ORM models (one file per table)
     notifications/  # Discord webhook + email backends
@@ -89,6 +89,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 | `OIDC_CLIENT_ID` | From your OIDC provider |
 | `OIDC_CLIENT_SECRET` | From your OIDC provider |
 | `OIDC_REDIRECT_URI` | `http://localhost:8000/auth/callback` in dev |
+| `SIGN_IN` | `provider`, `email` or `both`. Leave it and all four `OIDC_*` blank for emailed codes only |
 | `APP_URL` | Frontend origin — `http://localhost:5173` in dev |
 
 ---
@@ -129,7 +130,7 @@ migration.
 
 | Model | Table | Notes |
 |---|---|---|
-| `User` | `users` | Unique on `(oidc_sub, oidc_issuer)`. Has `display_name_override`, `timezone`, `is_admin`, `recap_email_opt_in`. |
+| `User` | `users` | Unique on `(oidc_sub, oidc_issuer)` (both null without a provider) and on `sign_in_email` (#1148). Has `display_name_override`, `timezone`, `is_admin`, `recap_email_opt_in`. |
 | `Campaign` | `campaigns` | Has `guild_id`, `notification_channel_id` for bot routing; `reminder_offsets_minutes` JSONB. |
 | `CampaignMember` | `campaign_members` | PK is `(campaign_id, user_id)`. Roles: `gm`, `player`. Has `character_sheet_url`. A campaign may have no GM (#644). |
 | `CampaignOwnershipOffer` | `campaign_ownership_offers` | An offer to transfer `campaigns.owner_id` (#644). One open per campaign (partial unique index); expiry is lazy, resolved on read by `ownership_service`. The owner is a campaign property, not a role, and always a member. |
@@ -162,9 +163,18 @@ v3.6.0 also added columns: `sessions.series_id`/`series_occurrence_date`/`update
 
 ## Authentication and authorisation
 
-### User auth (OIDC + session cookie)
+### User auth (codes or OIDC, + session cookie)
 
-- Login flow: `GET /auth/login` → OIDC provider → `GET /auth/callback` →
+- `settings.signs_in_with_email` / `signs_in_with_provider` say which ways in this
+  server has. `GET /auth/ways` tells the frontend.
+- Code flow (`routers/sign_in.py`, `auth/codes.py`): `POST /auth/code` →
+  `POST /auth/code/check` → for a new address `POST /auth/code/account`. The code
+  is kept hashed in Redis (`qb:code:`), belongs to the browser that asked (cookie
+  `qb_code`), and works once. Asking never says whether an address has an account.
+- `users.sign_in_email` is the address a code signs in; `users.email` is only what
+  the provider or the person gave. Accounts are **never** joined because addresses
+  match (D421). Both ways make accounts through `auth/accounts.py`.
+- Provider flow: `GET /auth/login` → OIDC provider → `GET /auth/callback` →
   session written to Redis → `qb_session` cookie set → redirect to frontend.
 - Cookie: `qb_session`, HttpOnly, SameSite=Lax, Secure (in prod).
 - Redis key: `session:{token}`, TTL 8h sliding window.
@@ -200,7 +210,7 @@ Routers are mounted in `main.py`:
 
 | Prefix | Router file | Who uses it |
 |---|---|---|
-| `/auth` | `routers/auth.py` | Browser (OIDC flow) |
+| `/auth` | `routers/auth.py`, `sign_in.py` | Browser (OIDC flow, emailed codes) |
 | `/api` | `routers/users.py` | Frontend + admin |
 | `/api/campaigns` | `routers/campaigns.py`, `campaign_*.py`, `lore*.py`, `wiki_tools.py`, `ledger.py`, `workbench.py` | Frontend. Routes are matched in the order `main.py` mounts them (`tests/test_routes_resolve.py`, #1669) |
 | `/api` | `routers/sessions.py` | Frontend |
@@ -263,7 +273,7 @@ Every task that sends a notification follows this pattern:
 
 ## Important constraints
 
-- **No local passwords.** Auth is OIDC-only; never store or accept passwords.
+- **No local passwords.** People sign in with an emailed code or through OIDC; never store or accept passwords.
 - **No TLS in this codebase.** It's terminated by the external reverse proxy.
 - **All UUIDs, no integer PKs.**
 - **`votes.updated_at` has `server_default` only** — the service layer must set

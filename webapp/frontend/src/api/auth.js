@@ -35,6 +35,31 @@ export const updateMe = (data) =>
   });
 
 /**
+ * How people sign in to this server (#1148): `{ email, provider,
+ * provider_name }`. Asked by pages nobody is signed in to yet.
+ */
+export const fetchWays = (options = {}) =>
+  request("/auth/ways", { ...options, handleUnauthorized: false });
+
+/* The three steps of signing in with an emailed code. The code belongs to this
+   browser: its cookie says which one is meant. */
+const codeStep = (path, data) =>
+  request(path, {
+    method: "POST",
+    body: JSON.stringify(data),
+    handleUnauthorized: false,
+  });
+
+/** Email a code. `{ email, in_log }`. */
+export const askForCode = (data) => codeStep("/auth/code", data);
+
+/** `{ state: "signed_in" | "name" | "invite" | "provider", redirect }`. */
+export const checkCode = (code) => codeStep("/auth/code/check", { code });
+
+/** Make the account for the address this browser has just confirmed. */
+export const makeAccount = (name) => codeStep("/auth/code/account", { name });
+
+/**
  * End the session (#1163). A POST: a GET that signs you out is one any link,
  * image or prefetch can follow. The server drops the session, clears the
  * cookie and answers `{ redirect }`, the page to land on.

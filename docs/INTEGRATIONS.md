@@ -1,6 +1,6 @@
 # Wayside Table integrations
 
-This guide covers OIDC sign-in, the Discord bot, webhook-only Discord notifications and the Foundry VTT connection.
+This guide covers signing in, the Discord bot, webhook-only Discord notifications and the Foundry VTT connection.
 
 It's for whoever runs the deployment. The guides for the people *using*
 Wayside Table are in the app, at `/help/gm` ("Running your first campaign")
@@ -10,9 +10,41 @@ player the link before they have an account. Their source is
 
 ---
 
-## OIDC setup
+## Signing in
 
-Wayside Table uses OIDC for authentication and does not store local passwords.
+People sign in with an emailed code, with your identity provider, or with either. Wayside Table never stores passwords. `SIGN_IN` chooses:
+
+| `SIGN_IN` | How people sign in |
+| --- | --- |
+| `provider` | Your identity provider only. The default when the OIDC settings are filled in |
+| `email` | A code by email only. The default when all four OIDC settings are blank |
+| `both` | They choose |
+
+Wayside Table doesn't start when `SIGN_IN` names a provider and an OIDC setting is missing.
+
+### Emailed codes
+
+Codes need a mail server: set one up in **Admin → Email**. A code has 8 digits. It works once, for 10 minutes, in the browser that asked for it, with 5 tries. An address gets at most 3 codes in 15 minutes and 10 a day, and one network address 20 an hour. **Admin → Email → Sign-in codes an hour** limits the whole server (200 unless you change it).
+
+**The first account.** A new server has no mail server yet. While it has no accounts, the code goes to the backend's log instead of an email:
+
+```bash
+docker compose logs backend | grep "first account"
+```
+
+Sign in with it, then make that account an administrator (see [OPERATIONS.md](OPERATIONS.md)).
+
+**When email stops working,** make a code at the server. Run this, then ask for a code on the sign-in page with the same address and enter the one it printed:
+
+```bash
+docker compose exec backend python -m app.cli sign_in_code --email you@example.com
+```
+
+**Accounts are never joined because their addresses match.** Someone whose account came from your identity provider keeps signing in that way, and is told so if they ask for a code.
+
+`INVITE_CODE` applies to both ways in.
+
+### An identity provider (OIDC)
 
 Required environment variables:
 
@@ -21,20 +53,22 @@ Required environment variables:
 - `OIDC_CLIENT_SECRET`
 - `OIDC_REDIRECT_URI`
 
+`OIDC_NAME` is optional: the name on the button, as in "Sign in with Amberwake ID".
+
 The redirect URI must match:
 
 ```text
 https://your-domain/auth/callback
 ```
 
-### Authentik
+#### Authentik
 
 1. Create an OAuth2/OpenID Connect provider application.
 2. Set the redirect URI to `https://your-domain/auth/callback`.
 3. Copy the client ID and client secret into `.env`.
 4. Set `OIDC_DISCOVERY_URL` to the application's `.well-known/openid-configuration` URL.
 
-### Other providers
+#### Other providers
 
 Any compliant OIDC provider should work. Use the provider's discovery URL and standard scopes such as `openid profile email`. The provider must return a signed ID token: Wayside Table won't sign anyone in without one.
 

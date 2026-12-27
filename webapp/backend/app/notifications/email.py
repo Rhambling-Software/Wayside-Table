@@ -102,6 +102,25 @@ def build_recap_email(
     )
 
 
+def build_sign_in_code_email(code: str) -> tuple[str, str, str]:
+    """The subject, HTML and text of a sign-in code (#1148). The subject has
+    the code too, so a phone's notification shows it."""
+    shown = f"{code[:4]} {code[4:]}"
+    html_body, text_body = render(
+        heading=None,
+        body_html=(
+            "<p>Enter this code to sign in:</p>"
+            "<p style='font-size:28px;font-weight:700;letter-spacing:3px;"
+            f"font-family:monospace;margin:16px 0;'>{shown}</p>"
+            "<p>It works for 10 minutes in the browser where you asked for it.</p>"
+        ),
+        footer_html=(
+            "If you didn’t ask for it, ignore this email. Do not share the code."
+        ),
+    )
+    return f"{shown} is your Wayside Table code", html_body, text_body
+
+
 class EmailNotificationBackend:
     """Sends HTML notification emails via SMTP.
 
@@ -221,6 +240,25 @@ class EmailNotificationBackend:
         safe_subject = subject.replace("\r", " ").replace("\n", " ")
         self._send(
             cfg, safe_subject, html_body, to_override=to_address, stop_url=stop_url
+        )
+
+    def send_sign_in_code(
+        self,
+        smtp: "SmtpConfig",  # noqa: F821
+        to_address: str,
+        code: str,
+    ) -> None:
+        """Email a sign-in code. Raises if it can't be sent, so the person is
+        told now: they are waiting for it."""
+        subject, html_body, text_body = build_sign_in_code_email(code)
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = smtp.from_address
+        msg["To"] = to_address
+        msg.attach(MIMEText(text_body, "plain", "utf-8"))
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
+        self._deliver(
+            smtp, to_address, msg, context="Sign-in code", raise_on_failure=True
         )
 
     def send_digest(

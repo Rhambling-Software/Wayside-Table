@@ -43,6 +43,8 @@ const api = vi.hoisted(() => ({
   fetchPublicAnalytics: vi.fn(),
 }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
+const ways = vi.hoisted(() => ({ fetchWays: vi.fn() }));
+vi.mock("../api/auth.js", () => ways);
 vi.mock("../api/site.js", () => ({ fetchPublicSite: api.fetchPublicSite }));
 vi.mock("../api/policies.js", () => ({ fetchPublicPolicies: api.fetchPublicPolicies }));
 vi.mock("../api/invites.js", () => ({ fetchInvite: api.fetchInvite }));
@@ -76,6 +78,7 @@ const member = (name, role = "player") => ({
 });
 
 beforeEach(() => {
+  ways.fetchWays.mockResolvedValue({ email: false, provider: true, provider_name: "" });
   auth.value = { user: null, loading: false };
   api.fetchMeta.mockResolvedValue({ version: "4.5.0" });
   api.fetchPublicSite.mockResolvedValue({

@@ -27,7 +27,10 @@ function EmailForm({ settings }) {
     password: "",
     from_address: settings.smtp.from_address || "",
     use_tls: settings.smtp.use_tls !== false,
+    codes: String(settings.sign_in_codes_an_hour ?? ""),
   }));
+  // Null on a server where nobody signs in with an emailed code.
+  const sendsCodes = settings.sign_in_codes_an_hour != null;
   const [dirty, settle] = useUnsavedForm(form);
   useLeaveGuard(dirty, "Email");
   const [saved, setSaved] = useState(settings.smtp);
@@ -48,8 +51,25 @@ function EmailForm({ settings }) {
     if (!port.error) then(port.value);
   };
 
-  const save = useAsync(async (port) => {
-    const updated = await saveNotificationSettings({ smtp: { ...form, port } });
+  const [codesError, setCodesError] = useState(null);
+  /** The number of codes in the box, or undefined after saying why it can't be saved. */
+  const readCodes = () => {
+    const codes = readNumber(form.codes, { min: 10, max: 10000 });
+    setCodesError(codes.error ?? null);
+    return codes.value;
+  };
+  const submit = () => {
+    const codes = sendsCodes ? readCodes() : null;
+    withPort((port) => codes !== undefined && save.run(port, codes));
+  };
+
+  const save = useAsync(async (port, codes) => {
+    const smtp = { ...form, port };
+    delete smtp.codes;
+    const updated = await saveNotificationSettings({
+      smtp,
+      ...(sendsCodes ? { sign_in_codes_an_hour: codes } : {}),
+    });
     setSaved(updated.smtp);
     // Emptied once it is stored, unless another was typed meanwhile (#1682).
     setForm((f) => (f.password === form.password ? { ...f, password: "" } : f));
@@ -67,7 +87,7 @@ function EmailForm({ settings }) {
   );
 
   return (
-    <Form onSubmit={() => withPort(save.run)}>
+    <Form onSubmit={submit}>
       <Section
         first
         title={<><Icon name="invite" /> The mail server</>}
@@ -113,8 +133,22 @@ function EmailForm({ settings }) {
           onChange={(e) => set("from_address")(e.target.value)}
         />
         <Toggle label="Use STARTTLS" checked={form.use_tls} onChange={set("use_tls")} />
+        {sendsCodes && (
+          <Field
+            label="Sign-in codes an hour"
+            type="number"
+            style={{ maxWidth: "7rem" }}
+            hint="The most this server emails in an hour, to everyone together. It stops someone using your mail server to send thousands."
+            value={form.codes}
+            error={codesError}
+            onChange={(e) => {
+              setCodesError(null);
+              set("codes")(e.target.value);
+            }}
+          />
+        )}
 
-        {save.status === "done" && !portError && <Banner kind="quiet" title="Saved" />}
+        {save.status === "done" && !portError && !codesError && <Banner kind="quiet" title="Saved" />}
         {save.failed && (
           <Banner kind="warn" title="Not saved">
             {whyNot(save.error, "save this")}

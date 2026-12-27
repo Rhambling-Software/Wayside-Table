@@ -18,11 +18,12 @@ every "no user found" assertion would pass for the wrong reason.
 """
 
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import delete as sa_delete, select
 
-from app.cli import _set_admin_by_email
+from app.cli import _find_user_for_owner, _set_admin, _set_admin_by_email
 from app.database import AsyncSessionLocal
 from app.models.audit_log import AuditLog
 from app.models.user import User
@@ -173,5 +174,40 @@ async def test_the_email_ignores_case_and_the_grant_is_audited(engine):
                 )
             ).all()
             assert events == ["admin.role.granted"]
+    finally:
+        await _cleanup(ids)
+
+
+async def test_an_account_that_signs_in_with_codes_can_be_picked(engine, capsys):
+    """One account from the provider and one with an emailed code (#1148), both
+    showing the same address: each is listed with the option that names it."""
+    email = f"dup3-{uuid.uuid4()}@test.example"
+    ids = await _seed(email, ("sub-a", ISSUER_PROD, False))
+    async with AsyncSessionLocal() as db:
+        by_code = User(
+            sign_in_email=email,
+            sign_in_email_confirmed_at=datetime.now(timezone.utc),
+            display_name="Ryan Brooks",
+            email=email,
+        )
+        db.add(by_code)
+        await db.commit()
+        ids.append(by_code.id)
+    try:
+        with pytest.raises(SystemExit):
+            await _set_admin_by_email(email)
+        err = capsys.readouterr().err
+        assert "--oidc-sub    sub-a" in err
+        assert f"--sign-in-email {email}" in err
+        assert "None" not in err
+
+        await _set_admin(sign_in_email=email.upper())
+        async with AsyncSessionLocal() as db:
+            assert not (await db.get(User, ids[0])).is_admin
+            assert (await db.get(User, ids[1])).is_admin
+            found = await _find_user_for_owner(
+                db, email=None, oidc_sub=None, oidc_issuer=None, sign_in_email=email
+            )
+            assert found.id == ids[1]
     finally:
         await _cleanup(ids)

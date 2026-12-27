@@ -18,7 +18,7 @@ link works before the reader has an account. Their source is
 
 ## What it does
 
-- OIDC sign-in with providers like Authentik, Keycloak and Google. The front page's Sign in goes straight to your provider in one click.
+- Sign-in with a code by email, with an OIDC provider like Authentik, Keycloak or Google, or with either. No passwords. With only a provider, the front page's Sign in goes straight to it in one click.
 - Session scheduling in vote, direct and tentative modes, with a voting grid for each session. A GM can confirm any proposed time, not only the top vote.
 - Reminders for each campaign, with configurable offsets, delivered through the Discord bot or a webhook
 - Discord reaction voting, attendance RSVP, account linking, and bot commands such as `/next`, `/recap`, `/note`, `/ask` and `/record`
@@ -53,9 +53,9 @@ cp .env.example .env
 Update `.env` for your real deployment values. At minimum:
 
 - set `APP_URL` and `QUESTBOARD_PUBLIC_URL` to your public URL
-- set `OIDC_REDIRECT_URI` to `https://your-domain/auth/callback`
+- to use an identity provider, set `OIDC_REDIRECT_URI` to `https://your-domain/auth/callback`
 - set strong values for `SECRET_KEY`, `POSTGRES_PASSWORD`, `POSTGRES_MIGRATE_PASSWORD`, and `BOT_API_KEY`
-- set your OIDC provider settings
+- set your OIDC provider settings, or leave all four blank to sign people in with emailed codes
 - add `DISCORD_BOT_TOKEN` if you want bot features enabled
 
 The full environment reference lives in `.env.example`.
@@ -94,7 +94,7 @@ Wayside Table expects external TLS termination. Point your reverse proxy at the 
 
 ### 5. Finish app configuration
 
-- sign in through your OIDC provider
+- sign in (with emailed codes only, the first code is in the backend's log: see [Signing in](docs/INTEGRATIONS.md#signing-in))
 - set the bot's address and key under Admin → Discord, and the transcription and AI models under Admin → AI models
 - set each campaign's Discord server and channel in its Settings, if you use the bot
 
