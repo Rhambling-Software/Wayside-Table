@@ -211,7 +211,8 @@ How the signed-in user signs in.
   "confirmed_at": "2026-12-27T18:00:00Z",
   "provider": false,
   "provider_used_at": null,
-  "by_provider": false
+  "by_provider": false,
+  "restorable": true
 }
 ```
 
@@ -219,7 +220,7 @@ How the signed-in user signs in.
 
 ### `POST /auth/address/code`, `POST /auth/address`
 
-Sign in with another address from now on, or add a first one. `POST /auth/address/code` with `{"email": "..."}` sends it a code, as `POST /auth/code` does (same limits, same answer and errors). `POST /auth/address` with `{"code": "..."}` uses it, and answers what `GET /auth/address` does. The old address is emailed a link that restores it for 7 days, unless this session confirmed with the identity provider (`by_provider`). Then replacing an address takes the account back: earlier restore links stop working, the passkeys are removed, and every other device is signed out.
+Sign in with another address from now on, or add a first one. `POST /auth/address/code` with `{"email": "..."}` sends it a code, as `POST /auth/code` does (same limits, same answer and errors). `POST /auth/address` with `{"code": "..."}` uses it, and answers what `GET /auth/address` does. The old address is emailed a link that restores it for 7 days, if it was the account's for at least 24 hours (`restorable`) and this session didn't confirm with the identity provider (`by_provider`). With the provider, replacing an address takes the account back: earlier restore links stop working, the passkeys are removed, and every other device is signed out.
 
 The first needs a [recent code](#a-recent-code). A code asked for here can't sign anyone in, and only the person who asked can use it.
 
@@ -255,7 +256,7 @@ On a server without them, every one of these answers `404`. Each use starts with
 
 ### A recent code
 
-These need a code or a passkey used in this session in the last 10 minutes: `POST /auth/address/code`, `POST /auth/passkeys/options`, `DELETE /auth/passkeys/{id}`, `DELETE /api/me`, `POST /api/campaigns/{id}/ownership/offer`, `POST /api/admin/server-owner/offers` and `PUT /api/admin/users/{id}/sign-in-address`. Without one they answer `403` with `{"detail": "...", "confirm": true, "ways": ["code"], "provider_name": "..."}`. Signing in with either counts. `ways` lists `passkey` and `code` as the account has them. When `ways` has `provider` too, so does `GET /auth/login?again=true`, which has the identity provider check who it is again. The provider's ID token must then have an `auth_time`. Someone with neither an address nor a passkey isn't asked, nor is anyone on a server that doesn't email codes.
+These need a code or a passkey used in this browser in the last 10 minutes: `POST /auth/address/code`, `POST /auth/passkeys/options`, `DELETE /auth/passkeys/{id}`, `DELETE /api/me`, `POST /api/campaigns/{id}/ownership/offer`, `POST /api/admin/server-owner/offers`, `PUT /api/admin/users/{id}/sign-in-address`, and `PUT /api/admin/settings/notifications` when it changes the mail server. Whoever confirms gets `qb_proof`, an HTTP-only cookie that lasts 10 minutes and goes with their session, so a copy of the session alone isn't enough. Without one they answer `403` with `{"detail": "...", "confirm": true, "ways": ["code"], "provider_name": "..."}`. Signing in with either counts. `ways` lists `passkey` and `code` as the account has them. When `ways` has `provider` too, so does `GET /auth/login?again=true`, which has the identity provider check who it is again. The provider's ID token must then have an `auth_time`. Someone with neither an address nor a passkey isn't asked, nor is anyone on a server that doesn't email codes.
 
 - `POST /auth/confirm/code` emails a code to the user's own address (as `POST /auth/code`; `409` if there is none).
 - `POST /auth/confirm` with `{"code": "..."}` answers `204`. Then send the refused request again. For a passkey, see [above](#passkeys).
@@ -11744,7 +11745,7 @@ Gives someone who has lost their email a new sign-in address (#1148). Admin only
 
 **Request body:** `{"email": "..."}`. **Response `200`:** `UserResponse`, with `sign_in_email`.
 
-**Errors:** `400` the address isn't complete, or it is your own account; `403` they own the server; `404` unknown, or this server doesn't email codes; `409` another account signs in with the address.
+**Errors:** `400` the address isn't complete, or it is your own account; `403` they own the server, or you don't and they are an administrator or can still use the identity provider; `404` unknown, or this server doesn't email codes; `409` another account signs in with the address.
 
 ---
 
@@ -12191,11 +12192,12 @@ Returns current notification settings. The SMTP password is never returned.
     "configured": false,
     "password_set": false
   },
-  "sign_in_codes_an_hour": 200
+  "sign_in_codes_an_hour": 200,
+  "can_change_smtp": true
 }
 ```
 
-`sign_in_codes_an_hour` is `null` on a server that doesn't sign people in with emailed codes.
+`sign_in_codes_an_hour` is `null` on a server that doesn't sign people in with emailed codes. On one that does, `can_change_smtp` is `false` for everyone but the server's owner, because codes go through the mail server.
 
 ---
 
@@ -12221,6 +12223,8 @@ Updates notification settings. A blank SMTP password keeps the stored one while 
 `sign_in_codes_an_hour` is optional, from 10 to 10,000. Left out, it doesn't change.
 
 **Response `200`:** Updated `NotificationSettingsResponse`.
+
+**Errors:** `403` with `can_change_smtp` false, when `smtp` differs from what is saved. The owner needs a [recent code](#a-recent-code) for that.
 
 ---
 

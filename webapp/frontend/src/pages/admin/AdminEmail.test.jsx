@@ -77,6 +77,19 @@ describe("AdminEmail", () => {
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
+  it("leaves the mail server to the owner where sign-in codes go through it (#1148)", async () => {
+    const theirs = { ...SETTINGS, sign_in_codes_an_hour: 200, can_change_smtp: false };
+    api.fetchNotificationSettings.mockResolvedValue(theirs);
+    api.saveNotificationSettings.mockResolvedValue(theirs);
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByLabelText("Server")).toBeDisabled();
+    expect(screen.getByLabelText("Password")).toBeDisabled();
+    expect(screen.getByText(/Only the server’s owner can change the mail server/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.saveNotificationSettings).toHaveBeenCalledWith({ sign_in_codes_an_hour: 200 });
+  });
+
   it("asks before you leave with something unsaved, and not after a save (#1820)", async () => {
     api.saveNotificationSettings.mockResolvedValue(SETTINGS);
     const user = userEvent.setup();

@@ -6,7 +6,7 @@ mail server is a list.
 
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +14,7 @@ from redis.exceptions import ConnectionError as RedisDown
 from sqlalchemy import func, select
 
 from app.auth import codes, passkeys
+from app.auth.session import create_session
 from app.config import settings
 from app.models.campaign_invite import CampaignInvite
 from app.models.user import User
@@ -58,6 +59,11 @@ class FakeRedis:
 
     async def setex(self, key, seconds, value):
         self.kept[key] = (value, self.clock.now + seconds)
+
+    async def set(self, key, value, *, ex, xx):
+        if not xx or self._live(key) is not None:
+            await self.setex(key, ex, value)
+            return True
 
     async def incrby(self, key, amount):
         value = int(self._live(key) or 0) + amount
@@ -135,7 +141,7 @@ async def has_account(db, address=ADDRESS, **more) -> User:
         display_name="Priya",
         email=address,
         sign_in_email=address,
-        sign_in_email_confirmed_at=datetime.now(timezone.utc),
+        sign_in_email_confirmed_at=datetime.now(timezone.utc) - timedelta(days=30),
         **more,
     )
     db.add(user)
@@ -477,3 +483,30 @@ async def test_linking_discord_offers_every_way_in(client):
     assert link.headers["location"] == (
         f"{settings.app_url}/login?next=%2Fauth%2Flink%3Ftoken%3Dt"
     )
+
+
+async def test_the_operators_code_works_once(db, client):
+    """Every browser that asks while it waits is given it; one can use it."""
+    await has_account(db)
+    code = await codes.leave_waiting(ADDRESS)
+    await ask(client)
+    first = client.cookies.get(codes.CODE_COOKIE)
+    client.cookies.delete(codes.CODE_COOKIE)
+    await ask(client)
+    assert (await enter(client, code)).json()["state"] == "signed_in"
+    client.cookies.set(codes.CODE_COOKIE, first, path="/auth")
+    assert (await enter(client, code)).status_code == 410
+
+
+async def test_strangers_cannot_use_up_the_codes_to_confirm_with(db, client, posted):
+    user = await has_account(db)
+    for _ in range(3):
+        assert (await ask(client)).status_code == 200
+    assert (await ask(client)).status_code == 429
+    session, _ = await create_session(str(user.id))
+    client.cookies.set("qb_session", session)
+    assert (await client.post("/auth/confirm/code")).status_code == 200
+    # It has a limit of its own.
+    for _ in range(2):
+        assert (await client.post("/auth/confirm/code")).status_code == 200
+    assert (await client.post("/auth/confirm/code")).status_code == 429

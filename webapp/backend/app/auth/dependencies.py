@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
 from app.auth import passkeys
-from app.auth.cookies import SESSION_COOKIE
-from app.auth.session import get_session
+from app.auth.cookies import PROOF_COOKIE, PROOF_SECONDS, SESSION_COOKIE
+from app.auth.session import get_session, proof_of
 from app.config import settings
 from app.database import get_db
 from app.logging_config import user_id_ctx
@@ -90,9 +90,6 @@ async def get_current_user(
 
 # ── Asking again (#1148) ──────────────────────────────────────────────────────
 
-#: How long a code is enough for (docs/design/passwordless-sign-in.md, 6).
-PROOF_SECONDS = 600
-
 
 async def hold_account(db: AsyncSession, user: User) -> None:
     """Hold *user*'s row until the caller commits, or 401 if they were signed
@@ -132,11 +129,13 @@ async def proof_needed_handler(_request: Request, exc: ProofNeeded) -> JSONRespo
 
 async def require_recent_proof(
     cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    proof: str | None = Cookie(default=None, alias=PROOF_COOKIE),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
-    """Refuse unless this session's person used a code or a passkey, or signed in again with
-    the identity provider, in the last 10 minutes.
+    """Refuse unless this browser's person used a code or a passkey here, or
+    signed in again with the identity provider, in the last 10 minutes. A copy
+    of the session in another browser doesn't count (``PROOF_COOKIE``).
 
     Someone who can't be sent one isn't asked: they have only an identity
     provider, or this server doesn't email codes.
@@ -155,6 +154,9 @@ async def require_recent_proof(
         session is None
         or session.proved_at is None
         or time.time() - session.proved_at > PROOF_SECONDS
+        or not secrets.compare_digest(
+            (proof or "").encode(), proof_of(cookie_token, session).encode()
+        )
     ):
         # The provider counts too: whoever took the session of an account from
         # the provider can have added an address of their own, and a code to

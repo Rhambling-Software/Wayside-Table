@@ -546,7 +546,7 @@ export default function AdminUsers() {
                           <td colSpan={6}>
                             <UserCampaigns userId={u.id} />
                             {/* Rare, and only for someone locked out, so not on every row. */}
-                            {ways.result?.email && !isMe && !u.is_server_owner && (
+                            {ways.result?.email && !isMe && !u.is_server_owner && (me?.is_server_owner || !u.is_admin) && (
                               <FormActions>
                                 <Button size="sm" onClick={() => setAddressTarget(u)}>
                                   Set a new address

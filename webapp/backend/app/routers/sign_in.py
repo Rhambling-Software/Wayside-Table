@@ -21,8 +21,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import accounts, codes, passkeys
-from app.auth.cookies import SESSION_COOKIE, cookie_options, cookie_secure
-from app.auth.session import create_session
+from app.auth.cookies import (
+    cookie_options,
+    cookie_secure,
+    set_proof_cookie,
+    set_session_cookie,
+)
+from app.auth.session import create_session, prove_session
 from app.config import settings
 from app.database import get_db
 from app.limiter import get_rate_limit_key, limiter
@@ -190,7 +195,10 @@ async def send_code(
 
     following["purpose"] = purpose
     try:
-        await codes.charge(address, get_rate_limit_key(request), server_limit)
+        if purpose == codes.CONFIRM:
+            await codes.charge_to_confirm(following["user_id"])
+        else:
+            await codes.charge(address, get_rate_limit_key(request), server_limit)
         # One the operator made at the server (``app.cli sign_in_code``) is for
         # someone who has this address already, so not for taking a new one.
         asked = None if purpose == codes.ADDRESS else await codes.waiting(address)
@@ -366,17 +374,19 @@ async def sign_in_here(
     """Start a session in this browser for someone who has just shown who they
     are."""
     try:
-        session_id = await create_session(
+        session_id, proof = await create_session(
             str(user.id), user.session_number, proved=True, by_provider=by_provider
         )
     except RedisError:
         raise _unavailable() from None
-    response.set_cookie(
-        key=SESSION_COOKIE,
-        value=session_id,
-        max_age=settings.session_ttl_seconds,
-        **cookie_options(),
-    )
+    set_session_cookie(response, session_id)
+    set_proof_cookie(response, proof)
+
+
+async def confirmed_here(response: Response, session_id: str | None) -> None:
+    """Someone signed in has just shown who they are again, in this browser."""
+    if session_id and (proof := await prove_session(session_id)):
+        set_proof_cookie(response, proof)
 
 
 async def _signed_in(

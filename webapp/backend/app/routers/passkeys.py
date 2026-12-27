@@ -32,7 +32,6 @@ from app.auth.dependencies import (
     hold_account,
     require_recent_proof,
 )
-from app.auth.session import prove_session
 from app.database import get_db
 from app.limiter import limiter
 from app.models.user import User
@@ -40,7 +39,7 @@ from app.models.user_passkey import MAX_PASSKEY_NAME, UserPasskey
 from app.name_text import clean_name
 from app.notifications.email import build_passkey_added_email
 from app.routers.auth import _safe_next
-from app.routers.sign_in import SignInOut, _signed_in, _unavailable
+from app.routers.sign_in import SignInOut, _signed_in, _unavailable, confirmed_here
 from app.services import settings_service, sign_in_address
 
 logger = logging.getLogger(__name__)
@@ -378,6 +377,7 @@ async def start_confirming(
 @limiter.limit("20/minute")
 async def confirm_with_passkey(
     request: Request,
+    response: Response,
     body: UsedPasskeyIn,
     qb_passkey: str | None = Cookie(default=None, alias=passkeys.PASSKEY_COOKIE),
     qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
@@ -389,8 +389,7 @@ async def confirm_with_passkey(
             db, qb_passkey, body.credential, passkeys.CONFIRM, str(current_user.id)
         )
         await db.commit()
-        if qb_session:
-            await prove_session(qb_session)
+        await confirmed_here(response, qb_session)
     except RedisError:
         raise _unavailable() from None
     except passkeys.PasskeyRefused:

@@ -29,6 +29,10 @@ from app.services.digest_service import user_zone
 
 #: How long the old address can take the account back.
 RESTORE_DAYS = 7
+#: How long an address must have been the account's to get that link. Someone who
+#: had the account for a moment could otherwise go to an address of their own and
+#: back, and keep a link to it that the owner never sees.
+SETTLED = timedelta(hours=24)
 
 #: An address, and the subject, HTML and text to send there.
 Notice = tuple[str, tuple[str, str, str]]
@@ -43,6 +47,12 @@ class AddressTaken(Exception):
 
 class RestoreLinkOld(Exception):
     """The link has run out, or no longer applies."""
+
+
+def can_be_restored(user: User, now: datetime) -> bool:
+    """Whether changing the address now leaves its reader a link back to it."""
+    since = user.sign_in_email_confirmed_at
+    return since is not None and now - since >= SETTLED
 
 
 def _said(user: User, at: datetime) -> str:
@@ -111,13 +121,16 @@ async def set_by_owner(
     go. The caller signs this one in again."""
     now = datetime.now(timezone.utc)
     provider_email = user.email
+    # Held first, so the time is the one of the address being replaced.
+    await db.refresh(user, with_for_update=True)
+    restorable = can_be_restored(user, now)
     old = await _set(db, user, address, now)
     if by_provider and old and old != address:
         _end_links(user, 0, now)
         await _remove_passkeys(db, user)
         user.session_number += 1
     if old and old != address:
-        return [_changed(user, old, now, restore=not by_provider)]
+        return [_changed(user, old, now, restore=restorable and not by_provider)]
     if not old and provider_email and provider_email.lower() != address:
         notice = build_address_added_email(address=address, since=_said(user, now))
         return [(provider_email, notice)]

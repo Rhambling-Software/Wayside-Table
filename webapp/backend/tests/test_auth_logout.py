@@ -48,7 +48,7 @@ def fake_redis(monkeypatch):
 
 
 async def test_get_leaves_the_session_valid_and_goes_home(anon_client, fake_redis):
-    sid = await create_session("user-1")
+    sid, _ = await create_session("user-1")
     anon_client.cookies.set("qb_session", sid)
 
     response = await anon_client.get("/auth/logout", follow_redirects=False)
@@ -60,7 +60,7 @@ async def test_get_leaves_the_session_valid_and_goes_home(anon_client, fake_redi
 
 
 async def test_post_ends_the_session_and_clears_the_cookie(anon_client, fake_redis):
-    sid = await create_session("user-1")
+    sid, _ = await create_session("user-1")
     anon_client.cookies.set("qb_session", sid)
 
     response = await anon_client.post("/auth/logout")
@@ -76,7 +76,7 @@ async def test_post_ends_the_session_and_clears_the_cookie(anon_client, fake_red
 async def test_post_without_the_cookie_ends_nobody_else(anon_client, fake_redis):
     """What a cross-site POST looks like to the server: SameSite=Lax withholds
     the cookie, so there is no session to end."""
-    sid = await create_session("user-1")
+    sid, _ = await create_session("user-1")
 
     response = await anon_client.post("/auth/logout")
 

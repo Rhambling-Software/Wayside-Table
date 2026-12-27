@@ -31,6 +31,8 @@ function EmailForm({ settings }) {
   }));
   // Null on a server where nobody signs in with an emailed code.
   const sendsCodes = settings.sign_in_codes_an_hour != null;
+  // Whoever has the mail server can read every code, so it is the owner's to change.
+  const locked = settings.can_change_smtp === false;
   const [dirty, settle] = useUnsavedForm(form);
   useLeaveGuard(dirty, "Email");
   const [saved, setSaved] = useState(settings.smtp);
@@ -67,7 +69,7 @@ function EmailForm({ settings }) {
     const smtp = { ...form, port };
     delete smtp.codes;
     const updated = await saveNotificationSettings({
-      smtp,
+      ...(locked ? {} : { smtp }),
       ...(sendsCodes ? { sign_in_codes_an_hour: codes } : {}),
     });
     setSaved(updated.smtp);
@@ -93,14 +95,21 @@ function EmailForm({ settings }) {
         title={<><Icon name="invite" /> The mail server</>}
         head={configured ? <Chip kind="on">Set up</Chip> : <Chip>Not set up</Chip>}
       >
+        {locked && (
+          <p className="form__hint">
+            Only the server’s owner can change the mail server, because sign-in codes go through it.
+          </p>
+        )}
         <Field
           label="Server"
+          disabled={locked}
           placeholder="smtp.example.com"
           value={form.host}
           onChange={(e) => set("host")(e.target.value)}
         />
         <Field
           label="Port"
+          disabled={locked}
           type="number"
           style={{ maxWidth: "7rem" }}
           value={form.port}
@@ -112,12 +121,14 @@ function EmailForm({ settings }) {
         />
         <Field
           label="User name"
+          disabled={locked}
           autoComplete="off"
           value={form.username}
           onChange={(e) => set("username")(e.target.value)}
         />
         <Field
           label="Password"
+          disabled={locked}
           type="password"
           autoComplete="new-password"
           placeholder={saved.password_set && !moved ? "A password is set. Leave blank to keep it." : ""}
@@ -127,12 +138,13 @@ function EmailForm({ settings }) {
         />
         <Field
           label="Sent from"
+          disabled={locked}
           type="email"
           placeholder="wayside@example.com"
           value={form.from_address}
           onChange={(e) => set("from_address")(e.target.value)}
         />
-        <Toggle label="Use STARTTLS" checked={form.use_tls} onChange={set("use_tls")} />
+        <Toggle label="Use STARTTLS" disabled={locked} checked={form.use_tls} onChange={set("use_tls")} />
         {sendsCodes && (
           <Field
             label="Sign-in codes an hour"

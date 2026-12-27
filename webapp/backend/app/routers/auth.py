@@ -19,7 +19,13 @@ from app.auth.link_pages import (
     link_conflict_page,
     link_expired_page,
 )
-from app.auth.cookies import SESSION_COOKIE, cookie_options, cookie_secure
+from app.auth.cookies import (
+    SESSION_COOKIE,
+    cookie_options,
+    cookie_secure,
+    set_proof_cookie,
+    set_session_cookie,
+)
 from app.auth.oidc import (
     build_authorization_url,
     exchange_code_for_tokens,
@@ -466,7 +472,7 @@ async def callback(
     )
 
     # ── 5. Create server-side session and set cookie ───────────────────────────
-    session_id = await create_session(
+    session_id, proof = await create_session(
         str(user.id),
         user.session_number,
         proved=again_since is not None,
@@ -476,12 +482,9 @@ async def callback(
     # next_url was validated by _safe_next when the sign-in began.
     redirect_target = accounts.landing(redemption, campaign_invite_code, next_url)
     response = RedirectResponse(url=redirect_target, status_code=302)
-    response.set_cookie(
-        key=SESSION_COOKIE,
-        value=session_id,
-        max_age=settings.session_ttl_seconds,
-        **cookie_options(),
-    )
+    set_session_cookie(response, session_id)
+    if proof:
+        set_proof_cookie(response, proof)
     return response
 
 

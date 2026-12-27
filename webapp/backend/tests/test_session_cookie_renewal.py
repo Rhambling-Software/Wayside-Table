@@ -20,7 +20,7 @@ def redis(monkeypatch):
 
 
 async def test_a_signed_in_request_renews_the_cookie(anon_client, redis, gm_user):
-    sid = await create_session(str(gm_user.id))
+    sid, _ = await create_session(str(gm_user.id))
     anon_client.cookies.set(SESSION_COOKIE, sid)
 
     response = await anon_client.get("/api/me")
@@ -38,7 +38,7 @@ async def test_a_signed_in_request_renews_the_cookie(anon_client, redis, gm_user
 async def test_an_error_for_a_signed_in_person_renews_it_too(
     anon_client, redis, gm_user
 ):
-    sid = await create_session(str(gm_user.id))
+    sid, _ = await create_session(str(gm_user.id))
     anon_client.cookies.set(SESSION_COOKIE, sid)
 
     response = await anon_client.get(

@@ -361,6 +361,7 @@ describe("a new address for someone locked out (#1148)", () => {
     api.fetchAdminUsers.mockResolvedValue([
       buildUser({ sign_in_email: "alice@example.com" }),
       buildUser({ id: "user-3", effective_display_name: "Olga", is_server_owner: true }),
+      buildUser({ id: "user-4", effective_display_name: "Omar", is_admin: true }),
     ]);
     signIn.setSignInAddress.mockResolvedValue(buildUser({ sign_in_email: "new@example.com" }));
     render(
@@ -368,7 +369,9 @@ describe("a new address for someone locked out (#1148)", () => {
         <AdminUsers />
       </MemoryRouter>,
     );
-    // The owner's address is the owner's.
+    // The owner's address is the owner's, and another administrator's is for the owner to set.
+    await userEvent.click(await screen.findByRole("button", { name: "Details for Omar" }));
+    expect(screen.queryByRole("button", { name: "Set a new address" })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Details for Olga" }));
     expect(screen.queryByRole("button", { name: "Set a new address" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Details for Alice" }));

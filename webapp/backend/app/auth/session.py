@@ -7,6 +7,8 @@ PKCE state tokens (state → code_verifier) are also managed here because
 they share the same Redis connection and follow the same pattern.
 """
 
+import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -55,14 +57,26 @@ class Session(NamedTuple):
     by_provider: bool = False
 
 
+def proof_of(session_id: str, session: Session) -> str:
+    """What the proof cookie holds for this session, which only this server can
+    make. Empty if its person hasn't shown who they are."""
+    if session.proved_at is None:
+        return ""
+    said = f"waysidetable/proof/v1\x1f{session_id}\x1f{session.proved_at!r}"
+    return hmac.new(
+        settings.secret_key.encode(), said.encode(), hashlib.sha256
+    ).hexdigest()
+
+
 async def create_session(
     user_id: str,
     number: int = 0,
     *,
     proved: bool = False,
     by_provider: bool = False,
-) -> str:
-    """Create a new session for user_id.  Returns the opaque session token.
+) -> tuple[str, str]:
+    """Create a new session for user_id. Returns the opaque session token, and
+    what the proof cookie holds ("" unless ``proved``).
     ``proved``: they have just shown who they are, so they aren't asked for one again
     straight away (#1148)."""
     session_id = secrets.token_urlsafe(32)
@@ -72,7 +86,7 @@ async def create_session(
         await r.setex(
             f"{_SESSION_PREFIX}{session_id}", settings.session_ttl_seconds, payload
         )
-    return session_id
+    return session_id, proof_of(session_id, session)
 
 
 async def get_session(session_id: str) -> Session | None:
@@ -92,18 +106,22 @@ async def get_session(session_id: str) -> Session | None:
         return Session(**json.loads(payload))
 
 
-async def prove_session(session_id: str) -> None:
-    """Note that this session's person has just used a code."""
+async def prove_session(session_id: str) -> str:
+    """Note that this session's person has just used a code or a passkey.
+    Returns what their browser's proof cookie holds from now on."""
     session = await get_session(session_id)
     if session is None:
-        return
-    payload = json.dumps(
-        session._replace(proved_at=time.time(), by_provider=False)._asdict()
-    )
+        return ""
+    session = session._replace(proved_at=time.time(), by_provider=False)
     async with _redis() as r:
-        await r.setex(
-            f"{_SESSION_PREFIX}{session_id}", settings.session_ttl_seconds, payload
+        # Only if it is still there: they may be signing out at this moment.
+        kept = await r.set(
+            f"{_SESSION_PREFIX}{session_id}",
+            json.dumps(session._asdict()),
+            ex=settings.session_ttl_seconds,
+            xx=True,
         )
+    return proof_of(session_id, session) if kept else ""
 
 
 async def delete_session(session_id: str) -> None:

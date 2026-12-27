@@ -6,7 +6,7 @@ how the app gives it one.
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import (
     APIRouter,
@@ -28,7 +28,7 @@ from app.auth.dependencies import (
     hold_account,
     require_recent_proof,
 )
-from app.auth.session import get_session, prove_session
+from app.auth.session import get_session
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
@@ -36,6 +36,7 @@ from app.models.user import User
 from app.routers.sign_in import (
     AskOut,
     CodeIn,
+    confirmed_here,
     email_codes_only,
     send_code,
     sign_in_here,
@@ -63,6 +64,8 @@ class HowISignIn(BaseModel):
     # This session confirmed with the provider, so changing the address takes
     # the account back (``sign_in_address.set_by_owner``).
     by_provider: bool = False
+    # Otherwise, whether the address could be restored after a change made now.
+    restorable: bool = False
 
 
 class NewAddressIn(BaseModel):
@@ -87,6 +90,7 @@ def _mine(user: User) -> HowISignIn:
         confirmed_at=user.sign_in_email_confirmed_at,
         provider=user.oidc_sub is not None,
         provider_used_at=user.provider_used_at,
+        restorable=sign_in_address.can_be_restored(user, datetime.now(timezone.utc)),
     )
 
 
@@ -137,6 +141,7 @@ async def ask_to_confirm(
 @limiter.limit("20/minute")
 async def confirm_its_me(
     request: Request,
+    response: Response,
     body: CodeIn,
     qb_code: str | None = Cookie(default=None, alias=codes.CODE_COOKIE),
     qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
@@ -150,8 +155,7 @@ async def confirm_its_me(
             status_code=status.HTTP_410_GONE,
             detail="That code has expired. Ask for a new one.",
         )
-    if qb_session:
-        await prove_session(qb_session)
+    await confirmed_here(response, qb_session)
 
 
 # ── The address ───────────────────────────────────────────────────────────────

@@ -8,6 +8,7 @@ from typing import Any, Literal
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Cookie,
     Depends,
     HTTPException,
     Query,
@@ -19,6 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.cookies import PROOF_COOKIE, SESSION_COOKIE
 from app.auth.dependencies import (
     get_current_user,
     require_admin,
@@ -119,6 +121,8 @@ class NotificationSettingsResponse(BaseModel):
     smtp: SmtpConfigResponse
     # None on a server that doesn't sign people in with emailed codes.
     sign_in_codes_an_hour: int | None = None
+    # Codes go through it, so there only the server's owner can change it (#1148).
+    can_change_smtp: bool = True
 
 
 # ── Platform link schemas ──────────────────────────────────────────────────────
@@ -720,7 +724,8 @@ async def admin_set_sign_in_address(
 
     404 if unknown, or this server doesn't email codes. 400 for an address that
     isn't one, or your own account (Profile sends a code first). 403 for the
-    server's owner. 409 when another account has the address.
+    server's owner, and unless you are the owner, for an administrator or
+    someone who can still sign in with the identity provider. 409 when another account has the address.
     """
     if not settings.signs_in_with_email:
         raise HTTPException(
@@ -742,6 +747,17 @@ async def admin_set_sign_in_address(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the server's owner can change the owner's address.",
+        )
+    has_another_way = target.oidc_sub and settings.signs_in_with_provider
+    if (target.is_admin or has_another_way) and not current_user.is_server_owner:
+        who = (
+            "an administrator"
+            if target.is_admin
+            else f"someone who can sign in with {settings.oidc_name.strip() or 'the identity provider'}"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Only the server's owner can set a new address for {who}.",
         )
     address = typed_address(body.email)
     smtp = await settings_service.get_smtp_config(db)
@@ -1224,8 +1240,16 @@ async def admin_get_audit_log(
     return [AuditLogEntryResponse.from_resolved(r) for r in resolved]
 
 
+async def _can_change_smtp(db: AsyncSession, user: User) -> bool:
+    """Whoever runs the mail server can read every sign-in code, so could open
+    any account, the owner's included."""
+    if not settings.signs_in_with_email or user.is_server_owner:
+        return True
+    return await ownership_service.get_server_owner(db) is None
+
+
 async def _notification_settings_response(
-    db: AsyncSession,
+    db: AsyncSession, user: User
 ) -> NotificationSettingsResponse:
     smtp_cfg = await settings_service.get_smtp_config(db)
     return NotificationSettingsResponse(
@@ -1243,6 +1267,7 @@ async def _notification_settings_response(
             if settings.signs_in_with_email
             else None
         ),
+        can_change_smtp=await _can_change_smtp(db, user),
     )
 
 
@@ -1250,11 +1275,11 @@ async def _notification_settings_response(
     "/admin/settings/notifications", response_model=NotificationSettingsResponse
 )
 async def admin_get_notification_settings(
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Return current notification settings (admin only). Password is never returned."""
-    return await _notification_settings_response(db)
+    return await _notification_settings_response(db, current_user)
 
 
 def _send_smtp_test_sync(cfg: "settings_service.SmtpConfig", to_address: str) -> None:
@@ -1391,10 +1416,14 @@ async def admin_send_test_email(
 )
 async def admin_set_notification_settings(
     data: NotificationSettingsRequest,
+    qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    qb_proof: str | None = Cookie(default=None, alias=PROOF_COOKIE),
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
-    """Update notification settings (admin only)."""
+    """Update notification settings (admin only). Where people sign in with
+    emailed codes, only the server's owner can change the mail server, and is
+    asked to confirm it's them."""
     if data.smtp is not None:
         # A blank password keeps the stored one while the server is the same: a
         # password belongs to the server it was entered for. A new port on that
@@ -1414,6 +1443,15 @@ async def admin_set_notification_settings(
             "from_address": data.smtp.from_address,
             "use_tls": data.smtp.use_tls,
         }
+        changed = any(existing.get(key) != value for key, value in smtp_dict.items())
+        if changed and settings.signs_in_with_email:
+            if not await _can_change_smtp(db, current_user):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Only the server's owner can change the mail server, "
+                    "because sign-in codes go through it.",
+                )
+            await require_recent_proof(qb_session, qb_proof, current_user, db)
         await settings_service.set_setting(
             db, settings_service.KEY_SMTP, smtp_dict, commit=False
         )
@@ -1438,7 +1476,7 @@ async def admin_set_notification_settings(
     )
     await db.commit()
 
-    return await _notification_settings_response(db)
+    return await _notification_settings_response(db, current_user)
 
 
 # ── Instance capabilities visible to ordinary users ───────────────────────────

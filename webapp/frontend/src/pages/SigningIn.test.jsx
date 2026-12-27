@@ -66,6 +66,17 @@ describe("Profile → Signing in", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [{ restorable: true }, /a link that can restore it for 7 days/],
+    [{ restorable: false }, /It also tells the old address\.$/],
+    [{ restorable: true, by_provider: true }, /removes your passkeys and signs out your other devices/],
+  ])("says what the old address gets: %j", async (more, words) => {
+    api.fetchHowISignIn.mockResolvedValue({ ...CODES, ...more });
+    render(<SigningIn />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change address" }));
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
   it("offers someone from the provider an address", async () => {
     api.fetchHowISignIn.mockResolvedValue(PROVIDER);
     render(<SigningIn />);

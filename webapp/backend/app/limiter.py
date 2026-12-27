@@ -5,7 +5,7 @@ import hmac
 import json
 import math
 import time
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -36,6 +36,18 @@ def _is_private_or_loopback(host: str) -> bool:
 
 
 def get_rate_limit_key(request: Request) -> str:
+    """Where a request is from: its address, or for IPv6 the /64 it is in, since
+    one home or server has all of those to choose from."""
+    source = _client_address(request)
+    try:
+        if ip_address(source).version == 6:
+            return str(ip_network(f"{source}/64", strict=False))
+    except ValueError:
+        pass  # a name, or an address with a zone
+    return source
+
+
+def _client_address(request: Request) -> str:
     """Use proxy-forwarded client IP only when the immediate peer is trusted.
 
     The client's own address is the **rightmost public** entry of

@@ -57,6 +57,17 @@ def test_a_forwarded_entry_that_is_not_an_address_is_skipped():
     assert get_rate_limit_key(request) == "172.18.0.10"
 
 
+def test_an_ipv6_network_is_one_source():
+    """Whoever has one has 2^64 addresses to ask from."""
+    keys = {
+        get_rate_limit_key(_build_request(f"2a02:6b8:b010:9020::{end}", ""))
+        for end in ("1", "beef")
+    }
+    assert keys == {"2a02:6b8:b010:9020::/64"}
+    other = _build_request("2a02:6b8:b010:9021::1", "")
+    assert get_rate_limit_key(other) not in keys
+
+
 def test_rate_limit_key_ignores_forwarded_for_from_public_peer():
     request = _build_request("8.8.8.8", "203.0.113.99")
     assert get_rate_limit_key(request) == "8.8.8.8"

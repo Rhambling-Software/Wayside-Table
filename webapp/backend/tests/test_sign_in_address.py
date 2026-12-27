@@ -51,14 +51,16 @@ async def priya(db, client):  # noqa: F811
 
 
 async def sign_in(client, user, **proof):  # noqa: F811
-    session = await create_session(str(user.id), user.session_number, **proof)
-    use_session(client, session)
+    use_session(
+        client, *await create_session(str(user.id), user.session_number, **proof)
+    )
 
 
-def use_session(client, session):  # noqa: F811
+def use_session(client, session, proof=""):  # noqa: F811
     # The answer to each request sets the cookie again, for the server's name.
-    client.cookies.delete("qb_session")
-    client.cookies.set("qb_session", session)
+    for name, value in (("qb_session", session), ("qb_proof", proof)):
+        client.cookies.delete(name)
+        client.cookies.set(name, value)
 
 
 async def change_to(client, posted, address=NEW):  # noqa: F811
@@ -128,6 +130,8 @@ async def test_the_earliest_restore_link_wins(
     between must not undo the owner's restore, nor end the owner's link."""
     await change_to(client, posted, "taker@example.com")
     owners = link_in(told[-1][2])
+    priya.sign_in_email_confirmed_at -= timedelta(days=2)
+    await db.flush()
     await change_to(client, posted, "taker.two@example.com")
     takers = link_in(told[-1][2])
     assert told[-1][0] == "taker@example.com"
@@ -145,8 +149,26 @@ async def test_the_earliest_restore_link_wins(
 
     # A change after that has a link of its own, which works.
     await sign_in(client, priya, proved=True)
+    priya.sign_in_email_confirmed_at -= timedelta(days=2)
+    await db.flush()
     await change_to(client, posted, "taker@example.com")
     assert (await restore(link_in(told[-1][2]))).status_code == 200
+
+
+async def test_no_link_for_an_address_that_was_only_passing(
+    db,
+    client,  # noqa: F811
+    priya,
+    posted,  # noqa: F811
+    told,
+):
+    """Someone with the account for a moment goes to an address of their own and
+    back. They are told, as anyone is, and get no link to come back with."""
+    await change_to(client, posted, "taker@example.com")
+    assert "/restore-address" in told[-1][2]
+    await change_to(client, posted, ADDRESS)
+    assert told[-1][0] == "taker@example.com"
+    assert "/restore-address" not in told[-1][2]
 
 
 async def test_a_restore_link_ends(db, client, priya):  # noqa: F811
@@ -276,6 +298,29 @@ async def test_the_provider_counts_as_proof(
     assert back.status_code == 410
 
 
+async def test_a_copy_of_the_session_is_not_confirmed_with_it(
+    client,  # noqa: F811
+    priya,
+    posted,  # noqa: F811
+):
+    """Someone who copied the session cookie waits for its owner to confirm."""
+    await sign_in(client, priya)
+    copied = client.cookies.get("qb_session")
+    await client.post("/auth/confirm/code")
+    confirmed = await client.post("/auth/confirm", json={"code": posted[-1][1]})
+    assert confirmed.status_code == 204
+    new = {"email": NEW}
+    assert (await client.post("/auth/address/code", json=new)).status_code == 200
+    for proof in ("", "nonsense"):
+        use_session(client, copied, proof)
+        asked = await client.post("/auth/address/code", json=new)
+        assert asked.json().get("confirm") is True, proof
+    # Nor does it work with what an earlier session was given.
+    _, earlier = await create_session(str(priya.id), proved=True)
+    use_session(client, copied, earlier)
+    assert (await client.post("/auth/address/code", json=new)).status_code == 403
+
+
 async def test_what_asks_again(client, priya, gm_user, campaign):  # noqa: F811
     await sign_in(client, priya)
     assert (await client.delete("/api/me")).json().get("confirm") is True
@@ -310,7 +355,7 @@ async def test_nobody_is_asked_where_codes_are_off(
 
 
 async def test_signing_out_everywhere(db, client, priya):  # noqa: F811
-    here = await create_session(str(priya.id))
+    here, _ = await create_session(str(priya.id))
     gone = await client.post("/auth/sign-out-everywhere")
     assert gone.json()["redirect"].endswith("/login")
     use_session(client, here)
@@ -394,6 +439,69 @@ async def test_whose_address_an_administrator_cannot_set(
     monkeypatch.setattr(settings, "sign_in", "provider")
     await sign_in(client, dana)
     assert (await set_for(client, user)).status_code == 404
+
+
+async def test_who_only_the_owner_can_set_an_address_for(
+    db,
+    client,  # noqa: F811
+    dana,
+    monkeypatch,
+):
+    """An administrator can't become another one, or someone who isn't locked out."""
+    admin = await has_account(db, "omar@example.com", is_admin=True)
+    linked = await has_account(db, oidc_sub="s", oidc_issuer="https://id.example.com")
+    assert (await set_for(client, admin)).status_code == 403
+    assert (await set_for(client, linked)).status_code == 403
+    # Without the provider there is no other way in for them.
+    monkeypatch.setattr(settings, "sign_in", "email")
+    assert (await set_for(client, linked)).status_code == 200
+    dana.is_server_owner = True
+    await db.flush()
+    await sign_in(client, dana, proved=True)
+    assert (await set_for(client, admin, "o@example.com")).status_code == 200
+
+
+SMTP = {"host": "mail.example.com", "from_address": "wayside@example.com"}
+
+
+async def save_mail(client, **smtp):  # noqa: F811
+    return await client.put(
+        "/api/admin/settings/notifications", json={"smtp": {**SMTP, **smtp}}
+    )
+
+
+async def test_only_the_owner_changes_the_mail_server(
+    db,
+    client,  # noqa: F811
+    dana,
+    monkeypatch,
+):
+    """Every sign-in code goes through it, the owner's included."""
+    settings_path = "/api/admin/settings/notifications"
+    # Nobody owns this server yet, so any administrator can, once they confirm.
+    assert (await client.get(settings_path)).json()["can_change_smtp"] is True
+    assert (await save_mail(client, port=2525)).status_code == 200
+    await sign_in(client, dana)
+    assert (await save_mail(client, port=25)).json()["confirm"] is True
+
+    owner = await has_account(db, "owner@example.com", is_admin=True)
+    owner.is_server_owner = True
+    await db.flush()
+    await sign_in(client, dana, proved=True)
+    assert (await client.get(settings_path)).json()["can_change_smtp"] is False
+    refused = await save_mail(client, host="mail.taker.example")
+    assert refused.status_code == 403
+    assert "owner" in refused.json()["detail"]
+    # What isn't the mail server is still theirs to set.
+    saved = await client.put(settings_path, json={"sign_in_codes_an_hour": 50})
+    assert saved.status_code == 200
+
+    await sign_in(client, owner, proved=True)
+    assert (await save_mail(client, host="mail2.example.com")).status_code == 200
+    # Where no codes are sent, nothing of this applies.
+    monkeypatch.setattr(settings, "sign_in", "provider")
+    await sign_in(client, dana)
+    assert (await save_mail(client)).status_code == 200
 
 
 def test_each_purpose_has_its_own_words():

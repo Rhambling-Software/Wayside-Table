@@ -5,8 +5,8 @@
 // goes through the product's own SMTP code to Mailpit, and nothing here knows
 // it any other way.
 //
-// The second test is Profile → Signing in (part 2): a new address, and the old
-// one taking the account back from the email it is sent.
+// The second test is Profile → Signing in (part 2): a new address, what the old
+// one is told, and signing out everywhere.
 //
 // One address per project and run: an address gets three codes in fifteen
 // minutes, and the three projects share the stack.
@@ -80,7 +80,7 @@ test("a new person makes an account with a code, and comes back with another", a
   await page.waitForURL(/\/profile\b/);
 });
 
-test("a changed address can be taken back from the old one", async ({
+test("a changed address tells the old one, and every device can be signed out", async ({
   page,
   mail,
   mailMessage,
@@ -110,15 +110,19 @@ test("a changed address can be taken back from the old one", async ({
   await expect(page.getByText("Your address is saved")).toBeVisible();
 
   const notice = await newMail(mail, old, used, /has a new address$/);
-  const link = /http\S+\/restore-address#[\w.-]+/.exec((await mailMessage(notice.ID)).Text)[0];
-  await page.goto(link);
-  const restore = page.getByRole("button", { name: "Restore this address" });
-  await expect(page.getByText(old)).toBeVisible();
+  // It was this account's for a few seconds, so it is told and gets no way back:
+  // a link is for an address used for a day (tests/test_sign_in_address.py).
+  expect((await mailMessage(notice.ID)).Text).not.toContain("/restore-address");
+  await page.goto("/restore-address#not-a-link");
+  await expect(page.getByText("This link has run out")).toBeVisible();
   await axe();
-  await restore.press("Enter");
-  await expect(page.getByText("Your address is restored")).toBeVisible();
 
-  // And every device is out, this one too.
+  // Every device out, this one too.
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Sign out everywhere" }).press("Enter");
+  const sure = page.getByRole("dialog", { name: "Sign out everywhere" });
+  await sure.getByRole("button", { name: "Sign out everywhere" }).press("Enter");
+  await page.waitForURL(/\/login\b/);
   await page.goto("/profile");
   await expect(page).toHaveURL(/\/login\b/);
 });

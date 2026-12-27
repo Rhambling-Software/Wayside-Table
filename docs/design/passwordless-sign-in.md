@@ -86,11 +86,14 @@ or both.
 
 - **Changing it** sends a code to the new address. The old address gets an email
   saying so, with a link that restores it for 7 days and signs out every device.
+  An address used for less than 24 hours gets the email without the link, so
+  nobody keeps one by moving the account to their own address and back.
 - **Lost the passkey:** use a code.
 - **Lost the email address:** sign in with a passkey, then change the address.
 - **Lost both:** an administrator can set a new address on the account, after
   checking who they are. Wayside Table records it in the audit log, signs out
-  every device, and emails the old address.
+  every device, and emails the old address. Only the server's owner can do it for
+  another administrator, or for someone who can still use the identity provider.
 
 ## 6. Staying signed in
 
@@ -100,6 +103,9 @@ or both.
   than 10 minutes ago: changing the address, adding or removing a passkey,
   deleting the account, and handing over a campaign or the server. Someone who
   only uses an identity provider isn't asked, as today.
+- **It counts only in the browser that did it,** which gets a cookie of its own
+  for 10 minutes. A copy of the session in another browser is still asked. A
+  code or passkey asked for in time can be finished in the next 10 minutes.
 
 ## 7. What an operator sets
 
@@ -107,7 +113,7 @@ or both.
 |---|---|
 | `SIGN_IN` | `provider`, `email` or `both`. Unset: `provider` when the OIDC settings are filled in, otherwise `email` |
 | `OIDC_*` | Needed only for `provider` and `both`. Today the server doesn't start without them |
-| Admin → Email | Codes need working email |
+| Admin → Email | Codes need working email. Whoever has the mail server can read them, so only the server's owner can change it, and is asked again |
 
 **A new server can't send email yet.** Its log
 shows a one-time code for the first account. If email breaks later,

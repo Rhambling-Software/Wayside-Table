@@ -243,7 +243,9 @@ function AddressModal({ mine, open, onClose, onDone }) {
               : `Wayside Table emails a code to the new address. ${
                   mine.by_provider
                     ? "It also tells the old address, removes your passkeys and signs out your other devices."
-                    : "It also emails the old address a link that can restore it for 7 days."
+                    : mine.restorable
+                      ? "It also emails the old address a link that can restore it for 7 days."
+                      : "It also tells the old address."
                 }`}
           </p>
           <Field

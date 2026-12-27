@@ -156,6 +156,15 @@ async def charge(address: str, source: str, server_limit: int) -> None:
     await _count(f"{_PREFIX}server", server_limit, SERVER_WINDOW_SECONDS, "server")
 
 
+async def charge_to_confirm(user_id: str) -> None:
+    """Count a code for someone signed in, to their own address. It has a count
+    of its own: strangers asking for codes to the same address, or using up the
+    server's, must not keep someone from securing their account."""
+    for limit, window in ADDRESS_LIMITS:
+        key = f"{_PREFIX}confirm:{window}:{user_id}"
+        await _count(key, limit, window, "address")
+
+
 async def keep(old_browser: str | None, asked: Asked) -> str:
     """Keep what a browser asked for, in place of what it asked for before.
     Returns its new cookie."""
@@ -210,9 +219,13 @@ async def use(
             if tried == TRIES:
                 raise CodeGone(tried_out=True)
             raise CodeWrong(TRIES - tried)
-        # Whoever deletes it has used it; a second request at the same moment
-        # finds nothing to delete.
-        if not await r.delete(_browser_key(browser)):
+        # The first to count it has used it. A second request at the same moment
+        # hasn't, and nor has another browser given the same waiting code.
+        used_key = f"{_PREFIX}used:{asked.code_id}"
+        used = await r.incrby(used_key, 1)
+        await r.expire(used_key, 2 * CODE_SECONDS)
+        await r.delete(_browser_key(browser))
+        if used > 1:
             raise CodeGone()
         await r.delete(_waiting_key(asked.address))
     return asked
