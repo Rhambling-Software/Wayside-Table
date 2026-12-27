@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Wayside Table — page history</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.shot--page.shot--short .app { height: 780px; overflow: hidden; }
+.artimg { margin: 0; display: grid; gap: var(--sp-1); }
+.artimg__pic { aspect-ratio: 4 / 3; border-radius: var(--r-3); border: 1px solid var(--rule); display: grid; place-items: center;
+  background: linear-gradient(160deg, var(--accent-soft), var(--paper-sunk)); font: 600 3.5rem/1 var(--serif); color: var(--accent-ink); }
+.artimg figcaption { font-size: var(--step--1); }
+.wfig { margin: var(--sp-4) 0; max-width: 22rem; }
+.wfig .artimg__pic { aspect-ratio: 16 / 9; font-size: 2.5rem; }
+.wfig figcaption { margin-top: var(--sp-1); font-size: var(--step--1); color: var(--ink-soft); font-style: italic; }
+.pstack .artimg__pic { aspect-ratio: 16 / 7; font-size: 2.5rem; }
+.artimg--add { width: 100%; min-height: 6rem; display: flex; align-items: center; justify-content: center; gap: .35rem; cursor: pointer;
+  border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); background: none; color: var(--ink-soft); font: 600 var(--step--1)/1 var(--sans); }
+.refs { list-style: none; counter-reset: ref; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.refs li { counter-increment: ref; display: grid; grid-template-columns: 1.6rem 1.1rem minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; }
+.refs li::before { content: counter(ref) "."; font: 600 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.refs__ext { text-align: center; color: var(--ink-soft); }
+.fnref { font: 600 .7em/1 var(--mono); color: var(--accent); margin-left: .1em; }
+.privblock .qbw-gm__label { text-transform: none; letter-spacing: 0; }
+.mirror__row { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--step--1); margin-top: var(--sp-2); }
+.custody { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.custody li { display: flex; gap: var(--sp-3); align-items: baseline; }
+.sg { display: grid; gap: var(--sp-3); justify-items: center; font-size: var(--step--1); }
+.sg__row { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: center; position: relative; padding-top: var(--sp-3); border-top: 1px solid var(--rule-strong); }
+.sg__box { display: grid; gap: .15rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); text-align: center; }
+.sg__box--me { border-color: var(--accent); background: var(--accent-soft); }
+.sg__box--rival { border-color: var(--warn); }
+.sg__box--ally { border-color: var(--good); }
+.sg__rel { font: 600 .65rem/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.hcstill { position: static; animation: none; max-width: 22rem; margin: 0 auto; }
+.owners { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.owner { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.owner__who { flex: 1 1 12rem; display: grid; gap: .1rem; }
+.owner__who .faint { font-size: var(--step--1); }
+.field--sm { width: auto; padding: .3rem .5rem; font-size: var(--step--1); }
+.drop { display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.drop .artimg__pic { width: 9rem; font-size: 2.5rem; }
+.vers { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.ver { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.ver + .ver { border-top: 1px solid var(--rule); }
+.ver__pick { padding-top: .2rem; }
+.ver__main { flex: 1; min-width: 0; display: grid; gap: .2rem; }
+.ver__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.ver__prev { font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp__h { font-size: var(--step--1); margin-bottom: var(--sp-2); }
+.cmp__l { margin: 0; padding: .2rem .4rem; border-radius: var(--r-1); font-size: var(--step--1); }
+.cmp__l--del { background: var(--warn-soft); text-decoration: line-through; }
+.cmp__l--ins { background: var(--good-soft, var(--accent-soft)); }
+.bedlabel { display: block; padding: var(--sp-3) var(--sp-5) 0; font: 600 var(--step--1)/1 var(--sans); color: var(--ink-soft); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+.panelbed .menu { position: static; width: 100%; max-width: 22rem; margin: 0 auto; box-shadow: none; }
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+.typemap { border-collapse: collapse; font-size: var(--step--1); margin: var(--sp-2) 0 0; }
+.typemap th, .typemap td { text-align: left; padding: .35rem var(--sp-3) .35rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.typemap th { font-weight: 600; white-space: nowrap; }
+
+/* ── Page history (#1825) ─────────────────────────────────────────────── */
+.vlist { list-style: none; margin: var(--sp-3) 0 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.vlist li { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.vlist li + li { border-top: 1px solid var(--rule); }
+.vlist__main { flex: 1 1 14rem; min-width: 0; display: grid; gap: .2rem; }
+.vlist__top { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
+.vlist__what { font-size: var(--step--1); color: var(--ink-soft); }
+.vlist__acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.vbar { border: 1px solid var(--rule-strong); border-left: 4px solid var(--accent); border-radius: var(--r-2); background: var(--accent-soft); padding: var(--sp-3) var(--sp-4); display: grid; gap: var(--sp-2); margin: var(--sp-4) 0; }
+.vbar__t { font-weight: 600; }
+.vbar__row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.vbar__row .end { margin-left: auto; display: flex; gap: var(--sp-2); }
+.vread { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: var(--sp-5); align-items: start; }
+.shot--phone .vread, .narrow .vread { grid-template-columns: minmax(0, 1fr); }
+.vtl { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.pickers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); margin: var(--sp-4) 0 var(--sp-2); }
+.shot--phone .pickers { grid-template-columns: minmax(0, 1fr); }
+.pickers label { display: grid; gap: .3rem; font: 600 var(--step--1)/1.2 var(--sans); min-width: 0; }
+.pickers select { width: 100%; }
+.dkey { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); color: var(--ink-soft); margin: 0 0 var(--sp-3); }
+.dsec { margin-top: var(--sp-5); }
+.dsec h2 { font-size: var(--step-1); margin: 0 0 var(--sp-2); }
+.dl { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-1); }
+.dl + .dl { margin-top: var(--sp-1); }
+.dl__k { font: 600 var(--step--1)/1.6 var(--sans); color: var(--ink-soft); }
+.dl__t { min-width: 0; overflow-wrap: anywhere; line-height: 1.6; }
+.dl--ins { background: var(--good-soft, var(--accent-soft)); } .dl--del { background: var(--warn-soft); } .dl--mod { background: var(--paper-sunk); }
+.dl--gm { box-shadow: inset 3px 0 0 var(--gm, var(--accent)); }
+.shot--phone .dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+ins.w { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; background: var(--good-soft, var(--accent-soft)); font-weight: 600; }
+del.w { text-decoration: line-through; background: var(--warn-soft); }
+.dfold { width: 100%; text-align: left; padding: var(--sp-2) var(--sp-3); margin: var(--sp-1) 0; border: 1px dashed var(--rule-strong); border-radius: var(--r-1); background: none; color: var(--ink-soft); font: var(--step--1)/1.3 var(--sans); cursor: pointer; }
+.wt { width: 100%; max-width: 70rem; border-collapse: collapse; font-size: var(--step--1); }
+.wt th, .wt td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div><span class="label">Wayside Table · v5.6.0 · page history (#1825)</span><h1>Page history</h1></div>
+    <div class="themebar" role="group" aria-label="Page theme"><span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button></div>
+  </header>
+  <p class="intro">A wiki page’s History: read any old version as the page it was, see what changed between any two, and
+    restore one after seeing what it would change. Today each version is one line of plain text and a “Put back” button.</p>
+  <p class="intro">Reviewer’s note: the comparisons on this page are worked out by a real comparison of the sample versions,
+    not drawn by hand. Dana is the GM; Priya is a player who may edit this page.</p>
+  <nav class="jump" aria-label="Sections"><a href="#list">The list</a><a href="#read">Reading a version</a><a href="#compare">Comparing</a>
+    <a href="#restore">Restoring</a><a href="#player">What a player sees</a><a href="#phone">On a phone</a><a href="#states">Other states</a><a href="#words">The word “Restore”</a><a href="#open">To decide</a></nav>
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+</div>
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
+<script src="shared/shell.js"></script>
+<script src="shared/talk.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB, W = window.QBW;
+
+/* The Contents, as lanes 1, 2 and 6a left it. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', viewer === 'player' ? 2 : 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', viewer === 'player' ? null : 2, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+const wikiCrumb = (...parts) => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Wiki</span>${parts.filter(Boolean).map(p => `<span>›</span><span>${esc(p)}</span>`).join('')}`;
+function appPage(o, doc) {
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? (o.where || 'Wiki') : (o.crumb || wikiCrumb(...(o.parts || []))));
+  window.QBS.config.sections = sectionsFor(o.viewer === 'player' ? 'player' : 'gm');
+  if (o.phone) {
+    const sh = o.sheet ? sheet(o.active || 'wiki', o).replace(' hidden>', '>') : '';
+    return `<div class="app" style="position: relative">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${sh}</div>`;
+  }
+  const r = rail(o.active || 'wiki', o);
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const menuBed = inner => `<div class="panelbed panelbed--full">${inner}</div>`;
+const spin = t => `<p class="save"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+const DANA = QB.gm.name;
+const SECTIONS = [];
+
+/* ── The wiki's furniture (Design A's, as look.html ported it) ─────────── */
+const WIKI_GROUPS = ['People', 'Places', 'Groups', 'Things', 'Events', 'Lore', 'Quests'];
+const KIND_GROUPS = new Set(['people', 'places', 'groups', 'things', 'events', 'lore']);
+const GROUP_ICON = { People: 'people', Places: 'places', Groups: 'groups', Things: 'things', Events: 'events', Lore: 'lore', Quests: 'quests' };
+const GROUP_LEAD = {
+  People: 'Everyone the party has met, travelled with, or only heard of.', Places: 'Towns and roads, and the places under them.',
+  Groups: 'Companies, offices and families, and how the party stands with each.', Things: 'What the party carries, has found, or is looking for.',
+  Events: 'What happened, by both clocks: when it happened, and when you learned it.', Lore: 'Handouts, creatures, and what the party has read.',
+};
+const ONE = { People: 'person', Places: 'place', Groups: 'group', Things: 'thing', Events: 'event', Lore: 'page' };
+/* The thirteen built types (WK-119 to WK-131), and the group each sorts into. */
+const TYPE_GROUP = [['People', 'Player character, NPC, Deity'], ['Places', 'Settlement, Country, Geography'],
+  ['Groups', 'Organization, Business'], ['Things', 'Artifact'], ['Events', 'Historical event'], ['Lore', 'Creature, Concept, Document']];
+const artVis = a => a.handout ? (a.handout.reveal ? (a.handout.reveal.to === 'everyone' ? 'all' : { only: a.handout.reveal.to }) : 'gm') : (a.vis || 'all');
+const isGM = st => st.viewer !== 'player';
+const wo = (st, extra) => Object.assign({ view: isGM(st) ? 'gm' : 'player', viewer: st.wviewer || 'Ossian Vale', compact: !!st.phone, idPrefix: st.idp }, extra || {});
+const sees = (a, st) => !!a && W.can(artVis(a), wo(st));
+const wsec = (label, html, head) => `<section class="sec"><div class="sec__head"><h2>${label}</h2>${head || ''}</div>${html}</section>`;
+const GM = { viewer: 'gm', idp: 'g' }, PRIYA = { viewer: 'player', wviewer: 'Ossian Vale', idp: 'p' };
+const st = (base, extra) => Object.assign({}, base, extra || {});
+
+function artTabs(active, o) {
+  o = o || {};
+  const tab = (k, t) => `<button type="button" class="tabs__btn" role="tab" aria-selected="${active === k}">${t}</button>`;
+  return `<div class="row-wrap" style="margin-top: var(--sp-4); align-items: center">
+    <div class="tabs" role="tablist" style="flex: 1; margin: 0">${tab('read', 'Read')}${tab('talk', `Talk${o.talk ? ` <span class="tabs__n">${o.talk}</span>` : ''}`)}${o.history === false ? '' : tab('history', 'History')}</div>
+    ${o.edit ? b(`${ic('edit')} Edit`) : ''}${o.more ? b(`${ic('more')} More`, { ghost: true }) : ''}</div>`;
+}
+
+/* ══ The sample page's versions ═════════════════════════════════════════ */
+const P1 = 'Odile Marsh is a surveyor for the [[Tidewatch Company]]. She came to [[Lowmoor]] to take a statement about the charter.';
+const P2 = 'She is polite, thorough, and writes down more than she is asked to.';
+const P3 = 'She keeps a room above the counting-house and is seldom in it.';
+const P4 = 'Her maps of the coast are the best anyone has made, and she knows it.';
+const GMP = 'She will not fight. If the party refuses her, she files a warrant naming all five of them.';
+const T1 = { when: '6 Seedmonth 812', t: 'Takes Bastian’s statement at Lowmoor.' };
+const T2 = { when: '29 Rainmonth 812', t: 'Seen on the coast road with two armed clerks.' };
+const V = [
+  { id: 'v5', when: 'Tue, Sep 16, 21:40', who: 'Dana', gm: true, name: 'Odile Marsh', facts: [['Attitude to party', 'Wary'], ['Last seen', 'Session 13, the coast road'], ['Works for', 'Tidewatch Company']],
+    text: [P1, P2, 'In Session 13 she was seen on the coast road with two armed clerks, walking north.', P3, P4, 'She signs her name with a small wren, never the full key.', { gm: GMP }], tl: [T1, T2] },
+  { id: 'v4', when: 'Mon, Sep 8, 23:05', who: 'Marcus', name: 'Odile Marsh', facts: [['Attitude to party', 'Wary'], ['Last seen', 'Session 13, the coast road'], ['Works for', 'Tidewatch Company']],
+    text: [P1, P2, 'In Session 13 she was seen on the coast road with two armed clerks, walking north.', P3, P4, 'She signs her name with a small wren, never the full key.'], tl: [T1, T2] },
+  { id: 'v3', when: 'Mon, Aug 25, 22:30', who: 'Tomás', name: 'Odile Marsh', facts: [['Attitude to party', 'Friendly'], ['Works for', 'Tidewatch Company']],
+    text: [P1, P2, 'She works alone.', P3, P4, 'She signs her name with a small wren, never the full key.'], tl: [T1] },
+  { id: 'v2', when: 'Mon, Jul 14, 20:02', who: 'Dana', name: 'Odile Marsh', facts: [['Attitude to party', 'Friendly'], ['Works for', 'Tidewatch Company']],
+    text: [P1, P2, 'She works alone.', P3, P4, 'She signs her name with a key.'], tl: [T1] },
+  { id: 'v1', when: 'Mon, Jul 7, 22:48', who: 'Dana', first: true, name: 'Surveyor Marsh', facts: [['Works for', 'Tidewatch Company']],
+    text: [P1, P2, 'She works alone.'], tl: [] },
+];
+const TZ = ' EDT';
+const byId = id => V.find(v => v.id === id);
+const plain = p => (p.gm || p).replace(/\[\[([^\]|]+)\|?([^\]]*)\]\]/g, (m, a, t) => t || a);
+/* A player's copy: GM blocks gone, before anything is compared. */
+const copyFor = (v, gm) => gm ? v : Object.assign({}, v, { text: v.text.filter(p => !p.gm) });
+
+/* ── The comparison: whole paragraphs first, then words inside a changed one. */
+function lcs(a, b, eq) {
+  const n = a.length, m = b.length, d = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) d[i][j] = eq(a[i], b[j]) ? d[i + 1][j + 1] + 1 : Math.max(d[i + 1][j], d[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && eq(a[i], b[j])) { out.push(['same', a[i], b[j]]); i++; j++; }
+    else if (i < n && (j >= m || d[i + 1][j] >= d[i][j + 1])) out.push(['del', a[i++]]);
+    else out.push(['ins', null, b[j++]]);
+  }
+  return out;
+}
+const wordsOf = t => t.split(/(\s+)/).filter(x => x.trim());
+const alike = (a, b) => { const A = wordsOf(a), B = wordsOf(b); return lcs(A, B, (x, y) => x === y).filter(x => x[0] === 'same').length / Math.max(A.length, B.length); };
+function wordDiff(a, b) {
+  const runs = [];
+  lcs(wordsOf(a), wordsOf(b), (x, y) => x === y).forEach(([k, x, y]) => { const w = k === 'ins' ? y : x, l = runs[runs.length - 1]; if (l && l[0] === k) l[1].push(w); else runs.push([k, [w]]); });
+  return runs.map(([k, ws]) => { const t = esc(ws.join(' ')); return k === 'same' ? t : k === 'ins' ? `<ins class="w"><span class="vh">added: </span>${t}</ins>` : `<del class="w"><span class="vh">removed: </span>${t}</del>`; }).join(' ');
+}
+function paraDiff(A, B) {
+  const ops = lcs(A, B, (x, y) => plain(x) === plain(y) && !!x.gm === !!y.gm), out = [];
+  for (let i = 0; i < ops.length; i++) {
+    const [k, x, y] = ops[i], nx = ops[i + 1];
+    if (k === 'del' && nx && nx[0] === 'ins' && !!x.gm === !!nx[2].gm && alike(plain(x), plain(nx[2])) > .45) { out.push(['mod', x, nx[2]]); i++; }
+    else out.push([k, x, y]);
+  }
+  return out;
+}
+const dl = (k, inner, gm) => `<div class="dl dl--${k}${gm ? ' dl--gm' : ''}"><span class="dl__k">${{ ins: '+ Added', del: '− Removed', mod: '± Changed' }[k]}</span><span class="dl__t">${gm ? '<span class="qbw-gmtag">GMs only</span> ' : ''}${inner}</span></div>`;
+function diffText(A, B) {
+  const ops = paraDiff(A, B); let out = '', same = 0;
+  const flush = () => { if (same) out += `<button type="button" class="dfold" aria-expanded="false">▸ ${same} unchanged paragraph${same === 1 ? '' : 's'}</button>`; same = 0; };
+  ops.forEach(([k, x, y]) => {
+    if (k === 'same') { same++; return; }
+    flush();
+    if (k === 'mod') out += dl('mod', wordDiff(plain(x), plain(y)), x.gm);
+    else { const p = k === 'ins' ? y : x; out += dl(k, esc(plain(p)), p.gm); }
+  });
+  flush(); return out;
+}
+function diffFacts(a, b) {
+  const A = new Map(a), B = new Map(b); let out = '';
+  new Set([...A.keys(), ...B.keys()]).forEach(k => {
+    if (A.get(k) === B.get(k)) return;
+    const l = `<b>${esc(k)}:</b> `;
+    if (!A.has(k)) out += dl('ins', l + esc(B.get(k))); else if (!B.has(k)) out += dl('del', l + esc(A.get(k)));
+    else out += dl('mod', l + `<del class="w"><span class="vh">removed: </span>${esc(A.get(k))}</del> <ins class="w"><span class="vh">added: </span>${esc(B.get(k))}</ins>`);
+  });
+  return out;
+}
+const diffTl = (a, b) => lcs(a, b, (x, y) => x.t === y.t && x.when === y.when).filter(o => o[0] !== 'same').map(([k, x, y]) => { const e = k === 'ins' ? y : x; return dl(k, `<b>${esc(e.when)}</b> ${esc(e.t)}`); }).join('');
+/* The list's line, worked out by the same comparison with the version before. */
+function whatChanged(v, gm) {
+  if (v.first) return 'First version';
+  const list = V.filter(x => gm || !x.gm), old = copyFor(list[list.indexOf(v) + 1], gm), now = copyFor(v, gm), bits = [];
+  if (old.name !== now.name) bits.push(`Renamed from “${old.name}”`);
+  const c = { ins: 0, del: 0, mod: 0 }; paraDiff(old.text, now.text).forEach(o => { if (o[0] in c) c[o[0]]++; });
+  const n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'}`;
+  if (c.ins) bits.push(`${n(c.ins, 'paragraph')} added`); if (c.del) bits.push(`${n(c.del, 'paragraph')} removed`); if (c.mod) bits.push(`${n(c.mod, 'paragraph')} changed`);
+  const f = (diffFacts(old.facts, now.facts).match(/class="dl /g) || []).length; if (f) bits.push(`${n(f, 'fact')} changed`);
+  const t = (diffTl(old.tl, now.tl).match(/class="dl /g) || []).length; if (t) bits.push(`${n(t, 'timeline event')} changed`);
+  return bits.join(' · ');
+}
+
+/* ── The screens ───────────────────────────────────────────────────────── */
+const headOf = (s) => `${W.articleHead('odile-marsh', wo(s))}${artTabs('history', { talk: 1, edit: !s.phone, more: isGM(s) && !s.phone })}`;
+function listDoc(s, o) {
+  o = o || {}; const gm = isGM(s), list = V.filter(v => gm || !v.gm);
+  if (o.body) return `<div class="doc">${headOf(s)}<div style="margin-top: var(--sp-4)">${o.body}</div></div>`;
+  const restored = o.restored ? `<li><span class="vlist__main"><span class="vlist__top"><b>Today, 19:20${TZ}</b><span class="faint">· Dana</span><span class="chip">Now</span></span><span class="vlist__what">Restored the version from Mon, Aug 25, 22:30${TZ}</span></span><span class="vlist__acts">${b('See changes')}</span></li>` : '';
+  const rows = list.map((v, i) => `<li${v.gm ? ' class="qbw-gmrow"' : ''}><span class="vlist__main"><span class="vlist__top"><b>${v.when}${TZ}</b><span class="faint">· ${esc(v.who)}</span>${i === 0 && !o.restored ? '<span class="chip">Now</span>' : ''}${v.gm ? '<span class="qbw-gmtag">GMs only</span>' : ''}</span>
+      <span class="vlist__what">${esc(whatChanged(v, gm))}</span></span>
+      <span class="vlist__acts">${v.first ? '' : b('See changes')}${i === 0 && !o.restored ? '' : b('Read')}</span></li>`).join('');
+  return `<div class="doc">${headOf(s)}${o.restored ? `<div style="margin-top: var(--sp-4)">${quiet(`Restored the version from Mon, Aug 25, 22:30${TZ}`, 'The page as it was before is kept in this list.', b('Undo'))}</div>` : ''}
+    <div class="spread" style="flex-wrap: wrap; margin-top: var(--sp-4); align-items: center"><span class="faint">${list.length + (o.restored ? 1 : 0)} versions, newest first</span>${b('Compare two versions')}</div><ul class="vlist">${restored}${rows}</ul></div>`;
+}
+function readDoc(s, id, o) {
+  o = o || {}; const gm = isGM(s), v = copyFor(byId(id), gm), ow = wo(s), older = !v.first;
+  const text = v.text.map(p => p.gm ? `<div class="qbw-gm"><span class="qbw-gm__label">GMs only</span>${W.md(p.gm, ow)}</div>` : W.md(p, ow)).join('');
+  const box = `<aside class="qbw qbw-info"><div class="qbw-info__title">${esc(v.name)}</div><dl style="margin: 0">${v.facts.map(([k, x]) => `<div class="qbw-info__row"><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl></aside>`;
+  return `<div class="doc"><div class="leafbar"><button type="button" class="btn btn--ghost btn--sm leafbar__back">‹ History</button></div>
+    <div class="vbar" role="note"><span class="vbar__t">You’re reading an old version: ${v.when}${TZ}, by ${esc(v.who)}</span>
+      <div class="vbar__row">${b('Compare with now', { primary: true })}${o.noRestore ? '' : b('Restore this version')}<span class="end">${b('‹ Older', { ghost: true, disabled: !older })}${b('Newer ›', { ghost: true })}</span></div></div>
+    <h1>${esc(v.name)}</h1>
+    <div class="vread" style="margin-top: var(--sp-4)"><div>${text}
+      ${v.tl.length ? wsec('Timeline', `<ul class="vtl">${v.tl.map(e => `<li><b>${esc(e.when)}</b> ${esc(e.t)}</li>`).join('')}</ul>`) : ''}</div>${box}</div></div>`;
+}
+function compareDoc(s, from, to, o) {
+  o = o || {}; const gm = isGM(s), list = V.filter(v => gm || !v.gm), A = copyFor(byId(from), gm), B = copyFor(byId(to), gm);
+  const opts = sel => list.map((v, i) => `<option${v.id === sel ? ' selected' : ''}>${i === 0 ? 'Now: ' : ''}${v.when}${TZ}, ${esc(v.who)}</option>`).join('');
+  const secs = [['Name', A.name !== B.name ? dl('mod', `<del class="w"><span class="vh">removed: </span>${esc(A.name)}</del> <ins class="w"><span class="vh">added: </span>${esc(B.name)}</ins>`) : ''],
+    ['Text', (t => /class="dl /.test(t) ? t : '')(diffText(A.text, B.text))], ['Facts', diffFacts(A.facts, B.facts)], ['Timeline', diffTl(A.tl, B.tl)]].filter(x => x[1]);
+  const k = `${s.idp}${from}${to}${s.phone ? 'm' : ''}`;
+  return `<div class="doc"><div class="leafbar"><button type="button" class="btn btn--ghost btn--sm leafbar__back">‹ History</button></div>
+    <h1>Changes to ${esc(list[0].name)}</h1>
+    <div class="pickers"><label for="a${k}">From<select class="field" id="a${k}">${opts(from)}</select></label><label for="b${k}">To<select class="field" id="b${k}">${opts(to)}</select></label></div>
+    ${secs.length ? `<p class="dkey"><span><del class="w">Struck through</del> was removed</span><span><ins class="w">Underlined</ins> was added</span></p>` : ''}
+    ${o.noRestore || !secs.length ? '' : `<div class="row-wrap">${b(`Restore ${A.when}${TZ}`)}${b('Read it', { ghost: true })}</div>`}
+    ${secs.length ? secs.map(([t, h]) => `<section class="dsec"><h2>${t}</h2>${h}</section>`).join('') : `<p style="margin-top: var(--sp-4)">These two versions are the same.</p>`}</div>`;
+}
+const flat = h => docBed(h.replace('<div class="doc">', '<div>'));
+const PHONE = st(GM, { phone: true, idp: 'gp' });
+const phone = doc => appPage({ viewer: 'gm', phone: true, active: 'w-People', where: 'History' }, doc);
+const screen = (id, t, cap, html) => SECTIONS.push(`<section class="screen" id="${id}"><div class="screen__head"><h2>${t}</h2></div>${cap ? `<p class="screen__cap">${cap}</p>` : ''}${html}</section>`);
+
+screen('list', 'The list', 'Each row says when, who, and what changed, worked out from the versions themselves. “See changes” compares a version with the one before it. “Read” opens it.',
+  `<div class="grid grid--full">${shot('The GM', '', appPage({ viewer: 'gm', active: 'w-People', parts: ['People', 'Odile Marsh', 'History'] }, listDoc(GM)), 'shot--page')}</div>`);
+screen('read', 'Reading a version', 'The page as it was: name, text, facts and timeline. The bar at the top says it’s old, and steps to the version before or after.',
+  `<div class="grid grid--full">${shot('Monday, August 25', '', flat(readDoc(GM, 'v3')))}</div>`);
+screen('compare', 'Comparing', 'One column, so it reads the same on a phone. Every change carries a word (Added, Removed, Changed) and a mark, never color alone. Paragraphs that didn’t change fold away and open on a press. Either list picks any version.',
+  `<div class="grid grid--full">${shot('An old version with the page now', 'From “Compare with now”.', flat(compareDoc(GM, 'v3', 'v5')))}</div>
+   <div class="grid grid--pair">${shot('What one save changed', 'From “See changes” on Dana’s July 14 row.', flat(compareDoc(GM, 'v1', 'v2')))}${shot('Changed words', 'When most of a paragraph stays, only the words that changed are marked.', flat(compareDoc(GM, 'v2', 'v3')))}${shot('Two versions with no difference', '', flat(compareDoc(GM, 'v4', 'v4')))}</div>`);
+screen('restore', 'Restoring', 'Restore is offered while reading a version or comparing it, not from the list, so you’ve seen it first. It takes effect at once and can be undone, with no question first (D12).',
+  `<div class="grid grid--full">${shot('Just restored', '', flat(listDoc(GM, { restored: true })))}</div>`);
+screen('player', 'What a player sees', 'Priya’s History has 4 versions, not 5: Dana’s last save changed only a GMs-only block. GM text is taken out before two versions are compared, so a comparison can’t show it or hint at it. As today, a player restores only on their own character’s page.',
+  `<div class="grid grid--pair">${shot('Her list', '', flat(listDoc(PRIYA)))}${shot('Her comparison', '', flat(compareDoc(PRIYA, 'v3', 'v4', { noRestore: true })))}</div>`);
+screen('phone', 'On a phone', '', `<div class="grid">${shot('The list', '', phone(listDoc(PHONE)), 'shot--phone')}${shot('Reading', '', phone(readDoc(PHONE, 'v3')), 'shot--phone')}${shot('Comparing', '', phone(compareDoc(PHONE, 'v3', 'v5')), 'shot--phone')}</div>`);
+screen('states', 'Other states', '', `<div class="grid">
+  ${shot('Loading', '', flat(listDoc(GM, { body: spin('Loading the history…') })))}
+  ${shot('The list didn’t load', '', flat(listDoc(GM, { body: warn('Wayside Table couldn’t load the history', 'The page is unchanged.', b('Try again')) })))}
+  ${shot('Only one version', '', flat(listDoc(GM, { body: '<p class="muted">Nobody has changed this page since Dana wrote it on Mon, Jul 7.</p>' })))}
+  ${shot('The restore failed', 'Someone else saved the page in the meantime.', docBed(warn('Wayside Table couldn’t restore that version', 'Marcus changed the page while you were reading. Compare again, then restore.', b('Compare with now'))))}
+</div>`);
+screen('words', 'The word “Restore”', 'You asked for “Put back” to become “Restore”. It’s used in more places than page history, so the same word goes everywhere the same thing happens.',
+  `<table class="wt"><thead><tr><th>Where</th><th>Today</th><th>Becomes</th></tr></thead><tbody>
+  <tr><td>Page, summary, transcript and sheet versions</td><td>Put back, Put this one back</td><td><b>Restore this version</b></td></tr>
+  <tr><td>Anything in the trash: pages, audio, discussions, maps, campaigns</td><td>Put it back</td><td><b>Restore</b></td></tr>
+  <tr><td>Said afterwards</td><td>Put back by Dana</td><td><b>Restored by Dana</b></td></tr>
+  <tr><td>A canceled session</td><td>Put it back on the calendar</td><td>No change</td></tr>
+  <tr><td>Moving a card on the table</td><td>Esc to put it back</td><td>No change</td></tr></tbody></table>`);
+screen('open', 'To decide', '', `<ul class="prose">
+  <li><b>One column instead of two side by side.</b> The September drawing put the versions side by side. One column marks the changed words themselves and works on a phone. I recommend one column everywhere.</li>
+  <li><b>Restore isn’t in the list.</b> You open or compare a version first. It’s one more press than today, and you always see what you’re restoring.</li>
+  <li><b>Pictures and stat blocks.</b> A version keeps the stat block but not which picture the page had. I suggest the comparison says “The stat block changed” without listing how, and leaves pictures out.</li></ul>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+W.mount(document.querySelector('[data-lane]'));
+})();
+</script>
+</body>
+</html>

@@ -64,6 +64,7 @@ One name per thing, chosen by the owner on 2026-12-19. Use these words and no sy
 | A wiki page | **page** | lore entry, entry |
 | Anything Wayside Table proposes for the GM to accept | **suggestion** | proposal |
 | A campaign put out of use | **archived** ("Archive") | put away |
+| Bringing back an old version, or something from the trash (owner, 2026-12-27) | **Restore** ("Restore this version", "Restored by Dana") | put back |
 
 **The players' own voice is not Wayside Table's.** Table headings that speak as
 the group ("Where we left it", "What we carry") keep their "we"; rule 17 is about
