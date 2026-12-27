@@ -51,14 +51,22 @@ class Session(NamedTuple):
     number: int = 0
     #: When the person last showed who they are here (epoch seconds), or None.
     proved_at: float | None = None
+    #: They did so with the identity provider.
+    by_provider: bool = False
 
 
-async def create_session(user_id: str, number: int = 0, *, proved: bool = False) -> str:
+async def create_session(
+    user_id: str,
+    number: int = 0,
+    *,
+    proved: bool = False,
+    by_provider: bool = False,
+) -> str:
     """Create a new session for user_id.  Returns the opaque session token.
     ``proved``: they have just shown who they are, so they aren't asked for one again
     straight away (#1148)."""
     session_id = secrets.token_urlsafe(32)
-    session = Session(user_id, number, time.time() if proved else None)
+    session = Session(user_id, number, time.time() if proved else None, by_provider)
     payload = json.dumps(session._asdict())
     async with _redis() as r:
         await r.setex(
@@ -89,7 +97,9 @@ async def prove_session(session_id: str) -> None:
     session = await get_session(session_id)
     if session is None:
         return
-    payload = json.dumps(session._replace(proved_at=time.time())._asdict())
+    payload = json.dumps(
+        session._replace(proved_at=time.time(), by_provider=False)._asdict()
+    )
     async with _redis() as r:
         await r.setex(
             f"{_SESSION_PREFIX}{session_id}", settings.session_ttl_seconds, payload
@@ -112,7 +122,7 @@ async def store_pkce_state(
     campaign_invite_code: str = "",
     browser: str = "",
     nonce: str = "",
-    again: bool = False,
+    again_since: float | None = None,
 ) -> None:
     """Store PKCE state with a 10-minute TTL.
 
@@ -122,8 +132,8 @@ async def store_pkce_state(
     is what lets a new player through the registration gate, and the callback
     has no other way to learn which invite they followed. ``browser`` is the
     sign-in cookie of the browser that started this, which the callback must
-    present again. ``nonce`` is what the ID token must carry. ``again``: they are
-    confirming who they are (#1148).
+    present again. ``nonce`` is what the ID token must carry. ``again_since``:
+    they are confirming who they are, and began at this time (#1148).
     """
     payload = json.dumps(
         {
@@ -133,7 +143,7 @@ async def store_pkce_state(
             "campaign_invite_code": campaign_invite_code,
             "browser": browser,
             "nonce": nonce,
-            "again": again,
+            "again_since": again_since,
         }
     )
     async with _redis() as r:

@@ -29,7 +29,7 @@ from app.auth.oidc import (
     generate_state,
     verified_claims,
 )
-from app.auth.dependencies import PROOF_SECONDS, session_user
+from app.auth.dependencies import session_user
 from app.auth.session import (
     DiscordAccount,
     consume_discord_link_token,
@@ -189,16 +189,16 @@ def _sign_in_page(next_url: str | None, invite_code: str | None = None) -> str:
     return f"{settings.app_url}/login" + (f"?{query}" if query else "")
 
 
-def _checked_just_now(claims: dict) -> bool:
-    """Whether the provider checked who this is for this sign-in. One that
-    doesn't say when it did (``auth_time``) is believed: getting through it at
-    all takes more than a copied session."""
+#: How far the provider's clock may be behind this one.
+_CLOCK_SKEW = 60
+
+
+def _checked_since(claims: dict, since: float) -> bool:
+    """Whether the provider says it checked who this is after *since*. One that
+    doesn't say (``auth_time``) may have let through whoever was at a computer
+    already signed in there, so it proves nothing."""
     checked_at = claims.get("auth_time")
-    if checked_at is None:
-        return True
-    if not isinstance(checked_at, (int, float)):
-        return False
-    return time.time() - checked_at <= PROOF_SECONDS
+    return isinstance(checked_at, (int, float)) and checked_at >= since - _CLOCK_SKEW
 
 
 def _error_redirect(message: str) -> RedirectResponse:
@@ -266,7 +266,7 @@ async def login(
         campaign_invite_code=campaign_invite_code,
         browser=browser,
         nonce=nonce,
-        again=again,
+        again_since=time.time() if again else None,
     )
     auth_url = build_authorization_url(
         discovery, state, code_challenge, nonce, again=again
@@ -365,6 +365,15 @@ async def callback(
             "The identity provider returned an invalid token. Please try signing in again."
         )
 
+    # ── 2b. Confirming who they are: the provider must have checked again ──────
+    again_since: float | None = pkce_data.get("again_since")
+    if again_since is not None and not _checked_since(claims, again_since):
+        logger.info("auth_not_checked_again", extra={"ip": _client_ip(request)})
+        return _error_redirect(
+            "Your identity provider didn’t say that it checked who you are again. "
+            "Go back and use a code instead."
+        )
+
     # ── 3. Fetch user profile from provider ───────────────────────────────────
     try:
         userinfo = await fetch_userinfo(discovery, tokens["access_token"])
@@ -460,7 +469,8 @@ async def callback(
     session_id = await create_session(
         str(user.id),
         user.session_number,
-        proved=bool(pkce_data.get("again")) and _checked_just_now(claims),
+        proved=again_since is not None,
+        by_provider=again_since is not None,
     )
 
     # next_url was validated by _safe_next when the sign-in began.

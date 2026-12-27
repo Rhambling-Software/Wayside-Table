@@ -50,8 +50,8 @@ async def priya(db, client):  # noqa: F811
     return user
 
 
-async def sign_in(client, user, *, proved=False):  # noqa: F811
-    session = await create_session(str(user.id), user.session_number, proved=proved)
+async def sign_in(client, user, **proof):  # noqa: F811
+    session = await create_session(str(user.id), user.session_number, **proof)
     use_session(client, session)
 
 
@@ -248,6 +248,8 @@ async def test_the_provider_counts_as_proof(
     db,
     client,  # noqa: F811
     player_user,
+    posted,  # noqa: F811
+    told,
     monkeypatch,
 ):
     """An address someone else added must not lock the owner out of the change."""
@@ -257,6 +259,21 @@ async def test_the_provider_counts_as_proof(
     await sign_in(client, player_user)
     refused = await client.post("/auth/address/code", json={"email": NEW})
     assert refused.json()["ways"] == ["code", "provider"]
+
+    # They take it back, and the address someone else added gets no link.
+    earlier = email_tokens.make_restore_token(
+        player_user.id,
+        "taker.one@example.com",
+        datetime.now(timezone.utc) - timedelta(minutes=1),
+        datetime.now(timezone.utc) + timedelta(days=7),
+    )
+    await sign_in(client, player_user, proved=True, by_provider=True)
+    assert (await change_to(client, posted)).status_code == 200
+    [(to, _, html)] = told
+    assert to == "taker@example.com"
+    assert "/restore-address" not in html
+    back = await client.post("/auth/address/restore", json={"token": earlier})
+    assert back.status_code == 410
 
 
 async def test_what_asks_again(client, priya, gm_user, campaign):  # noqa: F811

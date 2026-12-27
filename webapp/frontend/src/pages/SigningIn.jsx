@@ -88,7 +88,7 @@ function AddressModal({ mine, open, onClose, onDone }) {
           <p>
             {adding
               ? "Wayside Table emails a code to it. After that, you can sign in with a code too."
-              : "Wayside Table emails a code to the new address. It also emails the old address a link that can restore it for 7 days."}
+              : "Wayside Table emails a code to the new address. It also tells the old address."}
           </p>
           <Field
             label={adding ? "Email address" : "New email address"}

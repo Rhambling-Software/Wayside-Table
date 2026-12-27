@@ -92,13 +92,21 @@ def _end_links(user: User, after: float, now: datetime) -> None:
     user.restore_links_ended = [*kept, [after, until]]
 
 
-async def set_by_owner(db: AsyncSession, user: User, address: str) -> list[Notice]:
-    """The person's own change, after a code to the new address was right."""
+async def set_by_owner(
+    db: AsyncSession, user: User, address: str, *, by_provider: bool = False
+) -> list[Notice]:
+    """The person's own change, after a code to the new address was right.
+
+    ``by_provider``: they confirmed who they are with the identity provider, so
+    they may not have the old address. It may be one that somebody else added,
+    so no link gives the account back to it, or to one before it."""
     now = datetime.now(timezone.utc)
     provider_email = user.email
     old = await _set(db, user, address, now)
+    if by_provider:
+        _end_links(user, 0, now)
     if old and old != address:
-        return [_changed(user, old, now, restore=True)]
+        return [_changed(user, old, now, restore=not by_provider)]
     if not old and provider_email and provider_email.lower() != address:
         notice = build_address_added_email(address=address, since=_said(user, now))
         return [(provider_email, notice)]

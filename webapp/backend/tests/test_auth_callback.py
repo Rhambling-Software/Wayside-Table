@@ -797,14 +797,21 @@ async def test_signing_in_again_asks_the_provider_to_check(anon_client, userinfo
     "again, checked_ago, proved",
     [
         (True, 5, True),
-        (True, None, True),  # a provider that doesn't say
-        (True, 3600, False),  # one that was not asked again after all
+        (True, None, False),  # a provider that doesn't say
+        (True, 3600, False),  # one that didn't check again
+        (True, "soon", False),
         (False, 5, False),
     ],
 )
 async def test_what_proves_who_it_is(anon_client, id_token, again, checked_ago, proved):
-    checked = None if checked_ago is None else int(time.time()) - checked_ago
+    checked = checked_ago
+    if isinstance(checked_ago, int):
+        checked = int(time.time()) - checked_ago
     id_token(auth_time=checked)
-    resp = await _callback(anon_client, again=again)
+    resp = await _callback(anon_client, again_since=time.time() if again else None)
+    if again and not proved:
+        assert "use a code instead" in _message(resp)
+        assert "qb_session" not in resp.cookies
+        return
     session = await get_session(resp.cookies["qb_session"])
-    assert (session.proved_at is not None) is proved
+    assert (session.proved_at is not None) is session.by_provider is proved

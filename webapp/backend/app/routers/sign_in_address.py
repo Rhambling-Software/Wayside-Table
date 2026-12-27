@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import codes
 from app.auth.cookies import SESSION_COOKIE, cookie_secure
 from app.auth.dependencies import get_current_user, require_recent_proof
-from app.auth.session import prove_session
+from app.auth.session import get_session, prove_session
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
@@ -180,15 +180,23 @@ async def use_new_address(
     body: CodeIn,
     tell: BackgroundTasks,
     qb_code: str | None = Cookie(default=None, alias=codes.CODE_COOKIE),
+    qb_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HowISignIn:
-    """Sign in with it from now on. The old address is told, with a way back."""
+    """Sign in with it from now on. The old address is told, with a way back
+    unless this person confirmed who they are with the identity provider."""
     email_codes_only()
     asked = await use_code(qb_code, body.code, codes.ADDRESS, str(current_user.id))
+    session = await get_session(qb_session) if qb_session else None
     smtp = await settings_service.get_smtp_config(db)
     try:
-        notices = await sign_in_address.set_by_owner(db, current_user, asked.address)
+        notices = await sign_in_address.set_by_owner(
+            db,
+            current_user,
+            asked.address,
+            by_provider=session is not None and session.by_provider,
+        )
     except sign_in_address.AddressTaken as exc:
         # Said only to someone who has just shown that the address is theirs.
         raise HTTPException(

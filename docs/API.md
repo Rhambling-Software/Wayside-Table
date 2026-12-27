@@ -218,7 +218,7 @@ How the signed-in user signs in.
 
 ### `POST /auth/address/code`, `POST /auth/address`
 
-Sign in with another address from now on, or add a first one. `POST /auth/address/code` with `{"email": "..."}` sends it a code, as `POST /auth/code` does (same limits, same answer and errors). `POST /auth/address` with `{"code": "..."}` uses it, and answers what `GET /auth/address` does. The old address is emailed a link that restores it for 7 days.
+Sign in with another address from now on, or add a first one. `POST /auth/address/code` with `{"email": "..."}` sends it a code, as `POST /auth/code` does (same limits, same answer and errors). `POST /auth/address` with `{"code": "..."}` uses it, and answers what `GET /auth/address` does. The old address is emailed a link that restores it for 7 days, unless this session confirmed with the identity provider.
 
 The first needs a [recent code](#a-recent-code). A code asked for here can't sign anyone in, and only the person who asked can use it.
 
@@ -236,7 +236,7 @@ The link in that email. Needs no session. **Request body:** `{"token": "..."}`. 
 
 ### A recent code
 
-These need a code used in this session in the last 10 minutes: `POST /auth/address/code`, `DELETE /api/me`, `POST /api/campaigns/{id}/ownership/offer`, `POST /api/admin/server-owner/offers` and `PUT /api/admin/users/{id}/sign-in-address`. Without one they answer `403` with `{"detail": "...", "confirm": true, "ways": ["code"], "provider_name": "..."}`. Signing in with a code counts. When `ways` has `provider` too, so does `GET /auth/login?again=true`, which has the identity provider check who it is again. Someone with no sign-in address isn't asked, nor is anyone on a server that doesn't email codes.
+These need a code used in this session in the last 10 minutes: `POST /auth/address/code`, `DELETE /api/me`, `POST /api/campaigns/{id}/ownership/offer`, `POST /api/admin/server-owner/offers` and `PUT /api/admin/users/{id}/sign-in-address`. Without one they answer `403` with `{"detail": "...", "confirm": true, "ways": ["code"], "provider_name": "..."}`. Signing in with a code counts. When `ways` has `provider` too, so does `GET /auth/login?again=true`, which has the identity provider check who it is again. The provider's ID token must then have an `auth_time`. Someone with no sign-in address isn't asked, nor is anyone on a server that doesn't email codes.
 
 - `POST /auth/confirm/code` emails a code to the user's own address (as `POST /auth/code`; `409` if there is none).
 - `POST /auth/confirm` with `{"code": "..."}` answers `204`. Then send the refused request again.
