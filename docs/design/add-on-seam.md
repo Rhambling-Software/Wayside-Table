@@ -66,7 +66,7 @@ A refusal is a 409 with the usual body, and two optional fields:
      "action": {"label": "See options", "href": "/addon/..."}}
 
 The frontend shows `detail` where that action's errors already go, with `action`
-as a link (drawn in step 5, with the pages it leads to). Only a path on the same
+as a link. Only a path on the same
 server is passed on. The app writes none of the words.
 
 **The bot contract doesn't change.** `/record start` already treats a 409 from
@@ -185,11 +185,17 @@ an add-on answers yes to a question it doesn't know.
 The add-on serves a ready-built script and stylesheet from `/api/addon/ui/`. The
 app asks `GET /api/addon` what to show:
 
-    {"pages": [{"slot": "account" | "admin", "path": "...", "label": "..."}], "script": "..."}
+    {"pages": [{"slot": "account" | "admin", "path": "...", "label": "..."}],
+     "script": "...", "style": "..."}
 
 - Pages open at `/addon/*`, inside the app's frame, with a row in the account
   menu or in Admin's list.
-- The app calls the script's `mount(element, {api, navigate, theme})`. The add-on
+- Admin pages are listed only for administrators. The add-on's own routes still
+  check who is asking.
+- The app calls the script's `mount(element, {path, api, navigate, theme})`. It can
+  answer `{update, unmount}`: `update` gets the new values when the page or theme
+  changes (without it the app mounts again), and `unmount` runs on the way out.
+  The contract is written down in `app/addons/pages.py`. The add-on
   brings its own copy of React and uses the app's CSS classes and colors, so the
   pages match without sharing code.
 - It comes from the same address, so the content security policy doesn't change.

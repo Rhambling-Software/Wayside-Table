@@ -3605,6 +3605,9 @@ _Today:_ WikiArticle version history
 | IS-574 | Sign in with a passkey (#1148, D421): the button, and the browser’s own offer in the address box | public | #1148; `Login.jsx`; `routers/passkeys.py` | on the sign-in page, over HTTPS, on a server that emails codes · also: PUB-1 |
 | IS-575 | Add a passkey (#1148, D421): offered once after signing in with a code, on a device that can hold one | everyone, once | #1148; `Login.jsx` `OfferStep` | before the page they were going to |
 | IS-576 | Profile → Signing in → Passkeys (#1148, D421): the list, adding, renaming and removing | everyone, their own account | #1148; `SigningIn.jsx`; `src/passkeys.js` | in Profile · also: HOME-5 |
+| IS-577 | An add-on’s own pages (#1143, D420): rows in the account menu and the phone’s Contents, and a group in Admin | everyone; administrators for Admin’s | #1143; `AppFrame.jsx`, `useContents.js`, `AdminIndex.jsx`; `routers/addon.py` | only on a server with an add-on that has pages |
+| IS-578 | `/addon/*` (#1143, D420): the box the add-on draws in, with loading, “couldn’t load” and Try again | as the page’s slot | #1143; `Addon.jsx`; `app/addons/pages.py` | inside the app’s frame |
+| IS-579 | The link an add-on puts beside a refusal (#1143, D420) | whoever was refused | #1143; `refusalAction.js` | in `InlineError` and `Banner`, wherever the refusal is shown |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

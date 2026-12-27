@@ -35,6 +35,7 @@ const api = vi.hoisted(() => ({
   markRead: vi.fn(),
   markAllRead: vi.fn(),
   fetchMyPlan: vi.fn(),
+  fetchAddon: vi.fn(),
   fetchTalkCounts: vi.fn(),
   countLoreProposals: vi.fn(),
   fetchLoreSuggestions: vi.fn(),
@@ -89,6 +90,7 @@ vi.mock("../api/notifications.js", () => ({
   markAllRead: api.markAllRead,
 }));
 vi.mock("../api/plan.js", () => ({ fetchMyPlan: api.fetchMyPlan }));
+vi.mock("../api/addon.js", () => ({ fetchAddon: api.fetchAddon }));
 // The real rules for which writes and reads move the Talk counts (lane 7).
 vi.mock("../api/discussions.js", async () => {
   const real = await vi.importActual("../api/discussions.js");
@@ -274,6 +276,7 @@ beforeEach(() => {
   api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
   // What every instance answers today (#642, D49).
   api.fetchMyPlan.mockResolvedValue({ hosted: false });
+  api.fetchAddon.mockResolvedValue({ pages: [] });
   api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: null });
   api.countLoreProposals.mockResolvedValue({ items: [], total: 0 });
   api.fetchLoreSuggestions.mockResolvedValue([]);
@@ -1983,6 +1986,29 @@ describe("the You group", () => {
       "aria-current",
       "location",
     );
+  });
+});
+
+describe("an add-on's pages (#1143)", () => {
+  it("are in the account menu, and in the phone's sheet", async () => {
+    api.fetchAddon.mockResolvedValue({
+      pages: [
+        { slot: "account", path: "things", label: "Your things" },
+        { slot: "admin", path: "all-things", label: "Everyone’s things" },
+      ],
+    });
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    await user.click(screen.getByRole("button", { name: "Contents" }));
+    const sheet = screen.getAllByRole("navigation", { name: "Contents" })[1];
+    expect(await within(sheet).findByRole("link", { name: "Your things" })).toHaveAttribute("href", "/addon/things");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Your account" }));
+    const menu = await screen.findByRole("menu", { name: "Account" });
+    expect(within(menu).getByRole("menuitem", { name: "Your things" })).toHaveAttribute("href", "/addon/things");
+    expect(within(menu).queryByRole("menuitem", { name: "Everyone’s things" })).toBeNull();
   });
 });
 

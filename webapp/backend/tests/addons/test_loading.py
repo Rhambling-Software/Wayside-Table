@@ -21,6 +21,7 @@ NAMES = (
     "wrong_version",
     "misnamed_schedule",
     "misnamed_job",
+    "no_script",
     "crashes",
     "not_an_addon",
 )
@@ -82,6 +83,7 @@ def test_a_named_add_on_is_loaded_once(installed, monkeypatch):
         ("nothing-here", "no installed package has that name"),
         ("wrong_version", "is for add-on version"),
         ("misnamed_schedule", "must start with 'addon.'"),
+        ("no_script", "there is no file"),
         ("crashes", "failed to load: KeyError('no key')"),
         ("not_an_addon", "didn't return"),
     ],
@@ -109,6 +111,29 @@ def test_the_web_process_serves_its_routes(installed):
         installed,
     )
     assert "from the add-on" in ended.stdout, ended.stderr
+
+
+def test_the_web_process_serves_its_pages(installed):
+    ended = start(
+        "from fastapi.testclient import TestClient\n"
+        "from app.addons import current\n"
+        "from app.main import app\n"
+        "script = current().pages.shown_to(is_admin=False)['script']\n"
+        "got = TestClient(app).get(script)\n"
+        "print(got.status_code, got.headers['content-type'],\n"
+        "      got.headers['cache-control'], 'export function mount' in got.text)\n"
+        "print(TestClient(app).get('/api/addon/ui/../__init__.py').status_code)",
+        "create",
+        installed,
+    )
+    assert ended.stdout.split() == [
+        "200",
+        "text/javascript;",
+        "charset=utf-8",
+        "no-cache",
+        "True",
+        "404",
+    ], ended.stderr
 
 
 def test_the_worker_has_its_jobs_and_schedule(installed):

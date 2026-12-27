@@ -10,7 +10,7 @@
  * straight to the rebuilt section's address.
  */
 
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AdminIndex from "./AdminIndex.jsx";
@@ -25,6 +25,8 @@ vi.mock("../../api/admin.js", () => adminApi);
 
 const planApi = vi.hoisted(() => ({ fetchMyPlan: vi.fn() }));
 vi.mock("../../api/plan.js", () => planApi);
+const addonApi = vi.hoisted(() => ({ fetchAddon: vi.fn() }));
+vi.mock("../../api/addon.js", () => addonApi);
 
 vi.mock("../../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
@@ -71,6 +73,7 @@ function renderPage() {
 beforeEach(() => {
   adminApi.fetchServerOwner.mockResolvedValue({ owner_name: "Dana", open_offer: null });
   planApi.fetchMyPlan.mockResolvedValue({ hosted: false });
+  addonApi.fetchAddon.mockResolvedValue({ pages: [] });
 });
 
 afterEach(() => {
@@ -110,6 +113,24 @@ it("adds Plans & entitlements once the instance is hosted", async () => {
   renderPage();
 
   expect(await screen.findByText("Plans & entitlements")).toBeInTheDocument();
+});
+
+it("lists an add-on's own admin pages, and nothing without one (#1143)", async () => {
+  adminApi.fetchAdminOverview.mockResolvedValue(overview());
+  renderPage();
+  await screen.findByText("Content packs");
+  expect(screen.queryByText("Added to this server")).not.toBeInTheDocument();
+  cleanup();
+
+  addonApi.fetchAddon.mockResolvedValue({
+    pages: [
+      { slot: "account", path: "things", label: "Your things" },
+      { slot: "admin", path: "all-things", label: "Everyone’s things" },
+    ],
+  });
+  renderPage();
+  expect(await screen.findByRole("link", { name: /Everyone’s things/ })).toHaveAttribute("href", "/addon/all-things");
+  expect(screen.queryByText("Your things")).not.toBeInTheDocument();
 });
 
 // #1680: this row said "Nothing stuck" whatever was stuck.

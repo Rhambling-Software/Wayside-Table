@@ -23,6 +23,7 @@
  * list becomes one sentence, or the fallback (`refusal.js`, #1681).
  */
 
+import { noteRefusalAction } from "../ui/refusalAction.js";
 import { refusalText } from "./refusal.js";
 
 /** Default lifetime for a cached GET. Short on purpose — this is a de-duper for
@@ -243,6 +244,7 @@ async function toError(response, fallbackMessage) {
     fallbackMessage ??
     (response.status >= 500 ? SERVER_FAILED : `Request failed: ${response.status}`);
   const error = new ApiError(message, response.status, body);
+  if (body?.code === "addon.refused") noteRefusalAction(body);
   const wait = Number.parseInt(response.headers?.get?.("Retry-After") ?? "", 10);
   if (wait > 0) error.retryAfter = wait;
   return error;

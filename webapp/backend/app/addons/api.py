@@ -7,6 +7,7 @@ Besides this module, an add-on may use the sign-in dependencies in
 
 from app.addons.events import Event
 from app.addons.loader import Addon
+from app.addons.pages import Page, Pages
 from app.addons.policy import Action, Question, Refuse
 from app.database import task_session as session
 from app.services.campaign_access import clear_read_only, set_read_only
@@ -15,6 +16,8 @@ __all__ = [
     "Action",
     "Addon",
     "Event",
+    "Page",
+    "Pages",
     "Question",
     "Refuse",
     "clear_read_only",

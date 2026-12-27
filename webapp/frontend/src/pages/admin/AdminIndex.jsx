@@ -19,6 +19,7 @@ import {
 } from "../../api/admin.js";
 import { fetchMyPlan } from "../../api/plan.js";
 import { whyNot } from "../../utils/plainError.js";
+import { addonHref, useAddon } from "../../hooks/useAddon.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 
@@ -198,6 +199,7 @@ export default function AdminIndex() {
   // is reached straight from the account menu as well as through the shell.
   // Failure reads as `false`, the safe answer every real instance gives today.
   const plan = useAsync(fetchMyPlan, { immediate: !target });
+  const added = useAddon().pages.filter((page) => page.slot === "admin");
   const hosted = plan.status === "done" && Boolean(plan.result?.hosted);
 
   if (target) return <Navigate to={`/admin/${target.id}`} replace />;
@@ -255,6 +257,22 @@ export default function AdminIndex() {
             </div>
           );
         })
+      )}
+
+      {added.length > 0 && (
+        <div>
+          <h2 className="setgroup">Added to this server</h2>
+          <nav className="setnav" aria-label="Added to this server">
+            {added.map((page) => (
+              <Link key={page.path} className="setnav__row" to={addonHref(page)}>
+                <Icon name="owner" />
+                <span className="setnav__main">
+                  <span className="setnav__name">{page.label}</span>
+                </span>
+              </Link>
+            ))}
+          </nav>
+        </div>
       )}
     </AdminDoc>
   );

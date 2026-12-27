@@ -9,17 +9,22 @@
  * `onRetry` puts the next action in the sentence, as a `.linkish` button —
  * "Try again", or whatever `retryLabel` says. The sentence itself should say
  * what failed; "Something went wrong" is not one of these.
+ *
+ * An add-on's refusal can bring a link of its own (`ui/refusalAction.js`).
  */
 
 import { cx } from "../cx.js";
+import { refusalAction } from "../refusalAction.js";
 import { Icon } from "../Icon/index.jsx";
 import "./InlineError.css";
 
 export function InlineError({ children, onRetry, retryLabel = "Try again", className, ...rest }) {
+  const action = refusalAction(children);
   return (
     <p className={cx("form__err", className)} role="alert" {...rest}>
       <Icon name="warning" />
       <span>{children}</span>
+      {action && <a href={action.href}>{action.label}</a>}
       {onRetry && (
         <button type="button" className="linkish" onClick={onRetry}>
           {retryLabel}

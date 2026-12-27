@@ -62,6 +62,7 @@ import {
 } from "../vocabulary.js";
 import { settingsFor, settingsSection } from "./settingsSections.js";
 import { BUILT_ADMIN_SECTIONS, adminSection } from "./adminSections.js";
+import { addonHref, addonPageAt } from "../hooks/useAddon.js";
 
 /**
  * Which entry is current.
@@ -176,8 +177,9 @@ export const SECTION_FOR_PATH = { "/profile/notifications": "p-notify" };
  * hang its sections from, so Profile and Plan & billing appear here while
  * open and nowhere else (lane 1b, "Decided while drawing").
  */
-function youGroup({ pathname, billing }) {
-  if (!pathname.startsWith("/profile")) return null;
+function youGroup({ pathname, billing, addonPages }) {
+  const added = addonPages.filter((page) => page.slot === "account");
+  if (!pathname.startsWith("/profile") && !addonPageAt(added, pathname)) return null;
   const items = [
     {
       id: "profile",
@@ -200,8 +202,14 @@ function youGroup({ pathname, billing }) {
       href: "/profile/plan",
     });
   }
+  for (const page of added) {
+    items.push({ id: `addon-${page.path}`, label: page.label, icon: "owner", href: addonHref(page), prefix: true });
+  }
   return { label: YOU, items };
 }
+
+/** How the Contents knows an add-on's page in Admin's list. */
+const addonSection = (page) => `addon-${page.path}`;
 
 /* ── Home ────────────────────────────────────────────────────────────────── */
 
@@ -222,7 +230,7 @@ function youGroup({ pathname, billing }) {
  * every server that exists today, the same extra gate `AdminIndex.jsx`'s
  * `GROUPS` applies to the index itself, so the two can still never disagree.
  */
-function adminGroup({ isAdmin, at, hosted }) {
+function adminGroup({ isAdmin, at, hosted, addonPages }) {
   // The server's rules library is for everyone signed in (D305, #1241), so the
   // group is too; Admin and its sub-list are still an administrator's alone.
   const items = [{ id: "library", label: "Rules library", icon: "rules", href: "/rules" }];
@@ -235,11 +243,16 @@ function adminGroup({ isAdmin, at, hosted }) {
       // Current for every section under it (`IS-310`'s rule, as Settings'
       // own entry is), which is what puts the sub-list on screen.
       prefix: true,
-      sub: BUILT_ADMIN_SECTIONS.filter((s) => !s.hostedOnly || hosted).map((s) => ({
-        id: s.id,
-        label: s.label,
-        href: at(`/admin/${s.id}`),
-      })),
+      sub: [
+        ...BUILT_ADMIN_SECTIONS.filter((s) => !s.hostedOnly || hosted).map((s) => ({
+          id: s.id,
+          label: s.label,
+          href: at(`/admin/${s.id}`),
+        })),
+        ...addonPages
+          .filter((page) => page.slot === "admin")
+          .map((page) => ({ id: addonSection(page), label: page.label, href: at(addonHref(page)) })),
+      ],
     });
   }
   return { label: "This instance", items };
@@ -250,13 +263,13 @@ function adminGroup({ isAdmin, at, hosted }) {
  * in — one campaign is still a row and none says so, never a dropdown that
  * hides the list until there are two (SH-018, SH-019).
  */
-export function homeContents({ name, campaigns = [], needs, pathname, billing, section, isAdmin = false }) {
+export function homeContents({ name, campaigns = [], needs, pathname, billing, section, isAdmin = false, addonPages = [] }) {
   const live = campaigns.filter((c) => !c.is_archived);
-  const you = youGroup({ pathname, billing });
+  const you = youGroup({ pathname, billing, addonPages });
   // Admin's sub-list holds absolute addresses already (unlike a campaign's
   // sections, there is no id to interpolate under), so `at` is the identity —
   // named to read the same way `campaignContents`' does at its call site.
-  const admin = adminGroup({ isAdmin, at: (href) => href, hosted: billing });
+  const admin = adminGroup({ isAdmin, at: (href) => href, hosted: billing, addonPages });
   const defs = [
     {
       label: "Contents",
@@ -282,6 +295,8 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
     ...(admin ? [admin] : []),
   ];
 
+  const adminAddon = isAdmin && addonPageAt(addonPages.filter((page) => page.slot === "admin"), pathname);
+
   const metaLines =
     live.length === 0
       ? // The kit draws this as a faint line under an empty Campaigns group.
@@ -294,7 +309,8 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
   return {
     title: name || "Wayside Table",
     metaLines,
-    groups: toGroups(defs, pathname, section),
+    // An add-on's page in Admin's list isn't under `/admin`, so it says it is.
+    groups: toGroups(defs, pathname, adminAddon ? addonSection(adminAddon) : section, adminAddon ? "admin" : null),
     defs,
   };
 }
@@ -702,9 +718,10 @@ function adminTrail(pathname) {
  * they are the same fact in two shapes and the container query, not the
  * caller, decides which is drawn.
  */
-export function barFor({ pathname, campaign, campaignId, defs, session = null, sheet = null }) {
+export function barFor({ pathname, campaign, campaignId, defs, session = null, sheet = null, addonPages = [] }) {
   if (!campaignId) {
-    const admin = adminTrail(pathname);
+    const added = addonPageAt(addonPages, pathname);
+    const admin = added?.slot === "admin" ? [{ label: "Admin", href: "/admin" }, { label: added.label }] : adminTrail(pathname);
     if (admin) {
       return {
         crumb: [{ label: HOME, href: "/dashboard" }, ...admin],
@@ -712,7 +729,7 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null, s
         sub: admin.length > 1 ? admin[0].label : undefined,
       };
     }
-    const outside = OUTSIDE[pathname];
+    const outside = added ? [YOU, added.label] : OUTSIDE[pathname];
     if (outside) {
       const title = outside[outside.length - 1];
       return {
@@ -773,6 +790,8 @@ export function titleFor(crumb) {
   return pageTitle(...labels);
 }
 
+const NO_PAGES = [];
+
 /**
  * The Contents and the bar for wherever you are.
  *
@@ -793,6 +812,7 @@ export function useShellPlace({
   sheet = null,
   talk = null,
   wikiWaiting = null,
+  addonPages = NO_PAGES,
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
@@ -805,7 +825,8 @@ export function useShellPlace({
           billing,
           section,
           isAdmin: Boolean(user?.is_admin),
+          addonPages,
         });
-    return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session, sheet }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, sheet, talk, wikiWaiting]);
+    return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session, sheet, addonPages }) };
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, sheet, talk, wikiWaiting, addonPages]);
 }

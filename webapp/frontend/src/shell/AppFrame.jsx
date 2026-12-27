@@ -43,6 +43,7 @@ import {
   SkipLink,
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { addonHref, useAddon } from "../hooks/useAddon.js";
 import { useTheme } from "../hooks/useTheme.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { useActiveCampaignId, useActiveSession, useActiveSheet } from "../components/CampaignContext.jsx";
@@ -682,6 +683,7 @@ export default function AppFrame() {
   const talk = useTalkCounts(campaignId, pathname);
   const version = useVersion();
   const hosted = useHostedPlan();
+  const { pages: addonPages } = useAddon();
 
   const [sheet, setSheet] = useState(false);
   // The bar has three popovers and only one of them may be open at a time, so
@@ -763,6 +765,7 @@ export default function AppFrame() {
     campaignId,
     needs,
     billing: hosted,
+    addonPages,
     section,
     session: activeSession,
     sheet: activeSheet,
@@ -806,11 +809,14 @@ export default function AppFrame() {
     // at `/profile/plan` — and the same list has to serve the phone's Contents
     // sheet, which has no `billing` prop at all.
     if (hosted) rows.push({ label: PLAN_AND_BILLING, icon: "owner", href: "/profile/plan" });
+    for (const page of addonPages) {
+      if (page.slot === "account") rows.push({ label: page.label, icon: "owner", href: addonHref(page) });
+    }
     rows.push({ label: HELP, icon: "help", href: "/help" });
     rows.push({ label: ACCESSIBILITY, icon: "view-as", href: "/accessibility" });
     if (user?.is_admin) rows.push({ label: "Admin", icon: "settings", href: "/admin" });
     return rows;
-  }, [user?.is_admin, hosted]);
+  }, [user?.is_admin, hosted, addonPages]);
 
   // The phone sheet has no identity disc of its own, so it draws the account
   // rows as its last group (SH-4) *alongside* whatever `contents.groups`

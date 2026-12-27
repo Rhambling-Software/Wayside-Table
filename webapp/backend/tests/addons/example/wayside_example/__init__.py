@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from app.addons import Addon
+from app.addons.api import Page, Pages
 from app.version import ADDON_API_VERSION
 
 router = APIRouter()
@@ -27,6 +28,14 @@ def create() -> Addon:
         task_modules=["wayside_example.jobs"],
         beat_schedule={"addon.tick": {"task": "addon.tick", "schedule": 3600.0}},
         migrations=Path(__file__).parent / "migrations",
+        pages=Pages(
+            folder=Path(__file__).parent / "ui",
+            style="index.css",
+            items=[
+                Page(slot="account", path="things", label="Your things"),
+                Page(slot="admin", path="all-things", label="Everyone’s things"),
+            ],
+        ),
     )
 
 
@@ -39,6 +48,11 @@ def misnamed_schedule() -> Addon:
         api_version=ADDON_API_VERSION,
         beat_schedule={"addon.tick": {"task": "app.tick", "schedule": 60.0}},
     )
+
+
+def no_script() -> Addon:
+    pages = Pages(folder=Path(__file__).parent, items=[])
+    return Addon(api_version=ADDON_API_VERSION, pages=pages)
 
 
 def misnamed_job() -> Addon:

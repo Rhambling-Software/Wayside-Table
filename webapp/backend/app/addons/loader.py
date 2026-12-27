@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.config import settings
+from app.addons.pages import Pages
 from app.version import ADDON_API_VERSION
 
 if TYPE_CHECKING:
@@ -59,6 +60,8 @@ class Addon:
     #: A folder with a ``versions`` folder of Alembic revisions. No ``env.py``:
     #: the app runs them (``app.addons.migrate``).
     migrations: Path | None = None
+    #: What it adds to the account menu and to Admin (``app.addons.pages``).
+    pages: Pages | None = None
 
 
 @lru_cache(maxsize=1)
@@ -112,14 +115,21 @@ def _check(name: str, addon: Addon) -> None:
         raise AddonError(
             f"The add-on {name!r} has no migrations in {addon.migrations / 'versions'}."
         )
+    wrong = addon.pages.wrong() if addon.pages is not None else None
+    if wrong:
+        raise AddonError(f"The add-on {name!r} has pages that can't be used: {wrong}")
 
 
 def add_routes(app: FastAPI) -> None:
     from app.addons import events, policy  # noqa: F401 - events listens to the models
+    from app.routers import addon as addon_router
 
     app.add_exception_handler(policy.AddonRefused, policy.refused_handler)
     app.add_exception_handler(policy.AddonUnavailable, policy.unavailable_handler)
     addon = current()
+    app.include_router(addon_router.router, prefix=ROUTE_PREFIX, tags=["addon"])
+    if addon and addon.pages:
+        app.mount(f"{ROUTE_PREFIX}/ui", addon.pages.files(), name="addon-ui")
     for router in addon.routers if addon else ():
         app.include_router(router, prefix=ROUTE_PREFIX, tags=["addon"])
 

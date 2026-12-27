@@ -19,6 +19,7 @@ Each section names the dependency that guards a route: `get_current_user` (any s
 - [Users](#users)
 - [Notifications](#notifications)
 - [Plan & billing](#plan--billing)
+- [The add-on's pages](#the-add-ons-pages)
 - [Platform links](#platform-links)
 - [Campaigns](#campaigns)
 - [Campaign members](#campaign-members)
@@ -1098,6 +1099,25 @@ nobody will ever read.
 All four fields are written together: D71's whole point is that these numbers
 live in one place. `PUT` is audited
 (`admin.settings.plan_pricing.updated`).
+
+---
+
+## The add-on's pages
+
+### `GET /api/addon`
+
+What a [server add-on](design/add-on-seam.md) adds to the app's menus (#1143). Any signed-in user; pages in the `admin` slot are listed only for administrators.
+
+**Response `200`:**
+```json
+{
+  "pages": [{"slot": "account", "path": "things", "label": "Your things"}],
+  "script": "/api/addon/ui/index.js?v=1a2b3c4d",
+  "style": null
+}
+```
+
+Without an add-on, `pages` is empty and the rest is `null`. A page opens at `/addon/<path>`. The files under `/api/addon/ui/` need no sign-in, and the add-on's own routes are under `/api/addon` too.
 
 ---
 

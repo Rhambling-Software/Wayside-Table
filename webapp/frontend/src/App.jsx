@@ -80,6 +80,7 @@ const Notifications = lazy(() => import("./pages/Notifications.jsx"));
 // instance is today. The route is mounted regardless, because a page that
 // exists and says "nothing to pay here" is better than a 404 for somebody who
 // followed a link (#642).
+const Addon = lazy(() => import("./pages/Addon.jsx"));
 const Plan = lazy(() => import("./pages/Plan.jsx"));
 // Admin: the index, and a page per section (D21, lane 9 page 4a). The same
 // rollout as Settings' own (CAMP-9…17 below) — each section keeps its own
@@ -484,6 +485,7 @@ export const routes = createRoutesFromElements(
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/notifications" element={<Notifications />} />
         <Route path="/profile/plan" element={<Plan />} />
+        <Route path="/addon/*" element={<Addon />} />
         {/* Planning (PREP-4, P1); a link from the old Prep page that named a
             session or a sheet's tool goes to that sheet. */}
         <Route

@@ -175,3 +175,32 @@ it("names the page of search results in the crumb and the tab, not as This week 
   const current = contents.groups.flatMap((g) => g.items).filter((i) => i.current);
   expect(current).toEqual([]);
 });
+
+describe("an add-on's pages (#1143)", () => {
+  const pages = [
+    { slot: "account", path: "things", label: "Your things" },
+    { slot: "admin", path: "all-things", label: "Everyone’s things" },
+  ];
+  const at = (pathname, isAdmin = true) => {
+    const { defs, groups } = homeContents({ name: "Dana", pathname, isAdmin, addonPages: pages });
+    return { groups, bar: barFor({ pathname, defs, addonPages: pages }) };
+  };
+  const group = (groups, label) => groups.find((g) => g.label === label);
+
+  it("lists the account's under You, while one of those pages is open", () => {
+    const { groups, bar } = at("/addon/things/7");
+    const row = group(groups, "You").items.find((i) => i.label === "Your things");
+    expect(row).toMatchObject({ href: "/addon/things", current: true });
+    expect(bar.crumb.map((c) => c.label)).toEqual(["Home", "You", "Your things"]);
+    expect(group(at("/dashboard").groups, "You")).toBeUndefined();
+  });
+
+  it("lists Admin's in Admin, and is in Admin there", () => {
+    const { groups, bar } = at("/addon/all-things");
+    const admin = group(groups, "This instance").items.find((i) => i.id === "admin");
+    expect(admin.current).toBe(true);
+    expect(admin.sub.at(-1)).toMatchObject({ label: "Everyone’s things", href: "/addon/all-things", current: true });
+    expect(bar.crumb.map((c) => c.label)).toEqual(["Home", "Admin", "Everyone’s things"]);
+    expect(bar.crumb[1].href).toBe("/admin");
+  });
+});
