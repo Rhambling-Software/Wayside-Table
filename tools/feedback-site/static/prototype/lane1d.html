@@ -197,9 +197,7 @@
       <button type="button" class="btn btn--sm" data-theme="light">Light</button>
       <button type="button" class="btn btn--sm" data-theme="dark">Dark</button></div>
   </header>
-  <p class="intro">You type your email address, get an 8-digit code, and type it in. After that you can add a passkey and use your
-    phone’s or computer’s own lock. Your email address is the way back in if you lose the passkey. The rules behind these
-    screens are in <code>docs/design/passwordless-sign-in.md</code>.</p>
+  <p class="intro">You sign in with an 8-digit code from an email, or with a passkey. The rules are in <code>docs/design/passwordless-sign-in.md</code>.</p>
   <nav class="jump" aria-label="Sections"><a href="#ask">Questions for you</a><a href="#signin">The sign-in page</a><a href="#code">The code</a><a href="#new">A new account</a>
     <a href="#passkey">Passkeys</a><a href="#profile">Profile</a><a href="#lost">Getting back in</a><a href="#phone">On a phone</a><a href="#emails">The emails</a><a href="#limits">The limits</a></nav>
   <main data-lane></main>
@@ -228,62 +226,62 @@ const screen = (id, t, cap, html) => SECTIONS.push(`<section class="screen" id="
 const grid = (...x) => `<div class="grid">${x.join('')}</div>`;
 
 const signIn = o => { o = o || {}; return pub('Sign in', `${o.top || ''}<h1>Sign in</h1>
-  ${o.providerOnly ? `<p class="pub__lead">Sign in with this server’s identity provider.</p>${btn('Sign in', { primary: true })}` : `
-  ${field('Your email address', o.v, { err: o.err })}${btn('Email me a code', { primary: true })}
+  ${o.providerOnly ? `${btn('Sign in with Amberwake ID', { primary: true })}` : `
+  ${field('Email address', o.v, { err: o.err })}${btn('Email me a code', { primary: true })}
   <div class="or">or</div>${btn('Use a passkey')}${o.both ? btn('Sign in with Amberwake ID') : ''}
-  <p class="pub__small">New here? Enter your address the same way. The code makes your account.</p>`}`); };
+  <p class="pub__small">To make an account, ask for a code.</p>`}`); };
 const code = o => { o = o || {}; return pub('Sign in', `<h1>Enter your code</h1>
-  <p class="pub__lead">Wayside Table sent an 8-digit code to <b>priya@example.com</b>. It works for 10 minutes, in this browser.</p>
+  ${o.dead ? '' : '<p class="pub__lead">Wayside Table emailed it to <b>priya@example.com</b>. It works for 10 minutes in this browser.</p>'}
   ${field('Code', o.v, { code: true, err: o.err })}${o.dead ? btn('Email me a new code', { primary: true }) : btn('Sign in', { primary: true })}
   <div class="row-wrap">${o.dead ? '' : btn('Email me a new code', { ghost: true, sm: true })}${btn('Use another address', { ghost: true, sm: true })}</div>`); };
 
-screen('ask', 'Questions for you', '', `<ol class="prose">
-  <li><b>A code only, with no link as well?</b> Recommended: a code only. Mail scanners open links, and on a phone a link often opens in the wrong browser.</li>
-  <li><b>Two accounts are never joined because their addresses match?</b> Recommended: yes. The person joins them while signed in.</li>
-  <li><b>May an administrator set a new address for somebody who has lost both their email and their passkey?</b> Recommended: yes. Otherwise they lose the account.</li>
-  <li><b>Ask for a new code or passkey before the riskiest actions?</b> Changing the address, passkeys, deleting the account, and handing on a campaign or the server. Recommended: yes, when the last one was more than 10 minutes ago.</li>
-  <li><b>Your own server: the identity provider only, or both?</b> Recommended: no change with 5.6.0, then both once the new address is in use. Passkeys belong to one web address, so they wait for it too.</li></ol>`);
-screen('signin', 'The sign-in page', 'What it shows depends on what the server uses. The answer is the same whether or not the address has an account.',
-  grid(shot('Emailed codes', '', signIn({ v: 'priya@example.com' })), shot('Codes and an identity provider', 'The provider’s button carries the name the operator gives it.', signIn({ both: true })), shot('An identity provider only', 'Your server today. Nothing changes.', signIn({ providerOnly: true }))) +
-  grid(shot('Not an address', '', signIn({ v: 'priya@', err: 'Enter a whole email address, such as name@example.com.' })), shot('Too many codes', 'The same words for any address.', signIn({ v: 'priya@example.com', err: 'Wayside Table has sent 3 codes to this address. Try again at 7:45 PM CST.' })), shot('The email didn’t go', '', signIn({ v: 'priya@example.com', top: warn('Wayside Table couldn’t send the email', 'Try again in a few minutes. If it keeps happening, tell whoever runs this server.') }))));
-screen('code', 'The code', 'One field, so pasting works and a screen reader reads one thing. Phones offer the code from the email where they can.',
-  grid(shot('Waiting for it', '', code()), shot('A wrong code', '', code({ v: '4821 7703', err: 'That isn’t the code in the email. 4 tries left.' })), shot('Out of tries, or too late', 'Expired and used codes read the same way, with their own first sentence.', code({ v: '4821 7703', dead: true, err: 'That was the last try, so this code no longer works.' }))));
-screen('new', 'A new account', 'Only after the right code, so only the address’s owner learns that there was no account.',
-  grid(shot('Your name', 'Then straight to the campaign, for somebody who followed an invite.', pub('New account', `<h1>Make your account</h1><p class="pub__lead">There’s no account for <b>priya@example.com</b> yet.</p>${field('Your name, as the table knows you', 'Priya')}${btn('Make my account', { primary: true })}<div class="row-wrap">${btn('Use another address', { ghost: true, sm: true })}</div>`)),
-    shot('A server that needs an invite', 'When the operator has set INVITE_CODE, as today.', pub('New account', `<h1>You need an invite</h1><p class="pub__lead">There’s no account for <b>priya@example.com</b>, and new accounts on this server need an invite. Ask your GM for an invite link, open it, and sign in from there.</p><div class="row-wrap">${btn('Use another address')}</div>`)),
-    shot('The address is on another account', 'It came from the identity provider, and nobody here has confirmed it.', pub('Sign in', `<h1>Sign in with Amberwake ID first</h1><p class="pub__lead">An account here already shows <b>priya@example.com</b>. Sign in to it with Amberwake ID, then add this address in Profile → Signing in. After that, a code opens it too.</p>${btn('Sign in with Amberwake ID', { primary: true })}`))));
-screen('passkey', 'Passkeys', 'Offered once, after signing in with a code. The box where you press your finger or type a PIN is the browser’s own.',
-  grid(shot('The offer', '', pub('Sign in', `<h1>Add a passkey?</h1><p class="pub__lead">Next time, sign in with this device’s fingerprint, face or PIN. No code to wait for.</p>${btn('Add a passkey', { primary: true })}${btn('Not now', { ghost: true })}<p class="pub__small">You can add one later in Profile → Signing in.</p>`)),
-    shot('Canceled, or not recognized', '', signIn({ top: warn('The passkey didn’t sign you in', 'Try it again, or have a code emailed to you.') })),
-    shot('Checking it’s you', 'Before the riskiest actions, when the last code or passkey was more than 10 minutes ago.', modal('Check it’s you', `<p>Before you change your address, use a passkey or a new code.</p>`, `${btn('Cancel')}${btn('Email me a code')}${btn('Use a passkey', { primary: true })}`))));
+screen('ask', 'Questions for you', 'Each line is the recommendation. The reasons and the answer boxes are on the Questions page.', `<ol class="prose">
+  <li>The email has a code only, no link.</li>
+  <li>Wayside Table never joins 2 accounts because their addresses match.</li>
+  <li>An administrator can set a new address for someone who lost both their email and their passkey.</li>
+  <li>Changing the address or passkeys, deleting the account, and handing over a campaign or the server need a code or passkey from the last 10 minutes.</li>
+  <li>Your own server keeps Amberwake ID only, and adds codes and passkeys once its new web address is in use.</li></ol>`);
+screen('signin', 'The sign-in page', 'The page never says whether an address has an account.',
+  grid(shot('Emailed codes', '', signIn({ v: 'priya@example.com' })), shot('Codes and an identity provider', 'The operator names the provider’s button.', signIn({ both: true })), shot('An identity provider only', 'Your server today.', signIn({ providerOnly: true }))) +
+  grid(shot('Not an address', '', signIn({ v: 'priya@', err: 'That address isn’t complete. Enter one like name@example.com.' })), shot('Too many codes', '', signIn({ v: 'priya@example.com', err: 'Wayside Table has sent 3 codes to this address. Try again at 7:45 PM CST.' })), shot('The email didn’t go', '', signIn({ v: 'priya@example.com', top: warn('Wayside Table couldn’t send the email', 'Try again in a few minutes. If it fails again, tell this server’s administrator.') }))));
+screen('code', 'The code', 'One field, so people can paste the code.',
+  grid(shot('Waiting for it', '', code()), shot('A wrong code', '', code({ v: '4821 7703', err: 'That code is wrong. You have 4 tries left.' })), shot('Out of tries', 'An expired code says “That code has expired. Ask for a new one.”', code({ v: '4821 7703', dead: true, err: 'You’ve used all 5 tries. Ask for a new code.' }))));
+screen('new', 'A new account', 'Shown only after the right code.',
+  grid(shot('Your name', 'An invite link then opens its campaign.', pub('New account', `<h1>Make your account</h1><p class="pub__lead"><b>priya@example.com</b> doesn’t have an account yet.</p>${field('Name other people see', 'Priya')}${btn('Make your account', { primary: true })}<div class="row-wrap">${btn('Use another address', { ghost: true, sm: true })}</div>`)),
+    shot('A server that needs an invite', 'When the operator sets INVITE_CODE.', pub('New account', `<h1>You need an invite</h1><p class="pub__lead"><b>priya@example.com</b> doesn’t have an account, and this server needs an invite to make one. Ask your GM for an invite link.</p><div class="row-wrap">${btn('Use another address')}</div>`)),
+    shot('The address is on another account', 'The identity provider supplied it.', pub('Sign in', `<h1>Sign in with Amberwake ID</h1><p class="pub__lead">The account with <b>priya@example.com</b> uses Amberwake ID. To use codes too, sign in and add the address in Profile → Signing in.</p>${btn('Sign in with Amberwake ID', { primary: true })}`))));
+screen('passkey', 'Passkeys', 'Offered once, after signing in with a code. The browser asks for the fingerprint, face or PIN.',
+  grid(shot('The offer', '', pub('Sign in', `<h1>Add a passkey</h1><p class="pub__lead">Sign in with this device’s fingerprint, face or PIN instead of a code.</p>${btn('Add a passkey', { primary: true })}${btn('Not now', { ghost: true })}`)),
+    shot('Canceled, or not recognized', '', signIn({ top: warn('The passkey didn’t sign you in', 'Try again, or use a code.') })),
+    shot('Confirming it’s you', 'When the last code or passkey was more than 10 minutes ago.', modal('Confirm it’s you', `<p>To change your address, use a passkey or a new code.</p>`, `${btn('Cancel')}${btn('Email me a code')}${btn('Use a passkey', { primary: true })}`))));
 const prof = o => { o = o || {}; return `<div class="doc" style="padding: var(--sp-5)">${o.top || ''}<section class="sec sec--first"><h2>Signing in</h2>
-  <ul class="keys"><li><span class="keys__m"><b>Your email address</b><span class="keys__s">priya@example.com, confirmed Sun, Dec 27</span></span>${btn('Change', { sm: true })}</li>
-  ${o.both ? `<li><span class="keys__m"><b>Amberwake ID</b><span class="keys__s">Used last on Sat, Dec 26</span></span></li>` : ''}</ul>
-  <h3>Passkeys</h3>${o.none ? '<p class="muted">None yet.</p>' : `<ul class="keys"><li><span class="keys__m"><b>Priya’s phone</b><span class="keys__s">Added Sun, Dec 27 · used today</span></span><span class="keys__a">${btn('Rename', { sm: true, ghost: true })}${btn('Remove', { sm: true, ghost: true })}</span></li>
-  <li><span class="keys__m"><b>Laptop</b><span class="keys__s">Added Sun, Dec 20 · never used</span></span><span class="keys__a">${btn('Rename', { sm: true, ghost: true })}${btn('Remove', { sm: true, ghost: true })}</span></li></ul>`}
+  <ul class="keys"><li><span class="keys__m"><b>Email address</b><span class="keys__s">priya@example.com · confirmed Sun, Dec 27</span></span>${btn('Change address', { sm: true })}</li>
+  ${o.both ? `<li><span class="keys__m"><b>Amberwake ID</b><span class="keys__s">Last used Sat, Dec 26</span></span></li>` : ''}</ul>
+  <h3>Passkeys</h3>${o.none ? '<p class="muted">You have no passkeys.</p>' : `<ul class="keys"><li><span class="keys__m"><b>Priya’s phone</b><span class="keys__s">Added Sun, Dec 27 · last used Sun, Dec 27</span></span><span class="keys__a">${btn('Rename passkey', { sm: true, ghost: true })}${btn('Remove passkey', { sm: true, ghost: true })}</span></li>
+  <li><span class="keys__m"><b>Laptop</b><span class="keys__s">Added Sun, Dec 20 · never used</span></span><span class="keys__a">${btn('Rename passkey', { sm: true, ghost: true })}${btn('Remove passkey', { sm: true, ghost: true })}</span></li></ul>`}
   <div class="row-wrap">${btn('Add a passkey', { sm: true })}${btn('Sign out everywhere', { sm: true })}</div></section></div>`; };
-screen('profile', 'Profile → Signing in', 'A new section. Somebody who only uses an identity provider sees that, and “Add an email address” if the server sends codes.',
+screen('profile', 'Profile → Signing in', 'A new section. Someone with only an identity provider sees “Add an email address” if the server sends codes.',
   `<div class="grid grid--pair">${shot('With passkeys', '', prof())}${shot('Two ways in, no passkey', '', prof({ both: true, none: true }))}</div>` +
-  grid(shot('Changing the address', '', modal('Change your email address', `<div class="si"><p>Wayside Table sends a code to the new address. The old one gets an email that can restore it for 7 days.</p>${field('New email address', 'priya.k@example.com')}</div>`, `${btn('Cancel')}${btn('Email me a code', { primary: true })}`)),
-    shot('Removing a passkey', '', modal('Remove “Laptop”?', '<p>That device can no longer sign in to your account without a code. You can add it again.</p>', `${btn('Cancel')}${btn('Remove passkey', { danger: true })}`)),
-    shot('Signing out everywhere', '', modal('Sign out everywhere?', '<p>Every device, this one included, has to sign in again.</p>', `${btn('Cancel')}${btn('Sign out everywhere', { primary: true })}`))));
+  grid(shot('Changing the address', '', modal('Change address', `<div class="si"><p>Wayside Table emails a code to the new address. It also emails the old address a link that can restore it for 7 days.</p>${field('New email address', 'priya.k@example.com')}</div>`, `${btn('Cancel')}${btn('Email me a code', { primary: true })}`)),
+    shot('Removing a passkey', '', modal('Remove passkey “Laptop”', '<p>That device will need a code to sign in. You can add a passkey to it again.</p>', `${btn('Cancel')}${btn('Remove passkey', { danger: true })}`)),
+    shot('Signing out everywhere', '', modal('Sign out everywhere', '<p>You’ll have to sign in again on every device, including this one.</p>', `${btn('Cancel')}${btn('Sign out everywhere', { primary: true })}`))));
 screen('lost', 'Getting back in', '', `<table class="wt"><thead><tr><th>You’ve lost</th><th>What you do</th></tr></thead><tbody>
-  <tr><td>The device with your passkey</td><td>Have a code emailed to you. Remove the passkey in Profile.</td></tr>
-  <tr><td>Your email address</td><td>Sign in with a passkey and change the address.</td></tr>
-  <tr><td>Both</td><td>Ask whoever runs the server. They can set a new address, below.</td></tr></tbody></table>` +
-  grid(shot('In Admin → Users', 'The audit log keeps who did it and when.', modal('Set a new address for Priya', `<div class="si"><p>Do this only when you’re sure it’s Priya asking. Whoever has the new address can open the account.</p><p>Priya is signed out everywhere, and priya@example.com is told.</p>${field('New email address', 'priya.k@example.com')}</div>`, `${btn('Cancel')}${btn('Set address', { primary: true })}`))));
+  <tr><td>The device with your passkey</td><td>Use a code, then remove the passkey in Profile.</td></tr>
+  <tr><td>Your email address</td><td>Sign in with a passkey, then change the address.</td></tr>
+  <tr><td>Both</td><td>Ask this server’s administrator to set a new address.</td></tr></tbody></table>` +
+  grid(shot('In Admin → Users', 'The audit log records who did it and when.', modal('Set a new address for Priya', `<div class="si"><p>Check that Priya is the one asking: whoever has the new address can open the account. Wayside Table signs Priya out everywhere and emails priya@example.com.</p>${field('New email address', 'priya.k@example.com')}</div>`, `${btn('Cancel')}${btn('Set a new address', { primary: true })}`))));
 screen('phone', 'On a phone', '', grid(shot('Sign in', '', signIn({ both: true }), 'shot--phone'), shot('The code', '', code({ v: '4821 7730' }), 'shot--phone'), shot('Profile', '', prof(), 'shot--phone')));
 const mail = (sub, body) => `<div class="mail"><div class="mail__h"><b>${sub}</b><span>From Wayside Table</span></div>${body}</div>`;
-screen('emails', 'The emails', 'The code is in the subject too, so it can be read from a notification.', grid(
-  shot('The code', 'The same for a new address and a known one.', mail('4821 7730 is your Wayside Table code', `<p>Enter this code to sign in to Wayside Table:</p><p class="mail__code">4821 7730</p><p>It works for 10 minutes, in the browser that asked for it.</p><p class="muted">If you didn’t ask for it, ignore this email. Nobody can sign in without the code. Never give it to anyone.</p>`)),
-  shot('The address was changed', 'To the old address.', mail('Your Wayside Table address was changed', `<p>You now sign in with priya.k@example.com, since Sun, Dec 27, 7:30 PM CST.</p><p>If that wasn’t you, restore this address. It signs out every device. The link works until Sun, Jan 3.</p><p>${btn('Restore this address', { primary: true })}</p>`)),
-  shot('A passkey was added', '', mail('A passkey was added to your account', `<p>“Laptop” can now sign in to your Wayside Table account.</p><p>If that wasn’t you, remove it in Profile → Signing in and sign out everywhere.</p>`))));
+screen('emails', 'The emails', 'The subject has the code, so a phone’s notification shows it.', grid(
+  shot('The code', '', mail('4821 7730 is your Wayside Table code', `<p>Enter this code to sign in:</p><p class="mail__code">4821 7730</p><p>It works for 10 minutes in the browser where you asked for it.</p><p class="muted">If you didn’t ask for it, ignore this email. Do not share the code.</p>`)),
+  shot('The address was changed', 'To the old address.', mail('Your Wayside Table account has a new address', `<p>Since Sun, Dec 27, 7:30 PM CST, you sign in with priya.k@example.com.</p><p>If you didn’t ask for this, restore this address by Sun, Jan 3, 7:30 PM CST. That also signs out every device.</p><p>${btn('Restore this address', { primary: true })}</p>`)),
+  shot('A passkey was added', '', mail('Your Wayside Table account has a new passkey', `<p>The passkey “Laptop” can now sign in to your account.</p><p>If you didn’t add it, remove it in Profile → Signing in, then sign out everywhere.</p>`))));
 screen('limits', 'The limits', '', `<table class="wt"><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody>
-  <tr><td>A code</td><td>8 digits, 10 minutes, one use, 5 tries, only in the browser that asked</td></tr>
+  <tr><td>A code</td><td>8 digits, 10 minutes, 1 use, 5 tries, only in the browser that asked</td></tr>
   <tr><td>Codes to one address</td><td>3 in 15 minutes, 10 a day</td></tr>
-  <tr><td>Codes asked for from one place on the internet</td><td>20 an hour</td></tr>
+  <tr><td>Codes requested from one network address</td><td>20 an hour</td></tr>
   <tr><td>Codes from the whole server</td><td>200 an hour, set in Admin</td></tr>
-  <tr><td>Staying signed in</td><td>8 hours, as today</td></tr></tbody></table>`);
+  <tr><td>Staying signed in</td><td>8 hours (no change)</td></tr></tbody></table>`);
 document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
 try { const want = new URLSearchParams(location.search).get('only'); if (want) { document.querySelectorAll('.screen').forEach(s => { s.hidden = !want.split(',').includes(s.id); }); document.querySelector('.jump').hidden = true; } } catch (e) {}
 function sync() { const th = document.documentElement.getAttribute('data-theme'); document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === th))); }

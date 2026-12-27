@@ -9,9 +9,9 @@ and passkeys, built into the public app. Signing in through an identity provider
 
 ## In short
 
-1. You type your email address and get an **8-digit code**. The code signs you in, or makes your account.
-2. After that you can add a **passkey** and sign in with your phone's or computer's own lock.
-3. Lost the passkey? The emailed code still works. **Your email address is the way back in.**
+1. You type your email address and get an **8-digit code**. It signs you in or makes your account.
+2. You can then add a **passkey** and use your device's own lock instead.
+3. **Your email address is the way back in** if you lose the passkey.
 4. A server uses **its identity provider, emailed codes, or both.** Existing servers don't change unless their operator turns codes on.
 
 ## 1. The code
@@ -19,29 +19,28 @@ and passkeys, built into the public app. Signing in through an identity provider
 | | |
 |---|---|
 | Length | 8 digits, shown as `4821 7730`. Pasting works with or without the space |
-| Lasts | 10 minutes, one use, 5 tries |
+| Lasts | 10 minutes, 1 use, 5 tries |
 | Works in | Only the browser that asked for it |
 | Asking again | Cancels the code before it |
 | Stored | As a keyed hash in Redis DB 0, never the code itself |
 
 **A code, not a link.** Mail scanners open links, and on a phone a link often
-opens in the mail app's own browser, where the person isn't signing in. A code
-works when the email arrives on another device.
+opens in the wrong browser. A code also works when the email arrives on another
+device.
 
-**8 digits, not 6.** Somebody can ask for codes for many addresses and guess at
-each. At 200 codes an hour with 5 tries each, 6 digits would let about one guess
-through every 6 weeks. With 8 digits it's about one in 11 years.
+**8 digits, not 6.** At 200 codes an hour with 5 tries each, an attacker would
+guess one 6-digit code about every 6 weeks, and one 8-digit code about every 11
+years.
 
 **The answer never says whether an address has an account.** The page and its
-timing are the same for both. Only somebody who has typed the code from the
-email learns that.
+timing are the same for both, until the person enters the right code.
 
 ### Limits
 
 | Limit | Value |
 |---|---|
 | Codes to one address | 3 in 15 minutes, 10 a day |
-| Codes asked for from one source | 20 an hour |
+| Codes requested from one network address | 20 an hour |
 | Codes from the whole server | 200 an hour, set in Admin |
 
 Over a limit, the page says when to try again. If Redis can't be reached, no code
@@ -49,10 +48,10 @@ is sent.
 
 ## 2. A new account
 
-- After the right code, somebody new gives their name, and the account is made.
-  It isn't made before that, so an unfinished sign-up leaves nothing behind.
+- After the right code, a new person gives their name. Only then does Wayside
+  Table make the account.
 - **Who may sign up** is today's rule. With `INVITE_CODE` set, it takes a
-  campaign invite link. Without one, anybody can. A refusal is given only after
+  campaign invite link. Without it, anyone can. A refusal is given only after
   the code is right.
 - The add-on is asked (`account.create`, #1143) before the account is made.
 - The first account on a new server becomes its owner, as today.
@@ -90,8 +89,8 @@ or both.
 - **Lost the passkey:** use a code.
 - **Lost the email address:** sign in with a passkey, then change the address.
 - **Lost both:** an administrator can set a new address on the account, after
-  checking who they are. The audit log records it, every device is signed out,
-  and the old address is told.
+  checking who they are. Wayside Table records it in the audit log, signs out
+  every device, and emails the old address.
 
 ## 6. Staying signed in
 
@@ -99,7 +98,7 @@ or both.
 - **Sign out everywhere** in Profile → Signing in ends every session of the account.
 - **Asked again.** These ask for a new code or passkey when the last one was more
   than 10 minutes ago: changing the address, adding or removing a passkey,
-  deleting the account, and handing on a campaign or the server. Somebody who
+  deleting the account, and handing over a campaign or the server. Someone who
   only uses an identity provider isn't asked, as today.
 
 ## 7. What an operator sets
@@ -110,7 +109,7 @@ or both.
 | `OIDC_*` | Needed only for `provider` and `both`. Today the server doesn't start without them |
 | Admin → Email | Codes need working email |
 
-**A new server has no email set up yet, so nobody could get a code.** Its log
+**A new server can't send email yet.** Its log
 shows a one-time code for the first account. If email breaks later,
 `python -m app.cli sign_in_code --email you@example.com` prints one for an
 existing account. Both need access to the server itself.
@@ -129,7 +128,7 @@ existing account. Both need access to the server itself.
 
 ## 9. How it is checked
 
-- An independent security review before release. It is the app's front door.
+- An independent security review before release.
 - Tests for each line of the tables above, and for the same answer with and
   without an account.
 - Journeys: sign up, sign in, a passkey with the browser's virtual device,
@@ -147,12 +146,12 @@ Each is its own pull request into `develop/5.6`.
 
 ## 11. For the owner
 
-1. **A code only, with no link as well?** Recommended: a code only.
-2. **Matching addresses are never joined automatically?** Recommended: yes, the
-   person joins them while signed in.
-3. **May an administrator set a new address for somebody who has lost both?**
-   Recommended: yes. Otherwise they lose the account.
-4. **Asking again before the actions in section 6?** Recommended: yes, after 10
-   minutes.
-5. **Your own server:** the identity provider only, or both? Recommended: no
-   change with 5.6.0, then both once the new address is in use.
+The recommendations. Each is a question on the Questions page (SI1 to SI5).
+
+1. The email has a code only, no link.
+2. Wayside Table never joins accounts because their addresses match.
+3. An administrator can set a new address for someone who has lost both their
+   email and their passkey.
+4. The actions in section 6 need a code or passkey from the last 10 minutes.
+5. The owner's own server doesn't change with 5.6.0. It adds codes and passkeys
+   once its new web address is in use (#1802).
