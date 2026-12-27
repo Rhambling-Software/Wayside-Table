@@ -112,9 +112,9 @@ it("takes a passkey instead of a code", async () => {
   render(<ConfirmItsYou />);
   const made = change();
   expect(await screen.findByText("This change needs a passkey or a new code.")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use a passkey" }));
   expect(await screen.findByText("The passkey wasn’t used. Try again.")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Use a passkey" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use a passkey" }));
   expect(await made).toEqual({ done: true });
   expect(calls).toContain("POST /auth/confirm/passkey");
 });
