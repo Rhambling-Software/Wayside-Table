@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Wayside Table — signing in</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.shot--page.shot--short .app { height: 780px; overflow: hidden; }
+.artimg { margin: 0; display: grid; gap: var(--sp-1); }
+.artimg__pic { aspect-ratio: 4 / 3; border-radius: var(--r-3); border: 1px solid var(--rule); display: grid; place-items: center;
+  background: linear-gradient(160deg, var(--accent-soft), var(--paper-sunk)); font: 600 3.5rem/1 var(--serif); color: var(--accent-ink); }
+.artimg figcaption { font-size: var(--step--1); }
+.wfig { margin: var(--sp-4) 0; max-width: 22rem; }
+.wfig .artimg__pic { aspect-ratio: 16 / 9; font-size: 2.5rem; }
+.wfig figcaption { margin-top: var(--sp-1); font-size: var(--step--1); color: var(--ink-soft); font-style: italic; }
+.pstack .artimg__pic { aspect-ratio: 16 / 7; font-size: 2.5rem; }
+.artimg--add { width: 100%; min-height: 6rem; display: flex; align-items: center; justify-content: center; gap: .35rem; cursor: pointer;
+  border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); background: none; color: var(--ink-soft); font: 600 var(--step--1)/1 var(--sans); }
+.refs { list-style: none; counter-reset: ref; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.refs li { counter-increment: ref; display: grid; grid-template-columns: 1.6rem 1.1rem minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; }
+.refs li::before { content: counter(ref) "."; font: 600 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.refs__ext { text-align: center; color: var(--ink-soft); }
+.fnref { font: 600 .7em/1 var(--mono); color: var(--accent); margin-left: .1em; }
+.privblock .qbw-gm__label { text-transform: none; letter-spacing: 0; }
+.mirror__row { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--step--1); margin-top: var(--sp-2); }
+.custody { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.custody li { display: flex; gap: var(--sp-3); align-items: baseline; }
+.sg { display: grid; gap: var(--sp-3); justify-items: center; font-size: var(--step--1); }
+.sg__row { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: center; position: relative; padding-top: var(--sp-3); border-top: 1px solid var(--rule-strong); }
+.sg__box { display: grid; gap: .15rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); text-align: center; }
+.sg__box--me { border-color: var(--accent); background: var(--accent-soft); }
+.sg__box--rival { border-color: var(--warn); }
+.sg__box--ally { border-color: var(--good); }
+.sg__rel { font: 600 .65rem/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.hcstill { position: static; animation: none; max-width: 22rem; margin: 0 auto; }
+.owners { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.owner { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.owner__who { flex: 1 1 12rem; display: grid; gap: .1rem; }
+.owner__who .faint { font-size: var(--step--1); }
+.field--sm { width: auto; padding: .3rem .5rem; font-size: var(--step--1); }
+.drop { display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.drop .artimg__pic { width: 9rem; font-size: 2.5rem; }
+.vers { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.ver { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.ver + .ver { border-top: 1px solid var(--rule); }
+.ver__pick { padding-top: .2rem; }
+.ver__main { flex: 1; min-width: 0; display: grid; gap: .2rem; }
+.ver__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.ver__prev { font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp__h { font-size: var(--step--1); margin-bottom: var(--sp-2); }
+.cmp__l { margin: 0; padding: .2rem .4rem; border-radius: var(--r-1); font-size: var(--step--1); }
+.cmp__l--del { background: var(--warn-soft); text-decoration: line-through; }
+.cmp__l--ins { background: var(--good-soft, var(--accent-soft)); }
+.bedlabel { display: block; padding: var(--sp-3) var(--sp-5) 0; font: 600 var(--step--1)/1 var(--sans); color: var(--ink-soft); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+.panelbed .menu { position: static; width: 100%; max-width: 22rem; margin: 0 auto; box-shadow: none; }
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+.typemap { border-collapse: collapse; font-size: var(--step--1); margin: var(--sp-2) 0 0; }
+.typemap th, .typemap td { text-align: left; padding: .35rem var(--sp-3) .35rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.typemap th { font-weight: 600; white-space: nowrap; }
+
+/* ── The public card, as page 1c drew it ─────────────────────────────── */
+.pub { border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper); padding: var(--sp-5); display: grid; gap: var(--sp-3); max-width: 34rem; margin: 0 auto; }
+.pub--wide { max-width: none; }
+.pub h1 { margin: 0; font-size: var(--step-2); }
+.pub h2 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--step-0); }
+.pub p { margin: 0; }
+.pub ul { margin: 0; padding-left: 1.2rem; display: grid; gap: var(--sp-1); font-size: var(--step--1); }
+.pub blockquote { margin: 0; padding-left: var(--sp-3); border-left: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
+.pub__body { display: grid; gap: var(--sp-3); }
+.pub__lead { color: var(--ink-soft); }
+.pub__small { font-size: var(--step--1); color: var(--ink-faint); }
+.pbrand { font: 700 var(--step-1)/1 var(--serif); letter-spacing: .01em; }
+.pbrand b { font-weight: 400; }
+.pcrumb { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--step--1); color: var(--ink-faint); }
+.pcrumb b { font: 700 var(--step-0)/1 var(--serif); color: var(--ink); }
+.pfoot { border-top: 1px solid var(--rule); padding-top: var(--sp-3); font-size: var(--step--1); color: var(--ink-faint); }
+.pub > * { min-width: 0; }
+.screen > .wt + .grid, .screen__head + .grid { margin-top: var(--sp-5); }
+.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); }
+.masthead { flex-wrap: wrap; }
+/* ── Signing in (#1148) ───────────────────────────────────────────────── */
+.si { display: grid; gap: var(--sp-3); }
+.si label { font: 600 var(--step--1)/1.3 var(--sans); display: grid; gap: .35rem; }
+.si .field { width: 100%; min-height: 44px; }
+.si .btn { min-height: 44px; }
+.code { font: 600 var(--step-2)/1.2 var(--mono) !important; letter-spacing: .12em; text-align: center; }
+.or { display: flex; align-items: center; gap: var(--sp-3); color: var(--ink-soft); font-size: var(--step--1); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+.err { display: flex; gap: .4rem; align-items: baseline; margin: 0; font-size: var(--step--1); color: var(--warn-ink, var(--ink)); font-weight: 600; }
+.mail { display: grid; gap: var(--sp-3); padding: var(--sp-5); background: var(--paper); font-size: var(--step-0); }
+.mail p { margin: 0; }
+.mail__h { display: grid; gap: .2rem; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--rule); font-size: var(--step--1); color: var(--ink-soft); }
+.mail__h b { color: var(--ink); font-size: var(--step-0); }
+.mail__code { font: 700 1.9rem/1.2 var(--mono); letter-spacing: .1em; }
+.keys { list-style: none; margin: var(--sp-3) 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.keys li { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.keys li + li { border-top: 1px solid var(--rule); }
+.keys__m { flex: 1 1 12rem; min-width: 0; display: grid; gap: .15rem; overflow-wrap: anywhere; }
+.keys__a { display: flex; }
+.keys__s { font-size: var(--step--1); color: var(--ink-soft); }
+.wt { width: 100%; max-width: 70rem; border-collapse: collapse; font-size: var(--step--1); }
+.wt th, .wt td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div><span class="label">Wayside Table · v5.6.0 · signing in (#1148)</span><h1>Signing in without a password</h1></div>
+    <div class="themebar" role="group" aria-label="Page theme"><span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button></div>
+  </header>
+  <p class="intro">You type your email address, get an 8-digit code, and type it in. After that you can add a passkey and use your
+    phone’s or computer’s own lock. Your email address is the way back in if you lose the passkey. The rules behind these
+    screens are in <code>docs/design/passwordless-sign-in.md</code>.</p>
+  <nav class="jump" aria-label="Sections"><a href="#ask">Questions for you</a><a href="#signin">The sign-in page</a><a href="#code">The code</a><a href="#new">A new account</a>
+    <a href="#passkey">Passkeys</a><a href="#profile">Profile</a><a href="#lost">Getting back in</a><a href="#phone">On a phone</a><a href="#emails">The emails</a><a href="#limits">The limits</a></nav>
+  <main data-lane></main>
+</div>
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic } = window.QBS;
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}"><div class="shot__cap">${cap}</div>${note ? `<div class="shot__note">${note}</div>` : ''}<div class="shot__box">${inner}</div></div>`;
+}
+const btn = (t, o) => `<button type="button" class="btn${o && o.sm ? ' btn--sm' : ''}${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}">${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts) => banner('banner--quiet', 'good', t, d, acts), warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal"><h3>${title}</h3>${body}<div class="modal__acts">${acts}</div></div></div>`;
+const foot = `<div class="pfoot">Wayside Table 5.6.0 &middot; <a href="#ask">Help</a> &middot; <a href="#ask">Accessibility</a> &middot; <a href="#ask">Privacy</a></div>`;
+const pub = (crumb, inner) => `<div class="pub"><div class="pcrumb"><a href="#ask"><b>Wayside Table</b></a><span>&rsaquo;</span><span>${crumb}</span></div><div class="pub__body si">${inner}</div>${foot}</div>`;
+let n = 0; const field = (lab, v, o) => { o = o || {}; n++; return `<label for="f${n}">${lab}<input class="field${o.code ? ' code' : ''}" id="f${n}" value="${v || ''}"${o.err ? ` aria-invalid="true" aria-describedby="e${n}"` : ''}></label>${o.err ? `<p class="err" id="e${n}">${ic('warning')}<span>${o.err}</span></p>` : ''}`; };
+const err = t => `<p class="err">${ic('warning')}<span>${t}</span></p>`;
+const SECTIONS = [];
+const screen = (id, t, cap, html) => SECTIONS.push(`<section class="screen" id="${id}"><div class="screen__head"><h2>${t}</h2></div>${cap ? `<p class="screen__cap">${cap}</p>` : ''}${html}</section>`);
+const grid = (...x) => `<div class="grid">${x.join('')}</div>`;
+
+const signIn = o => { o = o || {}; return pub('Sign in', `${o.top || ''}<h1>Sign in</h1>
+  ${o.providerOnly ? `<p class="pub__lead">Sign in with this server’s identity provider.</p>${btn('Sign in', { primary: true })}` : `
+  ${field('Your email address', o.v, { err: o.err })}${btn('Email me a code', { primary: true })}
+  <div class="or">or</div>${btn('Use a passkey')}${o.both ? btn('Sign in with Amberwake ID') : ''}
+  <p class="pub__small">New here? Enter your address the same way. The code makes your account.</p>`}`); };
+const code = o => { o = o || {}; return pub('Sign in', `<h1>Enter your code</h1>
+  <p class="pub__lead">Wayside Table sent an 8-digit code to <b>priya@example.com</b>. It works for 10 minutes, in this browser.</p>
+  ${field('Code', o.v, { code: true, err: o.err })}${o.dead ? btn('Email me a new code', { primary: true }) : btn('Sign in', { primary: true })}
+  <div class="row-wrap">${o.dead ? '' : btn('Email me a new code', { ghost: true, sm: true })}${btn('Use another address', { ghost: true, sm: true })}</div>`); };
+
+screen('ask', 'Questions for you', '', `<ol class="prose">
+  <li><b>A code only, with no link as well?</b> Recommended: a code only. Mail scanners open links, and on a phone a link often opens in the wrong browser.</li>
+  <li><b>Two accounts are never joined because their addresses match?</b> Recommended: yes. The person joins them while signed in.</li>
+  <li><b>May an administrator set a new address for somebody who has lost both their email and their passkey?</b> Recommended: yes. Otherwise they lose the account.</li>
+  <li><b>Ask for a new code or passkey before the riskiest actions?</b> Changing the address, passkeys, deleting the account, and handing on a campaign or the server. Recommended: yes, when the last one was more than 10 minutes ago.</li>
+  <li><b>Your own server: the identity provider only, or both?</b> Recommended: no change with 5.6.0, then both once the new address is in use. Passkeys belong to one web address, so they wait for it too.</li></ol>`);
+screen('signin', 'The sign-in page', 'What it shows depends on what the server uses. The answer is the same whether or not the address has an account.',
+  grid(shot('Emailed codes', '', signIn({ v: 'priya@example.com' })), shot('Codes and an identity provider', 'The provider’s button carries the name the operator gives it.', signIn({ both: true })), shot('An identity provider only', 'Your server today. Nothing changes.', signIn({ providerOnly: true }))) +
+  grid(shot('Not an address', '', signIn({ v: 'priya@', err: 'Enter a whole email address, such as name@example.com.' })), shot('Too many codes', 'The same words for any address.', signIn({ v: 'priya@example.com', err: 'Wayside Table has sent 3 codes to this address. Try again at 7:45 PM CST.' })), shot('The email didn’t go', '', signIn({ v: 'priya@example.com', top: warn('Wayside Table couldn’t send the email', 'Try again in a few minutes. If it keeps happening, tell whoever runs this server.') }))));
+screen('code', 'The code', 'One field, so pasting works and a screen reader reads one thing. Phones offer the code from the email where they can.',
+  grid(shot('Waiting for it', '', code()), shot('A wrong code', '', code({ v: '4821 7703', err: 'That isn’t the code in the email. 4 tries left.' })), shot('Out of tries, or too late', 'Expired and used codes read the same way, with their own first sentence.', code({ v: '4821 7703', dead: true, err: 'That was the last try, so this code no longer works.' }))));
+screen('new', 'A new account', 'Only after the right code, so only the address’s owner learns that there was no account.',
+  grid(shot('Your name', 'Then straight to the campaign, for somebody who followed an invite.', pub('New account', `<h1>Make your account</h1><p class="pub__lead">There’s no account for <b>priya@example.com</b> yet.</p>${field('Your name, as the table knows you', 'Priya')}${btn('Make my account', { primary: true })}<div class="row-wrap">${btn('Use another address', { ghost: true, sm: true })}</div>`)),
+    shot('A server that needs an invite', 'When the operator has set INVITE_CODE, as today.', pub('New account', `<h1>You need an invite</h1><p class="pub__lead">There’s no account for <b>priya@example.com</b>, and new accounts on this server need an invite. Ask your GM for an invite link, open it, and sign in from there.</p><div class="row-wrap">${btn('Use another address')}</div>`)),
+    shot('The address is on another account', 'It came from the identity provider, and nobody here has confirmed it.', pub('Sign in', `<h1>Sign in with Amberwake ID first</h1><p class="pub__lead">An account here already shows <b>priya@example.com</b>. Sign in to it with Amberwake ID, then add this address in Profile → Signing in. After that, a code opens it too.</p>${btn('Sign in with Amberwake ID', { primary: true })}`))));
+screen('passkey', 'Passkeys', 'Offered once, after signing in with a code. The box where you press your finger or type a PIN is the browser’s own.',
+  grid(shot('The offer', '', pub('Sign in', `<h1>Add a passkey?</h1><p class="pub__lead">Next time, sign in with this device’s fingerprint, face or PIN. No code to wait for.</p>${btn('Add a passkey', { primary: true })}${btn('Not now', { ghost: true })}<p class="pub__small">You can add one later in Profile → Signing in.</p>`)),
+    shot('Canceled, or not recognized', '', signIn({ top: warn('The passkey didn’t sign you in', 'Try it again, or have a code emailed to you.') })),
+    shot('Checking it’s you', 'Before the riskiest actions, when the last code or passkey was more than 10 minutes ago.', modal('Check it’s you', `<p>Before you change your address, use a passkey or a new code.</p>`, `${btn('Cancel')}${btn('Email me a code')}${btn('Use a passkey', { primary: true })}`))));
+const prof = o => { o = o || {}; return `<div class="doc" style="padding: var(--sp-5)">${o.top || ''}<section class="sec sec--first"><h2>Signing in</h2>
+  <ul class="keys"><li><span class="keys__m"><b>Your email address</b><span class="keys__s">priya@example.com, confirmed Sun, Dec 27</span></span>${btn('Change', { sm: true })}</li>
+  ${o.both ? `<li><span class="keys__m"><b>Amberwake ID</b><span class="keys__s">Used last on Sat, Dec 26</span></span></li>` : ''}</ul>
+  <h3>Passkeys</h3>${o.none ? '<p class="muted">None yet.</p>' : `<ul class="keys"><li><span class="keys__m"><b>Priya’s phone</b><span class="keys__s">Added Sun, Dec 27 · used today</span></span><span class="keys__a">${btn('Rename', { sm: true, ghost: true })}${btn('Remove', { sm: true, ghost: true })}</span></li>
+  <li><span class="keys__m"><b>Laptop</b><span class="keys__s">Added Sun, Dec 20 · never used</span></span><span class="keys__a">${btn('Rename', { sm: true, ghost: true })}${btn('Remove', { sm: true, ghost: true })}</span></li></ul>`}
+  <div class="row-wrap">${btn('Add a passkey', { sm: true })}${btn('Sign out everywhere', { sm: true })}</div></section></div>`; };
+screen('profile', 'Profile → Signing in', 'A new section. Somebody who only uses an identity provider sees that, and “Add an email address” if the server sends codes.',
+  `<div class="grid grid--pair">${shot('With passkeys', '', prof())}${shot('Two ways in, no passkey', '', prof({ both: true, none: true }))}</div>` +
+  grid(shot('Changing the address', '', modal('Change your email address', `<div class="si"><p>Wayside Table sends a code to the new address. The old one gets an email that can restore it for 7 days.</p>${field('New email address', 'priya.k@example.com')}</div>`, `${btn('Cancel')}${btn('Email me a code', { primary: true })}`)),
+    shot('Removing a passkey', '', modal('Remove “Laptop”?', '<p>That device can no longer sign in to your account without a code. You can add it again.</p>', `${btn('Cancel')}${btn('Remove passkey', { danger: true })}`)),
+    shot('Signing out everywhere', '', modal('Sign out everywhere?', '<p>Every device, this one included, has to sign in again.</p>', `${btn('Cancel')}${btn('Sign out everywhere', { primary: true })}`))));
+screen('lost', 'Getting back in', '', `<table class="wt"><thead><tr><th>You’ve lost</th><th>What you do</th></tr></thead><tbody>
+  <tr><td>The device with your passkey</td><td>Have a code emailed to you. Remove the passkey in Profile.</td></tr>
+  <tr><td>Your email address</td><td>Sign in with a passkey and change the address.</td></tr>
+  <tr><td>Both</td><td>Ask whoever runs the server. They can set a new address, below.</td></tr></tbody></table>` +
+  grid(shot('In Admin → Users', 'The audit log keeps who did it and when.', modal('Set a new address for Priya', `<div class="si"><p>Do this only when you’re sure it’s Priya asking. Whoever has the new address can open the account.</p><p>Priya is signed out everywhere, and priya@example.com is told.</p>${field('New email address', 'priya.k@example.com')}</div>`, `${btn('Cancel')}${btn('Set address', { primary: true })}`))));
+screen('phone', 'On a phone', '', grid(shot('Sign in', '', signIn({ both: true }), 'shot--phone'), shot('The code', '', code({ v: '4821 7730' }), 'shot--phone'), shot('Profile', '', prof(), 'shot--phone')));
+const mail = (sub, body) => `<div class="mail"><div class="mail__h"><b>${sub}</b><span>From Wayside Table</span></div>${body}</div>`;
+screen('emails', 'The emails', 'The code is in the subject too, so it can be read from a notification.', grid(
+  shot('The code', 'The same for a new address and a known one.', mail('4821 7730 is your Wayside Table code', `<p>Enter this code to sign in to Wayside Table:</p><p class="mail__code">4821 7730</p><p>It works for 10 minutes, in the browser that asked for it.</p><p class="muted">If you didn’t ask for it, ignore this email. Nobody can sign in without the code. Never give it to anyone.</p>`)),
+  shot('The address was changed', 'To the old address.', mail('Your Wayside Table address was changed', `<p>You now sign in with priya.k@example.com, since Sun, Dec 27, 7:30 PM CST.</p><p>If that wasn’t you, restore this address. It signs out every device. The link works until Sun, Jan 3.</p><p>${btn('Restore this address', { primary: true })}</p>`)),
+  shot('A passkey was added', '', mail('A passkey was added to your account', `<p>“Laptop” can now sign in to your Wayside Table account.</p><p>If that wasn’t you, remove it in Profile → Signing in and sign out everywhere.</p>`))));
+screen('limits', 'The limits', '', `<table class="wt"><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody>
+  <tr><td>A code</td><td>8 digits, 10 minutes, one use, 5 tries, only in the browser that asked</td></tr>
+  <tr><td>Codes to one address</td><td>3 in 15 minutes, 10 a day</td></tr>
+  <tr><td>Codes asked for from one place on the internet</td><td>20 an hour</td></tr>
+  <tr><td>Codes from the whole server</td><td>200 an hour, set in Admin</td></tr>
+  <tr><td>Staying signed in</td><td>8 hours, as today</td></tr></tbody></table>`);
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+try { const want = new URLSearchParams(location.search).get('only'); if (want) { document.querySelectorAll('.screen').forEach(s => { s.hidden = !want.split(',').includes(s.id); }); document.querySelector('.jump').hidden = true; } } catch (e) {}
+function sync() { const th = document.documentElement.getAttribute('data-theme'); document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === th))); }
+document.addEventListener('click', e => {
+  const t = e.target.closest('.themebar [data-theme]'); if (!t) return;
+  document.documentElement.setAttribute('data-theme', t.dataset.theme);
+  try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (x) {}
+  window.__qbMode(); sync();
+});
+sync();
+})();
+</script>
+</body>
+</html>
