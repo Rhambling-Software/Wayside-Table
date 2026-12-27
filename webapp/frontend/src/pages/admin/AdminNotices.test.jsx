@@ -67,6 +67,13 @@ function renderPage() {
   );
 }
 
+/** Whether closing the tab now would be asked about. */
+const asksBeforeLeaving = () => {
+  const ev = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(ev);
+  return ev.defaultPrevented;
+};
+
 beforeEach(() => {
   noticesApi.fetchNoticeContact.mockResolvedValue(CONTACT);
   noticesApi.fetchNotices.mockResolvedValue([]);
@@ -81,6 +88,16 @@ afterEach(() => {
 it("loads the published contact into the form", async () => {
   renderPage();
   expect(await screen.findByDisplayValue("notices@amberwake.example")).toBeInTheDocument();
+});
+
+it("asks before you leave with the contact unsaved, and not after a save (#1820)", async () => {
+  noticesApi.saveNoticeContact.mockResolvedValue(CONTACT);
+  renderPage();
+  await userEvent.type(await screen.findByDisplayValue("The Amberwake Accord"), "!");
+  expect(asksBeforeLeaving()).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved");
+  await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
 });
 
 it("says no notices have been filed", async () => {

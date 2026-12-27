@@ -20,7 +20,6 @@ from app.schemas.loot import (
     CustodyOut,
     GoldCreate,
     GoldResponse,
-    LedgerTotals,
     LootCreate,
     LootResponse,
     LootTransfer,
@@ -408,16 +407,3 @@ async def restore_gold(
     entry = await _gold_or_404(db, campaign_id, gold_id, deleted=True)
     await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
     return GoldResponse.model_validate(await loot_service.restore_gold(db, entry))
-
-
-# ── Combined totals ──
-
-
-@router.get("/{campaign_id}/loot-totals", response_model=LedgerTotals)
-async def get_ledger_totals(
-    campaign_id: uuid.UUID,
-    _user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> LedgerTotals:
-    totals = await loot_service.compute_totals(db, campaign_id)
-    return LedgerTotals.model_validate(totals)

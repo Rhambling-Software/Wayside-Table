@@ -457,6 +457,10 @@ describe("recording the room (#1541)", () => {
     await userEvent.click(await screen.findByRole("radio", { name: /This device’s microphone/ }));
     await userEvent.click(screen.getByRole("button", { name: /Start recording/ }));
     expect(await screen.findByText("The browser blocked the microphone")).toBeInTheDocument();
+    // The other ways to record are still there to choose (#1820).
+    await userEvent.click(screen.getByRole("radio", { name: /file/i }));
+    expect(screen.queryByText("The browser blocked the microphone")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Choose a recording")).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });

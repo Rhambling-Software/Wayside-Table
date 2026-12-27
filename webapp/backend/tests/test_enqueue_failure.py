@@ -14,7 +14,11 @@ lets a fast worker set `extracting` and have the later commit overwrite it.
 
 from unittest.mock import patch
 
+import pytest
+
 from app.models.session import LoreGenerationStatus
+
+pytestmark = pytest.mark.usefixtures("llm_is_set")
 
 
 class _BrokerDown(Exception):

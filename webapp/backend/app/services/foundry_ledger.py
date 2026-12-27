@@ -45,6 +45,8 @@ Three flows, all for a character whose Foundry link is chosen (not pending):
      "loot_failures": 0,
      "carried": [...],           # what Foundry last reported carrying
      "left_out": 3,              # items past the 100 a send can carry
+     "opened_at": "...",        # when the opening entry was worked out
+     "late": [key, ...],        # notes made on a second try, already counted
      "problem": "..."}           # why the last ledger command failed
 """
 
@@ -54,7 +56,7 @@ import logging
 import uuid
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -94,6 +96,9 @@ MSG_MOVED_ON = "Someone else holds that item now, so the suggestion is gone."
 MSG_BAD_ACTION = "That isn't something this suggestion can do."
 
 _FLUSH = "qb_foundry_ledger_flush"
+_LATE = "qb_foundry_ledger_late"
+#: How many late notes a link remembers, so one delivered twice counts once.
+MAX_LATE = 50
 
 #: A ledger line's currency → the coin it is, by its first word.
 _COIN_WORDS = {
@@ -108,6 +113,13 @@ _COIN_WORDS = {
     "cp": "cp",
     "copper": "cp",
 }
+
+
+class _Late(NamedTuple):
+    """A note that failed the first time: its own key, and when it was made."""
+
+    key: str
+    at: str
 
 
 class LedgerSyncError(Exception):
@@ -209,12 +221,18 @@ def _mark(db, character_id: uuid.UUID) -> None:
 
 @event.listens_for(OrmSession, "after_commit")
 def _after_commit(session) -> None:
-    ids = session.info.pop(_FLUSH, None)
-    if not ids:
+    # A released SAVEPOINT calls this too, before the change is saved (#1820).
+    if session.in_nested_transaction():
+        return
+    ids = session.info.pop(_FLUSH, None) or ()
+    late = session.info.pop(_LATE, None) or ()
+    if not ids and not late:
         return
     try:
         from app.tasks import foundry_tasks
 
+        for note in late:
+            foundry_autosend.queue_autosend_task(foundry_tasks.ledger_note, *note)
         for character_id in ids:
             # Off the event loop, so a slow broker can't stall it (#841).
             foundry_autosend.queue_autosend_task(
@@ -232,6 +250,7 @@ def _after_rollback(session, previous_transaction=None) -> None:
     if previous_transaction is not None and previous_transaction.parent is not None:
         return
     session.info.pop(_FLUSH, None)
+    session.info.pop(_LATE, None)
 
 
 # ── Noting a ledger change (the caller's transaction) ────────────────────────
@@ -244,63 +263,121 @@ async def note_gold(db: AsyncSession, entry: GoldLedgerEntry, sign: int) -> None
     entry reconciles instead, so nothing is sent twice."""
     if entry.character_id is None or entry.foundry_origin is not None:
         return
+    # The ledger's own write first: if that fails, it is the caller's to say.
+    await db.flush()
+    entry_id = entry.id
     try:
-        found = await _chosen(db, entry.campaign_id, entry.character_id)
-        if found is None:
-            return
-        ready, character, link = found
-        cp = entry_cp(ready.system_key, entry.amount, entry.currency)
-        state = _state(link)
-        if not cp or state.get("expected_cp") is None:
-            return
-        delta = sign * cp
-        key = str(entry.id)
-        refused = dict(state.get("refused") or {})
-        if key in refused:
-            # Foundry never took this line's change: removing (or bringing
-            # back) the line settles against that, and nothing is sent for it.
-            rest = int(refused[key]) + delta
-            if rest:
-                refused[key] = rest
-            else:
-                refused.pop(key)
-            state["refused"] = refused
-            _save(link, state)
-            return
-        state["outbox_cp"] = int(state.get("outbox_cp") or 0) + delta
-        entries = dict(state.get("outbox_entries") or {})
-        entries[key] = int(entries.get(key) or 0) + delta
-        if not entries[key]:
-            entries.pop(key)
-        state["outbox_entries"] = entries
-        state["prefer"] = coin_of(entry.currency) or "gp"
-        _save(link, state)
-        _mark(db, character.id)
+        async with db.begin_nested():
+            await _note_gold(db, entry, sign)
     except Exception:  # noqa: BLE001 - the ledger write never fails for Foundry
         logger.warning(
-            "Foundry ledger: a gold change could not be noted", exc_info=True
+            "Foundry ledger: a gold change could not be noted; trying again",
+            exc_info=True,
         )
+        _later(db, "gold", entry_id, sign)
+
+
+async def _note_gold(
+    db: AsyncSession, entry: GoldLedgerEntry, sign: int, late: _Late | None = None
+) -> None:
+    found = await _chosen(db, entry.campaign_id, entry.character_id)
+    if found is None:
+        return
+    ready, character, link = found
+    cp = entry_cp(ready.system_key, entry.amount, entry.currency)
+    state = _state(link)
+    if not cp or state.get("expected_cp") is None:
+        return
+    if late is not None:
+        done = list(state.get("late") or [])
+        opened = state.get("opened_at")
+        # Delivered twice, or the opening entry has counted this line already.
+        if late.key in done or (opened and opened > late.at):
+            return
+        state["late"] = [*done, late.key][-MAX_LATE:]
+    delta = sign * cp
+    key = str(entry.id)
+    refused = dict(state.get("refused") or {})
+    if key in refused:
+        # Foundry never took this line's change: removing (or bringing
+        # back) the line settles against that, and nothing is sent for it.
+        rest = int(refused[key]) + delta
+        if rest:
+            refused[key] = rest
+        else:
+            refused.pop(key)
+        state["refused"] = refused
+        _save(link, state)
+        return
+    state["outbox_cp"] = int(state.get("outbox_cp") or 0) + delta
+    entries = dict(state.get("outbox_entries") or {})
+    entries[key] = int(entries.get(key) or 0) + delta
+    if not entries[key]:
+        entries.pop(key)
+    state["outbox_entries"] = entries
+    state["prefer"] = coin_of(entry.currency) or "gp"
+    _save(link, state)
+    _mark(db, character.id)
 
 
 async def note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> None:
     """These characters' ledger items changed (a line given, taken, removed,
     brought back or edited): their Foundry items follow on the next flush."""
+    # In one order, so two moves between the same people can't deadlock.
+    ids = sorted({c for c in character_ids if c is not None})
+    if not ids:
+        return
+    await db.flush()
     try:
-        # In one order, so two moves between the same people can't deadlock.
-        for character_id in sorted({c for c in character_ids if c is not None}):
-            found = await _chosen(db, campaign_id, character_id)
-            if found is None:
-                continue
-            _ready, character, link = found
-            state = _state(link)
-            state["loot_dirty"] = True
-            state["loot_failures"] = 0
-            _save(link, state)
-            _mark(db, character.id)
+        async with db.begin_nested():
+            for character_id in ids:
+                await _note_loot(db, campaign_id, character_id)
     except Exception:  # noqa: BLE001 - the ledger write never fails for Foundry
         logger.warning(
-            "Foundry ledger: a loot change could not be noted", exc_info=True
+            "Foundry ledger: a loot change could not be noted; trying again",
+            exc_info=True,
         )
+        for character_id in ids:
+            _later(db, "loot", character_id)
+
+
+async def _note_loot(
+    db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID
+) -> None:
+    found = await _chosen(db, campaign_id, character_id)
+    if found is None:
+        return
+    _ready, character, link = found
+    state = _state(link)
+    state["loot_dirty"] = True
+    state["loot_failures"] = 0
+    _save(link, state)
+    _mark(db, character.id)
+
+
+def _later(db, kind: str, subject_id: uuid.UUID, sign: int = 0) -> None:
+    """A change that couldn't be noted: once the ledger's own write is saved, a
+    worker task notes it (:func:`note_late`, #1820)."""
+    session = getattr(db, "sync_session", db)
+    session.info.setdefault(_LATE, []).append(
+        (kind, str(subject_id), sign, uuid.uuid4().hex, utcnow().isoformat())
+    )
+
+
+async def note_late(
+    db: AsyncSession, kind: str, subject_id: uuid.UUID, sign: int, key: str, at: str
+) -> None:
+    """Note a change that failed the first time. Commits; raises if it fails
+    again, and the task tries once more. Safe to run twice."""
+    if kind == "gold":
+        entry = await db.get(GoldLedgerEntry, subject_id)
+        if entry is not None:
+            await _note_gold(db, entry, sign, _Late(key, at))
+    else:
+        character = await db.get(CampaignCharacter, subject_id)
+        if character is not None:
+            await _note_loot(db, character.campaign_id, character.id)
+    await db.commit()
 
 
 # ── Sending ──────────────────────────────────────────────────────────────────
@@ -736,6 +813,7 @@ async def observe(
             if diff:
                 await _write_movement(db, character, diff, "opening", DESC_OPENING)
             state["expected_cp"] = observed
+            state["opened_at"] = utcnow().isoformat()
         elif observed != int(expected) and not in_flight:
             await _write_movement(
                 db, character, observed - int(expected), "change", DESC_CHANGE

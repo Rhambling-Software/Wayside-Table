@@ -39,6 +39,8 @@ import { listPacks } from "../../api/contentPacks.js";
 import { fetchAdministrators } from "../../api/auth.js";
 import { todayInput } from "../../utils/datetime.js";
 import { plainError, whyNot } from "../../utils/plainError.js";
+import { UnsavedParts, useUnsavedPart } from "../../hooks/UnsavedParts.jsx";
+import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const STATUS = {
@@ -80,7 +82,13 @@ function ContactForm({ contact }) {
     instructions: contact.instructions,
     published: contact.published,
   }));
-  const save = useAsync((body) => saveNoticeContact(body));
+  const [dirty, settle] = useUnsavedForm(form);
+  useUnsavedPart(dirty, "where they write to");
+  const save = useAsync(async (body) => {
+    const updated = await saveNoticeContact(body);
+    settle(form);
+    return updated;
+  });
   // "Saved" isn't true of a form edited since.
   const edited = () => save.status === "done" && save.reset();
   const set = (key) => (e) => {
@@ -126,6 +134,8 @@ const emptyNotice = () => ({
 
 function RecordNoticeModal({ open, onClose, onRecorded }) {
   const [form, setForm] = useState(emptyNotice);
+  const [dirty] = useUnsavedForm(form);
+  useUnsavedPart(dirty, "the new notice");
   const save = useAsync(async () => {
     await createNotice({
       reporter_name: form.reporter_name.trim(),
@@ -236,6 +246,9 @@ function NoticeDetail({ notice, admins, packNames, onChanged, onAct }) {
   const [reviewerId, setReviewerId] = useState(notice.reviewer_id ?? "");
   const [notes, setNotes] = useState(notice.notes ?? "");
   const [counterBody, setCounterBody] = useState(notice.counter_notice?.body ?? "");
+  const form = { status, reviewerId, notes, counterBody };
+  const [dirty, settle] = useUnsavedForm(form);
+  useUnsavedPart(dirty, "the notice");
   const save = useAsync(async () => {
     await updateNotice(notice.id, {
       status,
@@ -245,6 +258,7 @@ function NoticeDetail({ notice, admins, packNames, onChanged, onAct }) {
         ? { body: counterBody.trim(), received_at: notice.counter_notice?.received_at ?? new Date().toISOString() }
         : null,
     });
+    settle(form);
     onChanged();
   });
   const edit = (put) => (e) => {
@@ -330,6 +344,14 @@ function NoticeDetail({ notice, admins, packNames, onChanged, onAct }) {
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
 export default function AdminNotices() {
+  return (
+    <UnsavedParts>
+      <NoticesPage />
+    </UnsavedParts>
+  );
+}
+
+function NoticesPage() {
   const contact = useAsync(fetchNoticeContact, { immediate: true });
   const list = useAsync(() => fetchNotices({}), { immediate: true });
   const packs = useAsync(() => listPacks({ scope: "instance" }), { immediate: true });

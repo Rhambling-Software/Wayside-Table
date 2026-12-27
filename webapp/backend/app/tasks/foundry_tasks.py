@@ -174,6 +174,32 @@ def ledger_flush(character_id: str, attempt: int = 0) -> str:
     return outcome
 
 
+@celery_app.task(
+    name="app.tasks.foundry_tasks.ledger_note",
+    bind=True,
+    max_retries=AUTO_RETRY_MAX,
+    default_retry_delay=AUTO_RETRY_SECONDS,
+)
+def ledger_note(self, kind: str, subject_id: str, sign: int, key: str, at: str) -> None:
+    """A party ledger change that couldn't be noted for Foundry when it was
+    made (#1820): note it now, or try again in a minute."""
+    import uuid
+
+    try:
+        asyncio.run(_ledger_note_async(kind, uuid.UUID(subject_id), sign, key, at))
+    except Exception as exc:  # noqa: BLE001 - kept as this task until it works
+        logger.warning("Foundry ledger: a late note failed: %s", type(exc).__name__)
+        raise self.retry(exc=exc)
+
+
+async def _ledger_note_async(kind, subject_id, sign, key, at) -> None:
+    from app.database import task_session
+    from app.services import foundry_ledger
+
+    async with task_session() as db:
+        await foundry_ledger.note_late(db, kind, subject_id, sign, key, at)
+
+
 async def _ledger_flush_async(character_id) -> str:
     from app import redis_pool
     from app.database import task_session

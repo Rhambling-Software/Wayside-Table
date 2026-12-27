@@ -22,6 +22,7 @@ foundry_tasks.auto_send_picture
 foundry_tasks.auto_send_sheet
 foundry_tasks.expire_foundry_commands
 foundry_tasks.ledger_flush
+foundry_tasks.ledger_note
 foundry_tasks.set_character_portrait
 foundry_tasks.store_character_portrait
 import_jobs.clone_campaign

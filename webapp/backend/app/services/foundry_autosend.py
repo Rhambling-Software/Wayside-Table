@@ -127,6 +127,9 @@ def _history(obj, attr: str):
 
 @event.listens_for(OrmSession, "after_commit")
 def _after_commit(session) -> None:
+    # A released SAVEPOINT calls this too, before the change is saved (#1820).
+    if session.in_nested_transaction():
+        return
     sheets = session.info.pop(_SHEETS, None) or {}
     pictures = session.info.pop(_PICTURES, None) or {}
     verified = session.info.pop(_VERIFIED, None) or {}

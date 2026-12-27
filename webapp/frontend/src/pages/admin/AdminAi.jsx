@@ -40,6 +40,7 @@ import {
   Select,
   Toggle,
   useAsync,
+  useLeaveGuard,
 } from "../../ui/index.js";
 import {
   fetchAiCapabilities,
@@ -53,6 +54,7 @@ import { landSave } from "../../utils/landSave.js";
 import { whyNot } from "../../utils/plainError.js";
 import { readNumbers } from "../../utils/readNumber.js";
 import { sameService } from "../../utils/sameService.js";
+import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 import { CONTEXT_WINDOW_LIMITS, ContextWindowField } from "./ContextWindowField.jsx";
 
@@ -505,6 +507,8 @@ const formFor = (settings) => ({
 function ModelsForm({ initial }) {
   const [settings, setSettings] = useState(initial);
   const [form, setForm] = useState(() => formFor(initial));
+  const [dirty, settle] = useUnsavedForm(form);
+  useLeaveGuard(dirty, "AI models");
   const [errors, setErrors] = useState(null);
   const set = (key) => (value) => {
     // "Saved" isn't true of a form edited since.
@@ -519,6 +523,7 @@ function ModelsForm({ initial }) {
     const updated = await saveBotSettings(body);
     setSettings(updated);
     setForm((now) => landSave(now, form, formFor(updated)));
+    settle(formFor(updated));
   });
   // Its own request: only the key goes, and unsaved edits stay in the form.
   const removeKey = useAsync(async (body) => {

@@ -12,10 +12,13 @@ would have turned a latent double-run into a one-click one.
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import update as sa_update
 
 from app.models.session import LoreGenerationStatus, Session
 from app.routers.sessions import LORE_GENERATION_STALE_AFTER
+
+pytestmark = pytest.mark.usefixtures("llm_is_set")
 
 
 async def _in_progress(db, session, state, *, progress_age_minutes=None):

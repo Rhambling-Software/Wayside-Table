@@ -21,7 +21,7 @@
  */
 
 import { useState } from "react";
-import { Banner, Busy, Button, Field, Form, FormActions, Section, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Field, Form, FormActions, Section, useAsync, useLeaveGuard } from "../../ui/index.js";
 import { fetchImportLimit, saveImportLimit } from "../../api/admin.js";
 import { landWhole } from "../../utils/landSave.js";
 import { whyNot } from "../../utils/plainError.js";
@@ -44,6 +44,7 @@ function inWords(mb) {
 function LimitForm({ initial }) {
   const [limit, setLimit] = useState(initial);
   const [typed, setTyped] = useState(String(initial.mb));
+  useLeaveGuard(typed !== String(limit.mb), "the largest import");
   const wanted = Number(typed);
   const usable =
     typed.trim() !== "" && Number.isInteger(wanted) && wanted >= limit.min_mb && wanted <= limit.max_mb;

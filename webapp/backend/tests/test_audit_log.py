@@ -415,6 +415,7 @@ async def test_audit_paging_below_the_start_is_refused(
         ("retention_and_backup", "audio.orphans_reconciled"),
         ("retention_and_backup", "member.recordings_erased"),
         ("settings", "admin.bot_key.regenerated"),
+        ("ai", "ai.request_failed"),
         ("settings", "admin.foundry_world.local_trust"),
     ],
 )

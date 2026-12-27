@@ -1,9 +1,7 @@
 """Business logic for the party loot ledger and XP / gold tracking (#112).
 
 All DB access lives here so the inline campaign routes stay thin. The three
-resources are deliberately independent (no cross-table invariants); the only
-shared surface is :func:`compute_totals`, which aggregates all three for the
-combined ledger-totals endpoint.
+resources are deliberately independent (no cross-table invariants).
 
 **Lane 8 PR 3 (D198, IS-119 to IS-121, D12).**
 
@@ -28,7 +26,6 @@ combined ledger-totals endpoint.
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -744,135 +741,3 @@ async def custody_for(
         }
         for r in rows
     ]
-
-
-# ── Totals ───────────────────────────────────────────────────────────────────
-
-
-async def compute_totals(db: AsyncSession, campaign_id: uuid.UUID) -> dict:
-    """Aggregate XP, loot, and gold for a campaign into the combined-totals shape.
-
-    XP: party-scope awards are reported as a single ``party_xp`` pool; member
-    awards are summed per member (``per_member``) and, since D198, per
-    character (``per_character``). Party awards are deliberately *not* split
-    across members — how a party award is divided is a table convention, so we
-    keep the two pools separate and unambiguous.
-
-    Loot: active (non-deleted) entries grouped into the party pool
-    (holder NULL) and per holder, with a row count and summed quantity each;
-    ``per_character`` groups the lines characters hold.
-
-    Gold: signed sum overall (``total``), the party fund (member NULL), and a
-    per-member (and per-character) balance.
-
-    A removed row (D12) counts for nothing until it is put back.
-    """
-    # ── XP ──
-    party_xp = 0
-    xp_per_member: dict[uuid.UUID, int] = {}
-    xp_per_character: dict[uuid.UUID, int] = {}
-    for award in (
-        (
-            await db.execute(
-                select(XpAward).where(
-                    XpAward.campaign_id == campaign_id, XpAward.deleted_at.is_(None)
-                )
-            )
-        )
-        .scalars()
-        .all()
-    ):
-        if award.scope == XpAwardScope.member and (
-            award.member_user_id is not None or award.character_id is not None
-        ):
-            if award.member_user_id is not None:
-                xp_per_member[award.member_user_id] = (
-                    xp_per_member.get(award.member_user_id, 0) + award.amount
-                )
-            if award.character_id is not None:
-                xp_per_character[award.character_id] = (
-                    xp_per_character.get(award.character_id, 0) + award.amount
-                )
-        else:
-            party_xp += award.amount
-
-    # ── Loot ──
-    party_pool = {"count": 0, "qty": 0}
-    loot_per_holder: dict[uuid.UUID, dict[str, int]] = {}
-    loot_per_character: dict[uuid.UUID, dict[str, int]] = {}
-    for entry in (
-        (
-            await db.execute(
-                select(LootEntry).where(
-                    LootEntry.campaign_id == campaign_id,
-                    LootEntry.deleted_at.is_(None),
-                )
-            )
-        )
-        .scalars()
-        .all()
-    ):
-        bucket = (
-            party_pool
-            if entry.holder_user_id is None
-            else loot_per_holder.setdefault(
-                entry.holder_user_id, {"count": 0, "qty": 0}
-            )
-        )
-        bucket["count"] += 1
-        bucket["qty"] += entry.qty
-        if entry.holder_kind == HOLDER_CHARACTER and entry.holder_character_id:
-            mine = loot_per_character.setdefault(
-                entry.holder_character_id, {"count": 0, "qty": 0}
-            )
-            mine["count"] += 1
-            mine["qty"] += entry.qty
-
-    # ── Gold ──
-    total = Decimal(0)
-    party_fund = Decimal(0)
-    gold_per_member: dict[uuid.UUID, Decimal] = {}
-    gold_per_character: dict[uuid.UUID, Decimal] = {}
-    for gold in (
-        (
-            await db.execute(
-                select(GoldLedgerEntry).where(
-                    GoldLedgerEntry.campaign_id == campaign_id,
-                    GoldLedgerEntry.deleted_at.is_(None),
-                )
-            )
-        )
-        .scalars()
-        .all()
-    ):
-        amount = gold.amount if gold.amount is not None else Decimal(0)
-        total += amount
-        if gold.member_user_id is None and gold.character_id is None:
-            party_fund += amount
-        if gold.member_user_id is not None:
-            gold_per_member[gold.member_user_id] = (
-                gold_per_member.get(gold.member_user_id, Decimal(0)) + amount
-            )
-        if gold.character_id is not None:
-            gold_per_character[gold.character_id] = (
-                gold_per_character.get(gold.character_id, Decimal(0)) + amount
-            )
-
-    return {
-        "xp": {
-            "party_xp": party_xp,
-            "per_member": xp_per_member,
-            "per_character": xp_per_character,
-        },
-        "loot": {
-            "party_pool": party_pool,
-            "per_holder": loot_per_holder,
-            "per_character": loot_per_character,
-        },
-        "gold": {
-            "total": total,
-            "party_fund": party_fund,
-            "per_member": gold_per_member,
-            "per_character": gold_per_character,
-        },
-    }

@@ -1,4 +1,4 @@
-"""Three questions about a campaign that several of its routes ask.
+"""Questions about a campaign that several of its routes ask.
 
 Part of what was one file, ``campaigns.py`` (#1669). No routes of its own.
 """
@@ -74,4 +74,16 @@ async def _validate_session_in_campaign(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="That session isn't in this campaign.",
+        )
+
+
+async def require_llm(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """503 before AI work is queued that the worker would skip or fail for want
+    of a model (#1820)."""
+    from app.services import settings_service
+
+    if await settings_service.get_llm_config(db, campaign_id=campaign_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )

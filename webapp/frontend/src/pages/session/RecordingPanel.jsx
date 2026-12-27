@@ -126,7 +126,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
   useFollowElsewhere(left, mic, refresh);
   const roomBusy = mic.active || file.active || mic.status === "starting";
   const source =
-    mic.active || mic.status === "starting" || mic.status === "blocked"
+    mic.active || mic.status === "starting"
       ? "mic"
       : file.status !== "idle"
         ? "file"
@@ -141,7 +141,7 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
     mic.status === "done" ||
     (session.recording_source === "room" && !roomBusy && file.status === "idle" && !left);
   const showChooser =
-    !rec.isLive && !rec.other && !sent && !roomBusy && !left && file.status === "idle" && mic.status !== "blocked";
+    !rec.isLive && !rec.other && !sent && !roomBusy && !left && file.status === "idle";
 
   const { ending, endHere, banner: endProblem } = useEndHere(sessionId, left, { endSession: end, onChanged, refresh });
 

@@ -28,9 +28,11 @@ import {
   Textarea,
   Toggle,
   useAsync,
+  useLeaveGuard,
 } from "../../ui/index.js";
 import { fetchServerOwner, fetchSiteAbout, saveSiteAbout } from "../../api/admin.js";
 import { whyNot } from "../../utils/plainError.js";
+import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 /** The editable local form, seeded once from what loaded (`useState(() =>
@@ -47,7 +49,13 @@ function AboutForm({ about, ownerName }) {
     show_numbers: a.show_numbers,
   });
   const [form, setForm] = useState(() => seed(about));
-  const save = useAsync((body) => saveSiteAbout(body));
+  const [dirty, settle] = useUnsavedForm(form);
+  useLeaveGuard(dirty, "About this server");
+  const save = useAsync(async (body) => {
+    const updated = await saveSiteAbout(body);
+    settle(form);
+    return updated;
+  });
   // "Saved" isn't true of a form edited since.
   const edited = () => save.status === "done" && save.reset();
 

@@ -352,6 +352,7 @@ async def test_generate_lore_proposals_from_completed_session(
     gm_client: AsyncClient,
     ready_audio_session: Session,
     db: AsyncSession,
+    llm_is_set,
 ):
     """Lore generation is now async — the endpoint queues a Celery task and returns 202."""
     mock_lore_task.delay = MagicMock(return_value=None)

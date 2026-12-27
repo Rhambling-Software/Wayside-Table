@@ -2,14 +2,11 @@
  * Party loot ledger, XP, and gold tracking API client (#112).
  *
  * Campaign-scoped CRUD for loot entries, XP awards, and gold ledger entries,
- * plus a combined totals endpoint (`loot-totals`) and read-only
- * session-scoped views used on the session detail page.
+ * plus read-only session-scoped views used on the session detail page.
  *
  * Gold amounts are JSON **strings** on the wire — the backend stores them as
- * `Decimal` for precision — on both individual entries and every total in
- * `LedgerTotals.gold`. This module passes them through unchanged rather than
- * coercing to `Number`; callers should do the same and let the backend own
- * the arithmetic (the totals endpoint), or format-only client-side.
+ * `Decimal` for precision. This module passes them through unchanged rather
+ * than coercing to `Number`.
  */
 
 import { request } from "./client.js";

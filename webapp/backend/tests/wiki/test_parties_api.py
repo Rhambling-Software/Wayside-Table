@@ -564,26 +564,27 @@ async def test_xp_and_gold_belong_to_characters(api, world):
             json={"amount": "-50", "character_id": str(ossian.id)},
         )
     ).json()
-    totals = (await api("priya", "GET", _url(world, "/loot-totals"))).json()
-    assert totals["xp"]["per_character"] == {str(ossian.id): 120}
-    assert float(totals["gold"]["per_character"][str(ossian.id)]) == -50
+
+    async def amounts(kind):
+        rows = (await api("priya", "GET", _url(world, f"/{kind}"))).json()
+        return [(r["character_id"], float(r["amount"])) for r in rows]
+
+    assert await amounts("xp") == [(str(ossian.id), 120)]
+    assert await amounts("gold") == [(str(ossian.id), -50)]
 
     # Removed, and put back (D12).
     for kind, row in (("xp", award), ("gold", gold)):
         assert (
             await api("dana", "DELETE", _url(world, f"/{kind}/{row['id']}"))
         ).status_code == 204
-    totals = (await api("dana", "GET", _url(world, "/loot-totals"))).json()
-    assert totals["xp"]["per_character"] == {} and totals["gold"]["total"] in ("0", 0)
-    assert (await api("dana", "GET", _url(world, "/xp"))).json() == []
+    assert await amounts("xp") == [] and await amounts("gold") == []
     for kind, row in (("xp", award), ("gold", gold)):
         response = await api(
             "dana", "POST", _url(world, f"/{kind}/{row['id']}/restore")
         )
         assert response.status_code == 200, response.text
         assert response.json()["deleted_at"] is None
-    totals = (await api("dana", "GET", _url(world, "/loot-totals"))).json()
-    assert totals["xp"]["per_character"] == {str(ossian.id): 120}
+    assert await amounts("xp") == [(str(ossian.id), 120)]
     # Restoring what isn't removed is not found.
     assert (
         await api("dana", "POST", _url(world, f"/xp/{award['id']}/restore"))

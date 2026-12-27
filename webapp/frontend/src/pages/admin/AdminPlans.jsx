@@ -19,11 +19,12 @@
  */
 
 import { useState } from "react";
-import { Banner, Busy, Button, Field, Form, FormActions, FormTwo, Section, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Field, Form, FormActions, FormTwo, Section, useAsync, useLeaveGuard } from "../../ui/index.js";
 import { fetchMyPlan } from "../../api/plan.js";
 import { fetchPlanPricing, savePlanPricing } from "../../api/admin.js";
 import { whyNot } from "../../utils/plainError.js";
 import { readNumbers } from "../../utils/readNumber.js";
+import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const PRICE = { min: 0, whole: false };
@@ -36,7 +37,13 @@ function PricingForm({ pricing }) {
     credit_block_price: String(pricing.credit_block_price),
     credits_per_hour: String(pricing.credits_per_hour),
   }));
-  const save = useAsync((body) => savePlanPricing(body));
+  const [dirty, settle] = useUnsavedForm(form);
+  useLeaveGuard(dirty, "Plans & entitlements");
+  const save = useAsync(async (body) => {
+    const updated = await savePlanPricing(body);
+    settle(form);
+    return updated;
+  });
   const [errors, setErrors] = useState({});
   const set = (key) => (e) => {
     const { value } = e.target;

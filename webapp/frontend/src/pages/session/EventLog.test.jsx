@@ -56,8 +56,16 @@ it("marks the GM's struck moment and does not count it", async () => {
   expect(within(log).getByText("struck by a GM · only GMs see it")).toBeInTheDocument();
 });
 
-it("draws nothing when the log wouldn’t load", async () => {
-  sessionsApi.fetchSessionEventLog.mockRejectedValue(new Error("down"));
+it("says so when the list couldn’t load, and tries again (#1820)", async () => {
+  sessionsApi.fetchSessionEventLog.mockRejectedValueOnce(new Error("down"));
+  render(<EventLog session={playedSession()} />);
+  expect(await screen.findByText(/couldn’t load the list of what happened/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Everything that happened")).toBeInTheDocument();
+});
+
+it("draws nothing for a session with no events", async () => {
+  sessionsApi.fetchSessionEventLog.mockResolvedValue({ run_id: null, created_at: null, events: [] });
   const { container } = render(<EventLog session={playedSession()} />);
   await waitFor(() => expect(sessionsApi.fetchSessionEventLog).toHaveBeenCalled());
   await waitFor(() => expect(container).toBeEmptyDOMElement());

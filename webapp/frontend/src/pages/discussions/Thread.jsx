@@ -46,6 +46,7 @@ import {
   toWire,
 } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
+import { UnsavedParts } from "../../hooks/UnsavedParts.jsx";
 import {
   checkNoteAudience,
   deletePost,
@@ -153,6 +154,14 @@ function NotHere({ campaignId, routed }) {
 }
 
 export default function Thread() {
+  return (
+    <UnsavedParts>
+      <ThreadPage />
+    </UnsavedParts>
+  );
+}
+
+function ThreadPage() {
   const { id: campaignId, threadId } = useParams();
   const { hash } = useLocation();
   const routed = useRouted();

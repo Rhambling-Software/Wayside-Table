@@ -2207,6 +2207,9 @@ Queues a new set of next-session title suggestions. It runs in the background. R
 { "detail": "Generation queued." }
 ```
 
+**Errors:**
+- `503`: `"No LLM endpoint is set. An admin sets one in Admin → AI models."`
+
 ---
 
 ### `GET /api/campaigns/{campaign_id}/storyline`
@@ -3299,6 +3302,7 @@ available.
 - `400`: `"This session doesn't have a summary or transcript to analyze yet."`
 - `409`: `"Wayside Table is already generating lore for this session."` A run is in progress.
 - `503`: `"Wayside Table couldn't start lore generation. Nothing was lost. Try again in a few minutes."` The task queue was unreachable.
+- `503`: `"No LLM endpoint is set. An admin sets one in Admin → AI models."`
 
 ---
 
@@ -9927,38 +9931,6 @@ Adds a loot line.
 
 ---
 
-### `GET /api/campaigns/{campaign_id}/loot-totals`
-
-Returns the totals of XP, loot and gold across the ledger.
-
-**Auth:** `require_campaign_member`.
-
-**Response `200`:**
-```json
-{
-  "xp": {
-    "party_xp": 0,
-    "per_member": { "user_id": 0 },
-    "per_character": { "character_id": 0 }
-  },
-  "loot": {
-    "party_pool": { "count": 0, "qty": 0 },
-    "per_holder": { "user_id": { "count": 0, "qty": 0 } },
-    "per_character": { "character_id": { "count": 0, "qty": 0 } }
-  },
-  "gold": {
-    "total": "decimal",
-    "party_fund": "decimal",
-    "per_member": { "user_id": "decimal" },
-    "per_character": { "character_id": "decimal" }
-  }
-}
-```
-
-`party_xp` adds up the awards to the whole party. `count` is the number of lines and `qty` the quantity across them. `party_fund` is the entries with no member.
-
----
-
 ### `PATCH /api/campaigns/{campaign_id}/loot/{loot_id}`
 
 Changes a loot line.
@@ -12015,7 +11987,7 @@ comes back in the `X-Total-Count` response header.
 | `campaign_id` | uuid | Exact match on the scoped campaign |
 | `actor` | string | Case-insensitive contains-match on the actor's current name (AD-134) |
 | `campaign` | string | Case-insensitive contains-match on the campaign's current name |
-| `category` | string | One of `accounts`, `content`, `retention_and_backup`, `settings`; omit for "Anything" |
+| `category` | string | One of `accounts`, `ai`, `content`, `retention_and_backup`, `settings`; omit for "Anything" |
 | `since` / `until` | datetime | Inclusive bounds on `created_at` |
 | `limit` | integer | Default 200, max 1000. Under 1 is a `422` |
 | `offset` | integer | Rows to skip. Under 0 is a `422` |

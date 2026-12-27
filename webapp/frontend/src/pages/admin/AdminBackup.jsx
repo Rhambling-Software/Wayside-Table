@@ -18,12 +18,13 @@
  */
 
 import { useState } from "react";
-import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync, useLeaveGuard } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { fetchBackupConfig, fetchBackupLogs, saveBackupConfig, triggerBackup } from "../../api/sessions.js";
 import { whyNot } from "../../utils/plainError.js";
 import { readNumber } from "../../utils/readNumber.js";
 import { fileSize } from "../../utils/fileSize.js";
+import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const STATUS = {
@@ -106,6 +107,8 @@ function BackupForm({ config: initial }) {
     include_audio: initial.include_audio,
     include_media: initial.include_media,
   }));
+  const [dirty, settle] = useUnsavedForm(form);
+  useLeaveGuard(dirty, "Backup");
   const [keepError, setKeepError] = useState(null);
   const set = (key) => (value) => {
     // "Saved" isn't true of a form edited since.
@@ -124,6 +127,7 @@ function BackupForm({ config: initial }) {
     setConfig(updated);
     // As the server shows it, unless it was changed meanwhile (#1682).
     setForm((f) => (f.remote === form.remote ? { ...f, remote: updated.remote ?? "" } : f));
+    settle({ ...form, remote: updated.remote ?? "" });
   });
   // Asked again while a backup runs, so the last answer stays drawn (#1682).
   const logs = useAsync(fetchBackupLogs, { immediate: true, keep: true });

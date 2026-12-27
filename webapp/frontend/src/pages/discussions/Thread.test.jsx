@@ -76,6 +76,27 @@ beforeEach(() => {
 });
 afterEach(() => vi.clearAllMocks());
 
+/** Whether closing the tab now would be asked about. */
+const asksBeforeLeaving = () => {
+  const ev = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(ev);
+  return ev.defaultPrevented;
+};
+
+describe("leaving it", () => {
+  it("asks while a reply is typed and not posted (#1820)", async () => {
+    api.replyToThread.mockResolvedValue({});
+    renderThread();
+    const box = await screen.findByRole("textbox", { name: "Reply" });
+    expect(asksBeforeLeaving()).toBe(false);
+    await userEvent.type(box, "I'll bring the map.");
+    expect(asksBeforeLeaving()).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: /^(Post|Reply)/ }));
+    await waitFor(() => expect(box).toHaveValue(""));
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+  });
+});
+
 describe("reading it", () => {
   it("marks the thread read once when it is shown, and not again on a refetch that changed nothing (#1163)", async () => {
     renderThread();

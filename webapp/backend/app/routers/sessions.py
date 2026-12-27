@@ -49,6 +49,7 @@ from app.models.session_attendance import RsvpStatus
 from app.models.session_note import NOTE_GM, NOTE_MINE, NOTE_TABLE, SessionNote
 from app.models.foundry import FoundryEvent
 from app.models.user import User
+from app.routers.campaign_common import require_llm
 from app.schemas.play import PlayEventResponse
 from app.schemas.campaign import SessionCharacterOverrideUpdate, SessionCharacterPin
 from app.schemas.session_beat import (
@@ -733,6 +734,8 @@ async def generate_lore_proposals(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Wayside Table is already generating lore for this session.",
             )
+
+    await require_llm(db, session.campaign_id)
 
     session.lore_generation_status = LoreGenerationStatus.pending
     session.lore_generation_error = None

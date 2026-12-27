@@ -1024,3 +1024,23 @@ def fake_redis(monkeypatch) -> FakeRedis:
     monkeypatch.setattr("app.services.poll_heartbeat.redis_pool", pool)
     monkeypatch.setattr("app.services.ask_limit.redis_pool", pool)
     return fake
+
+
+@pytest.fixture
+def llm_is_set():
+    """A campaign with a model: routes that queue AI work refuse without one."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.providers.llm import LLMConfig
+
+    cfg = LLMConfig(
+        endpoint_url="http://llm.invalid",
+        api_key="",
+        model="m",
+        context_tokens=8192,
+        provider="openai",
+    )
+    with patch(
+        "app.services.settings_service.get_llm_config", AsyncMock(return_value=cfg)
+    ):
+        yield cfg

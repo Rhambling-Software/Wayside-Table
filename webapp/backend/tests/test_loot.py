@@ -168,76 +168,24 @@ async def test_loot_transfer_member_a_to_pool_to_member_b(
     gm_user: User,
     player_user: User,
 ):
-    """An item moves member A → party pool (NULL) → member B; totals follow."""
-    cid = campaign_with_player.id
+    """An item moves member A → party pool (NULL) → member B."""
+    base = f"/api/campaigns/{campaign_with_player.id}/loot"
     created = (
         await gm_client.post(
-            f"/api/campaigns/{cid}/loot",
+            base,
             json={"name": "Amulet", "qty": 1, "holder_user_id": str(player_user.id)},
         )
     ).json()
-    loot_id = created["id"]
     assert created["holder_user_id"] == str(player_user.id)
 
-    def per_holder(totals):
-        return totals["loot"]["per_holder"]
-
-    # Held by player_user (member A).
-    totals = (await gm_client.get(f"/api/campaigns/{cid}/loot-totals")).json()
-    assert per_holder(totals)[str(player_user.id)] == {"count": 1, "qty": 1}
-    assert totals["loot"]["party_pool"] == {"count": 0, "qty": 0}
-
-    # → party pool (NULL).
-    resp = await gm_client.post(
-        f"/api/campaigns/{cid}/loot/{loot_id}/transfer",
-        json={"holder_user_id": None},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["holder_user_id"] is None
-    totals = (await gm_client.get(f"/api/campaigns/{cid}/loot-totals")).json()
-    assert totals["loot"]["party_pool"] == {"count": 1, "qty": 1}
-    assert per_holder(totals) == {}
-
-    # → gm_user (member B).
-    resp = await gm_client.post(
-        f"/api/campaigns/{cid}/loot/{loot_id}/transfer",
-        json={"holder_user_id": str(gm_user.id)},
-    )
-    assert resp.status_code == 200
-    totals = (await gm_client.get(f"/api/campaigns/{cid}/loot-totals")).json()
-    assert per_holder(totals)[str(gm_user.id)] == {"count": 1, "qty": 1}
-    assert totals["loot"]["party_pool"] == {"count": 0, "qty": 0}
-
-
-# ── Totals ─────────────────────────────────────────────────────────────────────
-
-
-async def test_totals_xp_and_gold(
-    gm_client: AsyncClient,
-    campaign_with_player: Campaign,
-    player_user: User,
-):
-    cid = campaign_with_player.id
-    await gm_client.post(
-        f"/api/campaigns/{cid}/xp", json={"amount": 300, "scope": "party"}
-    )
-    await gm_client.post(
-        f"/api/campaigns/{cid}/xp",
-        json={"amount": 120, "scope": "member", "member_user_id": str(player_user.id)},
-    )
-    await gm_client.post(f"/api/campaigns/{cid}/gold", json={"amount": 200})
-    await gm_client.post(
-        f"/api/campaigns/{cid}/gold",
-        json={"amount": -50, "member_user_id": str(player_user.id)},
-    )
-
-    totals = (await gm_client.get(f"/api/campaigns/{cid}/loot-totals")).json()
-    assert totals["xp"]["party_xp"] == 300
-    assert totals["xp"]["per_member"][str(player_user.id)] == 120
-    # Gold amounts serialize as strings (Decimal → JSON string preserves precision).
-    assert Decimal(totals["gold"]["total"]) == 150
-    assert Decimal(totals["gold"]["party_fund"]) == 200
-    assert Decimal(totals["gold"]["per_member"][str(player_user.id)]) == -50
+    for holder in (None, str(gm_user.id)):
+        resp = await gm_client.post(
+            f"{base}/{created['id']}/transfer", json={"holder_user_id": holder}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["holder_user_id"] == holder
+        (line,) = (await gm_client.get(base)).json()
+        assert (line["qty"], line["holder_user_id"]) == (1, holder)
 
 
 # ── Permission matrix (acceptance) ─────────────────────────────────────────────
@@ -569,10 +517,10 @@ async def test_a_player_cannot_restore_what_the_gm_removed(
     assert entry.deleted_at is not None
 
 
-async def test_removed_loot_leaves_the_totals(
+async def test_removed_loot_leaves_the_list(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
-    """#1600: a deleted line must stop counting."""
+    """#1600: a deleted line must be gone from the ledger."""
     base = f"/api/campaigns/{campaign.id}"
     made = await gm_client.post(f"{base}/loot", json={"name": "Lantern", "qty": 3})
     await gm_client.post(f"{base}/loot", json={"name": "Rope", "qty": 1})
@@ -580,9 +528,9 @@ async def test_removed_loot_leaves_the_totals(
         await gm_client.delete(f"{base}/loot/{made.json()['id']}")
     ).status_code == 204
 
-    totals = (await gm_client.get(f"{base}/loot-totals")).json()
+    lines = (await gm_client.get(f"{base}/loot")).json()
 
-    assert totals["loot"]["party_pool"]["qty"] == 1
+    assert [line["name"] for line in lines] == ["Rope"]
 
 
 async def test_loot_cannot_be_linked_to_a_page_in_the_trash(

@@ -400,7 +400,6 @@ async def _seed_party(api, world, db, pages: dict) -> None:
         f"/api/campaigns/{cid}/reputation",
         f"/api/campaigns/{cid}/downtime",
         f"/api/campaigns/{cid}/loot",
-        f"/api/campaigns/{cid}/loot-totals",
         f"/api/campaigns/{cid}/loot/{held.json()['id']}/custody",
         f"/api/campaigns/{cid}/loot/{ring_line.json()['id']}/custody",
         f"/api/campaigns/{cid}/lore/{ring['id']}/custody",

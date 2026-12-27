@@ -77,7 +77,7 @@ async def run_and_record(
     Every inline tool run should go through here so history and token accounting
     stay complete.
     """
-    from app.services import generation_service
+    from app.services import ai_failure, generation_service
 
     row = await create_result(
         db,
@@ -90,9 +90,14 @@ async def run_and_record(
     try:
         result = await generation_service.run_tool(db, tool, campaign, params, llm_cfg)
     except Exception as exc:
-        return await mark_failed(
-            db, row.id, error=str(exc)[:1000] or type(exc).__name__
+        shown = await ai_failure.record(
+            db,
+            exc,
+            doing=f"the {tool.tool_id} tool",
+            campaign_id=campaign.id,
+            actor_id=created_by,
         )
+        return await mark_failed(db, row.id, error=shown)
     return await mark_ready(
         db, row.id, output=result.output, token_usage=result.token_usage
     )

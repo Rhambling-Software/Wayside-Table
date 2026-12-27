@@ -1013,3 +1013,69 @@ async def test_items_foundry_keeps_failing_are_tried_three_times(
         assert not state.get("loot_sent")
         assert state["problem"]
     assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "nothing"
+
+
+# ── A change that couldn't be noted (#1820) ──────────────────────────────────
+
+
+async def test_a_change_that_cant_be_noted_is_saved_and_noted_later(
+    api, world, db, redis, monkeypatch
+):
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    real = foundry_ledger._chosen
+    monkeypatch.setattr(
+        foundry_ledger, "_chosen", AsyncMock(side_effect=RuntimeError("locked"))
+    )
+    for kind, body in (("gold", {"amount": "30"}), ("loot", {"name": "Lantern"})):
+        holder = (
+            {"character_id": str(character.id)}
+            if kind == "gold"
+            else {"holder": {"kind": "character", "character_id": str(character.id)}}
+        )
+        r = await api("dana", "POST", ledger_url(world, kind), json=body | holder)
+        assert r.status_code in (200, 201), r.text
+    late = db.sync_session.info[foundry_ledger._LATE]
+    assert [(kind, sign) for kind, _id, sign, _key, _at in late] == [
+        ("gold", 1),
+        ("loot", 0),
+    ]
+    monkeypatch.setattr(foundry_ledger, "_chosen", real)
+    assert not (await link_of(db, row, character)).ledger.get("outbox_cp")
+
+    with patch.object(foundry_autosend, "queue_autosend_task") as queue:
+        foundry_ledger._after_commit(db.sync_session)
+    notes = [c.args for c in queue.call_args_list]
+    assert [n[0] for n in notes] == [foundry_tasks.ledger_note] * 2
+
+    for _task, kind, subject, sign, key, at in [*notes, notes[0]]:  # one came twice
+        await foundry_ledger.note_late(db, kind, uuid.UUID(subject), sign, key, at)
+    link = await link_of(db, row, character)
+    assert link.ledger["outbox_cp"] == 3000
+    assert link.ledger["loot_dirty"] is True
+
+
+async def test_a_late_note_the_opening_entry_counted_is_not_sent(api, world, db, redis):
+    page, sheet, row, character = await linked(db, world)
+    made = await api(
+        "dana",
+        "POST",
+        ledger_url(world, "gold"),
+        json={"amount": "5", "character_id": str(character.id)},
+    )
+    noted_at = foundry_ledger.utcnow().isoformat()
+    await report(db, row, actor_with())
+    await foundry_ledger.note_late(
+        db, "gold", uuid.UUID(made.json()["id"]), 1, "k", noted_at
+    )
+    assert not (await link_of(db, row, character)).ledger.get("outbox_cp")
+
+
+async def test_a_released_savepoint_sends_nothing(db):
+    character_id = uuid.uuid4()
+    with patch.object(foundry_autosend, "queue_autosend_task") as queue:
+        async with db.begin_nested():
+            foundry_ledger._mark(db, character_id)
+        queue.assert_not_called()
+        foundry_ledger._after_commit(db.sync_session)
+        queue.assert_called_once()

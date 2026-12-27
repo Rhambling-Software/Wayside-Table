@@ -26,7 +26,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, InlineError, Modal, Section, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, InlineError, Modal, Section, useAsync, useLeaveGuard } from "../../ui/index.js";
 import { fetchBotSettings, getBotIdentity, pingBot, regenerateBotApiKey, saveBotSettings } from "../../api/users.js";
 import { whyNot } from "../../utils/plainError.js";
 import { AdminDoc } from "./AdminDoc.jsx";
@@ -185,6 +185,7 @@ function DiscordForm({ settings }) {
   const identity = useAsync(getBotIdentity);
   // The check asks the server to try the address it has stored.
   const [savedUrl, setSavedUrl] = useState(settings.bot_url || "");
+  useLeaveGuard(botUrl !== savedUrl, "Discord");
   const save = useAsync(async () => {
     const answer = await saveBotSettings({ bot_url: botUrl });
     setSavedUrl(botUrl);

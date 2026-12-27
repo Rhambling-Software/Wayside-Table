@@ -20,7 +20,11 @@ from app.models.campaign import Campaign, MemberRole
 from app.models.session import Session
 from app.models.user import User
 from app.pagination import Pagination, pagination
-from app.routers.campaign_common import _member_role, _validate_session_in_campaign
+from app.routers.campaign_common import (
+    _member_role,
+    _validate_session_in_campaign,
+    require_llm,
+)
 from app.schemas.checks import INT_MAX, never_null
 from app.schemas.highlight import CampaignQuoteResponse
 from app.schemas.planning import ArcOrderBody
@@ -500,6 +504,7 @@ async def regenerate_session_title_suggestions(
     """
     from app.tasks.wiki_tasks import generate_session_title_suggestions
 
+    await require_llm(db, campaign_id)
     await enqueue(generate_session_title_suggestions, str(campaign_id))
     return {"detail": "Generation queued."}
 

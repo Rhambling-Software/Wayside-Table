@@ -2,7 +2,7 @@
  * ADMIN-10 · Audit log (AD-134 to AD-141).
  *
  * Who did what, and when — filtered by names rather than the ids the legacy
- * page asked for (AD-134), grouped by "What happened" into the same four
+ * page asked for (AD-134), grouped by "What happened" into the same
  * categories the server now groups by (`audit_service.CATEGORY_EVENT_PREFIXES`),
  * and a row's detail as labelled lines, with the stored record one click
  * further (AD-140). A row with no detail has no arrow: that is a state, not
@@ -34,6 +34,7 @@ const PAGE_SIZE = 50;
 const CATEGORIES = [
   { value: "", label: "Anything" },
   { value: "accounts", label: "Accounts" },
+  { value: "ai", label: "AI requests" },
   { value: "content", label: "Content packs and notices" },
   { value: "retention_and_backup", label: "Retention and backups" },
   { value: "settings", label: "Settings" },
@@ -45,6 +46,7 @@ const CATEGORIES = [
  *  winning by accident. Anything unlisted falls back to a humanised guess
  *  from the event's own first segment, rather than showing nothing. */
 const WHAT_HAPPENED = {
+  "ai.request_failed": "AI request failed",
   "admin.role.": "Administrator changed",
   "admin.server_owner.": "Server ownership changed",
   "admin.about.": "About this server changed",

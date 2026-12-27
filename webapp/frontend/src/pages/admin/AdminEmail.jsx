@@ -12,10 +12,11 @@
  */
 
 import { useState } from "react";
-import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Section, Toggle, useAsync, useLeaveGuard } from "../../ui/index.js";
 import { fetchNotificationSettings, saveNotificationSettings, sendTestEmail } from "../../api/sessions.js";
 import { whyNot } from "../../utils/plainError.js";
 import { readNumber } from "../../utils/readNumber.js";
+import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 function EmailForm({ settings }) {
@@ -27,6 +28,8 @@ function EmailForm({ settings }) {
     from_address: settings.smtp.from_address || "",
     use_tls: settings.smtp.use_tls !== false,
   }));
+  const [dirty, settle] = useUnsavedForm(form);
+  useLeaveGuard(dirty, "Email");
   const [saved, setSaved] = useState(settings.smtp);
   const configured = saved.configured;
   // A password is kept only for the server it was saved for (#1623).
@@ -50,6 +53,7 @@ function EmailForm({ settings }) {
     setSaved(updated.smtp);
     // Emptied once it is stored, unless another was typed meanwhile (#1682).
     setForm((f) => (f.password === form.password ? { ...f, password: "" } : f));
+    settle({ ...form, password: "" });
   });
   const test = useAsync((port) =>
     sendTestEmail({

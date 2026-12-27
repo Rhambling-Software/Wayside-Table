@@ -218,7 +218,7 @@ async def test_get_suggestions_non_member_forbidden(
 
 @patch("app.tasks.wiki_tasks.generate_session_title_suggestions")
 async def test_post_generate_is_gm_only_and_returns_202(
-    mock_task, gm_client: AsyncClient, campaign: Campaign
+    mock_task, gm_client: AsyncClient, campaign: Campaign, llm_is_set
 ):
     mock_task.delay = lambda *a, **kw: None
     resp = await gm_client.post(

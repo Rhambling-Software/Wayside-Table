@@ -25,6 +25,7 @@ import {
 } from "../../ui/index.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { searchCampaign } from "../../api/search.js";
+import { useUnsavedPart } from "../../hooks/UnsavedParts.jsx";
 import { focusIfLost, focusSoon } from "../../utils/focusSoon.js";
 import { whenText } from "../../utils/when.js";
 import { agoText, authorMeta, authorName, firstName, longDay } from "./talk.js";
@@ -81,6 +82,7 @@ function PostMenu({ post, mine, onEdit, onHide, onDelete }) {
 /** Editing a post in place (T9(a): anyone their own, a GM anyone's). */
 function PostEditor({ post, onSave, onCancel }) {
   const [text, setText] = useState(post.body ?? "");
+  useUnsavedPart(text !== (post.body ?? ""), "the post");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const boxId = useId();
@@ -279,6 +281,7 @@ export function Post({ post, me, now, campaignId, can, onMark, onCanon, onEdit, 
 export function ReplyBox({ thread, me, gm, roster, locked = false, onCheck, onPost }) {
   const [text, setText] = useState("");
   const [note, setNote] = useState(null);
+  useUnsavedPart(Boolean(text.trim()), note ? "your note" : "your reply");
   const [picking, setPicking] = useState(false);
   const [refused, setRefused] = useState(null);
   const [error, setError] = useState(null);

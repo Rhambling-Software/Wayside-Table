@@ -30,6 +30,9 @@ const calls = (pattern) =>
 describe("the leave guard's callers", () => {
   it("are the editors that had it, each naming what it guards", () => {
     expect(calls(/useLeaveGuard\(([^;{]*?)\);/g)).toEqual([
+      // One guard for a page of several boxes (#1820): a discussion's posts and
+      // its reply, and Admin's content notices.
+      "./UnsavedParts.jsx: unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined",
       // Settings → Calendar (#126): the editor reports whether it holds a change.
       "pages/CampaignSettingsCalendar.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsDiscord.jsx: dirty, SECTION.label",
@@ -43,6 +46,15 @@ describe("the leave guard's callers", () => {
       'pages/Notifications.jsx: dirty, "your notifications"',
       'pages/Profile.jsx: dirty, "your profile"',
       'pages/SessionForm.jsx: dirty, editing ? "this session" : "the new session"',
+      // Admin's forms (#1820). Content notices reports to UnsavedParts above.
+      'pages/admin/AdminAbout.jsx: dirty, "About this server"',
+      'pages/admin/AdminAi.jsx: dirty, "AI models"',
+      'pages/admin/AdminBackup.jsx: dirty, "Backup"',
+      'pages/admin/AdminDiscord.jsx: botUrl !== savedUrl, "Discord"',
+      'pages/admin/AdminEmail.jsx: dirty, "Email"',
+      'pages/admin/AdminImport.jsx: typed !== String(limit.mb), "the largest import"',
+      'pages/admin/AdminPlans.jsx: dirty, "Plans & entitlements"',
+      'pages/admin/AdminRecording.jsx: dirty, "Recording & retention"',
       // Shared with ADMIN-11's instance-scope page (lane 9 page 4d): both
       // scopes' sections are named "Content packs" (`settingsSections.js`'s
       // and `adminSections.js`'s), so the guard's own text is the literal

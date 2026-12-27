@@ -205,43 +205,6 @@ class GoldResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-# ── Totals ──────────────────────────────────────────────────────────────────
-
-
-class XpTotals(BaseModel):
-    # Sum of scope=party awards (applies to the whole party, split is a table
-    # convention left to the GM — reported as a single pool).
-    party_xp: int
-    # Sum of scope=member awards, keyed by member user id (legacy).
-    per_member: dict[uuid.UUID, int]
-    # Lane 8 PR 3 (D198, CA-171): keyed by character id.
-    per_character: dict[uuid.UUID, int] = {}
-
-
-class LootHolderTotal(BaseModel):
-    count: int  # number of distinct (non-deleted) loot rows
-    qty: int  # summed quantity across those rows
-
-
-class LootTotals(BaseModel):
-    party_pool: LootHolderTotal
-    per_holder: dict[uuid.UUID, LootHolderTotal]
-    per_character: dict[uuid.UUID, LootHolderTotal] = {}
-
-
-class GoldTotals(BaseModel):
-    total: Decimal  # sum of every entry, party fund + member-attributed
-    party_fund: Decimal  # sum of entries with member_user_id NULL
-    per_member: dict[uuid.UUID, Decimal]
-    per_character: dict[uuid.UUID, Decimal] = {}
-
-
-class LedgerTotals(BaseModel):
-    xp: XpTotals
-    loot: LootTotals
-    gold: GoldTotals
-
-
 class CustodyOut(BaseModel):
     id: uuid.UUID
     loot_entry_id: uuid.UUID | None

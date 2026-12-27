@@ -19,11 +19,12 @@
  * - It shows the first ten, then "… and N more" and a way to show them.
  *
  * With no events there is no fold at all — a session summarised before
- * events were kept has none, and an empty heading says nothing.
+ * events were kept has none, and an empty heading says nothing. A list that
+ * couldn't load says so (#1820).
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChipButton, useAsync } from "../../ui/index.js";
+import { ChipButton, InlineError, useAsync } from "../../ui/index.js";
 import { fetchSessionEventLog } from "../../api/sessions.js";
 import { clockOf } from "./read.js";
 
@@ -73,6 +74,9 @@ export default function EventLog({ session }) {
   const rows = all ? shown : shown.slice(0, FIRST);
   const more = shown.length - rows.length;
 
+  if (read.failed) {
+    return <InlineError onRetry={read.retry}>Wayside Table couldn’t load the list of what happened.</InlineError>;
+  }
   if (read.status !== "done" || story.length === 0) return null;
 
   return (

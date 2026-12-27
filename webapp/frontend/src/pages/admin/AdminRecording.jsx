@@ -46,6 +46,7 @@ import {
   Modal,
   Section,
   useAsync,
+  useLeaveGuard,
 } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import {
@@ -61,6 +62,7 @@ import {
 import { readNumbers } from "../../utils/readNumber.js";
 import { whyNot } from "../../utils/plainError.js";
 import { MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS } from "../../utils/retentionLimits.js";
+import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const AUDIO_DEFAULT_OPTIONS = [
@@ -190,6 +192,8 @@ function RetentionForm({ policy, trashDays }) {
     max_transcript_months: policy.max_transcript_months ?? 12,
     trash_days: trashDays,
   }));
+  const [dirty, settle] = useUnsavedForm(form);
+  useLeaveGuard(dirty, "Recording & retention");
   const [affected, setAffected] = useState(null);
   const preview = useAsync(previewRetentionCap);
   const save = useAsync(async ({ trash_days, ...numbers }) => {
@@ -203,6 +207,7 @@ function RetentionForm({ policy, trashDays }) {
       }),
       setAudioRetention(trash_days),
     ]);
+    settle(form);
   });
 
   // Only a box on screen can be wrong. One that its choice has put away sends

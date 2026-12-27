@@ -1064,7 +1064,7 @@ _Today:_ across the app
 | SH-033 | Reusable "not for you" full-page state: centered message, optional detail line, and a deepest-first list of links back out (used by GM-only surfaces like Prep and several wiki pages) | member | `components/BlockedState.jsx` |  |
 | SH-034 | Reusable inline failure pattern: short red text beside the control that failed, plus an optional "Try again" retry button; two looks — plain text inline, or boxed with a border when it owns the top of a panel/form | user | `components/InlineError.jsx` | renders nothing at all when there's no message (no empty error box) |
 | SH-035 | Browser-level unsaved-changes guard: closing the tab, reloading, or typing a new URL while an edit is dirty shows the browser's own generic "Leave site?" dialog (text is not customizable) | user | `hooks/useUnsavedChangesWarning.jsx:37-52` | only armed once the page has been interacted with; never fires with nothing to lose |
-| SH-036 | In-app unsaved-changes prompt: any SPA navigation to a different page (nav bar click, Back button, programmatic `navigate()`) while an edit is dirty shows a custom confirm: "You have unsaved changes on this page. They will be lost if you leave. Leave anyway?" | user | `hooks/useUnsavedChangesWarning.jsx:72-121` | only triggers on a change of pathname — an in-page `?tab=` switch or a `#recording` anchor jump does not prompt |
+| SH-036 | In-app unsaved-changes prompt (also on Admin’s forms and a discussion’s posts and reply, #1820): any SPA navigation to a different page (nav bar click, Back button, programmatic `navigate()`) while an edit is dirty shows a custom confirm: "You have unsaved changes on this page. They will be lost if you leave. Leave anyway?" | user | `hooks/useUnsavedChangesWarning.jsx:72-121` | only triggers on a change of pathname — an in-page `?tab=` switch or a `#recording` anchor jump does not prompt |
 
 **Planned** (11)
 
@@ -4656,7 +4656,7 @@ _Today:_ Admin tab
 
 | Ref | Feature | Who | Where today | States, variants, notes |
 |---|---|---|---|---|
-| AD-134 | Audit log filter form: Event prefix, Actor ID, Campaign ID, Since / Until (datetime pickers) | admin | `Admin.jsx:1955, 2020-2069` |  |
+| AD-134 | Audit log filter form, with "AI requests" among what happened (failed ones, with the provider’s own error; #1820): Event prefix, Actor ID, Campaign ID, Since / Until (datetime pickers) | admin | `Admin.jsx:1955, 2020-2069` |  |
 | AD-135 | "Filter" submit — applies the draft filters and resets to page 1 | admin | `Admin.jsx:1999-2003, 2070-2076` |  |
 | AD-136 | Audit log loading state "Loading audit log…" | admin | `Admin.jsx:2085-2086` |  |
 | AD-137 | Audit log empty state "No audit log entries match these filters." | admin | `Admin.jsx:2087-2088` |  |

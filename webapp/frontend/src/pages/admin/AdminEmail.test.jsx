@@ -42,6 +42,13 @@ function renderPage() {
   );
 }
 
+/** Whether closing the tab now would be asked about. */
+const asksBeforeLeaving = () => {
+  const ev = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(ev);
+  return ev.defaultPrevented;
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   api.fetchNotificationSettings.mockResolvedValue(SETTINGS);
@@ -68,6 +75,19 @@ describe("AdminEmail", () => {
     );
     await user.type(screen.getByLabelText("Server"), "x");
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  });
+
+  it("asks before you leave with something unsaved, and not after a save (#1820)", async () => {
+    api.saveNotificationSettings.mockResolvedValue(SETTINGS);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByDisplayValue("smtp.fastmail.example");
+    expect(asksBeforeLeaving()).toBe(false);
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    expect(asksBeforeLeaving()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+    expect(asksBeforeLeaving()).toBe(false);
   });
 
   it("sends a test with what is typed, and shows the server's own refusal", async () => {

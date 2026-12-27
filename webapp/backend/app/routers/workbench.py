@@ -497,7 +497,7 @@ async def draw_workbench_item(
     if row.status != GENERATION_STATUS_READY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(row.error or "Generation failed.")[:200],
+            detail=row.error or "Generation failed.",
         )
     items = (row.output or {}).get(tool.pool_field) or []
     if not items:

@@ -180,7 +180,6 @@ DELETE /api/campaigns/{id}/xp/{id}         → api/loot.js
 GET    /api/campaigns/{id}/gold            → api/loot.js
 POST   /api/campaigns/{id}/gold            → api/loot.js
 DELETE /api/campaigns/{id}/gold/{id}       → api/loot.js
-GET    /api/campaigns/{id}/loot-totals     → api/loot.js
 GET    /api/campaigns/{id}/workbench/history                  → api/workbench.js
 GET    /api/campaigns/{id}/workbench/history/{id}             → api/workbench.js
 POST   /api/campaigns/{id}/workbench/history/{id}/pin         → api/workbench.js

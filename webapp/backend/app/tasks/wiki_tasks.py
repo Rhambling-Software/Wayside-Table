@@ -1093,6 +1093,22 @@ def _page_pronouns(entry) -> str:
     return f"{line}\n\n" if line else ""
 
 
+def _tries_left(task) -> bool:
+    return task.request.retries < task.max_retries
+
+
+def _retry_if_passing(task, exc) -> None:
+    """Try a page's summary or draft again after the AI service was busy or
+    away (#1820). Anything else is raised as it is."""
+    from app.services import ai_failure
+
+    if not ai_failure.is_passing(exc):
+        raise exc
+    raise task.retry(
+        exc=exc, countdown=task.default_retry_delay * (2**task.request.retries)
+    )
+
+
 @celery_app.task(
     name="app.tasks.reminder_tasks.generate_lore_entry_summary",
     bind=True,
@@ -1112,7 +1128,12 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     """
     import asyncio
 
-    asyncio.run(_generate_lore_entry_summary_async(entry_id))
+    try:
+        asyncio.run(
+            _generate_lore_entry_summary_async(entry_id, may_retry=_tries_left(self))
+        )
+    except Exception as exc:
+        _retry_if_passing(self, exc)
 
 
 @llm_task(
@@ -1121,7 +1142,9 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     loads=LoreEntry,
     llm=LlmPolicy.SKIP,
 )
-async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
+async def _generate_lore_entry_summary_async(
+    db, entry, llm, *, may_retry: bool = False
+) -> None:
     # The one-line summary is shown in lists, previews and cards to everyone
     # who can see the page, so it is written from the table's view of the
     # text: never from a block (lane 8).
@@ -1199,6 +1222,10 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
             entry.id,
             exc,
         )
+        from app.services import ai_failure
+
+        if may_retry and ai_failure.is_passing(exc):
+            raise
 
 
 @celery_app.task(
@@ -1219,7 +1246,14 @@ def generate_lore_entry_draft(self, draft_id: str, had_text: bool = False) -> No
     """
     import asyncio
 
-    asyncio.run(_generate_lore_entry_draft_async(draft_id, had_text=had_text))
+    try:
+        asyncio.run(
+            _generate_lore_entry_draft_async(
+                draft_id, had_text=had_text, may_retry=_tries_left(self)
+            )
+        )
+    except Exception as exc:
+        _retry_if_passing(self, exc)
 
 
 def _draft_view(draft) -> str:
@@ -1241,9 +1275,13 @@ def _draft_merge(draft, output: str) -> str:
 
 
 @task_body(task_name="generate_lore_entry_draft", subject="draft")
-async def _generate_lore_entry_draft_async(db, draft_id, had_text=False) -> None:
+async def _generate_lore_entry_draft_async(
+    db, draft_id, had_text=False, may_retry=False
+) -> None:
     """Celery task body — opens its own session and delegates to the testable core."""
-    await run_lore_entry_draft_generation(db, draft_id, had_text=had_text)
+    await run_lore_entry_draft_generation(
+        db, draft_id, had_text=had_text, may_retry=may_retry
+    )
 
 
 async def _draft_still_this_round(db, draft_id, round_no: int) -> bool:
@@ -1271,16 +1309,20 @@ async def _draft_still_this_round(db, draft_id, round_no: int) -> bool:
     )
 
 
-async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
+async def run_lore_entry_draft_generation(
+    db, draft_id, had_text=False, *, may_retry=False
+) -> None:
     """Run the LLM for a draft on an open session.
 
     Split out from the Celery wrapper so tests can drive it with the per-test
     transactional session without having to patch the task's session factory.
+    With *may_retry* a failure that may pass is raised and the draft stays
+    'generating' (#1820).
     """
     import logging
     from app.models.lore_entry import LoreEntry
     from app.models.lore_entry_draft import LoreDraftStatus, LoreEntryDraft
-    from app.services import settings_service, wiki_audience
+    from app.services import ai_failure, settings_service, wiki_audience
     from sqlalchemy import select
 
     logger = logging.getLogger(__name__)
@@ -1626,13 +1668,23 @@ async def run_lore_entry_draft_generation(db, draft_id, had_text=False) -> None:
         logger.error(
             "generate_lore_entry_draft: LLM call failed for draft %s: %s", draft_id, exc
         )
+        if may_retry and ai_failure.is_passing(exc):
+            # Still 'generating': the task tries again in a moment.
+            await db.rollback()
+            raise
         # The LLM call raises before any draft mutation, so no rollback is
         # required — just record the failure on the draft we already loaded.
         if not await _draft_still_this_round(db, draft_id, round_no):
             await db.rollback()
             return
         draft.status = after_failure
-        draft.last_error = str(exc)[:1000]
+        draft.last_error = await ai_failure.record(
+            db,
+            exc,
+            doing="a wiki draft",
+            campaign_id=campaign_id,
+            actor_id=draft.requested_by,
+        )
         await db.commit()
 
 
@@ -1674,6 +1726,7 @@ async def run_workbench_generation_core(db, result_id) -> None:
     """
     from app.models.generation_result import GENERATION_STATUS_READY
     from app.services import (
+        ai_failure,
         generation_result_service,
         generation_service,
         settings_service,
@@ -1720,9 +1773,14 @@ async def run_workbench_generation_core(db, result_id) -> None:
             result_id,
             type(exc).__name__,
         )
-        await generation_result_service.mark_failed(
-            db, result_id, error=str(exc)[:1000] or type(exc).__name__
+        shown = await ai_failure.record(
+            db,
+            exc,
+            doing=f"the {row.tool_id} tool",
+            campaign_id=row.campaign_id,
+            actor_id=row.created_by,
         )
+        await generation_result_service.mark_failed(db, result_id, error=shown)
         return
 
     # The plan lands in its prep sheet here, on the worker, not in the browser
@@ -1951,7 +2009,7 @@ def update_campaign_storyline(
             session_id,
             pst.CAMPAIGN_STORYLINE,
             pst.FAILED,
-            f"{type(exc).__name__}: {exc}",
+            type(exc).__name__,
         )
         raise
 
@@ -2178,7 +2236,7 @@ def generate_session_title_suggestions(
                 session_id,
                 pst.TITLE_SUGGESTIONS,
                 pst.FAILED,
-                f"{type(exc).__name__}: {exc}",
+                type(exc).__name__,
             )
         raise
 

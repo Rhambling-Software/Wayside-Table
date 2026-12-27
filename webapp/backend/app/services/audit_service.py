@@ -22,6 +22,7 @@ CATEGORY_EVENT_PREFIXES: dict[str, tuple[str, ...]] = {
         "campaign.ownership.",
         "campaign.member.",
     ),
+    "ai": ("ai.",),
     "content": ("content_pack.", "content_notice."),
     "retention_and_backup": (
         "retention.",
