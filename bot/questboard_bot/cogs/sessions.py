@@ -683,7 +683,11 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         try:
             result = await self.bot.api.ask_question(
-                guild_id, question, channel_id=channel_id, campaign_id=campaign
+                guild_id,
+                question,
+                channel_id=channel_id,
+                campaign_id=campaign,
+                discord_user_id=str(interaction.user.id),
             )
         except AmbiguousCampaignError:
             await interaction.followup.send(AMBIGUOUS_CAMPAIGN, ephemeral=True)

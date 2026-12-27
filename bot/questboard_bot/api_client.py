@@ -707,6 +707,7 @@ class QuestBoardClient:
         question: str,
         channel_id: str | None = None,
         campaign_id: uuid.UUID | str | None = None,
+        discord_user_id: str | None = None,
     ) -> dict:
         """Ask a Q&A question answered by the backend using session summaries.
 
@@ -718,8 +719,12 @@ class QuestBoardClient:
         similarly absent on a backend that predates it. *channel_id* and
         *campaign_id* are O9's campaign resolution; raises
         :class:`AmbiguousCampaignError` on the backend's 409.
+        *discord_user_id* is who asked, for the daily limit (#1820): past it
+        the answer is a 429 whose ``detail`` says when to ask again.
         """
         body: dict = {"question": question}
+        if discord_user_id:
+            body["discord_user_id"] = discord_user_id
         if channel_id:
             body["channel_id"] = channel_id
         if campaign_id:

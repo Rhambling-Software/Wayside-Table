@@ -87,6 +87,9 @@ const VAD_LIMITS = {
   vad_noise_floor_db: { min: -60, max: -10 },
 };
 
+/** The server's limits (`ASK_DAILY_LIMIT_RANGE`). */
+const ASK_LIMITS = { min: 0, max: 1000 };
+
 const SEVERITY = {
   high: { label: "High impact", kind: "live" },
   medium: { label: "Worth knowing", kind: "warn" },
@@ -416,7 +419,7 @@ const WIKI_MODES = [
   },
 ];
 
-function WorkModes({ form, set }) {
+function WorkModes({ form, set, errors }) {
   return (
     <Section title={<><Icon name="settings" /> How the work is done</>}>
       <Choices
@@ -432,6 +435,15 @@ function WorkModes({ form, set }) {
         options={WIKI_MODES}
         value={form.lore_pipeline_mode}
         onChange={set("lore_pipeline_mode")}
+      />
+      <Field
+        label="Questions a day for each person"
+        type="number"
+        style={{ maxWidth: "7rem" }}
+        value={form.ask_daily_limit}
+        error={errors?.ask_daily_limit}
+        onChange={(e) => set("ask_daily_limit")(e.target.value)}
+        hint="With /ask in Discord. 0 is no limit."
       />
     </Section>
   );
@@ -485,6 +497,7 @@ const formFor = (settings) => ({
   vad_min_silence_ms: String(settings.vad_min_silence_ms ?? 2000),
   vad_noise_floor_db: String(settings.vad_noise_floor_db ?? -45),
   allow_campaign_ai_overrides: settings.allow_campaign_ai_overrides ?? false,
+  ask_daily_limit: String(settings.ask_daily_limit ?? 20),
   summarisation_mode: settings.summarisation_mode ?? "beats",
   lore_pipeline_mode: settings.lore_pipeline_mode ?? "multi_pass",
 });
@@ -513,7 +526,7 @@ function ModelsForm({ initial }) {
   });
 
   const submit = () => {
-    const boxes = {};
+    const boxes = { ask_daily_limit: [form.ask_daily_limit, ASK_LIMITS] };
     // Shown as what is in effect, which may only be worked out from the
     // model's name. Sent back untouched it would be pinned.
     if (form.llm_context_tokens !== formFor(settings).llm_context_tokens) {
@@ -541,7 +554,7 @@ function ModelsForm({ initial }) {
       <CapabilityPanel />
       <WhisperSection form={form} set={set} settings={settings} errors={errors} removeKey={removeKey} />
       <LlmSection form={form} set={set} settings={settings} errors={errors} removeKey={removeKey} />
-      <WorkModes form={form} set={set} />
+      <WorkModes form={form} set={set} errors={errors} />
       <OwnModels form={form} set={set} />
       {save.status === "done" && <Banner kind="quiet" title="Saved">The next recording uses these.</Banner>}
       {save.failed && (

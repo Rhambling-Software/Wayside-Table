@@ -310,6 +310,11 @@ async def test_ask_question(client, http):
         json={"question": "What happened last session?"},
         timeout=ASK_TIMEOUT,
     )
+    await client.ask_question("guild-1", "And then?", discord_user_id="100")
+    assert http.post.call_args.kwargs["json"] == {
+        "question": "And then?",
+        "discord_user_id": "100",
+    }
     # Longer than the other calls: the answer waits for a language model.
     assert ASK_TIMEOUT.read > 300
     assert result["answer"] == "Yes."

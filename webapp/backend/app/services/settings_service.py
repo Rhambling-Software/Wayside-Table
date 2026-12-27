@@ -124,6 +124,8 @@ KEY_TRASH_RETENTION_DAYS = "trash_retention_days"
 # The largest campaign export an import takes (#991 part 2, D273), as
 # ``{"mb": 1024}``. The backend is the only place it is enforced.
 KEY_CAMPAIGN_IMPORT_LIMIT = "campaign_import_limit"
+#: How many ``/ask`` questions one person may ask in a day (#1820, D418).
+KEY_ASK_DAILY_LIMIT = "ask_daily_limit"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
 KEY_SUMMARISATION_MODE = "summarisation_mode"
@@ -498,6 +500,8 @@ _DEFAULT_TRASH_RETENTION_DAYS = 30
 DEFAULT_CAMPAIGN_IMPORT_LIMIT_MB = 1024
 MIN_CAMPAIGN_IMPORT_LIMIT_MB = 100
 MAX_CAMPAIGN_IMPORT_LIMIT_MB = 4096
+DEFAULT_ASK_DAILY_LIMIT = 20
+ASK_DAILY_LIMIT_RANGE = (0, 1000)
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 
@@ -971,6 +975,16 @@ async def get_allow_campaign_ai_overrides(db: AsyncSession) -> bool:
     """
     value = await get_setting(db, KEY_ALLOW_CAMPAIGN_AI_OVERRIDES)
     return bool((value or {}).get("enabled", False))
+
+
+async def get_ask_daily_limit(db: AsyncSession) -> int:
+    """How many ``/ask`` questions one person may ask in a day; 0 is no limit."""
+    value = await get_setting(db, KEY_ASK_DAILY_LIMIT)
+    questions = value.get("questions") if value else None
+    if isinstance(questions, int) and not isinstance(questions, bool):
+        low, high = ASK_DAILY_LIMIT_RANGE
+        return min(max(low, questions), high)
+    return DEFAULT_ASK_DAILY_LIMIT
 
 
 @dataclass

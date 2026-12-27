@@ -384,6 +384,19 @@ async def test_ask_empty_answer_returns_message(cog, bot, interaction):
     assert "embed" not in (interaction.followup.send.call_args.kwargs or {})
 
 
+async def test_ask_says_who_asked_and_shows_the_daily_limits_words(
+    cog, bot, interaction
+):
+    words = "You've asked 20 questions in the last day, which is the limit here."
+    bot.api.ask_question.side_effect = QuestBoardApiError(
+        MagicMock(status_code=429), words
+    )
+    await cog.ask(interaction, "What happened?")
+    sent = bot.api.ask_question.call_args.kwargs["discord_user_id"]
+    assert sent == str(interaction.user.id)
+    assert interaction.followup.send.call_args.args[0] == words
+
+
 async def test_ask_with_only_unapproved_summaries_says_they_await_the_gm(
     cog, bot, interaction
 ):
@@ -452,6 +465,7 @@ async def test_ask_passes_the_channel_for_campaign_resolution(cog, bot, interact
         "What happened?",
         channel_id=str(interaction.channel_id),
         campaign_id=None,
+        discord_user_id=str(interaction.user.id),
     )
 
 

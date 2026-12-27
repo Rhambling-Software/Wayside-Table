@@ -12157,6 +12157,7 @@ Returns the bot and AI settings. Secrets are never returned, only presence flags
   "vad_min_silence_ms": 2000,
   "vad_noise_floor_db": -45,
   "allow_campaign_ai_overrides": false,
+  "ask_daily_limit": 20,
   "summarisation_mode": "beats | prose",
   "lore_pipeline_mode": "multi_pass | single_pass"
 }
@@ -12193,6 +12194,7 @@ changes nothing.
   "vad_min_silence_ms": 2000,
   "vad_noise_floor_db": -45,
   "allow_campaign_ai_overrides": false,
+  "ask_daily_limit": 20,
   "summarisation_mode": "beats | prose",
   "lore_pipeline_mode": "multi_pass | single_pass"
 }
@@ -12207,6 +12209,7 @@ What a blank means depends on the field:
 - `llm_context_tokens` of `0` means "work it out from the model".
 
 `vad_min_silence_ms` is 100 to 60000, and `vad_noise_floor_db` is -60 to -10.
+`ask_daily_limit` is 0 (no limit) to 1000: how many `/ask` questions each person may ask in a day.
 
 There is no `bot_token` field (D139): the bot signs in with its own
 environment, never with anything Admin stores. `GET
@@ -14440,7 +14443,7 @@ Answers a natural-language question about a campaign's history using session sum
 
 **Request body:**
 ```json
-{ "question": "string" }
+{ "question": "string", "channel_id": "string", "campaign_id": "uuid", "discord_user_id": "string" }
 ```
 
 **Response `200`:**
@@ -14455,6 +14458,12 @@ Answers a natural-language question about a campaign's history using session sum
 ```
 
 `truncated` is `true` when the model ran out of output budget mid-answer. `reason` is `"no_transcripts"` when the campaign has no summarized sessions to search; `answer` still carries prose in that case, so an older bot shows something, but a current bot uses the field to give the "record a session first" instruction instead. Both fields are additive and default, so neither needs a contract bump.
+
+`discord_user_id` is who asked. Each person may ask `ask_daily_limit` questions (Admin → AI models, 20 unless changed) in the 24 hours from their first. A question that gets no answer isn't counted, and neither is one from an older bot that doesn't send the field.
+
+**Error responses:**
+- `429`: over the limit. `detail` says when to ask again, and the bot shows it.
+- `503`: no model is set, the model failed, or the count can't be read.
 
 ---
 

@@ -2467,6 +2467,9 @@ async def bot_safety_submission(
 
 class AskRequest(BaseModel):
     question: str
+    # Who is asking, for the daily limit (#1820, D418). Additive: a bot from
+    # before 5.6.0 sends nobody, and isn't counted.
+    discord_user_id: str | None = Field(default=None, max_length=32)
     # Which channel the question was asked in, and/or an explicit campaign
     # (O9, #736): how ``/ask`` resolves which campaign is meant in a guild
     # that binds more than one — see ``_resolve_guild_campaign``. Both
@@ -2569,6 +2572,7 @@ async def bot_ask_question(
     guild binds more than one (O9); the question is answered from that
     campaign's sessions alone, never a union across several.
     """
+    from app.services import ask_limit
     from app.services.ask_service import answer_question
     from app.services.settings_service import get_llm_config
 
@@ -2646,6 +2650,9 @@ async def bot_ask_question(
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
 
+    # Counted only once there is something to answer from and a model to ask.
+    await ask_limit.charge(db, data.discord_user_id)
+
     campaign_name = campaign.name
     summaries = [
         {"title": display_title(s), "summary": s.summary} for s in session_objs
@@ -2675,6 +2682,7 @@ async def bot_ask_question(
     except Exception:
         # The exception text can carry internal endpoint URLs and config.
         logger.exception("Bot /ask LLM request failed (guild_id=%s)", guild_id)
+        await ask_limit.give_back(data.discord_user_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Wayside Table's request to the LLM failed. Try again.",

@@ -442,6 +442,7 @@ it("sends each side's address, model and key as its own, in the tests and in the
       llm_api_key: "writing-key",
       llm_context_tokens: 64000,
       allow_campaign_ai_overrides: false,
+      ask_daily_limit: 20,
       summarisation_mode: "prose",
       lore_pipeline_mode: "single_pass",
     }),

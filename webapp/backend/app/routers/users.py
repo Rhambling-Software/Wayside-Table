@@ -168,6 +168,8 @@ class BotSettingsRequest(BaseModel):
     # it lets a non-admin cause this instance to make outbound requests to a
     # host of their choosing, which is the operator's decision to make.
     allow_campaign_ai_overrides: bool | None = None
+    # /ask questions for each person in a day (#1820, D418); 0 is no limit.
+    ask_daily_limit: int | None = None
     # The two pipeline modes, so that the page saves in one request and a
     # refusal leaves nothing half saved (#1622). None leaves each alone.
     summarisation_mode: str | None = None
@@ -200,6 +202,7 @@ class BotSettingsResponse(BaseModel):
     vad_min_silence_ms: int
     vad_noise_floor_db: int
     allow_campaign_ai_overrides: bool
+    ask_daily_limit: int
     summarisation_mode: str
     lore_pipeline_mode: str
 
@@ -1492,6 +1495,7 @@ async def _bot_settings_response(db: AsyncSession) -> BotSettingsResponse:
         allow_campaign_ai_overrides=(
             await settings_service.get_allow_campaign_ai_overrides(db)
         ),
+        ask_daily_limit=await settings_service.get_ask_daily_limit(db),
         summarisation_mode=await settings_service.get_summarisation_mode(db),
         lore_pipeline_mode=await settings_service.get_lore_pipeline_mode(db),
     )
@@ -1638,6 +1642,15 @@ async def admin_set_bot_settings(
         # place and makes all of them inert at once (#128).
         writes[settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES] = {
             "enabled": data.allow_campaign_ai_overrides
+        }
+
+    if data.ask_daily_limit is not None:
+        writes[settings_service.KEY_ASK_DAILY_LIMIT] = {
+            "questions": _checked_number(
+                data.ask_daily_limit,
+                settings_service.ASK_DAILY_LIMIT_RANGE,
+                "The number of questions a day",
+            )
         }
 
     modes: dict[str, str] = {}

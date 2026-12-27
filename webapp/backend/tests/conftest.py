@@ -1022,4 +1022,5 @@ def fake_redis(monkeypatch) -> FakeRedis:
     monkeypatch.setattr("app.services.media_limits.redis_pool", pool)
     monkeypatch.setattr("app.routers.stored_files.redis_pool", pool)
     monkeypatch.setattr("app.services.poll_heartbeat.redis_pool", pool)
+    monkeypatch.setattr("app.services.ask_limit.redis_pool", pool)
     return fake
