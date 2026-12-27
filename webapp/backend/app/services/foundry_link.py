@@ -78,6 +78,7 @@ CLOSE_GOING_AWAY = 1001
 CLOSE_SERVER_ERROR = 1011
 
 MSG_BAD_CODE = "That code didn't work. Make a new one in Wayside Table."
+MSG_READ_ONLY = "This campaign is read-only for now."
 MSG_UNPAIRED = "This world isn't paired with Wayside Table anymore. Pair it again from the campaign's settings."
 MSG_NOT_GM = "Only a Gamemaster can connect this world to Wayside Table."
 
@@ -611,8 +612,9 @@ class FoundrySession:
         campaign_name = ""
         async with self._db() as db:
             campaign = await db.get(Campaign, spent["campaign_id"])
+            read_only = campaign is not None and campaign.read_only_since is not None
             still_gm = False
-            if campaign is not None and campaign.deleted_at is None:
+            if campaign is not None and campaign.deleted_at is None and not read_only:
                 still_gm = (
                     await db.execute(
                         select(CampaignMember).where(
@@ -694,7 +696,8 @@ class FoundrySession:
                     ident = _Ident(campaign.id, row.id, user["name"])
                     campaign_name = campaign.name
         if bad:
-            await self._reject("bad_code", MSG_BAD_CODE, CLOSE_UNPAIRED)
+            why = MSG_READ_ONLY if read_only else MSG_BAD_CODE
+            await self._reject("bad_code", why, CLOSE_UNPAIRED)
         if other_title is not None:
             await self._reject(
                 "other_world", _other_world_message(other_title), CLOSE_OTHER_WORLD
@@ -1676,7 +1679,7 @@ async def _token_authorised(
     if campaign.read_only_since is not None:
         # Not "unpaired", which makes the module forget its token: it tries
         # again later, and is let in once the campaign can change.
-        raise _Close(CLOSE_GOING_AWAY, "This campaign is read-only for now.")
+        raise _Close(CLOSE_GOING_AWAY, MSG_READ_ONLY)
     pairer = token.paired_by_user_id
     if pairer is None:
         return False

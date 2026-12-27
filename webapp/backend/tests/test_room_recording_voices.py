@@ -719,3 +719,33 @@ async def test_naming_lines_one_by_one_does_not_push_out_the_original_transcript
         )
     )
     assert any("ORIGINAL" in text for text in kept)
+
+
+async def test_a_read_only_campaign_lets_the_voices_be_named_once(
+    gm_client, db, named_session, queued
+):
+    """Naming them finishes the recording; naming them again is a change (#1143)."""
+    from app.services import campaign_access
+
+    await campaign_access.set_read_only(db, named_session.campaign_id, "Read-only.")
+    several = [{"number": 4, "assignment": "several"}]
+    await write(gm_client, db, named_session, several)
+
+    named_session.audio_processing_status = AudioProcessingStatus.ready
+    await db.flush()
+    url = voices_url(named_session)
+    again = [
+        await gm_client.post(f"{url}/write-summary", json={"voices": several}),
+        await gm_client.put(url, json={"voices": several}),
+        await gm_client.patch(
+            f"/api/sessions/{named_session.id}/transcript-segments/3",
+            json={"assignment": "guest"},
+        ),
+    ]
+    assert [r.status_code for r in again] == [403, 403, 403], [r.text for r in again]
+
+    # A summary that failed hasn't been written yet.
+    named_session.audio_processing_status = AudioProcessingStatus.failed
+    await db.flush()
+    r = await gm_client.post(f"{url}/write-summary", json={"voices": several})
+    assert r.status_code == 202, r.text

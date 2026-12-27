@@ -309,6 +309,16 @@ async def _lock(db: AsyncSession, session: Session) -> None:
     await db.refresh(session)
 
 
+async def _refuse_if_finished(db: AsyncSession, session: Session) -> None:
+    """In a read-only campaign, voices are named to finish a recording that had
+    begun. Once its summary has been written, naming them again is a change."""
+    if (
+        session.voices_named_at is not None
+        and session.audio_processing_status != AudioProcessingStatus.failed
+    ):
+        await campaign_access.refuse(db, session.campaign_id)
+
+
 def _refuse_discord_recording(session: Session) -> None:
     """A Discord recording (``recording_source`` discord, or NULL from before
     #1541 with audio on disk) is not this endpoint's to take over or clear:
@@ -482,6 +492,7 @@ async def save_voices(
     await _lock(db, session)
     voices = await rr.list_voices(db, session.id)
     _require_nameable(session, voices)
+    await _refuse_if_finished(db, session)
     before = await rr.save_assignments(db, session, voices, body.voices)
     newly_several = {
         v.number
@@ -507,6 +518,7 @@ async def write_summary(
     await _lock(db, session)
     voices = await rr.list_voices(db, session.id)
     _require_nameable(session, voices)
+    await _refuse_if_finished(db, session)
     named_before = await rr.save_assignments(db, session, voices, body.voices)
     # Voices the payload did not mention keep what they had.
     for voice in voices:
@@ -672,6 +684,7 @@ async def name_line(
         raise rr.conflict("Wayside Table is still working on this session.")
     if not rr.can_name(session):
         raise rr.conflict("This session's lines can't be named now.")
+    await _refuse_if_finished(db, session)
     row = await db.scalar(
         select(TranscriptSegment).where(
             TranscriptSegment.session_id == session.id, TranscriptSegment.seq == seq

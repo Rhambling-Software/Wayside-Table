@@ -11,8 +11,17 @@ from sqlalchemy import delete, select
 
 from app.models.campaign import CampaignMember
 from app.models.foundry import FoundryToken
-from app.services import foundry_link
-from tests.foundry.conftest import QUIET, fuser, hello, pair, until
+from app.services import campaign_access, foundry_link
+from tests.foundry.conftest import (
+    FAST,
+    QUIET,
+    FakeSocket,
+    fuser,
+    hello,
+    pair,
+    pair_msg,
+    until,
+)
 
 
 async def _tokens(env):
@@ -172,3 +181,17 @@ async def _rows_names(env):
     async with env.reading() as db:
         rows = (await db.execute(select(FoundryToken))).scalars().all()
         return [r.foundry_user_name for r in rows]
+
+
+async def test_a_code_made_before_read_only_does_not_pair(env, db, campaign, gm_user):
+    code, _ = await foundry_link.create_pairing_code(env.redis, campaign.id, gm_user.id)
+    await campaign_access.set_read_only(db, campaign.id)
+    await db.flush()
+    await db.refresh(campaign)
+    ws = FakeSocket()
+    task = env.start(ws, FAST)
+    ws.feed(pair_msg(code))
+    await task
+    assert ws.sent[0]["message"] == foundry_link.MSG_READ_ONLY
+    assert ws.closed[0] == 4401
+    assert await _tokens(env) == []
