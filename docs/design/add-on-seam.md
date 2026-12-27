@@ -1,7 +1,7 @@
 # The add-on seam
 
-Design for #1142, to be agreed by the owner before #1143 builds it. Written
-2026-12-27 against 5.5.0.
+Design for #1142, agreed by the owner on 2026-12-27 (D420). #1143 builds it.
+Written against 5.5.0.
 
 An **add-on** is one separately installed Python package that can answer
 questions the app asks, hear about what happened, and bring its own pages,
@@ -201,10 +201,10 @@ models, each campaign's own AI keys, invites, and ownership. Self-hosters use th
 
 Each is its own pull request into `develop/5.6`.
 
-## 10. For the owner to decide
+## 10. Decided by the owner (D420)
 
-1. **If the add-on can't answer, recording starts anyway** (section 1). I
-   recommend yes: the cost is some unpaid use, against a lost session.
+1. **If the add-on can't answer, recording starts anyway** (section 1). The
+   cost is some unmetered use, against a lost session.
 2. **What a read-only campaign still allows** (section 2), and that its
    recordings aren't deleted while it is read-only.
 3. **Work that has started always finishes,** even if it uses more than was left.

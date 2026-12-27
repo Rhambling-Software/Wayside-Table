@@ -193,7 +193,7 @@ del.w { text-decoration: line-through; background: var(--warn-soft); }
   <p class="intro">Reviewer’s note: the comparisons on this page are worked out by a real comparison of the sample versions,
     not drawn by hand. Dana is the GM; Priya is a player who may edit this page.</p>
   <nav class="jump" aria-label="Sections"><a href="#list">The list</a><a href="#read">Reading a version</a><a href="#compare">Comparing</a>
-    <a href="#restore">Restoring</a><a href="#player">What a player sees</a><a href="#phone">On a phone</a><a href="#states">Other states</a><a href="#words">The word “Restore”</a><a href="#open">To decide</a></nav>
+    <a href="#restore">Restoring</a><a href="#player">What a player sees</a><a href="#phone">On a phone</a><a href="#states">Other states</a><a href="#words">The word “Restore”</a><a href="#open">Decided</a></nav>
   <div class="bar">
     <div class="themebar" role="group" aria-label="Look">
       <span class="label">Look</span>
@@ -453,10 +453,9 @@ screen('words', 'The word “Restore”', 'You asked for “Put back” to becom
   <tr><td>Said afterwards</td><td>Put back by Dana</td><td><b>Restored by Dana</b></td></tr>
   <tr><td>A canceled session</td><td>Put it back on the calendar</td><td>No change</td></tr>
   <tr><td>Moving a card on the table</td><td>Esc to put it back</td><td>No change</td></tr></tbody></table>`);
-screen('open', 'To decide', '', `<ul class="prose">
-  <li><b>One column instead of two side by side.</b> The September drawing put the versions side by side. One column marks the changed words themselves and works on a phone. I recommend one column everywhere.</li>
-  <li><b>Restore isn’t in the list.</b> You open or compare a version first. It’s one more press than today, and you always see what you’re restoring.</li>
-  <li><b>Pictures and stat blocks.</b> A version keeps the stat block but not which picture the page had. I suggest the comparison says “The stat block changed” without listing how, and leaves pictures out.</li></ul>`);
+screen('open', 'Decided', '', `<ul class="prose">
+  <li><b>D419:</b> one column on every screen size; Restore while reading or comparing, not in the list; a comparison says “The stat block changed” without listing how, and leaves pictures out.</li>
+  <li><b>D416:</b> “Restore” for every list of versions and everything in the trash.</li></ul>`);
 
 document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
 
