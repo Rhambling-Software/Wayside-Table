@@ -50,7 +50,9 @@ button for (a page's short summary, suggested facts) is left out on a no.
 **Two at once.** `campaign.activate` holds a lock for the owner, and
 `campaign.join` one for the campaign, until the change is saved. Otherwise two
 at once would each be told there is room for one more. The second waits up to 2
-seconds, then gets the 503 below.
+seconds, then gets the 503 below. `file.store` holds no lock: several pictures
+dropped at once would wait for each other and some would fail. So an allowance
+can be passed by the files being uploaded at that moment, and no further.
 
 **The add-on opens its own database session** (`app.addons.api.session`). It
 isn't given the caller's, because stopping a slow answer part-way through a

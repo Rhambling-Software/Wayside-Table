@@ -2120,18 +2120,6 @@ def _too_large_words() -> str:
     )
 
 
-async def import_image_from_url(
-    url: str,
-    campaign_id: uuid.UUID,
-    entry_id: uuid.UUID,
-) -> str:
-    """Fetch a remote image, validate it, persist it. Returns the authorised
-    route's URL."""
-    data = await fetch_remote_image(url)
-    # The decode is off the event loop, like the upload route's (#1078).
-    return await run_off_loop(_validate_and_save, data, campaign_id, entry_id)
-
-
 def stage_picture(data: bytes) -> tuple[Path, str, str]:
     """Validate and re-encode *data* and write it to a file **outside** any
     page's directory, so nothing a reader can be served changes (#1428).

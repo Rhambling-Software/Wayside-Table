@@ -651,10 +651,10 @@ async def test_a_picture_from_a_web_address_declaring_a_huge_size_is_a_422(
 ):
     """The fetch is the server's; the bytes go through the same check."""
 
-    async def fetched(url, campaign_id, entry_id):
-        return image_service._validate_and_save(BOMB, campaign_id, entry_id)
+    async def fetched(url):
+        return BOMB
 
-    monkeypatch.setattr(image_service, "import_image_from_url", fetched)
+    monkeypatch.setattr(image_service, "fetch_remote_image", fetched)
     response = await api(
         "dana",
         "POST",

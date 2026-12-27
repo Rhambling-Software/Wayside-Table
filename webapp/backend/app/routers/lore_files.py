@@ -200,7 +200,8 @@ async def import_lore_image_from_url(
     through the same Pillow re-encode pipeline as file uploads.
     Returns the authorised route's URL stored on the entry.
     """
-    from app.services.image_service import ImageError, import_image_from_url
+    from app.services import image_service
+    from app.services.image_service import ImageError, save_uploaded_image
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
@@ -211,7 +212,13 @@ async def import_lore_image_from_url(
 
     await media_limits.charge_fetch(campaign_id, current_user.id)
     try:
-        image_url = await import_image_from_url(body.url, campaign_id, entry_id)
+        data = await image_service.fetch_remote_image(body.url)
+        await policy.require_for(
+            db, "file.store", campaign_id, actor_id=current_user.id, size=len(data)
+        )
+        image_url = await image_service.run_off_loop(
+            save_uploaded_image, data, campaign_id, entry_id
+        )
     except ImageError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

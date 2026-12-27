@@ -439,6 +439,27 @@ async def test_a_file_on_a_page(
     assert not stored(media_root)
 
 
+async def test_a_picture_from_a_web_address(
+    gm_client, campaign, page, media_root, tiny_png_bytes, asked, monkeypatch
+):
+    from app.services import image_service, media_limits
+
+    async def fetched(_url):
+        return tiny_png_bytes
+
+    monkeypatch.setattr(image_service, "fetch_remote_image", fetched)
+    monkeypatch.setattr(media_limits, "charge_fetch", AsyncMock())
+    url = f"/api/campaigns/{campaign.id}/lore/{page.id}/image/from-url"
+    body = {"url": "https://example.test/pike.png"}
+    asked.answer = NO
+    refused(await gm_client.post(url, json=body))
+    assert [(q.kind, q.size) for q in asked] == [("file.store", len(tiny_png_bytes))]
+    assert not stored(media_root)
+    asked.answer = None
+    assert (await gm_client.post(url, json=body)).status_code == 200
+    assert stored(media_root)
+
+
 async def test_a_maps_picture(
     gm_client, gm_user, campaign, db, media_root, tiny_png_bytes, asked
 ):
