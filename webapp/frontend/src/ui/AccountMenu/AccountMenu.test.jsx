@@ -42,23 +42,6 @@ describe("AccountMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Accessibility" })).toHaveAttribute("href", "/accessibility");
   });
 
-  it("Plan & billing only when the instance sells anything", async () => {
-    const { unmount } = render(<AccountMenu me={DANA} />);
-    await open();
-    expect(screen.queryByRole("menuitem", { name: "Plan & billing" })).not.toBeInTheDocument();
-    unmount();
-
-    render(<AccountMenu me={DANA} billing />);
-    await open();
-    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
-      "Profile",
-      "Plan & billing",
-      "Help",
-      "Accessibility",
-      "Sign out",
-    ]);
-  });
-
   it("takes the rows it is given, as buttons when they do something", async () => {
     const onSelect = vi.fn();
     render(<AccountMenu me={DANA} items={[{ label: "Admin", icon: "settings", onSelect }]} />);

@@ -1395,6 +1395,8 @@ _Today:_ new (#655); today recap-email and calendar-invite opt-ins on Profile
 <a id="home-7"></a>
 ### HOME-7 · Plan & billing
 
+**No longer in the app (D420, #1143).** It moves to the hosted service's own add-on (#1144), which draws it as a page of its own (IS-577).
+
 _Today:_ new (#642, later)
 
 - **Who:** the campaign owner (GM-account plan holder).
@@ -4755,6 +4757,8 @@ _Today:_ new (#1241, D307; drawn in `lane6f.html` section `packbrowse`)
 
 <a id="admin-12"></a>
 ### ADMIN-12 · Plans & entitlements
+
+**No longer in the app (D420, #1143).** It moves to the hosted service's own add-on (#1144), which draws it as a page of its own (IS-577).
 
 _Today:_ new (#642, later)
 

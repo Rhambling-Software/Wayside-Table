@@ -64,7 +64,6 @@ from app.routers import (
     maps,
     notifications,
     parties,
-    plan,
     planning,
     prep,
     public,
@@ -248,9 +247,6 @@ app.include_router(users.router, prefix="/api", tags=["users"])
 # separate only because notifications are a feature rather than a field of the
 # profile (#655).
 app.include_router(notifications.router, prefix="/api", tags=["notifications"])
-# Plan & billing (#642 phase 1). Every instance today answers
-# `{"hosted": false}`, and the frame hides the whole surface on that.
-app.include_router(plan.router, prefix="/api", tags=["plan"])
 # One feature in a dozen files (#1669). Routes are matched in this order, so
 # ``lore`` is last: its ``/lore/{entry_id}`` would take ``/lore/relationships``
 # or ``/lore/proposals`` for the id of a page.

@@ -131,8 +131,6 @@ export const SETTINGS = "Settings";
 export const FRONT_DOOR = "The front page";
 /** The way in. Never "Login" or "Log in" to a person. */
 export const SIGN_IN = "Sign in";
-/** Hosted prices, as an owner sees their own (D71). */
-export const PLAN_AND_BILLING = "Plan & billing";
 
 // ── The account (lane 1b) ─────────────────────────────────────────────────────
 

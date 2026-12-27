@@ -1,28 +1,18 @@
 /**
- * `homeContents`'s "This instance" group (D21, lane 9 page 4a) — and page
- * 4d's own addition: Plans & entitlements is `built: true` in
- * `adminSections.js` but also `hostedOnly`, so it must stay out of this list
- * (and out of `AdminIndex.jsx`'s groups, tested there instead — this file has
- * no JSX to render a page in) on every server that is not hosted, the same
- * `billing`/`hosted` fact `youGroup`'s own Plan & billing row already reads.
+ * The Contents: Home's and a campaign's groups, and "This instance" (D21, lane 9
+ * page 4a). The rows of Admin's index are tested in `AdminIndex.test.jsx`.
  */
 
 import { barFor, campaignContents, homeContents, titleFor } from "./useContents.js";
 
-function adminItems(billing) {
-  const { defs } = homeContents({ name: "Dana", pathname: "/dashboard", billing, isAdmin: true });
-  const admin = defs.find((g) => g.label === "This instance");
-  return admin.items.find((i) => i.id === "admin").sub.map((s) => s.id);
-}
-
 it("holds the Rules library alone for a non-administrator (D305, #1241)", () => {
-  const { defs } = homeContents({ name: "Priya", pathname: "/dashboard", billing: false, isAdmin: false });
+  const { defs } = homeContents({ name: "Priya", pathname: "/dashboard", isAdmin: false });
   const group = defs.find((g) => g.label === "This instance");
   expect(group.items).toEqual([{ id: "library", label: "Rules library", icon: "rules", href: "/rules" }]);
 });
 
 it("holds the Rules library, then Admin with its sections, for an administrator", () => {
-  const { defs } = homeContents({ name: "Dana", pathname: "/dashboard", billing: false, isAdmin: true });
+  const { defs } = homeContents({ name: "Dana", pathname: "/dashboard", isAdmin: true });
   const group = defs.find((g) => g.label === "This instance");
   expect(group.items.map((i) => i.id)).toEqual(["library", "admin"]);
   expect(group.items[0]).toMatchObject({ label: "Rules library", icon: "rules", href: "/rules" });
@@ -30,7 +20,7 @@ it("holds the Rules library, then Admin with its sections, for an administrator"
 });
 
 it("marks the Rules library current at /rules, and titles the bar for it", () => {
-  const { groups, defs } = homeContents({ name: "Priya", pathname: "/rules", billing: false, isAdmin: false });
+  const { groups, defs } = homeContents({ name: "Priya", pathname: "/rules", isAdmin: false });
   const library = groups.find((g) => g.label === "This instance").items[0];
   expect(library.current).toBe(true);
   const bar = barFor({ pathname: "/rules", defs });
@@ -40,18 +30,6 @@ it("marks the Rules library current at /rules, and titles the bar for it", () =>
 it("trails a pack's browse page under Admin, Content packs", () => {
   const bar = barFor({ pathname: "/admin/packs/p1/browse", defs: [] });
   expect(bar.crumb.map((c) => c.label)).toEqual(["Home", "Admin", "Content packs"]);
-});
-
-it("lists every built section except Plans & entitlements on a self-hosted instance", () => {
-  const ids = adminItems(false);
-  expect(ids).toContain("packs");
-  expect(ids).toContain("notices");
-  expect(ids).not.toContain("plans");
-});
-
-it("adds Plans & entitlements once the instance is hosted", () => {
-  const ids = adminItems(true);
-  expect(ids).toContain("plans");
 });
 
 /* ── A campaign's wiki: Wiki health and the queue's count (lane 8 PR P4) ──── */

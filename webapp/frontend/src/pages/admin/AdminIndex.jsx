@@ -17,7 +17,6 @@ import {
   fetchAdminOverview,
   fetchServerOwner,
 } from "../../api/admin.js";
-import { fetchMyPlan } from "../../api/plan.js";
 import { whyNot } from "../../utils/plainError.js";
 import { addonHref, useAddon } from "../../hooks/useAddon.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
@@ -25,11 +24,9 @@ import { AdminDoc } from "./AdminDoc.jsx";
 
 /** The groups the drawing sorts the sections into (§2.1). A section
  *  not built yet (`adminSections.js`) is simply absent from its group, the
- *  same rule `settingsSections.js` follows — never a dead row (D36). Plans &
- *  entitlements is filtered a second way below (`hostedOnly`): it is
- *  `built: true` on every server, but only a hosted one ever shows it. */
+ *  same rule `settingsSections.js` follows — never a dead row (D36). */
 const GROUPS = [
-  ["This server", ["about", "plans"]],
+  ["This server", ["about"]],
   ["People and campaigns", ["users", "campaigns"]],
   ["Keeping things", ["recording", "files", "backup", "import"]],
   ["Content", ["packs", "notices"]],
@@ -194,13 +191,7 @@ export default function AdminIndex() {
 
   const overview = useAsync(fetchAdminOverview, { immediate: !target });
   const owner = useAsync(fetchServerOwner, { immediate: !target });
-  // Whether this instance bills anybody (A7, D144) — the same fact
-  // `AppFrame.jsx`'s `useHostedPlan` reads, asked here too because the index
-  // is reached straight from the account menu as well as through the shell.
-  // Failure reads as `false`, the safe answer every real instance gives today.
-  const plan = useAsync(fetchMyPlan, { immediate: !target });
   const added = useAddon().pages.filter((page) => page.slot === "admin");
-  const hosted = plan.status === "done" && Boolean(plan.result?.hosted);
 
   if (target) return <Navigate to={`/admin/${target.id}`} replace />;
 
@@ -235,7 +226,7 @@ export default function AdminIndex() {
         <Busy>Loading…</Busy>
       ) : (
         GROUPS.map(([label, ids]) => {
-          const rows = ids.map((id) => adminSection(id)).filter((s) => s && s.built && (!s.hostedOnly || hosted));
+          const rows = ids.map((id) => adminSection(id)).filter((s) => s && s.built);
           if (!rows.length) return null;
           return (
             <div key={label}>

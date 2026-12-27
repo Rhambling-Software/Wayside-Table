@@ -3,9 +3,8 @@
  *
  * The rules worth a test each: owning and running are different things and the
  * page says both; a campaign with no GM is a legitimate state and nothing here
- * guards against it (#644); the step-down pointer is there only while there is
- * somewhere to point (D57, `IS-383`); and the slot sentence is a hosted
- * server's alone (`IS-195`).
+ * guards against it (#644); and the step-down pointer is there only while there
+ * is somewhere to point (D57, `IS-383`).
  *
  * Nothing here reads the wall clock: the offer's expiry is a fixture, and the
  * date it prints is asserted through the page's own formatter so the machine's
@@ -24,14 +23,12 @@ const api = vi.hoisted(() => ({
   fetchOwnershipOffer: vi.fn(),
   offerOwnership: vi.fn(),
   cancelOwnershipOffer: vi.fn(),
-  fetchMyPlan: vi.fn(),
 }));
 
 vi.mock("../api/campaigns.js", async (importOriginal) => ({
   ...(await importOriginal()),
   ...api,
 }));
-vi.mock("../api/plan.js", () => ({ fetchMyPlan: api.fetchMyPlan }));
 
 const CAMPAIGN = "c1";
 const DANA = { user_id: "u-dana", display_name: "Dana Whitlock", role: "gm" };
@@ -74,7 +71,6 @@ beforeEach(() => {
   api.offerOwnership.mockResolvedValue(OFFER);
   api.cancelOwnershipOffer.mockResolvedValue(undefined);
   // What every instance answers today (#642, D49).
-  api.fetchMyPlan.mockResolvedValue({ hosted: false });
 });
 
 afterEach(() => {
@@ -242,26 +238,6 @@ describe("Ownership · an offer already out (CA-007)", () => {
     expect(
       await screen.findByText("Wayside Table couldn’t cancel the offer. It’s still open."),
     ).toBeInTheDocument();
-  });
-});
-
-describe("Ownership · a slot, on a hosted server (IS-195)", () => {
-  it("says a slot may be needed, where slots exist", async () => {
-    api.fetchMyPlan.mockResolvedValue({ hosted: true, slots: { total: 2, used: 2 } });
-    renderPage();
-
-    expect(
-      await screen.findByText(/On this server a campaign takes 1 of its owner’s campaign slots/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Wayside Table may ask whoever you choose to add one before they can accept/),
-    ).toBeInTheDocument();
-  });
-
-  it("says nothing about slots on a server that bills nobody", async () => {
-    renderPage();
-    await screen.findByLabelText("Offer it to");
-    expect(screen.queryByText(/campaign slots/)).toBeNull();
   });
 });
 

@@ -4,7 +4,6 @@
  *
  *   <AccountMenu
  *     me={{ name: "Dana Whitlock", pronouns: "she/her", initial: "D", gm: true }}
- *     billing
  *     theme={{ value: mode, onChange: setMode }}
  *     onSignOut={signOut}
  *   />
@@ -30,7 +29,6 @@
  *   me         { name, pronouns, initial, pc, gm } — a person, never a character
  *   items      the rows between the identity block and Sign out;
  *              [{ label, icon, href?, onSelect? }], defaulting to the kit's
- *   billing    insert the kit's "Plan & billing" row after the first one
  *   theme      { value, onChange } — "light" | "dark" | "auto"
  *   onSignOut  the last row
  *   open/onOpen/onClose/defaultOpen  the popover, if the page owns it
@@ -61,7 +59,6 @@ const DEFAULT_ITEMS = [
   { label: "Help", icon: "help", href: "/help" },
   { label: "Accessibility", icon: "view-as", href: "/accessibility" },
 ];
-const BILLING = { label: "Plan & billing", icon: "owner", href: "/billing" };
 
 /* The theme strip is a group of `menuitemradio`s, not a `Segmented`: a menu's
    own children have to be group/menuitem* (#745), and inside a menu Up and
@@ -110,7 +107,6 @@ function AccountRow({ item, onDone }) {
 export function AccountMenu({
   me,
   items = DEFAULT_ITEMS,
-  billing = false,
   theme,
   onSignOut,
   open,
@@ -125,7 +121,6 @@ export function AccountMenu({
   const openIt = () => (onOpen ? onOpen() : setSelf(true));
   const closeIt = () => (onClose ? onClose() : setSelf(false));
 
-  const rows = billing ? [items[0], BILLING, ...items.slice(1)].filter(Boolean) : items;
 
   return (
     <Menu
@@ -150,7 +145,7 @@ export function AccountMenu({
       }
     >
       <MenuGroup>
-        {rows.map((item) => (
+        {items.map((item) => (
           <AccountRow key={item.label} item={item} onDone={closeIt} />
         ))}
       </MenuGroup>

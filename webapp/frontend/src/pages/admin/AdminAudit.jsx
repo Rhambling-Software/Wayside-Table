@@ -65,7 +65,6 @@ const WHAT_HAPPENED = {
   "session.audio.retry_queued": "Transcription retried",
   "admin.settings.lore_pipeline.": "Wiki pipeline changed",
   "admin.settings.summarisation.": "Summary mode changed",
-  "admin.settings.plan_pricing.": "Prices changed",
   "admin.setup.": "Setup step recorded",
   "campaign.owner.": "Campaign handed on",
   "campaign.ownership.": "Campaign ownership changed",

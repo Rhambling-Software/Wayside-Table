@@ -1,8 +1,7 @@
 /*
- * The You pages' own layout (Profile, Notifications, Plan & billing — lane 1,
- * #727).
+ * The You pages' own layout (Profile and Notifications — lane 1, #727).
  *
- * Four rules, and each is here rather than in `src/ui` because it is *layout
+ * Three rules, and each is here rather than in `src/ui` because it is *layout
  * inside a page*, which the design system's README makes the page's job rather
  * than the library's. The form column, its two-up row and its row of actions
  * are `Form`/`FormTwo`/`FormActions` and are not repeated here; what is left is
@@ -25,13 +24,6 @@
 .field--mono {
   font-family: var(--mono);
   font-size: var(--step--1);
-}
-
-/* The headline number on the plan page — "2 slots", "212 credits", "No slots
-   yet" — from shell.css's "D49: plan & billing" block. The figure is the thing
-   read first, and what it costs is the quiet line beside it. */
-.price {
-  font: 600 var(--step-2) / 1 var(--sans);
 }
 
 /* A heading inside a section has air above it.

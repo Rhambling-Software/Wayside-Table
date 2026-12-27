@@ -27,7 +27,6 @@ test.describe("A11y campaign, session and profile pages (#367)", () => {
       `/campaigns/${id}/settings/files`,
       `/campaigns/${id}/settings/calendar`,
       `/sessions/${upcoming.id}/edit`,
-      "/profile/plan",
     ];
     await scanAll(page, axe, paths);
   });

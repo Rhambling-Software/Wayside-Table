@@ -31,7 +31,6 @@ import {
   PARTY,
   PEOPLE,
   PLACES,
-  PLAN_AND_BILLING,
   PLANNING,
   PREP,
   PROFILE,
@@ -174,10 +173,10 @@ export const SECTION_FOR_PATH = { "/profile/notifications": "p-notify" };
  * Lane 1 kept the desktop Contents free of a You group on purpose — the
  * identity disc is two inches away on every screen, and a second copy is only
  * a second thing to keep in step. But a page you are *on* needs somewhere to
- * hang its sections from, so Profile and Plan & billing appear here while
+ * hang its sections from, so Profile appears here while
  * open and nowhere else (lane 1b, "Decided while drawing").
  */
-function youGroup({ pathname, billing, addonPages }) {
+function youGroup({ pathname, addonPages }) {
   const added = addonPages.filter((page) => page.slot === "account");
   if (!pathname.startsWith("/profile") && !addonPageAt(added, pathname)) return null;
   const items = [
@@ -186,22 +185,11 @@ function youGroup({ pathname, billing, addonPages }) {
       label: PROFILE,
       href: "/profile",
       // Current for `/profile/notifications` as well, which is one of these
-      // sections drawn as a page — but never for `/profile/plan`, which is a
-      // page in its own right. On a hosted instance its own entry below is an
-      // exact match and would win anyway; on a self-hosted one there is no
-      // such entry, and without this Profile would light up instead.
-      prefix: pathname !== "/profile/plan",
+      // sections drawn as a page.
+      prefix: true,
       sub: PROFILE_SUB.map((s) => ({ ...s, href: `/profile#${s.id}` })),
     },
   ];
-  if (billing) {
-    items.push({
-      id: "billing",
-      label: PLAN_AND_BILLING,
-      icon: "owner",
-      href: "/profile/plan",
-    });
-  }
   for (const page of added) {
     items.push({ id: `addon-${page.path}`, label: page.label, icon: "owner", href: addonHref(page), prefix: true });
   }
@@ -223,14 +211,8 @@ const addonSection = (page) => `addon-${page.path}`;
  * twice, which still only ever happens for an administrator. Admin's sub-list is `adminSections.js`'s built sections, the same
  * list the index draws rows for, so the two can never disagree about what
  * exists yet.
- *
- * `hosted` is the same fact `billing` already is everywhere else in this file
- * (`GET /api/me/plan`, `AppFrame.jsx`'s `useHostedPlan`): Plans & entitlements
- * (`hostedOnly`, page 4d) is `built: true` but stays out of this sub-list on
- * every server that exists today, the same extra gate `AdminIndex.jsx`'s
- * `GROUPS` applies to the index itself, so the two can still never disagree.
  */
-function adminGroup({ isAdmin, at, hosted, addonPages }) {
+function adminGroup({ isAdmin, at, addonPages }) {
   // The server's rules library is for everyone signed in (D305, #1241), so the
   // group is too; Admin and its sub-list are still an administrator's alone.
   const items = [{ id: "library", label: "Rules library", icon: "rules", href: "/rules" }];
@@ -244,7 +226,7 @@ function adminGroup({ isAdmin, at, hosted, addonPages }) {
       // own entry is), which is what puts the sub-list on screen.
       prefix: true,
       sub: [
-        ...BUILT_ADMIN_SECTIONS.filter((s) => !s.hostedOnly || hosted).map((s) => ({
+        ...BUILT_ADMIN_SECTIONS.map((s) => ({
           id: s.id,
           label: s.label,
           href: at(`/admin/${s.id}`),
@@ -263,13 +245,13 @@ function adminGroup({ isAdmin, at, hosted, addonPages }) {
  * in — one campaign is still a row and none says so, never a dropdown that
  * hides the list until there are two (SH-018, SH-019).
  */
-export function homeContents({ name, campaigns = [], needs, pathname, billing, section, isAdmin = false, addonPages = [] }) {
+export function homeContents({ name, campaigns = [], needs, pathname, section, isAdmin = false, addonPages = [] }) {
   const live = campaigns.filter((c) => !c.is_archived);
-  const you = youGroup({ pathname, billing, addonPages });
+  const you = youGroup({ pathname, addonPages });
   // Admin's sub-list holds absolute addresses already (unlike a campaign's
   // sections, there is no id to interpolate under), so `at` is the identity —
   // named to read the same way `campaignContents`' does at its call site.
-  const admin = adminGroup({ isAdmin, at: (href) => href, hosted: billing, addonPages });
+  const admin = adminGroup({ isAdmin, at: (href) => href, addonPages });
   const defs = [
     {
       label: "Contents",
@@ -693,7 +675,6 @@ function pageLabel(defs, pathname) {
 const OUTSIDE = {
   "/profile": [YOU, PROFILE],
   "/profile/notifications": [YOU, NOTIFICATIONS],
-  "/profile/plan": [YOU, PLAN_AND_BILLING],
   "/campaigns/new": [NEW_CAMPAIGN],
   "/rules": ["Rules library"],
 };
@@ -806,7 +787,6 @@ export function useShellPlace({
   campaign,
   campaignId,
   needs,
-  billing,
   section,
   session = null,
   sheet = null,
@@ -822,11 +802,10 @@ export function useShellPlace({
           campaigns,
           needs,
           pathname,
-          billing,
           section,
           isAdmin: Boolean(user?.is_admin),
           addonPages,
         });
     return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session, sheet, addonPages }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, sheet, talk, wikiWaiting, addonPages]);
+  }, [pathname, user, campaigns, campaign, campaignId, needs, section, session, sheet, talk, wikiWaiting, addonPages]);
 }

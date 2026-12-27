@@ -40,11 +40,6 @@ export default {
       render: () => <Demo me={PRIYA} theme="dark" />,
     },
     {
-      name: "An instance that sells something",
-      note: "Plan & billing, where the kit draws it",
-      render: () => <Demo me={DANA} billing theme="light" />,
-    },
-    {
       name: "An instance admin",
       note: "Admin is a row like any other, not a mode you enter",
       render: () => (

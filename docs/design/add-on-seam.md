@@ -208,11 +208,11 @@ frontend that isn't the one that was tested.
 
 ## 7. What moves out, what stays
 
-**Moves out:** `entitlement_service.py`, `routers/plan.py`, `schemas/plan.py`,
+**Moved out:** `entitlement_service.py`, `routers/plan.py`, `schemas/plan.py`,
 the plan prices in `settings_service`, Admin → Plans & entitlements, the
-Plan & billing page, their tests, and `QB_ENTITLEMENTS_PROVIDER`. The stored
-`plan_pricing` setting is deleted by a migration. The code goes to the private
-repository first (#1144), so nothing is lost.
+Plan & billing page, their tests, and `QB_ENTITLEMENTS_PROVIDER`. A migration
+deletes the stored `plan_pricing` setting. The code is kept for the add-on
+(#1144) and is in this repository's history.
 
 **Stays:** archiving, read-only campaigns, usage records and prices for AI
 models, each campaign's own AI keys, invites, and ownership. Self-hosters use them all.

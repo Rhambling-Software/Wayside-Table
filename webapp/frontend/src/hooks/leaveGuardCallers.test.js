@@ -53,7 +53,6 @@ describe("the leave guard's callers", () => {
       'pages/admin/AdminDiscord.jsx: botUrl !== savedUrl, "Discord"',
       'pages/admin/AdminEmail.jsx: dirty, "Email"',
       'pages/admin/AdminImport.jsx: typed !== String(limit.mb), "the largest import"',
-      'pages/admin/AdminPlans.jsx: dirty, "Plans & entitlements"',
       'pages/admin/AdminRecording.jsx: dirty, "Recording & retention"',
       // Shared with ADMIN-11's instance-scope page (lane 9 page 4d): both
       // scopes' sections are named "Content packs" (`settingsSections.js`'s

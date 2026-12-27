@@ -1,8 +1,5 @@
 /**
- * Admin's index (§2.1) — D142's setup-leftovers box, and page 4d's own gate:
- * Plans & entitlements is `built: true` in `adminSections.js` but also
- * `hostedOnly`, so it stays off the index (and out of the Contents,
- * `useContents.test.js`'s own job) on every server that is not hosted.
+ * Admin's index (§2.1), with D142's setup-leftovers box.
  *
  * The leftovers box is moved from `pages/Admin.test.jsx`'s "names the steps
  * that were skipped, with a way back to them" group (deleted with the legacy
@@ -23,8 +20,6 @@ const adminApi = vi.hoisted(() => ({
 }));
 vi.mock("../../api/admin.js", () => adminApi);
 
-const planApi = vi.hoisted(() => ({ fetchMyPlan: vi.fn() }));
-vi.mock("../../api/plan.js", () => planApi);
 const addonApi = vi.hoisted(() => ({ fetchAddon: vi.fn() }));
 vi.mock("../../api/addon.js", () => addonApi);
 
@@ -72,7 +67,6 @@ function renderPage() {
 
 beforeEach(() => {
   adminApi.fetchServerOwner.mockResolvedValue({ owner_name: "Dana", open_offer: null });
-  planApi.fetchMyPlan.mockResolvedValue({ hosted: false });
   addonApi.fetchAddon.mockResolvedValue({ pages: [] });
 });
 
@@ -97,22 +91,6 @@ it("says nothing when nothing was skipped", async () => {
 
   await screen.findByText("Users");
   expect(screen.queryByText(/skipped/)).not.toBeInTheDocument();
-});
-
-it("lists every built section except Plans & entitlements on a self-hosted instance", async () => {
-  adminApi.fetchAdminOverview.mockResolvedValue(overview());
-  renderPage();
-
-  expect(await screen.findByText("Content packs")).toBeInTheDocument();
-  expect(screen.queryByText("Plans & entitlements")).not.toBeInTheDocument();
-});
-
-it("adds Plans & entitlements once the instance is hosted", async () => {
-  planApi.fetchMyPlan.mockResolvedValue({ hosted: true });
-  adminApi.fetchAdminOverview.mockResolvedValue(overview());
-  renderPage();
-
-  expect(await screen.findByText("Plans & entitlements")).toBeInTheDocument();
 });
 
 it("lists an add-on's own admin pages, and nothing without one (#1143)", async () => {

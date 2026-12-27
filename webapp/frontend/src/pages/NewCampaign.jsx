@@ -8,13 +8,6 @@
  *
  * Joining somebody else's game is *not* starting your own, so Join stayed
  * small and on Home (HOME-3). That is the whole of D46.
- *
- * **Not built here, deliberately.** On a hosted instance a campaign takes a
- * slot: the form would say "Uses one of your campaign slots. You have 1 free",
- * and "You have no free campaign slot" would hold Create back (IS-376). There
- * is no entitlement API to ask — HOME-7 and #642 own that — and a slot line
- * that guessed would be worse than none. A self-hosted instance, which is
- * every instance today, never says any of it.
  */
 
 import { useCallback, useState } from "react";

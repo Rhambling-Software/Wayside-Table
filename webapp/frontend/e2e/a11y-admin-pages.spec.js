@@ -20,7 +20,6 @@ const PAGES = [
   "health",
   "audit",
   "import",
-  "plans",
 ];
 
 test.describe("A11y admin pages (#367)", () => {

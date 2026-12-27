@@ -59,7 +59,6 @@ import { onApiWrite } from "../api/client.js";
 import { StatusBanners } from "./StatusBanners.jsx";
 import { changesAttention, fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
-import { fetchMyPlan } from "../api/plan.js";
 import { signOutAndLeave } from "../api/auth.js";
 import { changesTalk, fetchTalkCounts, onTalkRead } from "../api/discussions.js";
 import { changesSafetyWaiting } from "../api/safety.js";
@@ -84,7 +83,7 @@ import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { useRouteFocus } from "./useRouteFocus.js";
 import { useScrollRestoration } from "./useScrollRestoration.js";
-import { ACCESSIBILITY, HELP, PLAN_AND_BILLING, PROFILE, sessionLabel } from "../vocabulary.js";
+import { ACCESSIBILITY, HELP, PROFILE, sessionLabel } from "../vocabulary.js";
 // The same doors the public pages' footer carries (lane 2, #728); one copy, so
 // the two footers cannot drift apart.
 import { PUBLIC_LINKS } from "./publicLinks.js";
@@ -346,27 +345,6 @@ function useWikiWaiting(campaignId) {
   }, [campaignId, bumps]);
 
   return campaignId && state.id === campaignId ? state.value : null;
-}
-
-/**
- * Whether this instance bills anybody (#642 phase 1, D49).
- *
- * Asked once per app load, and the only thing the frame does with it is decide
- * whether Plan & billing exists at all — in the account menu, in the Contents
- * sheet's You group, and as a route worth offering. Every instance today
- * answers `{ hosted: false }`, so on every instance today the surface is
- * simply not there; a failure is the same answer, which is the safe one.
- */
-function useHostedPlan() {
-  const [hosted, setHosted] = useState(false);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchMyPlan({ signal: ctrl.signal })
-      .then((d) => setHosted(Boolean(d?.hosted)))
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, []);
-  return hosted;
 }
 
 /** What this instance is running, for the footer. */
@@ -682,7 +660,6 @@ export default function AppFrame() {
   const needs = useNeedsCount(pathname);
   const talk = useTalkCounts(campaignId, pathname);
   const version = useVersion();
-  const hosted = useHostedPlan();
   const { pages: addonPages } = useAddon();
 
   const [sheet, setSheet] = useState(false);
@@ -764,7 +741,6 @@ export default function AppFrame() {
     campaign,
     campaignId,
     needs,
-    billing: hosted,
     addonPages,
     section,
     session: activeSession,
@@ -804,11 +780,6 @@ export default function AppFrame() {
 
   const accountItems = useMemo(() => {
     const rows = [{ label: PROFILE, icon: "members", href: "/profile" }];
-    // Only where there is something to pay (D49). `AccountMenu`'s own
-    // `billing` prop is not used: its row goes to `/billing`, and the page is
-    // at `/profile/plan` — and the same list has to serve the phone's Contents
-    // sheet, which has no `billing` prop at all.
-    if (hosted) rows.push({ label: PLAN_AND_BILLING, icon: "owner", href: "/profile/plan" });
     for (const page of addonPages) {
       if (page.slot === "account") rows.push({ label: page.label, icon: "owner", href: addonHref(page) });
     }
@@ -816,7 +787,7 @@ export default function AppFrame() {
     rows.push({ label: ACCESSIBILITY, icon: "view-as", href: "/accessibility" });
     if (user?.is_admin) rows.push({ label: "Admin", icon: "settings", href: "/admin" });
     return rows;
-  }, [user?.is_admin, hosted, addonPages]);
+  }, [user?.is_admin, addonPages]);
 
   // The phone sheet has no identity disc of its own, so it draws the account
   // rows as its last group (SH-4) *alongside* whatever `contents.groups`

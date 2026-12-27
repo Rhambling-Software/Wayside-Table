@@ -12,19 +12,9 @@
  * redirects here rather than the reverse.
  *
  * **`built` is the rollout rule, not a feature flag** (same convention as
- * `settingsSections.js`'s `wiki`/`foundry`). **Content notices** and **Plans &
- * entitlements** never had a screen at all — not even the old page's tab bar
- * — and page 4d gives each its first one. A section a reader may not open yet
+ * `settingsSections.js`'s `wiki`/`foundry`). **Content notices** never
+ * had a screen at all, not even the old page's tab bar, until page 4d. A section a reader may not open yet
  * is absent from the index and the Contents, never a dead link (D36).
- *
- * **Plans & entitlements is also `hostedOnly`** (A7, D144): no real instance
- * is hosted today (`GET /api/me/plan` answers `{hosted: false}` everywhere
- * that exists, the same fact `AppFrame.jsx`'s `useHostedPlan` and
- * `pages/Plan.jsx` are built around), so `built: true` alone is not enough to
- * list it — `adminGroup` (`useContents.js`) and `AdminIndex.jsx`'s `GROUPS`
- * both also require `hosted` before a `hostedOnly` section counts, which is
- * how it stays out of the index and the Contents on every server that exists
- * without becoming a second flag to keep in step with `built`.
  *
  * Every other section already had a legacy component (`pages/Admin.jsx`'s
  * exported section functions) — page 4a mounted each one at its own new
@@ -34,7 +24,7 @@
  * three ways by address, `AdminHardwareProfile`/`AdminAiUsage` (never mounted
  * anywhere but inside that tab) got the address of their own the survey found
  * they never had, and **Instance health** got a screen for the first time.
- * **Content packs, Content notices and Plans & entitlements** are page 4d's:
+ * **Content packs and Content notices** are page 4d's:
  * Content packs takes lane 3's kit pieces (`contentPacksShared.jsx`) rather
  * than the legacy `components/ContentPacks.jsx` (deleted with the old
  * campaign page in lane 8 PR P5).
@@ -164,17 +154,6 @@ export const ADMIN_SECTIONS = [
     summary: "Bring in a Wayside Table export as a new campaign.",
     oldTabs: ["import"],
     built: true,
-  },
-  {
-    id: "plans",
-    label: "Plans & entitlements",
-    icon: "owner",
-    summary: "The slot, and the credits.",
-    oldTabs: [],
-    // Hosted only (D144/A7). `built: true` alone does not list it — see this
-    // file's own header for `hostedOnly`'s extra gate.
-    built: true,
-    hostedOnly: true,
   },
 ];
 

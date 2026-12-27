@@ -54,10 +54,6 @@ test.describe("J0b you", () => {
     const you = await openAccount();
     const profile = accountRow(you, "Profile");
     await expect(profile).toBeVisible();
-    // No billing anywhere: the e2e stack is self-hosted, like every real
-    // instance (D49). `/api/me/plan` answers `{ hosted: false }` and the frame
-    // draws nothing at all.
-    await expect(accountRow(you, "Plan & billing")).toHaveCount(0);
     await profile.press("Enter");
 
     await expect(page).toHaveURL(/\/profile$/);

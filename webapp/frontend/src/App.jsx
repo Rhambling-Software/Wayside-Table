@@ -76,12 +76,8 @@ const Profile = lazy(() => import("./pages/Profile.jsx"));
 // The same section Profile carries, as a page of its own (#655 puts delivery
 // settings with the person, not the campaign).
 const Notifications = lazy(() => import("./pages/Notifications.jsx"));
-// Reachable only when `/api/me/plan` says this instance is hosted — which no
-// instance is today. The route is mounted regardless, because a page that
-// exists and says "nothing to pay here" is better than a 404 for somebody who
-// followed a link (#642).
+// The pages a server add-on brings (#1143). Without one, "no such place".
 const Addon = lazy(() => import("./pages/Addon.jsx"));
-const Plan = lazy(() => import("./pages/Plan.jsx"));
 // Admin: the index, and a page per section (D21, lane 9 page 4a). The same
 // rollout as Settings' own (CAMP-9…17 below) — each section keeps its own
 // address, and a section not yet rebuilt mounts `pages/Admin.jsx`'s legacy
@@ -91,12 +87,8 @@ const Plan = lazy(() => import("./pages/Plan.jsx"));
 // speed and Discord — had all moved to an address of their own by then). AI
 // models, AI usage & speed and Discord (page 4c, #735) split what used to be
 // one 49-field `BotSettings` tab; Instance health (also 4c) never had a
-// screen before. Content notices and Plans & entitlements (page 4d) never had
-// one either — Plans & entitlements is mounted regardless of whether this
-// instance is hosted, the same choice `Plan` below makes for the same reason:
-// `adminSections.js`'s `hostedOnly` keeps it out of the index and the
-// Contents, and the page itself says plainly there is nothing to show rather
-// than a stray 404 catching an old link from before self-hosting.
+// screen before. Content notices (page 4d) never had
+// one either.
 const AdminIndex = lazy(() => import("./pages/admin/AdminIndex.jsx"));
 const AdminAbout = lazy(() => import("./pages/admin/AdminAbout.jsx"));
 const AdminUsers = lazy(() => import("./pages/admin/AdminUsers.jsx"));
@@ -114,7 +106,6 @@ const AdminEmail = lazy(() => import("./pages/admin/AdminEmail.jsx"));
 const AdminHealth = lazy(() => import("./pages/admin/AdminHealth.jsx"));
 const AdminAudit = lazy(() => import("./pages/admin/AdminAudit.jsx"));
 const AdminImport = lazy(() => import("./pages/admin/AdminImport.jsx"));
-const AdminPlans = lazy(() => import("./pages/admin/AdminPlans.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // Settings: the index, and a page per section (CAMP-9…17, lane 3). Each
 // section keeps its own address, which is what makes it linkable, makes Back
@@ -484,7 +475,6 @@ export const routes = createRoutesFromElements(
 
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/notifications" element={<Notifications />} />
-        <Route path="/profile/plan" element={<Plan />} />
         <Route path="/addon/*" element={<Addon />} />
         {/* Planning (PREP-4, P1); a link from the old Prep page that named a
             session or a sheet's tool goes to that sheet. */}
@@ -584,7 +574,6 @@ export const routes = createRoutesFromElements(
         <Route path="/admin/health" element={<AdminHealth />} />
         <Route path="/admin/audit" element={<AdminAudit />} />
         <Route path="/admin/import" element={<AdminImport />} />
-        <Route path="/admin/plans" element={<AdminPlans />} />
       </Route>
     </Route>
 

@@ -34,7 +34,6 @@ const api = vi.hoisted(() => ({
   fetchUnreadCount: vi.fn(),
   markRead: vi.fn(),
   markAllRead: vi.fn(),
-  fetchMyPlan: vi.fn(),
   fetchAddon: vi.fn(),
   fetchTalkCounts: vi.fn(),
   countLoreProposals: vi.fn(),
@@ -89,7 +88,6 @@ vi.mock("../api/notifications.js", () => ({
   markRead: api.markRead,
   markAllRead: api.markAllRead,
 }));
-vi.mock("../api/plan.js", () => ({ fetchMyPlan: api.fetchMyPlan }));
 vi.mock("../api/addon.js", () => ({ fetchAddon: api.fetchAddon }));
 // The real rules for which writes and reads move the Talk counts (lane 7).
 vi.mock("../api/discussions.js", async () => {
@@ -275,7 +273,6 @@ beforeEach(() => {
   api.fetchNotifications.mockResolvedValue({ items: [], unread: 0 });
   api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
   // What every instance answers today (#642, D49).
-  api.fetchMyPlan.mockResolvedValue({ hosted: false });
   api.fetchAddon.mockResolvedValue({ pages: [] });
   api.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: null, safety_waiting: null });
   api.countLoreProposals.mockResolvedValue({ items: [], total: 0 });
@@ -2009,75 +2006,6 @@ describe("an add-on's pages (#1143)", () => {
     const menu = await screen.findByRole("menu", { name: "Account" });
     expect(within(menu).getByRole("menuitem", { name: "Your things" })).toHaveAttribute("href", "/addon/things");
     expect(within(menu).queryByRole("menuitem", { name: "Everyone’s things" })).toBeNull();
-  });
-});
-
-describe("Plan & billing", () => {
-  it("is nowhere at all on a self-hosted instance", async () => {
-    const user = userEvent.setup();
-    renderAt("/dashboard");
-    await screen.findByText("Home page");
-
-    await user.click(screen.getByRole("button", { name: "Your account" }));
-    const menu = await screen.findByRole("menu", { name: "Account" });
-    expect(within(menu).queryByRole("menuitem", { name: "Plan & billing" })).toBeNull();
-    expect(within(menu).getByRole("menuitem", { name: "Profile" })).toBeInTheDocument();
-  });
-
-  it("appears in the account menu when the instance is hosted", async () => {
-    api.fetchMyPlan.mockResolvedValue({ hosted: true });
-    const user = userEvent.setup();
-    renderAt("/dashboard");
-    await screen.findByText("Home page");
-
-    await user.click(screen.getByRole("button", { name: "Your account" }));
-    const menu = await screen.findByRole("menu", { name: "Account" });
-    const row = await within(menu).findByRole("menuitem", { name: "Plan & billing" });
-    // The page is at /profile/plan; `AccountMenu`'s own `billing` prop points
-    // at /billing, which is why the row is passed in rather than switched on.
-    expect(row).toHaveAttribute("href", "/profile/plan");
-  });
-
-  it("appears in the phone's Contents sheet too, on the same answer", async () => {
-    api.fetchMyPlan.mockResolvedValue({ hosted: true });
-    const user = userEvent.setup();
-    renderAt("/dashboard");
-    await screen.findByText("Home page");
-
-    await user.click(await screen.findByRole("button", { name: "Contents" }));
-    const sheet = screen.getAllByRole("navigation", { name: "Contents" })[1];
-    expect(
-      await within(sheet).findByRole("link", { name: "Plan & billing" }),
-    ).toHaveAttribute("href", "/profile/plan");
-  });
-
-  it("does not light Profile up for the plan page a self-hoster typed", async () => {
-    // Profile is current for `/profile/notifications`, which is one of its
-    // sections drawn as a page; `/profile/plan` is not one of them, and with
-    // no billing entry to match it exactly there would otherwise be nothing
-    // to stop the prefix claiming it.
-    renderAt("/profile/plan");
-    await screen.findByText("Plan page");
-
-    const toc = screen.getAllByRole("navigation", { name: "Contents" }).pop();
-    expect(within(toc).getByRole("link", { name: "Profile" })).not.toHaveAttribute(
-      "aria-current",
-    );
-  });
-
-  it("does not ask the page to exist when nothing answers", async () => {
-    // A frame is on every screen, so a failed optional call is silence.
-    // `mockImplementation`, not `mockRejectedValue(notFound())`: the latter
-    // builds the rejected promise at setup time, and if nothing awaits it in
-    // that tick vitest reports an unhandled rejection.
-    api.fetchMyPlan.mockImplementation(notFound);
-    const user = userEvent.setup();
-    renderAt("/dashboard");
-    await screen.findByText("Home page");
-
-    await user.click(screen.getByRole("button", { name: "Your account" }));
-    const menu = await screen.findByRole("menu", { name: "Account" });
-    expect(within(menu).queryByRole("menuitem", { name: "Plan & billing" })).toBeNull();
   });
 });
 

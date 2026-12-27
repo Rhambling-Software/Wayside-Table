@@ -18,13 +18,6 @@
  * The control for it is on the member page, beside their own name, and it is
  * absent rather than greyed when there is no other GM — so all this page owes
  * is to say where it is, and only when it is there to be found.
- *
- * **`IS-195`: a slot, on a hosted server.** A campaign takes one of its
- * owner's campaign slots there, so taking one on may need one. Each side is
- * told what it needs to know and nothing about the other's: here, the owner
- * hears that whoever they choose may be asked to add a slot. What the
- * *recipient* sees — the offer, and whether they have a slot free — is the
- * SH-8 banner on their own campaign and Home (lane 1b, lane 2), not this page.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -51,7 +44,6 @@ import {
   fetchOwnershipOffer,
   offerOwnership,
 } from "../api/campaigns.js";
-import { fetchMyPlan } from "../api/plan.js";
 import { MEMBERS } from "../vocabulary.js";
 
 const SECTION = settingsSection("ownership");
@@ -94,17 +86,6 @@ function Ownership({ campaignId, campaign }) {
   useEffect(() => {
     loadOffer();
   }, [loadOffer, campaignId]);
-
-  // Whether this instance bills anybody (D49). Every instance today answers
-  // no, and on one that does not bill, the slot sentence is simply absent.
-  const [hosted, setHosted] = useState(false);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchMyPlan({ signal: ctrl.signal })
-      .then((d) => setHosted(Boolean(d?.hosted)))
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, []);
 
   const rows = members.status === "done" ? (members.result ?? []) : [];
   const ownerId = campaign.owner?.id;
@@ -249,13 +230,6 @@ function Ownership({ campaignId, campaign }) {
           >
             <p className="muted qb-set__say">
               The person you choose has 7 days to accept. Nothing changes until they do. Then they can archive it, delete it and offer ownership to someone else, and you can’t. Everything else stays the same.
-              {hosted && (
-                <>
-                  {" "}
-                  <b>On this server a campaign takes 1 of its owner’s campaign slots</b>, so
-                  Wayside Table may ask whoever you choose to add one before they can accept.
-                </>
-              )}
             </p>
             <Form onSubmit={() => make.run()}>
               <Select
