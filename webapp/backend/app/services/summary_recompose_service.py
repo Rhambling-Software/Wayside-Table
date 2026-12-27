@@ -50,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import ai_use
+from app.services import ai_use, usage_service
 from app.enqueue import off_loop
 from app.models.session import Session
 from app.models.session_beat import (
@@ -610,14 +610,17 @@ async def _compose(
         # hallucination_drops / name_snaps / vocabulary_style stay None: this
         # run did not transcribe, and None is "not measured on this run".
     )
-    summary = await summary_writer.compose_from_validations(
-        session_beat_service.narratable_validations(copies),
-        header=header,
-        identities=identities,
-        target=llm_cfg,
-        record=record,
-        missing_ranges=missing_ranges,
-    )
+    async with usage_service.recorded(
+        session.campaign_id, "summary.regenerate", llm_cfg
+    ):
+        summary = await summary_writer.compose_from_validations(
+            session_beat_service.narratable_validations(copies),
+            header=header,
+            identities=identities,
+            target=llm_cfg,
+            record=record,
+            missing_ranges=missing_ranges,
+        )
     if not (summary or "").strip():
         raise RecomposeError(
             "The model returned an empty summary — check the model and endpoint "

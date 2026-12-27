@@ -12,7 +12,7 @@ import re
 from celery.exceptions import Retry as CeleryRetry
 
 from app.addons import policy
-from app.services import ai_use
+from app.services import ai_use, usage_service
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry
 from app.models.session import Session
@@ -532,11 +532,14 @@ def lore_chunk_extract(
                     context=f"session={session_id} chunk={chunk_index}",
                 )
                 try:
-                    extracts = await lore_writer.extract_lore_from_chunk(
-                        chunk_text,
-                        llm_cfg,
-                        pronoun_notes=pronoun_notes,
-                    )
+                    async with usage_service.recorded(
+                        campaign_id, "wiki.suggestions", llm_cfg
+                    ):
+                        extracts = await lore_writer.extract_lore_from_chunk(
+                            chunk_text,
+                            llm_cfg,
+                            pronoun_notes=pronoun_notes,
+                        )
                 except ContextWindowExceededError as exc:
                     _logger.warning(
                         "lore_chunk_extract: chunk %d rejected as too large "
@@ -566,9 +569,14 @@ def lore_chunk_extract(
                     sub_ok = False
                     for sub in sub_chunks:
                         try:
-                            sub_extracts = await lore_writer.extract_lore_from_chunk(
-                                sub, llm_cfg, pronoun_notes=pronoun_notes
-                            )
+                            async with usage_service.recorded(
+                                campaign_id, "wiki.suggestions", llm_cfg
+                            ):
+                                sub_extracts = (
+                                    await lore_writer.extract_lore_from_chunk(
+                                        sub, llm_cfg, pronoun_notes=pronoun_notes
+                                    )
+                                )
                         except Exception as retry_exc:  # noqa: BLE001
                             _logger.warning(
                                 "lore_chunk_extract: retry after re-chunk "
@@ -679,10 +687,13 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                     db, campaign_id=campaign_id
                 )
 
-                deduped = await lore_writer.deduplicate_extracts(
-                    all_extracts,
-                    llm_cfg,
-                )
+                async with usage_service.recorded(
+                    campaign_id, "wiki.suggestions", llm_cfg
+                ):
+                    deduped = await lore_writer.deduplicate_extracts(
+                        all_extracts,
+                        llm_cfg,
+                    )
                 _logger.info(
                     "lore_deduplicate_extracts: session=%s %d→%d after dedup",
                     session_id,
@@ -844,17 +855,20 @@ def lore_match_category(
                 # there is no transcript in this prompt: the characters'
                 # pronouns, and no player's (#999). A page's own ride on its
                 # entry above.
-                proposals = await lore_writer.match_extracts_to_lore(
-                    candidates,
-                    existing_for_prompt,
-                    llm_cfg,
-                    pronoun_notes=await pronoun_context.notes(
-                        db,
-                        session.campaign_id,
-                        players=False,
-                        context=f"session={session_id} type={entry_type}",
-                    ),
-                )
+                async with usage_service.recorded(
+                    session.campaign_id, "wiki.suggestions", llm_cfg
+                ):
+                    proposals = await lore_writer.match_extracts_to_lore(
+                        candidates,
+                        existing_for_prompt,
+                        llm_cfg,
+                        pronoun_notes=await pronoun_context.notes(
+                            db,
+                            session.campaign_id,
+                            players=False,
+                            context=f"session={session_id} type={entry_type}",
+                        ),
+                    )
                 _logger.info(
                     "lore_match_category: session=%s type=%s %d candidates→%d proposals",
                     session_id,
@@ -1198,14 +1212,15 @@ async def _generate_lore_entry_summary_async(
     )
 
     try:
-        raw = await generate_structured_text(
-            prompt,
-            llm_cfg,
-            system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
-            json_mode=False,
-            # Half a sentence must not replace the summary there is (#1689).
-            whole=True,
-        )
+        async with usage_service.recorded(entry.campaign_id, "wiki.summary", llm_cfg):
+            raw = await generate_structured_text(
+                prompt,
+                llm_cfg,
+                system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
+                json_mode=False,
+                # Half a sentence must not replace the summary there is (#1689).
+                whole=True,
+            )
         summary = raw.strip()
         from app.services import wiki_summary
 
@@ -1437,15 +1452,16 @@ async def run_lore_entry_draft_generation(
             if mode_value == "expand_backstory":
                 from app.services.lore_writer import expand_lore_entry_backstory
 
-                new_body = await expand_lore_entry_backstory(
-                    base_body,
-                    prompt_title,
-                    entry_type,
-                    system_context,
-                    draft.last_directive,
-                    llm_cfg,
-                    pronouns=prompt_pronouns,
-                )
+                async with usage_service.recorded(campaign_id, "wiki.draft", llm_cfg):
+                    new_body = await expand_lore_entry_backstory(
+                        base_body,
+                        prompt_title,
+                        entry_type,
+                        system_context,
+                        draft.last_directive,
+                        llm_cfg,
+                        pronouns=prompt_pronouns,
+                    )
                 draft.current_body = wiki_text.escape_markers(new_body)
             else:  # generate_statblock
                 # Sheet-targeted path (#142; lane 11 PR 7): if the campaign's
@@ -1462,26 +1478,32 @@ async def run_lore_entry_draft_generation(
                         generate_lore_entry_statblock_targeted,
                     )
 
-                    result = await generate_lore_entry_statblock_targeted(
-                        base_body,
-                        prompt_title,
-                        entry_type,
-                        fields,
-                        system_context,
-                        draft.last_directive,
-                        llm_cfg,
-                    )
+                    async with usage_service.recorded(
+                        campaign_id, "wiki.draft", llm_cfg
+                    ):
+                        result = await generate_lore_entry_statblock_targeted(
+                            base_body,
+                            prompt_title,
+                            entry_type,
+                            fields,
+                            system_context,
+                            draft.last_directive,
+                            llm_cfg,
+                        )
                 else:
                     from app.services.lore_writer import generate_lore_entry_statblock
 
-                    result = await generate_lore_entry_statblock(
-                        base_body,
-                        prompt_title,
-                        entry_type,
-                        system_context,
-                        draft.last_directive,
-                        llm_cfg,
-                    )
+                    async with usage_service.recorded(
+                        campaign_id, "wiki.draft", llm_cfg
+                    ):
+                        result = await generate_lore_entry_statblock(
+                            base_body,
+                            prompt_title,
+                            entry_type,
+                            system_context,
+                            draft.last_directive,
+                            llm_cfg,
+                        )
 
                 if "values" in result:
                     # The block lives on the sheet: the page's text is left
@@ -1564,16 +1586,17 @@ async def run_lore_entry_draft_generation(
             )
             from app.services.lore_writer import convert_lore_entry_stats
 
-            result = await convert_lore_entry_stats(
-                wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
-                entry.sidebar_fields or [],
-                prompt_title,
-                entry_type,
-                fields,
-                system_context,
-                draft.last_directive,
-                llm_cfg,
-            )
+            async with usage_service.recorded(campaign_id, "wiki.draft", llm_cfg):
+                result = await convert_lore_entry_stats(
+                    wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER),
+                    entry.sidebar_fields or [],
+                    prompt_title,
+                    entry_type,
+                    fields,
+                    system_context,
+                    draft.last_directive,
+                    llm_cfg,
+                )
             # Stage the values, stamped from the target (the review notes never
             # reach them). The prose and loose sidebar_fields are left
             # UNCHANGED — approving adds the values to the page's sheet.
@@ -1937,10 +1960,11 @@ async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
     from app.services.llm_service import generate_structured_text, extract_json_object
 
     try:
-        raw = await generate_structured_text(
-            prompt,
-            llm_cfg,
-        )
+        async with usage_service.recorded(campaign_id, "wiki.relationships", llm_cfg):
+            raw = await generate_structured_text(
+                prompt,
+                llm_cfg,
+            )
         payload = extract_json_object(raw)
     except Exception as exc:
         logger.error(
@@ -2380,12 +2404,13 @@ async def _generate_session_title_suggestions_async(
             world_text=context,
             context=f"title suggestions campaign={campaign.id}",
         )
-        suggestions = await generate_session_titles(
-            context,
-            llm_cfg,
-            count=_SESSION_TITLE_SUGGESTION_COUNT,
-            pronoun_notes=title_pronouns,
-        )
+        async with usage_service.recorded(campaign.id, "session.titles", llm_cfg):
+            suggestions = await generate_session_titles(
+                context,
+                llm_cfg,
+                count=_SESSION_TITLE_SUGGESTION_COUNT,
+                pronoun_notes=title_pronouns,
+            )
     except Exception as exc:
         # Return early without writing anything on failure — a transient
         # LLM timeout must not overwrite a previously-good suggestion set

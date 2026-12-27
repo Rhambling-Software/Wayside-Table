@@ -125,11 +125,18 @@ worker job hands them over in order and retries until the add-on accepts. An
 event can arrive twice, so each has an id. Delivered events are deleted after 30
 days. With no add-on, nothing is written.
 
-**A gap to close first.** Only session processing, room recordings and
-"Test the bot" write `session_usage` today. The Workbench, wiki drafts, sheet
-conversion, planning, `/ask` and title suggestions use a model and record
-nothing. #1143 records them too, with the feature's name in `purpose`. Self-hosters
-gain complete figures in Admin → Usage.
+Events carry ids and figures, never names or text (`app/addons/events.py`).
+They are handed over every 30 seconds, one at a time. One the add-on doesn't
+take within 30 seconds, or raises on, is given to it again, and those behind it
+wait. The campaign and account events hang on the models, so no code that
+changes a campaign has to remember them.
+
+**Every AI feature records its use.** `session_usage` used to have rows for
+recordings and "Test the bot" only. Every feature in `app/services/ai_use.py`
+now leaves one, with its name in `purpose`, written by
+`usage_service.recorded` even when the work around it fails. A row also says
+whether the campaign's own AI keys paid. A run of several jobs leaves a row for
+each. Self-hosters gain complete figures in Admin → AI usage & speed.
 
 ## 4. How an add-on is loaded
 
@@ -144,7 +151,7 @@ gain complete figures in Admin → Usage.
 |---|---|
 | `api_version` | The seam's version it was written for |
 | `policy` | Answers the questions |
-| `on_event` | Receives the events |
+| `on_event` | Receives the events (section 3) |
 | `routers` | Mounted under `/api/addon/` |
 | `task_modules`, `beat_schedule` | Added to Celery; names must start `addon.` |
 | `migrations` | Folder of its own Alembic history |

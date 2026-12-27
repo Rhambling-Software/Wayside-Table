@@ -115,11 +115,13 @@ def test_the_worker_has_its_jobs_and_schedule(installed):
     ended = start(
         "from app.tasks.celery_app import celery_app as c\n"
         "print('addon.tick' in c.tasks, 'addon.tick' in c.conf.beat_schedule,\n"
-        "      'poll-votes' in c.conf.beat_schedule)",
+        "      'poll-votes' in c.conf.beat_schedule)\n"
+        "job = c.conf.beat_schedule['deliver-addon-events']['task']\n"
+        "print(job in c.tasks)",
         "create",
         installed,
     )
-    assert ended.stdout.split() == ["True"] * 3, ended.stderr
+    assert ended.stdout.split() == ["True"] * 4, ended.stderr
 
 
 def test_a_job_named_like_the_apps_own_stops_the_worker(installed):

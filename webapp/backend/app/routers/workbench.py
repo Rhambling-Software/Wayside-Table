@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import ai_use
+from app.services import ai_use, usage_service
 from app.auth.dependencies import require_gm
 from app.database import get_db
 from app.enqueue import enqueue
@@ -96,15 +96,18 @@ async def describe_name(
     # No database connection is held while the model writes.
     await db.commit()
     try:
-        description = await name_service.describe(
-            llm_cfg=llm_cfg,
-            kind=data.kind,
-            style=data.style,
-            name=data.name.strip(),
-            campaign_name=campaign.name if campaign is not None else "Wayside Table",
-            system=system_context,
-            pronouns=data.pronouns,
-        )
+        async with usage_service.recorded(campaign_id, "names.describe", llm_cfg):
+            description = await name_service.describe(
+                llm_cfg=llm_cfg,
+                kind=data.kind,
+                style=data.style,
+                name=data.name.strip(),
+                campaign_name=campaign.name
+                if campaign is not None
+                else "Wayside Table",
+                system=system_context,
+                pronouns=data.pronouns,
+            )
     except Exception as exc:
         logger.warning("Name description failed for campaign %s: %s", campaign_id, exc)
         raise HTTPException(

@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import ai_use
+from app.services import ai_use, usage_service
 from app.addons import policy
 from app.enqueue import enqueue
 from app.auth.dependencies import require_bot_auth
@@ -2684,14 +2684,15 @@ async def bot_ask_question(
     )
 
     try:
-        result = await answer_question(
-            data.question,
-            summaries,
-            campaign_name,
-            llm_cfg,
-            lore_entries=lore_entries or None,
-            pronoun_notes=pronoun_notes,
-        )
+        async with usage_service.recorded(campaign.id, "ask", llm_cfg):
+            result = await answer_question(
+                data.question,
+                summaries,
+                campaign_name,
+                llm_cfg,
+                lore_entries=lore_entries or None,
+                pronoun_notes=pronoun_notes,
+            )
     except Exception:
         # The exception text can carry internal endpoint URLs and config.
         logger.exception("Bot /ask LLM request failed (guild_id=%s)", guild_id)

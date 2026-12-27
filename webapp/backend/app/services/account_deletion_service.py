@@ -33,6 +33,7 @@ import uuid
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.addons import events as addon_events
 from app.models.attendance_proposal import AttendanceProposal
 from app.models.campaign import CampaignMember
 from app.models.discussion import (
@@ -548,6 +549,7 @@ async def delete_user_account(
     # so any later lookup in this session re-queries the DB (returns None) rather
     # than returning the stale cached object.
     db.expunge(user)
+    await addon_events.account_deleted(db, uid)
 
     # ── 5. Audit (actor = the user themselves for self-service, else the admin) ─
     await audit_service.log_event(

@@ -37,10 +37,6 @@ def _module():
     return module
 
 
-def _values(sql: str) -> tuple[str, ...]:
-    return tuple(part.strip().strip("'") for part in sql.split(","))
-
-
 def _now():
     return datetime.now(timezone.utc)
 
@@ -63,13 +59,6 @@ def test_the_migration_follows_the_house_style():
     assert "op.add_column(" not in source
     assert "op.create_table(" not in source
     assert "sa.Enum(" not in source
-
-
-def test_the_purposes_check_is_the_list_in_the_model():
-    from app.models.session_usage import SESSION_USAGE_PURPOSES
-
-    module = _module()
-    assert _values(module.PURPOSES_SQL) == SESSION_USAGE_PURPOSES
 
 
 # ── Scratch schema helpers ──────────────────────────────────────────────────

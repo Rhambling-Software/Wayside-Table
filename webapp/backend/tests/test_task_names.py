@@ -10,6 +10,7 @@ name; retiring or adding one changes this list on purpose.
 from app.tasks.celery_app import celery_app
 
 REGISTERED = """
+addon_tasks.deliver_events
 canary_tasks.provider_canary
 content_pack_tasks.import_content_pack
 content_pack_tasks.refill_facets

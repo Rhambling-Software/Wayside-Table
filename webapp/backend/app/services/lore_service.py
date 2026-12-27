@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.services import ai_use
+from app.services import ai_use, usage_service
 from app.enqueue import enqueue, off_loop
 from app.models.campaign import Campaign
 from app.models.lore_entry import (
@@ -1281,16 +1281,19 @@ async def approve_lore_proposal(
             if existing_body and new_body and llm_cfg is not None:
                 from app.services.lore_writer import merge_lore_entry_body
 
-                merged_body = await merge_lore_entry_body(
-                    existing_body,
-                    new_body,
-                    # The name the table reads, as the text is (#877): what
-                    # the model writes goes straight into the table's view.
-                    wiki_audience.table_title(target),
-                    llm_cfg,
-                    # The page's own, for the prose about its subject (#999).
-                    pronouns=target.pronouns,
-                )
+                async with usage_service.recorded(
+                    entry.campaign_id, "wiki.merge", llm_cfg
+                ):
+                    merged_body = await merge_lore_entry_body(
+                        existing_body,
+                        new_body,
+                        # The name the table reads, as the text is (#877): what
+                        # the model writes goes straight into the table's view.
+                        wiki_audience.table_title(target),
+                        llm_cfg,
+                        # The page's own, for the prose about its subject (#999).
+                        pronouns=target.pronouns,
+                    )
             elif existing_body and new_body:
                 # Degraded merge: a blind append instead of an LLM merge. Better
                 # than refusing the approval, but the GM gets a visibly worse
@@ -1875,10 +1878,11 @@ async def generate_session_lore_proposals(
         "after the session; never invent or imply private character notes."
     )
 
-    raw = await llm_service.generate_structured_text(
-        "\n\n".join(prompt_parts),
-        llm_cfg,
-    )
+    async with usage_service.recorded(session.campaign_id, "wiki.suggestions", llm_cfg):
+        raw = await llm_service.generate_structured_text(
+            "\n\n".join(prompt_parts),
+            llm_cfg,
+        )
     payload = llm_service.extract_json_object(raw)
     items = payload.get("proposals")
     if items is None:

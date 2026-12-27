@@ -133,6 +133,40 @@ describe("AdminUsage", () => {
     }
   });
 
+  it("names an AI feature that isn't a recording (#1143)", async () => {
+    api.fetchAiPreflight.mockResolvedValue(MEASURED);
+    api.fetchAiUsage.mockResolvedValue({
+      months: [],
+      campaigns: [],
+      sessions: [
+        {
+          id: "u2",
+          session_id: null,
+          purpose: "wiki.draft",
+          feature: "A wiki draft",
+          campaign_name: "The Amberwake Accord",
+          started_at: "2026-12-27T20:00:00Z",
+          status: "succeeded",
+          retry_count: 0,
+          asr_seconds: 0,
+          audio_seconds_submitted: 0,
+          vad_reduction_pct: 0,
+          llm_calls: 1,
+          llm_prompt_tokens: 300,
+          llm_completion_tokens: 60,
+          llm_model: "qwen3.5-32b",
+          est_cost_usd: null,
+          compute_seconds: 12,
+        },
+      ],
+    });
+    renderPage();
+    const row = (await screen.findByText("A wiki draft")).closest("tr");
+    expect(row).toHaveTextContent("—");
+    expect(row).not.toHaveTextContent("h in");
+    expect(screen.queryByText("Untitled session")).toBeNull();
+  });
+
   it("marks a test run as a test rather than an untitled session (D227)", async () => {
     api.fetchAiPreflight.mockResolvedValue(MEASURED);
     api.fetchAiUsage.mockResolvedValue({

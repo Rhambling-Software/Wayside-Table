@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from celery import Celery
     from fastapi import APIRouter, FastAPI
 
+    from app.addons.events import Listener
     from app.addons.policy import Policy
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,8 @@ class Addon:
     api_version: int
     #: Answers what the app asks (``app.addons.policy``). None: always yes.
     policy: Policy | None = None
+    #: Told what happened (``app.addons.events``), in order, by a job.
+    on_event: Listener | None = None
     #: Mounted under ``/api/addon``. Each route does its own sign-in check, with
     #: the app's dependencies.
     routers: Sequence[APIRouter] = ()
@@ -112,7 +115,7 @@ def _check(name: str, addon: Addon) -> None:
 
 
 def add_routes(app: FastAPI) -> None:
-    from app.addons import policy
+    from app.addons import events, policy  # noqa: F401 - events listens to the models
 
     app.add_exception_handler(policy.AddonRefused, policy.refused_handler)
     app.add_exception_handler(policy.AddonUnavailable, policy.unavailable_handler)
@@ -124,6 +127,8 @@ def add_routes(app: FastAPI) -> None:
 def add_jobs(celery_app: Celery) -> None:
     """Import the add-on's jobs now, so one that is broken or misnamed stops the
     worker, and add its schedule."""
+    from app.addons import events  # noqa: F401 - it listens to the models
+
     addon = current()
     if addon is None:
         return
@@ -141,6 +146,13 @@ def add_jobs(celery_app: Celery) -> None:
                 f"The add-on's job {task_name!r} must have a name that starts with "
                 f"{JOB_PREFIX!r}."
             )
+    if addon.on_event is not None:
+        from app.tasks import addon_tasks
+
+        celery_app.conf.beat_schedule["deliver-addon-events"] = {
+            "task": addon_tasks.DELIVER,
+            "schedule": addon_tasks.EVERY_SECONDS,
+        }
     celery_app.conf.beat_schedule.update(
         {key: dict(entry) for key, entry in addon.beat_schedule.items()}
     )

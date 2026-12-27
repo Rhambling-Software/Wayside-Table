@@ -43,7 +43,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
-from app.services import game_system_service, lore_writer, pronoun_context
+from app.services import (
+    game_system_service,
+    lore_writer,
+    pronoun_context,
+    usage_service,
+)
 from app.services.llm_service import (
     extract_json_object,
     generate_structured_text,
@@ -375,13 +380,16 @@ async def run_tool(
         if tool.build_prompt is not None
         else context_text
     )
-    raw = await generate_structured_text(
-        user_prompt,
-        llm_cfg,
-        system_prompt=system_prompt,
-        json_mode=tool.json_mode,
-        json_schema=tool.output_schema,
-    )
+    async with usage_service.recorded(
+        getattr(campaign, "id", None), "workbench", llm_cfg
+    ):
+        raw = await generate_structured_text(
+            user_prompt,
+            llm_cfg,
+            system_prompt=system_prompt,
+            json_mode=tool.json_mode,
+            json_schema=tool.output_schema,
+        )
     output = (
         tool.parse_output(raw)
         if tool.parse_output is not None

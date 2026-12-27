@@ -57,7 +57,7 @@ from app.services import (
     sheet_convert_audiences,
     sheet_service,
     sheet_values,
-    usage_meter,
+    usage_service,
     wiki_audience,
 )
 from app.services import sheet_definitions_service as defs
@@ -799,7 +799,7 @@ async def _ask(
     context = await game_system_service.resolve_system_prompt_context(db, old.campaign)
     guidance = ""
     proposal: Proposal | None = None
-    with usage_meter.meter_scope() as meter:
+    async with usage_service.recorded(old.campaign.id, "sheet.convert", llm) as meter:
         for _attempt in range(2):
             prompt = _prompt(old.campaign, source, old, target, context, guidance)
             try:

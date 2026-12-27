@@ -290,11 +290,11 @@ function Usage() {
                 <table className="atbl">
                   <thead>
                     <tr>
-                      <th>Session</th>
+                      <th>What for</th>
                       <th>When</th>
                       <th>How it went</th>
                       <th>Transcribing</th>
-                      <th>Summarizing</th>
+                      <th>Writing</th>
                       <th>Used</th>
                     </tr>
                   </thead>
@@ -307,7 +307,7 @@ function Usage() {
                               Test the bot <Chip>test</Chip>
                             </>
                           ) : (
-                            s.session_title || "Untitled session"
+                            s.feature || s.session_title || "Untitled session"
                           )}
                           <span className="atbl__sub2">{s.campaign_name}</span>
                         </td>
@@ -317,12 +317,18 @@ function Usage() {
                           {s.retry_count > 0 && <span className="atbl__sub2 bad">after {s.retry_count + 1} tries</span>}
                         </td>
                         <td>
-                          {fmtDuration(s.asr_seconds)}
-                          <span className="atbl__sub2">
-                            {(s.audio_seconds_submitted / 3600).toFixed(1)} h in
-                            {s.vad_reduction_pct > 0 && `, ${s.vad_reduction_pct.toFixed(0)}% trimmed`}
-                            {s.asr_model ? ` · ${s.asr_model}` : ""}
-                          </span>
+                          {s.feature ? (
+                            "—"
+                          ) : (
+                            <>
+                              {fmtDuration(s.asr_seconds)}
+                              <span className="atbl__sub2">
+                                {(s.audio_seconds_submitted / 3600).toFixed(1)} h in
+                                {s.vad_reduction_pct > 0 && `, ${s.vad_reduction_pct.toFixed(0)}% trimmed`}
+                                {s.asr_model ? ` · ${s.asr_model}` : ""}
+                              </span>
+                            </>
+                          )}
                         </td>
                         <td>
                           {s.llm_calls} call{s.llm_calls === 1 ? "" : "s"}

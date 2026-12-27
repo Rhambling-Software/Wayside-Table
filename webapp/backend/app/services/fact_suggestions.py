@@ -29,7 +29,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.services import ai_use
+from app.services import ai_use, usage_service
 from app.models.fact_suggestion import (
     CHANGED,
     PENDING,
@@ -654,7 +654,7 @@ async def suggest_for_session(
     """Ask about every page of the session and keep what survives. Returns the
     counts, or ``None`` when it was skipped (no LLM, no transcript lines)."""
     from app.retention import readable_transcript
-    from app.services import llm_service, settings_service
+    from app.services import settings_service
 
     session = await db.get(Session, session_id)
     if session is None:
@@ -673,7 +673,16 @@ async def suggest_for_session(
         return None
     if not await ai_use.allowed(db, session.campaign_id, "wiki.facts", llm_cfg):
         return None
+    async with usage_service.recorded(session.campaign_id, "wiki.facts", llm_cfg):
+        return await _suggest(db, session, segments, llm_cfg)
 
+
+async def _suggest(
+    db: AsyncSession, session: Session, segments: list, llm_cfg
+) -> dict[str, int]:
+    from app.services import llm_service
+
+    session_id = session.id
     entries, skipped_cap = await _candidates(db, session, segments)
 
     counts = new_counts()

@@ -40,6 +40,7 @@ celery_app = Celery(
     backend=settings.celery_result_backend,
     # Modules containing task definitions — imported by workers on startup
     include=[
+        "app.tasks.addon_tasks",
         "app.tasks.announcement_tasks",
         "app.tasks.cleanup_tasks",
         "app.tasks.erasure_tasks",

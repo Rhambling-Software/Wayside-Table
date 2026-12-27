@@ -39,8 +39,28 @@ UNASKED = {
 }
 
 
+#: Asks, and records no usage itself, and why that is right.
+UNRECORDED = {
+    # Only queue work, or hand the model over.
+    ("routers/campaign_common.py", "require_llm"): "only queues",
+    ("routers/workbench.py", "trigger_workbench_prefetch"): "only queues",
+    ("services/prep_service.py", "draft_plan"): "only queues",
+    ("tasks/llm_task.py", "llm_task"): "the job records",
+    # generation_service.run_tool records.
+    ("routers/workbench.py", "draw_workbench_item"): "run_tool",
+    ("routers/workbench.py", "run_workbench_tool"): "run_tool",
+    ("tasks/planning_tasks.py", "prefetch_workbench_pool"): "run_tool",
+    ("tasks/wiki_tasks.py", "run_workbench_generation_core"): "run_tool",
+    ("services/sheet_convert.py", "draft"): "_ask records",
+}
+
+
+RECORDS = {"recorded", "record_session_usage"}
+
+
 def uses() -> dict:
-    """``(file, function)`` that picks a model for a campaign: does it ask?"""
+    """``(file, function)`` that picks a model for a campaign: does it ask, and
+    does it record what it used?"""
     found = {}
     for path in sorted(APP.rglob("*.py")):
         for top in ast.parse(path.read_text()).body:
@@ -48,7 +68,12 @@ def uses() -> dict:
             for function in functions:
                 if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     continue
-                picks = asks = False
+                # ``llm_task`` picks the model and asks, for the job it is on.
+                picks = asks = any(
+                    getattr(getattr(d, "func", None), "id", "") == "llm_task"
+                    for d in function.decorator_list
+                )
+                records = False
                 for node in ast.walk(function):
                     if not isinstance(node, ast.Call):
                         continue
@@ -58,17 +83,23 @@ def uses() -> dict:
                         picks = True
                     if name in ASKS and owner == "ai_use":
                         asks = True
+                    records = records or name in RECORDS
                 if picks:
                     key = (path.relative_to(APP).as_posix(), function.name)
-                    found[key] = asks
+                    found[key] = (asks, records)
     return found
 
 
 def test_every_use_of_a_campaigns_model_is_asked_about():
     found = uses()
     assert len(found) > 25, "the search has stopped finding them"
-    silent = {key for key, asks in found.items() if not asks}
+    silent = {key for key, (asks, _) in found.items() if not asks}
     assert silent == set(UNASKED), "ask with ai_use.ask, or say here why not"
+
+
+def test_every_use_of_a_campaigns_model_is_recorded():
+    silent = {key for key, (asks, records) in uses().items() if asks and not records}
+    assert silent == set(UNRECORDED), "use usage_service.recorded, or say why not"
 
 
 # ── The question ─────────────────────────────────────────────────────────────

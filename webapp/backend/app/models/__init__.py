@@ -147,6 +147,7 @@ from app.models.session_pending_correction import (
     SessionPendingCorrection as SessionPendingCorrection,
 )  # noqa: F401
 from app.models.session_usage import SessionUsage as SessionUsage  # noqa: F401
+from app.models.addon_event import AddonEvent as AddonEvent  # noqa: F401
 from app.models.campaign_ai_settings import (
     CampaignAiSettings as CampaignAiSettings,
 )  # noqa: F401

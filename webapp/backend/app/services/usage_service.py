@@ -30,12 +30,14 @@ quarter cost.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
@@ -51,7 +53,7 @@ from app.services.ai_pricing import (
     SELF_HOSTED_LLM,
     estimate_costs,
 )
-from app.services.usage_meter import UsageMeter
+from app.services.usage_meter import UsageMeter, current_meter, meter_scope
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +63,22 @@ log = logging.getLogger(__name__)
 #: quietly under-report a busy month — but the per-session list is a "recent
 #: activity" table on an admin page and does not need to be the whole window.
 MAX_REPORT_SESSIONS = 200
+
+#: What Admin calls each feature (``ai_use.Feature``) that isn't a recording.
+FEATURE_LABELS: dict[str, str] = {
+    "ask": "A question asked with /ask",
+    "names.describe": "A name’s description",
+    "session.titles": "Session title suggestions",
+    "sheet.convert": "Converting a character sheet",
+    "summary.regenerate": "Writing a summary again",
+    "wiki.draft": "A wiki draft",
+    "wiki.facts": "Suggested facts",
+    "wiki.merge": "Merging into a wiki page",
+    "wiki.relationships": "Suggested wiki links",
+    "wiki.suggestions": "Suggested wiki updates",
+    "wiki.summary": "A wiki page’s short summary",
+    "workbench": "A Prep tool",
+}
 
 
 # ── Who actually served a run ─────────────────────────────────────────────────
@@ -174,6 +192,14 @@ def resolve_llm_identity(llm_cfg) -> tuple[str | None, str | None, str | None]:
         return (getattr(llm_cfg, "provider", "") or None), model, host
 
 
+def own_keys(whisper_cfg=None, llm_cfg=None) -> dict[str, bool]:
+    """Which halves ran on the campaign's own AI settings, for the row."""
+    return {
+        "asr_own_keys": bool(getattr(whisper_cfg, "campaign_address", False)),
+        "llm_own_keys": bool(getattr(llm_cfg, "campaign_address", False)),
+    }
+
+
 async def record_session_usage(
     db: AsyncSession,
     *,
@@ -195,6 +221,8 @@ async def record_session_usage(
     llm_provider: str | None = None,
     llm_model: str | None = None,
     llm_endpoint_host: str | None = None,
+    asr_own_keys: bool = False,
+    llm_own_keys: bool = False,
 ) -> SessionUsage | None:
     """Write one row describing what a processing run consumed.
 
@@ -253,10 +281,12 @@ async def record_session_usage(
         asr_provider=(asr_provider or None),
         asr_model=(asr_model or None),
         asr_endpoint_host=(asr_endpoint_host or None),
+        asr_own_keys=bool(asr_own_keys),
         asr_seconds=float(asr_seconds or 0.0),
         llm_provider=(meter.provider or llm_provider or None),
         llm_model=(meter.model or llm_model or None),
         llm_endpoint_host=(llm_endpoint_host or None),
+        llm_own_keys=bool(llm_own_keys),
         llm_calls=int(meter.calls),
         llm_prompt_tokens=int(meter.prompt_tokens),
         llm_completion_tokens=int(meter.completion_tokens),
@@ -282,14 +312,18 @@ async def record_session_usage(
             await db.flush()
     except Exception as exc:  # noqa: BLE001 — telemetry must not cost a session
         log.warning(
-            "Could not record usage telemetry for session %s: %s", session_id, exc
+            "Could not record usage telemetry for %s (session=%s): %s",
+            purpose,
+            session_id,
+            exc,
         )
         return None
 
     log.info(
-        "process_audio usage (session=%s status=%s): %.0fs audio submitted, "
+        "AI usage (%s, session=%s status=%s): %.0fs audio submitted, "
         "%.0fs transcribed (%.0f%% saved by VAD), %.0fs ASR, %d LLM call(s) / "
         "%d prompt + %d completion tokens in %.0fs, estimated cost %s",
+        purpose,
         session_id,
         status,
         row.audio_seconds_submitted,
@@ -303,6 +337,71 @@ async def record_session_usage(
         f"${row.est_cost_usd}" if row.est_cost_usd is not None else "n/a (self-hosted)",
     )
     return row
+
+
+@contextlib.asynccontextmanager
+async def recorded(
+    campaign_id: uuid.UUID | None, feature: str, llm_cfg
+) -> AsyncIterator[UsageMeter]:
+    """Record what the model calls in this block use, as *feature* (#1143).
+
+    For every AI feature that isn't a recording. It goes round the model call
+    alone, so a run of several jobs leaves a row for each. A failure that used
+    tokens is recorded too; a call that never reached the model isn't.
+
+    The row is written in a session of its own: the caller's may be rolled back,
+    and the tokens are spent all the same. Inside another meter's block that
+    meter counts the calls, and nothing is written here.
+    """
+    outer = current_meter()
+    if outer is not None:
+        yield outer
+        return
+    if campaign_id is None:  # nobody's: the server's own checks
+        yield UsageMeter()
+        return
+    started = datetime.now(timezone.utc)
+    status = USAGE_STATUS_FAILED
+    with meter_scope() as meter:
+        try:
+            yield meter
+            status = USAGE_STATUS_SUCCEEDED
+        finally:
+            if meter.calls:
+                await _record_feature(
+                    campaign_id, feature, llm_cfg, meter, started, status
+                )
+
+
+async def _record_feature(
+    campaign_id, feature: str, llm_cfg, meter: UsageMeter, started, status: str
+) -> None:
+    """Never raises: the answer matters more than the count of it."""
+    from app.database import task_session
+
+    finished = datetime.now(timezone.utc)
+    meter.seconds = (finished - started).total_seconds()
+    provider, model, host = resolve_llm_identity(llm_cfg)
+    try:
+        async with task_session() as db:
+            # The caller may hold the campaign's row; don't wait on ourselves.
+            await db.execute(text("SET LOCAL lock_timeout = '2s'"))
+            await record_session_usage(
+                db,
+                purpose=feature,
+                campaign_id=campaign_id,
+                started_at=started,
+                finished_at=finished,
+                status=status,
+                meter=meter,
+                llm_provider=provider,
+                llm_model=model,
+                llm_endpoint_host=host,
+                **own_keys(llm_cfg=llm_cfg),
+            )
+            await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not record the AI usage of %s: %s", feature, exc)
 
 
 # ── Reporting ─────────────────────────────────────────────────────────────────
@@ -354,6 +453,7 @@ def serialise_usage_row(
         "session_id": str(row.session_id) if row.session_id is not None else None,
         "session_title": session_title,
         "purpose": row.purpose,
+        "feature": FEATURE_LABELS.get(row.purpose),
         "recording_test_id": (
             str(row.recording_test_id) if row.recording_test_id is not None else None
         ),

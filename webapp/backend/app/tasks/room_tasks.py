@@ -66,7 +66,11 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
     from app.services.settings_service import get_whisper_config
     from app.services.speaker_service import voice_label, voice_owner_id
     from app.services.usage_meter import UsageMeter
-    from app.services.usage_service import record_session_usage, resolve_asr_identity
+    from app.services.usage_service import (
+        own_keys,
+        record_session_usage,
+        resolve_asr_identity,
+    )
     from app.tasks.recording_tasks import (
         _AsrShouldRequeue,
         _notify_gms_processing_failed,
@@ -82,6 +86,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
     asr_seconds = 0.0
     audio_seconds = 0.0
     asr_identity: tuple = (None, None, None)
+    whisper_cfg = None
 
     async with task_session() as db:
         session = await db.get(Session, uuid.UUID(session_id_str))
@@ -117,6 +122,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                 asr_endpoint_host=asr_identity[2],
                 asr_seconds=asr_seconds,
                 meter=UsageMeter(),
+                **own_keys(whisper_cfg),
             )
 
         provider_slots.current_session_id.set(session_id_str)
@@ -508,6 +514,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
     )
     from app.services.usage_meter import UsageMeter
     from app.services.usage_service import (
+        own_keys,
         record_session_usage,
         resolve_llm_identity,
     )
@@ -521,6 +528,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
     started = datetime.now(timezone.utc)
     meter = UsageMeter()
     llm_identity: tuple = (None, None, None)
+    llm_cfg = None
 
     async with task_session() as db:
         session = await db.get(Session, uuid.UUID(session_id_str))
@@ -549,6 +557,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
                 llm_provider=llm_identity[0],
                 llm_model=llm_identity[1],
                 llm_endpoint_host=llm_identity[2],
+                **own_keys(llm_cfg=llm_cfg),
             )
 
         try:

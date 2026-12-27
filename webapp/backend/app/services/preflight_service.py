@@ -617,6 +617,8 @@ async def measure_llm_tokens_per_run(db) -> dict:
             await db.execute(
                 select(SessionUsage)
                 .where(SessionUsage.llm_completion_tokens > 0)
+                # A recording, not a page someone drafted (#1143).
+                .where(SessionUsage.purpose.in_(("session", "test")))
                 .order_by(SessionUsage.started_at.desc())
                 .limit(RTF_SAMPLE_RUNS)
             )

@@ -54,7 +54,7 @@ PAGE_TITLES = {
         "the others the transcript names, and breaks ties between them; the "
         "GMs' pass only (#1342)",
     ),
-    ("services/fact_suggestions.py", "suggest_for_session", "entry"): (
+    ("services/fact_suggestions.py", "_suggest", "entry"): (
         2,
         "the page's name and its mentions, for the campaign's own model",
     ),

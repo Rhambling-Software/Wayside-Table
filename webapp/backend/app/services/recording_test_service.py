@@ -496,6 +496,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
     from app.services.speaker_service import resolve_speakers, resolved_speaker_name
     from app.services.usage_meter import UsageMeter, meter_scope
     from app.services.usage_service import (
+        own_keys,
         record_session_usage,
         resolve_asr_identity,
         resolve_llm_identity,
@@ -527,6 +528,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
     usage_llm_provider: str | None = None
     usage_llm_model: str | None = None
     usage_llm_host: str | None = None
+    whisper_cfg = llm_cfg = None
 
     async def _record_usage(status: str) -> None:
         """Write this run's usage row and commit it on its own.
@@ -554,6 +556,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
             llm_provider=usage_llm_provider,
             llm_model=usage_llm_model,
             llm_endpoint_host=usage_llm_host,
+            **own_keys(whisper_cfg, llm_cfg),
         )
         await db.commit()
 

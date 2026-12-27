@@ -10,6 +10,10 @@ from app.version import ADDON_API_VERSION
 router = APIRouter()
 
 
+async def hear(event) -> None:
+    """What happened. This one has no use for it."""
+
+
 @router.get("/hello")
 async def hello() -> dict:
     return {"hello": "from the add-on"}
@@ -18,6 +22,7 @@ async def hello() -> dict:
 def create() -> Addon:
     return Addon(
         api_version=ADDON_API_VERSION,
+        on_event=hear,
         routers=[router],
         task_modules=["wayside_example.jobs"],
         beat_schedule={"addon.tick": {"task": "addon.tick", "schedule": 3600.0}},

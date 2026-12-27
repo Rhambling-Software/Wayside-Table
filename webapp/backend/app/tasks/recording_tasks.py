@@ -351,6 +351,7 @@ def process_audio(
         from app.services.recorded_tracks import total_track_seconds
         from app.services.usage_meter import UsageMeter
         from app.services.usage_service import (
+            own_keys,
             record_session_usage,
             resolve_asr_identity,
             resolve_llm_identity,
@@ -373,6 +374,7 @@ def process_audio(
         usage_llm_provider: str | None = None
         usage_llm_model: str | None = None
         usage_llm_host: str | None = None
+        usage_own_keys = {"asr_own_keys": False, "llm_own_keys": False}
 
         async def _record_usage(status: str) -> None:
             """Write this run's usage row. Never raises — see usage_service."""
@@ -406,6 +408,7 @@ def process_audio(
                 llm_provider=usage_llm_provider,
                 llm_model=usage_llm_model,
                 llm_endpoint_host=usage_llm_host,
+                **usage_own_keys,
             )
 
         async with task_session() as db:
@@ -642,6 +645,7 @@ def process_audio(
                     usage_llm_model,
                     usage_llm_host,
                 ) = resolve_llm_identity(llm_cfg)
+                usage_own_keys.update(own_keys(whisper_cfg, llm_cfg))
 
                 # ── Wait for a turn on the transcriber (#356) ─────────────────────
                 #
