@@ -63,11 +63,9 @@ pydantic-settings==2.16.4
     # via -r requirements.in
 pynacl==1.6.2
     # via -r requirements.in
-python-dotenv==1.2.4
+python-dotenv==1.2.5
     # via pydantic-settings
 redis==8.2.1
-    # via -r requirements.in
-tzdata==2026.6
     # via -r requirements.in
 typing-extensions==4.16.0
     # via
@@ -82,5 +80,7 @@ typing-inspection==0.4.5
     # via
     #   pydantic
     #   pydantic-settings
+tzdata==2026.6
+    # via -r requirements.in
 yarl==1.25.1
     # via aiohttp
