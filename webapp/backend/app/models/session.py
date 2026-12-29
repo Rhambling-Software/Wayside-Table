@@ -379,6 +379,11 @@ class Session(Base):
     audio_processing_progress_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Its run is in the queue: not picked up yet, or handed back to wait for the
+    # transcription server. The workers show the sign of life for these (#1150).
+    audio_processing_waiting: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     # Set when GM moves status to trashed; used to calculate grace-period expiry.
     audio_trashed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -646,5 +651,6 @@ class Session(Base):
 
 
 @event.listens_for(Session.audio_processing_status, "set")
-def _audio_moved(session: Session, _value, _old, _initiator) -> None:
+def _audio_moved(session: Session, value, _old, _initiator) -> None:
     session.audio_processing_progress_at = datetime.now(timezone.utc)
+    session.audio_processing_waiting = value == AudioProcessingStatus.processing

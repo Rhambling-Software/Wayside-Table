@@ -407,7 +407,7 @@ are named in, because one shared track can't lose a single voice.
 `app.tasks.room_tasks.process_room_audio` (join, transcribe, find the voices,
 cut the clips the GM listens to) and `app.tasks.room_tasks.summarise_session`
 (write the summary once the voices are named). When a room recording fails,
-`docker compose logs worker` names the cause with the session id.
+`docker compose logs recordings` names the cause with the session id.
 
 ---
 
@@ -624,7 +624,7 @@ If you set `hotwords` yourself, the worker log says so on every capability probe
 rather than quietly running your comparison on the arm you were trying to move
 off; as the default, it falls back quietly.
 
-Changing this needs a restart of `backend` and `worker`, like the other `QB_*`
+Changing this needs a restart of `backend`, `worker` and `recordings`, like the other `QB_*`
 settings, and it takes effect on sessions transcribed afterwards: nothing is
 reprocessed.
 
@@ -830,7 +830,7 @@ generation against your LLM, and reports:
 Only the bottom band changes behavior, and only when `QB_AI_PROFILE=auto`: a
 CPU-class measurement switches the per-request timeouts to the longer set. The
 Celery task limits are read once at worker start, so if you want those to move
-too, pin `QB_AI_PROFILE=cpu` and restart the backend and worker. The panel says
+too, pin `QB_AI_PROFILE=cpu` and restart the backend and both workers. The panel says
 so when it detects the case.
 
 ## Per-campaign AI providers (bring your own)
@@ -1024,17 +1024,24 @@ anything", which would stop the pipeline with the queue as its only explanation.
 
 There is deliberately no admin UI for these. The right value is a fact about how
 you started your inference server, not a preference: same class of setting as
-`RESTART_POLICY`. Changing them needs a restart of `backend` and `worker`.
+`RESTART_POLICY`. Changing them needs a restart of `backend`, `worker` and
+`recordings`.
+
+### The two workers
+
+`recordings` processes recordings and what the AI writes by itself after one.
+`worker` does everything else, so a reminder never waits for a recording. Each
+does two jobs at a time. If your server runs only `worker`, start it without `-Q`
+and it does both; that is how it was before v6.0.0. A worker started with
+`-Q celery` and no `recordings` beside it leaves every recording waiting.
 
 ### What "queued" means
 
 - **Transcription**: the whole ASR phase holds one slot. With none free the
   Celery worker hands itself straight back to the pool and tries again in
-  20-40 s (jittered, never exponential, so a burst drains in roughly the order
-  it arrived). The session stays in `processing`; nothing has failed. After
-  roughly 2 hours of a permanently full queue it gives up and marks the
-  session failed with a message saying so: at that point the transcriber is
-  down, not busy.
+  20-40 s. The wait never grows, but the order isn't strict: the one that asks
+  when the slot is free gets it. The session stays in `processing`; nothing has
+  failed. After 24 hours it is marked failed, with a message saying so.
 - **Summarization and the rest of the LLM work**: each call takes a slot and
   waits in place for up to 15 minutes if they are all busy. It waits rather than
   re-queueing because by then the transcription is already paid for.
@@ -1131,7 +1138,7 @@ the server. Wayside Table comes with none and needs none. How to write one is in
 [the design](design/add-on-seam.md).
 
 To use one, build an image from the backend image with the package installed in
-it, use that image for `migrate`, `backend`, `worker` and `beat`, and name the
+it, use that image for `migrate`, `backend`, `worker`, `recordings` and `beat`, and name the
 add-on in `.env`:
 
 ```
@@ -1318,7 +1325,7 @@ leaves it alone.
    |---|---|---|
    | `webapp/backend/app/version.py` | `APP_VERSION` | the new semantic version |
    | `bot/questboard_bot/api_client.py` | `BOT_EXPECTED_APP_VERSION` | set equal to `APP_VERSION` |
-   | `docker-compose.images.yml` | the six `image:` tags | set equal to `APP_VERSION` (`make check-versions` fails if any differs, or if the count isn't six) |
+   | `docker-compose.images.yml` | the seven `image:` tags | set equal to `APP_VERSION` (`make check-versions` fails if any differs, or if the count isn't seven) |
    | both files | `BOT_CONTRACT_VERSION` | **only** on a backwards-incompatible `/api/bot/*` change, and then on both sides in the same commit |
 
    Verify before committing:
@@ -2015,7 +2022,7 @@ repository root, with `db` running:
 
    It asks before it goes on (`YES=1` skips the question), then:
 
-   - stops `backend`, `worker`, `beat` and `bot`
+   - stops `backend`, `worker`, `recordings`, `beat` and `bot`
    - restores into a **new** database beside the live one, all or nothing
    - checks that this release knows the backup's schema revision and that the
      app's own role can read the data
@@ -2249,8 +2256,8 @@ independent and still runs.
 
 ### Consuming published images
 
-`docker-compose.images.yml` is committed at the repo root. It gives the six app
-services (`migrate`, `backend`, `worker`, `beat`, `frontend`, `bot`) an `image:`
+`docker-compose.images.yml` is committed at the repo root. It gives the seven app
+services (`migrate`, `backend`, `worker`, `recordings`, `beat`, `frontend`, `bot`) an `image:`
 at the release's version and sets `build: !reset null`, which removes the base
 file's `build:` so an image host can't build from source by mistake. The
 release commit sets the tags, and `make check-versions` fails if any differs
@@ -2263,7 +2270,7 @@ that release's images. It never names `:latest`.
 COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml
 ```
 
-Editing `.env` recreates the app's own services (`backend`, `worker`, `beat`)
+Editing `.env` recreates the app's own services (`backend`, `worker`, `recordings`, `beat`)
 on the next `docker compose up -d`, and `bot` or `db` when a value they use
 changed. Do it once, at a moment when a short restart is fine. A self-hoster who builds from source
 sets nothing, and nothing changes for them.
@@ -2339,7 +2346,7 @@ session to a role by OID, not by name). Stop the app containers before
 migrating, and restart them afterward so the pool reconnects fresh:
 
 ```bash
-docker compose stop backend worker beat
+docker compose stop backend worker recordings beat
 ```
 
 ### 2. Pick passwords and update `.env`
@@ -2407,7 +2414,7 @@ idempotent: re-running it is a no-op once `questboard_admin` exists.
 ### 4. Restart the app
 
 ```bash
-docker compose up -d backend worker beat
+docker compose up -d backend worker recordings beat
 ```
 
 ### 5. Verify
@@ -2538,6 +2545,7 @@ sized conservatively for a ~4 GB host:
 | Service | `mem_limit` |
 |---|---|
 | worker | `1g` |
+| recordings | `1g` |
 | backend | `512m` |
 | bot | `512m` |
 | beat | `256m` |
@@ -2909,13 +2917,14 @@ so the container stays up rather than restart-looping.
   reverse proxy adds
 - the upload stops partway: the proxy is refusing request bodies. It must accept
   at least 8 MB on `/api/`
-- `docker compose logs worker | grep process_room_audio` names the failed step
+- `docker compose logs recordings | grep process_room_audio` names the failed step
   and the session
 
 ### A session stays on processing
 
-- an hourly task marks a recording failed once its run has been going for 8
-  hours (the worker was lost, or the job never reached it). Nothing is deleted,
+- an hourly task marks a recording failed once its run has shown no sign of life
+  for 8 hours (the worker was lost, or the job never reached it). One that waits
+  in the queue is not counted while `recordings` works on another. Nothing is deleted,
   and the GM can then try again from the session page
 - before that, see whether it is only queued ("Seeing the queue")
 

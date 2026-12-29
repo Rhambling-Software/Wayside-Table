@@ -52,7 +52,7 @@ _IMAGE_LINE_RE = re.compile(
     r"(?P<component>[a-z]+):(?P<tag>\S+)\s*$",
     re.MULTILINE,
 )
-EXPECTED_IMAGE_LINES = 6  # migrate, backend, worker, beat, frontend, bot
+EXPECTED_IMAGE_LINES = 7  # migrate, backend, worker, recordings, beat, frontend, bot
 
 
 def _rel(path: Path) -> str:
@@ -116,7 +116,7 @@ def check_images_overlay(path: Path, app_version: object) -> list[str]:
         failures.append(
             f"{_rel(path)} has {len(tags)} wayside-table image line(s); expected "
             f"exactly {EXPECTED_IMAGE_LINES}\n"
-            "    (migrate, backend, worker, beat, frontend, bot)."
+            "    (migrate, backend, worker, recordings, beat, frontend, bot)."
         )
     for component, tag in tags:
         if tag != app_version:

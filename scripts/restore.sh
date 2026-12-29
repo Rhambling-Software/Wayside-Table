@@ -98,7 +98,7 @@ main() {
 
     step "2/5 Stopping the services that write"
     APP_STOPPED=1
-    $COMPOSE stop bot beat worker backend || fail "could not stop the services"
+    $COMPOSE stop bot beat worker recordings backend || fail "could not stop the services"
 
     step "3/5 Restoring beside the live database"
     sql postgres "drop database if exists \"$NEW_DB\" with (force)" || fail "could not clear an earlier attempt"

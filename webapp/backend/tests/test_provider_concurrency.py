@@ -527,6 +527,7 @@ def fake_task_db(monkeypatch):
         canonical_names=[],
         audio_processing_status=AudioProcessingStatus.processing,
         audio_processing_error=None,
+        audio_processing_started_at=None,
         # Present on every real Session row, and read by the failure path when
         # it tells the bot which session broke (#372). None here on purpose:
         # an untitled, unconfirmed session is the case the bot has to survive.
@@ -589,16 +590,9 @@ def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
 
     retries: list[dict] = []
 
-    def _fake_retry(**kwargs):
-        # Celery's own exception type, not a stand-in: the task distinguishes
-        # "re-queued" from "out of retries" by catching exactly this, and a
-        # stand-in would send the test down the give-up path instead.
-        retries.append(kwargs)
-        return CeleryRetry()
-
-    with patch.object(process_audio, "retry", _fake_retry), patch(
-        "httpx.AsyncClient"
-    ) as client:
+    with patch.object(
+        process_audio, "apply_async", lambda **kwargs: retries.append(kwargs)
+    ), patch("httpx.AsyncClient") as client:
         with pytest.raises(CeleryRetry):
             process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
 
@@ -612,8 +606,8 @@ def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
     )
     # Nor for a session that never got a slot at all (#357).
     assert usage_rows == []
-    # Large enough that a Saturday-night burst drains rather than giving up.
-    assert retries[0]["max_retries"] == provider_slots.ASR_QUEUE_MAX_RETRIES
+    # Waiting takes none of the tries a network error has (#1150).
+    assert retries[0]["retries"] == 0
 
     # And the GM's page has something to say in the meantime.
     waiting = json.loads(redis.strings[provider_slots.session_wait_key(fake_task_db)])
@@ -641,11 +635,9 @@ def test_process_audio_takes_the_slot_when_one_is_free(
 
     retries: list[dict] = []
 
-    def _fake_retry(**kwargs):
-        retries.append(kwargs)
-        return RuntimeError("should not be reached")
-
-    with patch.object(process_audio, "retry", _fake_retry):
+    with patch.object(
+        process_audio, "apply_async", lambda **kwargs: retries.append(kwargs)
+    ):
         with pytest.raises(RuntimeError, match="on purpose"):
             process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
 
@@ -684,11 +676,9 @@ def test_process_audio_requeues_when_the_transcriber_returns_429(
 
     retries: list[dict] = []
 
-    def _fake_retry(**kwargs):
-        retries.append(kwargs)
-        return CeleryRetry()
-
-    with patch.object(process_audio, "retry", _fake_retry):
+    with patch.object(
+        process_audio, "apply_async", lambda **kwargs: retries.append(kwargs)
+    ):
         with pytest.raises(CeleryRetry):
             process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
 
@@ -696,7 +686,6 @@ def test_process_audio_requeues_when_the_transcriber_returns_429(
     # it knows when it will take us and we do not.
     assert len(retries) == 1
     assert retries[0]["countdown"] == 7
-    assert retries[0]["max_retries"] == provider_slots.ASR_QUEUE_MAX_RETRIES
     assert fake.requests, "the adapter should have reached the wire"
 
     # Not failed. This is the assertion the whole case exists for.
@@ -734,11 +723,9 @@ def test_a_hostile_retry_after_cannot_park_a_session_for_a_day(
 
     retries: list[dict] = []
 
-    def _fake_retry(**kwargs):
-        retries.append(kwargs)
-        return CeleryRetry()
-
-    with patch.object(process_audio, "retry", _fake_retry):
+    with patch.object(
+        process_audio, "apply_async", lambda **kwargs: retries.append(kwargs)
+    ):
         with pytest.raises(CeleryRetry):
             process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
 
@@ -756,11 +743,9 @@ def test_a_429_with_no_retry_after_falls_back_to_the_queue_countdown(
 
     retries: list[dict] = []
 
-    def _fake_retry(**kwargs):
-        retries.append(kwargs)
-        return CeleryRetry()
-
-    with patch.object(process_audio, "retry", _fake_retry):
+    with patch.object(
+        process_audio, "apply_async", lambda **kwargs: retries.append(kwargs)
+    ):
         with pytest.raises(CeleryRetry):
             process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
 

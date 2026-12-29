@@ -233,7 +233,7 @@ services:
     mem_limit: 512m
     restart: ${RESTART_POLICY:-unless-stopped}
 
-  worker:
+  worker: &worker
     build:
       context: .
       dockerfile: Dockerfile
@@ -258,7 +258,9 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    # `-Q celery` leaves the recordings to the service below. A worker without
+    # it does both.
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -Q celery
     # On a stop the worker finishes what it is running and hands back the rest.
     # Killed before that (Compose's default is 10 seconds), its jobs stay
     # assigned to it for days (#1673).
@@ -279,6 +281,13 @@ services:
       start_period: 30s
     mem_limit: 1g
     restart: ${RESTART_POLICY:-unless-stopped}
+
+  # The worker for recordings and what the AI writes after one. They take many
+  # minutes each, and in the other worker two of them would hold up every
+  # reminder and email (#1150). Everything else about it is the same.
+  recordings:
+    <<: *worker
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -Q recordings
 
   beat:
     build:

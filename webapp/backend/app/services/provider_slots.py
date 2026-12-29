@@ -82,7 +82,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, TypeVar
 from urllib.parse import urlparse
 
@@ -166,7 +166,11 @@ _SLOT_POLL_MAX_SECONDS = 5.0
 # longest again, and it idles the provider while every waiter sleeps.
 ASR_RETRY_MIN_SECONDS = 20
 ASR_RETRY_MAX_SECONDS = 40
-ASR_QUEUE_MAX_RETRIES = 240
+
+#: How long a recording waits for the transcription server before it is called
+#: failed. A busy evening on a server many groups share takes hours to clear, and
+#: waiting costs nothing, so this only ends a wait that nobody is working on.
+ASR_QUEUE_MAX_WAIT = timedelta(hours=24)
 
 # The longest a provider's own ``Retry-After`` is allowed to push a re-queue
 # out. Honouring the header is right; honouring it unbounded is not — a

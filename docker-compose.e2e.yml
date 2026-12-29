@@ -101,7 +101,13 @@ services:
       retries: 12
       start_period: 10s
 
+  # Here the one worker below does both jobs, which saves a container and is
+  # what a server that hasn't added the second one does.
+  recordings:
+    profiles: ["off"]
+
   worker:
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
     env_file: !override [.env.e2e]
     volumes: !override
       - audio_temp:/tmp/questboard-audio

@@ -6,7 +6,9 @@ place. If its message turns up after all, it finds that it is no longer the run
 and changes nothing.
 
 While a worker has a run, :func:`carry` moves ``audio_processing_progress_at``
-every few minutes. One that has been quiet for :data:`STUCK_AFTER` has no worker.
+every few minutes, for that run and for those in the queue behind it
+(``audio_processing_waiting``, #1150). One that has been quiet for
+:data:`STUCK_AFTER` has no worker.
 """
 
 from __future__ import annotations
@@ -14,14 +16,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import random
 import uuid
 from collections.abc import Awaitable
 from datetime import datetime, timedelta, timezone
 
+from celery.exceptions import Retry
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.session import AudioProcessingStatus, Session
+from app.services import provider_slots
 
 logger = logging.getLogger(__name__)
 
@@ -81,15 +86,24 @@ async def _beat(session_id: str) -> None:
 
     try:
         async with task_session() as db:
-            # The run may hold the row. The next beat comes soon enough.
-            await db.execute(text("SET LOCAL lock_timeout = '2s'"))
+            # A row something else holds is skipped. The next beat comes soon enough.
             # Not through the model, which would move ``updated_at`` too.
             await db.execute(
                 text(
-                    "UPDATE sessions SET audio_processing_progress_at = now() "
-                    "WHERE id = :id AND audio_processing_status = 'processing'"
+                    "UPDATE sessions SET audio_processing_progress_at = now(), "
+                    "audio_processing_waiting = audio_processing_waiting AND id <> :id "
+                    "WHERE id IN (SELECT id FROM sessions "
+                    "WHERE audio_processing_status = 'processing' "
+                    "AND (id = :id OR (audio_processing_waiting "
+                    "AND audio_processing_started_at > :oldest)) "
+                    "FOR UPDATE SKIP LOCKED)"
                 ),
-                {"id": uuid.UUID(session_id)},
+                # One that should have given up by now has lost its message.
+                {
+                    "id": uuid.UUID(session_id),
+                    "oldest": datetime.now(timezone.utc)
+                    - provider_slots.ASR_QUEUE_MAX_WAIT,
+                },
             )
             await db.commit()
     except Exception as exc:  # noqa: BLE001 - only the sign is lost
@@ -118,3 +132,64 @@ async def carry(
             beating.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await beating
+
+
+async def _back_in_line(session_id: str) -> bool:
+    """Mark it as waiting again. False if it has waited too long."""
+    from app.database import task_session
+
+    async with task_session() as db:
+        session = await db.get(Session, uuid.UUID(session_id))
+        if session is None:
+            return True  # the task finds out for itself
+        since = session.audio_processing_started_at
+        waited = datetime.now(timezone.utc) - since if since else timedelta()
+        if waited >= provider_slots.ASR_QUEUE_MAX_WAIT:
+            return False
+        await db.execute(
+            text(
+                "UPDATE sessions SET audio_processing_waiting = true "
+                "WHERE id = :id AND audio_processing_status = 'processing'"
+            ),
+            {"id": session.id},
+        )
+        await db.commit()
+        return True
+
+
+def wait_turn(task, session_id: str, reason: str, countdown: float | None) -> bool:
+    """Put *task*'s message back in the queue, because the transcription server
+    has no room (#356). Raises :class:`Retry`, which is how Celery ends a task that
+    comes back; returns False when it has waited long enough, or can't be queued.
+
+    *countdown* is the server's own ``Retry-After``: it knows when it will take the
+    recording. It is bounded, since somebody else's server chose it. Without one
+    the wait is short, and never grows, so that nobody is passed over because they
+    waited longest.
+
+    Not ``task.retry``: its counter is the one for network errors, and a recording
+    that waited its turn would have none of those tries left (#1150).
+    """
+    if not asyncio.run(_back_in_line(session_id)):
+        return False
+    if countdown is not None:
+        seconds = int(
+            min(max(countdown, 1), provider_slots.ASR_RETRY_AFTER_MAX_SECONDS)
+        )
+    else:
+        seconds = random.randint(
+            provider_slots.ASR_RETRY_MIN_SECONDS, provider_slots.ASR_RETRY_MAX_SECONDS
+        )
+    logger.info("session %s waits %d s for its turn: %s", session_id, seconds, reason)
+    try:
+        task.apply_async(
+            args=task.request.args,
+            kwargs=task.request.kwargs,
+            task_id=task.request.id,
+            retries=task.request.retries,
+            countdown=seconds,
+        )
+    except Exception as exc:  # noqa: BLE001 - whatever the broker raises
+        logger.error("session %s could not be queued again: %s", session_id, exc)
+        return False
+    raise Retry(reason, when=seconds)

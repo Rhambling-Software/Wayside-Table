@@ -92,7 +92,7 @@ def test_it_checks_then_restores_beside_then_swaps(restore):
     assert result.returncode == 0, result.stderr
     order = [
         _index(calls, r"pg_restore --list"),
-        _index(calls, r"^stop bot beat worker backend"),
+        _index(calls, r"^stop bot beat worker recordings backend"),
         _index(calls, r'create database "questboard_restoring"'),
         _index(calls, r"pg_restore --single-transaction --exit-on-error"),
         _index(calls, r"init\.sh"),

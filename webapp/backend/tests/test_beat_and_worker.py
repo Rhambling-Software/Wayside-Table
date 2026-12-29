@@ -92,7 +92,9 @@ def test_beat_is_fresh_only_while_it_publishes(tmp_path, monkeypatch):
 def _service(name: str) -> str:
     """One service's block of the compose file, without its comments."""
     text = (ROOT / "docker-compose.yml").read_text("utf-8")
-    found = re.search(rf"^  {name}:\n((?:    .*\n|\s*\n|  +#.*\n)+)", text, re.M)
+    found = re.search(
+        rf"^  {name}:(?: &\w+)?\n((?:    .*\n|\s*\n|  +#.*\n)+)", text, re.M
+    )
     assert found, name
     return re.sub(r"^\s*#.*\n", "", found[1], flags=re.M)
 

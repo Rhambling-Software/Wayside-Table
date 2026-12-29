@@ -30,6 +30,11 @@ services:
     build: !reset null
     pull_policy: missing
 
+  recordings:
+    image: git.rhoving.com/rbrooks/wayside-table-backend:6.0.0-rc3
+    build: !reset null
+    pull_policy: missing
+
   beat:
     image: git.rhoving.com/rbrooks/wayside-table-backend:6.0.0-rc3
     build: !reset null

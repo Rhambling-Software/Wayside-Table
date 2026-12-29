@@ -39,6 +39,10 @@ services:
       - media:/app/media
     command: celery -A app.tasks.celery_app worker --loglevel=info
 
+  # Here the one worker above does both jobs.
+  recordings:
+    profiles: ["off"]
+
   beat:
     build:
       context: .

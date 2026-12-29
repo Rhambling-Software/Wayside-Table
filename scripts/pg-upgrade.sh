@@ -179,7 +179,7 @@ main() {
 
     step "3/7 Stopping the app services and the old db"
     APP_STOPPED=1
-    $COMPOSE stop frontend bot worker beat backend migrate db || fail "could not stop the services"
+    $COMPOSE stop frontend bot worker recordings beat backend migrate db || fail "could not stop the services"
 
     mkdir -p "$BACKUP_DIR" 2>/dev/null || true
     stamp=$(date -u +%Y%m%dT%H%M%SZ)

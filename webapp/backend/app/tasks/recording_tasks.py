@@ -277,9 +277,6 @@ def process_audio(
     import asyncio
     import json as _json
     import logging
-    import random
-
-    from celery.exceptions import Retry as _CeleryRetry
 
     from app.services import provider_slots
 
@@ -1319,59 +1316,12 @@ def process_audio(
         # Not a failure, and deliberately not reported as one: the session stays
         # `processing`, and the GM's page shows the queue position rather than
         # an error they could not act on anyway.
-        #
-        # The provider's own Retry-After wins when it sent one — it knows when
-        # it will take us and we do not — bounded, because it is the one number
-        # in this path chosen by somebody else's server.
-        if requeue.countdown is not None:
-            countdown = int(
-                min(
-                    max(requeue.countdown, 1),
-                    provider_slots.ASR_RETRY_AFTER_MAX_SECONDS,
-                )
-            )
-        else:
-            countdown = random.randint(
-                provider_slots.ASR_RETRY_MIN_SECONDS,
-                provider_slots.ASR_RETRY_MAX_SECONDS,
-            )
-        logger.info(
-            "process_audio: re-queuing session=%s in %ds (retry %s) — %s",
-            session_id_str,
-            countdown,
-            self.request.retries + 1,
-            requeue.reason,
-        )
-        # Flat and jittered, never exponential. Exponential backoff is the right
-        # shape for a dependency that is failing and the wrong one for a
-        # dependency that is merely busy: it reorders the burst so whoever
-        # waited longest waits longest again, and it idles the transcriber while
-        # every waiter sleeps. The jitter is what stops six workers re-checking
-        # in lockstep forever.
-        #
-        # max_retries is raised for this call only, and shares Celery's retry
-        # counter with the transport retries above — so a session that queued a
-        # hundred times has spent that budget, and a genuine network error after
-        # that fails outright rather than retrying twice more. That is a visible
-        # failure with a re-run button, traded against the alternative: a burst
-        # that gives up on its sixth session because the first five were still
-        # running.
-        try:
-            raise self.retry(
-                countdown=countdown,
-                max_retries=provider_slots.ASR_QUEUE_MAX_RETRIES,
-            )
-        except _CeleryRetry:
-            raise
-        except Exception:
-            # Out of retries. Roughly two hours of a queue that never opened,
-            # which is not a busy Saturday — it is a transcriber that is not
-            # coming back. Say so: leaving the session on `processing` forever
-            # is the stuck state v4.1.0 spent a release closing.
+        if not recording_runs.wait_turn(
+            self, session_id_str, requeue.reason, requeue.countdown
+        ):
             logger.error(
-                "process_audio: gave up re-queuing session=%s after %s retries " "(%s)",
+                "process_audio: session=%s waited too long (%s)",
                 session_id_str,
-                self.request.retries,
                 requeue.reason,
             )
             asyncio.run(

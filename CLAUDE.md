@@ -395,7 +395,7 @@ only copy: do not restate them elsewhere.
 - **version files:**   # from docs/OPERATIONS.md "Cutting a Release" and CLAUDE.md
   - `webapp/backend/app/version.py`: `APP_VERSION` (the new semantic version)
   - `bot/questboard_bot/api_client.py`: `BOT_EXPECTED_APP_VERSION` (set equal to `APP_VERSION`)
-  - `docker-compose.images.yml`: the six `image:` tags (`migrate`, `backend`, `worker`, `beat`, `frontend`, `bot`), set equal to `APP_VERSION`; `check_version_sync.py` enforces it   # from #1043
+  - `docker-compose.images.yml`: the seven `image:` tags (`migrate`, `backend`, `worker`, `recordings`, `beat`, `frontend`, `bot`), set equal to `APP_VERSION`; `check_version_sync.py` enforces it   # from #1043
   - `BOT_CONTRACT_VERSION` in both files: only on a backwards-incompatible `/api/bot/*` change, then on both sides in the same commit
 - **version check:** `python scripts/check_version_sync.py` (`make check-versions`); CI runs it in the "Quick checks" job   # from docs/OPERATIONS.md, ci.yml quick-checks (#1454)
 - **changelog:** fragments (changelog.d, make changelog)   # from changelog.d/README.md. After `make changelog`, add a `## [X.Y.Z] — YYYY-MM-DD` header at the top of `[Unreleased]`; the preamble says whether there are migrations and whether `BOT_CONTRACT_VERSION` changed. `.forgejo/workflows/release.yml` reads `CHANGELOG.md`, not the fragments, so the changelog must land before the tag; without it the `check` job stops the release (#1674).

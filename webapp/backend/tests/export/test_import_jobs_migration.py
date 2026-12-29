@@ -35,7 +35,8 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``a1396b2c3d4e``, support tools, #1396, which revises
+    the head is now ``a1150b2c3d4e``, recordings that wait, #1150, which revises
+    ``a1396b2c3d4e``, support tools, #1396, which revises
     ``a1435b2c3d4e``, no plan prices, #1143, which revises ``a1434b2c3d4e``,
     passkeys, which revises ``a1433b2c3d4e``, signing out everywhere, which revises
     ``a1432b2c3d4e``, signing in by email, all #1148, which revises
@@ -66,7 +67,8 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a1396b2c3d4e"]
+    assert list(scripts.get_heads()) == ["a1150b2c3d4e"]
+    assert scripts.get_revision("a1150b2c3d4e").down_revision == "a1396b2c3d4e"
     assert scripts.get_revision("a1396b2c3d4e").down_revision == "a1435b2c3d4e"
     assert scripts.get_revision("f1555a1b2c3d").down_revision == "f1775a1b2c3d"
     assert scripts.get_revision("f1775a1b2c3d").down_revision == "f1666a1b2c3d"

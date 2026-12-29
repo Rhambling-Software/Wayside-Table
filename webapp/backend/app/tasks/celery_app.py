@@ -13,6 +13,7 @@ All serialization is JSON to avoid pickle-related security risks.
 from pathlib import Path
 
 from celery import Celery
+from kombu import Exchange, Queue
 from celery.schedules import crontab
 from celery.signals import after_task_publish, beat_init, task_failure
 
@@ -62,7 +63,30 @@ celery_app = Celery(
     ],
 )
 
+#: The work that takes many minutes and that nobody is watching: recordings, and
+#: what the model writes by itself after one. It has a worker of its own, so that
+#: two recordings can't hold up the reminders and emails (#1150).
+RECORDINGS = "recordings"
+LONG_TASKS = (
+    "app.tasks.reminder_tasks.process_audio",
+    "app.tasks.reminder_tasks.recompose_session_summary",
+    "app.tasks.reminder_tasks.update_campaign_storyline",
+    "app.tasks.reminder_tasks.generate_session_title_suggestions",
+    "app.tasks.room_tasks.process_room_audio",
+    "app.tasks.room_tasks.summarise_session",
+    "app.tasks.fact_tasks.suggest_fact_changes",
+)
+
 celery_app.conf.update(
+    # A worker that isn't told which queues to take (``-Q``) takes both, so a
+    # server that hasn't added the second worker still does everything. Each
+    # queue names its exchange: without one they would share the default, and
+    # every message would go to both.
+    task_default_queue="celery",
+    task_queues=[
+        Queue(name, Exchange(name), routing_key=name) for name in ("celery", RECORDINGS)
+    ],
+    task_routes={task: {"queue": RECORDINGS} for task in LONG_TASKS},
     task_serializer="json",
     result_serializer="json",
     accept_content=[

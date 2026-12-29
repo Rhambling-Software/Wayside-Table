@@ -13,11 +13,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 import uuid
 
 import httpx
-from celery.exceptions import Retry as CeleryRetry
 
 from app.services import ai_use, recording_runs
 from app.tasks.celery_app import celery_app
@@ -488,7 +486,6 @@ def process_room_audio(
     by_administrator: bool = False,
 ) -> None:
     """Join, transcribe with diarization, number the voices; no summary."""
-    from app.services import provider_slots
     from app.tasks.recording_tasks import _AsrShouldRequeue, _record_audio_queue_timeout
 
     try:
@@ -500,31 +497,9 @@ def process_room_audio(
             )
         )
     except _AsrShouldRequeue as requeue:
-        if requeue.countdown is not None:
-            countdown = int(
-                min(
-                    max(requeue.countdown, 1),
-                    provider_slots.ASR_RETRY_AFTER_MAX_SECONDS,
-                )
-            )
-        else:
-            countdown = random.randint(
-                provider_slots.ASR_RETRY_MIN_SECONDS,
-                provider_slots.ASR_RETRY_MAX_SECONDS,
-            )
-        logger.info(
-            "process_room_audio: re-queuing session=%s in %ds — %s",
-            session_id_str,
-            countdown,
-            requeue.reason,
-        )
-        try:
-            raise self.retry(
-                countdown=countdown, max_retries=provider_slots.ASR_QUEUE_MAX_RETRIES
-            )
-        except CeleryRetry:
-            raise
-        except Exception:
+        if not recording_runs.wait_turn(
+            self, session_id_str, requeue.reason, requeue.countdown
+        ):
             asyncio.run(
                 _record_audio_queue_timeout(session_id_str, requeue.reason, run)
             )

@@ -49,7 +49,7 @@ def _write_pair(
     return backend, bot
 
 
-_COMPONENTS = ["backend", "backend", "backend", "backend", "frontend", "bot"]
+_COMPONENTS = [*["backend"] * 5, "frontend", "bot"]
 
 
 def _write_overlay(path: Path, tags: list[str]) -> None:
@@ -92,7 +92,7 @@ def checker(monkeypatch, tmp_path):
             expected_app=expected_app,
             bot_contract=bot_contract,
         )
-        _write_overlay(tmp_path / "overlay.yml", [app] * 6)
+        _write_overlay(tmp_path / "overlay.yml", [app] * 7)
         monkeypatch.setattr(module, "BACKEND_VERSION_FILE", backend)
         monkeypatch.setattr(module, "BOT_VERSION_FILE", bot)
         return module
@@ -176,7 +176,7 @@ def test_overlay_tag_mismatch_fails_and_names_the_versions(checker, tmp_path, ca
     checker.point_at(
         app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
     )
-    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 5 + ["4.4.1"])
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 6 + ["4.4.1"])
     assert checker.main() == 1
     err = capsys.readouterr().err
     assert "overlay.yml" in err
@@ -189,7 +189,7 @@ def test_overlay_latest_tag_fails(checker, tmp_path, capsys):
     checker.point_at(
         app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
     )
-    _write_overlay(tmp_path / "overlay.yml", ["latest"] * 6)
+    _write_overlay(tmp_path / "overlay.yml", ["latest"] * 7)
     assert checker.main() == 1
     assert "image tag is latest" in capsys.readouterr().err
 
@@ -198,12 +198,12 @@ def test_overlay_with_the_wrong_number_of_images_fails(checker, tmp_path, capsys
     checker.point_at(
         app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
     )
-    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 6)
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 7)
     overlay = tmp_path / "overlay.yml"
     lines = overlay.read_text(encoding="utf-8").splitlines()
     overlay.write_text("\n".join(lines[:-3]) + "\n", encoding="utf-8")  # drop one
     assert checker.main() == 1
-    assert "has 5 wayside-table image line(s)" in capsys.readouterr().err
+    assert "has 6 wayside-table image line(s)" in capsys.readouterr().err
 
 
 def test_missing_overlay_is_a_failure_not_a_silent_pass(checker, tmp_path, capsys):
@@ -219,7 +219,7 @@ def test_playwright_image_behind_the_package_fails(checker, tmp_path, capsys):
     checker.point_at(
         app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
     )
-    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 6)
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 7)
     assert checker.main() == 0
     _write_playwright(tmp_path, image="1.64.1", package="1.65.1")
     assert checker.main() == 1
@@ -232,7 +232,7 @@ def test_a_dockerfile_without_a_playwright_image_fails(checker, tmp_path, capsys
     checker.point_at(
         app="4.5.0", backend_contract=1, expected_app="4.5.0", bot_contract=1
     )
-    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 6)
+    _write_overlay(tmp_path / "overlay.yml", ["4.5.0"] * 7)
     (tmp_path / "Dockerfile").write_text("FROM node:24-alpine\n")
     assert checker.main() == 1
     assert "no image found" in capsys.readouterr().err
