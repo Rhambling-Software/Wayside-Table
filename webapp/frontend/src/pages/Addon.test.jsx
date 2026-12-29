@@ -52,7 +52,7 @@ it("draws the page, and tells it when the address changes and when it is left", 
   draw("/addon/things");
   expect(await screen.findByText("Drawn: things")).toBeInTheDocument();
   expect(load.addStyle).toHaveBeenCalledWith("/s.css");
-  expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
   await act(() => nav.go("/addon/things/7"));
   expect(page.update).toHaveBeenLastCalledWith(expect.objectContaining({ path: "things/7", theme: "light" }));
   expect(page.unmount).not.toHaveBeenCalled();

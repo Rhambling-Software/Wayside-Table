@@ -979,11 +979,35 @@ What a [server add-on](design/add-on-seam.md) adds to the app's menus (#1143). A
 {
   "pages": [{"slot": "account", "path": "things", "label": "Your things"}],
   "script": "/api/addon/ui/index.js?v=1a2b3c4d",
-  "style": null
+  "style": null,
+  "notices": false
 }
 ```
 
-Without an add-on, `pages` is empty and the rest is `null`. A page opens at `/addon/<path>`. The files under `/api/addon/ui/` need no sign-in, and the add-on's own routes are under `/api/addon` too.
+`notices` says whether the add-on has anything to say on the app's pages (below). Without an add-on, `pages` is empty, `notices` is `false` and the rest is `null`. A page opens at `/addon/<path>`. The files under `/api/addon/ui/` need no sign-in, and the add-on's own routes are under `/api/addon` too.
+
+### `GET /api/addon/notices/{page}`
+
+What the add-on says to the signed-in user on `home`, `new-campaign` or `delete-account` (#1145). Any other page answers `422`.
+
+**Response `200`:**
+```json
+[
+  {
+    "kind": "hint | quiet | warn",
+    "title": "Your things are ready",
+    "text": null,
+    "action": {"label": "See them", "href": "/addon/things"},
+    "blocks": false
+  }
+]
+```
+
+`blocks` asks the page not to offer what it is for, such as starting a campaign. `action` is `null` unless its address is a path in the app. The list is empty without an add-on.
+
+### `GET /api/addon/notices/campaign/{campaign_id}`
+
+The same, for one campaign's pages. The campaign's members only; anyone else gets `403`.
 
 ---
 

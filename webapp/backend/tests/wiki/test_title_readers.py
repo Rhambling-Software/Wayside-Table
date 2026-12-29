@@ -502,6 +502,8 @@ PAGE_TITLES = {
 #: thread's, a milestone's, an arc's, a card's, a section heading's, a
 #: request's own field, or ``str.title()``.
 NOT_A_PAGE = {
+    # The add-on's own words, not a wiki page (#1145).
+    ("routers/addon.py", "_shown", "notice"),
     # Printing a handout (#1554): a reveal's frozen title (table_title when
     # shown), and the session's own.
     ("routers/handout_print.py", "print_handouts", "r"),
