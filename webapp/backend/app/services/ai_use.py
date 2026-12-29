@@ -40,6 +40,10 @@ Feature = Literal[
     "wiki.suggestions",
     "wiki.summary",
     "workbench",
+    # A session's plan, which is a tool too and a far longer one.
+    "workbench.plan",
+    # Ideas made ahead of time, which nobody pressed a button for.
+    "workbench.pool",
 ]
 
 
@@ -90,10 +94,17 @@ async def _begun(db: AsyncSession, session: Session) -> bool:
         return False
     if session.recording_source != "room":
         return True
-    live = select(RoomRecordingPart.id).where(
-        RoomRecordingPart.session_id == session.id, RoomRecordingPart.kind == "mic"
+    # Of the sound that arrived, all of it by microphone. A file put beside it
+    # was promised nothing, and neither was a microphone that sent no sound.
+    kinds = await db.scalars(
+        select(RoomRecordingPart.kind)
+        .where(
+            RoomRecordingPart.session_id == session.id,
+            RoomRecordingPart.bytes_received > 0,
+        )
+        .distinct()
     )
-    return bool(await db.scalar(select(exists(live))))
+    return set(kinds) == {"mic"}
 
 
 async def allowed(

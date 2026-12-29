@@ -50,8 +50,8 @@ button for (a page's short summary, suggested facts) is left out on a no.
 **About a recording,** `recording.start` and `ai.run` also carry its session, and
 `ai.run` how long it is once that is known. `begun` says that it was recorded
 live, after `recording.start` was a yes, and has no summary yet. An add-on that
-says no then breaks a promise (D420). An uploaded file, and a recording processed
-again, aren't `begun`.
+says no then breaks a promise (D420). A recording with an uploaded file in it, and
+one processed again, aren't `begun`.
 
 **Two at once.** `campaign.activate` holds a lock for the owner, and
 `campaign.join` one for the campaign, until the change is saved. Otherwise two

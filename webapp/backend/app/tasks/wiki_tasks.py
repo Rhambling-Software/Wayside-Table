@@ -1806,7 +1806,9 @@ async def run_workbench_generation_core(db, result_id) -> None:
     # a change the GM makes while it drafts leaves it stale (lane 6, IS-329).
     started_at = datetime.now(timezone.utc)
     try:
-        await ai_use.ask(db, row.campaign_id, "workbench", llm_cfg)
+        await ai_use.ask(
+            db, row.campaign_id, generation_service.feature_of(row.tool_id), llm_cfg
+        )
         result = await generation_service.run_tool(
             db, tool, campaign, row.params or {}, llm_cfg
         )

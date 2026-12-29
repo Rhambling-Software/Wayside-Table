@@ -44,6 +44,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
 from app.services import (
+    ai_use,
     game_system_service,
     lore_writer,
     pronoun_context,
@@ -340,12 +341,21 @@ def _has_result(tool: ToolDef, output: dict) -> bool:
     return any(isinstance(v, (str, list)) and v for v in output.values())
 
 
+def feature_of(tool_id: str) -> ai_use.Feature:
+    """What a tool's use of the AI is called (#1147)."""
+    from app.services.prep_service import PLAN_TOOL_ID
+
+    return "workbench.plan" if tool_id == PLAN_TOOL_ID else "workbench"
+
+
 async def run_tool(
     db: AsyncSession,
     tool: ToolDef,
     campaign: Campaign | None,
     params: dict,
     llm_cfg,
+    *,
+    feature: ai_use.Feature | None = None,
 ) -> ToolResult:
     """Execute *tool* against *params* using the resolved *llm_cfg*.
 
@@ -381,7 +391,7 @@ async def run_tool(
         else context_text
     )
     async with usage_service.recorded(
-        getattr(campaign, "id", None), "workbench", llm_cfg
+        getattr(campaign, "id", None), feature or feature_of(tool.tool_id), llm_cfg
     ):
         raw = await generate_structured_text(
             user_prompt,

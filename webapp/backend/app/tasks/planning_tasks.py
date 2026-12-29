@@ -54,7 +54,7 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
                     if llm_cfg is None:
                         return {"skipped": True, "reason": "llm_not_configured"}
                     if not await ai_use.allowed(
-                        db, uuid.UUID(campaign_id), "workbench", llm_cfg
+                        db, uuid.UUID(campaign_id), "workbench.pool", llm_cfg
                     ):
                         return {"skipped": True, "reason": "refused"}
                     campaign = await generation_service.load_campaign(
@@ -66,7 +66,7 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
                     owner = workbench_pool_service.pool_owner(campaign)
                     params = tool.input_model().model_dump()
                     result = await generation_service.run_tool(
-                        db, tool, campaign, params, llm_cfg
+                        db, tool, campaign, params, llm_cfg, feature="workbench.pool"
                     )
                 items = result.output.get(tool.pool_field) or []
                 size = await workbench_pool_service.fill_pool(owner, tool_id, items)

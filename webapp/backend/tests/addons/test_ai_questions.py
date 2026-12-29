@@ -169,24 +169,36 @@ async def test_a_live_recording_is_promised_its_first_summary(
     assert await _about(db, session, asked) == (7200, False)
 
 
-@pytest.mark.parametrize(("kind", "begun"), [("mic", True), ("file", False)])
-async def test_an_uploaded_recording_was_promised_nothing(
+@pytest.mark.parametrize(
+    ("parts", "begun"),
+    [
+        ([("mic", 9)], True),
+        ([("mic", 9), ("mic", 0)], True),
+        ([("file", 9)], False),
+        ([("mic", 0)], False),
+        ([("mic", 0), ("file", 9)], False),
+        ([("mic", 9), ("file", 9)], False),
+    ],
+)
+async def test_only_sound_from_the_microphone_was_promised_a_summary(
     db,
     confirmed_session,
     gm_user,
     asked,  # noqa: F811
-    kind,
+    parts,
     begun,
 ):
     confirmed_session.recording_source = "room"
-    part = RoomRecordingPart(
-        session_id=confirmed_session.id,
-        seq=0,
-        kind=kind,
-        content_type="audio/webm",
-        created_by_id=gm_user.id,
-    )
-    db.add(part)
+    for seq, (kind, received) in enumerate(parts):
+        part = RoomRecordingPart(
+            session_id=confirmed_session.id,
+            seq=seq,
+            kind=kind,
+            content_type="audio/webm",
+            bytes_received=received,
+            created_by_id=gm_user.id,
+        )
+        db.add(part)
     await db.flush()
     assert await _about(db, confirmed_session, asked) == (None, begun)
 
@@ -223,7 +235,7 @@ def refusing(asked, llm_is_set):  # noqa: F811
             {"kind": "npc", "style": "elf", "name": "Odile"},
             "names.describe",
         ),
-        ("workbench/instant_npc/prefetch", {}, "workbench"),
+        ("workbench/instant_npc/prefetch", {}, "workbench.pool"),
         ("workbench/instant_npc/draw", {}, "workbench"),
     ],
 )
@@ -318,3 +330,10 @@ async def test_a_no_costs_the_merge_and_not_the_approval(db, campaign, refusing)
     refusing.answer = KeyError()
     with pytest.raises(policy.AddonUnavailable):
         await ai_use.allowed(db, campaign.id, "wiki.merge", config)
+
+
+def test_a_plan_isnt_called_a_tool():
+    from app.services import generation_service, prep_service
+
+    assert generation_service.feature_of(prep_service.PLAN_TOOL_ID) == "workbench.plan"
+    assert generation_service.feature_of("instant_npc") == "workbench"

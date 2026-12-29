@@ -328,7 +328,13 @@ async def run_workbench_tool(
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
     if tool.needs_llm:
-        await ai_use.ask(db, campaign_id, "workbench", llm_cfg, actor_id=user.id)
+        await ai_use.ask(
+            db,
+            campaign_id,
+            generation_service.feature_of(tool.tool_id),
+            llm_cfg,
+            actor_id=user.id,
+        )
 
     if tool.sync_allowed:
         # Fast, small-JSON tools run inline: create the row, execute, then flip
@@ -412,7 +418,7 @@ async def trigger_workbench_prefetch(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
-    await ai_use.ask(db, campaign_id, "workbench", llm_cfg, actor_id=_user.id)
+    await ai_use.ask(db, campaign_id, "workbench.pool", llm_cfg, actor_id=_user.id)
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
     await enqueue(prefetch_workbench_pool, str(campaign_id), tool_id)

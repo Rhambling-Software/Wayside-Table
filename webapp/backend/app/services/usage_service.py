@@ -78,6 +78,8 @@ FEATURE_LABELS: dict[str, str] = {
     "wiki.suggestions": "Suggested wiki updates",
     "wiki.summary": "A wiki page’s short summary",
     "workbench": "A Prep tool",
+    "workbench.plan": "A session’s plan",
+    "workbench.pool": "Prep ideas made ahead of time",
 }
 
 
