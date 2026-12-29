@@ -346,9 +346,9 @@ test.describe("J1 a GM's first campaign", () => {
       );
       await axe();
 
-      // And out of it the way the drawing leaves it: the first campaign.
-      await page.getByRole("link", { name: "Make the first campaign" }).press("Enter");
-      await page.waitForURL(/\/campaigns\/new$/);
+      // And out of it to Admin, where what was skipped waits (#1848).
+      await page.getByRole("link", { name: "Open Admin" }).press("Enter");
+      await page.waitForURL(/\/admin$/);
       await page.goto("/dashboard");
     }
 

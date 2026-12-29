@@ -91,7 +91,6 @@ function renderSetup(at = "/setup") {
         <Route path="/setup" element={<Setup />} />
         <Route path="/dashboard" element={<p>Home is here</p>} />
         <Route path="/admin" element={<p>Admin is here</p>} />
-        <Route path="/campaigns/new" element={<p>The new campaign page</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -542,6 +541,8 @@ describe("Ready", () => {
       await screen.findByText("Wayside Table is running, and nothing was left out."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/waiting in Admin/)).toBeNull();
+    // Whoever set the server up goes on as its administrator (#1848).
+    expect(screen.getByRole("link", { name: "Open Admin" })).toHaveAttribute("href", "/admin");
   });
 });
 

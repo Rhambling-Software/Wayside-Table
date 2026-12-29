@@ -977,8 +977,8 @@ function ReadyStep({ state, finish }) {
       )}
 
       <div className="row-wrap">
-        <Button variant="primary" href="/campaigns/new">
-          Make the first campaign
+        <Button variant="primary" href="/admin">
+          Open Admin
         </Button>
       </div>
     </>

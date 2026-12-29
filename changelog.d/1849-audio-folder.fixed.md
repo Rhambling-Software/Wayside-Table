@@ -1,0 +1,1 @@
+- **[repo] A server without the Discord bot can keep recordings and import content packs.** Their shared folder belonged to the wrong user unless the bot had started first. An empty folder is corrected when you update. (#1849)

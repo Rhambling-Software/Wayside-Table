@@ -82,6 +82,12 @@ RUN mkdir -p /app/backups && chown -R appuser:appuser /app/backups
 # with PermissionError on a fresh install (existing volumes are unaffected).
 RUN mkdir -p /app/media && chown appuser:appuser /app/media
 
+# The `audio_temp` volume. An empty named volume takes the owner of this path in
+# the image that mounts it, so both this image and the bot's must have it. With
+# only the bot's, a server without a bot got a folder of root's (#1849),
+# and could keep no recording and import no content pack.
+RUN mkdir -p /tmp/questboard-audio && chown appuser:appuser /tmp/questboard-audio
+
 EXPOSE 8000
 
 
@@ -265,17 +271,6 @@ COPY --chmod=0755 webapp/postgres/init.sh /docker-entrypoint-initdb.d/init.sh
 FROM backend-prod AS e2e-fakes
 
 COPY webapp/frontend/e2e/ /e2e/
-
-# The seed plays the bot for J5's recording: it writes WAVs into the shared
-# `audio_temp` volume, which the backend and worker mount at this path too. An
-# empty named volume takes the owner of the path in the image of the container
-# mounting it, which is why the bot's image creates the directory (`bot-base`
-# above). The backend's image has no such path, so in a stack with no bot the
-# volume is root's and the seed, as appuser, could not write to it. Same uid as
-# the backend's appuser: both come from `backend-base`.
-USER root
-RUN mkdir -p /tmp/questboard-audio && chown appuser:appuser /tmp/questboard-audio
-USER appuser
 
 
 # The suite. Browsers come from the base image, so `npm ci` must not fetch its
