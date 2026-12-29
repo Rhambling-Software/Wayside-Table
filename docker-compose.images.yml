@@ -16,31 +16,31 @@
 
 services:
   migrate:
-    image: git.rhoving.com/rbrooks/wayside-table-backend:5.6.0
+    image: git.rhoving.com/rbrooks/wayside-table-backend:6.0.0-rc1
     build: !reset null
     pull_policy: missing
 
   backend:
-    image: git.rhoving.com/rbrooks/wayside-table-backend:5.6.0
+    image: git.rhoving.com/rbrooks/wayside-table-backend:6.0.0-rc1
     build: !reset null
     pull_policy: missing
 
   worker:
-    image: git.rhoving.com/rbrooks/wayside-table-backend:5.6.0
+    image: git.rhoving.com/rbrooks/wayside-table-backend:6.0.0-rc1
     build: !reset null
     pull_policy: missing
 
   beat:
-    image: git.rhoving.com/rbrooks/wayside-table-backend:5.6.0
+    image: git.rhoving.com/rbrooks/wayside-table-backend:6.0.0-rc1
     build: !reset null
     pull_policy: missing
 
   frontend:
-    image: git.rhoving.com/rbrooks/wayside-table-frontend:5.6.0
+    image: git.rhoving.com/rbrooks/wayside-table-frontend:6.0.0-rc1
     build: !reset null
     pull_policy: missing
 
   bot:
-    image: git.rhoving.com/rbrooks/wayside-table-bot:5.6.0
+    image: git.rhoving.com/rbrooks/wayside-table-bot:6.0.0-rc1
     build: !reset null
     pull_policy: missing
