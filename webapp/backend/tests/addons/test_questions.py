@@ -300,7 +300,8 @@ async def test_discords_start_is_asked_before_capture_only(
     url = f"/api/bot/sessions/{confirmed_session.id}/recording-started"
     asked.answer = NO
     refused(await bot_client.post(f"{url}?dry_run=true", json={"guild_id": "g1"}))
-    assert [(q.kind, q.actor_id) for q in asked] == [("recording.start", None)]
+    about = [(q.kind, q.actor_id, q.session_id) for q in asked]
+    assert about == [("recording.start", None, confirmed_session.id)]
     # The bot is already recording by the time it makes the second call.
     resp = await bot_client.post(url, json={"guild_id": "g1"})
     assert resp.status_code == 200, resp.text

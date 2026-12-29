@@ -1,6 +1,7 @@
 """Every use of a campaign's AI is asked about first (#1143, step 2)."""
 
 import ast
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -9,7 +10,9 @@ import pytest
 
 from app.addons import policy
 from app.addons.policy import Question
+from app.models.room_recording import RoomRecordingPart
 from app.models.session import AudioProcessingStatus, LoreGenerationStatus, Session
+from app.models.session_usage import SessionUsage
 from app.services import ai_failure, ai_use, settings_service
 from app.tasks.llm_task import LlmPolicy, llm_task
 from tests.addons.test_questions import NO, asked, refused  # noqa: F401 - fixture
@@ -119,6 +122,73 @@ async def test_what_is_asked(db, campaign, gm_user, asked, own):  # noqa: F811
             own_keys=own,
         )
     ]
+
+
+async def _about(db, session, asked, seconds=None):  # noqa: F811
+    config = SimpleNamespace(campaign_address=False)
+    await ai_use.ask(
+        db,
+        session.campaign_id,
+        "recording.summary",
+        config,
+        recording=session,
+        seconds=seconds,
+    )
+    question = asked.pop()
+    assert question.session_id == session.id
+    return question.audio_seconds, question.begun
+
+
+async def _ran(db, session, *, status="succeeded", llm_calls):
+    now = datetime.now(timezone.utc)
+    row = SessionUsage(
+        campaign_id=session.campaign_id,
+        session_id=session.id,
+        started_at=now,
+        finished_at=now,
+        status=status,
+        llm_calls=llm_calls,
+    )
+    db.add(row)
+    await db.flush()
+
+
+async def test_a_live_recording_is_promised_its_first_summary(
+    db,
+    confirmed_session,
+    asked,  # noqa: F811
+):
+    session = confirmed_session
+    assert await _about(db, session, asked) == (None, True)
+    session.recorded_seconds = 7200
+    await _ran(db, session, status="failed", llm_calls=3)
+    await _ran(db, session, llm_calls=0)  # transcribed, and no more
+    assert await _about(db, session, asked) == (7200, True)
+    assert await _about(db, session, asked, 7100) == (7100, True)
+    await _ran(db, session, llm_calls=4)
+    assert await _about(db, session, asked) == (7200, False)
+
+
+@pytest.mark.parametrize(("kind", "begun"), [("mic", True), ("file", False)])
+async def test_an_uploaded_recording_was_promised_nothing(
+    db,
+    confirmed_session,
+    gm_user,
+    asked,  # noqa: F811
+    kind,
+    begun,
+):
+    confirmed_session.recording_source = "room"
+    part = RoomRecordingPart(
+        session_id=confirmed_session.id,
+        seq=0,
+        kind=kind,
+        content_type="audio/webm",
+        created_by_id=gm_user.id,
+    )
+    db.add(part)
+    await db.flush()
+    assert await _about(db, confirmed_session, asked) == (None, begun)
 
 
 async def test_no_model_is_no_question(db, campaign, asked):  # noqa: F811

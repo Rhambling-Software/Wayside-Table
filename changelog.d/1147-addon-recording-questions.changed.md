@@ -1,0 +1,1 @@
+- **[webapp] An add-on is told which recording a question is about.** It gets the session, the length, and whether it was recorded live and has no summary yet, so a recording that was allowed to start always finishes. It can also list who owns a campaign. A server without an add-on is unchanged. (#1147)

@@ -75,6 +75,18 @@ async def accounts(
     return {user.id: _account(user) for user in rows}
 
 
+async def campaign_owners(db: AsyncSession) -> list[uuid.UUID]:
+    """Everyone who owns a campaign that isn't in the trash."""
+    rows = await db.scalars(
+        select(Campaign.owner_id)
+        .join(User, User.id == Campaign.owner_id)
+        .where(Campaign.deleted_at.is_(None), User.is_system.is_(False))
+        .distinct()
+        .order_by(Campaign.owner_id)
+    )
+    return list(rows)
+
+
 async def find_accounts(
     db: AsyncSession, text: str, limit: int = 20
 ) -> list[AccountFacts]:

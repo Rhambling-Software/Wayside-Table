@@ -1701,6 +1701,7 @@ async def bot_recording_started(
             policy.Question(
                 "recording.start",
                 campaign_id=session.campaign_id,
+                session_id=session_id,
                 owner_id=campaign.owner_id if campaign else None,
             )
         )

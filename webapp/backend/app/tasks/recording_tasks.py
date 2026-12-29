@@ -725,11 +725,16 @@ def process_audio(
                     # Both before anything is sent. With a transcript already
                     # made by this run, the work has started and finishes (D420);
                     # a GM's Try again was asked about at the button.
+                    about = {"recording": session, "seconds": duration_seconds}
                     await ai_use.ask(
-                        db, session.campaign_id, "recording.transcript", whisper_cfg
+                        db,
+                        session.campaign_id,
+                        "recording.transcript",
+                        whisper_cfg,
+                        **about,
                     )
                     await ai_use.ask(
-                        db, session.campaign_id, "recording.summary", llm_cfg
+                        db, session.campaign_id, "recording.summary", llm_cfg, **about
                     )
 
                 async def _publish(**made) -> None:

@@ -15,9 +15,13 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.addons import loader, policy
+from app.models.room_recording import RoomRecordingPart
+from app.models.session import Session
+from app.models.session_usage import SessionUsage
 
 #: What the AI is used for. An add-on sees these, so one is never renamed.
 Feature = Literal[
@@ -46,10 +50,13 @@ async def ask(
     config,
     *,
     actor_id: uuid.UUID | None = None,
+    recording: Session | None = None,
+    seconds: int | None = None,
 ) -> None:
     """Raise :class:`policy.AddonRefused` or :class:`policy.AddonUnavailable`
     unless *config*, the model that was picked, may be used. No model is no
-    question: the caller has its own words for that."""
+    question: the caller has its own words for that. *recording* is the session
+    whose recording it reads, *seconds* long."""
     if loader.current() is None or config is None or campaign_id is None:
         return
     await policy.require_for(
@@ -59,7 +66,34 @@ async def ask(
         actor_id=actor_id,
         feature=feature,
         own_keys=bool(config.campaign_address),
+        **(await _about(db, recording, seconds) if recording is not None else {}),
     )
+
+
+async def _about(db: AsyncSession, session: Session, seconds: int | None) -> dict:
+    return {
+        "session_id": session.id,
+        "audio_seconds": seconds or session.recorded_seconds,
+        "begun": await _begun(db, session),
+    }
+
+
+async def _begun(db: AsyncSession, session: Session) -> bool:
+    """Recorded live, and never summarized. Only a recording's own runs carry
+    its session, and one that only transcribed made no summary."""
+    made = select(SessionUsage.id).where(
+        SessionUsage.session_id == session.id,
+        SessionUsage.status == "succeeded",
+        SessionUsage.llm_calls > 0,
+    )
+    if await db.scalar(select(exists(made))):
+        return False
+    if session.recording_source != "room":
+        return True
+    live = select(RoomRecordingPart.id).where(
+        RoomRecordingPart.session_id == session.id, RoomRecordingPart.kind == "mic"
+    )
+    return bool(await db.scalar(select(exists(live))))
 
 
 async def allowed(
@@ -80,6 +114,8 @@ async def button(
     *,
     actor_id: uuid.UUID | None,
     model: Literal["llm", "whisper"] = "llm",
+    recording: Session | None = None,
+    seconds: int | None = None,
 ) -> None:
     """Ask as someone presses the button, for work a worker will do."""
     if loader.current() is None:
@@ -92,20 +128,30 @@ async def button(
         else settings_service.get_whisper_config
     )
     config = await pick(db, campaign_id=campaign_id)
-    await ask(db, campaign_id, feature, config, actor_id=actor_id)
+    await ask(
+        db,
+        campaign_id,
+        feature,
+        config,
+        actor_id=actor_id,
+        recording=recording,
+        seconds=seconds,
+    )
 
 
 async def recording_button(
     db: AsyncSession,
-    campaign_id: uuid.UUID,
+    session: Session,
     *,
     actor_id: uuid.UUID | None,
     transcribe: bool = True,
+    seconds: int | None = None,
 ) -> None:
     """:func:`button` for a recording: what will read it, then what will write
     its summary."""
+    about = {"actor_id": actor_id, "recording": session, "seconds": seconds}
     if transcribe:
         await button(
-            db, campaign_id, "recording.transcript", actor_id=actor_id, model="whisper"
+            db, session.campaign_id, "recording.transcript", model="whisper", **about
         )
-    await button(db, campaign_id, "recording.summary", actor_id=actor_id)
+    await button(db, session.campaign_id, "recording.summary", **about)

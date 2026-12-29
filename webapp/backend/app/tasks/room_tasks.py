@@ -135,7 +135,11 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                     "Whisper endpoint not configured. Set it in Admin → AI models."
                 )
             await ai_use.ask(
-                db, session.campaign_id, "recording.transcript", whisper_cfg
+                db,
+                session.campaign_id,
+                "recording.transcript",
+                whisper_cfg,
+                recording=session,
             )
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
 
@@ -571,7 +575,13 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
                 raise RuntimeError(
                     "LLM endpoint not configured. Set it in Admin → AI models."
                 )
-            await ai_use.ask(db, session.campaign_id, "recording.summary", llm_cfg)
+            await ai_use.ask(
+                db,
+                session.campaign_id,
+                "recording.summary",
+                llm_cfg,
+                recording=session,
+            )
             llm_identity = resolve_llm_identity(llm_cfg)
 
             voices = await rr.list_voices(db, session.id)

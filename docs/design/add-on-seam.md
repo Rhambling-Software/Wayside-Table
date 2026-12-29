@@ -47,6 +47,12 @@ several jobs is asked about once, in the first. A recording is asked about for
 both its models before its audio is sent anywhere. An extra nobody pressed a
 button for (a page's short summary, suggested facts) is left out on a no.
 
+**About a recording,** `recording.start` and `ai.run` also carry its session, and
+`ai.run` how long it is once that is known. `begun` says that it was recorded
+live, after `recording.start` was a yes, and has no summary yet. An add-on that
+says no then breaks a promise (D420). An uploaded file, and a recording processed
+again, aren't `begun`.
+
 **Two at once.** `campaign.activate` holds a lock for the owner, and
 `campaign.join` one for the campaign, until the change is saved. Otherwise two
 at once would each be told there is room for one more. The second waits up to 2
@@ -184,6 +190,7 @@ an add-on answers yes to a question it doesn't know.
   never its tables. A list of what those are is part of the version. Besides the
   session and read-only campaigns (section 2), they are (`app/addons/facts.py`):
   - `accounts`, `find_accounts`: a name, an address and a timezone.
+  - `campaign_owners`: the ids of everyone who owns a campaign.
   - `campaigns`: by owner or by id. Names, states, GMs and when one was last played.
   - `trash_campaign`: moves one to the trash, as its owner would.
   - `send_email`: one plain email to one person, in the app's own template.

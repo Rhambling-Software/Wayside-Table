@@ -109,3 +109,9 @@ async def test_a_server_without_email_says_it_sent_nothing(db, player_user):
     player_user.sign_in_email = "wes@example.com"
     await db.commit()
     assert not await _send(db, player_user.id)
+
+
+async def test_who_owns_a_campaign(db, campaign, player_user):
+    assert await api.campaign_owners(db) == [campaign.owner_id]
+    await api.trash_campaign(db, campaign.id)
+    assert await api.campaign_owners(db) == []

@@ -167,7 +167,11 @@ async def create_part(
         await campaign_access.refuse(db, session.campaign_id)
     if not begun:
         await policy.require_for(
-            db, "recording.start", session.campaign_id, actor_id=user.id
+            db,
+            "recording.start",
+            session.campaign_id,
+            actor_id=user.id,
+            session_id=session.id,
         )
     part = RoomRecordingPart(
         session_id=session.id,

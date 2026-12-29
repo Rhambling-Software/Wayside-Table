@@ -59,6 +59,13 @@ class Question:
     #: ``ai.run``: which feature, and whether the campaign's own AI keys pay.
     feature: str | None = None
     own_keys: bool | None = None
+    #: ``recording.start``, and ``ai.run`` for a recording or its summary.
+    session_id: uuid.UUID | None = None
+    #: ``ai.run`` for a recording: how long it is. None if that isn't known yet.
+    audio_seconds: int | None = None
+    #: ``ai.run`` for a recording: it was made live, after ``recording.start``
+    #: was a yes, and has no summary yet. A no would break a promise (D420).
+    begun: bool = False
     #: ``file.store``: how many bytes.
     size: int | None = None
 

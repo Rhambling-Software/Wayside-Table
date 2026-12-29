@@ -2690,6 +2690,7 @@ async def session_record_start(
         policy.Question(
             "recording.start",
             campaign_id=campaign.id,
+            session_id=session_id,
             owner_id=campaign.owner_id,
             actor_id=current_user.id,
         )

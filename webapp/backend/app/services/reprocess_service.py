@@ -127,9 +127,11 @@ async def start(
         )
     except ValueError:
         raise ValueError(FILES_MISSING) from None
-    await ai_use.recording_button(db, session.campaign_id, actor_id=actor_id)
-
     duration_seconds = _recording_length(session, audio_path)
+    await ai_use.recording_button(
+        db, session, actor_id=actor_id, seconds=duration_seconds
+    )
+
     previous = snapshot(session)
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
@@ -315,9 +317,7 @@ async def retry(
             enqueue,
             **({"from_transcript": True} if resume else {}),
         )
-    await ai_use.recording_button(
-        db, session.campaign_id, actor_id=actor_id, transcribe=not resume
-    )
+    await ai_use.recording_button(db, session, actor_id=actor_id, transcribe=not resume)
 
     previous = snapshot(session)
     session.audio_processing_status = AudioProcessingStatus.processing
