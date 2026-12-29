@@ -166,3 +166,30 @@ async def recording_button(
             db, session.campaign_id, "recording.transcript", model="whisper", **about
         )
     await button(db, session.campaign_id, "recording.summary", **about)
+
+
+async def recording_start(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID | None = None,
+    session_id: uuid.UUID | None = None,
+) -> None:
+    """Ask before a recording starts (``recording.start``). ``own_keys`` says
+    that none of its AI is this server's."""
+    if loader.current() is None:
+        return
+    from app.services import settings_service
+
+    models = (
+        await settings_service.get_whisper_config(db, campaign_id=campaign_id),
+        await settings_service.get_llm_config(db, campaign_id=campaign_id),
+    )
+    await policy.require_for(
+        db,
+        "recording.start",
+        campaign_id,
+        actor_id=actor_id,
+        session_id=session_id,
+        own_keys=all(model is None or model.campaign_address for model in models),
+    )

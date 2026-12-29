@@ -56,7 +56,8 @@ class Question:
     actor_id: uuid.UUID | None = None
     #: ``campaign.join``: who would become a member.
     person_id: uuid.UUID | None = None
-    #: ``ai.run``: which feature, and whether the campaign's own AI keys pay.
+    #: ``ai.run``: which feature, and whether the campaign's own AI keys pay. Also
+    #: for ``recording.start``: whether they pay for all of it.
     feature: str | None = None
     own_keys: bool | None = None
     #: ``recording.start``, and ``ai.run`` for a recording or its summary.

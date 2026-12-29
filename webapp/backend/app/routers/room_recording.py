@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.addons import policy
+from app.services import ai_use
 from app.auth.dependencies import get_current_user, get_session_for_gm
 from app.database import get_db
 from app.enqueue import enqueue
@@ -166,9 +166,8 @@ async def create_part(
     if read_only and not any(at < read_only for at in begun):
         await campaign_access.refuse(db, session.campaign_id)
     if not begun:
-        await policy.require_for(
+        await ai_use.recording_start(
             db,
-            "recording.start",
             session.campaign_id,
             actor_id=user.id,
             session_id=session.id,

@@ -48,7 +48,9 @@ both its models before its audio is sent anywhere. An extra nobody pressed a
 button for (a page's short summary, suggested facts) is left out on a no.
 
 **About a recording,** `recording.start` and `ai.run` also carry its session, and
-`ai.run` how long it is once that is known. `begun` says that it was recorded
+`ai.run` how long it is once that is known. `recording.start` also says
+whether the campaign's own AI keys pay for all of it. "Test the bot" has no
+session. `begun` says that it was recorded
 live, after `recording.start` was a yes, and has no summary yet. An add-on that
 says no then breaks a promise (D420). A recording with an uploaded file in it, and
 one processed again, aren't `begun`.
@@ -131,7 +133,7 @@ read-only ends, a GM is warned again before a recording that was due is deleted.
 | Event | When |
 |---|---|
 | `campaign.created`, `.archived`, `.unarchived`, `.trashed`, `.untrashed`, `.deleted`, `.owner_changed` | After each |
-| `usage.recorded` | A `session_usage` row was written |
+| `usage.recorded` | A `session_usage` row was written. `recording_seconds` is how long the session ran; its audio figures add up every speaker |
 | `account.created`, `account.deleted` | After each |
 
 Events are written to an `addon_events` table in the same transaction as the

@@ -31,6 +31,7 @@ UNASKED = {
     ("services/capability_service.py", "describe_llm"): "says what it can do",
     ("services/settings_service.py", "require_llm_config"): "the picker itself",
     ("services/sheet_convert.py", "offer"): "says whether there is a model",
+    ("services/ai_use.py", "recording_start"): "asks recording.start",
     # Asked by whoever calls it.
     ("routers/lore.py", "approve_lore_entry"): "approve_lore_proposal asks",
     ("services/sheet_convert.py", "_ask"): "draft asks",
@@ -337,3 +338,32 @@ def test_a_plan_isnt_called_a_tool():
 
     assert generation_service.feature_of(prep_service.PLAN_TOOL_ID) == "workbench.plan"
     assert generation_service.feature_of("instant_npc") == "workbench"
+
+
+@pytest.mark.parametrize(
+    ("whisper", "llm", "own"),
+    [(True, True, True), (True, None, True), (True, False, False), (None, None, True)],
+)
+async def test_a_start_says_whether_the_campaign_pays_for_it_all(
+    db,
+    confirmed_session,
+    asked,  # noqa: F811
+    whisper,
+    llm,
+    own,
+):
+    def config(owned):
+        return None if owned is None else SimpleNamespace(campaign_address=owned)
+
+    with (
+        patch.object(
+            settings_service, "get_whisper_config", return_value=config(whisper)
+        ),
+        patch.object(settings_service, "get_llm_config", return_value=config(llm)),
+    ):
+        await ai_use.recording_start(
+            db, confirmed_session.campaign_id, session_id=confirmed_session.id
+        )
+    (question,) = asked
+    assert (question.kind, question.own_keys) == ("recording.start", own)
+    assert question.session_id == confirmed_session.id

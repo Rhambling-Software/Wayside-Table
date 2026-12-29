@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.addons import loader
 from app.models.addon_event import AddonEvent
 from app.models.campaign import Campaign
+from app.models.session import Session
 from app.models.session_usage import SessionUsage
 from app.models.user import User
 
@@ -142,6 +143,12 @@ def _usage_recorded(_mapper, connection, row: SessionUsage) -> None:
         "succeeded": row.status == "succeeded",
         "started_at": row.started_at.isoformat(),
         "finished_at": row.finished_at.isoformat(),
+        # How long the session ran. The audio figures below add up its speakers.
+        "recording_seconds": connection.scalar(
+            select(Session.recorded_seconds).where(Session.id == row.session_id)
+        )
+        if row.session_id
+        else None,
     }
     data |= {
         name: getattr(row, name)

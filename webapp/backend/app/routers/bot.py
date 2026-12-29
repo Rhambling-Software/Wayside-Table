@@ -17,7 +17,6 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import ai_use, usage_service
-from app.addons import policy
 from app.enqueue import enqueue
 from app.auth.dependencies import require_bot_auth
 from app.database import get_db
@@ -1697,14 +1696,7 @@ async def bot_recording_started(
         await campaign_access.refuse(db, session.campaign_id, status.HTTP_409_CONFLICT)
         # Only here, before capture. The second call comes once the bot is
         # recording, and nothing an add-on says stops that (D420).
-        await policy.require(
-            policy.Question(
-                "recording.start",
-                campaign_id=session.campaign_id,
-                session_id=session_id,
-                owner_id=campaign.owner_id if campaign else None,
-            )
-        )
+        await ai_use.recording_start(db, session.campaign_id, session_id=session_id)
         return RecordingStartedResponse(
             session_id=session_id,
             status=session.status,

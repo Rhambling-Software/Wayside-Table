@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from app.addons import Addon, events, loader
 from app.models.addon_event import AddonEvent
 from app.models.campaign import Campaign
+from app.models.session_usage import SessionUsage
 from app.models.user import User
 from app.services import account_deletion_service, campaign_service, usage_service
 from app.services.usage_meter import UsageMeter
@@ -154,6 +155,26 @@ async def test_usage(db, campaign, told):
     }
     assert wanted.items() <= event.data.items()
     assert Decimal(event.data["llm_cost_usd"]) == row.llm_cost_usd
+
+
+async def test_a_recordings_length_isnt_its_speakers_added_up(
+    db, confirmed_session, told
+):
+    confirmed_session.recorded_seconds = 10_800
+    now = datetime.now(timezone.utc)
+    row = SessionUsage(
+        campaign_id=confirmed_session.campaign_id,
+        session_id=confirmed_session.id,
+        started_at=now,
+        finished_at=now,
+        status="succeeded",
+        audio_seconds_submitted=54_000.0,
+    )
+    db.add(row)
+    await db.flush()
+    event = (await written(db))[-1]
+    assert event.data["recording_seconds"] == 10_800
+    assert event.data["audio_seconds_submitted"] == 54_000.0
 
 
 # ── Handing over ─────────────────────────────────────────────────────────────

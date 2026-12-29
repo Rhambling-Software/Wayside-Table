@@ -18,7 +18,6 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import ai_use
-from app.addons import policy
 from app.enqueue import enqueue
 from app.auth.dependencies import (
     get_current_user,
@@ -2686,14 +2685,8 @@ async def session_record_start(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No bot URL is set. An admin sets it in Admin → Discord.",
         )
-    await policy.require(
-        policy.Question(
-            "recording.start",
-            campaign_id=campaign.id,
-            session_id=session_id,
-            owner_id=campaign.owner_id,
-            actor_id=current_user.id,
-        )
+    await ai_use.recording_start(
+        db, campaign.id, actor_id=current_user.id, session_id=session_id
     )
 
     # The campaign's channel, only if it has one (#839). This used to send "0"
