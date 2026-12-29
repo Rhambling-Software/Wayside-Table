@@ -38,6 +38,8 @@ import {
   ImportFields,
   ImportUnderWay,
 } from "../components/ImportCampaignForm.jsx";
+import AddonNotices from "../components/AddonNotices.jsx";
+import { useAddonNotices } from "../hooks/useAddonNotices.js";
 import { useCampaignImport } from "../components/useCampaignImport.js";
 import { StartFromThisDialog } from "../components/StartFromThisDialog.jsx";
 import "./NewCampaign.css";
@@ -198,6 +200,7 @@ export default function NewCampaign() {
   const navigate = useNavigate();
   // What the person chose; until they choose, a blank campaign, or the
   // import they left this page with still under way (#1054).
+  const notices = useAddonNotices("new-campaign");
   const [chosenStart, setStart] = useState(null);
   const [name, setName] = useState("");
   const [systemId, setSystemId] = useState(FREE_TEXT);
@@ -303,6 +306,7 @@ export default function NewCampaign() {
     if (!name.trim()) return "Give the campaign a name.";
     return undefined;
   })();
+  const blocked = notices.find((notice) => notice.blocks)?.title;
 
   const gamePicker = (
     <GameSystemPicker
@@ -421,9 +425,10 @@ export default function NewCampaign() {
           </Banner>
         )}
 
+        {!imported && !reading && <AddonNotices notices={notices} />}
         {!imported && !reading && (
           <FormActions>
-            <Button type="submit" size="lg" variant="primary" busy={busy} why={why}>
+            <Button type="submit" size="lg" variant="primary" busy={busy} why={blocked ?? why}>
               {busy ? busyLabel : submitLabel}
             </Button>
             <Button

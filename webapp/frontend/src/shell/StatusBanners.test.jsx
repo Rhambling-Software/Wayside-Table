@@ -75,4 +75,13 @@ describe("StatusBanners", () => {
     const { container } = render(<StatusBanners />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("says an add-on's words in place of the reason, for whoever they are for (#1145)", () => {
+    const reason = "This campaign is read-only.";
+    const { rerender } = render(<StatusBanners readOnlyReason={reason} />);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    rerender(<StatusBanners readOnlyReason={reason} notices={[{ kind: "warn", title: "Yours to fix" }]} />);
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    expect(screen.getByText("Yours to fix")).toBeInTheDocument();
+  });
 });

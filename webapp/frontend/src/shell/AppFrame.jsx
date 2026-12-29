@@ -44,6 +44,7 @@ import {
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { addonHref, useAddon } from "../hooks/useAddon.js";
+import { AddonNoticesContext, useAddonNotices } from "../hooks/useAddonNotices.js";
 import { useTheme } from "../hooks/useTheme.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { useActiveCampaignId, useActiveSession, useActiveSheet } from "../components/CampaignContext.jsx";
@@ -660,7 +661,7 @@ export default function AppFrame() {
   const needs = useNeedsCount(pathname);
   const talk = useTalkCounts(campaignId, pathname);
   const version = useVersion();
-  const { pages: addonPages } = useAddon();
+  const { pages: addonPages, notices: addonSpeaks } = useAddon();
 
   const [sheet, setSheet] = useState(false);
   // The bar has three popovers and only one of them may be open at a time, so
@@ -708,6 +709,10 @@ export default function AppFrame() {
     () => campaigns.find((c) => c.id === campaignId) ?? null,
     [campaigns, campaignId],
   );
+  const campaignNotices = useAddonNotices(campaign && `campaign/${campaign.id}`, {
+    asks: addonSpeaks, // the frame is outside the context it gives its pages
+    changed: campaign?.read_only_reason,
+  });
   const gm = campaign?.my_role === "gm";
   const wikiWaiting = useWikiWaiting(gm ? campaignId : null);
 
@@ -916,6 +921,7 @@ export default function AppFrame() {
         pathname={pathname}
         liveSessionId={live?.session?.id}
         readOnlyReason={campaign?.read_only_reason}
+        notices={campaignNotices}
       />
 
       <Book
@@ -949,7 +955,9 @@ export default function AppFrame() {
             against their own type rules, and they keep the background the
             layout div this replaced used to give them. */}
         <div className="qb-legacy flex flex-col bg-white text-gray-900 dark:bg-gray-950 dark:text-white">
-          <Outlet />
+          <AddonNoticesContext value={addonSpeaks}>
+            <Outlet />
+          </AddonNoticesContext>
         </div>
       </Book>
 

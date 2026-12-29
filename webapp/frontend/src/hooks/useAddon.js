@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { fetchAddon } from "../api/addon.js";
 
-const NONE = { pages: [], script: null, style: null };
+const NONE = { pages: [], script: null, style: null, notices: false };
 
 export const addonHref = (page) => `/addon/${page.path}`;
 

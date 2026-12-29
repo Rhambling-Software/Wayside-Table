@@ -48,6 +48,8 @@ import {
   Toggle,
   useAsync,
 } from "../ui/index.js";
+import AddonNotices from "../components/AddonNotices.jsx";
+import { useAddonNotices } from "../hooks/useAddonNotices.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useFirstRunOffer } from "../firstRun.js";
 import { fetchAttention, fetchHome } from "../api/users.js";
@@ -726,6 +728,7 @@ export default function Home() {
   // Kept while it is asked for again, so the list, and the control that was
   // just pressed in it, stay on the page (#1761).
   const home = useAsync(fetchHome, { immediate: true, keep: true });
+  const notices = useAddonNotices("home");
   const attention = useAsync(fetchAttention, { immediate: true });
   const wish = useAsync(fetchStarWish, { immediate: true });
 
@@ -803,6 +806,7 @@ export default function Home() {
           {HOME}
         </h1>
       )}
+      <AddonNotices notices={notices} />
       <SectionBoundary name={NEEDS_YOU}>
         <NeedsYou
           items={items}

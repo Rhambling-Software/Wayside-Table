@@ -164,7 +164,7 @@ each. Self-hosters gain complete figures in Admin → AI usage & speed.
 | `routers` | Mounted under `/api/addon/` |
 | `task_modules`, `beat_schedule` | Added to Celery; names must start `addon.` |
 | `migrations` | Folder of its own Alembic history |
-| `pages` | See section 6 |
+| `pages`, `notices` | See section 6 |
 
 `QB_ENTITLEMENTS_PROVIDER` goes away with the code that reads it.
 
@@ -181,7 +181,12 @@ an add-on answers yes to a question it doesn't know.
   can't block a deletion. It clears its own rows on `campaign.deleted` and
   `account.deleted`.
 - It reads the app only through a small set of functions in `app/addons/api.py`,
-  never its tables. A list of what those are is part of the version.
+  never its tables. A list of what those are is part of the version. Besides the
+  session and read-only campaigns (section 2), they are (`app/addons/facts.py`):
+  - `accounts`, `find_accounts`: a name, an address and a timezone.
+  - `campaigns`: by owner or by id. Names, states, GMs and when one was last played.
+  - `trash_campaign`: moves one to the trash, as its owner would.
+  - `send_email`: one plain email to one person, in the app's own template.
 - Backups and restores already cover the whole database, so they include it.
 
 ## 6. Its pages
@@ -204,6 +209,12 @@ app asks `GET /api/addon` what to show:
   pages match without sharing code.
 - It comes from the same address, so the content security policy doesn't change.
 - With no add-on, `GET /api/addon` answers `{"pages": []}` and nothing is drawn.
+- **Notices.** An add-on can say a line on four of the app's own pages: Home, a
+  campaign, New campaign, and the dialog that deletes an account
+  (`app/addons/notices.py`). Each is written for the person looking. On a
+  campaign it is shown in place of `read_only_reason`. One that fails or takes
+  over 2 seconds is left out. On New campaign a notice can make the button wait;
+  what refuses is still the add-on's `policy`.
 - If the script fails, that page says so. The rest of the app is unaffected.
 
 The alternative was building a second frontend image with the pages compiled in.

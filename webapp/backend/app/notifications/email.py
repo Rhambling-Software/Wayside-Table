@@ -338,6 +338,18 @@ class EmailNotificationBackend:
         the change is made by then."""
         self._send_account_email(smtp, to_address, email, context="Account notice")
 
+    def send_addon_email(
+        self,
+        smtp: "SmtpConfig",  # noqa: F821
+        to_address: str,
+        email: tuple[str, str, str],
+    ) -> None:
+        """An email an add-on wrote (``app.addons.facts``). Raises if it can't
+        be sent, so the add-on's job can try again."""
+        self._send_account_email(
+            smtp, to_address, email, context="Add-on email", raise_on_failure=True
+        )
+
     def _send_account_email(
         self,
         smtp: "SmtpConfig",  # noqa: F821

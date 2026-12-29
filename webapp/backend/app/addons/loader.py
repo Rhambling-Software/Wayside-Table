@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from fastapi import APIRouter, FastAPI
 
     from app.addons.events import Listener
+    from app.addons.notices import Notices
     from app.addons.policy import Policy
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,8 @@ class Addon:
     migrations: Path | None = None
     #: What it adds to the account menu and to Admin (``app.addons.pages``).
     pages: Pages | None = None
+    #: What it says on the app's own pages (``app.addons.notices``).
+    notices: Notices | None = None
 
 
 @lru_cache(maxsize=1)

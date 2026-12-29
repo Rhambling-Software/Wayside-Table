@@ -18,6 +18,7 @@
 
 import { useEffect, useState } from "react";
 import { Banner, Button } from "../ui/index.js";
+import AddonNotices from "../components/AddonNotices.jsx";
 import { useOnline } from "../hooks/useOnline.js";
 import { useAppUpdate } from "../pwaUpdate.js";
 import { hasTypedText, hasUnsavedWork } from "../hooks/unsavedWork.js";
@@ -41,13 +42,13 @@ function useJustUpdated() {
   return shown;
 }
 
-export function StatusBanners({ className, pathname, liveSessionId, readOnlyReason }) {
+export function StatusBanners({ className, pathname, liveSessionId, readOnlyReason, notices = [] }) {
   const online = useOnline();
   const { ready, reload } = useAppUpdate();
   const { showBanner } = useAutoUpdate({ ready, apply: reload, pathname, liveSessionId });
   const justUpdated = useJustUpdated();
 
-  if (online && !showBanner && !justUpdated && !readOnlyReason) return null;
+  if (online && !showBanner && !justUpdated && !readOnlyReason && !notices.length) return null;
 
   return (
     <div className={className}>
@@ -57,7 +58,11 @@ export function StatusBanners({ className, pathname, liveSessionId, readOnlyReas
           screen.
         </Banner>
       )}
-      {readOnlyReason && <Banner kind="quiet" icon="lock" title={readOnlyReason} />}
+      {/* An add-on's own words for this person say more than the reason does. */}
+      {readOnlyReason && !notices.length && (
+        <Banner kind="quiet" icon="lock" title={readOnlyReason} />
+      )}
+      <AddonNotices notices={notices} />
       {justUpdated && <Banner kind="quiet" title="Wayside Table was updated" />}
       {showBanner && (
         <Banner

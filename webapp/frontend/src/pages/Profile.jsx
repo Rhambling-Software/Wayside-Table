@@ -51,6 +51,8 @@ import {
   useAsync,
   useLeaveGuard,
 } from "../ui/index.js";
+import AddonNotices from "../components/AddonNotices.jsx";
+import { useAddonNotices } from "../hooks/useAddonNotices.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { holdsAudio, useRecorderStatus } from "./session/recorderContext.js";
 import { deleteMe, signOutAndLeave, updateMe } from "../api/auth.js";
@@ -818,6 +820,7 @@ function DataSection({ displayName, load }) {
     }
   });
 
+  const notices = useAddonNotices(open ? "delete-account" : null);
   const gm = campaigns.filter((c) => c.my_role === "gm");
   const phrase = countPhrase(campaigns.length);
 
@@ -918,6 +921,7 @@ function DataSection({ displayName, load }) {
           busy={run.busy}
           onConfirm={() => run.run()}
         >
+          <AddonNotices notices={notices} />
           {failed && (
             <Banner
               kind="warn"

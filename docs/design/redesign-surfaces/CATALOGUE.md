@@ -3610,6 +3610,7 @@ _Today:_ WikiArticle version history
 | IS-577 | An add-on’s own pages (#1143, D420): rows in the account menu and the phone’s Contents, and a group in Admin | everyone; administrators for Admin’s | #1143; `AppFrame.jsx`, `useContents.js`, `AdminIndex.jsx`; `routers/addon.py` | only on a server with an add-on that has pages |
 | IS-578 | `/addon/*` (#1143, D420): the box the add-on draws in, with loading, “couldn’t load” and Try again | as the page’s slot | #1143; `Addon.jsx`; `app/addons/pages.py` | inside the app’s frame |
 | IS-579 | The link an add-on puts beside a refusal (#1143, D420) | whoever was refused | #1143; `refusalAction.js` | in `InlineError` and `Banner`, wherever the refusal is shown |
+| IS-580 | A line an add-on shows on one of the app’s pages, with a link (#1145) | the person it is written for | #1145; `AddonNotices.jsx`, `useAddonNotices.js` | at the top of Home and of a campaign (in place of its read-only line), above New campaign’s button, and in the dialog that deletes an account |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

@@ -39,6 +39,12 @@ const api = vi.hoisted(() => ({
   fetchGameSystems: vi.fn(),
   fetchCampaignSetup: vi.fn(),
   cloneCampaign: vi.fn(),
+  fetchAddon: vi.fn(),
+  fetchAddonNotices: vi.fn(),
+}));
+vi.mock("../api/addon.js", () => ({
+  fetchAddon: api.fetchAddon,
+  fetchAddonNotices: api.fetchAddonNotices,
 }));
 
 vi.mock("../hooks/useAuth.jsx", () => ({
@@ -115,6 +121,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   api.fetchHome.mockResolvedValue({ campaigns: [], archived: [], bin: [] });
+  api.fetchAddon.mockResolvedValue({ pages: [] });
   api.fetchAttention.mockResolvedValue({ items: [] });
   api.fetchStarWish.mockResolvedValue({ prompt: null });
   api.fetchCampaigns.mockResolvedValue([]);
@@ -203,6 +210,19 @@ describe("New campaign · from nothing", () => {
   it("will not create a campaign with no name, and says so", async () => {
     renderNew();
     expect(await screen.findByText("Give the campaign a name.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+    expect(api.createCampaign).not.toHaveBeenCalled();
+  });
+
+  it("waits, with an add-on's reason, when it says there is no room (#1145)", async () => {
+    api.fetchAddon.mockResolvedValue({ pages: [], notices: true });
+    api.fetchAddonNotices.mockResolvedValue([
+      { kind: "warn", title: "There’s no room", action: { label: "Make room", href: "/addon/a" }, blocks: true },
+    ]);
+    renderNew();
+    await userEvent.type(await screen.findByLabelText(/^Name/), "Hollow & Ash");
+    expect(await screen.findByRole("link", { name: "Make room" })).toHaveAttribute("href", "/addon/a");
+    expect(api.fetchAddonNotices).toHaveBeenCalledWith("new-campaign", expect.anything());
     await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
     expect(api.createCampaign).not.toHaveBeenCalled();
   });

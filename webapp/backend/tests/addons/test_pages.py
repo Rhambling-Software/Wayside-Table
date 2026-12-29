@@ -25,7 +25,7 @@ def addon(monkeypatch, folder):
     return addon
 
 
-NOTHING = {"pages": [], "script": None, "style": None}
+NOTHING = {"pages": [], "script": None, "style": None, "notices": False}
 
 
 async def test_a_server_without_an_add_on_has_no_pages(admin_client):

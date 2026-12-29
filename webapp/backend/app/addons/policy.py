@@ -71,6 +71,12 @@ class Action:
     href: str
 
 
+def is_path(href: str) -> bool:
+    """An add-on's link never leaves the server. A browser drops tabs and line
+    breaks and reads a backslash as a slash."""
+    return bool(re.fullmatch(r"/(?!/)[^\s\\\x00-\x1f\x7f]*", href))
+
+
 @dataclass(frozen=True)
 class Refuse:
     #: A sentence for the person. The add-on writes it; the app adds nothing.
@@ -79,11 +85,7 @@ class Refuse:
 
     def as_answer(self) -> dict:
         body: dict = {"detail": self.detail, "code": REFUSED}
-        # Only a path here: an add-on's link never leaves the server. A browser
-        # drops tabs and line breaks and reads a backslash as a slash.
-        if self.action and re.fullmatch(
-            r"/(?!/)[^\s\\\x00-\x1f\x7f]*", self.action.href
-        ):
+        if self.action and is_path(self.action.href):
             body["action"] = {"label": self.action.label, "href": self.action.href}
         return body
 
