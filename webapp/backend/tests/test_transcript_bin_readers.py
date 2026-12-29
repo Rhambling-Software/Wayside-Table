@@ -66,6 +66,13 @@ TRANSCRIPT_READS = {
     ("retention.py", "never_sent"): "only whether there is any text",
     ("services/audio_files.py", "delete_trashed"): "only whether there is any text",
     ("routers/admin.py", "restore_audio"): "only whether there is any text",
+    # ── An administrator's support tools (#1396) ─────────────────────────────
+    ("services/reprocess_service.py", "summary_refusal"): (
+        "only whether there is any text; a binned one is refused before it"
+    ),
+    ("services/support_service.py", "_recording"): (
+        "only whether there is a transcript that processing again would replace"
+    ),
     # ── Named so that it is not loaded ───────────────────────────────────────
     ("routers/search.py", "_sessions"): "deferred: never loaded",
     ("routers/search.py", "_spoken"): "deferred: never loaded",
