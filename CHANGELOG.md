@@ -10,6 +10,116 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.6.0] — 2026-12-29
+
+The Hosted Groundwork. People can **sign in with a code by email or a passkey**,
+so a server no longer needs an identity provider. A wiki page's History shows
+**what each save changed**, compares any two versions and restores one. A server
+can also run **an add-on**, a separate package with its own pages and rules, and
+the unused plan and billing pages are gone.
+
+**6 migrations** (up to `a1435b2c3d4e`). They run by themselves.
+`BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from 5.5.0: `make
+backup-now`, then `git checkout v5.6.0`, `make migrate-safe` and `docker compose
+up -d`. Signing in stays as it is until you set `SIGN_IN` in `.env`: see "Signing
+in" in `docs/INTEGRATIONS.md`. Tried on the dev server as `5.6.0-rc1`.
+
+**Added**
+
+- **[webapp] A server add-on can be told what happens.** It hears when a campaign
+  or account is made, changed or deleted, and what each AI run used. A server
+  without an add-on writes nothing. (#1143)
+- **[webapp] A server can run one add-on,** a separately installed package named
+  in `QB_ADDON`, with its own routes, jobs and tables. Wayside Table comes with
+  none, and nothing changes without one. See `docs/OPERATIONS.md`, "Add-ons"
+  (#1143).
+- **[webapp] An add-on can have pages of its own.** They open inside Wayside Table,
+  from the account menu or from Admin, and a refusal can link to one. A server
+  without an add-on shows nothing new. (#1143)
+- **[webapp] An add-on can say no.** Wayside Table asks it before a campaign
+  becomes active, someone joins, a recording starts, AI is used, a file is
+  stored or an account is made, and shows its reason. If the add-on can't
+  answer, recording starts anyway. Nothing is asked without an add-on (#1143).
+- **[webapp] A server add-on can make a campaign read-only.** Its members can
+  still read it, export it, leave it, archive it and delete it. They can't change
+  it, and a line at the top says why. Meanwhile Wayside Table deletes none of its
+  recordings and doesn't empty its trash. A server without an add-on has no read-only campaigns. (#1143)
+- **[webapp] Admin → AI usage & speed counts every AI feature.** Prep tools, wiki
+  drafts and suggestions, converted character sheets, title suggestions and `/ask`
+  now show what they used, beside recordings. Only use from this version on is
+  counted. (#1143)
+- **[webapp] Sign in with a code by email.** A server no longer needs an identity
+  provider: Wayside Table can email people a code instead, or offer both.
+  `SIGN_IN` in `.env` chooses, and a server that has a provider changes nothing
+  until you set it. Codes need a mail server (Admin → Email). See "Signing in" in
+  `docs/INTEGRATIONS.md`. (#1148)
+- **[webapp] Passkeys.** On a server that emails codes, sign in with your device's
+  fingerprint, face or PIN. Wayside Table offers a passkey after the first code, and
+  Profile → Signing in lists, adds, renames and removes them. They need HTTPS, and
+  belong to the host name in `APP_URL`: if that changes, people use a code and add
+  new ones. (#1148)
+- **[webapp] Profile → Signing in.** See how you sign in, change your address or
+  add one, and sign out of every device at once. The old address is told about a
+  change and can undo it for 7 days. Changing the address, deleting your account,
+  and handing over a campaign or the server now ask for a code when your last one
+  is more than 10 minutes old. An administrator can give a new address to someone
+  who has lost theirs. On a server that emails codes, only its owner can change the
+  mail server. Making or removing an administrator, deleting someone's
+  account and giving their campaign to another person ask too. A person with only an
+  identity provider isn't asked for codes, and signs in there again before adding an
+  address or a passkey. (#1148)
+- **[webapp] [bot] `/ask` has a daily limit for each person.** It's 20 questions
+  a day. An admin can change it, or turn it off with 0, in Admin → AI models.
+  Past the limit, the bot says when you can ask again. A question that gets no
+  answer isn't counted (#1820).
+- **[webapp] Read, compare and restore any version of a wiki page.** A page's
+  History now says what each save changed. You can open any old version as the
+  page it was, and see what changed between any two versions: the text word by
+  word, the facts and the timeline. **Restore** is offered once you've seen the
+  version, and has an Undo. A player's History still holds only what they can
+  see of the page (#1825).
+
+**Changed**
+
+- **[webapp] "Put back" is now "Restore".** The versions of a page, a summary,
+  a transcript and a sheet, and everything in the trash, now all use the same
+  word (#1825).
+- **[repo] Dependency updates**, among them FastAPI 0.168.3, Uvicorn 0.58,
+  python-multipart 0.0.37, Authlib 1.9.12, Vite 8.4.4 and Playwright 1.66.1.
+
+**Removed**
+
+- **[webapp] Plan & billing and Admin → Plans & entitlements.** Only a hosted server
+  would have shown them, and there has been none. A server add-on can bring pages
+  like these. `QB_ENTITLEMENTS_PROVIDER` does nothing now: take it out of `.env`. (#1143)
+- **[webapp] `GET /api/campaigns/{campaign_id}/loot-totals` is gone.** Nothing
+  used it, and it added gold across currencies (#1820).
+
+**Fixed**
+
+- **[webapp] Paragraphs before and after a GMs-only block no longer run together**
+  for players when text follows the block with no blank line (#1820).
+- **[webapp] When an AI request fails, a GM is told what to do.** They were
+  shown the AI provider's own error text, which can name the server or the
+  account. That text is now in Admin → Audit log, under "AI requests" (#1820).
+- **[webapp] A wiki page's summary or draft is tried again when the AI service
+  is busy or away,** up to two more times, before it says it failed (#1820).
+- **[webapp] Asking for title ideas or wiki suggestions with no AI model set
+  says so,** where it used to look as if it had started (#1820).
+- **[webapp] A gold or loot change that can't be passed to Foundry at once is
+  tried again.** It was only logged. Changes also no longer risk being sent
+  before they are saved (#1820).
+- **[webapp] Leaving with something unsaved asks first** on Admin's forms, and
+  on a discussion while a reply or an edit is typed (#1820).
+- **[webapp] After the browser blocks the microphone, you can choose Discord or
+  a file** without reloading the page (#1820).
+- **[webapp] "Everything that happened" says when it couldn't load,** with a way
+  to try again. It used to show nothing (#1820).
+- **[webapp] A GMs-only edit no longer shows players that something changed.**
+  When a GM added a GMs-only block to a page, the blank lines around it could
+  add a "changed" line to a player's History and Recent changes. The text itself
+  was never shown (#1825).
+
 ## [5.5.0] — 2026-12-26
 
 The Full Review & the New Name. Quest Board is now **Wayside Table**. This
