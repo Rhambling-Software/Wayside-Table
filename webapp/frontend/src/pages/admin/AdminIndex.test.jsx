@@ -36,6 +36,7 @@ function overview(overrides = {}) {
     campaign_failing_count: 0,
     recordings_on_disk: 0,
     recordings_failed: 0,
+    problem_count: 0,
     last_backup_status: null,
     last_backup_at: null,
     pack_count: 0,

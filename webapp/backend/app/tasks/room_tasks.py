@@ -19,7 +19,7 @@ import uuid
 import httpx
 from celery.exceptions import Retry as CeleryRetry
 
-from app.services import ai_use
+from app.services import ai_use, recording_runs
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,9 @@ NO_DIARIZATION = (
 )
 
 
-async def _run_process_room_audio(task, session_id_str: str) -> None:
+async def _run_process_room_audio(
+    task, session_id_str: str, run: str | None = None
+) -> None:
     from sqlalchemy import delete
 
     from app.database import task_session
@@ -96,6 +98,13 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
         if session.recording_source != "room":
             logger.warning(
                 "process_room_audio: session %s is not a room recording", session_id_str
+            )
+            return
+        if await recording_runs.is_replaced(db, session, run):
+            logger.warning(
+                "process_room_audio: this run of session %s was stopped, or another "
+                "took its place",
+                session_id_str,
             )
             return
         if session.transcript_updated_at is not None:
@@ -271,6 +280,7 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             # saves; one that finished first has already cleared the chat read
             # next (#1582).
             await member_erasure.lock(db, session.campaign_id)
+            await recording_runs.check(db, session, run)
 
             # Typed chat from the Foundry play record, as for Discord (D358).
             try:
@@ -422,6 +432,17 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             )
         except _AsrShouldRequeue:
             raise
+        except recording_runs.RunReplaced:
+            logger.warning(
+                "process_room_audio: session %s was stopped, or run again, while "
+                "this was at work; nothing of it is saved",
+                session_id_str,
+            )
+            await db.rollback()
+            session = await db.get(Session, uuid.UUID(session_id_str))
+            if session is not None:
+                await _usage(USAGE_STATUS_FAILED)
+                await db.commit()
         except Exception as exc:
             logger.error(
                 "process_room_audio failed: session=%s error=%s",
@@ -435,13 +456,16 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             if session is None:
                 raise
             # Still processing while another attempt is coming (#1607).
-            retrying = will_retry(task, exc)
-            if not retrying:
+            # Another run's state isn't this one's to change.
+            quiet = will_retry(task, exc) or await recording_runs.is_replaced(
+                db, session, run
+            )
+            if not quiet:
                 session.audio_processing_status = AudioProcessingStatus.failed
                 session.audio_processing_error = failure_message(exc)
             await _usage(USAGE_STATUS_FAILED)
             await db.commit()
-            if not retrying:
+            if not quiet:
                 await _notify_gms_processing_failed(db, session)
             raise
         finally:
@@ -457,13 +481,24 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
     max_retries=2,
     name="app.tasks.room_tasks.process_room_audio",
 )
-def process_room_audio(self, session_id_str: str) -> None:
+def process_room_audio(
+    self,
+    session_id_str: str,
+    run: str | None = None,
+    by_administrator: bool = False,
+) -> None:
     """Join, transcribe with diarization, number the voices; no summary."""
     from app.services import provider_slots
     from app.tasks.recording_tasks import _AsrShouldRequeue, _record_audio_queue_timeout
 
     try:
-        asyncio.run(_run_process_room_audio(self, session_id_str))
+        asyncio.run(
+            recording_runs.carry(
+                session_id_str,
+                _run_process_room_audio(self, session_id_str, run),
+                by_administrator=by_administrator,
+            )
+        )
     except _AsrShouldRequeue as requeue:
         if requeue.countdown is not None:
             countdown = int(
@@ -490,14 +525,18 @@ def process_room_audio(self, session_id_str: str) -> None:
         except CeleryRetry:
             raise
         except Exception:
-            asyncio.run(_record_audio_queue_timeout(session_id_str, requeue.reason))
+            asyncio.run(
+                _record_audio_queue_timeout(session_id_str, requeue.reason, run)
+            )
             raise
 
 
 # ── The summary, once the voices are named ───────────────────────────────────
 
 
-async def _run_summarise_session(task, session_id_str: str) -> None:
+async def _run_summarise_session(
+    task, session_id_str: str, run: str | None = None
+) -> None:
     from datetime import datetime, timezone
 
     from sqlalchemy import select
@@ -542,6 +581,13 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
         from app.retention import readable_transcript
 
         transcript = readable_transcript(session)
+        if await recording_runs.is_replaced(db, session, run):
+            logger.warning(
+                "summarise_session: this run of session %s was stopped, or another "
+                "took its place",
+                session_id_str,
+            )
+            return
         if session.recording_source != "room" or not (transcript or "").strip():
             logger.warning(
                 "summarise_session: session %s has no room transcript", session_id_str
@@ -656,7 +702,19 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
                 track_count=len(identities),
                 first_time=not (session.summary or "").strip(),
                 attendance_user_ids=members_user_ids(voices),
+                run=run,
             )
+        except recording_runs.RunReplaced:
+            logger.warning(
+                "summarise_session: session %s was stopped, or run again, while "
+                "this was at work; nothing of it is saved",
+                session_id_str,
+            )
+            await db.rollback()
+            session = await db.get(Session, uuid.UUID(session_id_str))
+            if session is not None:
+                await _usage(USAGE_STATUS_FAILED)
+                await db.commit()
         except Exception as exc:
             logger.error(
                 "summarise_session failed: session=%s error=%s",
@@ -671,13 +729,16 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
             if session is None:
                 raise
             # Still processing while another attempt is coming (#1607).
-            retrying = will_retry(task, exc)
-            if not retrying:
+            # Another run's state isn't this one's to change.
+            quiet = will_retry(task, exc) or await recording_runs.is_replaced(
+                db, session, run
+            )
+            if not quiet:
                 session.audio_processing_status = AudioProcessingStatus.failed
                 session.audio_processing_error = failure_message(exc)
             await _usage(USAGE_STATUS_FAILED)
             await db.commit()
-            if not retrying:
+            if not quiet:
                 await _notify_gms_processing_failed(db, session)
             raise
 
@@ -700,6 +761,17 @@ def members_user_ids(voices) -> list:
     max_retries=2,
     name="app.tasks.room_tasks.summarise_session",
 )
-def summarise_session(self, session_id_str: str) -> None:
+def summarise_session(
+    self,
+    session_id_str: str,
+    run: str | None = None,
+    by_administrator: bool = False,
+) -> None:
     """Write the summary of a room recording whose voices are named."""
-    asyncio.run(_run_summarise_session(self, session_id_str))
+    asyncio.run(
+        recording_runs.carry(
+            session_id_str,
+            _run_summarise_session(self, session_id_str, run),
+            by_administrator=by_administrator,
+        )
+    )

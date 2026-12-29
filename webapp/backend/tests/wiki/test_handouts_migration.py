@@ -92,6 +92,10 @@ def test_the_checks_are_the_union_and_the_models_lists():
             "erasure_finished",
             "erasure_incomplete",
             "vote_undecided",
+            "admin_processing_again",
+            "admin_new_summary",
+            "admin_stopped_processing",
+            "admin_wiki_suggestions",
         )
     )
     assert _values(module.KINDS_SQL_BEFORE) == _values(_load("10b2c3d4e5f6").KINDS_SQL)

@@ -10,6 +10,7 @@ import httpx
 
 from app.services import ai_use
 from app.services import campaign_service, member_erasure, post_session_tasks as pst
+from app.services import recording_runs
 from app.tasks.celery_app import celery_app
 from app.tasks.erasure_tasks import _erased_speakers, _is_erased, _without_erased_quotes
 
@@ -242,6 +243,8 @@ def process_audio(
     duration_seconds: int,
     replace_existing: bool = False,
     from_transcript: bool = False,
+    run: str | None = None,
+    by_administrator: bool = False,
 ) -> None:
     """Transcribe and summarise per-speaker WAVs uploaded by the Discord bot.
 
@@ -415,6 +418,14 @@ def process_audio(
             session = await db.get(Session, _uuid.UUID(session_id_str))
             if session is None:
                 logger.warning("process_audio: session %s not found", session_id_str)
+                return
+
+            if await recording_runs.is_replaced(db, session, run):
+                logger.warning(
+                    "process_audio: this run of session %s was stopped, or another "
+                    "took its place",
+                    session_id_str,
+                )
                 return
 
             # The GM's work is not ours to overwrite (#397, #425 sweep).
@@ -755,6 +766,7 @@ def process_audio(
                         silent_tracks=silent_tracks,
                         track_count=len(tracks),
                         first_time=True,
+                        run=run,
                         **made,
                     )
 
@@ -1039,6 +1051,7 @@ def process_audio(
                 # is honoured now. Before the chat is read, so that is either
                 # already cleared or cleared after.
                 await member_erasure.lock(db, session.campaign_id)
+                await recording_runs.check(db, session, run)
                 await db.refresh(session, ["erasure_notes"])
                 erased = await _erased_speakers(db, session)
                 gone = {
@@ -1236,6 +1249,17 @@ def process_audio(
                 # actually cost, and `retry_count` on that row is where the
                 # waiting shows up.
                 raise
+            except recording_runs.RunReplaced:
+                logger.warning(
+                    "process_audio: session %s was stopped, or run again, while "
+                    "this was at work; nothing more of it is saved",
+                    session_id_str,
+                )
+                await db.rollback()
+                session = await db.get(Session, _uuid.UUID(session_id_str))
+                if session is not None:
+                    await _record_usage(USAGE_STATUS_FAILED)
+                    await db.commit()
             except Exception as exc:
                 error_msg = failure_message(exc)
                 logger.error(
@@ -1250,8 +1274,11 @@ def process_audio(
                 session = await db.get(Session, _uuid.UUID(session_id_str))
                 if session is None:
                     raise
-                retrying = will_retry(self, exc)
-                if not retrying:
+                # Another run's state isn't this one's to change.
+                quiet = will_retry(self, exc) or await recording_runs.is_replaced(
+                    db, session, run
+                )
+                if not quiet:
                     session.audio_processing_status = AudioProcessingStatus.failed
                     session.audio_processing_error = error_msg
 
@@ -1270,7 +1297,7 @@ def process_audio(
                 # (D96). It used to be a notice to the whole table (#372), for
                 # a problem only a GM can act on. Not while another attempt is
                 # coming: the session is still processing until the last one.
-                if not retrying:
+                if not quiet:
                     await _notify_gms_processing_failed(db, session)
                 raise
             finally:
@@ -1283,7 +1310,11 @@ def process_audio(
                 await provider_slots.release(asr_lease)
 
     try:
-        asyncio.run(_run())
+        asyncio.run(
+            recording_runs.carry(
+                session_id_str, _run(), by_administrator=by_administrator
+            )
+        )
     except _AsrShouldRequeue as requeue:
         # Not a failure, and deliberately not reported as one: the session stays
         # `processing`, and the GM's page shows the queue position rather than
@@ -1343,7 +1374,9 @@ def process_audio(
                 self.request.retries,
                 requeue.reason,
             )
-            asyncio.run(_record_audio_queue_timeout(session_id_str, requeue.reason))
+            asyncio.run(
+                _record_audio_queue_timeout(session_id_str, requeue.reason, run)
+            )
             raise
 
 
@@ -1451,7 +1484,9 @@ async def _play_record(db, session):
         return play_evidence.PlayEvidence()
 
 
-async def _record_audio_queue_timeout(session_id_str: str, reason: str) -> None:
+async def _record_audio_queue_timeout(
+    session_id_str: str, reason: str, run: str | None = None
+) -> None:
     """Mark a session failed after it never got onto the transcriber (#356).
 
     Deliberately worded as a capacity problem rather than a transcription one:
@@ -1481,6 +1516,7 @@ async def _record_audio_queue_timeout(session_id_str: str, reason: str) -> None:
             if (
                 session is None
                 or session.audio_processing_status != AudioProcessingStatus.processing
+                or await recording_runs.is_replaced(db, session, run)
             ):
                 return
             session.audio_processing_status = AudioProcessingStatus.failed
@@ -1523,6 +1559,7 @@ async def _summarise_and_publish(
     first_time,
     attendance_user_ids=None,
     transcription_losses=None,
+    run=None,
 ) -> None:
     """The summary stage of a recording, shared by both pipelines (#1541).
 
@@ -1633,6 +1670,8 @@ async def _summarise_and_publish(
         usage_meter.prompt_truncations > truncations_before
     )
 
+    await recording_runs.check(db, session, run)
+
     # The events the summary was built from, kept (#332, #333).
     # They used to live for the length of this task and then not
     # exist, which meant a beat "flagged rather than dropped" was
@@ -1646,6 +1685,7 @@ async def _summarise_and_publish(
     )
 
     from app.models.session_summary_version import SOURCE_PIPELINE
+    from app.services import summary_recompose_service as recompose
     from app.services import summary_versions
 
     session.summary = summary
@@ -1660,6 +1700,10 @@ async def _summarise_and_publish(
     )
     session.audio_processing_status = AudioProcessingStatus.ready
     session.audio_processing_error = None
+    if getattr(session, "summary_recompose_status", None) == recompose.STATUS_FAILED:
+        # What went wrong with the summary before this one no longer matters.
+        session.summary_recompose_status = None
+        session.summary_recompose_error = None
     # Wiki-suggestion generation no longer starts here (#610) — it
     # used to be queued by this task's own fan-out call below, so
     # `pending` was set eagerly in the same transaction as the

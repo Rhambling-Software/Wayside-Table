@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.addons import policy
 from app.auth.dependencies import require_campaign_member, require_gm
+from app.auth.limits import UPLOADS
 from app.database import get_db
 from app.models.audience import AUDIENCE_TABLE
 from app.models.map import Atlas, Map, MapMarker
@@ -514,7 +515,9 @@ async def list_maps(
 
 
 @router.post(
-    "/{campaign_id}/atlases/{atlas_id}/maps", status_code=status.HTTP_201_CREATED
+    "/{campaign_id}/atlases/{atlas_id}/maps",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[UPLOADS],
 )
 async def create_map(
     campaign_id: uuid.UUID,
@@ -616,7 +619,9 @@ async def delete_map(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/{campaign_id}/maps/{map_id}/image", response_model=None)
+@router.post(
+    "/{campaign_id}/maps/{map_id}/image", response_model=None, dependencies=[UPLOADS]
+)
 async def upload_map_image(
     campaign_id: uuid.UUID,
     map_id: uuid.UUID,

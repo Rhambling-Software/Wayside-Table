@@ -67,6 +67,8 @@ class Question:
     #: ``ai.run`` for a recording: it was made live, after ``recording.start``
     #: was a yes, and has no summary yet. A no would break a promise (D420).
     begun: bool = False
+    #: ``ai.run``: an administrator started it from Admin, to help the campaign.
+    by_administrator: bool = False
     #: ``file.store``: how many bytes.
     size: int | None = None
 

@@ -991,7 +991,7 @@ async def test_process_again_and_retry_honour_an_erasure(
     monkeypatch.setattr(
         recording_tasks,
         "process_audio",
-        type("Fake", (), {"delay": staticmethod(lambda *a: queued.append(a))}),
+        type("Fake", (), {"delay": staticmethod(lambda *a, **_kw: queued.append(a))}),
     )
     if route == "retry":
         ready_audio_session.audio_processing_status = AudioProcessingStatus.failed

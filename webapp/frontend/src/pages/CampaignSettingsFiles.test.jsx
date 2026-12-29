@@ -122,6 +122,22 @@ function renderPage({ role = "gm", list = LIST() } = {}) {
 beforeEach(() => vi.clearAllMocks());
 
 describe("Settings → Files", () => {
+  it("shows how much of the limit is used, and says so from 90%", async () => {
+    renderPage({ list: LIST({ total_bytes: 212_000_000, limit_bytes: 1_000_000_000 }) });
+    expect(await screen.findByRole("meter", { name: "Storage used, of 1 GB" })).toBeInTheDocument();
+    expect(screen.getByText(/of 1 GB stored, in 5 files/)).toBeInTheDocument();
+    expect(screen.queryByText(/left for files/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [940_000_000, "This campaign has 60 MB left for files"],
+    [1_000_000_000, "This campaign has no room left for files"],
+  ])("warns when %i of 1 GB are used", async (total_bytes, title) => {
+    renderPage({ list: LIST({ total_bytes, limit_bytes: 1_000_000_000 }) });
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText("To make room, delete files it doesn’t use.")).toBeInTheDocument();
+  });
+
   it("says nothing has been added yet for a campaign with no files, and offers no controls", async () => {
     renderPage({ list: LIST({ items: [], orphans: [], total_bytes: 0, orphan_bytes: 0, file_count: 0 }) });
     expect(await screen.findByText("Nobody has added a file yet.")).toBeInTheDocument();
@@ -136,9 +152,9 @@ describe("Settings → Files", () => {
 
   it("shows the total against the files, and the files in use in a grid with each kind's preview", async () => {
     renderPage();
-    expect(await screen.findByText("9.0 MB")).toBeInTheDocument();
+    expect(await screen.findByText("9 MB")).toBeInTheDocument();
     expect(screen.getByText(/in 5 files/)).toBeInTheDocument();
-    expect(screen.getByText(/2\.0 MB of it not used anywhere/)).toBeInTheDocument();
+    expect(screen.getByText(/2 MB of it not used anywhere/)).toBeInTheDocument();
 
     const inUse = screen.getByRole("heading", { name: "In use · 4" }).closest("section");
     // A picture is its thumbnail, named by its page.
@@ -176,7 +192,7 @@ describe("Settings → Files", () => {
 
   it("draws the same list as a table, with sizes, when asked", async () => {
     renderPage();
-    await screen.findByText("9.0 MB");
+    await screen.findByText("9 MB");
     await userEvent.click(screen.getByRole("radio", { name: "Table" }));
     const table = screen.getAllByRole("table")[0];
     expect(within(table).getByRole("columnheader", { name: "Size" })).toBeInTheDocument();
@@ -186,7 +202,7 @@ describe("Settings → Files", () => {
 
   it("asks the server to filter and sort, and keeps the filters' choices", async () => {
     renderPage();
-    await screen.findByText("9.0 MB");
+    await screen.findByText("9 MB");
     await userEvent.click(screen.getByText("Filters"));
     await userEvent.selectOptions(screen.getByLabelText("Kind"), "pdf");
     await waitFor(() =>
@@ -207,7 +223,7 @@ describe("Settings → Files", () => {
 
   it("says no files match, and clears the filters", async () => {
     renderPage();
-    await screen.findByText("9.0 MB");
+    await screen.findByText("9 MB");
     api.fetchCampaignFiles.mockResolvedValue(LIST({ items: [], orphans: [] }));
     await userEvent.click(screen.getByText("Filters"));
     await userEvent.selectOptions(screen.getByLabelText("Kind"), "text");
@@ -300,7 +316,7 @@ describe("Settings → Files", () => {
 
   it("offers a way to try again when the files would not load", async () => {
     renderPage();
-    await screen.findByText("9.0 MB");
+    await screen.findByText("9 MB");
     api.fetchCampaignFiles.mockRejectedValueOnce(new Error("down"));
     await userEvent.click(screen.getByText("Filters"));
     await userEvent.selectOptions(screen.getByLabelText("Kind"), "pdf");

@@ -16,7 +16,10 @@ const api = vi.hoisted(() => ({
   setAudioRetention: vi.fn(),
   fetchAdminRecordings: vi.fn(),
   adminRestoreAudio: vi.fn(),
-  adminRetryAudio: vi.fn(),
+  adminProcessAgain: vi.fn(),
+  adminNewSummary: vi.fn(),
+  adminStopProcessing: vi.fn(),
+  adminSuggestAgain: vi.fn(),
 }));
 vi.mock("../../api/sessions.js", () => api);
 vi.mock("../../hooks/useAuth.jsx", () => ({
@@ -36,7 +39,8 @@ const POLICY = {
 
 const RECORDING = (over = {}) => ({
   session_id: "s1",
-  session_title: "Session 8",
+  session_title: "The duke’s secret",
+  session_number: 8,
   campaign_id: "c1",
   campaign_name: "Hollow & Ash",
   audio_processing_status: "failed",
@@ -64,7 +68,8 @@ beforeEach(() => {
   api.updateRetentionPolicy.mockResolvedValue(POLICY);
   api.setAudioRetention.mockResolvedValue({ days: 7 });
   api.fetchAdminRecordings.mockResolvedValue([RECORDING()]);
-  api.adminRetryAudio.mockResolvedValue({ detail: "queued" });
+  api.adminNewSummary.mockResolvedValue({ detail: "queued" });
+  api.adminProcessAgain.mockResolvedValue({ detail: "queued" });
   api.adminRestoreAudio.mockResolvedValue({ detail: "restored" });
 });
 
@@ -206,35 +211,57 @@ describe("AdminRecording", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(api.adminRetryAudio).toHaveBeenCalledWith("s1"));
+    await user.click(await screen.findByRole("button", { name: /^Process the recording again/ }));
+    const dialog = screen.getByRole("dialog", { name: "Process the recording again" });
+    expect(dialog).toHaveTextContent(/transcript and summary of Session 8 of Hollow & Ash\. Wayside Table tells its GMs/);
+    expect(api.adminProcessAgain).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Process the recording again" }));
+    await waitFor(() => expect(api.adminProcessAgain).toHaveBeenCalledWith("s1"));
+    // It is read again, and a session is never named by its title (D426).
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.fetchAdminRecordings).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/duke/)).toBeNull();
   });
 
-  it("adds a full stop after a quoted error only when it has none", async () => {
+  it("asks for a new summary of a session that worked", async () => {
     api.fetchAdminRecordings.mockResolvedValue([
-      RECORDING({ session_id: "s1", audio_processing_error: "model not loaded" }),
-      RECORDING({
-        session_id: "s2",
-        session_title: "Session 9",
-        audio_processing_error: "Transcription failed: the speech server did not answer.",
-      }),
-      RECORDING({ session_id: "s3", session_title: "Session 10", audio_processing_error: "Did it hear?" }),
+      RECORDING({ audio_processing_status: "ready", can_process_again: true, can_write_summary: true }),
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByRole("button", { name: /^Process the recording again/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Write a new summary/ }));
+    const dialog = screen.getByRole("dialog", { name: "Write a new summary" });
+    expect(dialog).toHaveTextContent("A GM can restore the current one.");
+    await user.click(within(dialog).getByRole("button", { name: "Write a new summary" }));
+    await waitFor(() => expect(api.adminNewSummary).toHaveBeenCalledWith("s1"));
+  });
+
+  it("leaves an approved session to its GM", async () => {
+    api.fetchAdminRecordings.mockResolvedValue([
+      RECORDING({ audio_processing_status: "ready", content_approved: true }),
     ]);
     renderPage();
+    expect(await screen.findByText(/A GM needs to withdraw the approval/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Process the recording again/ })).toBeNull();
+  });
 
-    expect(
-      await screen.findByText("The transcriber answered with an error: “model not loaded”. The audio is safe.", {
-        exact: false,
+  it("says why a recording failed, as a sentence", async () => {
+    api.fetchAdminRecordings.mockResolvedValue([
+      RECORDING({ audio_processing_error: "model not loaded" }),
+      RECORDING({ session_id: "s2", session_number: 9, audio_processing_error: "Did it hear?" }),
+      RECORDING({
+        session_id: "s3",
+        session_number: 10,
+        audio_processing_error: "The transcription server didn't answer. The recording is safe. Try again.",
       }),
-    ).toBeVisible();
+    ]);
+    renderPage();
+    expect(await screen.findByText("model not loaded. The recording is safe.")).toBeVisible();
+    expect(screen.getByText("Did it hear? The recording is safe.")).toBeVisible();
     expect(
-      screen.getByText(
-        "The transcriber answered with an error: “Transcription failed: the speech server did not answer.” The audio is safe.",
-        { exact: false },
-      ),
+      screen.getByText("The transcription server didn't answer. The recording is safe. Try again."),
     ).toBeVisible();
-    expect(screen.getByText(/“Did it hear\?” The audio is safe\./)).toBeVisible();
-    expect(screen.queryByText(/\.”\./)).toBeNull();
   });
 
   it("scrolls inside a named, keyboard-reachable region", async () => {
@@ -302,19 +329,9 @@ describe("AdminRecording", () => {
       await screen.findByText(/Hollow & Ash/);
     };
 
-    it("says the days, whose setting it is, and the day, as the drawing does", async () => {
+    it("says the day it goes to the trash", async () => {
       await show(ready());
-      expect(screen.getByText(`Kept 90 days, as the campaign asks: until ${day}`)).toBeVisible();
-    });
-
-    it("says it is the instance's when the campaign uses the instance's", async () => {
-      await show(ready({ audio_retention_days: 30, audio_retention_source: "instance" }));
-      expect(screen.getByText(`Kept 30 days, as the instance asks: until ${day}`)).toBeVisible();
-    });
-
-    it("says the instance allows it when its cap narrowed the campaign's own", async () => {
-      await show(ready({ audio_retention_days: 60, audio_retention_source: "cap" }));
-      expect(screen.getByText(`Kept 60 days, as the instance allows: until ${day}`)).toBeVisible();
+      expect(screen.getByText(`Wayside Table moves the audio to the trash on ${day}.`)).toBeVisible();
     });
 
     it("says kept for good when nothing will remove it", async () => {
@@ -327,7 +344,7 @@ describe("AdminRecording", () => {
     it("waits on the approval, with no date, under bin-once-approved", async () => {
       await show(ready({ audio_expires_at: null, audio_retention_mode: "trash_after_approval" }));
       expect(screen.getByText("Waiting to be approved.")).toBeVisible();
-      expect(screen.queryByText(/Kept \d+ days/)).toBeNull();
+      expect(screen.queryByText(/moves the audio/)).toBeNull();
     });
 
     it("says when an unapproved one goes anyway, under the instance's limit (D414)", async () => {
@@ -352,7 +369,7 @@ describe("AdminRecording", () => {
         }),
       );
       expect(screen.getByText(/goes for good/)).toBeVisible();
-      expect(screen.queryByText(/Kept 90 days/)).toBeNull();
+      expect(screen.queryByText(/moves the audio/)).toBeNull();
     });
   });
 
@@ -416,9 +433,11 @@ describe("when the recordings can’t be read again (#1681)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    const again = await screen.findByRole("button", { name: "Try again" });
+    await user.click(await screen.findByRole("button", { name: /^Process the recording again/ }));
     api.fetchAdminRecordings.mockRejectedValue(new Error("down"));
-    await user.click(again);
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Process the recording again" }),
+    );
 
     expect(await screen.findByText("Wayside Table couldn’t load the recordings")).toBeVisible();
     expect(screen.getByText(/Session 8/)).toBeVisible();

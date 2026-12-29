@@ -19,13 +19,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import ai_use
 from app.auth.dependencies import get_current_user, get_session_for_gm
+from app.auth.limits import AI
 from app.database import get_db
 from app.enqueue import enqueue
 from app.models.room_recording import RoomRecordingPart, SessionVoice
 from app.models.session import AudioProcessingStatus, Session, SessionStatus
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services import campaign_access, reprocess_service, room_recording as rr
+from app.services import (
+    campaign_access,
+    recording_runs,
+    reprocess_service,
+    room_recording as rr,
+)
 
 router = APIRouter(tags=["room-recording"])
 
@@ -430,7 +436,9 @@ async def finish_recording(
         db,
         session,
         previous,
-        lambda: enqueue(process_room_audio, str(session.id)),
+        lambda: enqueue(
+            process_room_audio, str(session.id), run=recording_runs.name_of(session)
+        ),
         "start transcribing this recording",
     )
     return {"status": "processing"}
@@ -520,6 +528,7 @@ async def save_voices(
 @router.post(
     "/sessions/{session_id}/voices/write-summary",
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
 )
 async def write_summary(
     body: VoicesIn,
@@ -550,7 +559,9 @@ async def write_summary(
         db,
         session,
         previous,
-        lambda: enqueue(summarise_session, str(session.id)),
+        lambda: enqueue(
+            summarise_session, str(session.id), run=recording_runs.name_of(session)
+        ),
         "start the summary",
     )
     return {"status": "summarising"}

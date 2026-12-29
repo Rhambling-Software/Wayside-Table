@@ -34,6 +34,7 @@ from app.schemas.safety import SAFETY_SUBMISSION_TEXT_MAX, SafetySubmissionSent
 from app.services import (
     campaign_access,
     campaign_service,
+    recording_runs,
     reprocess_service,
     room_recording,
     attendance_service,
@@ -1912,6 +1913,7 @@ async def bot_upload_audio(
             # (#397). The task re-checks rather than trusting that, since it is
             # reachable from three other places.
             data.force,
+            run=recording_runs.name_of(session),
         )
 
     if previous[0] not in (AudioProcessingStatus.ready, AudioProcessingStatus.failed):

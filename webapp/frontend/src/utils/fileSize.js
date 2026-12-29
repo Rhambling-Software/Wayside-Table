@@ -9,5 +9,5 @@ export function fileSize(n) {
     i += 1;
   }
   if (i === 0) return `${v} ${v === 1 ? "byte" : "bytes"}`;
-  return `${v.toFixed(1)} ${units[i]}`;
+  return `${v >= 100 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, "")} ${units[i]}`;
 }

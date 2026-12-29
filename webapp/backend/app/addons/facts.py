@@ -51,6 +51,7 @@ class CampaignFacts:
     #: Its GMs' names, the owner's among them if they are one.
     gms: tuple[str, ...]
     owner_is_gm: bool
+    gm_ids: frozenset[uuid.UUID] = frozenset()
 
 
 def _account(user: User) -> AccountFacts:
@@ -179,9 +180,18 @@ async def campaigns(
             owner_is_gm=any(
                 u.id == campaign.owner_id for u in gms.get(campaign.id, ())
             ),
+            gm_ids=frozenset(u.id for u in gms.get(campaign.id, ())),
         )
         for campaign in found
     ]
+
+
+async def stored_bytes(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """What a campaign's files take up, as its Files page counts them. Recorded
+    audio isn't among them."""
+    from app.services import stored_files
+
+    return await stored_files.campaign_used_bytes(db, campaign_id)
 
 
 async def trash_campaign(db: AsyncSession, campaign_id: uuid.UUID) -> None:

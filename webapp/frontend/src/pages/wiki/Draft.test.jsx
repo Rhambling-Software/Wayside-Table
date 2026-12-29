@@ -456,7 +456,7 @@ describe("a draft, ready", () => {
     fireEvent.change(text, { target: { value: "Not saved yet." } });
     expect(leaving()).toBe(true);
     await screen.findByText(/Saved at/);
-    expect(leaving()).toBe(false);
+    await waitFor(() => expect(leaving()).toBe(false));
   });
 
   it("sends the latest edit before approving", async () => {

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from app.addons.events import Listener
     from app.addons.notices import Notices
     from app.addons.policy import Policy
+    from app.addons.storage import StorageLimit
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,8 @@ class Addon:
     pages: Pages | None = None
     #: What it says on the app's own pages (``app.addons.notices``).
     notices: Notices | None = None
+    #: How many bytes of files a campaign can store (``app.addons.storage``).
+    storage_limit: StorageLimit | None = None
 
 
 @lru_cache(maxsize=1)

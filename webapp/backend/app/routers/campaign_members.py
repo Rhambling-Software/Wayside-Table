@@ -19,6 +19,7 @@ from app.auth.dependencies import (
     require_owner,
     require_recent_proof,
 )
+from app.auth.limits import SEARCHES
 from app.database import get_db
 from app.enqueue import enqueue
 from app.limiter import limiter
@@ -538,7 +539,9 @@ async def set_member_role(
     )
 
 
-@router.get("/{campaign_id}/members/search", response_model=list[dict])
+@router.get(
+    "/{campaign_id}/members/search", response_model=list[dict], dependencies=[SEARCHES]
+)
 async def search_non_members(
     campaign_id: uuid.UUID,
     q: str = Query(default="", max_length=200),

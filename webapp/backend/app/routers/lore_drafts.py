@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import ai_use
 from app.auth.dependencies import require_gm
+from app.auth.limits import AI
 from app.database import get_db
 from app.enqueue import enqueue
 from app.models.campaign import Campaign
@@ -278,6 +279,7 @@ async def list_convert_stats_queue(
     "/{campaign_id}/lore/{entry_id}/drafts",
     response_model=LoreDraftResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[AI],
 )
 async def create_lore_draft(
     campaign_id: uuid.UUID,
@@ -396,6 +398,7 @@ class SheetDraftCreate(BaseModel):
     "/{campaign_id}/lore/{entry_id}/sheet/draft",
     response_model=LoreDraftResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[AI],
 )
 async def create_sheet_draft(
     campaign_id: uuid.UUID,
@@ -514,6 +517,7 @@ async def patch_lore_draft(
 @router.post(
     "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/iterate",
     response_model=LoreDraftResponse,
+    dependencies=[AI],
 )
 async def iterate_lore_draft(
     campaign_id: uuid.UUID,
@@ -704,6 +708,7 @@ class LoreAppendDraftCreate(BaseModel):
     "/{campaign_id}/lore/{entry_id}/append-draft",
     response_model=LoreDraftResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[AI],
 )
 async def create_lore_append_draft(
     campaign_id: uuid.UUID,
@@ -746,6 +751,7 @@ async def create_lore_append_draft(
 @router.post(
     "/{campaign_id}/lore/{entry_id}/regenerate-summary",
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
 )
 async def regenerate_lore_summary(
     campaign_id: uuid.UUID,

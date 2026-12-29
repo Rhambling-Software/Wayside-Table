@@ -77,6 +77,10 @@ def test_the_check_is_the_union_and_the_models_list():
         "erasure_finished",
         "erasure_incomplete",
         "vote_undecided",
+        "admin_processing_again",
+        "admin_new_summary",
+        "admin_stopped_processing",
+        "admin_wiki_suggestions",
     }
     module = _module()
     assert _values(module.KINDS_SQL) == tuple(

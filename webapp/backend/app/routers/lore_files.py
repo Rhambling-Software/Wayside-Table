@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.addons import policy
 from app.auth.dependencies import require_campaign_member, require_gm
+from app.auth.limits import FETCHES, UPLOADS
 from app.database import get_db
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreAttachment, LoreEntry
@@ -73,6 +74,7 @@ async def _picture_page(
 @router.post(
     "/{campaign_id}/lore/{entry_id}/image",
     status_code=status.HTTP_200_OK,
+    dependencies=[UPLOADS],
 )
 async def upload_lore_image(
     campaign_id: uuid.UUID,
@@ -183,6 +185,7 @@ class _ImageFromUrlRequest(BaseModel):
 @router.post(
     "/{campaign_id}/lore/{entry_id}/image/from-url",
     status_code=status.HTTP_200_OK,
+    dependencies=[FETCHES],
 )
 async def import_lore_image_from_url(
     campaign_id: uuid.UUID,
@@ -290,6 +293,7 @@ def _attachment_response(a: LoreAttachment) -> AttachmentResponse:
     "/{campaign_id}/lore/{entry_id}/attachments",
     response_model=AttachmentResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[UPLOADS],
 )
 async def upload_lore_attachment(
     campaign_id: uuid.UUID,
@@ -336,6 +340,7 @@ class BroughtInPicture(AttachmentResponse):
     "/{campaign_id}/lore/{entry_id}/attachments/from-url",
     response_model=BroughtInPicture,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[FETCHES],
 )
 async def bring_picture_in_from_url(
     campaign_id: uuid.UUID,

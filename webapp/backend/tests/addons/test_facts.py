@@ -115,3 +115,29 @@ async def test_who_owns_a_campaign(db, campaign, player_user):
     assert await api.campaign_owners(db) == [campaign.owner_id]
     await api.trash_campaign(db, campaign.id)
     assert await api.campaign_owners(db) == []
+
+
+async def test_what_a_campaign_stores_and_its_limit(
+    gm_client, db, campaign, gm_user, monkeypatch
+):
+    from app.addons import loader, storage
+    from app.version import ADDON_API_VERSION
+
+    (facts,) = await api.campaigns(db, ids=[campaign.id])
+    assert gm_user.id in facts.gm_ids
+    assert await api.stored_bytes(db, campaign.id) == 0
+
+    async def answer(campaign_id):
+        assert campaign_id == campaign.id
+        return 1024
+
+    async def breaks(campaign_id):
+        raise RuntimeError
+
+    url = f"/api/campaigns/{campaign.id}/stored-files"
+    assert (await gm_client.get(url)).json()["limit_bytes"] is None
+    for limit, shown in ((answer, 1024), (breaks, None)):
+        addon = api.Addon(ADDON_API_VERSION, storage_limit=limit)
+        monkeypatch.setattr(loader, "current", lambda addon=addon: addon)
+        assert await storage.limit_of(campaign.id) == shown
+        assert (await gm_client.get(url)).json()["limit_bytes"] == shown

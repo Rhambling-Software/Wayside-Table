@@ -14,6 +14,7 @@ from app.addons.facts import (
     campaigns,
     find_accounts,
     send_email,
+    stored_bytes,
     trash_campaign,
 )
 from app.addons.loader import Addon
@@ -43,5 +44,6 @@ __all__ = [
     "send_email",
     "session",
     "set_read_only",
+    "stored_bytes",
     "trash_campaign",
 ]

@@ -36,7 +36,7 @@ read through :mod:`app.services.map_audience`.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean,
@@ -49,6 +49,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -220,6 +221,10 @@ class Map(Base):
         Text, nullable=False, default="none", server_default="none"
     )
     tiles_failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When ``tiles_status`` last changed (#1396). NULL for one from before that.
+    tiles_status_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     audience_kind: Mapped[str] = mapped_column(
         Text, nullable=False, default=AUDIENCE_TABLE, server_default=AUDIENCE_TABLE
     )
@@ -501,3 +506,8 @@ class TrailStop(Base):
         ),
         Index("ix_trail_stops_party_id", "party_id"),
     )
+
+
+@event.listens_for(Map.tiles_status, "set")
+def _tiles_moved(map_: Map, _value, _old, _initiator) -> None:
+    map_.tiles_status_at = datetime.now(timezone.utc)

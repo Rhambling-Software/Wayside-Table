@@ -54,6 +54,20 @@ from app.models.vote import Vote
 
 logger = logging.getLogger(__name__)
 
+#: What an administrator did from Admin, as a campaign's GMs read it (#1396).
+ADMIN_DID: dict[NotificationKind, str] = {
+    NotificationKind.admin_processing_again: (
+        "An administrator is processing the recording again"
+    ),
+    NotificationKind.admin_new_summary: "An administrator asked for a new summary",
+    NotificationKind.admin_stopped_processing: (
+        "An administrator stopped processing the recording"
+    ),
+    NotificationKind.admin_wiki_suggestions: (
+        "An administrator asked for wiki suggestions again"
+    ),
+}
+
 #: Kinds only a GM may see. Not the same list as the ``gm_tasks`` *category*:
 #: an ownership offer is addressed to one person who may well be a player, and
 #: the category is a settings row, not an audience rule.
@@ -73,6 +87,7 @@ GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
         NotificationKind.reveal_taken_back,
         # A vote nobody could decide (D405): theirs to pick a time for.
         NotificationKind.vote_undecided,
+        *ADMIN_DID,
     }
 )
 
@@ -902,6 +917,9 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
             f"Wayside Table couldn't transcribe a recording · {title}",
             f"{session_href}/review",
         )
+
+    if kind in ADMIN_DID:
+        return f"{ADMIN_DID[kind]} · {title}", f"{session_href}/review"
 
     if kind is NotificationKind.voices_to_name:
         # The GM names the voices on the session page; the summary waits for

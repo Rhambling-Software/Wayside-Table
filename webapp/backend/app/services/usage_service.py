@@ -47,6 +47,7 @@ from app.models.session_usage import (
     USAGE_STATUS_SUCCEEDED,
     SessionUsage,
 )
+from app.services import ai_use
 from app.services.ai_pricing import (
     PRICING_AS_OF,
     SELF_HOSTED_ASR,
@@ -295,6 +296,7 @@ async def record_session_usage(
         llm_cached_tokens=int(meter.cached_tokens),
         llm_seconds=float(meter.seconds),
         status=status,
+        by_administrator=ai_use.by_administrator.get(),
     )
     asr_cost, llm_cost, is_estimate, as_of = estimate_costs(
         row,

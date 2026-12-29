@@ -10,6 +10,15 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set when someo
 
 Each section names the dependency that guards a route: `get_current_user` (any signed-in user), `require_campaign_member`, `require_gm`, `require_owner`, `require_admin`, or `require_bot_auth`. A route that lists none needs a signed-in user.
 
+Some routes answer `429` when they are asked too often, with a `Retry-After` header in seconds. A section says so where the limit is its own. These are counted for each person, over all the routes of the kind (`app/auth/limits.py`):
+
+| What | At most |
+|---|---|
+| Sending a picture, a map, a file or a character export | 60 a minute, 1,000 an hour |
+| Getting a picture from another site | 30 a minute, 300 an hour |
+| Asking for something written by AI, a generator, or a recording to be processed again | 60 a minute, 600 an hour |
+| Searching a campaign or for a person | 120 a minute |
+
 ---
 
 ## Table of Contents
@@ -11411,7 +11420,7 @@ Lists the files stored for a campaign. Requires GM role.
 }
 ```
 
-`items` are files in use, and `orphans` are files nothing uses. Both follow the filters. The totals cover everything the campaign has stored, whatever the filters. `limit_bytes` is `null` while the server sets no limit.
+`items` are files in use, and `orphans` are files nothing uses. Both follow the filters. The totals cover everything the campaign has stored, whatever the filters. `limit_bytes` is `null` when the server has no limit; only a server add-on sets one.
 
 A `file`:
 ```json
@@ -11718,8 +11727,10 @@ retention sweep will trash the audio (#872):
 | `audio_retention_days` | The effective number of days (meaningful for `retain_days`) |
 | `audio_retention_source` | Whose setting that is: `campaign` (its own), `instance` (it uses the instance's) or `cap` (its own was longer than the instance cap and was narrowed) |
 | `content_approved` | Whether a GM has approved the session's summary |
+| `session_number` | The session's number, or `null`. Admin names a session by it, never by its title |
+| `can_process_again`, `can_write_summary` | Whether the two actions below would be accepted, from the row alone (#1396) |
 
-The five fields are additive; existing fields are unchanged.
+These fields are additive; existing fields are unchanged.
 
 ---
 
@@ -12012,6 +12023,7 @@ bot.
   "campaign_failing_count": 1,
   "recordings_on_disk": 3,
   "recordings_failed": 1,
+  "problem_count": 1,
   "last_backup_status": "success | failed | pending | null",
   "last_backup_at": "datetime | null",
   "pack_count": 4,
@@ -12702,7 +12714,7 @@ To trust a world, send `trusted: true` and the `origin` the admin was shown. Tru
 
 ### `POST /api/admin/sessions/{session_id}/audio/reprocess`
 
-Queues a session's recording to be processed again, for a campaign the admin needn't be a GM of.
+Queues a session's recording to be processed again, for a campaign the admin needn't be a GM of. It takes a session that worked, one that failed (which goes on from its transcript if it got that far), and one that is stuck: nothing has moved for 2 hours. The campaign's GMs are told, and it is in the audit log.
 
 **Auth:** `require_admin`. No request body.
 
@@ -12722,6 +12734,62 @@ The rules are the GM route's (`reprocess_service`). The transcript and summary i
   - `"A recording from one microphone can't be processed again. Name its voices again to write a new summary."`
   - `"The transcript is in the trash. Restore it from the trash to process the recording again."`
   - `"The recording's files can't be found, so it can't be processed again."`
+
+---
+
+### `POST /api/admin/sessions/{session_id}/audio/stop`
+
+Stops processing a recording that is stuck. The recording is kept, the session becomes `failed`, and it can be processed again. If a worker had it after all, it saves nothing more. The campaign's GMs are told.
+
+**Auth:** `require_admin`. No request body.
+
+**Response `200`:** `{"detail": "Processing stopped."}`
+
+- `404`: as above
+- `409`: `"This recording isn't stuck, so there is nothing to stop."`
+
+---
+
+### `POST /api/admin/sessions/{session_id}/summary/rewrite`
+
+Writes a session's summary again from its transcript. The current one is kept as a version a GM can restore. The campaign's GMs are told.
+
+**Auth:** `require_admin`. No request body.
+
+**Response `202`:** `{"detail": "New summary queued."}`
+
+- `404`: as above
+- `409`: why it can't: it is being processed, it is approved, its transcript is in the trash, it has no transcript or no summary, or its recording is gone
+
+---
+
+### `POST /api/admin/sessions/{session_id}/wiki-suggestions`
+
+Suggests wiki updates from a session again, by the rules of `POST /api/sessions/{session_id}/lore-proposals/generate`. The campaign's GMs are told.
+
+**Auth:** `require_admin`. No request body.
+
+**Response `202`:** `{"detail": "Wiki suggestions queued."}`
+
+---
+
+### `GET /api/admin/problems`
+
+What failed in the last 30 days, or is stuck, in every campaign that isn't in the trash, newest first (#1396). One is left out once the job has worked. It carries no titles and nothing people wrote.
+
+**Auth:** `require_admin`.
+
+| Field | Meaning |
+|---|---|
+| `kind` | `recording`, `summary`, `wiki_suggestions`, `wiki_draft`, `prep`, `map`, `story`, `titles` or `recap_email` |
+| `stuck` | Nothing has moved for 2 hours. Otherwise it failed |
+| `campaign_id`, `campaign_name`, `owner_name` | Whose it is |
+| `session_id`, `session_number` | The session it is about, or `null` |
+| `reason` | A sentence, or `null` when nothing more is known. An error that isn't a sentence reads "The server's log says why." |
+| `since` | When it failed, or last moved |
+| `actions` | What an administrator can do: `stop`, `process`, `summary`, `wiki_suggestions` |
+| `summary_only`, `replaces` | For `process`: only the summary is left to write; there is an older one that is kept as a version |
+| `for_gm` | What only a GM can do: `upload` the picture again, or `retry` |
 
 ---
 

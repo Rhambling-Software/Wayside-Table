@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services import ai_use
 from app.addons import policy
 from app.auth.dependencies import require_gm
+from app.auth.limits import AI
 from app.database import get_db
 from app.models.campaign import Campaign
 from app.models.recording_test import (
@@ -211,6 +212,7 @@ async def _out(
     "/campaigns/{campaign_id}/recording-tests",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=RecordingTestOut,
+    dependencies=[AI],
 )
 async def start_recording_test(
     campaign_id: uuid.UUID,

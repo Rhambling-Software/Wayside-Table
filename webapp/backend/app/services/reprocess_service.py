@@ -29,7 +29,7 @@ from fastapi import HTTPException, status as http_status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import ai_use
+from app.services import ai_use, recording_runs
 from app.models.session import AudioProcessingStatus, Session
 
 logger = logging.getLogger(__name__)
@@ -48,6 +48,15 @@ TRANSCRIPT_IN_BIN = (
     "recording again."
 )
 FILES_MISSING = "The recording's files can't be found, so it can't be processed again."
+
+NOT_FAILED = (
+    "Wayside Table retries only audio that failed to process. Load the page again "
+    "to see where this one is."
+)
+NOT_STUCK = "This recording isn't stuck, so there is nothing to stop."
+STOPPED = "An administrator stopped processing this recording."
+NO_SUMMARY = "This session has no summary yet."
+NO_TRANSCRIPT = "This session has no transcript to write a summary from."
 
 #: How long processing takes against the recording's length, when this
 #: session has never been timed: session 17's 94 minutes took about 36.
@@ -75,6 +84,30 @@ def refusal(session: Session) -> str | None:
         return APPROVED
     if session.transcript_trashed_at is not None:
         return TRANSCRIPT_IN_BIN
+    return None
+
+
+def summary_refusal(session: Session) -> str | None:
+    """Why a new summary can't be written from *session*'s transcript, or None.
+
+    For a session that has a summary. One without is still being made: its
+    recording is processed, or its voices are named, first.
+    """
+    if session.audio_processing_status == AudioProcessingStatus.processing:
+        return PROCESSING
+    if session.content_approved_at is not None:
+        return APPROVED
+    if session.transcript_trashed_at is not None:
+        return TRANSCRIPT_IN_BIN
+    if not (session.transcript or "").strip():
+        return NO_TRANSCRIPT
+    if not (session.summary or "").strip():
+        return NO_SUMMARY
+    if (
+        session.audio_processing_status != AudioProcessingStatus.ready
+        or not session.audio_file_path
+    ):
+        return NO_RECORDING
     return None
 
 
@@ -107,8 +140,11 @@ async def start(
     actor_id: uuid.UUID,
     event: str,
     description: str,
+    summary_only: bool = False,
 ) -> None:
     """Queue *session*'s audio for processing again, or raise ``ValueError``.
+
+    *summary_only* writes the summary again from the transcript there is.
 
     The ``ValueError`` carries the sentence a GM reads. Audits as *event*,
     commits, then queues — the same order as the retry route, so a worker that
@@ -118,7 +154,7 @@ async def start(
     from app.services import audit_service
     from app.services.audio_path_service import validate_audio_path
 
-    reason = refusal(session)
+    reason = summary_refusal(session) if summary_only else refusal(session)
     if reason is not None:
         raise ValueError(reason)
     try:
@@ -129,7 +165,11 @@ async def start(
         raise ValueError(FILES_MISSING) from None
     duration_seconds = _recording_length(session, audio_path)
     await ai_use.recording_button(
-        db, session, actor_id=actor_id, seconds=duration_seconds
+        db,
+        session,
+        actor_id=actor_id,
+        transcribe=not summary_only,
+        seconds=duration_seconds,
     )
 
     previous = snapshot(session)
@@ -148,13 +188,54 @@ async def start(
     )
     await db.commit()
 
+    if summary_only and session.recording_source == "room":
+        send = _room_job(session, enqueue, summary_only=True)
+    else:
+        send = await _process_audio_job(
+            db,
+            session,
+            audio_path,
+            duration_seconds,
+            enqueue,
+            **({"from_transcript": True} if summary_only else {}),
+        )
     await publish(
         db,
         session,
         previous,
-        await _process_audio_job(db, session, audio_path, duration_seconds, enqueue),
-        "process this recording again",
+        send,
+        "write a new summary" if summary_only else "process this recording again",
     )
+
+
+async def stop(
+    db: AsyncSession,
+    session: Session,
+    *,
+    actor_id: uuid.UUID,
+    event: str,
+    description: str,
+) -> None:
+    """Stop a run that is stuck, or raise ``ValueError``. The recording stays,
+    and the session is failed, so anyone who may can start it again. A worker
+    that has the run after all finds out before it saves anything."""
+    from app.services import audit_service, provider_slots
+
+    if not recording_runs.is_stuck(session):
+        raise ValueError(NOT_STUCK)
+    session.audio_processing_status = AudioProcessingStatus.failed
+    session.audio_processing_error = STOPPED
+    await audit_service.log_event(
+        db,
+        event=event,
+        description=description,
+        actor_id=actor_id,
+        target_type="session",
+        target_id=str(session.id),
+        campaign_id=session.campaign_id,
+    )
+    await db.commit()
+    await provider_slots.clear_session_wait(str(session.id))
 
 
 def _recording_length(session: Session, audio_path) -> int:
@@ -194,7 +275,24 @@ async def _process_audio_job(
             # replace_existing: replacing the transcript and summary is the
             # point, and both are kept as versions first (#397, #1491).
             True,
+            run=recording_runs.name_of(session),
+            **ai_use.from_admin(),
             **kwargs,
+        )
+
+    return send
+
+
+def _room_job(session: Session, enqueue, *, summary_only: bool):
+    """The publish for a room recording, whose two halves are two tasks (#1606)."""
+    from app.tasks.room_tasks import process_room_audio, summarise_session
+
+    task = summarise_session if summary_only else process_room_audio
+    from_admin = ai_use.from_admin()
+
+    async def send() -> None:
+        await enqueue(
+            task, str(session.id), run=recording_runs.name_of(session), **from_admin
         )
 
     return send
@@ -265,10 +363,7 @@ async def retry(
     if session.audio_processing_status != AudioProcessingStatus.failed:
         raise HTTPException(
             status_code=http_status.HTTP_409_CONFLICT,
-            detail=(
-                "Wayside Table retries only audio that failed to process. Load the "
-                "page again to see where this one is."
-            ),
+            detail=NOT_FAILED,
         )
     if not session.audio_file_path:
         raise HTTPException(
@@ -298,13 +393,8 @@ async def retry(
         )
 
     if session.recording_source == "room":
-        from app.tasks.room_tasks import process_room_audio, summarise_session
-
         resume = session.transcript_updated_at is not None
-        task = summarise_session if resume else process_room_audio
-
-        async def send() -> None:
-            await enqueue(task, str(session.id))
+        send = _room_job(session, enqueue, summary_only=resume)
 
     else:
         # Asked before the clock restarts below: it is dated from this run.

@@ -1,0 +1,1 @@
+- **[webapp] An administrator can ask for a new summary of a session, or process its recording again, in Admin → Recording & retention.** A session a GM has approved is left alone. The campaign’s GMs get a notification each time an administrator does something to a session. (#1396)

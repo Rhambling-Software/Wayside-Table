@@ -84,6 +84,10 @@ def test_the_check_is_the_union_and_the_models_list():
             "erasure_finished",
             "erasure_incomplete",
             "vote_undecided",
+            "admin_processing_again",
+            "admin_new_summary",
+            "admin_stopped_processing",
+            "admin_wiki_suggestions",
         )
     )
     before = _load(VERSIONS / "8a7b8c9d0e1f_handouts_reveals.py", "m8a7b8c9d0e1f")

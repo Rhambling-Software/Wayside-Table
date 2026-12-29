@@ -134,6 +134,11 @@ class SessionUsage(Base):
     """Denormalised from the session so a per-campaign monthly rollup does not
     have to join to get a column that cannot change."""
 
+    by_administrator: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    """An administrator started it from Admin, to help the campaign (#1396)."""
+
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

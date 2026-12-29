@@ -34,6 +34,7 @@ from app.models.campaign_ai_settings import CampaignAiSettings
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.schemas.campaign import AdminOwnerUpdate
+from app.services import support_service
 from app.services.session_label import display_title
 from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
 from app.services.audio_path_service import validate_audio_path
@@ -75,6 +76,10 @@ class RecordingListItem(BaseModel):
     # Has a GM approved the session's summary (the "bin once approved" mode
     # reads differently before and after).
     content_approved: bool = False
+    session_number: int | None = None
+    # What an administrator can do with a session that worked (#1396).
+    can_process_again: bool = False
+    can_write_summary: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -91,6 +96,7 @@ async def list_recordings(
 
     'approved' sessions are excluded — their audio has already been deleted.
     """
+    from app.services import reprocess_service
     from app.services.settings_service import (
         effective_retention_from,
         get_audio_trash_retention_days,
@@ -181,6 +187,9 @@ async def list_recordings(
                 audio_retention_days=policy["audio_days"],
                 audio_retention_source=source,
                 content_approved=session.content_approved_at is not None,
+                session_number=session.number,
+                can_process_again=reprocess_service.refusal(session) is None,
+                can_write_summary=reprocess_service.summary_refusal(session) is None,
                 session_id=session.id,
                 session_title=display_title(session),
                 campaign_id=campaign.id,
@@ -284,6 +293,29 @@ async def restore_audio(
     return {"detail": detail, "returns_to_bin": returns_to_bin}
 
 
+async def _session(db: AsyncSession, session_id: uuid.UUID) -> Session:
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Wayside Table can't find that session. Check the link and try again.",
+        )
+    return session
+
+
+@router.get("/admin/problems", response_model=list[support_service.Problem])
+async def list_problems(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[support_service.Problem]:
+    """What failed in the last 30 days, or is stuck, in every campaign (#1396).
+
+    It carries no titles and nothing people wrote. One is left out once the job
+    has worked, and so are those of a campaign in the trash.
+    """
+    return await support_service.problems(db)
+
+
 @router.post(
     "/admin/sessions/{session_id}/audio/reprocess",
     status_code=status.HTTP_202_ACCEPTED,
@@ -293,29 +325,13 @@ async def admin_reprocess_audio(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Process a session's recording again (admin version, #1491).
+    """Process a session's recording again (admin version, #1491, #1396).
 
-    The GM route's rule and steps (``reprocess_service``), from the admin
-    console, for a campaign the administrator need not be a GM of.
+    For a session that worked, one that failed (which goes on from where it got
+    to), and one that is stuck. The campaign's GMs are told.
     """
-    from app.services import reprocess_service
-
-    session = await db.get(Session, session_id)
-    if session is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Wayside Table can't find that session. Check the link and try again.",
-        )
-    try:
-        await reprocess_service.start(
-            db,
-            session,
-            actor_id=current_user.id,
-            event="admin.audio.reprocess_queued",
-            description="Recording queued to be processed again from the admin console",
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    session = await _session(db, session_id)
+    await support_service.process_again(db, session, current_user, enqueue=enqueue)
     return {"detail": "Audio processing re-queued."}
 
 
@@ -328,32 +344,64 @@ async def admin_retry_audio(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Re-queue audio processing for a failed session (admin version).
+    """Try a failed recording again. ``409`` for one that didn't fail."""
+    from app.services import reprocess_service
 
-    Identical to the GM endpoint but accessible from the admin console.
-    """
-    from app.services import audit_service, reprocess_service
-
-    session = await db.get(Session, session_id)
-    if session is None:
+    session = await _session(db, session_id)
+    if session.audio_processing_status != AudioProcessingStatus.failed:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Wayside Table can't find that session. Check the link and try again.",
+            status_code=status.HTTP_409_CONFLICT, detail=reprocess_service.NOT_FAILED
         )
-
-    async def audit() -> None:
-        await audit_service.log_event(
-            db,
-            event="admin.audio.retry_queued",
-            description="Failed audio processing re-queued from the admin console",
-            actor_id=current_user.id,
-            target_type="session",
-            target_id=str(session_id),
-            campaign_id=session.campaign_id,
-        )
-
-    await reprocess_service.retry(db, session, enqueue=enqueue, before_commit=audit)
+    await support_service.process_again(db, session, current_user, enqueue=enqueue)
     return {"detail": "Audio processing re-queued."}
+
+
+@router.post("/admin/sessions/{session_id}/audio/stop", status_code=status.HTTP_200_OK)
+async def admin_stop_processing(
+    session_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Stop processing a recording that is stuck. ``409`` for one that isn't.
+
+    The recording is kept, and can be processed again.
+    """
+    session = await _session(db, session_id)
+    await support_service.stop_processing(db, session, current_user)
+    return {"detail": "Processing stopped."}
+
+
+@router.post(
+    "/admin/sessions/{session_id}/summary/rewrite",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def admin_new_summary(
+    session_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Write a session's summary again from its transcript.
+
+    The current one is kept as a version a GM can restore.
+    """
+    session = await _session(db, session_id)
+    await support_service.new_summary(db, session, current_user)
+    return {"detail": "New summary queued."}
+
+
+@router.post(
+    "/admin/sessions/{session_id}/wiki-suggestions",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def admin_suggest_again(
+    session_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Suggest wiki updates from a session again."""
+    session = await _session(db, session_id)
+    await support_service.suggest_again(db, session, current_user, enqueue=enqueue)
+    return {"detail": "Wiki suggestions queued."}
 
 
 # ── AI provider queue ──────────────────────────────────────────────────────────
@@ -2097,6 +2145,7 @@ class AdminOverviewResponse(BaseModel):
     campaign_failing_count: int
     recordings_on_disk: int
     recordings_failed: int
+    problem_count: int
     last_backup_status: str | None
     last_backup_at: datetime | None
     pack_count: int
@@ -2136,6 +2185,7 @@ async def get_admin_overview(
         campaign_failing_count=counts.campaign_failing_count,
         recordings_on_disk=counts.recordings_on_disk,
         recordings_failed=counts.recordings_failed,
+        problem_count=len(await support_service.problems(db)),
         last_backup_status=counts.last_backup_status,
         last_backup_at=counts.last_backup_at,
         pack_count=counts.pack_count,

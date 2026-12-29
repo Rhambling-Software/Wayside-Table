@@ -36,6 +36,7 @@ from app.auth.dependencies import (
     require_admin,
     require_campaign_member,
 )
+from app.auth.limits import AI, UPLOADS
 from app.database import get_db
 from app.models.campaign import Campaign
 from app.models.game_system import GameSystem
@@ -320,7 +321,9 @@ async def _pdf_build_reader(request: Request, code: str | None):
     return sheet_import.reader_for_pdf(data, code)
 
 
-@router.post("/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder")
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder", dependencies=[UPLOADS]
+)
 async def import_pathbuilder_json(
     request: Request,
     campaign_id: uuid.UUID,
@@ -351,7 +354,10 @@ async def import_pathbuilder_json(
     )
 
 
-@router.post("/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder/pdf")
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder/pdf",
+    dependencies=[UPLOADS],
+)
 async def import_pathbuilder_pdf(
     request: Request,
     campaign_id: uuid.UUID,
@@ -384,7 +390,7 @@ async def import_pathbuilder_pdf(
     )
 
 
-@router.post("/{campaign_id}/characters/import/pathbuilder")
+@router.post("/{campaign_id}/characters/import/pathbuilder", dependencies=[UPLOADS])
 async def import_pathbuilder_character_json(
     request: Request,
     campaign_id: uuid.UUID,
@@ -415,7 +421,7 @@ async def import_pathbuilder_character_json(
     )
 
 
-@router.post("/{campaign_id}/characters/import/pathbuilder/pdf")
+@router.post("/{campaign_id}/characters/import/pathbuilder/pdf", dependencies=[UPLOADS])
 async def import_pathbuilder_character_pdf(
     request: Request,
     campaign_id: uuid.UUID,
@@ -464,7 +470,7 @@ async def convert_offer(
         return _error(exc)
 
 
-@router.post("/{campaign_id}/lore/{entry_id}/sheet/convert/draft")
+@router.post("/{campaign_id}/lore/{entry_id}/sheet/convert/draft", dependencies=[AI])
 async def convert_draft(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,

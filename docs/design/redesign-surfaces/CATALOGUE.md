@@ -488,6 +488,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
 | [ADMIN-15](#admin-15) | About this server | 0 | 0 | 3 | 4 |
 | [ADMIN-16](#admin-16) | Files | 0 | 0 | 1 | 0 |
+| [ADMIN-17](#admin-17) | Problems | 0 | 0 | 0 | 0 |
 | [EXT-1](#ext-1) | Discord: slash commands and their replies | 13 | 0 | 2 | 2 |
 | [EXT-2](#ext-2) | Discord: channel posts and embeds | 20 | 0 | 2 | 2 |
 | [EXT-3](#ext-3) | Discord: voting | 3 | 0 | 0 | 5 |
@@ -4868,6 +4869,18 @@ _Today:_ new (#1181, Q181)
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-521 | Admin → Files: the server's stored files across campaigns, largest first, as a table of campaign, kind, size, who added it, the address it was downloaded from and whether anything uses it, under the server's notice that looking inside is recorded. "Preview" and "Open" are buttons on each row; each calls the server, which writes the audit log, and the row then shows the result with "Recorded in the audit log." and how long the address works. Filters: campaign, uploaded or downloaded, not used; sorted by size or date; a hundred at a time (#1181) | admin | #1181, Q181 | list; filtered; previewed; opened; PDF; failed; empty; more |
+
+<a id="admin-17"></a>
+### ADMIN-17 · Problems
+
+_Today:_ built (#1396, D440)
+
+- **Who:** instance admins.
+- **Devices:** desktop mostly; on a phone the table scrolls sideways.
+- **Reached from:** Admin's index, under "Watching it", where it says how many there are.
+- **States:** nothing wrong; a job that failed, with its reason; one that is stuck; one only a GM can put right; the list couldn't be loaded.
+- **Opens:** a question before each action (process the recording again, stop processing, write a new summary, suggest wiki updates again). It says what happens and that the GMs are told.
+- **Watch for:** no session titles and nothing people wrote (D426). A failure's reason is shown only when it is a sentence.
 
 ## EXT — outside the web app (listed so nothing is forgotten)
 

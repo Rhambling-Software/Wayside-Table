@@ -444,7 +444,8 @@ async def test_a_room_recording_is_retried_by_its_own_task(
     )
     r, sent = await _try_again(gm_client, session)
     assert r.status_code == 202, r.text
-    assert sent == [(task, (str(session.id),), {})]
+    run = session.audio_processing_started_at.isoformat()
+    assert sent == [(task, (str(session.id),), {"run": run})]
 
 
 async def test_a_room_recording_with_its_transcript_in_the_bin_is_refused(
@@ -501,6 +502,7 @@ async def test_only_a_transcript_this_run_saved_is_kept(
     assert r.status_code == 202, r.text
     [(task, args, kwargs)] = sent
     assert task == "process_audio"
+    assert kwargs.pop("run")
     assert kwargs == ({"from_transcript": True} if saved_by_this_run else {})
 
 
@@ -588,6 +590,7 @@ async def test_an_edit_does_not_postpone_the_stuck_sweep(
         audio_root,
         audio_processing_status=PROCESSING,
         audio_processing_started_at=datetime.now(timezone.utc) - timedelta(hours=30),
+        audio_processing_progress_at=datetime.now(timezone.utc) - timedelta(hours=30),
     )
     await cleanup_tasks._unstick_lost_tasks_async()
     await db.refresh(session)
@@ -628,3 +631,60 @@ async def test_a_gms_try_again_is_audited(gm_client, db, campaign, gm_user, audi
         select(AuditLog).where(AuditLog.event == "session.audio.retry_queued")
     )
     assert row.actor_id == gm_user.id and row.target_id == str(session.id)
+
+
+@pytest.mark.parametrize("stage", ["queued", "transcribing", "summarizing"])
+@pytest.mark.parametrize("then", ["stopped", "started again"])
+@pytest.mark.parametrize("ends", ["well", "badly"])
+def test_a_run_that_was_stopped_changes_nothing_more(
+    worker, monkeypatch, stage, then, ends
+):
+    """An administrator stopped it, or put another in its place (#1396)."""
+    from app.services import audio_service, summary_writer
+    from app.tasks.recording_tasks import process_audio
+
+    run = worker["read"]().audio_processing_started_at.isoformat()
+    runs = _count_asr(monkeypatch)
+    transcribe = audio_service.transcribe_with_optional_vad
+
+    async def _stop():
+        await worker["change"](
+            **(
+                {"audio_processing_status": FAILED, "audio_processing_error": "S."}
+                if then == "stopped"
+                else {"audio_processing_started_at": datetime.now(timezone.utc)}
+            )
+        )
+        if ends == "badly":
+            raise RuntimeError("no memory")
+
+    async def _transcribe(tracks, *a, **k):
+        if stage == "transcribing":
+            await _stop()
+        return await transcribe(tracks)
+
+    async def _summary(*a, **k):
+        assert stage == "summarizing"
+        await _stop()
+        return "the summary"
+
+    monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", _transcribe)
+    monkeypatch.setattr(summary_writer, "summarise", _summary)
+    if stage == "queued":
+        ends = "well"
+        asyncio.run(_stop())
+    process_audio.apply(
+        args=(worker["id"], "/audio/session", "", "", 300), kwargs={"run": run}
+    )
+    session = worker["read"]()
+    if stage == "queued":
+        assert runs == []
+    assert session.summary is None
+    assert bool(session.transcript) == (stage == "summarizing")
+    if then == "stopped":
+        assert session.audio_processing_status == FAILED
+        assert session.audio_processing_error == "S."
+    else:
+        assert session.audio_processing_status == PROCESSING
+        assert session.audio_processing_error is None
+    assert worker["notices"] == []

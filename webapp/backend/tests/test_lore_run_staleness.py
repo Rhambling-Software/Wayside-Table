@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import update as sa_update
 
 from app.models.session import LoreGenerationStatus, Session
-from app.routers.sessions import LORE_GENERATION_STALE_AFTER
+from app.services.suggestion_run import LORE_GENERATION_STALE_AFTER
 
 pytestmark = pytest.mark.usefixtures("llm_is_set")
 

@@ -77,6 +77,9 @@ const ORIGINS = [
   { value: "downloaded", label: "Downloaded from an address" },
 ];
 
+/** From here the page says how little room is left (#1149). */
+const NEARLY_FULL = 0.9;
+
 const files = (n) => `${n} ${n === 1 ? "file" : "files"}`;
 
 /* ── One file's buttons ──────────────────────────────────────────────────── */
@@ -348,8 +351,21 @@ function Files({ campaignId }) {
 
   return (
     <>
+      {data.limit_bytes > 0 && data.total_bytes >= NEARLY_FULL * data.limit_bytes && (
+        <Banner
+          kind="warn"
+          title={
+            data.total_bytes < data.limit_bytes
+              ? `This campaign has ${fileSize(data.limit_bytes - data.total_bytes)} left for files`
+              : "This campaign has no room left for files"
+          }
+        >
+          To make room, delete files it doesn’t use.
+        </Banner>
+      )}
       <p className="files__total">
-        <b>{fileSize(data.total_bytes)}</b> stored, in {files(data.file_count)}
+        <b>{fileSize(data.total_bytes)}</b>
+        {data.limit_bytes ? ` of ${fileSize(data.limit_bytes)}` : ""} stored, in {files(data.file_count)}
         {data.orphan_bytes > 0 && <> · {fileSize(data.orphan_bytes)} of it not used anywhere</>}
       </p>
       {data.limit_bytes ? (

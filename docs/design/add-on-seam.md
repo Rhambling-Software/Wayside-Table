@@ -53,7 +53,8 @@ whether the campaign's own AI keys pay for all of it. "Test the bot" has no
 session. `begun` says that it was recorded
 live, after `recording.start` was a yes, and has no summary yet. An add-on that
 says no then breaks a promise (D420). A recording with an uploaded file in it, and
-one processed again, aren't `begun`.
+one processed again, aren't `begun`. `by_administrator` says that an administrator
+started it from Admin, to help a campaign that needn't be theirs (#1396).
 
 **Two at once.** `campaign.activate` holds a lock for the owner, and
 `campaign.join` one for the campaign, until the change is saved. Otherwise two
@@ -133,7 +134,7 @@ read-only ends, a GM is warned again before a recording that was due is deleted.
 | Event | When |
 |---|---|
 | `campaign.created`, `.archived`, `.unarchived`, `.trashed`, `.untrashed`, `.deleted`, `.owner_changed` | After each |
-| `usage.recorded` | A `session_usage` row was written. `recording_seconds` is how long the session ran; its audio figures add up every speaker |
+| `usage.recorded` | A `session_usage` row was written. `recording_seconds` is how long the session ran; its audio figures add up every speaker. `by_administrator` says that an administrator started a recording's run |
 | `account.created`, `account.deleted` | After each |
 
 Events are written to an `addon_events` table in the same transaction as the
@@ -172,7 +173,7 @@ each. Self-hosters gain complete figures in Admin → AI usage & speed.
 | `routers` | Mounted under `/api/addon/` |
 | `task_modules`, `beat_schedule` | Added to Celery; names must start `addon.` |
 | `migrations` | Folder of its own Alembic history |
-| `pages`, `notices` | See section 6 |
+| `pages`, `notices`, `storage_limit` | See section 6 |
 
 `QB_ENTITLEMENTS_PROVIDER` goes away with the code that reads it.
 
@@ -194,6 +195,7 @@ an add-on answers yes to a question it doesn't know.
   - `accounts`, `find_accounts`: a name, an address and a timezone.
   - `campaign_owners`: the ids of everyone who owns a campaign.
   - `campaigns`: by owner or by id. Names, states, GMs and when one was last played.
+  - `stored_bytes`: what a campaign's files take up, without recorded audio.
   - `trash_campaign`: moves one to the trash, as its owner would.
   - `send_email`: one plain email to one person, in the app's own template.
 - Backups and restores already cover the whole database, so they include it.
@@ -224,6 +226,9 @@ app asks `GET /api/addon` what to show:
   campaign it is shown in place of `read_only_reason`. One that fails or takes
   over 2 seconds is left out. On New campaign a notice can make the button wait;
   what refuses is still the add-on's `policy`.
+- **A storage limit.** `storage_limit` answers how many bytes of files a campaign can
+  store (`app/addons/storage.py`). The campaign's Files shows it with a bar, and says
+  so when less than a tenth is left. What refuses a file is still `policy`.
 - If the script fails, that page says so. The rest of the app is unaffected.
 
 The alternative was building a second frontend image with the pages compiled in.

@@ -1,0 +1,1 @@
+- **[webapp] Admin → Recording & retention names a session by its number instead of its title,** and a recording that failed shows its reason as it is. (#1396)

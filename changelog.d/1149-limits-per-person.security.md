@@ -1,0 +1,1 @@
+- **[webapp] One person can’t keep the server busy with uploads, searches or AI.** Each has a limit, counted for each person and far above what people do. Whoever reaches one is told when to try again. (#1149)

@@ -13,6 +13,7 @@ from sqlalchemy import func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_campaign_member, require_gm
+from app.auth.limits import AI
 from app.concurrency import require_unmodified_since
 from app.database import get_db
 from app.enqueue import enqueue, off_loop
@@ -370,7 +371,9 @@ async def patch_storyline(
 
 
 @router.post(
-    "/{campaign_id}/storyline/regenerate", status_code=status.HTTP_202_ACCEPTED
+    "/{campaign_id}/storyline/regenerate",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
 )
 async def regenerate_storyline(
     campaign_id: uuid.UUID,
@@ -412,7 +415,11 @@ async def regenerate_storyline(
     return {"detail": "Full storyline regeneration queued."}
 
 
-@router.post("/{campaign_id}/storyline/append", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{campaign_id}/storyline/append",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
+)
 async def append_storyline_chapter(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
@@ -491,6 +498,7 @@ async def get_session_title_suggestions(
 @router.post(
     "/{campaign_id}/session-title-suggestions/generate",
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
 )
 async def regenerate_session_title_suggestions(
     campaign_id: uuid.UUID,

@@ -116,6 +116,11 @@ export const NOTE_KIND = {
   // A recording that could not be transcribed (D96): the GMs' news, and the
   // same subject as the one above, so the same icon.
   transcript_failed: "transcript",
+  // What an administrator did to a session's recording (#1396).
+  admin_processing_again: "transcript",
+  admin_new_summary: "transcript",
+  admin_stopped_processing: "transcript",
+  admin_wiki_suggestions: "suggestions",
   // A room recording waiting for its GM to name the voices (#1541).
   voices_to_name: "transcript",
   summary_ready: "transcript",

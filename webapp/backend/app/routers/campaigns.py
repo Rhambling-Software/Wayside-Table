@@ -24,6 +24,7 @@ from app.auth.dependencies import (
     require_owner,
     require_owner_or_admin,
 )
+from app.auth.limits import SEARCHES
 from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -1128,7 +1129,11 @@ async def restore_campaign(
     return await campaign_service.to_campaign_response(db, restored, current_user)
 
 
-@router.get("/{campaign_id}/search", response_model=list[CampaignSessionSearchResult])
+@router.get(
+    "/{campaign_id}/search",
+    response_model=list[CampaignSessionSearchResult],
+    dependencies=[SEARCHES],
+)
 async def search_session_memory(
     campaign_id: uuid.UUID,
     q: str = Query(min_length=2, max_length=200),

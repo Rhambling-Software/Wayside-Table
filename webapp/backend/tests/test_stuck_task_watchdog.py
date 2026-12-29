@@ -110,11 +110,12 @@ async def _backdate(session_id, hours):
     ``updated_at`` is set by the ORM on write, so the only honest way to
     simulate "this has been sitting for hours" is to move it explicitly.
     """
+    then = datetime.now(timezone.utc) - timedelta(hours=hours)
     async with AsyncSessionLocal() as db:
         await db.execute(
             sa_update(Session)
             .where(Session.id == session_id)
-            .values(updated_at=datetime.now(timezone.utc) - timedelta(hours=hours))
+            .values(updated_at=then, audio_processing_progress_at=then)
         )
         await db.commit()
 

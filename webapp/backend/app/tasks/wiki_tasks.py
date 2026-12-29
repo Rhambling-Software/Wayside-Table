@@ -50,7 +50,9 @@ def lore_match_chunk_index(entry_type: str) -> int:
     default_retry_delay=60,
     name="app.tasks.reminder_tasks.generate_lore_proposals",
 )
-def generate_lore_proposals(self, session_id: str) -> None:
+def generate_lore_proposals(
+    self, session_id: str, by_administrator: bool = False
+) -> None:
     """Generate bot lore proposals from a session summary/transcript.
 
     Routes to multi-pass (default) or single-pass based on the admin setting.
@@ -96,9 +98,10 @@ def generate_lore_proposals(self, session_id: str) -> None:
 
                 # Once, for the whole run: the tasks below don't ask again.
                 try:
-                    await ai_use.button(
-                        db, session.campaign_id, "wiki.suggestions", actor_id=None
-                    )
+                    with ai_use.for_administrator(by_administrator):
+                        await ai_use.button(
+                            db, session.campaign_id, "wiki.suggestions", actor_id=None
+                        )
                 except (policy.AddonRefused, policy.AddonUnavailable) as exc:
                     if (
                         isinstance(exc, policy.AddonUnavailable)

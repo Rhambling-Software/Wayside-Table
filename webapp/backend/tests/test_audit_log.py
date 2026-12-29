@@ -224,7 +224,7 @@ async def test_audio_retry_is_audited(
         )
     assert resp.status_code == 202
 
-    row = await _one_event(db, "admin.audio.retry_queued")
+    row = await _one_event(db, "admin.audio.reprocess_queued")
     assert row.actor_id == admin_user.id
     assert row.target_id == str(failed_audio_session.id)
 

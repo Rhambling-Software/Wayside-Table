@@ -1613,11 +1613,13 @@ async def _unstick_lost_tasks_async(
                     select(Session).where(
                         Session.audio_processing_status
                         == AudioProcessingStatus.processing,
-                        # When the run started, not when the row was last
-                        # touched: an edit to the session's title must not
-                        # postpone this (#1605).
+                        # When the run last showed a sign of life (#1396),
+                        # not when the row was last touched: an edit to the
+                        # session's title must not postpone this (#1605).
                         func.coalesce(
-                            Session.audio_processing_started_at, Session.updated_at
+                            Session.audio_processing_progress_at,
+                            Session.audio_processing_started_at,
+                            Session.updated_at,
                         )
                         < cutoff,
                     )

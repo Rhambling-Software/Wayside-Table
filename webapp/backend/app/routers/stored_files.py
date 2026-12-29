@@ -34,6 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import redis_pool
+from app.addons import storage
 from app.auth.dependencies import require_admin, require_gm
 from app.database import get_db
 from app.models.campaign import Campaign
@@ -131,8 +132,8 @@ async def list_campaign_files(
     ``items`` are files in use; ``orphans`` are files nothing uses any more,
     listed apart so they can be cleared. Both honour the filters. The totals
     are over everything the campaign has stored, whatever the filters.
-    ``limit_bytes`` is the campaign's storage limit, ``null`` while the server
-    sets none."""
+    ``limit_bytes`` is the campaign's storage limit, ``null`` when the server
+    has none."""
     everything = await stored_files.gather(db, campaign_id)
 
     def keep(f: StoredFile) -> bool:
@@ -163,7 +164,7 @@ async def list_campaign_files(
         "total_bytes": sum(f.bytes for f in everything),
         "orphan_bytes": sum(f.bytes for f in everything if not f.in_use),
         "file_count": len(everything),
-        "limit_bytes": None,
+        "limit_bytes": await storage.limit_of(campaign_id),
         "who_can_add": await media_limits.media_add_mode(db, campaign_id),
     }
 

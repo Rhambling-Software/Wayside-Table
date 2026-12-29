@@ -438,8 +438,20 @@ export const fetchAdminRecordings = () =>
 export const adminRestoreAudio = (sessionId) =>
   request(`/api/admin/sessions/${sessionId}/audio/restore`, { method: "POST" });
 
-export const adminRetryAudio = (sessionId) =>
-  request(`/api/admin/sessions/${sessionId}/audio/retry`, { method: "POST" });
+// What failed or is stuck (#1396), and what an administrator can do about it.
+export const fetchProblems = () => request("/api/admin/problems", { cache: false });
+
+export const adminProcessAgain = (sessionId) =>
+  request(`/api/admin/sessions/${sessionId}/audio/reprocess`, { method: "POST" });
+
+export const adminStopProcessing = (sessionId) =>
+  request(`/api/admin/sessions/${sessionId}/audio/stop`, { method: "POST" });
+
+export const adminNewSummary = (sessionId) =>
+  request(`/api/admin/sessions/${sessionId}/summary/rewrite`, { method: "POST" });
+
+export const adminSuggestAgain = (sessionId) =>
+  request(`/api/admin/sessions/${sessionId}/wiki-suggestions`, { method: "POST" });
 
 export const fetchAudioRetention = () =>
   request("/api/admin/settings/audio-retention");

@@ -1,12 +1,14 @@
 """Tests for proxy-aware rate limiting."""
 
 import uuid
+from types import SimpleNamespace
 
+import pytest
 from fastapi import Request
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.limiter import get_rate_limit_key
+from app.limiter import get_rate_limit_key, limiter
 from app.models.campaign import Campaign
 
 
@@ -94,3 +96,66 @@ async def test_public_analytics_rate_limited(
         headers=headers,
     )
     assert resp.status_code == 429
+
+
+async def test_searches_are_counted_for_each_person(
+    gm_client: AsyncClient, campaign: Campaign
+):
+    """Over every search there is, whatever address they come from (#1149)."""
+    urls = [f"/api/campaigns/{campaign.id}/{path}?q=mill" for path in SEARCH_PATHS]
+    for n in range(120):
+        answer = await gm_client.get(
+            urls[n % 2], headers={"X-Forwarded-For": f"198.51.100.{n}"}
+        )
+        assert answer.status_code == 200, answer.text
+    answer = await gm_client.get(urls[0])
+    assert answer.status_code == 429
+    assert answer.json() == {"detail": "Too many tries. Try again in a minute."}
+    assert 1 <= int(answer.headers["Retry-After"]) <= 60
+    # The other kinds have counts of their own.
+    answer = await gm_client.post(f"/api/campaigns/{campaign.id}/storyline/append")
+    assert answer.status_code != 429
+
+
+SEARCH_PATHS = ("search-all", "search")
+
+
+async def test_another_person_has_a_count_of_their_own(
+    gm_user, player_user, monkeypatch
+):
+    from fastapi import HTTPException
+
+    from app.auth import limits
+
+    count = limits._limit("test", "2/minute").dependency
+    request = _build_request("203.0.113.9")
+    request.scope["app"] = SimpleNamespace(state=SimpleNamespace(limiter=limiter))
+    for person in (gm_user, gm_user, player_user, player_user):
+        await count(request, person)
+    with pytest.raises(HTTPException) as no:
+        await count(request, gm_user)
+    assert no.value.status_code == 429
+    monkeypatch.setattr(limiter, "enabled", False)
+    await count(request, gm_user)
+
+
+def test_what_is_limited_for_each_person():
+    """A route that sends a file, fetches one or starts AI work says so here."""
+    from app.auth import limits
+    from app.main import app
+
+    kinds = {
+        getattr(limits, name): name for name in ("UPLOADS", "FETCHES", "AI", "SEARCHES")
+    }
+    has = dict.fromkeys(kinds.values(), 0)
+
+    def look(routes):
+        for route in routes:
+            if inner := getattr(route, "original_router", None):
+                look(inner.routes)
+            for dependency in getattr(route, "dependencies", []):
+                if dependency in kinds:
+                    has[kinds[dependency]] += 1
+
+    look(app.routes)
+    assert has == {"UPLOADS": 8, "FETCHES": 3, "AI": 20, "SEARCHES": 3}

@@ -221,6 +221,21 @@
 .qb-adm .atbl--audit {
   min-width: 43rem;
 }
+.qb-adm .atbl--probs {
+  min-width: 48rem;
+}
+
+.qb-adm .probs__acts {
+  gap: var(--sp-2);
+}
+
+.qb-adm .atbl__note {
+  display: block;
+  max-width: 22rem;
+  margin-left: auto;
+  white-space: normal;
+}
+
 .qb-adm .atbl--recs {
   min-width: 36rem;
 }

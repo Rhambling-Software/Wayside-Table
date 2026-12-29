@@ -103,6 +103,7 @@ const AdminAi = lazy(() => import("./pages/admin/AdminAi.jsx"));
 const AdminUsage = lazy(() => import("./pages/admin/AdminUsage.jsx"));
 const AdminDiscord = lazy(() => import("./pages/admin/AdminDiscord.jsx"));
 const AdminEmail = lazy(() => import("./pages/admin/AdminEmail.jsx"));
+const AdminProblems = lazy(() => import("./pages/admin/AdminProblems.jsx"));
 const AdminHealth = lazy(() => import("./pages/admin/AdminHealth.jsx"));
 const AdminAudit = lazy(() => import("./pages/admin/AdminAudit.jsx"));
 const AdminImport = lazy(() => import("./pages/admin/AdminImport.jsx"));
@@ -571,6 +572,7 @@ export const routes = createRoutesFromElements(
         <Route path="/admin/usage" element={<AdminUsage />} />
         <Route path="/admin/discord" element={<AdminDiscord />} />
         <Route path="/admin/email" element={<AdminEmail />} />
+        <Route path="/admin/problems" element={<AdminProblems />} />
         <Route path="/admin/health" element={<AdminHealth />} />
         <Route path="/admin/audit" element={<AdminAudit />} />
         <Route path="/admin/import" element={<AdminImport />} />

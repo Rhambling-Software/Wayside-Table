@@ -31,7 +31,7 @@ const GROUPS = [
   ["Keeping things", ["recording", "files", "backup", "import"]],
   ["Content", ["packs", "notices"]],
   ["AI and delivery", ["ai", "usage", "discord", "email"]],
-  ["Watching it", ["health", "audit"]],
+  ["Watching it", ["problems", "health", "audit"]],
 ];
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -97,6 +97,8 @@ function statusFor(id, o) {
       return o.bot_key_ok === false ? <span className="bad">Answered, but the key doesn’t match</span> : "The bot is connected";
     case "email":
       return o.email_configured ? `Sending from ${o.email_from_address}` : "Not set up";
+    case "problems":
+      return o.problem_count > 0 ? <span className="bad">{plural(o.problem_count, "problem")}</span> : "None";
     case "health":
       if (o.any_secret_unreadable) return <span className="bad">A secret can’t be read</span>;
       // The overview knows only these two things (#1680): a stuck task is for

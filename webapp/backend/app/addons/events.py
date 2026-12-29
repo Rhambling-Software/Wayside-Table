@@ -141,6 +141,8 @@ def _usage_recorded(_mapper, connection, row: SessionUsage) -> None:
         "session_id": str(row.session_id) if row.session_id else None,
         "purpose": row.purpose,
         "succeeded": row.status == "succeeded",
+        # Started from Admin, to help a campaign that needn't be theirs.
+        "by_administrator": bool(row.by_administrator),
         "started_at": row.started_at.isoformat(),
         "finished_at": row.finished_at.isoformat(),
         # How long the session ran. The audio figures below add up its speakers.

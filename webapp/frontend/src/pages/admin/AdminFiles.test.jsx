@@ -71,7 +71,7 @@ describe("Admin → Files", () => {
       ]),
     );
     expect(await screen.findByText(NOTICE)).toBeInTheDocument();
-    expect(screen.getByText("12.0 MB")).toBeInTheDocument();
+    expect(screen.getByText("12 MB")).toBeInTheDocument();
     const table = screen.getByRole("table");
     const rows = within(table).getAllByRole("row");
     // Header and two files, largest first as the server sent them.

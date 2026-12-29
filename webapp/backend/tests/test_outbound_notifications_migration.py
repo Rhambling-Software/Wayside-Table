@@ -95,6 +95,10 @@ def test_the_check_is_the_union_and_the_models_list():
         "erasure_finished",  # ``f1582a1b2c3d`` (#1582)
         "erasure_incomplete",
         "vote_undecided",  # ``f1636a1b2c3d`` (#1636)
+        "admin_processing_again",
+        "admin_new_summary",
+        "admin_stopped_processing",
+        "admin_wiki_suggestions",
     }
     assert tuple(
         k for k in in_force if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS

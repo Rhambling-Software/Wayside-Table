@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import ai_use, usage_service
 from app.auth.dependencies import require_gm
+from app.auth.limits import AI
 from app.database import get_db
 from app.enqueue import enqueue
 from app.models.session import Session
@@ -70,7 +71,7 @@ class NameDescribeRequest(NameStyleRef):
     pronouns: str | None = Field(default=None, max_length=120)
 
 
-@router.post("/{campaign_id}/names/describe")
+@router.post("/{campaign_id}/names/describe", dependencies=[AI])
 async def describe_name(
     campaign_id: uuid.UUID,
     data: NameDescribeRequest,
@@ -271,6 +272,7 @@ def _format_param_errors(exc) -> str:
 @router.post(
     "/{campaign_id}/workbench/{tool_id}/generate",
     response_model=GenerationResultResponse,
+    dependencies=[AI],
 )
 async def run_workbench_tool(
     campaign_id: uuid.UUID,
@@ -401,6 +403,7 @@ def _require_prefetchable_tool(tool_id: str):
 @router.post(
     "/{campaign_id}/workbench/{tool_id}/prefetch",
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
 )
 async def trigger_workbench_prefetch(
     campaign_id: uuid.UUID,

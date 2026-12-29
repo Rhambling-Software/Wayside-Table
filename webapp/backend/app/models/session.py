@@ -15,7 +15,7 @@ and deduplicated by session_reminders_sent rows.
 
 import enum
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     BigInteger,
@@ -36,7 +36,7 @@ from sqlalchemy import (
     table,
     text,
 )
-from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import event, inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.orm.base import NO_VALUE
@@ -373,6 +373,12 @@ class Session(Base):
     audio_processing_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The last sign of life of that run (#1396): moved by every change of the
+    # status (see the listener below the class), and every few minutes by the
+    # worker that has it. So it is also when a failed one failed.
+    audio_processing_progress_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Set when GM moves status to trashed; used to calculate grace-period expiry.
     audio_trashed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -637,3 +643,8 @@ class Session(Base):
             "id": self.cancelled_by_id,
             "name": user.effective_display_name if user is not None else None,
         }
+
+
+@event.listens_for(Session.audio_processing_status, "set")
+def _audio_moved(session: Session, _value, _old, _initiator) -> None:
+    session.audio_processing_progress_at = datetime.now(timezone.utc)

@@ -46,6 +46,7 @@ from sqlalchemy.orm import defer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_campaign_member
+from app.auth.limits import SEARCHES
 from app.database import get_db
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
@@ -507,7 +508,9 @@ async def _rules(
 # ── The endpoint ──────────────────────────────────────────────────────────────
 
 
-@router.get("/{campaign_id}/search-all", response_model=SearchResponse)
+@router.get(
+    "/{campaign_id}/search-all", response_model=SearchResponse, dependencies=[SEARCHES]
+)
 async def search_campaign(
     campaign_id: uuid.UUID,
     q: str = Query(default="", max_length=200),

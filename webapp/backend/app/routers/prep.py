@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, get_session_for_gm, require_gm
+from app.auth.limits import AI
 from app.database import get_db
 from app.models.prep_item import PrepItem
 from app.models.session import Session
@@ -326,6 +327,7 @@ async def shelve_on_sheet(
     "/sessions/{session_id}/prep/plan",
     response_model=PrepSheetOut,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
 )
 async def draft_plan(
     session: Session = Depends(get_session_for_gm),

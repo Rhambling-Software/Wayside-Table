@@ -104,6 +104,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and k not in ("erasure_finished", "erasure_incomplete")
         # And again (``f1636a1b2c3d``, a vote nobody could decide, #1636).
         and k != "vote_undecided"
+        # And again (``a1396b2c3d4e``, what an administrator did, #1396).
+        and not k.startswith("admin_")
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS

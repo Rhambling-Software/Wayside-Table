@@ -13,6 +13,9 @@ its audio is sent anywhere.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Literal
 
 from sqlalchemy import exists, select
@@ -47,6 +50,25 @@ Feature = Literal[
 ]
 
 
+#: An administrator started the work at hand from Admin (#1396). An add-on is
+#: told so, with the question and with what was used.
+by_administrator: ContextVar[bool] = ContextVar("by_administrator", default=False)
+
+
+@contextmanager
+def for_administrator(yes: bool = True) -> Iterator[None]:
+    before = by_administrator.set(yes)
+    try:
+        yield
+    finally:
+        by_administrator.reset(before)
+
+
+def from_admin() -> dict:
+    """What a job is queued with, so that its worker knows too."""
+    return {"by_administrator": True} if by_administrator.get() else {}
+
+
 async def ask(
     db: AsyncSession,
     campaign_id: uuid.UUID | None,
@@ -70,6 +92,7 @@ async def ask(
         actor_id=actor_id,
         feature=feature,
         own_keys=bool(config.campaign_address),
+        by_administrator=by_administrator.get(),
         **(await _about(db, recording, seconds) if recording is not None else {}),
     )
 

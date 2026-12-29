@@ -24,11 +24,10 @@
  * audio goes for good, so the sentence would have promised something that
  * does not happen.
  *
- * **On-disk detail lines.** "Kept 90 days, as the campaign asks: until 23
- * November" is built (#872) from `audio_expires_at`, the date the nightly
- * sweep itself acts on. Still a departure: "Transcribing again, as Dana asked:
- * 3 of 6 voices" needs per-voice transcription progress the server does not
- * return.
+ * **On disk now** names a session by its number, never its title: an
+ * administrator sees no content here (D426). When its audio goes is
+ * `audio_expires_at`, the date the nightly sweep itself acts on (#872). A
+ * session that worked can be processed again, or given a new summary (#1396).
  */
 
 import { useId, useState } from "react";
@@ -51,7 +50,6 @@ import {
 import { usePoll } from "../../shell/usePoll.js";
 import {
   adminRestoreAudio,
-  adminRetryAudio,
   fetchAdminRecordings,
   fetchAudioRetention,
   fetchRetentionPolicy,
@@ -64,6 +62,7 @@ import { whyNot } from "../../utils/plainError.js";
 import { MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS } from "../../utils/retentionLimits.js";
 import { useUnsavedForm } from "../../hooks/useUnsavedForm.js";
 import { AdminDoc } from "./AdminDoc.jsx";
+import { ACTS, SupportDialog, sessionOf } from "./SupportDialog.jsx";
 
 const AUDIO_DEFAULT_OPTIONS = [
   {
@@ -131,10 +130,7 @@ export function keptLine(r) {
     if (r.audio_processing_status === "processing") return null;
     return `Kept for good${why ? `, ${why}` : ""}.`;
   }
-  if (until && why && r.audio_retention_days) {
-    return `Kept ${r.audio_retention_days} days, ${why}: until ${until}`;
-  }
-  return null;
+  return until ? `Wayside Table moves the audio to the trash on ${until}.` : null;
 }
 
 /** A number field paired with a "No limit" pill — D24's cap shape, for both
@@ -409,19 +405,33 @@ function RetentionForm({ policy, trashDays }) {
   );
 }
 
-function RecordingRow({ r, busyId, onRetry, onRestore }) {
+/** The buttons of a session that failed or worked. */
+function actsFor(r) {
+  if (r.audio_processing_status === "failed") return ["process"];
+  if (r.audio_processing_status !== "ready") return [];
+  return [r.can_process_again && "process", r.can_write_summary && "summary"].filter(Boolean);
+}
+
+/** Its reason, as a sentence. */
+const whyFailed = (error) => {
+  const said = error.trim();
+  return /[.?!]$/.test(said) ? said : `${said}.`;
+};
+
+function RecordingRow({ r, busyId, onAsk, onRestore }) {
+  const session = sessionOf(r.session_number);
   const st = RECORDING_STATUS[r.audio_processing_status] ?? { label: r.audio_processing_status, kind: "default" };
   const busy = busyId === r.session_id;
   return (
     <tr>
       <td className="atbl__prose">
-        <b>{r.campaign_name}</b> · {r.session_title || "Untitled session"}
+        <b>{r.campaign_name}</b> · {session}
         {r.audio_processing_status === "failed" && r.audio_processing_error && (
           <span className="atbl__sub2 bad">
             <Icon name="warning" />{" "}
-            {`The transcriber answered with an error: “${r.audio_processing_error}”${
-              /[.?!]$/.test(r.audio_processing_error.trim()) ? "" : "."
-            } The audio is safe.`}
+            {`${whyFailed(r.audio_processing_error)}${
+              /recording is safe/i.test(r.audio_processing_error) ? "" : " The recording is safe."
+            }`}
           </span>
         )}
         {r.audio_processing_status !== "trashed" && keptLine(r) && (
@@ -439,11 +449,28 @@ function RecordingRow({ r, busyId, onRetry, onRestore }) {
         <Chip kind={st.kind}>{st.label}</Chip>
       </td>
       <td className="rowacts">
-        {r.audio_processing_status === "failed" && (
-          <Button size="sm" variant="ghost" busy={busy} onClick={() => onRetry(r.session_id)}>
-            {busy ? "Starting…" : "Try again"}
-          </Button>
+        {r.audio_processing_status === "ready" && r.content_approved && (
+          <span className="faint atbl__note">
+            A GM needs to withdraw the approval before you can change this session.
+          </span>
         )}
+        {actsFor(r).map((act) => (
+          <Button
+            key={act}
+            size="sm"
+            variant="ghost"
+            aria-label={`${ACTS[act].label}: ${session}, ${r.campaign_name}`}
+            onClick={() =>
+              onAsk({
+                act,
+                sessionId: r.session_id,
+                about: { session, campaign: r.campaign_name, replaces: r.audio_processing_status === "ready" },
+              })
+            }
+          >
+            {ACTS[act].label}
+          </Button>
+        ))}
         {r.audio_processing_status === "trashed" && (
           <Button size="sm" variant="ghost" busy={busy} onClick={() => onRestore(r.session_id)}>
             {busy ? "Restoring…" : "Restore"}
@@ -459,6 +486,7 @@ function RecordingsTable() {
   const load = useAsync(fetchAdminRecordings, { immediate: true, keep: true });
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState(null);
+  const [asked, setAsked] = useState(null);
   // A restore doesn't change the campaign's window, so it may last one night.
   const [goesBack, setGoesBack] = useState(null);
   const rows = load.result ?? [];
@@ -511,7 +539,7 @@ function RecordingsTable() {
                   key={r.session_id}
                   r={r}
                   busyId={busyId}
-                  onRetry={(id) => act(adminRetryAudio, id, "start it again")}
+                  onAsk={setAsked}
                   onRestore={(id) => act(adminRestoreAudio, id, "restore it")}
                 />
               ))}
@@ -519,6 +547,14 @@ function RecordingsTable() {
           </table>
         </div>
       )}
+      <SupportDialog
+        asked={asked}
+        onClose={() => setAsked(null)}
+        onDone={() => {
+          setAsked(null);
+          load.retry();
+        }}
+      />
     </Section>
   );
 }

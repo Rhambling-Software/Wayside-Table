@@ -132,6 +132,14 @@ export const ADMIN_SECTIONS = [
     built: true,
   },
   {
+    id: "problems",
+    label: "Problems",
+    icon: "warning",
+    summary: "What failed or is stuck in any campaign, and how to start it again.",
+    oldTabs: [],
+    built: true,
+  },
+  {
     id: "health",
     label: "Instance health",
     icon: "live",

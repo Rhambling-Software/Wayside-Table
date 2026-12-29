@@ -112,14 +112,16 @@ def too_many_tries(request: Request, exc: RateLimitExceeded) -> JSONResponse:
 
     slowapi's own handler answers ``{"error": "Rate limit exceeded: 30 per 1
     hour"}``, which no page reads."""
+    detail, headers = too_many(request)
+    return JSONResponse({"detail": detail}, status_code=429, headers=headers)
+
+
+def too_many(request: Request) -> tuple[str, dict[str, str]]:
+    """What a 429 says, and its headers."""
     wait = _seconds_left(request)
     minutes = max(1, math.ceil(wait / 60))
     when = "a minute" if minutes == 1 else f"{minutes} minutes"
-    return JSONResponse(
-        {"detail": f"Too many tries. Try again in {when}."},
-        status_code=429,
-        headers={"Retry-After": str(wait)},
-    )
+    return f"Too many tries. Try again in {when}.", {"Retry-After": str(wait)}
 
 
 def _seconds_left(request: Request) -> int:

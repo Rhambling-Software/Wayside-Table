@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_campaign_member, require_gm
+from app.auth.limits import FETCHES
 from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import Campaign
@@ -656,7 +657,7 @@ class BringPicturesIn(BaseModel):
     url: str | None = Field(default=None, max_length=2000)
 
 
-@router.post("/{campaign_id}/lore/{entry_id}/bring-pictures-in")
+@router.post("/{campaign_id}/lore/{entry_id}/bring-pictures-in", dependencies=[FETCHES])
 async def bring_wiki_pictures_in(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
