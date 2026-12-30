@@ -22,7 +22,7 @@ from collections.abc import Awaitable
 from datetime import datetime, timedelta, timezone
 
 from celery.exceptions import Retry
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.session import AudioProcessingStatus, Session
@@ -134,6 +134,36 @@ async def carry(
                 await beating
 
 
+async def ahead_of(db: AsyncSession, session: Session, endpoint_url: str) -> int:
+    """How many recordings that wait for the same server were handed in first."""
+    from app.services.settings_service import get_whisper_config
+
+    started = session.audio_processing_started_at
+    if started is None:
+        return 0
+    campaigns = (
+        await db.execute(
+            select(Session.campaign_id, func.count())
+            .where(
+                Session.audio_processing_status == AudioProcessingStatus.processing,
+                Session.audio_processing_waiting,
+                Session.id != session.id,
+                Session.audio_processing_started_at < started,
+                Session.audio_processing_started_at
+                > datetime.now(timezone.utc) - provider_slots.ASR_QUEUE_MAX_WAIT,
+            )
+            .group_by(Session.campaign_id)
+        )
+    ).all()
+    ahead = 0
+    for campaign_id, count in campaigns:
+        # A campaign can have a server of its own.
+        theirs = await get_whisper_config(db, campaign_id=campaign_id)
+        if theirs is not None and theirs.endpoint_url == endpoint_url:
+            ahead += count
+    return ahead
+
+
 async def _back_in_line(session_id: str) -> bool:
     """Mark it as waiting again. False if it has waited too long."""
     from app.database import task_session
@@ -165,7 +195,7 @@ def wait_turn(task, session_id: str, reason: str, countdown: float | None) -> bo
     *countdown* is the server's own ``Retry-After``: it knows when it will take the
     recording. It is bounded, since somebody else's server chose it. Without one
     the wait is short, and never grows, so that nobody is passed over because they
-    waited longest.
+    waited longest. ``provider_slots.acquire_now`` keeps the order.
 
     Not ``task.retry``: its counter is the one for network errors, and a recording
     that waited its turn would have none of those tries left (#1150).

@@ -139,6 +139,53 @@ async def test_it_waits_a_day_and_no_longer(db, same_task_session, campaign, gm_
     assert await recording_runs._back_in_line(str(uuid.uuid4())) is True
 
 
+async def test_who_is_ahead(db, campaign, gm_user, monkeypatch):
+    from app.services import settings_service
+
+    async def server(_db, campaign_id=None):
+        return SimpleNamespace(endpoint_url="http://asr")
+
+    monkeypatch.setattr(settings_service, "get_whisper_config", server)
+    mine = await _recording(db, campaign, gm_user)
+    minute = timedelta(minutes=1)
+    await _recording(db, campaign, gm_user, started=LONG_AGO - minute)
+    await _recording(db, campaign, gm_user, started=LONG_AGO + minute)
+    # Being transcribed, and one that lost its message days ago.
+    await _recording(
+        db,
+        campaign,
+        gm_user,
+        started=LONG_AGO - minute,
+        audio_processing_waiting=False,
+    )
+    await _recording(db, campaign, gm_user, started=LONG_AGO - timedelta(days=2))
+    assert await recording_runs.ahead_of(db, mine, "http://asr") == 1
+    assert await recording_runs.ahead_of(db, mine, "http://another") == 0
+
+
+async def test_an_earlier_recording_goes_first(monkeypatch):
+    """But nobody waits forever for one that doesn't come."""
+    from tests.fake_redis import FakeRedis
+
+    client = FakeRedis()
+    monkeypatch.setattr(provider_slots, "_redis", lambda: client)
+
+    async def ask(session, ahead):
+        return await provider_slots.acquire_now(
+            "asr", "p", "h", limit=1, ttl=300, session_id=session, ahead=ahead
+        )
+
+    for _ in range(provider_slots.ASR_STEP_ASIDE_TIMES):
+        assert await ask("later", 1) is None
+        assert (await provider_slots.read_session_wait("later"))["position"] == 2
+    # The place it gave up is free, and doesn't count as a transcription.
+    assert not await client.lrange(provider_slots._hold_key("asr", "p", "h"), 0, -1)
+    first = await ask("first", 0)
+    assert first is not None
+    await provider_slots.release(first)
+    assert await ask("later", 1) is not None
+
+
 @pytest.mark.parametrize(
     "asked, low, high",
     [

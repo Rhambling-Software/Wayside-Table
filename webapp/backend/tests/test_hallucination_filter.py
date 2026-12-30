@@ -874,6 +874,7 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         audio_processed_at=None,
         canonical_names=[],
         audio_processing_status=AudioProcessingStatus.processing,
+        audio_processing_started_at=None,
         audio_processing_error=None,
         title=None,
         confirmed_time=None,

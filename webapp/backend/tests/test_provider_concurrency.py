@@ -541,7 +541,7 @@ def fake_task_db(monkeypatch):
             return row
 
         async def execute(self, *a, **k):
-            return None
+            return types.SimpleNamespace(all=lambda: [])
 
         def add(self, obj):
             pass

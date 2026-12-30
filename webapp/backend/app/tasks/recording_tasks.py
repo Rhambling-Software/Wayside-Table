@@ -715,6 +715,9 @@ def process_audio(
                         ttl=provider_slots.ASR_LEASE_TTL_SECONDS,
                         renew_every=provider_slots.ASR_RENEW_SECONDS,
                         session_id=session_id_str,
+                        ahead=await recording_runs.ahead_of(
+                            db, session, whisper_cfg.endpoint_url
+                        ),
                     )
                     if asr_lease is None:
                         raise _AsrShouldRequeue(

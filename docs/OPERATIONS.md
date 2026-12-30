@@ -1039,8 +1039,8 @@ and it does both; that is how it was before v6.0.0. A worker started with
 
 - **Transcription**: the whole ASR phase holds one slot. With none free the
   Celery worker hands itself straight back to the pool and tries again in
-  20-40 s. The wait never grows, but the order isn't strict: the one that asks
-  when the slot is free gets it. The session stays in `processing`; nothing has
+  20-40 s. The wait never grows. One that finds the slot free lets a recording
+  that was handed in earlier go first, for up to 2 minutes. The session stays in `processing`; nothing has
   failed. After 24 hours it is marked failed, with a message saying so.
 - **Summarization and the rest of the LLM work**: each call takes a slot and
   waits in place for up to 15 minutes if they are all busy. It waits rather than

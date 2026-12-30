@@ -32,6 +32,7 @@ UNASKED = {
     ("services/settings_service.py", "require_llm_config"): "the picker itself",
     ("services/sheet_convert.py", "offer"): "says whether there is a model",
     ("services/ai_use.py", "recording_start"): "asks recording.start",
+    ("services/recording_runs.py", "ahead_of"): "says who waits for the same server",
     # Asked by whoever calls it.
     ("routers/lore.py", "approve_lore_entry"): "approve_lore_proposal asks",
     ("services/sheet_convert.py", "_ask"): "draft asks",

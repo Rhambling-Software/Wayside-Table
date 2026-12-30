@@ -112,6 +112,7 @@ _META_PREFIX = "qb:slotmeta:"
 # per provider, and the queue view had nothing that recorded it before.
 _FINISHED_PREFIX = "qb:slotfinished:"
 SESSION_WAIT_PREFIX = "qb:session_wait:"
+_ASIDE_PREFIX = "qb:slotaside:"
 
 # The admission counter must outlive every lease that references it. If it
 # expired while holders were still in the order set, the next acquire would come
@@ -171,6 +172,10 @@ ASR_RETRY_MAX_SECONDS = 40
 #: failed. A busy evening on a server many groups share takes hours to clear, and
 #: waiting costs nothing, so this only ends a wait that nobody is working on.
 ASR_QUEUE_MAX_WAIT = timedelta(hours=24)
+#: How often a recording that finds the server free lets an earlier one go first.
+#: The earlier one asks at least every ``ASR_RETRY_MAX_SECONDS``, so after this many
+#: times it isn't coming, and nobody waits for a message that was lost.
+ASR_STEP_ASIDE_TIMES = 3
 
 # The longest a provider's own ``Retry-After`` is allowed to push a re-queue
 # out. Honouring the header is right; honouring it unbounded is not — a
@@ -573,8 +578,8 @@ async def acquire(
     return lease
 
 
-async def release(lease: Lease | None) -> None:
-    """Give the slot back and record how long it was held.
+async def release(lease: Lease | None, *, used: bool = True) -> None:
+    """Give the slot back and record how long it was held, if it was *used*.
 
     Idempotent: a caller that releases in a ``finally`` and again on a retry
     path must not double-count a hold duration into the wait estimate.
@@ -606,6 +611,8 @@ async def release(lease: Lease | None) -> None:
         await client.zrem(
             _order_key(lease.kind, lease.provider, lease.host), lease.lease_id
         )
+        if not used:
+            return
         hkey = _hold_key(lease.kind, lease.provider, lease.host)
         await client.lpush(hkey, f"{held:.3f}")
         await client.ltrim(hkey, 0, _HOLD_WINDOW - 1)
@@ -863,8 +870,10 @@ async def acquire_now(
     ttl: float,
     renew_every: float | None = None,
     session_id: str | None = None,
+    ahead: int | None = None,
 ) -> Lease | None:
     """One attempt, no waiting. Records the session's queue position on failure.
+    *ahead* is how many wait before it, for a caller that knows.
 
     This is the ``process_audio`` shape: a worker with no slot should go back to
     the pool and let Celery hand it other work, not sleep holding a process.
@@ -872,12 +881,17 @@ async def acquire_now(
     lease = await acquire(
         kind, provider, host, limit=limit, ttl=ttl, renew_every=renew_every
     )
+    if lease is not None and ahead and await _steps_aside(session_id):
+        await release(lease, used=False)
+        lease = None
     if lease is not None:
         await clear_session_wait(session_id)
         return lease
 
     try:
-        waiting = await waiting_count(kind, provider, host)
+        waiting = ahead
+        if waiting is None:
+            waiting = await waiting_count(kind, provider, host)
         typical = await typical_hold_seconds(kind, provider, host)
         position = waiting + 1
         await record_session_wait(
@@ -891,6 +905,20 @@ async def acquire_now(
     except Exception as exc:  # noqa: BLE001
         log.debug("Could not describe the %s queue: %s", kind, exc)
     return None
+
+
+async def _steps_aside(session_id: str | None) -> bool:
+    try:
+        client = _redis()
+        key = f"{_ASIDE_PREFIX}{session_id}"
+        times = await client.incr(key)
+        # Long enough for the times to be counted together, and short enough to
+        # be forgotten by the time the server is free again.
+        await client.expire(key, 2 * ASR_STEP_ASIDE_TIMES * ASR_RETRY_MAX_SECONDS)
+        return times <= ASR_STEP_ASIDE_TIMES
+    except Exception as exc:  # noqa: BLE001 - the order is lost, not the turn
+        log.debug("Could not let another recording go first: %s", exc)
+        return False
 
 
 async def acquire_waiting(
