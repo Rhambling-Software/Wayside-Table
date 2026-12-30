@@ -26,6 +26,7 @@ UNASKED = {
     # Only says whether there is one.
     ("routers/campaign_ai.py", "test_campaign_llm"): "a GM checks the settings",
     ("routers/campaign_ai.py", "test_campaign_asr"): "a GM checks the settings",
+    ("routers/invites.py", "preview_invite"): "says whether a session can be recorded",
     ("routers/workbench.py", "list_name_styles"): "says whether there is a model",
     ("services/capability_service.py", "describe_asr"): "says what it can do",
     ("services/capability_service.py", "describe_llm"): "says what it can do",
