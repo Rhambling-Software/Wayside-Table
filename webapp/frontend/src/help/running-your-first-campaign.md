@@ -201,7 +201,7 @@ recap email. Each says what happened to it, including “failed”, which reads 
 
 **Wayside Table shares nothing from a recording until you approve it.** The transcript stays “Ready for review” until you read it and press Approve. Wayside Table keeps the audio until then, so you can retry a bad transcription instead of losing it.
 
-Everyone in your group has already agreed to be recorded as a condition of playing. The announcement in the channel when recording starts is the reminder, not a request for permission. There’s no per-session opt-in, so make sure your table knows that before you press start.
+Players agree to be recorded by joining the campaign, and the invitation says so. The announcement in the channel when recording starts is a reminder, not a request for permission. There’s no per-session opt-in, so make sure your table knows that before you press start.
 
 ## 8. Play at the table
 

@@ -148,8 +148,10 @@ describe("JoinCampaign", () => {
 
     renderPage();
 
-    expect(await screen.findByText(/This table records its sessions/)).toBeInTheDocument();
-    expect(screen.getByText(/has said yes to that/)).toBeInTheDocument();
+    expect(await screen.findByText(/By joining, you agree to be recorded/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "See what is kept and who can see it" }),
+    ).toHaveAttribute("href", "/privacy");
   });
 
   it("says nothing about recording where the campaign does not (IS-196)", async () => {
@@ -158,7 +160,7 @@ describe("JoinCampaign", () => {
     renderPage();
 
     await screen.findByRole("heading", { name: "The Amberwake Accord" });
-    expect(screen.queryByText(/records its sessions/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/agree to be recorded/)).not.toBeInTheDocument();
   });
 
   it("omits the recording line on a backend that has not caught up (IS-196)", async () => {
@@ -170,7 +172,7 @@ describe("JoinCampaign", () => {
     renderPage();
 
     await screen.findByRole("heading", { name: "The Amberwake Accord" });
-    expect(screen.queryByText(/records its sessions/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/agree to be recorded/)).not.toBeInTheDocument();
     expect(screen.getByText(/6 members · invited by/)).toBeInTheDocument();
   });
 
@@ -388,7 +390,7 @@ describe("JoinCampaign", () => {
     ).toHaveAttribute("href", "/campaigns/campaign-1");
     expect(screen.queryByRole("button", { name: "Join the campaign" })).not.toBeInTheDocument();
     // Nothing to consent to: they are in it already.
-    expect(screen.queryByText(/records its sessions/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/agree to be recorded/)).not.toBeInTheDocument();
   });
 
   it("folds a join that raced another tab into the same answer (SH-089)", async () => {

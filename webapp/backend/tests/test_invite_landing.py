@@ -156,6 +156,22 @@ async def test_records_sessions_true_with_both_a_guild_and_a_bot_url(
     assert body["records_sessions"] is True
 
 
+async def test_records_sessions_true_without_discord_when_it_can_transcribe(
+    anon_client, db, campaign
+):
+    """A GM can record the room or upload a recording with no Discord (#1151)."""
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_WHISPER,
+        {"endpoint_url": "https://asr.example.com/v1", "provider": "openai"},
+    )
+    await _with_code(db, campaign, "room-code")
+
+    body = (await anon_client.get("/api/invites/room-code")).json()
+
+    assert body["records_sessions"] is True
+
+
 async def test_an_unknown_code_is_404(anon_client):
     resp = await anon_client.get("/api/invites/no-such-code")
     assert resp.status_code == 404

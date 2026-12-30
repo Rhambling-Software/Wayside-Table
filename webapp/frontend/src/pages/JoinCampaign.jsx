@@ -24,8 +24,8 @@
  *   the point of the state: without it the page looks evasive, and with it a
  *   reader knows the silence is protecting somebody rather than hiding a bug.
  * - **Where the campaign records, the invitation says so before anyone joins**
- *   (IS-196). The consent is standing and the table already has it; what was
- *   missing was that a newcomer found out afterwards. `records_sessions` is
+ *   (IS-196). The consent is standing, and joining is what gives it, so the
+ *   line says that (#1151). `records_sessions` is
  *   the server's answer and it is read defensively — an older backend simply
  *   does not draw the line.
  * - **"Asked to join" does not depend on the preview.** It is reached two
@@ -71,10 +71,9 @@ export const DEAD_INVITE_TEXT =
 const DEAD_INVITE_WHY =
   "Wayside Table doesn’t say which, so nobody can try codes to learn which ones are real.";
 
-/** IS-196, and only where the campaign actually records. */
+/** IS-196, and only where a GM can record. Joining is the consent, so it says so (#1151). */
 const RECORDS_TEXT =
-  "This table records its sessions and keeps the summaries. Everyone who plays here " +
-  "has said yes to that.";
+  "The GM can record this campaign’s sessions. By joining, you agree to be recorded.";
 
 /* ── Pieces ───────────────────────────────────────────────────────────────── */
 
@@ -288,7 +287,8 @@ export default function JoinCampaign() {
         <>
           {records && (
             <p className="pub__small">
-              <Icon name="record" /> {RECORDS_TEXT}
+              <Icon name="record" /> {RECORDS_TEXT}{" "}
+              <a href="/privacy">See what is kept and who can see it</a>.
             </p>
           )}
           {user ? (

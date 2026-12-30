@@ -1,0 +1,1 @@
+- **[webapp] The join page says that joining means agreeing to be recorded.** It links to the Privacy page. It now also appears for a campaign with no Discord server when the GM can record the room or upload a recording. (#1151)

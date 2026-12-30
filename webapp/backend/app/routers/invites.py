@@ -100,8 +100,12 @@ async def preview_invite(
     # records sessions if it has a connected guild and a bot is actually
     # configured to talk to — the token used to stand in for "a bot exists",
     # and never proved the bot could reach Discord at all (headline 2).
-    records_sessions = False
-    if campaign.guild_id:
+    # Or if there is a server to transcribe with: a GM can then record the room,
+    # or upload a recording, with no Discord at all (#1151).
+    records_sessions = (
+        await settings_service.get_whisper_config(db, campaign.id) is not None
+    )
+    if not records_sessions and campaign.guild_id:
         records_sessions = bool(await settings_service.get_bot_url(db))
 
     return InvitePreview(
