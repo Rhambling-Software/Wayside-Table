@@ -1,0 +1,1 @@
+- **[bot] A limit on how many games are recorded at once.** `MAX_RECORDINGS_AT_ONCE` counts every recording over all Discord servers, tests of the bot included. A GM who starts one more is asked to try again in a few minutes. Recordings that are running are never stopped by it. The default is no limit. (#1451)

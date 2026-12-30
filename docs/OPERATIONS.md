@@ -1048,6 +1048,15 @@ Transcribing took 8 to 10 minutes of each, and the summary 25 to 35. If your ser
 and it does both; that is how it was before v6.0.0. A worker started with
 `-Q celery` and no `recordings` beside it leaves every recording waiting.
 
+### How many games are recorded at once
+
+One bot process captures every recording, over all Discord servers.
+`MAX_RECORDINGS_AT_ONCE` in `.env` limits how many run at the same time, and
+`docker compose up -d bot` applies it. That restarts the bot, which ends any
+recording under way, so do it when nobody is playing. A test of the bot counts
+as one. A GM who starts one more is asked to try again in a few minutes, and the
+bot's log says `Refused a recording`. The default, `0`, is no limit.
+
 ### What "queued" means
 
 - **Transcription**: the whole ASR phase holds one slot. With none free the

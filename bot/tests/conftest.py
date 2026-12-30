@@ -113,6 +113,7 @@ def settings():
     s.questboard_api_url = "https://questboard.example.com"
     s.audio_temp_dir = "/tmp/questboard-audio-test"
     s.max_recording_hours = 6
+    s.max_recordings_at_once = 0
     s.redis_url = ""
     return s
 

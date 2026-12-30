@@ -359,6 +359,7 @@ services:
       REDIS_URL:
       AUDIO_TEMP_DIR:
       MAX_RECORDING_HOURS:
+      MAX_RECORDINGS_AT_ONCE:
       # Bot defaults to loopback-only; override so the backend container can
       # reach it over the compose network (no ports are published to the host).
       HTTP_HOST: "0.0.0.0"

@@ -595,6 +595,13 @@ UNANNOUNCED_WARNING = (
 )
 
 
+#: What a GM is told when the bot is recording as many games as it may (D423).
+FULL = (
+    "Wayside Table is recording as many games as it can right now. "
+    "Try again in a few minutes."
+)
+
+
 def _unannounced_warning(session_title: str) -> str:
     """Told privately to the GM when nobody could be told (D171)."""
     return f"🔴 Recording **{session_title}**. {UNANNOUNCED_WARNING}"
@@ -1407,6 +1414,9 @@ class RecordingCog(commands.Cog, name="Recording"):
                 ephemeral=True,
             )
             return
+        if self._is_full():
+            await interaction.response.send_message(FULL, ephemeral=True)
+            return
 
         # Validate the session_id format early.
         try:
@@ -1697,6 +1707,8 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         if guild.id in self._active or guild.id in self._starting:
             raise RuntimeError(self._busy_sentence(guild.id))
+        if self._is_full():
+            raise RuntimeError(FULL)
 
         self._starting.add(guild.id)
         vc = None
@@ -1861,6 +1873,8 @@ class RecordingCog(commands.Cog, name="Recording"):
             raise RuntimeError("The bot isn't in this campaign's Discord server.")
         if guild.id in self._active or guild.id in self._starting:
             raise RuntimeError(self._busy_sentence(guild.id))
+        if self._is_full():
+            raise RuntimeError(FULL)
         seconds = max(TEST_MIN_SECONDS, min(int(seconds), TEST_MAX_SECONDS))
 
         self._starting.add(guild.id)
@@ -1955,6 +1969,23 @@ class RecordingCog(commands.Cog, name="Recording"):
             return {"voice_channel": voice_channel.name, "announced_in": announced_in}
         finally:
             self._starting.discard(guild.id)
+
+    def _is_full(self) -> bool:
+        """Whether ``MAX_RECORDINGS_AT_ONCE`` leaves no room for one more (D423).
+
+        Asked only before a start. A recording that is running is never ended,
+        and one that lost its voice link keeps its place while it rejoins.
+        """
+        limit = self.bot.settings.max_recordings_at_once
+        # A start is in both for a moment, just before it leaves _starting.
+        running = len(self._active.keys() | self._starting)
+        if limit <= 0 or running < limit:
+            return False
+        log.warning(
+            "Refused a recording: %d are running and MAX_RECORDINGS_AT_ONCE is %d.",
+            running, limit,
+        )
+        return True
 
     def _busy_sentence(self, guild_id: int) -> str:
         rec = self._active.get(guild_id)

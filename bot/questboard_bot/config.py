@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # ── Audio ─────────────────────────────────────────────────────────────
     audio_temp_dir: str = "/tmp/questboard-audio"
     max_recording_hours: int = 6
+    # How many recordings may run at the same time, over all Discord servers.
+    # A test of the bot counts as one. 0 is no limit. One process captures all
+    # of them, so a service sets this to what its server was measured to carry.
+    max_recordings_at_once: int = 0
 
     # ── Redis (optional) ──────────────────────────────────────────────────
     # Used for message→session mapping (voting) and linking token storage.

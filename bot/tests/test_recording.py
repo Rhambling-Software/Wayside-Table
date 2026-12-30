@@ -12,6 +12,7 @@ import pytest
 
 import questboard_bot.cogs.recording
 from questboard_bot.cogs.recording import (
+    FULL,
     HANDOFF_MARKER,
     RECORDING_MANIFEST,
     STOPPING_RECEIPT,
@@ -97,6 +98,64 @@ async def test_record_start_already_starting(cog, interaction):
     msg = interaction.response.send_message.call_args.args[0]
     assert "already in progress" in msg
     cog._starting.discard(interaction.guild.id)
+
+
+# ── The limit on recordings at once (D423) ───────────────────────────────────
+
+
+def _others_recording(cog, n):
+    cog._active.update({900 + i: MagicMock() for i in range(n)})
+
+
+async def test_record_start_is_refused_when_the_bot_is_full(cog, bot, interaction):
+    bot.settings.max_recordings_at_once = 2
+    _others_recording(cog, 2)
+
+    await cog.record_start(interaction, SESSION_ID_STR)
+
+    interaction.response.send_message.assert_awaited_once_with(FULL, ephemeral=True)
+    assert interaction.guild.id not in cog._starting
+    assert len(cog._active) == 2
+
+
+async def test_the_web_page_is_told_when_the_bot_is_full(cog, bot):
+    bot.settings.max_recordings_at_once = 1
+    _others_recording(cog, 1)
+    bot.get_guild.return_value = MagicMock(id=1)
+
+    with pytest.raises(RuntimeError, match="as many games as it can"):
+        await cog.start_from_api(uuid.uuid4(), 1, None)
+    with pytest.raises(RuntimeError, match="as many games as it can"):
+        await cog.start_test_from_api(
+            uuid.uuid4(), 1, None, seconds=30, campaign_name="x", started_by="y"
+        )
+
+
+@pytest.mark.parametrize(
+    "limit, active, starting, full",
+    [
+        (0, 50, 0, False),
+        (-1, 50, 0, False),
+        (3, 2, 0, False),
+        (3, 3, 0, True),
+        (3, 2, 1, True),
+        # Lowered while more are running: those go on, and no new one starts.
+        (1, 3, 0, True),
+    ],
+)
+def test_what_counts_as_full(cog, bot, limit, active, starting, full):
+    bot.settings.max_recordings_at_once = limit
+    _others_recording(cog, active)
+    cog._starting.update(range(starting))
+    assert cog._is_full() is full
+
+
+def test_a_recording_just_begun_is_counted_once(cog, bot):
+    """For a moment a start is in both, before it leaves ``_starting``."""
+    bot.settings.max_recordings_at_once = 2
+    _others_recording(cog, 1)
+    cog._starting.add(900)
+    assert cog._is_full() is False
 
 
 async def test_record_start_invalid_session_id(cog, interaction):
