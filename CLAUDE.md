@@ -93,13 +93,12 @@ No stack traces in responses. 4xx for client errors, 5xx for server errors.
 The bot records **per-speaker** audio rather than mixing to a single track:
 
 1. The bot joins voice and streams each Discord user's audio **straight to
-   disk** as it arrives, converting it from Discord's 48 kHz stereo to
-   Whisper's 16 kHz mono in the capture path (#176) — one headerless
+   disk** as it arrives, decoding Discord's 48 kHz stereo Opus directly to
+   Whisper's 16 kHz mono (#176, #1152) — one headerless
    `.16k-mono.s16le` track per speaker, in the `audio_temp` root. Nothing is
-   buffered in memory for the length of the session (#82). The conversion
-   low-pass filters before decimating; a naive resample folds everything above
-   8 kHz back into the speech band, so `utils/resample.py` is not replaceable
-   with two lines of `audioop`.
+   buffered in memory for the length of the session (#82). Opus does the
+   filtering (`utils/speech_decoder.py`); dropping samples without a filter
+   would fold everything above 8 kHz back into the speech band.
 2. On stop, each raw track gets a WAV header written around it — it is already
    16 kHz mono, so there is no re-encode — at
    `{audio_temp_dir}/{session_id}/{discord_user_id}.wav`.

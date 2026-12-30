@@ -14,11 +14,7 @@ pydantic-settings>=2.3.0
 aiohttp>=3.10.0
 redis>=5.0.0
 
-# Anti-aliasing low-pass + decimation in the capture path (#176). The naive
-# audioop.ratecv version folds everything above 8 kHz back into the speech band
-# (measured: a 12 kHz tone became a 4 kHz tone at full amplitude), and a proper
-# FIR at 50 frames/sec/speaker is not something pure Python can do on the event
-# loop.
+# The recording chime, and the loudness check on a finished track.
 numpy>=2.0.0
 
 # Zone names the base image leaves out (Asia/Calcutta, Europe/Kiev), which a

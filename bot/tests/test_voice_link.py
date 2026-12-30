@@ -31,7 +31,7 @@ real_sleep = asyncio.sleep
 
 @pytest.fixture(autouse=True)
 def fake_opus():
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         yield
 
 

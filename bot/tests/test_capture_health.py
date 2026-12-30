@@ -213,7 +213,7 @@ def test_a_speakers_first_packets_are_not_judged(tmp_path):
         def packet_get_samples_per_frame(data):
             return 960
 
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _Refuses):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _Refuses):
         for _ in range(capture_health.SETTLE_PACKETS):
             sink.write(user, garbage)
         assert sink._stats[7][1] > 0  # the decoder did refuse them

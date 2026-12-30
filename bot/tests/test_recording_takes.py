@@ -62,7 +62,7 @@ async def _recover(tmp_path, api=None):
 async def test_recording_a_session_again_keeps_the_interrupted_tracks(tmp_path):
     """The new sink used to open, and empty, the crashed one's files."""
     before = {}
-    with patch("discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         for _ in range(2):
             clock = _FakeClock(0.0)
             sink = _make_sink(tmp_path, clock)

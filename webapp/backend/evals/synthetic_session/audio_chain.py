@@ -309,13 +309,13 @@ def to_whisper_wav(raw_48k_stereo: Path, out_wav: Path) -> None:
     on the backend's import path.
 
     **Caveat, stated because it is easy to miss.** Since #176 the live capture
-    path does not use this command: the sink resamples as audio arrives, with
-    the hand-rolled windowed-sinc filter in ``bot/questboard_bot/utils/
-    resample.py``, and the bot writes 16 kHz mono directly. This command is
+    path does not use this command: Opus decodes the audio straight to 16 kHz
+    mono as it arrives (``bot/questboard_bot/utils/speech_decoder.py``), and
+    the bot writes that. This command is
     still the bot's -- it is what #399's crash recovery runs over a 48 kHz
     stereo track left by an older build -- but its anti-aliasing filter is
-    ffmpeg's (soxr), not the capture path's. Using the capture path's instead
-    would mean adding numpy to the backend for one filter, so the harness
+    ffmpeg's (soxr), not the capture path's. The committed clips are made with
+    ffmpeg from end to end, so the harness
     accepts the difference and names it here and in the README. The two differ
     in the stopband, not in anything Whisper's mel front end can see, but "not
     measurably different" is not "identical".

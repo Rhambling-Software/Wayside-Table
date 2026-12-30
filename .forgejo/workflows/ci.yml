@@ -311,6 +311,14 @@ jobs:
           pip install -r requirements.txt -r requirements-dev.txt
           pip install --no-deps -r requirements-git.txt
 
+      # The codec the bot decodes with. The bot's image has it through FFmpeg.
+      # test_speech_decoder.py fails in CI without it, rather than skipping.
+      - name: Install the Opus codec
+        run: |
+          SUDO=$(command -v sudo || true)
+          $SUDO apt-get update -qq
+          $SUDO apt-get install -y -qq --no-install-recommends libopus0
+
       - name: Run pytest
         working-directory: bot
         run: pytest -x -q

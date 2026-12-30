@@ -1057,6 +1057,11 @@ recording under way, so do it when nobody is playing. A test of the bot counts
 as one. A GM who starts one more is asked to try again in a few minutes, and the
 bot's log says `Refused a recording`. The default, `0`, is no limit.
 
+On two cores of a Xeon E5-2697 v2 (2013), one bot kept up with 15 to 20 made-up
+games with two people talking at the same time in each (#1152). Those were runs of
+8 seconds, and measured decryption, decoding and saving but not Discord's own
+connection, so start lower: 10.
+
 ### What "queued" means
 
 - **Transcription**: the whole ASR phase holds one slot. With none free the

@@ -25,19 +25,17 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
 - **discord-ext-voice-recv 0.5.2a179** — voice receiving extension for discord.py.
   Provides `VoiceRecvClient` and `AudioSink`. Used for per-speaker PCM capture in
   `recording.py` via the custom `PerUserPCMSink` class.
-- **numpy** — the anti-aliasing low-pass and 3:1 decimation that convert
-  Discord's 48 kHz stereo to Whisper's 16 kHz mono during capture
-  (`utils/resample.py`, #176). Not optional and not replaceable with
-  `audioop.ratecv`, which has no anti-aliasing filter: measured, it turned a
-  12 kHz tone into a 4 kHz one at full amplitude. A proper FIR at 50 frames per
-  second per speaker is also not something pure Python can do on the event loop
-  — numpy makes it 0.4% of a core per speaker.
+- **numpy** — the chime (`utils/chime.py`) and the loudness check on a finished
+  track. Not in the capture path: Opus decodes Discord's audio straight to
+  Whisper's 16 kHz mono, filtered (`utils/speech_decoder.py`, #1152). Never get
+  there by dropping samples, as `audioop.ratecv` does: measured, that turned a
+  12 kHz tone into a 4 kHz one at full amplitude (#176).
 - aiohttp — HTTP server for incoming calls from Wayside Table
 - httpx — async HTTP client for outgoing Wayside Table API calls
 - Pydantic Settings v2 — configuration
 - FFmpeg — resampling legacy 48 kHz capture tracks left by a
   pre-#176 build (`utils/audio.py`). No longer on the normal recording path:
-  the sink emits 16 kHz mono itself (`utils/resample.py`)
+  the sink emits 16 kHz mono itself (`utils/speech_decoder.py`)
 
 ## Directory layout
 
@@ -89,8 +87,8 @@ Every endpoint except `/health` checks the `X-Bot-Key` header with
 
 bot joins voice with `RecordingVoiceClient` (`services/voice_link.py`, which also
 holds the rules for losing the channel and going back, D411) →
-`PerUserPCMSink` converts each speaker's frames from Discord's 48 kHz stereo to
-Whisper's 16 kHz mono as they arrive (`utils/resample.py`) and streams the
+`PerUserPCMSink` decodes each speaker's packets from Discord's 48 kHz stereo to
+Whisper's 16 kHz mono as they arrive (`utils/speech_decoder.py`) and streams the
 result **straight to disk**, one headerless
 `{session_id}_{take_id}_{user_id}_raw.16k-mono.s16le` per speaker in the
 `audio_temp` root (#82 streaming, #321 headerless, #176 in-capture conversion) →
@@ -124,7 +122,7 @@ private clocks are the whole of #320 — do not reintroduce them.
 Transcription, summarisation, and Q&A all live in the backend's services
 (`audio_service.py`, `summary_writer.py` and `ask_service.py` in `webapp/backend/app/services/`).
 The bot owns only Discord voice capture (`cogs/recording.py`) and the in-capture
-48 kHz stereo → 16 kHz mono conversion (`utils/resample.py`).
+48 kHz stereo → 16 kHz mono decoding (`utils/speech_decoder.py`).
 Whisper/LLM configuration lives in the Wayside Table admin panel (Admin → AI models).
 
 ## Bot → backend authentication

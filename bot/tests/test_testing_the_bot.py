@@ -273,7 +273,7 @@ def test_a_tests_status_carries_test_id_and_no_session_id(bot):
 
 class _FakeDecoder:
     def decode(self, opus_bytes, fec=False):
-        return b"\x11\x22" * (960 * 2)
+        return b"\x11\x22" * 320
 
 
 class _Clock:
@@ -297,7 +297,7 @@ def _captured_test(bot, tmp_path, channel):
     test_dir.mkdir(parents=True)
     clock = _Clock()
     sink = PerUserPCMSink(test_dir, TEST_ID, started_at=0.0, clock=clock)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         _speak(sink, 111, clock, 5.0, 100)  # two seconds of speech, 5 s in
         _speak(sink, 222, clock, 6.0, 2)  # a cough: below the speech floor
     rec = _RecordingSession(

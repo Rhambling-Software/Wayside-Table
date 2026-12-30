@@ -43,9 +43,8 @@ Four caveats, and none of them is hedging:
 
 A fifth, specific to this build: the assembler runs the bot's `ffmpeg` resample
 command (`bot/questboard_bot/utils/audio.py` → `convert_to_whisper_wav`), but
-since #176 the *live* capture path resamples in the sink with the hand-rolled
-windowed-sinc filter in `utils/resample.py`. Using that instead would mean adding
-numpy to the backend for one filter. The two differ in the stopband, not in
+the *live* capture path has Opus decode straight to 16 kHz mono
+(`utils/speech_decoder.py`, #1152). The two differ in the stopband, not in
 anything Whisper's mel front end can see — but "not measurably different" is not
 "identical", and the difference is named here rather than glossed over.
 

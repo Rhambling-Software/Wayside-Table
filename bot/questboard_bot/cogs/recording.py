@@ -66,7 +66,7 @@ from questboard_bot.services import voice_link
 from questboard_bot.utils import capture_health, chime
 from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav, wrap_raw_as_wav
-from questboard_bot.utils.resample import Downsampler
+from questboard_bot.utils.speech_decoder import SpeechDecoder
 
 log = logging.getLogger(__name__)
 
@@ -683,11 +683,10 @@ class PerUserPCMSink(voice_recv.AudioSink):
     rejoins, reconnects, region changes and packet loss all become silence for
     free, because the clock does not care why packets stopped.
 
-    Discord delivers 48 kHz stereo, and the sink converts each frame to
-    Whisper's 16 kHz mono as it arrives (#176), so that is what reaches disk —
-    32 KB/s of wall clock rather than 192, and no post-stop resampling pass.
-    The conversion filters before decimating; see ``utils/resample.py`` for why
-    that is not optional.
+    Discord delivers 48 kHz stereo Opus, and the sink decodes each packet to
+    Whisper's 16 kHz mono as it arrives (#176, #1152), so that is what reaches
+    disk — 32 KB/s of wall clock rather than 192, and no post-stop resampling
+    pass. See ``utils/speech_decoder.py``.
 
     Files are **headerless**
     (``{session_id}_{take_id}_{user_id}_raw.16k-mono.s16le`` in the audio_temp
@@ -771,12 +770,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
         self._t0 = clock() if started_at is None else started_at
         self._writers: dict[int, object] = {}
         self._paths: dict[int, Path] = {}
-        self._decoders: dict[int, discord.opus.Decoder] = {}
-        # user_id → 48 kHz stereo → 16 kHz mono converter (#176). One per
-        # speaker because the anti-aliasing filter is stateful: it needs the
-        # tail of the previous frame, and sharing one across speakers would mix
-        # them into each other's output.
-        self._resamplers: dict[int, Downsampler] = {}
+        self._decoders: dict[int, SpeechDecoder] = {}
         # user_id → last SSRC seen. Opus is stateful, so a rejoin (which gets a
         # fresh SSRC) must not be decoded through the previous stream's decoder.
         self._ssrc: dict[int, int] = {}
@@ -858,14 +852,6 @@ class PerUserPCMSink(voice_recv.AudioSink):
         gap = self._elapsed_bytes() - self._written_bytes[uid]
         if gap >= self.GAP_THRESHOLD_BYTES:
             self._write_silence(uid, gap - (gap % self.FRAME_ALIGN))
-            # The silence is written straight to disk rather than pushed
-            # through the filter, so the filter's history still holds audio
-            # from before the gap. Clearing it stops that bleeding a few
-            # milliseconds of minutes-old speech into the first frame after
-            # the gap (#176).
-            resampler = self._resamplers.get(uid)
-            if resampler is not None:
-                resampler.reset()
 
     def _resync(self, uid: int) -> None:
         """Find where *uid*'s track really ends after a failed write (#1614).
@@ -932,8 +918,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
         ssrc = getattr(getattr(data, "packet", None), "ssrc", None)
 
         if uid not in self._writers:
-            self._decoders[uid] = discord.opus.Decoder()
-            self._resamplers[uid] = Downsampler()
+            self._decoders[uid] = SpeechDecoder()
             self._open_writer(uid)
             self._stats[uid] = [0, 0, False]  # total, errors, first_logged
             self._settled[uid] = [0, 0]
@@ -948,10 +933,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
                 uid, self._ssrc.get(uid), ssrc,
             )
             self._ssrc[uid] = ssrc
-            self._decoders[uid] = discord.opus.Decoder()
-            # A new stream is a discontinuity for the filter too, not just for
-            # the Opus decoder.
-            self._resamplers[uid].reset()
+            self._decoders[uid] = SpeechDecoder()
 
         stats = self._stats[uid]
         stats[0] += 1
@@ -984,18 +966,13 @@ class PerUserPCMSink(voice_recv.AudioSink):
             )
 
         try:
-            # Opus always decodes to Discord's native 48 kHz stereo; the sink
-            # stores Whisper's 16 kHz mono, so the conversion happens here
-            # rather than in a pass over the whole file after the recording
-            # ends (#176). Everything downstream — gap arithmetic, the duration
-            # invariant, MIN_SPEECH_BYTES — is denominated in the stored format.
-            pcm = self._resamplers[uid].process(
-                self._decoders[uid].decode(opus_bytes, fec=False)
-            )
+            # Already the stored format, 16 kHz mono. Everything downstream (gap
+            # arithmetic, the duration invariant, MIN_SPEECH_BYTES) counts in it.
+            pcm = self._decoders[uid].decode(opus_bytes, fec=False)
             self._write_frames(uid, pcm)
             self._speech_bytes[uid] += len(pcm)
         except discord.opus.OpusError:
-            self._decoders[uid] = discord.opus.Decoder()
+            self._decoders[uid] = SpeechDecoder()
             stats[1] += 1
             if settled:
                 self._settled[uid][1] += 1

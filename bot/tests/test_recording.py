@@ -943,30 +943,17 @@ async def test_auto_stop_sends_message_and_stops(cog, channel, mock_voice_client
 
 # ── PerUserPCMSink: streaming to disk (#82) ────────────────────────────────────
 #
-# The sink decodes Opus itself, so these tests patch discord.opus.Decoder with a
-# fake that returns a fixed 20 ms stereo PCM frame. Every real packet therefore
-# yields the same 3840-byte / 960-sample-frame payload, letting us assert exact
-# on-disk frame counts and byte content without a native Opus codec.
-
-# What the *decoder* hands back: one 20 ms frame of Discord's native 48 kHz
-# stereo s16 PCM = 960 samples × 2 ch × 2 bytes. Unchanged by #176 — Opus still
-# decodes to 48 kHz stereo; the conversion happens after.
-_FRAME_BYTES = 960 * 2 * 2                 # 3840
-_FRAMES_PER_PACKET = 960                   # sample-frames per 20 ms packet
-_SPEECH_FRAME = b"\x11\x22" * (960 * 2)    # non-zero, distinguishable from silence
-_SILENCE_FRAME = bytes(_FRAME_BYTES)
-
-# What actually lands on *disk* for that same 20 ms, after the sink resamples
-# to 16 kHz mono (#176). These were one number until the sink started
-# converting during capture; conflating them again would make the byte
-# assertions below silently meaningless.
+# The sink decodes Opus itself, so these tests patch SpeechDecoder with a fake
+# that returns one fixed 20 ms frame of 16 kHz mono, letting us assert exact
+# on-disk sizes and bytes without the codec. test_speech_decoder.py has the real one.
 _ON_DISK_FRAME_BYTES = int(0.020 * PerUserPCMSink.BYTES_PER_SECOND)  # 640
+_SPEECH_FRAME = b"\x11\x22" * 320    # non-zero, distinguishable from silence
 # Any non-empty, non-DTX payload; content is irrelevant because decode is faked.
 _REAL_PACKET = b"\xfc\x01\x02\x03"
 
 
 class _FakeDecoder:
-    """Stand-in for discord.opus.Decoder — decode() returns a fixed PCM frame."""
+    """Stand-in for SpeechDecoder — decode() returns a fixed PCM frame."""
 
     def decode(self, opus_bytes, fec=False):
         return _SPEECH_FRAME
@@ -1021,7 +1008,7 @@ def _speak(sink, uid, clock, start, count, ssrc=None):
 async def test_sink_first_packet_writes_headerless_track(tmp_path):
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
     sink.close(pad_to=0.02)
 
@@ -1034,9 +1021,7 @@ async def test_sink_first_packet_writes_headerless_track(tmp_path):
     # Headerless — the file is exactly the PCM, no RIFF container.
     written = _read_raw(path)
     assert len(written) == _ON_DISK_FRAME_BYTES
-    # Resampled, so it is no longer byte-identical to what the decoder returned;
-    # what matters is that real audio got through rather than silence.
-    assert written != bytes(len(written))
+    assert written == _SPEECH_FRAME
 
 
 async def test_track_duration_equals_wall_clock(tmp_path):
@@ -1048,7 +1033,7 @@ async def test_track_duration_equals_wall_clock(tmp_path):
     """
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         _speak(sink, 111, clk, 0.0, 50)      # A: 0.00 – 1.00 s
         _speak(sink, 111, clk, 60.0, 50)     # A: 60.00 – 61.00 s
         _speak(sink, 222, clk, 120.0, 25)    # B first speaks at 120 s
@@ -1080,7 +1065,7 @@ async def test_sink_track_advances_without_any_other_speaker(tmp_path):
     """
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         _speak(sink, 111, clk, 0.0, 1)       # A speaks once and never again
         _speak(sink, 222, clk, 30.0, 1)      # B speaks at 30 s
     sink.close(pad_to=40.0)
@@ -1094,7 +1079,7 @@ async def test_sink_rejoin_places_speech_at_true_offset(tmp_path):
     """A leave/rejoin appears as silence, not as compressed-out time."""
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         _speak(sink, 111, clk, 0.0, 10, ssrc=1)
         _speak(sink, 111, clk, 200.0, 10, ssrc=2)   # rejoined, new SSRC
     sink.close(pad_to=210.0)
@@ -1115,7 +1100,7 @@ async def test_sink_resets_decoder_on_ssrc_change(tmp_path):
 
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _CountingDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _CountingDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET, ssrc=1))
         clk.t = 0.02
         sink.write(_speaker(111), _packet(_REAL_PACKET, ssrc=1))
@@ -1130,7 +1115,7 @@ async def test_sink_small_jitter_does_not_pad_inside_speech(tmp_path):
     """A hiccup below the threshold must not stretch continuous speech."""
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
         clk.t = 0.12   # 100 ms late — under the 250 ms gap threshold
         sink.write(_speaker(111), _packet(_REAL_PACKET))
@@ -1146,7 +1131,7 @@ async def test_sink_small_jitter_does_not_pad_inside_speech(tmp_path):
 async def test_sink_dtx_packet_writes_one_silence_frame(tmp_path):
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))              # 1 speech frame
         clk.t = 0.02
         sink.write(_speaker(111), _packet(PerUserPCMSink._OPUS_DTX))  # 1 silence frame
@@ -1154,7 +1139,7 @@ async def test_sink_dtx_packet_writes_one_silence_frame(tmp_path):
 
     data = _read_raw(sink.audio_files[111])
     assert len(data) == _ON_DISK_FRAME_BYTES * 2
-    # The speech frame is resampled; the DTX frame is written as literal zeros.
+    # The DTX frame is written as literal zeros.
     assert data[:_ON_DISK_FRAME_BYTES] != bytes(_ON_DISK_FRAME_BYTES)
     assert data[_ON_DISK_FRAME_BYTES:] == bytes(_ON_DISK_FRAME_BYTES)
 
@@ -1163,7 +1148,7 @@ async def test_sink_pads_are_frame_aligned(tmp_path):
     """A misaligned pad swaps the stereo channels and garbles all audio after it."""
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
         clk.t = 7.7777777          # deliberately not on a frame boundary
         sink.write(_speaker(111), _packet(_REAL_PACKET))
@@ -1176,7 +1161,7 @@ async def test_sink_pads_are_frame_aligned(tmp_path):
 async def test_sink_tracks_speech_separately_from_track_position(tmp_path):
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
         clk.t = 60.0
         sink.write(_speaker(111), _packet(_REAL_PACKET))
@@ -1197,7 +1182,7 @@ async def test_sink_cleanup_pads_using_the_clock(tmp_path):
     """cleanup() has no duration to pad to."""
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
     clk.t = 12.0
     sink.cleanup()
@@ -1208,7 +1193,7 @@ async def test_sink_cleanup_pads_using_the_clock(tmp_path):
 async def test_sink_close_is_idempotent(tmp_path):
     clk = _FakeClock(0.0)
     sink = _make_sink(tmp_path, clk)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+    with patch("questboard_bot.cogs.recording.SpeechDecoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
     sink.close(pad_to=1.0)
     # A second close (cleanup() then _process()) must not raise or re-pad.
