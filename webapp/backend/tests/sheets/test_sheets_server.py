@@ -646,6 +646,9 @@ async def test_hot_writes_make_no_version(api, world, db):
     # The table's poll.
     r = await api("marcus", "GET", url, params={"since_rev": 1})
     assert r.status_code == 304
+    # Not by way of another campaign, and not for a sheet that isn't there.
+    r = await api("marcus", "GET", url.replace(sheet["id"], str(uuid.uuid4())))
+    assert r.status_code == 404
     r = await api("marcus", "GET", url, params={"since_rev": 0})
     assert r.status_code == 200
     assert r.json()["resources"]["hp"] == {"current": 9, "temp": 3}

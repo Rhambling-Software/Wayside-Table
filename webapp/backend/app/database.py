@@ -11,6 +11,20 @@ from sqlalchemy.pool import NullPool
 
 from app.config import settings
 
+#: The most connections the web server opens, over all its processes. Postgres
+#: allows 100, and the workers, backups and a person at a prompt need some.
+WEB_CONNECTIONS = 60
+
+
+def pool_limits(processes: int) -> dict[str, int]:
+    """One web process's share of :data:`WEB_CONNECTIONS` (#1152): a third kept
+    open, the rest opened in a burst. A request that finds none free waits for
+    one. Going past what Postgres allows is an error for whoever asks next."""
+    share = WEB_CONNECTIONS // processes
+    kept = share // 3
+    return {"pool_size": kept, "max_overflow": share - kept}
+
+
 engine = create_async_engine(
     settings.database_url,
     echo=False,
@@ -19,11 +33,9 @@ engine = create_async_engine(
     pool_pre_ping=True,
     # Bound the pool explicitly rather than relying on the 5 + 10 defaults. Under
     # bursts of concurrent requests (and long-lived endpoints like the SSE record
-    # stream) the defaults are easy to exhaust; 10 persistent connections with up
-    # to 20 overflow (30 max) gives headroom while staying well under Postgres'
-    # default max_connections. See #96.
-    pool_size=10,
-    max_overflow=20,
+    # stream) the defaults are easy to exhaust; with the default two processes
+    # each keeps 10 connections with up to 20 overflow. See #96.
+    **pool_limits(settings.web_processes),
 )
 
 AsyncSessionLocal = async_sessionmaker(

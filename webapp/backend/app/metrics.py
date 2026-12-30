@@ -33,6 +33,7 @@ Usage: mount the router in main.py like any other router.
 
 import asyncio
 import logging
+import re
 import secrets
 import time
 from collections.abc import Iterator
@@ -46,8 +47,7 @@ from prometheus_client import (
     generate_latest,
 )
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily, Metric
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response as StarletteResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import settings
 from app.limiter import _is_private_or_loopback
@@ -225,47 +225,55 @@ async def _shared_metrics() -> bytes:
     return generate_latest(registry)
 
 
+_UUID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
+)
+
+
 def _normalize_path(path: str) -> str:
     """Replace UUID segments with {id} to keep cardinality low."""
-    import re
-
-    return re.sub(
-        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-        "{id}",
-        path,
-        flags=re.IGNORECASE,
-    )
+    return _UUID.sub("{id}", path)
 
 
 # ── Middleware ─────────────────────────────────────────────────────────────────
 
 
-class PrometheusMiddleware(BaseHTTPMiddleware):
-    """Record request count and latency for every HTTP request."""
+class PrometheusMiddleware:
+    """Record request count and latency for every HTTP request.
 
-    async def dispatch(self, request: Request, call_next) -> StarletteResponse:
+    The latency is the time until the response starts, so a long stream counts
+    once, when it opens.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # Don't instrument the /metrics endpoint itself to avoid noise.
-        if request.url.path == "/metrics":
-            return await call_next(request)
+        if scope["type"] != "http" or scope["path"] == "/metrics":
+            await self.app(scope, receive, send)
+            return
 
-        method = request.method
-        path = _normalize_path(request.url.path)
         start = time.perf_counter()
 
-        response = await call_next(request)
+        async def send_and_count(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                self._count(scope, message["status"], time.perf_counter() - start)
+            await send(message)
 
-        duration = time.perf_counter() - start
-        status_code = str(response.status_code)
+        await self.app(scope, receive, send_and_count)
+
+    @staticmethod
+    def _count(scope: Scope, status_code: int, duration: float) -> None:
+        method = scope["method"]
+        path = _normalize_path(scope["path"])
         # No route matched: the path is whatever the caller typed.
-        if response.status_code in (404, 405) and "endpoint" not in request.scope:
+        if status_code in (404, 405) and "endpoint" not in scope:
             path = "unmatched"
-
         http_requests_total.labels(
-            method=method, path=path, status_code=status_code
+            method=method, path=path, status_code=str(status_code)
         ).inc()
         http_request_duration_seconds.labels(method=method, path=path).observe(duration)
-
-        return response
 
 
 # ── Scrape endpoint ────────────────────────────────────────────────────────────

@@ -2495,6 +2495,17 @@ async def _condition(db, ctx, res, slug, kind, value, where, problems) -> None:
         res.pop("conditions", None)
 
 
+async def resources_rev(
+    db: AsyncSession, campaign_id: uuid.UUID, sheet_id: uuid.UUID
+) -> int | None:
+    """The sheet's ``resources_rev``, and nothing else of it."""
+    return await db.scalar(
+        select(CharacterSheet.resources_rev).where(
+            CharacterSheet.id == sheet_id, CharacterSheet.campaign_id == campaign_id
+        )
+    )
+
+
 async def read_resources(db: AsyncSession, ctx: Ctx) -> dict:
     resolved = await resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
     return hot_out(ctx, run(ctx, _state(ctx.sheet), resolved))

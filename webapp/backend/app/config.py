@@ -140,6 +140,10 @@ class Settings(BaseSettings):
     database_url: str  # postgresql+asyncpg://... (used by the app)
     database_migrate_url: str  # postgresql+asyncpg://... (used by Alembic)
 
+    # How many processes answer web requests: what ``--workers`` is given in
+    # docker-compose.yml. The app reads it to share out database connections.
+    web_processes: int = Field(default=2, ge=1, le=20)
+
     # ── Redis ──────────────────────────────────────────────────────────────────
     redis_url: str = "redis://redis:6379/0"
 

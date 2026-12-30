@@ -6,7 +6,9 @@
  * EventSource on the first subscriber and closes it when the last one leaves,
  * fanning every reading out to all of them. The reconnect behaviour is the
  * one the hook always had: a read first, then the stream; when the stream
- * drops, read again and reconnect after two seconds.
+ * drops, read again and reconnect after two seconds. A campaign with no Discord
+ * server has nothing to stream, so its stream ends at once every time: while
+ * nothing is recording, each short-lived stream doubles the wait (#1152).
  *
  * A subscriber that arrives while a stream is already open is handed the last
  * reading (or the last failure) straight away, so it need not wait for the
@@ -17,6 +19,10 @@ import { fetchRecordingLive } from "../../api/sessions.js";
 
 /** How long a dropped stream waits before it tries again. */
 export const RECONNECT_MS = 2000;
+/** The longest wait, while nothing is recording. */
+export const RECONNECT_MAX_MS = 60_000;
+/** A stream that stayed open this long was a real one. */
+const LASTED_MS = 10_000;
 
 /** @type {Map<string, object>} */
 const streams = new Map();
@@ -27,6 +33,7 @@ function openStream(sessionId) {
     source: null,
     timer: null,
     gone: false,
+    wait: RECONNECT_MS,
     // The last thing heard: { live } or { lost: true }; null until something is.
     last: null,
   };
@@ -59,6 +66,7 @@ function openStream(sessionId) {
     close();
     const source = new EventSource(`/api/sessions/${sessionId}/record/stream`);
     entry.source = source;
+    const opened = Date.now();
     source.addEventListener("recording", (event) => {
       try {
         emit({ live: JSON.parse(event.data) });
@@ -71,7 +79,10 @@ function openStream(sessionId) {
       if (entry.gone) return;
       read();
       clearTimeout(entry.timer);
-      entry.timer = setTimeout(connect, RECONNECT_MS);
+      const idle = entry.last?.live && !entry.last.live.active;
+      if (!idle || Date.now() - opened >= LASTED_MS) entry.wait = RECONNECT_MS;
+      entry.timer = setTimeout(connect, entry.wait);
+      entry.wait = Math.min(entry.wait * 2, RECONNECT_MAX_MS);
     };
   };
 

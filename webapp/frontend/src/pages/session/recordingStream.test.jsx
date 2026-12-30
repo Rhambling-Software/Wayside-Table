@@ -101,6 +101,57 @@ describe("the shared recording stream", () => {
     expect(b.result.current.elapsed).toBe(10);
   });
 
+  // A campaign with no Discord server: its stream says "not recording" and ends.
+  const drops = async (source, live) => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue(live);
+    await act(async () => {
+      source.emit("recording", live);
+      source.onerror();
+    });
+  };
+
+  it("asks less and less often while nothing is recording", async () => {
+    vi.useFakeTimers();
+    try {
+      sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+      renderHook(() => useRecording("s-1"));
+      await act(async () => {});
+      for (const wait of [2000, 4000, 8000, 16000, 32000, 60000, 60000]) {
+        const had = eventSources.length;
+        await drops(eventSources.at(-1), { active: false });
+        await act(async () => vi.advanceTimersByTime(wait - 1));
+        expect(eventSources).toHaveLength(had);
+        await act(async () => vi.advanceTimersByTime(1));
+        expect(eventSources).toHaveLength(had + 1);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("comes back in two seconds after a drop while recording, or after a long stream", async () => {
+    vi.useFakeTimers();
+    try {
+      sessionsApi.fetchRecordingLive.mockResolvedValue(LIVE);
+      renderHook(() => useRecording("s-1"));
+      await act(async () => {});
+      for (const n of [2, 3, 4]) {
+        await drops(eventSources.at(-1), LIVE);
+        await act(async () => vi.advanceTimersByTime(2000));
+        expect(eventSources).toHaveLength(n);
+      }
+      await drops(eventSources.at(-1), { active: false });
+      await act(async () => vi.advanceTimersByTime(4000));
+      expect(eventSources).toHaveLength(5);
+      await act(async () => vi.advanceTimersByTime(20000));
+      await drops(eventSources.at(-1), { active: false });
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(eventSources).toHaveLength(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("hands a late subscriber the last reading, and tells flips to the earlier one", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
     const onFlip = vi.fn();

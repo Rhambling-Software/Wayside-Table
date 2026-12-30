@@ -133,6 +133,11 @@ LOCKED = "This thread is locked."
 
 _THREAD_PEOPLE = aud.PeopleTable(DiscussionAudiencePerson, "thread_id")
 _POST_PEOPLE = aud.PeopleTable(DiscussionAudiencePerson, "post_id")
+# Made once: making one for each request was most of what the counts cost (#1152).
+_COUNTED_POST = aliased(DiscussionPost)
+_OWN_POST = aliased(DiscussionPost)
+_READ = aliased(DiscussionRead)
+_FOLLOW = aliased(DiscussionFollow)
 
 
 class DiscussionError(Exception):
@@ -849,7 +854,7 @@ def _counts(viewer: Viewer, read_at):
     """Correlated counts for each thread row: the posts this reader can see,
     and those of them that are new to them."""
     T = DiscussionThread
-    P = aliased(DiscussionPost)
+    P = _COUNTED_POST
     visible = aud.sql_can_see(
         viewer,
         kind=P.audience_kind,
@@ -878,7 +883,7 @@ def _counts(viewer: Viewer, read_at):
 
 def _following(viewer: Viewer, explicit):
     T = DiscussionThread
-    P = aliased(DiscussionPost)
+    P = _OWN_POST
     posted = exists(select(1).where(P.thread_id == T.id, P.author_id == viewer.user_id))
     implicit = or_(
         literal(viewer.is_gm),
@@ -945,8 +950,8 @@ async def list_threads(
         return {"threads": [], "next_cursor": None}
 
     T = DiscussionThread
-    R = aliased(DiscussionRead)
-    F = aliased(DiscussionFollow)
+    R = _READ
+    F = _FOLLOW
     seen, unread = _counts(viewer, R.read_at)
     query = (
         select(
@@ -1030,7 +1035,7 @@ async def talk_counts(
     roster = await aud.load_roster(db, campaign_id)
     viewer = roster.viewer(user_id)
     T = DiscussionThread
-    R = aliased(DiscussionRead)
+    R = _READ
     _, unread = _counts(viewer, R.read_at)
     new = await db.scalar(
         select(func.count())

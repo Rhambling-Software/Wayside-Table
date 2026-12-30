@@ -1,0 +1,1 @@
+- **[webapp]** The server does much less work for each request a page makes. An open character sheet, the table page and the discussion counts gain the most. The GM's session page also asks about recording less often while nothing is being recorded (#1152)

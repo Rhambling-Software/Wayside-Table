@@ -894,6 +894,17 @@ class _Run:
                 label,
             )
 
+        # Which modifiers name a path outright, and the few that must be tried
+        # against it. A sheet has hundreds of paths and dozens of modifiers, so
+        # trying each on each was most of an evaluation (#1152).
+        self.mods_at: dict[str, list[int]] = {}
+        self.wild_mods: list[int] = []
+        for index, m in enumerate(self.mods):
+            if "*" in m.glob:
+                self.wild_mods.append(index)
+            else:
+                self.mods_at.setdefault(m.target, []).append(index)
+
     # rows and modifiers -----------------------------------------------------
 
     def _add_row(self, raw: Mapping) -> None:
@@ -1249,9 +1260,11 @@ class _Run:
 
     def _mods_for(self, path: str, selectors: list[str]) -> list[tuple[CMod, Any, str]]:
         out = []
-        for index, m in enumerate(self.mods):
-            if not m.matches(path, selectors):
-                continue
+        # In the order they were added, each once: what ``_apply`` goes by.
+        found = {i for p in (path, *selectors) for i in self.mods_at.get(p, ())}
+        found.update(i for i in self.wild_mods if self.mods[i].matches(path, selectors))
+        for index in sorted(found):
+            m = self.mods[index]
             active, value, label = self._mod_value(index, m)
             if active and value is not None:
                 out.append((m, value, label))

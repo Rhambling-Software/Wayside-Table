@@ -40,7 +40,7 @@ export const RECORDABLE = new Set(["confirmed", "in_progress"]);
 
 /**
  * The live recording status for one session: a `/record/live` read, then the
- * `/record/stream` SSE, reconnecting every two seconds when it drops.
+ * `/record/stream` SSE, reconnecting when it drops.
  *
  * `onFlip` is called when the recording starts or stops under the page — a
  * Start in another tab, or Discord's `/record start` — so the page can re-read

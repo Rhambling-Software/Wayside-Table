@@ -631,12 +631,17 @@ async def read_resources(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The table's poll: 304 while ``resources_rev`` is still *since_rev*."""
+    # Asked every few seconds by every open sheet, and nearly always unchanged,
+    # so it is answered before the sheet is opened (#1152). That tells a member
+    # of the campaign nothing but that the number they sent is still the number.
+    if since_rev is not None and since_rev == await sheet_service.resources_rev(
+        db, campaign_id, sheet_id
+    ):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED)
     try:
         ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
     except SheetError as exc:
         return _error(exc)
-    if since_rev is not None and since_rev == ctx.sheet.resources_rev:
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED)
     return _json(await sheet_service.read_resources(db, ctx))
 
 

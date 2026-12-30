@@ -2573,7 +2573,7 @@ sized conservatively for a ~4 GB host:
 |---|---|
 | worker | `1g` |
 | recordings | `1g` |
-| backend | `512m` |
+| backend | `512m` (`WEB_MEMORY_LIMIT` in `.env`) |
 | bot | `512m` |
 | beat | `256m` |
 
@@ -2590,8 +2590,32 @@ If a service is OOM-killed (check `docker compose logs <service>` and
 `docker inspect <container> --format '{{.State.OOMKilled}}'`), raise its
 `mem_limit` in `docker-compose.yml` and redeploy with `docker compose up -d`.
 There's no need to edit anything else: Compose recreates only the changed
-service. To add a CPU limit, set `cpus: "1.5"` (or similar) alongside
+service. The backend's is `WEB_MEMORY_LIMIT` in `.env`. To add a CPU limit, set `cpus: "1.5"` (or similar) alongside
 `mem_limit` on the same service.
+
+### How many groups can play at once
+
+While a game is on, each open page asks the server for news every few seconds.
+Two processes answer by default. `WEB_PROCESSES` in `.env` changes that, and
+`docker compose up -d backend` applies it. Allow about 220 MB of
+`WEB_MEMORY_LIMIT` for each process, plus some to spare, and a processor core
+for each: more processes than cores gain nothing.
+
+Together the processes open at most 60 database connections, however many they
+are. Postgres allows 100.
+
+Measured on four cores of a Xeon E5-2697 v2 (2013) that other programs were
+also using, with made-up groups of a GM and five players (#1152):
+
+| `WEB_PROCESSES` | Groups playing at once | Typical wait | 19 of 20 answered within |
+|---|---|---|---|
+| 2 | 10 | 0.1 to 0.2 s | 0.7 to 1.7 s |
+| 2 | 20 | 2.1 s | 3.4 s |
+| 4 | 20 | 0.4 to 0.5 s | 2.8 to 7.6 s |
+| 4 | 50 | too many: some requests got no answer in 30 s | |
+
+A newer machine should do better. Recording and AI work are counted separately:
+see "AI Concurrency Caps".
 
 ---
 

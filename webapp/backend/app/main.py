@@ -35,6 +35,7 @@ from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.request_scope import RequestScopeMiddleware
 from app.middleware.security import SecurityHeadersMiddleware
+from app.route_memory import remember_routes
 from app.middleware.session_cookie import SessionCookieMiddleware
 from app.routers import (
     admin,
@@ -481,3 +482,7 @@ async def readiness_check() -> dict:
         )
 
     return {"status": "ok"}
+
+
+# In front of every route above, so the last line here (#1152).
+remember_routes(app.router.routes)

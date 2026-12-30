@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Iterable, Literal
 
 from pydantic import BaseModel, model_validator
@@ -523,6 +524,13 @@ def audience_of(
     )
 
 
+@lru_cache(maxsize=None)
+def _person(model: Any) -> Any:
+    """*model* under a name of its own, made once. Making one is slow, and it
+    also made SQLAlchemy work out the whole query again on every call (#1152)."""
+    return aliased(model)
+
+
 def sql_can_see(
     viewer: Viewer,
     *,
@@ -545,7 +553,7 @@ def sql_can_see(
         return false()
     if viewer.is_gm:
         return true()
-    person = aliased(people.model)
+    person = _person(people.model)
     named = exists(
         select(1).where(
             getattr(person, people.owner) == owner_id,
