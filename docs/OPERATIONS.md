@@ -1031,7 +1031,20 @@ you started your inference server, not a preference: same class of setting as
 
 `recordings` processes recordings and what the AI writes by itself after one.
 `worker` does everything else, so a reminder never waits for a recording. Each
-does two jobs at a time. If your server runs only `worker`, start it without `-Q`
+does two jobs at a time. `RECORDINGS_AT_ONCE` in `.env` changes that for
+`recordings`, and `docker compose up -d recordings` applies it.
+
+What one RTX 3090 did with recordings of 2 hours and 5 speakers, with WhisperX and
+a 26B model in llama.cpp started with `--parallel 3` (#1150):
+
+| `RECORDINGS_AT_ONCE` | `QB_LLM_CONCURRENCY_LIMIT` | Sent together | The last was ready after |
+|---|---|---|---|
+| 2 | 2 | 1 | 33 minutes |
+| 2 | 2 | 5 | 2 hours 16 minutes |
+| 2 | 2 | 10 | 3 hours 35 minutes |
+| 3 | 3 | 6 | 1 hour 30 minutes |
+
+Transcribing took 8 to 10 minutes of each, and the summary 25 to 35. If your server runs only `worker`, start it without `-Q`
 and it does both; that is how it was before v6.0.0. A worker started with
 `-Q celery` and no `recordings` beside it leaves every recording waiting.
 

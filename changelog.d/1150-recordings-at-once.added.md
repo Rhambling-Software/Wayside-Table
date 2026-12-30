@@ -1,0 +1,1 @@
+- **[repo] Choose how many recordings are processed at once.** Set `RECORDINGS_AT_ONCE` in `.env`; it is 2 without it. OPERATIONS.md has the times measured with 2 and 3. (#1150)
