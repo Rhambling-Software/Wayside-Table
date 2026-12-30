@@ -279,16 +279,18 @@ change that.
   Model Improvement Program** in their dashboard. Without it they may use what you
   send to improve their models, and Wayside Table can't set it for you.
 - **What is left there:** nothing, in the normal case. Wayside Table deletes each
-  transcript, and the audio uploaded for it, as soon as it has read the words. If
-  a deletion fails 3 times, the worker log says so, and their own time limit
-  applies. On a paid account you can shorten that limit to an hour.
+  transcript, and the audio uploaded for it, as soon as it has read the words or
+  given up on them. If a deletion fails 3 times, the worker log says so with the
+  transcript's id. A worker that is killed can't delete anything. For both cases
+  their own time limit applies, so shorten it: a paid account can set an hour.
 - **How it is sent:** with silence trimming on, each player's speech is put
   together into files of up to about 30 minutes with half a second between
   clips, and every word is then put back at its own time. With trimming off they
   are sent the silence as well, and charge for it.
 - **Price:** $0.26 for an hour of speech with the campaign's names, on 2026-12-30.
-- **Room recordings** can't be told apart by voice this way. That still needs the
-  bundled server.
+- **Room recordings** are told apart by voice too, for $0.02 an hour more, which
+  the usage page doesn't count. It can't warn a GM that one voice may be two
+  people, as the bundled server does.
 
 ### The 25 MB limit and what the pipeline does about it
 
@@ -369,7 +371,8 @@ voices apart. Wayside Table writes the transcript as Voice 1, Voice 2 and so on,
 and the GM names each voice before the summary is written.
 
 **A transcription server that separates voices.** This is the one hard
-requirement, and Admin → AI models doesn't show it. Wayside Table sends the
+requirement, and Admin → AI models doesn't show it. AssemblyAI does it with
+nothing to set up. Otherwise Wayside Table sends the
 whole recording in one `POST /transcribe` with `diarize=true` (and no `speaker`
 field) to the bundled WhisperX server, which must run its API version 3
 (iac-repo #1271). Check it:
@@ -2980,7 +2983,7 @@ so the container stays up rather than restart-looping.
   few minutes. Check that the server is running and that the worker can reach
   its `/health`, then use **Try again**
 - "The transcription server can't separate voices": the server isn't at API
-  version 3. `curl -s http://<your-asr-host>:8091/health` must show
+  version 3. AssemblyAI can do it too. `curl -s http://<your-asr-host>:8091/health` must show
   `"diarization": true` under `capabilities`. Update the server and give it its
   Hugging Face token (see "Recording a table in one room")
 - the microphone is blocked: the browser needs an `https` page and a

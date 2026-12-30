@@ -38,6 +38,7 @@ import httpx
 from app.providers.asr import (
     AsrCapabilities,
     AsrJob,
+    Segment,
     TranscriptionResult,
     VocabularyStyle,
     Word,
@@ -68,8 +69,10 @@ def _language(value: str | None) -> str | None:
     return code or None
 
 
-def _words(raw: list[dict]) -> tuple[Word, ...]:
-    """Their words in seconds, in order, none ending after the next begins."""
+def _words(raw: list[dict], *, diarized: bool) -> tuple[Word, ...]:
+    """Their words in seconds, in order, none ending after the next begins.
+
+    A speaker is kept only where one was asked for (#342)."""
     spans = sorted(
         (
             (int(w["start"]) / 1000, int(w["end"]) / 1000, w)
@@ -88,9 +91,30 @@ def _words(raw: list[dict]) -> tuple[Word, ...]:
                 start=start,
                 end=max(start, end),
                 confidence=word.get("confidence"),
+                speaker=word.get("speaker") if diarized else None,
             )
         )
     return tuple(words)
+
+
+def _voices(segments: tuple[Segment, ...]) -> tuple[dict, ...]:
+    """What each voice said in all, as the bundled server reports it.
+
+    ``spread`` is that server's measure of a voice that may be two people. They
+    have none, so a GM isn't warned of one."""
+    voices: dict[str, dict] = {}
+    before = None
+    for segment in segments:
+        if not segment.speaker:
+            continue
+        voice = voices.setdefault(
+            segment.speaker,
+            {"speaker": segment.speaker, "seconds": 0.0, "turns": 0, "spread": None},
+        )
+        voice["seconds"] += segment.end - segment.start
+        voice["turns"] += segment.speaker != before
+        before = segment.speaker
+    return tuple(voices.values())
 
 
 async def _chunks(path: Path) -> AsyncIterator[bytes]:
@@ -121,6 +145,7 @@ class AssemblyAiProvider:
             # Past what an account may run at once they queue it themselves.
             enforces_own_rate_limit=True,
             joins_clips=True,
+            diarization=True,
         )
 
     def resolve_model(self) -> str:
@@ -135,6 +160,7 @@ class AssemblyAiProvider:
         audio_path: Path,
         language: str | None = None,
         vocabulary: tuple[str, ...] = (),
+        diarize: bool = False,
     ) -> AsrJob:
         enforce_input_limits(self.capabilities, audio_path)
         terms = [t for t in vocabulary if len(t.split()) <= MAX_WORDS_IN_A_TERM]
@@ -152,6 +178,10 @@ class AssemblyAiProvider:
             body["language_detection_options"] = {"on_no_speech_detected": "fallback"}
         if terms:
             body["keyterms_prompt"] = terms
+        if diarize:
+            # One microphone for the whole table (#1541). How many people is
+            # left to them: a wrong number makes it worse.
+            body["speaker_labels"] = True
 
         # The count and never the terms: they are the players' own names.
         log.info(
@@ -210,13 +240,17 @@ class AssemblyAiProvider:
                         f"{str(data.get('error') or 'no reason given')[:200]}",
                         provider=self.capabilities.name,
                     )
-                words = _words(data.get("words") or [])
+                # Only an answer to a request for speakers has ``utterances``.
+                diarized = bool(data.get("speaker_labels") or data.get("utterances"))
+                words = _words(data.get("words") or [], diarized=diarized)
             finally:
-                await self._delete(client, url, job.track_id)
+                await self._delete(client, job)
+        segments = words_to_segments(words)
         job.result = TranscriptionResult(
             track_id=job.track_id,
             words=words,
-            segments=words_to_segments(words),
+            segments=segments,
+            speakers=_voices(segments),
             language=_language(data.get("language_code")),
         )
         log.info(
@@ -227,6 +261,13 @@ class AssemblyAiProvider:
             len(words),
         )
         return job.result
+
+    async def discard(self, job: AsrJob) -> None:
+        """Remove what is there for a job nobody waits for any more. Nothing to
+        do for one :meth:`poll` has already removed."""
+        if job.handle:
+            async with self._client() as client:
+                await self._delete(client, job)
 
     # ── Wire handling ────────────────────────────────────────────────────────
 
@@ -241,9 +282,10 @@ class AssemblyAiProvider:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": self.api_key} if self.api_key else {}
 
-    async def _delete(self, client: httpx.AsyncClient, url: str, track_id: str) -> None:
-        """Remove the transcript and its audio there. The words are already in
-        hand, so a deletion that fails is reported and doesn't lose them."""
+    async def _delete(self, client: httpx.AsyncClient, job: AsrJob) -> None:
+        """Remove the transcript and its audio there. A deletion that fails is
+        reported, with the id to remove it by, and never loses the words."""
+        url = self._url(f"transcript/{job.handle}")
         why = ""
         for _ in range(_DELETE_ATTEMPTS):
             try:
@@ -252,12 +294,14 @@ class AssemblyAiProvider:
                 why = type(exc).__name__
                 continue
             if resp.status_code in (200, 204, 404):
+                job.handle = ""
                 return
             why = f"HTTP {resp.status_code}"
         log.error(
-            "The transcript of %r couldn't be deleted at %s (%s). It stays there "
+            "The transcript %s of %r couldn't be deleted at %s (%s). It stays there "
             "until their own time limit.",
-            track_id,
+            job.handle,
+            job.track_id,
             self.capabilities.name,
             why,
         )

@@ -355,7 +355,8 @@ def words_to_segments(
     *,
     max_gap: float = _SEGMENT_GAP_SECONDS,
 ) -> tuple[Segment, ...]:
-    """Group *words* into segments, splitting on silences longer than *max_gap*.
+    """Group *words* into segments, splitting on silences longer than *max_gap*
+    and where the speaker changes, for a request that asked who spoke (#1541).
 
     Used for providers that return words natively: segments are derived here so
     that a provider's own segmentation can never disagree with its words.
@@ -364,7 +365,8 @@ def words_to_segments(
         return ()
     runs: list[list[Word]] = [[words[0]]]
     for word in words[1:]:
-        if word.start - runs[-1][-1].end > max_gap:
+        last = runs[-1][-1]
+        if word.start - last.end > max_gap or word.speaker != last.speaker:
             runs.append([word])
         else:
             runs[-1].append(word)
@@ -374,6 +376,7 @@ def words_to_segments(
             end=run[-1].end,
             text=" ".join(w.text for w in run),
             words=tuple(run),
+            speaker=run[0].speaker,
         )
         for run in runs
     )
@@ -1151,16 +1154,25 @@ async def transcribe_to_completion(
     if job.result is not None:
         return job.result
 
-    for _ in range(max_polls):
-        result = await provider.poll(job)
-        if result is not None:
-            return result
-        await asyncio.sleep(poll_interval)
+    try:
+        for _ in range(max_polls):
+            result = await provider.poll(job)
+            if result is not None:
+                return result
+            await asyncio.sleep(poll_interval)
 
-    raise RuntimeError(
-        f"{provider.capabilities.name} did not complete track {track_id!r} "
-        f"within {max_polls * poll_interval:.0f}s"
-    )
+        raise RuntimeError(
+            f"{provider.capabilities.name} did not complete track {track_id!r} "
+            f"within {max_polls * poll_interval:.0f}s"
+        )
+    except BaseException:
+        # Given up on, failed or cancelled: a provider that keeps people's audio
+        # until told otherwise is told (#1150). Shielded, because a cancelled
+        # run is one of the cases.
+        discard = getattr(provider, "discard", None)
+        if discard is not None:
+            await asyncio.shield(discard(job))
+        raise
 
 
 class LocalWhisperProvider:

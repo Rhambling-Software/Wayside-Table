@@ -1,6 +1,7 @@
 """AssemblyAI (#1150): what it is sent, what is left there, and joined clips."""
 
 import array
+import asyncio
 import wave
 from types import SimpleNamespace
 
@@ -9,7 +10,7 @@ import pytest
 
 from app.providers import AssemblyAiProvider, ProviderError, transcribe_to_completion
 from app.providers.registry import resolve_asr_provider, sniff_asr_provider
-from app.services import audio_service
+from app.services import audio_service, room_recording
 from app.services.ai_pricing import lookup_asr_hourly_rate
 from app.services.recorded_tracks import Track
 from app.services.transcription_losses import TranscriptionLosses
@@ -106,6 +107,32 @@ async def test_a_deletion_that_fails_keeps_the_words_and_is_reported(
     assert "couldn't be deleted" in caplog.text
 
 
+async def test_one_nobody_waits_for_any_more_is_deleted(monkeypatch, audio):
+    fake = _serve(monkeypatch, pending=99)
+    with pytest.raises(RuntimeError, match="did not complete"):
+        await _run(audio, max_polls=2)
+    assert fake.deleted == ["t1"]
+
+
+async def test_one_we_may_no_longer_read_is_deleted(monkeypatch, audio):
+    fake = _serve(monkeypatch, poll_answers=[401])
+    with pytest.raises(ProviderError):
+        await _run(audio)
+    assert fake.deleted == ["t1"]
+
+
+async def test_a_cancelled_run_deletes_too(monkeypatch, audio):
+    fake = _serve(monkeypatch, pending=99)
+
+    async def cancelled(_seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr("app.providers.asr.asyncio.sleep", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await _run(audio)
+    assert fake.deleted == ["t1"]
+
+
 async def test_a_question_that_gets_lost_is_asked_again_and_not_paid_twice(
     monkeypatch, audio
 ):
@@ -128,6 +155,41 @@ async def test_their_failure_is_ours_and_is_deleted_too(monkeypatch, audio):
     with pytest.raises(ProviderError, match="could not be decoded"):
         await _run(audio)
     assert fake.deleted == ["t1"]
+
+
+async def test_a_room_is_told_apart_by_voice(monkeypatch, audio):
+    fake = _serve(
+        monkeypatch,
+        words=[("Roll", 0, 400), ("it.", 400, 800), ("Nine!", 850, 1350)],
+        voices="AAB",
+    )
+    result = await _run(audio, diarize=True)
+    assert fake.transcribe_requests[0].json_body["speaker_labels"] is True
+    assert [(s.speaker, s.text) for s in result.segments] == [
+        ("A", "Roll it."),
+        ("B", "Nine!"),
+    ]
+    assert [(v["speaker"], v["turns"], v["spread"]) for v in result.speakers] == [
+        ("A", 1, None),
+        ("B", 1, None),
+    ]
+    assert result.speakers[0]["seconds"] == pytest.approx(0.8)
+    voices = room_recording.number_voices(
+        [
+            {"start": s.start, "end": s.end, "text": s.text, "speaker": s.speaker}
+            for s in result.segments
+        ],
+        result.speakers,
+    )
+    assert [v["number"] for v in voices] == [1, 2]
+
+
+async def test_nobody_is_named_in_a_players_own_track(monkeypatch, audio):
+    _serve(monkeypatch, voices="AB")
+    result = await _run(audio)
+    assert {w.speaker for w in result.words} == {None}
+    assert result.speakers == ()
+    assert len(result.segments) == 2
 
 
 # ── Clips joined into one file ───────────────────────────────────────────────

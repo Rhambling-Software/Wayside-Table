@@ -174,7 +174,8 @@ typed by hand stays as it is (#1610).
 - `process_room_audio(session_id)` (Celery, like `process_audio`, with its
   failure path and `transcript_failed` notice):
   1. Join the parts with ffmpeg into `room.wav` (16 kHz mono s16).
-  2. The ASR provider must be the bundled server and declare `diarization`
+  2. The ASR provider must be the bundled server or AssemblyAI (#1150) and
+     declare `diarization`
      (`/health` capabilities); otherwise fail with "The transcription server
      can't separate voices. An administrator can update it." A server that does
      not answer `/health` is not taken for an old one: the task tries again, and

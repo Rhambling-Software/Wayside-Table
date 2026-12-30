@@ -463,6 +463,8 @@ class AssemblyAiFake:
     #: Accepted so one script fits every adapter; only an empty one matters.
     segments: list[dict] | None = None
     language: str = "en_us"
+    #: The speaker of each word, for a request with ``speaker_labels``.
+    voices: str = "AAABB"
     pending: int = 1
     upload_status: int = 200
     status_code: int = 200
@@ -524,15 +526,24 @@ class AssemblyAiFake:
                 200, json={"id": handle, "status": "error", "error": self.failure}
             )
         words = [] if self.segments == [] else self.words
+        asked = self.transcribe_requests[int(handle[1:]) - 1].json_body
         return httpx.Response(
             200,
             json={
                 "id": handle,
                 "status": "completed",
                 "language_code": self.language,
+                "speaker_labels": bool(asked.get("speaker_labels")),
+                # A speaker nobody asked for, for the adapter to drop.
                 "words": [
-                    {"text": t, "start": a, "end": b, "confidence": 0.9, "speaker": "A"}
-                    for t, a, b in words
+                    {
+                        "text": text,
+                        "start": start,
+                        "end": end,
+                        "confidence": 0.9,
+                        "speaker": self.voices[i % len(self.voices)],
+                    }
+                    for i, (text, start, end) in enumerate(words)
                 ],
             },
         )
