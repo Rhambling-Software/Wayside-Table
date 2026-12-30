@@ -594,6 +594,7 @@ class Builder(WikiMixin, SheetsMixin):
             Campaign(
                 id=self.main_id,
                 name=self.variant.name,
+                ai_enabled=True,
                 owner_id=self.gm,
                 game_system="Pathfinder 2e",
                 game_system_id=self.pf2e.id if self.pf2e else None,
@@ -3355,6 +3356,7 @@ class Builder(WikiMixin, SheetsMixin):
             Campaign(
                 id=TUESDAY_ID,
                 name=world.TUESDAY_NAME,
+                ai_enabled=True,
                 owner_id=self.member_id,
                 game_system="Pathfinder 2e",
                 game_system_id=self.pf2e.id if self.pf2e else None,
@@ -3778,6 +3780,7 @@ class Builder(WikiMixin, SheetsMixin):
             Campaign(
                 id=SALT_CROWN_ID,
                 name=world.SALT_CROWN_NAME,
+                ai_enabled=True,
                 owner_id=rook,
                 game_system="Pathfinder 2e",
                 game_system_id=self.pf2e.id if self.pf2e else None,
@@ -3932,6 +3935,7 @@ class Builder(WikiMixin, SheetsMixin):
             Campaign(
                 id=BRINEWATCH_ID,
                 name=world.BRINEWATCH_NAME,
+                ai_enabled=True,
                 owner_id=rook,
                 game_system="Pathfinder 2e",
                 game_system_id=self.pf2e.id if self.pf2e else None,

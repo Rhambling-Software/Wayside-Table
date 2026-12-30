@@ -37,6 +37,9 @@ class _FakeDb:
         self.get_calls.append((model, id_))
         return self.get_result
 
+    async def scalar(self, *a, **k):
+        return None
+
 
 class _Widget:
     """Placeholder ``loads=`` target — never actually queried, just recorded."""

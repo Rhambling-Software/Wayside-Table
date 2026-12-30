@@ -228,23 +228,31 @@ function taskRow(session, task) {
 
 /* ── The list, and what is left on it ─────────────────────────────────────── */
 
-/** The five rows, in the order they happen. */
-export function checklistRows(session, { now = Date.now() } = {}) {
-  return [summaryRow(session), wikiRow(session, now), ...TASKS.map((t) => taskRow(session, t))];
+/** With AI features off (#1857), only what is there already is left to do. */
+function withoutAi(row) {
+  if (row.id === "summary") return row.pill === "done" || row.pill === "waiting" ? row : null;
+  if (row.id === "lore") return row.action?.kind === "review" ? row : null;
+  return row.id === "title_suggestions" ? null : row;
+}
+
+/** The five rows, in the order they happen. `ai` is the campaign's switch. */
+export function checklistRows(session, { now = Date.now(), ai = true } = {}) {
+  const rows = [summaryRow(session), wikiRow(session, now), ...TASKS.map((t) => taskRow(session, t))];
+  return ai ? rows : rows.filter(withoutAi);
 }
 
 /**
  * The rows not finished yet — queued, running, failed, or waiting for the GM
  * — which the Review tab counts ("3 to do").
  */
-export function stillToDo(session) {
-  return checklistRows(session)
+export function stillToDo(session, { ai = true } = {}) {
+  return checklistRows(session, { ai })
     .filter((r) => r.todo)
     .map(({ id, label }) => ({ id, label }));
 }
 
 /** "3 to do", or nothing when nothing is. */
-export function toDoCount(session) {
-  const n = stillToDo(session).length;
+export function toDoCount(session, { ai = true } = {}) {
+  const n = stillToDo(session, { ai }).length;
   return n ? `${n} to do` : null;
 }

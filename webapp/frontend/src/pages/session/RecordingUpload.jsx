@@ -13,6 +13,7 @@
  */
 
 import { useRef } from "react";
+import AiNeeds from "../../components/AiNeeds.jsx";
 import { sessionLabel } from "../../vocabulary.js";
 import { FilePart, MicPart, Sent, useEndHere, useFollowElsewhere, useRoomStatus } from "./RoomRecording.jsx";
 import { ACCEPT, leftOpen } from "./roomRecording.js";
@@ -29,7 +30,7 @@ export const canAddRecording = (session) =>
   !session.recording_source &&
   !(session.transcript ?? "").trim();
 
-export default function RecordingUpload({ session, onChanged }) {
+export default function RecordingUpload({ session, onChanged, needs = null }) {
   const { room, holder, refresh } = useRoomStatus(session.id);
   const file = useFileUpload(session.id, { onChanged, onSettled: refresh, endSession: false });
   // Marked played while this device was still recording it (#1726): its Stop is here.
@@ -81,12 +82,16 @@ export default function RecordingUpload({ session, onChanged }) {
       {micLeft && (
         <p className="form__hint recp__line">It goes after what the microphone recorded, in the same recording.</p>
       )}
+      {needs && !left && file.status === "idle" ? (
+        <AiNeeds reason={needs} className="recp__line" />
+      ) : (
       <FilePart
         file={file}
         left={left?.last.kind === "file" ? left : null}
         onChoose={() => openPicker()}
         onResumeOld={() => openPicker(left?.last)}
       />
+      )}
       <input
         ref={picker}
         type="file"

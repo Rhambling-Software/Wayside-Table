@@ -54,6 +54,8 @@ function Plate({ text, links }) {
 /** Where a rewrite is, said above the summary it is rewriting. */
 function RewriteLine({ rewrite }) {
   const { state, recompose } = rewrite;
+  // There is nothing to start again while AI features are off (#1857).
+  if (rewrite.off && state !== "running") return null;
   if (state === "running") {
     return (
       <Busy
@@ -259,7 +261,7 @@ export default function ReviewSummary({
           >
             {text ? "Edit it yourself" : "Write it yourself"}
           </Button>
-          {text && (
+          {text && !rewrite.off && (
             <Button
               busy={rewrite.busy && !rewrite.startFailed}
               why={running ? "A rewrite is already running." : rewrite.why}

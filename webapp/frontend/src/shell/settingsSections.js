@@ -72,7 +72,9 @@ export const SETTINGS_SECTIONS = [
     label: "Recording, retention & AI",
     icon: "record",
     summary: "What’s recorded, how long it’s kept, and which models do the work.",
-    who: "GM",
+    who: "GM · owner turns AI on or off",
+    // The switch for AI features is either's (#1857); the rest is the GM's.
+    alsoOwner: true,
     built: true,
   },
   {

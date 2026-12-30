@@ -38,10 +38,6 @@ _VOTE_NONRESPONDER_WINDOW = timedelta(days=1)
 # (``DEFAULT_REMINDERS`` in ``CampaignSettingsGeneral.jsx``).
 DEFAULT_REMINDER_OFFSETS_MINUTES = [7 * 24 * 60, 24 * 60, 60]
 
-# How long a microphone recording that has gone quiet still counts as running
-# (#1726): long enough for a lost connection to come back.
-_MIC_STILL_FED = timedelta(minutes=30)
-
 
 @celery_app.task(
     name="app.tasks.reminder_tasks.poll_votes",
@@ -1036,22 +1032,17 @@ async def _still_being_recorded(db, session, now, recording_now) -> bool:
     hold it), or the bot's own in Discord (#1636). *recording_now* remembers
     each server's answer for the length of one poll.
     """
-    from sqlalchemy import func, select
+    from sqlalchemy import select
 
     from app.models.room_recording import RoomRecordingPart
+    from app.services.ai_switch import fed_microphones
     from app.services.bot_pubsub import get_cached_recording_status
 
     fed = await db.scalar(
         select(RoomRecordingPart.id)
         .where(
             RoomRecordingPart.session_id == session.id,
-            RoomRecordingPart.kind == "mic",
-            RoomRecordingPart.closed_at.is_(None),
-            RoomRecordingPart.created_at
-            + func.make_interval(
-                0, 0, 0, 0, 0, 0, func.coalesce(RoomRecordingPart.seconds_received, 0.0)
-            )
-            > now - _MIC_STILL_FED,
+            *fed_microphones(now),
         )
         .limit(1)
     )

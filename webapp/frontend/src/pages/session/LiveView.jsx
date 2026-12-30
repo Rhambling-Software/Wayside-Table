@@ -17,6 +17,7 @@ import NotesPanel from "../../components/session/NotesPanel.jsx";
 import { NOTES } from "../../vocabulary.js";
 import { ManageMenu } from "./SessionHead.jsx";
 import RecordingSection from "./RecordingSection.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { slotTime } from "./sessionText.js";
 
 /**
@@ -31,6 +32,7 @@ export const liveLead = (session) => {
 };
 
 export default function LiveView({ session, members, me, isGm, head, manage, routed, onChanged }) {
+  const ai = useCampaignAi(session.campaign_id);
   return (
     <>
       {head(liveLead(session))}
@@ -56,7 +58,7 @@ export default function LiveView({ session, members, me, isGm, head, manage, rou
         />
       )}
 
-      <Section first={!isGm} id="notes" title={<><Icon name="note" /> {NOTES}</>}>
+      <Section first={!isGm || !ai.on} id="notes" title={<><Icon name="note" /> {NOTES}</>}>
         <NotesPanel
           sessionId={session.id}
           isGm={isGm}

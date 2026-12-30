@@ -24,7 +24,7 @@
 import { Banner, Button } from "../../ui/index.js";
 import { pendingWords } from "./review.js";
 
-export default function PendingBanner({ pending, fresh, me, now, applied, onRewrite, onDiscard }) {
+export default function PendingBanner({ pending, fresh, me, now, applied, onRewrite, why, onDiscard }) {
   if (applied) {
     return (
       <Banner
@@ -60,8 +60,8 @@ export default function PendingBanner({ pending, fresh, me, now, applied, onRewr
       title={words.title}
       actions={
         <>
-          {!set.stale && (
-            <Button size="sm" variant="primary" onClick={onRewrite}>
+          {!set.stale && onRewrite && (
+            <Button size="sm" variant="primary" why={why} onClick={onRewrite}>
               Rewrite the summary
             </Button>
           )}

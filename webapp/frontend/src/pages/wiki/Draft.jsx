@@ -35,6 +35,8 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import AiNeeds from "../../components/AiNeeds.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import {
   AudiencePill,
   Banner,
@@ -469,6 +471,7 @@ export default function Draft() {
   const [stats, setStats] = useState(null); // {values, visibility} | null
   const [schema, setSchema] = useState({ key: null, value: null, failed: false });
   const [comments, setComments] = useState("");
+  const ai = useCampaignAi(campaignId);
 
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -1161,7 +1164,7 @@ export default function Draft() {
         <div className="draft-cmp__side">{right}</div>
       </div>
 
-      {isReady && kind !== "suggestion" && (
+      {isReady && kind !== "suggestion" && ai.on && (
         <Section title="Send it back">
           <Textarea
             label="What should change?"
@@ -1175,10 +1178,11 @@ export default function Draft() {
             onChange={(e) => setComments(e.target.value)}
           />
           <div className="row-wrap">
-            <Button onClick={sendBack} busy={busy === "send"} disabled={!comments.trim() || (busy && busy !== "send")}>
+            <Button onClick={sendBack} busy={busy === "send"} disabled={Boolean(ai.writing) || !comments.trim() || (busy && busy !== "send")}>
               Send it back
             </Button>
           </div>
+          <AiNeeds reason={ai.writing} />
         </Section>
       )}
 

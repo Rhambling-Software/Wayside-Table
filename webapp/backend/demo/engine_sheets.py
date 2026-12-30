@@ -232,6 +232,7 @@ class SheetsMixin:
             Campaign(
                 id=HOLLOW_ID,
                 name=world.HOLLOW_NAME,
+                ai_enabled=True,
                 owner_id=gm,
                 game_system="D&D 5e",
                 game_system_id=dnd5e.id,

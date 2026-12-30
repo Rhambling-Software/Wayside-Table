@@ -20,8 +20,9 @@ from app.addons.policy import ANSWER_SECONDS, Action
 logger = logging.getLogger(__name__)
 
 #: ``campaign`` is the top of every page of a campaign. There, a notice is shown
-#: in place of the campaign's ``read_only_reason``.
-Page = Literal["home", "campaign", "new-campaign", "delete-account"]
+#: in place of the campaign's ``read_only_reason``. ``campaign-ai`` is beside what
+#: uses AI there: one that ``blocks`` is shown and greys all of it out (#1857).
+Page = Literal["home", "campaign", "campaign-ai", "new-campaign", "delete-account"]
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,7 @@ class Place:
     page: Page
     #: Who is looking.
     account_id: uuid.UUID
-    #: ``campaign``: which one. They are a member of it.
+    #: ``campaign`` and ``campaign-ai``: which one. They are a member of it.
     campaign_id: uuid.UUID | None = None
 
 

@@ -109,6 +109,8 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
         and k != "vote_undecided"
         # And again (``a1396b2c3d4e``, what an administrator did, #1396).
         and not k.startswith("admin_")
+        # And again (``a1857b2c3d4e``, the switch for AI features, #1857).
+        and k not in ("ai_turned_on", "ai_turned_off")
     )
     # And a downgrade narrows back to exactly what the migration before wrote.
     assert _values(module.KINDS_SQL_BEFORE) == _values(

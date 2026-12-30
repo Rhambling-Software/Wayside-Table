@@ -201,10 +201,23 @@ describe("New campaign · from nothing", () => {
         game_system: null,
         game_system_id: "sys-pf2e",
         description: "Smugglers, and the tide.",
+        // Off unless they turn it on (#1857).
+        ai_enabled: false,
       }),
     );
     // Back to Home, where the new card is first (SH-054).
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+  });
+
+  it("turns AI features on for the new campaign when asked (#1857)", async () => {
+    api.createCampaign.mockResolvedValue({ id: "c9" });
+    renderNew();
+    await userEvent.type(await screen.findByRole("textbox", { name: /^Name/ }), "Tidewater Nights");
+    await userEvent.click(screen.getByRole("switch", { name: "Use AI features" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith(expect.objectContaining({ ai_enabled: true })),
+    );
   });
 
   it("will not create a campaign with no name, and says so", async () => {

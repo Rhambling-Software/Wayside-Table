@@ -96,6 +96,8 @@ def test_the_checks_are_the_union_and_the_models_lists():
             "admin_new_summary",
             "admin_stopped_processing",
             "admin_wiki_suggestions",
+            "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
+            "ai_turned_off",
         )
     )
     assert _values(module.KINDS_SQL_BEFORE) == _values(_load("10b2c3d4e5f6").KINDS_SQL)

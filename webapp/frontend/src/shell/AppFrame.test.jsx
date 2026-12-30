@@ -707,7 +707,12 @@ describe("inside a campaign", () => {
   it("gives an owner who only plays Settings, with only the owner's sections", async () => {
     api.fetchCampaigns.mockResolvedValue([RUNS, { ...PLAYS, is_owner: true }]);
     renderAt("/campaigns/c2/settings");
-    expect(await settingsSub("Hollow & Ash")).toEqual(["Ownership", "Archive, export & delete"]);
+    expect(await settingsSub("Hollow & Ash")).toEqual([
+      "Ownership",
+      // For its switch for AI features (#1857).
+      "Recording, retention & AI",
+      "Archive, export & delete",
+    ]);
     // Still a player everywhere else: Running it is the GM's.
     expect(within(rail()).queryByText("Running it")).not.toBeInTheDocument();
   });
@@ -1286,6 +1291,8 @@ describe("the bell", () => {
       "erasure_finished",
       "erasure_incomplete",
       "vote_undecided",
+      "ai_turned_on",
+      "ai_turned_off",
     ];
     for (const kind of SERVER_KINDS) {
       expect(NOTE_KIND[kind], kind).toBeDefined();

@@ -1,0 +1,2 @@
+- **[webapp] Each campaign has a switch for AI features.** It is at the top of the campaign's Settings → Recording, retention & AI, for a GM or the owner. While it is off, nothing from the campaign goes to any AI, nobody can record, and features that need AI don't appear. Every member is told when it changes. Campaigns you already have keep AI features on; new and imported ones start with them off. (#1857)
+- **[webapp] An add-on can say why a campaign can't use AI features now.** They stay on their pages, grayed out, with the reason beside them. (#1857)

@@ -46,6 +46,8 @@ import {
 } from "../ui/index.js";
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
+import AiNeeds from "../components/AiNeeds.jsx";
+import { useCampaignAi } from "../hooks/useCampaignAi.js";
 import { fetchConvertStatsQueue, startLoreDraft, updateCampaign } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import { changedFields, landSave } from "../utils/landSave.js";
@@ -485,8 +487,12 @@ function Conversion({ campaignId, system }) {
   });
 
   const items = queue.status === "done" ? (queue.result ?? []) : [];
+  const ai = useCampaignAi(campaignId);
   const shown = all ? items : items.slice(0, CONV_SHOWN);
   const rest = items.length - shown.length;
+
+  // Converting is AI's work (#1857).
+  if (!ai.on) return null;
 
   return (
     <Section title={<><Icon name="rules" /> Written for another system</>}>
@@ -517,6 +523,7 @@ function Conversion({ campaignId, system }) {
               : `${items.length} articles carry stat blocks from a system this campaign isn’t using.`}{" "}
             Converting one writes a draft for you to read before anything changes.
           </p>
+          <AiNeeds reason={ai.writing} />
           <ul className="conv">
             {shown.map((item) => (
               <li className="conv__row" key={item.id}>
@@ -526,6 +533,7 @@ function Conversion({ campaignId, system }) {
                   variant="ghost"
                   size="sm"
                   busy={starting === item.id}
+                  disabled={Boolean(ai.writing)}
                   aria-label={`Convert ${item.title} to ${system.short_name}`}
                   onClick={() => convert.run(item.id)}
                 >

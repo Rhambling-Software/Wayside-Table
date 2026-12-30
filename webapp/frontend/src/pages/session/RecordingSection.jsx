@@ -6,6 +6,8 @@
  * bar, because the full panel — speakers, a track falling behind, another
  * session already live — needs the room (D35).
  *
+ * It isn't there while the campaign's AI features are off (#1857).
+ *
  * The section carries `id="recording"`, so the old recording page's redirect
  * (SH-007) still lands on it; and, before anything has been recorded, the
  * drawing's lead — "Not recorded yet." and the way to the table.
@@ -13,6 +15,7 @@
 
 import { useState } from "react";
 import { Button, Icon, Section } from "../../ui/index.js";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { RECORDING } from "../../vocabulary.js";
 import RecordingPanel from "./RecordingPanel.jsx";
 
@@ -24,6 +27,9 @@ export default function RecordingSection({ session, lead = true, first, routed, 
   // A room recording under way (a microphone, or a file going up) is not "not
   // recorded yet": the panel says so, and the line below stays out of the way.
   const [roomBusy, setRoomBusy] = useState(false);
+  const ai = useCampaignAi(session.campaign_id);
+  // With the campaign's AI features off nobody can record (#1857).
+  if (!ai.on) return null;
   return (
     <Section
       first={first}
@@ -42,7 +48,7 @@ export default function RecordingSection({ session, lead = true, first, routed, 
           </Button>
         </div>
       )}
-      <RecordingPanel session={session} onChanged={onChanged} routed={routed} onRoomBusy={setRoomBusy} />
+      <RecordingPanel session={session} onChanged={onChanged} routed={routed} onRoomBusy={setRoomBusy} needs={ai.recording} />
     </Section>
   );
 }

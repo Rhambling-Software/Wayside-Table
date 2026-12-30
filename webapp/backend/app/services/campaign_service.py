@@ -327,6 +327,7 @@ async def to_campaign_response(
         # moving the test of it onto this builder for #644).
         transcription_language=campaign.transcription_language,
         recording_chime=campaign.recording_chime,
+        ai_enabled=campaign.ai_enabled,
         recap_in_reminder=campaign.recap_in_reminder,
         recording_start_window_minutes=campaign.recording_start_window_minutes,
         audio_retention_mode=campaign.audio_retention_mode,
@@ -527,6 +528,7 @@ async def create_campaign(
         game_system_id=data.game_system_id,
         description=data.description,
         discord_webhook_url=data.discord_webhook_url,
+        ai_enabled=data.ai_enabled,
         **settings,
     )
     db.add(campaign)
@@ -624,6 +626,7 @@ async def list_user_campaigns(
             archived_at=campaign.archived_at,
             is_one_shot=campaign.is_one_shot,
             dnd5e_rules=campaign.dnd5e_rules or "2024",
+            ai_enabled=campaign.ai_enabled,
             created_at=campaign.created_at,
             my_role=role,
             is_owner=campaign.owner_id == user_id,

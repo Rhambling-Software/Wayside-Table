@@ -99,6 +99,8 @@ def test_the_check_is_the_union_and_the_models_list():
         "admin_new_summary",
         "admin_stopped_processing",
         "admin_wiki_suggestions",
+        "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
+        "ai_turned_off",
     }
     assert tuple(
         k for k in in_force if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS

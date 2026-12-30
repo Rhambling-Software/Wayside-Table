@@ -221,6 +221,7 @@ async def start_recording_test(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Ask the bot to record a 30-second test in the campaign's voice channel."""
+    await ai_use.refuse_if_off(db, campaign_id)
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None or not campaign.guild_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NO_DISCORD)

@@ -82,7 +82,9 @@ import {
 import { useSheet } from "./useSheet.js";
 import { useScrollerHeight } from "./useScrollerHeight.js";
 import { PrepToolsContext } from "./tools/PrepTools.jsx";
-import { Margin, TOOL_HOME } from "./tools/Margin.jsx";
+import AiNeeds from "../../components/AiNeeds.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
+import { Margin, TOOL_HOME, canReopen } from "./tools/Margin.jsx";
 import { ToolsSheet } from "./tools/ToolsSheet.jsx";
 import { NextBeat } from "./tools/NextBeat.jsx";
 import { TitleSuggestions } from "./tools/TitleSuggest.jsx";
@@ -385,7 +387,7 @@ function ItemsSection({ id, title, items, head, empty, where, notice, onDismiss,
   );
 }
 
-function HistorySection({ rows, planResultId, busy, onInsert, onAdopt, onReopen, allHref, routed }) {
+function HistorySection({ rows, planResultId, busy, onInsert, onAdopt, onReopen, allHref, routed, ai }) {
   const now = useMinute();
   return (
     <Section
@@ -436,7 +438,7 @@ function HistorySection({ rows, planResultId, busy, onInsert, onAdopt, onReopen,
                       </Button>
                     )}
                     {/* PR-015: the run's drawer, with what it made in it. */}
-                    {TOOL_HOME[r.tool_id] && r.tool_id !== "next_beat" && (
+                    {canReopen(r.tool_id, ai) && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -476,6 +478,7 @@ function Sheet({ sessionId }) {
   const server = state.server;
   const session = server?.session ?? null;
   const campaignId = session?.campaign_id ?? null;
+  const ai = useCampaignAi(campaignId);
   const routed = useRouted();
   const { hash } = useLocation();
 
@@ -823,13 +826,13 @@ function Sheet({ sessionId }) {
             (IS-342); it wraps below the heading rather than squeeze. */}
         <div className="titlerow">
           <h1>{`${PREP_LABEL} — ${sheetName(session)}`}</h1>
-          {session.series_id && (
-            <Button size="sm" variant="ghost" aria-pressed={titling} onClick={() => setTitling((t) => !t)}>
+          {session.series_id && ai.on && (
+            <Button size="sm" variant="ghost" disabled={Boolean(ai.writing)} aria-pressed={titling} onClick={() => setTitling((t) => !t)}>
               Suggest a title
             </Button>
           )}
         </div>
-        {titling && session.series_id && <TitleSuggestions />}
+        {titling && session.series_id && ai.on && !ai.writing && <TitleSuggestions />}
         <div className="doc__meta">
           <Chip icon="lock">GMs only</Chip>
           {/* One run of text, so on a phone the dot wraps with the tally
@@ -867,6 +870,7 @@ function Sheet({ sessionId }) {
         onBeat={addBeat}
       />
 
+      <AiNeeds reason={ai.writing} />
       <div className="prep">
         <div className="prep__sheet">
           <WhereWeLeft recap={server.where_we_left} session={session} routed={routed} />
@@ -923,6 +927,7 @@ function Sheet({ sessionId }) {
             routed={routed}
             failure={planFailure}
             onDraft={draft}
+            ai={ai}
             onEdit={(text) => sheet.edit("plan", text)}
             onShelve={(part, index, sceneId) =>
               act(`plan:${part}:${index}`, "plan", () => planPartToShelf(session.id, { part, index, sceneId }), {
@@ -1012,6 +1017,7 @@ function Sheet({ sessionId }) {
             }
             onAdopt={(r) => act(`adopt:${r.id}`, "plan", () => adoptPlanDraft(session.id, r.id))}
             onReopen={reopen}
+            ai={ai}
             allHref={`/campaigns/${campaignId}/planning/history`}
             routed={routed}
           />

@@ -49,6 +49,7 @@ import PickedFold from "./PickedFold.jsx";
 import ReadHighlights from "./ReadHighlights.jsx";
 import ShelfLeft from "./ShelfLeft.jsx";
 import ShownAtTheTable from "./ShownAtTheTable.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import TranscriptState from "./TranscriptState.jsx";
 import WhoWasThere from "./WhoWasThere.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
@@ -146,7 +147,8 @@ export default function ReadView({
 }) {
   const now = useMinute();
   const gmName = firstName(members.find((m) => m.role === "gm"));
-  const state = transcriptState(session, { isGm, members, now });
+  const ai = useCampaignAi(session.campaign_id);
+  const state = transcriptState(session, { isGm, members, now, ai: ai.on });
   const working = stillWorking(session);
   const summary = (session.summary ?? "").trim();
   const note = session.summary_note ?? null;

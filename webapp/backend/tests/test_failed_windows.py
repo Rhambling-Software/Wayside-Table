@@ -705,6 +705,9 @@ def seam(monkeypatch, tmp_path):
         async def get(self, model, pk):
             return row
 
+        async def scalar(self, *a, **k):
+            return None
+
         async def execute(self, *a, **k):
             return None
 

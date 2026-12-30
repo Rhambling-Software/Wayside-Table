@@ -341,6 +341,28 @@ async def require_owner_or_admin(
     return current_user
 
 
+async def require_gm_or_owner(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Campaign:
+    """Require the campaign's GM or its owner, whatever role the owner has:
+    turning AI features on or off (#1857). Returns the campaign."""
+    from app.services import invite_service
+
+    await _reject_if_trashed(db, campaign_id)
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or not await invite_service.can_manage_membership(
+        db, campaign, current_user
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only this campaign's GM or owner can change this.",
+        )
+    await campaign_access.check_id(db, campaign_id)
+    return campaign
+
+
 async def require_membership_manager(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),

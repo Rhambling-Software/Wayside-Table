@@ -309,6 +309,11 @@ class Campaign(Base):
     recording_chime: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # Whether the campaign uses AI (#1857). While it is off, nothing from it goes
+    # to any AI, and pages don't show what needs one. ``ai_switch`` changes it.
+    ai_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Who picks the line of the night (#1191): "gm" or "vote". See
     # LINE_OF_THE_NIGHT_MODES.
     line_of_the_night_mode: Mapped[str] = mapped_column(

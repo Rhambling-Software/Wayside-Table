@@ -2606,6 +2606,9 @@ async def bot_ask_question(
             reason="no_transcripts",
         )
 
+    # Before the answers that need no AI: with it off, there is no /ask (#1857).
+    await ai_use.refuse_if_off(db, campaign.id)
+
     # Fetch up to 10 completed sessions with summaries cleared for Discord
     # (app.services.discord_summary). The answer is posted to the channel, so
     # a summary not yet cleared must not be what it is drawn from (D96) —

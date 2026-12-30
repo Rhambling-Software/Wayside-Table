@@ -169,6 +169,8 @@ class CampaignCreate(BaseModel):
     journal_entry_enabled: bool | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
     transcription_language: str | None = Field(default=None, max_length=20)
+    # Whether it uses AI features (#1857). Off unless whoever makes it says so.
+    ai_enabled: bool = False
     # ── How the campaign starts (#727, lane 1) ────────────────────────────────
     # Both absent is today's behaviour, exactly: a blank campaign with whatever
     # settings the body carried. Anything a template sets can still be
@@ -604,6 +606,8 @@ class CampaignSummary(BaseModel):
     # Which D&D 5e rules the campaign plays (D371): a character sheet reads it
     # from this list to draw the 2014 or the 2024 paper sheet (#1513).
     dnd5e_rules: str = "2024"
+    # Every page reads this one: with AI off, nothing that needs it is drawn (#1857).
+    ai_enabled: bool = False
     created_at: datetime
     my_role: MemberRole
     # Relative to the caller, as on the detail response (#644, D93). The owner
@@ -701,6 +705,8 @@ class CampaignResponse(BaseModel):
     highlights_max_quotes: int = 5
     transcription_language: str | None = None
     recording_chime: bool = True
+    # Changed with ``PUT /campaigns/{id}/ai-features``, never by PATCH (#1857).
+    ai_enabled: bool = False
     highlights_in_discord: bool = True
     line_of_the_night_mode: str = "gm"
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose

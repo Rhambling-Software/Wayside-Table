@@ -82,8 +82,9 @@ async def _validate_session_in_campaign(
 async def require_llm(
     db: AsyncSession, campaign_id: uuid.UUID, feature: ai_use.Feature, user: User
 ) -> None:
-    """503 before AI work is queued that the worker would skip or fail for want
-    of a model (#1820), and the add-on's refusal if it says no."""
+    """Refuse before AI work is queued: 409 while AI features are off, 503 when
+    the worker would skip or fail it for want of a model (#1820), and the
+    add-on's refusal if it says no."""
     from app.services import settings_service
 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)

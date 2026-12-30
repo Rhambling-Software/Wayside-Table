@@ -19,10 +19,12 @@
  */
 
 import { Button, Icon } from "../../ui/index.js";
+import { reasonText } from "../../hooks/useCampaignAi.js";
 import { RECORDABLE, opensAt, opensSentence, otherSentence, useWhenPassed } from "../session/recording.js";
 
 /** Why Start waits, in a sentence, or null if it does not. */
-export function startHeld({ rec, session, campaign }) {
+export function startHeld({ rec, session, campaign, ai }) {
+  if (ai?.recording) return reasonText(ai.recording);
   if (campaign && !campaign.guild_id) return "This campaign has no Discord server set up.";
   if (rec.other) return `${otherSentence(rec.other, campaign?.name ?? null)}.`;
   const opens = opensAt(session, campaign);
@@ -33,7 +35,7 @@ export function startHeld({ rec, session, campaign }) {
 /** Wording part "af" (proposed): the two ways to stop at the table. */
 export const STOP_WORDS = { end: "Stop and end the session", pause: "Pause for a break", resume: "End the break" };
 
-export function RecordButton({ rec, session, campaign, actions, size = "sm", block = false }) {
+export function RecordButton({ rec, session, campaign, ai = { on: true }, actions, size = "sm", block = false }) {
   const opens = opensAt(session, campaign);
   useWhenPassed(opens);
 
@@ -64,8 +66,9 @@ export function RecordButton({ rec, session, campaign, actions, size = "sm", blo
       </span>
     );
   }
-  if (!RECORDABLE.has(session.status)) return null;
-  const why = startHeld({ rec, session, campaign });
+  // With the campaign's AI features off there is no Start (#1857).
+  if (!ai.on || !RECORDABLE.has(session.status)) return null;
+  const why = startHeld({ rec, session, campaign, ai });
   return (
     <Button
       size={size}

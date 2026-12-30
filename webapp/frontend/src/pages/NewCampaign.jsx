@@ -25,6 +25,7 @@ import {
   InlineError,
   Select,
   Textarea,
+  Toggle,
   useAsync,
 } from "../ui/index.js";
 import { createCampaign, fetchCampaigns } from "../api/campaigns.js";
@@ -38,6 +39,7 @@ import {
   ImportFields,
   ImportUnderWay,
 } from "../components/ImportCampaignForm.jsx";
+import { AI_SWITCH } from "../components/AiSwitch.jsx";
 import AddonNotices from "../components/AddonNotices.jsx";
 import { useAddonNotices } from "../hooks/useAddonNotices.js";
 import { useCampaignImport } from "../components/useCampaignImport.js";
@@ -210,6 +212,7 @@ export default function NewCampaign() {
   // in the zone the one-shot will keep, which is the GM's own.
   const [oneShotWhen, setOneShotWhen] = useState(null);
   const [oneShotZone] = useState(browserZone);
+  const [useAi, setUseAi] = useState(false);
   const [template, setTemplate] = useState("weekly");
   const [fromCampaign, setFromCampaign] = useState("");
   const [file, setFile] = useState(null);
@@ -272,6 +275,7 @@ export default function NewCampaign() {
       game_system: systemId ? null : freeText || null,
       game_system_id: systemId || null,
       description: about || null,
+      ai_enabled: useAi,
     };
     if (start === "template") {
       body.template = template;
@@ -400,6 +404,15 @@ export default function NewCampaign() {
               </>
             )}
           </>
+        )}
+
+        {!fromFile && !fromYours && (
+          <Toggle
+            label={AI_SWITCH.label}
+            hint={`${AI_SWITCH.does} You can change this later.`}
+            checked={useAi}
+            onChange={setUseAi}
+          />
         )}
 
         {fromFile && !imported && !reading && <ImportFields onFile={setFile} />}

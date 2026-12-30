@@ -162,6 +162,11 @@ class NotificationKind(str, enum.Enum):
     admin_new_summary = "admin_new_summary"
     admin_stopped_processing = "admin_stopped_processing"
     admin_wiki_suggestions = "admin_wiki_suggestions"
+    # Someone turned the campaign's AI features on or off (#1857). To every other
+    # member: it decides whether they can be recorded. Its ``subject_id`` is who
+    # did it (``membership``). Widened into the CHECK by ``a1857b2c3d4e``.
+    ai_turned_on = "ai_turned_on"
+    ai_turned_off = "ai_turned_off"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -203,7 +208,7 @@ class NotificationChannel(str, enum.Enum):
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
 #: and ``SUBJECT_TYPES`` ``f1602a1b2c3d``'s and ``NOTIFICATION_KINDS``
-#: ``a1396b2c3d4e``'s, the ones in force.
+#: ``a1857b2c3d4e``'s, the ones in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

@@ -189,6 +189,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         "admin_new_summary",
         "admin_stopped_processing",
         "admin_wiki_suggestions",
+        "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
+        "ai_turned_off",
     }
     assert _values(widened.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later

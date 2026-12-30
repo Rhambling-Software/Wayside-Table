@@ -13,6 +13,7 @@ import * as prepApi from "../../api/prep.js";
 import * as scenesApi from "../../api/scenes.js";
 import * as workbenchApi from "../../api/workbench.js";
 import { ApiError } from "../../api/client.js";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 
 vi.mock("../../api/planning.js", () => ({
   fetchPlanning: vi.fn(),
@@ -378,5 +379,34 @@ describe("Scenes (IS-349)", () => {
     await userEvent.type(field, "Kettlebridge at dusk");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(scenesApi.updateScene).toHaveBeenCalledWith("c-1", "sc-3", { name: "Kettlebridge at dusk" });
+  });
+});
+
+/* ── The campaign's switch for AI features (#1857) ────────────────────────── */
+
+const NEEDS = { title: "AI features need something", text: "Ask Dana.", action: null };
+
+describe("AI features, on Prep", () => {
+  afterEach(() => useCampaignAi.mockReset());
+  const tools = () => within(screen.getByRole("complementary", { name: "Tools" }));
+
+  it("leaves out what AI writes while they are off", async () => {
+    useCampaignAi.mockReturnValue({ on: false, known: true, writing: null, recording: null });
+    renderAt();
+    await screen.findByText("The Amberwake Accord · for the GM");
+    expect(tools().getByRole("button", { name: /^Names/ })).toBeInTheDocument();
+    expect(tools().queryByRole("button", { name: /^(NPCs|Improv)/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Suggest arcs" })).toBeNull();
+  });
+
+  it("grays them out with 1 note when they can't be used now", async () => {
+    useCampaignAi.mockReturnValue({ on: true, known: true, writing: NEEDS, recording: NEEDS });
+    renderAt();
+    await screen.findByText("The Amberwake Accord · for the GM");
+    expect(screen.getAllByText(/AI features need something\. Ask Dana\./)).toHaveLength(1);
+    expect(tools().getByRole("button", { name: /^NPCs/ })).toBeDisabled();
+    expect(tools().getByRole("button", { name: /^Improv/ })).toBeDisabled();
+    expect(tools().getByRole("button", { name: /^Names/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Suggest arcs" })).toBeDisabled();
   });
 });

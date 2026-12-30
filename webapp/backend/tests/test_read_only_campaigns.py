@@ -38,6 +38,7 @@ REASON = "Dana's plan has ended. The owner can start it again."
 CHECKS = {
     "require_campaign_member",
     "require_gm",
+    "require_gm_or_owner",
     "require_owner",
     "require_owner_or_admin",
     "require_membership_manager",

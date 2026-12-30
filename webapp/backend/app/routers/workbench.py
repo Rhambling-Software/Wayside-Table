@@ -85,11 +85,11 @@ async def describe_name(
     from app.services import generation_service, name_service, settings_service
 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    await ai_use.ask(db, campaign_id, "names.describe", llm_cfg, actor_id=_user.id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=name_service.NO_AI_DETAIL
         )
-    await ai_use.ask(db, campaign_id, "names.describe", llm_cfg, actor_id=_user.id)
     campaign = await generation_service.load_campaign(db, campaign_id)
     system_context = await game_system_service.resolve_system_prompt_context(
         db, campaign
@@ -324,11 +324,6 @@ async def run_workbench_tool(
             )
 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
-    if llm_cfg is None and tool.needs_llm:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
-        )
     if tool.needs_llm:
         await ai_use.ask(
             db,
@@ -336,6 +331,11 @@ async def run_workbench_tool(
             generation_service.feature_of(tool.tool_id),
             llm_cfg,
             actor_id=user.id,
+        )
+    if llm_cfg is None and tool.needs_llm:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
 
     if tool.sync_allowed:
@@ -416,12 +416,12 @@ async def trigger_workbench_prefetch(
 
     _require_prefetchable_tool(tool_id)
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    await ai_use.ask(db, campaign_id, "workbench.pool", llm_cfg, actor_id=_user.id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
-    await ai_use.ask(db, campaign_id, "workbench.pool", llm_cfg, actor_id=_user.id)
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
     await enqueue(prefetch_workbench_pool, str(campaign_id), tool_id)
@@ -459,6 +459,8 @@ async def draw_workbench_item(
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
     tool = _require_prefetchable_tool(tool_id)
+    # Also what was made ahead of time: the tool isn't there while AI is off.
+    await ai_use.refuse_if_off(db, campaign_id)
     session_id = await _run_session_or_404(db, campaign_id, session_id)
     cid = str(campaign_id)
 
@@ -494,12 +496,12 @@ async def draw_workbench_item(
 
     # Cold pool — generate a batch inline, return one, buffer the rest, refill.
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    await ai_use.ask(db, campaign_id, "workbench", llm_cfg, actor_id=user.id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No LLM endpoint is set. An admin sets one in Admin → AI models.",
         )
-    await ai_use.ask(db, campaign_id, "workbench", llm_cfg, actor_id=user.id)
     params = tool.input_model().model_dump()
     # Recorded like every other inline tool run (#288). A cold-pool draw
     # generates a whole batch and buffers the remainder in Redis; without this

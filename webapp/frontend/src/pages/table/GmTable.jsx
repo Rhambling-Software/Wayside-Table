@@ -75,6 +75,7 @@ import { RevealByField } from "../sheet/RevealByField.jsx";
 import { isBlock } from "../sheet/Block.jsx";
 import { RecordButton, STOP_WORDS } from "./RecordButton.jsx";
 import { usePhone } from "./usePhone.js";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { RECORDABLE, hereLine, useRecording, useRecordingActions } from "../session/recording.js";
 import { RecWord } from "../session/RecWord.jsx";
 import { useMicRecording } from "../session/useMicRecording.js";
@@ -113,6 +114,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   // Stop and "4 of 5 here" (D120) are live; a start or stop under the page
   // moves the session on (D116), so it is read again.
   const rec = useRecording(sessionId, { onFlip: onSessionChanged });
+  const ai = useCampaignAi(session.campaign_id);
   const micOpen = useMicRecording(sessionId, !rec.isLive);
   // This device's own microphone keeps recording from here (#1726), and knows
   // before the server does.
@@ -934,7 +936,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const recordButton = ({ size = "sm", block = false } = {}) => (
     <>
       {!(micOn && !rec.isLive) && (
-        <RecordButton rec={rec} session={session} campaign={campaign} actions={recActions} size={size} block={block} />
+        <RecordButton rec={rec} session={session} campaign={campaign} ai={ai} actions={recActions} size={size} block={block} />
       )}
       {breakOffered && (
         <Button size={size} block={block} busy={breakBusy} onClick={toggleBreak}>
@@ -950,7 +952,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       sessionId={sessionId}
       name={name}
       sub={hereLine(rec.here)}
-      status={<RecWord rec={rec} mic={micOn} />}
+      status={ai.on || rec.isLive || micOn ? <RecWord rec={rec} mic={micOn} /> : null}
       record={recordButton()}
       routed={routed}
       onFind={find}

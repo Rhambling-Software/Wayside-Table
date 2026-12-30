@@ -38,6 +38,7 @@ import * as discussionsApi from "../../api/discussions.js";
 import * as safetyApi from "../../api/safety.js";
 import * as calendarApi from "../../api/worldCalendar.js";
 import { HARPTOS } from "../../calendar/testCalendars.js";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 
 process.env.TZ = "America/Chicago";
 
@@ -815,5 +816,33 @@ describe("a GM action that failed", () => {
     );
     renderPage();
     expect(await screen.findByRole("button", { name: /^Confirm Mon, Sep 21/ })).toBeInTheDocument();
+  });
+});
+
+/* ── The campaign's switch for AI features (#1857) ────────────────────────── */
+
+
+describe("AI features, on a session", () => {
+  afterEach(() => useCampaignAi.mockReset());
+  const off = () => useCampaignAi.mockReturnValue({ on: false, known: true, writing: null, recording: null });
+
+  it("draws no recording while they are off", async () => {
+    asGm();
+    off();
+    sessionsApi.fetchSession.mockResolvedValue(confirmedSession({ my_role: "gm" }));
+    renderPage();
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("The recording panel")).toBeNull());
+    expect(screen.queryByRole("heading", { level: 2, name: /recording/i })).toBeNull();
+  });
+
+  it("keeps a recording that was made before, with nothing to run again", async () => {
+    asGm();
+    off();
+    sessionsApi.fetchSession.mockResolvedValue(playedSession({ my_role: "gm" }));
+    renderPage("/sessions/s-13/review");
+    expect(await screen.findByRole("heading", { level: 2, name: "The recording" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Rewrite|Look again|Process again/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit it yourself" })).toBeInTheDocument();
   });
 });

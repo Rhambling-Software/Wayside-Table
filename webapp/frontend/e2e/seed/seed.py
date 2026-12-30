@@ -311,6 +311,8 @@ def seed_campaign(dana: httpx.Client, priya_user_id: str) -> dict:
             "sleeps under the Amberwake. It has held for eleven years."
         ),
         "timezone": CAMPAIGN["timezone"],
+        # New campaigns start without it (#1857), and these journeys record.
+        "ai_enabled": True,
         # Reminders are read from the campaign, never hardcoded (repo
         # CLAUDE.md), so the seed says what this campaign's are: a week, a day
         # and an hour out.
@@ -1355,6 +1357,7 @@ def seed_table(dana: httpx.Client) -> dict:
                 "name": table["name"],
                 "description": table["description"],
                 "timezone": table["timezone"],
+                "ai_enabled": True,
                 "reminder_offsets_minutes": [1440, 60],
                 "game_system_id": system["id"],
                 "game_system": system["name"],
@@ -1499,6 +1502,7 @@ def seed_prep(dana: httpx.Client) -> dict:
                 "name": info["name"],
                 "description": info["description"],
                 "timezone": info["timezone"],
+                "ai_enabled": True,
                 "reminder_offsets_minutes": [1440],
                 "game_system_id": system["id"],
                 "game_system": system["name"],
@@ -1653,6 +1657,7 @@ def seed_sheets(dana: httpx.Client, priya: httpx.Client, priya_user_id: str) -> 
                 "name": info["name"],
                 "description": info["description"],
                 "timezone": info["timezone"],
+                "ai_enabled": True,
                 "reminder_offsets_minutes": [1440, 60],
                 "game_system_id": system["id"],
                 "game_system": system["name"],

@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Banner } from "../ui/index.js";
 
 /** Only a page of this server. The server checks it too. */
-const isPath = (href) => /^\/(?![/\\])[^\s\\]*$/.test(href ?? "");
+export const isPath = (href) => /^\/(?![/\\])[^\s\\]*$/.test(href ?? "");
 
 export default function AddonNotices({ notices }) {
   return notices.map(({ kind, title, text, action }) =>

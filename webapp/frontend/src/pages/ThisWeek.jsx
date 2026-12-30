@@ -51,6 +51,7 @@
  *   already goes.
  */
 
+import { useCampaignAi } from "../hooks/useCampaignAi.js";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
@@ -273,7 +274,7 @@ function StillNeeded({ session, roster, gm, routed }) {
  * words — never the colour alone (IS-295) — and it only claims to be recording
  * when the bot or a microphone in the room is (IS-306, #1757).
  */
-function TableCard({ session, live, recording, isGm, routed }) {
+function TableCard({ session, live, recording, records, isGm, routed }) {
   // "Session 14 is being recorded right now." — by number, as the drawing has
   // it (D86); the title only for a response from before there were numbers.
   const what = session.number != null ? sessionLabel(session) : session.title || "This session";
@@ -290,7 +291,7 @@ function TableCard({ session, live, recording, isGm, routed }) {
               ? `${what} is in progress. The bot hasn’t received any audio for a while.`
               : recording === "mic"
                 ? `A microphone in the room is recording ${what}.`
-                : `${what} is in progress. The bot isn’t recording.`}
+                : `${what} is in progress.${records ? " The bot isn’t recording." : ""}`}
         </p>
         <Button variant="primary" block {...routed(`/sessions/${session.id}/table`)}>
           <Icon name="table" />
@@ -602,6 +603,7 @@ export default function ThisWeek() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const now = useMinute();
+  const ai = useCampaignAi(id);
 
   // Kept while they are read again: an answer that has just been saved must not
   // take the page, and the button under the keyboard, away (#1733).
@@ -990,6 +992,7 @@ export default function ThisWeek() {
             session={session}
             live={live}
             recording={recording}
+            records={ai.on}
             isGm={isGm}
             routed={routed}
           />

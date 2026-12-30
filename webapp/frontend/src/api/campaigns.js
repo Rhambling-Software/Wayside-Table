@@ -903,6 +903,13 @@ export const fetchTranscriptionLanguages = () =>
 // `llm_api_key_set` / `asr_api_key_set` and nothing more — so there is no
 // "current value" to prefill a password field with, by design.
 
+/** The campaign's switch for AI features (#1857): `{ on, recordings }`. */
+export const fetchAiFeatures = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/ai-features`, options);
+
+export const setAiFeatures = (campaignId, on) =>
+  request(`${BASE}/${campaignId}/ai-features`, { method: "PUT", body: JSON.stringify({ on }) });
+
 export const fetchCampaignAiSettings = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/ai-settings`, options);
 

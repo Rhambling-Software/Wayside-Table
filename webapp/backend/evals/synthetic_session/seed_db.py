@@ -274,6 +274,7 @@ async def seed(database_url: str | None = None) -> SeedPlan:
                 Campaign(
                     id=CAMPAIGN_ID,
                     name=CAMPAIGN_NAME,
+                    ai_enabled=True,
                     guild_id=GUILD_ID,
                     owner_id=owner_id(seed_plan),
                 )

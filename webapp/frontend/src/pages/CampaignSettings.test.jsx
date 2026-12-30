@@ -117,7 +117,8 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
     expect(screen.queryByText("General")).toBeNull();
     expect(screen.queryByText("Content packs")).toBeNull();
-    expect(screen.getByText(/2 sections\./)).toBeInTheDocument();
+    expect(screen.getByText("Recording, retention & AI")).toBeInTheDocument();
+    expect(screen.getByText(/3 sections\./)).toBeInTheDocument();
   });
 });
 
@@ -296,7 +297,11 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
   it("is in an owner's Contents though they only play, with only the owner's sections", () => {
     const { groups } = contents(`/campaigns/${CAMPAIGN}/settings`, undefined, "player", true);
     const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
-    expect(entry.sub.map((s) => s.label)).toEqual(["Ownership", "Archive, export & delete"]);
+    expect(entry.sub.map((s) => s.label)).toEqual([
+      "Ownership",
+      "Recording, retention & AI",
+      "Archive, export & delete",
+    ]);
   });
 
   it("leaves Ownership out of a GM's sub-list when they do not own the campaign", () => {

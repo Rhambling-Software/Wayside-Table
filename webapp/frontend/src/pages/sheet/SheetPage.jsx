@@ -43,6 +43,7 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { useCampaignRules, useCampaignSystemKey, useIsGm } from "../../hooks/useCampaignRole.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchLoreEntry, fetchMembers } from "../../api/campaigns.js";
@@ -375,6 +376,7 @@ export default function SheetPage() {
   const [search] = useSearchParams();
   const { user } = useAuth();
   const { gm: isGm } = useIsGm(campaignId);
+  const ai = useCampaignAi(campaignId);
   // Pathbuilder builds are Pathfinder 2e's: a page with no sheet yet offers it only there.
   const campaignSystem = useCampaignSystemKey(campaignId);
   // D&D 5e: the campaign's rules pick the 2014 or the 2024 sheet (#1513).
@@ -868,7 +870,7 @@ export default function SheetPage() {
       {isCharacter && <LedgerItems campaignId={campaignId} entryId={entryId} />}
       {model && <HotStatus key={sheet.id} model={model} />}
       <div className="cs">
-        {!editing && <ConvertNotice sheet={sheet} offer={convertOffer} onConvert={() => setConverting(true)} />}
+        {!editing && <ConvertNotice sheet={sheet} offer={convertOffer} needs={ai.writing} onConvert={() => setConverting(true)} />}
         {imported && (
           <Banner
             kind="quiet"

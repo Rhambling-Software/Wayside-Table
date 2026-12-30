@@ -121,6 +121,9 @@ export const NOTE_KIND = {
   admin_new_summary: "transcript",
   admin_stopped_processing: "transcript",
   admin_wiki_suggestions: "suggestions",
+  // Whether sessions can be recorded (#1857).
+  ai_turned_on: "transcript",
+  ai_turned_off: "transcript",
   // A room recording waiting for its GM to name the voices (#1541).
   voices_to_name: "transcript",
   summary_ready: "transcript",

@@ -59,6 +59,9 @@ TRANSCRIPT_READS = {
     ("tasks/cleanup_tasks.py", "_warn_about_session"): (
         "only whether a binned transcript still has text to warn about"
     ),
+    ("routers/campaign_ai.py", "read_ai_features"): (
+        "a column in a WHERE: whether there is any text to keep, binned or not"
+    ),
     # ── What to do with the audio, by whether it was ever written down ───────
     ("retention.py", "_unfinished_room_recordings"): (
         "a column in a WHERE: recordings that never produced any text"

@@ -541,12 +541,12 @@ async def _compose(
         await resolve_system_prompt_context(db, campaign) if campaign else None
     )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=session.campaign_id)
+    await ai_use.ask(db, session.campaign_id, "summary.regenerate", llm_cfg)
     if llm_cfg is None:
         raise RecomposeError(
             "No LLM endpoint is configured, so there is nothing to write the "
             "summary with. An admin can set one under Admin → AI models."
         )
-    await ai_use.ask(db, session.campaign_id, "summary.regenerate", llm_cfg)
 
     identities = identities_from_legend(source.speaker_legend)
     # Pronouns are read now, not taken from the source run (#999): the run

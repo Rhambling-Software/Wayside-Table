@@ -91,6 +91,8 @@ def test_the_lists_are_the_models():
         "admin_new_summary",
         "admin_stopped_processing",
         "admin_wiki_suggestions",
+        "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
+        "ai_turned_off",
     }
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later

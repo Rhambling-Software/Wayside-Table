@@ -81,6 +81,8 @@ def test_the_check_is_the_union_and_the_models_list():
         "admin_new_summary",
         "admin_stopped_processing",
         "admin_wiki_suggestions",
+        "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
+        "ai_turned_off",
     }
     module = _module()
     assert _values(module.KINDS_SQL) == tuple(

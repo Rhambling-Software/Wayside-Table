@@ -10,12 +10,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.addons import notices
 from app.addons.loader import current
 from app.addons.policy import is_path
 from app.auth.dependencies import get_current_user, require_campaign_member
+from app.database import get_db
 from app.models.user import User
+from app.services import settings_service
 
 router = APIRouter()
 
@@ -90,3 +93,36 @@ async def addon_campaign_notices(
 ) -> list[NoticeOut]:
     place = notices.Place("campaign", current_user.id, campaign_id)
     return _shown(await notices.at(place))
+
+
+class AiNoticesOut(BaseModel):
+    """Why AI can't be used in the campaign now, for each of its two halves. None
+    is that it can, as far as the add-on is concerned."""
+
+    #: What writes: suggestions, drafts, the Prep tools.
+    writing: NoticeOut | None = None
+    #: Recording, which needs a transcript and a summary.
+    recording: NoticeOut | None = None
+
+
+@router.get("/notices/campaign-ai/{campaign_id}", response_model=AiNoticesOut)
+async def addon_ai_notices(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AiNoticesOut:
+    """What the page says beside the AI features it greys out (#1857). A half
+    that runs on the campaign's own AI keys has nothing to say, and with AI
+    features off there is nothing to grey out."""
+    if current() is None or await settings_service.ai_is_off(db, campaign_id):
+        return AiNoticesOut()
+    llm = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    asr = await settings_service.get_whisper_config(db, campaign_id=campaign_id)
+    writes_itself = llm is not None and llm.campaign_address
+    hears_itself = asr is not None and asr.campaign_address
+    if writes_itself and hears_itself:
+        return AiNoticesOut()
+    place = notices.Place("campaign-ai", current_user.id, campaign_id)
+    said = [n for n in _shown(await notices.at(place)) if n.blocks]
+    first = said[0] if said else None
+    return AiNoticesOut(writing=None if writes_itself else first, recording=first)

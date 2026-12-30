@@ -29,6 +29,7 @@
 import { useState } from "react";
 import { Banner, Button, Icon, Modal, useAsync } from "../../ui/index.js";
 import { processAgain as startProcessAgain, restoreTranscript, retryAudio } from "../../api/sessions.js";
+import AiNeeds from "../../components/AiNeeds.jsx";
 import { useMinute } from "../../utils/when.js";
 import { slotDay } from "./sessionText.js";
 import ErasureNotes from "./ErasureNotes.jsx";
@@ -184,6 +185,7 @@ export default function ReviewRecording({
   members,
   me,
   speakers,
+  ai = { on: true },
   approve,
   processAgain,
   losses,
@@ -194,7 +196,7 @@ export default function ReviewRecording({
   onChanged,
 }) {
   const now = useMinute();
-  const state = transcriptState(session, { isGm: true, members, now });
+  const state = transcriptState(session, { isGm: true, members, now, ai: ai.on });
   const status = session.audio_processing_status;
   const summary = Boolean((session.summary ?? "").trim());
   const approved = Boolean(session.content_approved_at);
@@ -209,7 +211,7 @@ export default function ReviewRecording({
   // Process again (#1491): offered only when the server says it can be, and
   // not for a failed recording, which has Try again.
   const [asking, setAsking] = useState(false);
-  const canProcessAgain = Boolean(processAgain?.value?.allowed) && status !== "failed";
+  const canProcessAgain = ai.on && Boolean(processAgain?.value?.allowed) && status !== "failed";
   const again = useAsync(async () => {
     try {
       await startProcessAgain(session.id);
@@ -270,19 +272,20 @@ export default function ReviewRecording({
         </Banner>
       )}
 
-      {(here || status === "failed" || canProcessAgain) && (
+      {(here || (ai.on && status === "failed") || canProcessAgain) && (
         <div className="row-wrap sess-rev__acts">
           {here ? (
             <Button variant="primary" busy={approve.busy} why={approve.why} onClick={approve.ask}>
               Approve session…
             </Button>
-          ) : status === "failed" ? (
+          ) : ai.on && status === "failed" ? (
             <Button variant="primary" busy={retry.busy} onClick={() => retry.run()}>
               Try again
             </Button>
           ) : null}
           {canProcessAgain && (
             <Button
+              disabled={Boolean(ai.recording)}
               onClick={() => {
                 again.reset();
                 setAsking(true);
@@ -293,6 +296,7 @@ export default function ReviewRecording({
           )}
         </div>
       )}
+      {canProcessAgain && <AiNeeds reason={ai.recording} />}
       {asking && (
         <ProcessAgainQuestion
           open
@@ -304,10 +308,12 @@ export default function ReviewRecording({
         />
       )}
 
-      {canAddRecording(session) && <RecordingUpload session={session} onChanged={onChanged} />}
+      {ai.on && canAddRecording(session) && (
+        <RecordingUpload session={session} onChanged={onChanged} needs={ai.recording} />
+      )}
 
       <TranscriptBin session={session} restore={restore} />
-      <ReviewVoices session={session} members={members} onChanged={onChanged} />
+      {ai.on && <ReviewVoices session={session} members={members} onChanged={onChanged} />}
       <ReviewSpeakers read={speakers} members={members} />
       <ReviewTranscript
         session={session}

@@ -13,6 +13,8 @@
 
 import { Banner, Button, Chip, useAsync } from "../../ui/index.js";
 import { generateLoreProposals } from "../../api/sessions.js";
+import AiNeeds from "../../components/AiNeeds.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { CHECK_WORDS } from "../../vocabulary.js";
 import { useMinute } from "../../utils/when.js";
 import { checklistRows } from "./checklist.js";
@@ -29,7 +31,8 @@ const KIND = {
 
 export default function StillToDo({ session, shelf, routed, onChanged }) {
   const now = useMinute();
-  const rows = checklistRows(session, { now });
+  const ai = useCampaignAi(session.campaign_id);
+  const rows = checklistRows(session, { now, ai: ai.on });
 
   // Suggest, Look again and Run again are one request; the session is read
   // again afterwards, so the row says what it is doing now.
@@ -50,7 +53,7 @@ export default function StillToDo({ session, shelf, routed, onChanged }) {
       );
     }
     return (
-      <Button size="sm" variant="ghost" busy={look.busy} onClick={() => look.run()}>
+      <Button size="sm" variant="ghost" busy={look.busy} disabled={Boolean(ai.writing)} onClick={() => look.run()}>
         {row.action.label}
       </Button>
     );
@@ -73,6 +76,8 @@ export default function StillToDo({ session, shelf, routed, onChanged }) {
           </li>
         ))}
       </ul>
+
+      {rows.some((row) => row.action?.kind === "again") && <AiNeeds reason={ai.writing} />}
 
       {look.failed && (
         <Banner

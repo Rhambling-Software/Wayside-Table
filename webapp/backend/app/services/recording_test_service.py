@@ -593,6 +593,10 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
         if not tracks:
             raise _Failed(TEST_TRANSCRIBING, NOBODY_HEARD)
 
+        try:
+            await ai_use.refuse_if_off(db, campaign_id)
+        except ai_use.AiOff as exc:
+            raise _Failed(TEST_TRANSCRIBING, str(exc)) from exc
         whisper_cfg = await get_whisper_config(db, campaign_id=campaign_id)
         if whisper_cfg is None:
             raise _Failed(TEST_TRANSCRIBING, await not_set_up(db, campaign_id, "asr"))

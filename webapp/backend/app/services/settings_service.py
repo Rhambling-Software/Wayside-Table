@@ -1207,6 +1207,26 @@ def _normalised_ai_url(raw: str, *, what: str, owner: str) -> str:
     return url
 
 
+#: While a campaign's switch for AI features is off (#1857).
+AI_OFF = (
+    "AI features are off in this campaign. A GM can turn them on in the "
+    "campaign’s settings."
+)
+
+
+async def ai_is_off(db: AsyncSession, campaign_id) -> bool:
+    """Whether the campaign has turned AI features off (#1857). Both functions
+    below then find no model, so nothing can be sent for it."""
+    if campaign_id is None:
+        return False
+    from app.models.campaign import Campaign
+
+    enabled = await db.scalar(
+        select(Campaign.ai_enabled).where(Campaign.id == campaign_id)
+    )
+    return enabled is False
+
+
 async def get_whisper_config(
     db: AsyncSession, campaign_id=None
 ) -> WhisperConfig | None:
@@ -1218,6 +1238,8 @@ async def get_whisper_config(
     See the module docstring for the full precedence and for why an override
     that *is* in effect never falls back to the instance.
     """
+    if await ai_is_off(db, campaign_id):
+        return None
     row = await _campaign_override(db, campaign_id, "asr")
     if row is not None:
         from app.services import campaign_ai_service
@@ -1261,9 +1283,11 @@ async def get_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig | None
     pass nothing and it is the instance default. The precedence — and the rule
     that an override in effect never falls back — is in the module docstring.
 
-    ``None`` means two different things and the caller cannot tell them apart:
-    nothing has been configured, or an endpoint *was* configured but fails URL
-    policy (malformed, or pointing somewhere this deployment refuses to call).
+    ``None`` also stands for a campaign that has AI features off (#1857);
+    ``ai_use.ask`` says so. Otherwise it means two different things and the
+    caller cannot tell them apart: nothing has been configured, or an endpoint
+    *was* configured but fails URL policy (malformed, or pointing somewhere this
+    deployment refuses to call).
     The second is a misconfiguration a GM would want to know about, so it is
     logged here — previously the ``ValueError`` was swallowed without trace and
     a typo'd endpoint was indistinguishable from an empty one (#287).
@@ -1271,6 +1295,8 @@ async def get_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig | None
     Prefer ``require_llm_config`` unless you are deliberately treating "not
     configured" as data — see the policy list in the module docstring.
     """
+    if await ai_is_off(db, campaign_id):
+        return None
     row = await _campaign_override(db, campaign_id, "llm")
     if row is not None:
         from app.services import campaign_ai_service
@@ -1332,6 +1358,8 @@ async def require_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig:
     """
     cfg = await get_llm_config(db, campaign_id=campaign_id)
     if cfg is None:
+        if await ai_is_off(db, campaign_id):
+            raise LlmNotConfiguredError(AI_OFF)
         if campaign_id is not None and await _campaign_override(db, campaign_id, "llm"):
             raise LlmNotConfiguredError(
                 "This campaign's own LLM endpoint was rejected. Check it in the "

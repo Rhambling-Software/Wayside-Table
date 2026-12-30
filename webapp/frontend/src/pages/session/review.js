@@ -38,7 +38,20 @@ const plural = (n, one, many) => (n === 1 ? one : many);
  * Who was there · Highlights", with the ids they are drawn under, so the
  * Contents reaches every one.
  */
-export const reviewSections = () => [
+export const reviewSections = (session, { ai = true } = {}) =>
+  ALL_REVIEW_SECTIONS.filter((s) => ai || hasRecording(session) || !["recording", "events"].includes(s.id));
+
+/** Something came of a recording: these stay when AI features are turned off (#1857). */
+export const hasRecording = (session) =>
+  Boolean(
+    session?.audio_processing_status ||
+      session?.recorded_seconds ||
+      session?.recording_url ||
+      (session?.transcript ?? "").trim() ||
+      session?.transcript_trashed_at,
+  );
+
+const ALL_REVIEW_SECTIONS = [
   { id: "todo", label: STILL_TO_DO },
   { id: "recording", label: THE_RECORDING },
   { id: "summary", label: THE_SUMMARY },

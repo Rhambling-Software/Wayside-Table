@@ -631,6 +631,9 @@ def process_audio(
                 # instance default independently. Resolved here, before anything
                 # downstream reads them, so provider slots, capability gaps and the
                 # usage row all describe the providers this run actually used.
+                # Before it waits for a turn, and also for a run whose transcript is
+                # made: with AI features off, nothing more is sent (#1857).
+                await ai_use.refuse_if_off(db, session.campaign_id)
                 whisper_cfg = await get_whisper_config(
                     db, campaign_id=session.campaign_id
                 )

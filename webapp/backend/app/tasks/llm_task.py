@@ -202,9 +202,9 @@ def llm_task(
                     cfg = await settings_service.get_llm_config(
                         db, campaign_id=campaign_id
                     )
+                    await ai_use.ask(db, campaign_id, feature, cfg)
                     if cfg is None:
                         raise _LlmNotAvailable()
-                    await ai_use.ask(db, campaign_id, feature, cfg)
                     return cfg
 
                 try:
@@ -215,7 +215,7 @@ def llm_task(
                     if llm is not LlmPolicy.SKIP:
                         raise
                     logger.info(
-                        "%s: the add-on said no, skipping %s %s",
+                        "%s: not allowed, skipping %s %s",
                         task_name,
                         subject,
                         raw_id,

@@ -62,6 +62,7 @@ import {
   THE_SUMMARY,
   WHO_WAS_THERE,
 } from "../../vocabulary.js";
+import { reasonText, useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { useMinute } from "../../utils/when.js";
 import PlayTimeline from "./PlayTimeline.jsx";
 import PendingBanner from "./PendingBanner.jsx";
@@ -74,7 +75,7 @@ import ReviewSummary from "./ReviewSummary.jsx";
 import ReviewWho from "./ReviewWho.jsx";
 import StillToDo from "./StillToDo.jsx";
 import { POLL_MS, leadFor } from "./ReadView.jsx";
-import { approvalPlace, rewriteState } from "./review.js";
+import { approvalPlace, reviewSections, rewriteState } from "./review.js";
 import { ApproveQuestion, DiscardQuestion, RewriteQuestion, WithdrawQuestion } from "./reviewForms.jsx";
 import { usePoll } from "./usePoll.js";
 import { useRead } from "./useRead.js";
@@ -90,6 +91,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
   const id = session.id;
   const now = useMinute();
 
+  const ai = useCampaignAi(session.campaign_id);
   const pending = useRead(fetchPendingCorrections, id);
   const versions = useRead(fetchSummaryVersions, id);
   // The transcript's last five (#1491), and whether Process again is open. A
@@ -228,8 +230,11 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
     again: () => start.run(useSaved),
     startFailed: start.failed && asking !== "rewrite",
     startError: start.error,
-    why:
-      !useSaved && log.status === "done" && !log.value?.run_id
+    // With AI features off, the summary can only be edited by hand (#1857).
+    off: !ai.on,
+    why: ai.writing
+      ? reasonText(ai.writing)
+      : !useSaved && log.status === "done" && !log.value?.run_id
         ? "There are no events to rewrite from."
         : undefined,
   };
@@ -322,6 +327,8 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
     attendance: { status: attendance.status, result: attendance.value },
   });
 
+  const drawn = new Set(reviewSections(session, { ai: ai.on }).map((s) => s.id));
+
   return (
     <>
       {head(lead)}
@@ -333,7 +340,8 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
         now={now}
         fresh={madeHere}
         applied={doneHere?.applied && state === "done" ? doneHere.applied : 0}
-        onRewrite={rewrite.ask}
+        onRewrite={ai.on ? rewrite.ask : null}
+        why={ai.writing ? reasonText(ai.writing) : undefined}
         onDiscard={() => {
           discard.reset();
           setAsking("discard");
@@ -346,12 +354,14 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
         <StillToDo session={session} shelf={shelf.value} routed={routed} onChanged={onChanged} />
       </Section>
 
+      {drawn.has("recording") && (
       <Section id="recording" title={<><Icon name="record" /> {THE_RECORDING}</>}>
         <ReviewRecording
           session={session}
           members={members}
           me={me}
           speakers={speakers}
+          ai={ai}
           approve={approve}
           processAgain={processAgain}
           losses={run.value?.transcription_losses}
@@ -362,6 +372,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           onChanged={refresh}
         />
       </Section>
+      )}
 
       <PlayTimeline sessionId={id} onJump={canCiteTranscript ? cite : undefined} />
 
@@ -383,6 +394,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
         />
       </Section>
 
+      {drawn.has("events") && (
       <Section id="events" title={<><Icon name="events" /> {THE_EVENTS}</>}>
         <ReviewEvents
           sessionId={id}
@@ -396,6 +408,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           onUnsaved={setRewording}
         />
       </Section>
+      )}
 
       <Section id="who" title={<><Icon name="attendance" /> {WHO_WAS_THERE}</>}>
         <ReviewWho session={session} members={members} attendance={attendance} speakers={speakers} />

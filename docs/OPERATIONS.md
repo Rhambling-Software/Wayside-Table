@@ -856,6 +856,17 @@ Celery task limits are read once at worker start, so if you want those to move
 too, pin `QB_AI_PROFILE=cpu` and restart the backend and both workers. The panel says
 so when it detects the case.
 
+## AI features on or off, for each campaign
+
+Each campaign has a switch, **Use AI features**, in Settings → Recording,
+retention & AI. A GM or the campaign's owner can change it. New and imported
+campaigns start with it off. Campaigns that existed before v6.0.0 keep it on.
+
+While it is off, nothing from the campaign goes to any AI. Nobody can record,
+and everything that needs a transcript or a language model is absent from its
+pages. Discord shows `/ask` and `/record` to every campaign, so there the bot
+answers that AI features are off. What the campaign already has stays.
+
 ## Per-campaign AI providers (bring your own)
 
 Whisper and the LLM are instance-wide by default: one endpoint each, set in

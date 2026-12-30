@@ -10,12 +10,14 @@
  */
 
 import { Button } from "../../../ui/index.js";
+import { useCampaignAi } from "../../../hooks/useCampaignAi.js";
 import { RunState } from "./bits.jsx";
 import { usePrepTools } from "./PrepTools.jsx";
 import { useToolRun } from "./useToolRun.js";
 
 export function NextBeat({ onAdd, compact = false }) {
   const { campaignId, sessionId, flush } = usePrepTools();
+  const ai = useCampaignAi(campaignId);
   const run = useToolRun({ campaignId, sessionId, toolId: "next_beat" });
 
   const suggest = async () => {
@@ -27,10 +29,11 @@ export function NextBeat({ onAdd, compact = false }) {
   const beat = run.status === "done" ? (run.output?.beat ?? "").trim() : "";
   const proposing = Boolean(beat);
 
+  if (!ai.on) return null;
   return (
     <div className={compact ? "nextbeat nextbeat--compact" : "nextbeat"}>
       {!proposing && (
-        <Button size="sm" variant={compact ? "default" : "ghost"} busy={run.status === "busy"} onClick={suggest}>
+        <Button size="sm" variant={compact ? "default" : "ghost"} busy={run.status === "busy"} disabled={Boolean(ai.writing)} onClick={suggest}>
           Suggest the next beat
         </Button>
       )}

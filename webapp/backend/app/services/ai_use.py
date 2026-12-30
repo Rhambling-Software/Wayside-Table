@@ -69,6 +69,23 @@ def from_admin() -> dict:
     return {"by_administrator": True} if by_administrator.get() else {}
 
 
+class AiOff(policy.AddonRefused):
+    """The campaign has AI features off (#1857). Handled as an add-on's no is:
+    a 409 with the sentence, and a job ends without trying again."""
+
+    def __init__(self) -> None:
+        from app.services import settings_service
+
+        super().__init__(policy.Refuse(settings_service.AI_OFF))
+
+
+async def refuse_if_off(db: AsyncSession, campaign_id: uuid.UUID | None) -> None:
+    from app.services import settings_service
+
+    if await settings_service.ai_is_off(db, campaign_id):
+        raise AiOff()
+
+
 async def ask(
     db: AsyncSession,
     campaign_id: uuid.UUID | None,
@@ -81,9 +98,13 @@ async def ask(
 ) -> None:
     """Raise :class:`policy.AddonRefused` or :class:`policy.AddonUnavailable`
     unless *config*, the model that was picked, may be used. No model is no
-    question: the caller has its own words for that. *recording* is the session
+    question: the caller has its own words for that, and says them after this,
+    which knows if it is because AI features are off. *recording* is the session
     whose recording it reads, *seconds* long."""
-    if loader.current() is None or config is None or campaign_id is None:
+    if config is None:
+        await refuse_if_off(db, campaign_id)
+        return
+    if loader.current() is None or campaign_id is None:
         return
     await policy.require_for(
         db,
@@ -152,6 +173,7 @@ async def button(
     seconds: int | None = None,
 ) -> None:
     """Ask as someone presses the button, for work a worker will do."""
+    await refuse_if_off(db, campaign_id)
     if loader.current() is None:
         return
     from app.services import settings_service
@@ -200,6 +222,7 @@ async def recording_start(
 ) -> None:
     """Ask before a recording starts (``recording.start``). ``own_keys`` says
     that none of its AI is this server's."""
+    await refuse_if_off(db, campaign_id)
     if loader.current() is None:
         return
     from app.services import settings_service

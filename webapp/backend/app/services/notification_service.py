@@ -943,6 +943,18 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         where = campaign.name if campaign else "this campaign"
         return f"{who} joined {where}", campaign_href
 
+    if kind in (NotificationKind.ai_turned_on, NotificationKind.ai_turned_off):
+        campaign = ctx.campaigns.get(notification.campaign_id)
+        who = ctx.people.get(notification.subject_id, "Someone")
+        where = campaign.name if campaign else "this campaign"
+        if kind is NotificationKind.ai_turned_on:
+            said = f"{who} turned on AI features in {where}. Sessions can be recorded"
+        else:
+            said = (
+                f"{who} turned off AI features in {where}. Sessions can’t be recorded"
+            )
+        return said, campaign_href
+
     if kind is NotificationKind.ownership_offer:
         offer = ctx.offers.get(notification.subject_id)
         who = ctx.people.get(offer.from_user_id, "Someone") if offer else "Someone"

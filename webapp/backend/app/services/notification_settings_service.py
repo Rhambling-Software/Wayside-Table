@@ -84,6 +84,9 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.vote_opened: NotificationCategory.sessions,
     NotificationKind.rsvp_requested: NotificationCategory.sessions,
     NotificationKind.calendar_invite: NotificationCategory.sessions,
+    # Whether sessions can be recorded (#1857).
+    NotificationKind.ai_turned_on: NotificationCategory.sessions,
+    NotificationKind.ai_turned_off: NotificationCategory.sessions,
     NotificationKind.wiki_suggestions: NotificationCategory.wiki,
     # The write-up afterwards, on its own row since D48 — it was in ``wiki``
     # because summarising feeds the wiki, which is a fact about the pipeline

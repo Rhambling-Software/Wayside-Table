@@ -3612,6 +3612,8 @@ _Today:_ WikiArticle version history
 | IS-578 | `/addon/*` (#1143, D420): the box the add-on draws in, with loading, “couldn’t load” and Try again | as the page’s slot | #1143; `Addon.jsx`; `app/addons/pages.py` | inside the app’s frame |
 | IS-579 | The link an add-on puts beside a refusal (#1143, D420) | whoever was refused | #1143; `refusalAction.js` | in `InlineError` and `Banner`, wherever the refusal is shown |
 | IS-580 | A line an add-on shows on one of the app’s pages, with a link (#1145) | the person it is written for | #1145; `AddonNotices.jsx`, `useAddonNotices.js` | at the top of Home and of a campaign (in place of its read-only line), above New campaign’s button, and in the dialog that deletes an account |
+| IS-581 | Use AI features (#1857, D444): the campaign’s switch, with a question each way, and a stop while a session is being recorded | GM and owner | #1857; `AiSwitch.jsx`; `routers/campaign_ai.py`; `services/ai_switch.py` | at the top of Settings → Recording, retention & AI, and as a line in the form for a new campaign · also: CAMP-13 |
+| IS-582 | AI features grayed out, with why and a link (#1857, D445) | whoever would use them | #1857; `AiNeeds.jsx`, `useCampaignAi.js` | once on each page with an AI feature, only when an add-on says they can’t be used now. With the switch off, the features are absent instead |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

@@ -102,10 +102,11 @@ async def preview_invite(
     # and never proved the bot could reach Discord at all (headline 2).
     # Or if there is a server to transcribe with: a GM can then record the room,
     # or upload a recording, with no Discord at all (#1151).
+    # And never while AI features are off (#1857).
     records_sessions = (
         await settings_service.get_whisper_config(db, campaign.id) is not None
     )
-    if not records_sessions and campaign.guild_id:
+    if not records_sessions and campaign.guild_id and campaign.ai_enabled:
         records_sessions = bool(await settings_service.get_bot_url(db))
 
     return InvitePreview(

@@ -30,6 +30,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Banner, Button, Choices, Chip, Icon, PersonDisc, Toggle } from "../../ui/index.js";
 import { fetchCampaign } from "../../api/campaigns.js";
+import AiNeeds from "../../components/AiNeeds.jsx";
 import { useSeconds } from "../../shell/usePoll.js";
 import {
   RECORDABLE,
@@ -98,7 +99,7 @@ function sourceOptions(noDiscord) {
   ];
 }
 
-export default function RecordingPanel({ session, onChanged, routed, onRoomBusy }) {
+export default function RecordingPanel({ session, onChanged, routed, onRoomBusy, needs = null }) {
   const sessionId = session.id;
   const campaign = useCampaign(session.campaign_id);
   const rec = useRecording(sessionId, { onFlip: onChanged });
@@ -167,6 +168,23 @@ export default function RecordingPanel({ session, onChanged, routed, onRoomBusy 
       onChange={setChosen}
     />
   );
+
+  // Recording can't be used now (#1857). What has begun goes on, and can be
+  // ended or picked up again.
+  if (needs && !rec.isLive && !sent && !roomBusy && !left && file.status === "idle") {
+    return (
+      <div className="recp">
+        <div className="recp__head">
+          <RecWord rec={rec} />
+          <span className="grow" />
+          <Button variant="primary" disabled>
+            <Icon name="record" /> Start recording
+          </Button>
+        </div>
+        <AiNeeds reason={needs} className="recp__line" />
+      </div>
+    );
+  }
 
   if (!rec.isLive && (sent || source !== "discord")) {
     return (

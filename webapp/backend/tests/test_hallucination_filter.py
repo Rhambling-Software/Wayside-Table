@@ -888,6 +888,9 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         async def get(self, model, pk):
             return row
 
+        async def scalar(self, *a, **k):
+            return None
+
         async def execute(self, *a, **k):
             # A DELETE's answer (the transcript versions' prune, #1491).
             return types.SimpleNamespace(rowcount=0)

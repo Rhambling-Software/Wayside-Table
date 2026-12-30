@@ -33,7 +33,9 @@ import { useMinute } from "../../utils/when.js";
 import { YOUR_CAMPAIGNS } from "../../vocabulary.js";
 import { useRouted } from "../session/useRouted.js";
 import { clearsIn, dayClock, numbered, spanWords, toolName } from "./prepText.js";
-import { TOOL_HOME } from "./tools/Margin.jsx";
+import { canReopen } from "./tools/Margin.jsx";
+import AiNeeds from "../../components/AiNeeds.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import "../../components/session/session.css";
 import "./PrepSheet.css";
 import "./Planning.css";
@@ -102,6 +104,8 @@ export default function History() {
       .catch(() => {});
   }, [campaignId]);
 
+  const ai = useCampaignAi(campaignId);
+
   /* A run in flight (PR-156): read again until it lands. */
   const running = read.rows.some((r) => r.status === "pending");
   usePoll(load, 3000, { on: running });
@@ -158,6 +162,7 @@ export default function History() {
           Nothing in it has been lost.
         </Banner>
       )}
+      {read.rows.some((r) => r.status === "failed") && <AiNeeds reason={ai.writing} />}
       {read.status === "ready" && groups.length > 1 && (
         <div className="row-wrap tchips filters" role="group" aria-label="Show">
           {groups.map((g) => (
@@ -214,9 +219,10 @@ export default function History() {
                     </div>
                   </div>
                   <span className="hist__acts">
-                    {r.status === "failed" && (
+                    {r.status === "failed" && (ai.on || r.tool_id === "names") && (
                       <Button
                         size="sm"
+                        disabled={Boolean(ai.writing) && r.tool_id !== "names"}
                         busy={busy === `again:${r.id}`}
                         onClick={() =>
                           act(`again:${r.id}`, () => generateWorkbenchTool(campaignId, r.tool_id, r.params ?? {}, r.session_id))
@@ -225,7 +231,7 @@ export default function History() {
                         Try again
                       </Button>
                     )}
-                    {done && TOOL_HOME[r.tool_id] && r.tool_id !== "next_beat" && (
+                    {done && canReopen(r.tool_id, ai) && (
                       <Button
                         size="sm"
                         variant="ghost"

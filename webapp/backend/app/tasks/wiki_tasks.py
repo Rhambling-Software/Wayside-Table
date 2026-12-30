@@ -1384,7 +1384,11 @@ async def run_lore_entry_draft_generation(
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         draft.status = after_failure
-        draft.last_error = "LLM is not configured. Configure it in Admin → AI models."
+        draft.last_error = (
+            settings_service.AI_OFF
+            if await settings_service.ai_is_off(db, campaign_id)
+            else "LLM is not configured. Configure it in Admin → AI models."
+        )
         await db.commit()
         return
 
@@ -1800,7 +1804,11 @@ async def run_workbench_generation_core(db, result_id) -> None:
         await generation_result_service.mark_failed(
             db,
             result_id,
-            error="LLM endpoint not configured. Set it in Admin → AI models.",
+            error=(
+                settings_service.AI_OFF
+                if await settings_service.ai_is_off(db, row.campaign_id)
+                else "LLM endpoint not configured. Set it in Admin → AI models."
+            ),
         )
         return
 

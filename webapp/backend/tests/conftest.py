@@ -86,7 +86,7 @@ from unittest.mock import patch
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -744,6 +744,13 @@ async def dnd5e_campaign(db: AsyncSession, gm_user: User) -> Campaign:
 
 
 # ── Campaign / session fixtures ────────────────────────────────────────────────
+
+
+@event.listens_for(Campaign, "init")
+def _uses_ai(_campaign, _args, kwargs):
+    """A test's campaign uses AI unless the test says otherwise. The app's own
+    are made with it off (#1857), and say so."""
+    kwargs.setdefault("ai_enabled", True)
 
 
 @pytest_asyncio.fixture

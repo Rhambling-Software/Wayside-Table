@@ -8,13 +8,20 @@ from datetime import datetime
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import require_gm
+from app.auth.dependencies import get_current_user, require_gm, require_gm_or_owner
 from app.database import get_db
 from app.limiter import limiter
+from app.models.campaign import Campaign
+from app.models.room_recording import RoomRecordingPart
+from app.models.session import Session
 from app.models.user import User
+from app.services import ai_switch
+from app.services.session_label import display_title
 
 
 router = APIRouter()
@@ -196,6 +203,62 @@ def _validated_ai_url(raw: str, field: str) -> str:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{field}: {exc}",
         )
+
+
+class AiFeatures(BaseModel):
+    on: bool
+
+
+class AiFeaturesState(AiFeatures):
+    #: Whether the campaign has recordings or transcripts. How long they are
+    #: kept stays on the settings page while AI features are off.
+    recordings: bool
+
+
+@router.get("/{campaign_id}/ai-features", response_model=AiFeaturesState)
+async def read_ai_features(
+    campaign: Campaign = Depends(require_gm_or_owner),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AiFeaturesState:
+    recorded = or_(
+        Session.transcript.is_not(None),
+        Session.audio_processing_status.is_not(None),
+        exists().where(RoomRecordingPart.session_id == Session.id),
+    )
+    found = await db.scalar(
+        select(exists().where(Session.campaign_id == campaign.id, recorded))
+    )
+    return AiFeaturesState(on=campaign.ai_enabled, recordings=bool(found))
+
+
+@router.put("/{campaign_id}/ai-features", response_model=AiFeatures)
+async def turn_ai_features(
+    data: AiFeatures,
+    campaign: Campaign = Depends(require_gm_or_owner),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AiFeatures | JSONResponse:
+    """Turn the campaign's AI features on or off (GM or owner, #1857), and tell
+    every other member. While they are off, nothing from the campaign goes to
+    any AI, and nobody can record.
+
+    409 to turn them off while a session is being recorded, with that session as
+    ``session``: its GM stops the recording first.
+    """
+    if not data.on and campaign.ai_enabled:
+        session = await ai_switch.being_recorded(db, campaign)
+        if session is not None:
+            name = display_title(session)
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT,
+                content={
+                    "detail": f"{name} is being recorded. Stop the recording "
+                    "first, then turn off AI features.",
+                    "session": {"id": str(session.id), "name": name},
+                },
+            )
+    await ai_switch.turn(db, campaign, data.on, actor_id=current_user.id)
+    return AiFeatures(on=data.on)
 
 
 @router.get("/{campaign_id}/ai-settings", response_model=CampaignAiSettingsResponse)

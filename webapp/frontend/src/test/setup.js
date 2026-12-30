@@ -19,6 +19,13 @@ vi.mock("virtual:pwa-register/react", () => ({
   }),
 }));
 
+// A test's campaign uses AI, and nothing is in the way of it, unless the test
+// says otherwise (#1857). `useCampaignAi.test.jsx` tests the hook itself.
+vi.mock("../hooks/useCampaignAi.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  useCampaignAi: vi.fn(() => ({ on: true, known: true, writing: null, recording: null })),
+}));
+
 /**
  * `findBy*` and `waitFor` get the same headroom the test timeout already has.
  *

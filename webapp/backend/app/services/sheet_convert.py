@@ -217,6 +217,8 @@ async def offer(
         "kind": ctx.sheet.entity_kind,
         "ai_configured": False,
     }
+    if await settings_service.ai_is_off(db, campaign_id):
+        return out  # AI converts it, so there is nothing to offer (#1857)
     try:
         _, ref = await _checked(db, campaign_id, entry_id, user)
     except Refused as exc:
@@ -936,9 +938,9 @@ async def draft(
     Changes nothing."""
     old, ref = await _checked(db, campaign_id, entry_id, user)
     llm = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    await ai_use.ask(db, campaign_id, "sheet.convert", llm, actor_id=user.id)
     if llm is None:
         raise SheetError(NO_AI, 422)
-    await ai_use.ask(db, campaign_id, "sheet.convert", llm, actor_id=user.id)
     target_ctx = await _target_ctx(db, old, ref)
     target = _target(target_ctx)
     source = await _source(db, old)

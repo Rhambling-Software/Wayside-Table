@@ -22,6 +22,7 @@ import { Banner, Button, Icon, Section } from "../../../ui/index.js";
 import { createArc, deleteArc, reorderArcs, restoreArc, updateArc } from "../../../api/planning.js";
 import { whyNot } from "../../../utils/plainError.js";
 import { useEditToken } from "../../session/useEditToken.js";
+import { useCampaignAi } from "../../../hooks/useCampaignAi.js";
 import { ArcSuggester } from "../tools/ArcsQuests.jsx";
 
 export const ARC_STATUS = [
@@ -113,6 +114,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
   const [reads, setReads] = useState(0); // a new form for each time theirs is loaded
   const [said, setSaid] = useState("");
   const [suggesting, setSuggesting] = useState(false);
+  const ai = useCampaignAi(campaignId);
 
   const arcs = order ? order.map((id) => given.find((a) => a.id === id)).filter(Boolean) : given;
 
@@ -193,9 +195,17 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
     <>
       <span className="grow" />
       <span className="row-wrap sec__acts">
-        <Button size="sm" variant="ghost" aria-pressed={suggesting} onClick={() => setSuggesting((s) => !s)}>
-          Suggest arcs
-        </Button>
+        {ai.on && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={Boolean(ai.writing)}
+            aria-pressed={suggesting}
+            onClick={() => setSuggesting((s) => !s)}
+          >
+            Suggest arcs
+          </Button>
+        )}
         <Button size="sm" onClick={() => edit("new")}>
           <Icon name="add" /> Add an arc
         </Button>

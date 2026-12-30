@@ -15,6 +15,7 @@ import { saveCanonicalName } from "../../../api/planning.js";
 import { describeName, fetchNameStyles, makeNameSet } from "../../../api/names.js";
 import { createLoreEntry } from "../../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../../entryTypes.js";
+import { useCampaignAi } from "../../../hooks/useCampaignAi.js";
 import { SelectField } from "./bits.jsx";
 import { Done, KeepIt } from "./ResultActions.jsx";
 import { failure, usePrepTools } from "./PrepTools.jsx";
@@ -117,6 +118,7 @@ function Name({ opt, kind, style, campaignId, sessionId, canDescribe, onDescript
 
 export function NamesDrawer({ reopen }) {
   const { campaignId, sessionId } = usePrepTools();
+  const ai = useCampaignAi(campaignId);
   const seeded = reopen?.tool_id === "names" ? reopen : null;
   const [kind, setKind] = useState(seeded?.params?.kind ?? seeded?.params?.category ?? "npc");
   const [style, setStyle] = useState(seeded?.params?.style ?? "");
@@ -238,7 +240,7 @@ export function NamesDrawer({ reopen }) {
                     style={style}
                     campaignId={campaignId}
                     sessionId={sessionId}
-                    canDescribe={aiConfigured}
+                    canDescribe={aiConfigured && ai.on && !ai.writing}
                     onDescription={describe}
                     onNoAi={() => setAiConfigured(false)}
                   />

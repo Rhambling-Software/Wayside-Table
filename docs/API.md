@@ -1018,6 +1018,20 @@ What the add-on says to the signed-in user on `home`, `new-campaign` or `delete-
 
 The same, for one campaign's pages. The campaign's members only; anyone else gets `403`.
 
+### `GET /api/addon/notices/campaign-ai/{campaign_id}`
+
+Why the campaign's AI features can't be used now, though they are on (#1857). The campaign's members only.
+
+**Response `200`:**
+```json
+{
+  "writing": {"kind": "warn", "title": "AI features aren't ready", "text": null, "action": null, "blocks": true},
+  "recording": null
+}
+```
+
+`writing` is for everything a language model writes. `recording` is for recording, which needs a transcript and a summary too. `null` means that nothing is in the way. The pages keep those features and gray them out, with the notice beside them. Only a notice with `blocks` counts. A campaign that uses its own models for a part is never told that part can't be used.
+
 ---
 
 ## Platform links
@@ -1963,6 +1977,31 @@ Lists the languages a campaign can pin its transcription to, plus the "detect au
 ```
 
 `languages` is sorted by `name`. A language outside this list is never accepted for a campaign.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/ai-features`
+
+The campaign's switch for AI features (#1857).
+
+**Auth:** `require_gm_or_owner`.
+
+**Response `200`:** `{"on": true, "recordings": false}`. `recordings` is whether the campaign has any recording or transcript.
+
+---
+
+### `PUT /api/campaigns/{campaign_id}/ai-features`
+
+Turns AI features on or off, and tells every other member. While they are off, nothing from the campaign goes to any AI, nobody can record, and every route that needs a model refuses. AI work that is waiting is canceled. Transcripts, summaries and pages stay.
+
+**Auth:** `require_gm_or_owner`.
+
+**Request body:** `{"on": false}`
+
+**Response `200`:** `{"on": false}`
+
+**Errors:**
+- `409`: `"Session 14 is being recorded. Stop the recording first, then turn off AI features."`, with `session: {id, name}`.
 
 ---
 

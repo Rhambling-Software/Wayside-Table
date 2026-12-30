@@ -258,6 +258,7 @@ test.describe("J4b Dana tests the bot before the evening", () => {
         name,
         game_system: campaign.game_system,
         timezone: campaign.timezone,
+        ai_enabled: true,
       });
       const guildId = `9000000${Date.now()}`.slice(0, 19);
       await api(page, "PATCH", `/api/campaigns/${table.id}`, { guild_id: guildId });

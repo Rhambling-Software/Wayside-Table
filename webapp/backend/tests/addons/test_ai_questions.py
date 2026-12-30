@@ -24,6 +24,7 @@ ASKS = {"ask", "allowed"}
 #: Picks a campaign's model and doesn't ask, and why that is right.
 UNASKED = {
     # Only says whether there is one.
+    ("routers/addon.py", "addon_ai_notices"): "says whether the campaign has its own",
     ("routers/campaign_ai.py", "test_campaign_llm"): "a GM checks the settings",
     ("routers/campaign_ai.py", "test_campaign_asr"): "a GM checks the settings",
     ("routers/invites.py", "preview_invite"): "says whether a session can be recorded",

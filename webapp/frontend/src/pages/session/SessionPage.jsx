@@ -77,6 +77,7 @@ import CancelledView, { cancelledSections } from "./CancelledView.jsx";
 import ReadView, { leadFor, useReadData } from "./ReadView.jsx";
 import ReviewView from "./ReviewView.jsx";
 import { readSections, toDoCount } from "./read.js";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { reviewSections } from "./review.js";
 import { CancelSession, DeleteSession, EditDetails, MarkPlayed, PutBack } from "./forms.jsx";
 import { weekdayOf } from "./sessionText.js";
@@ -135,7 +136,7 @@ const CHIPS = {
  * tab, Talk's own included: it is how a reader finds out there is a
  * conversation at all.
  */
-export function afterTabs(session, active, { isGm = true, talk = null, played = true } = {}) {
+export function afterTabs(session, active, { isGm = true, talk = null, played = true, ai = true } = {}) {
   const tabs = [
     {
       id: "read",
@@ -150,7 +151,7 @@ export function afterTabs(session, active, { isGm = true, talk = null, played = 
       label: REVIEW,
       icon: "edit",
       href: `/sessions/${session.id}/review`,
-      count: active === "review" ? null : toDoCount(session),
+      count: active === "review" ? null : toDoCount(session, { ai }),
     });
   }
   tabs.push({
@@ -172,19 +173,19 @@ export const THE_SESSION = "The session";
  * only once there is a recap (or a failure to say), because a first session
  * has none.
  */
-export function confirmedSections({ isGm, recap }) {
+export function confirmedSections({ isGm, recap, ai = true }) {
   return [
     { id: "when", label: WHEN },
     { id: "who", label: ARE_YOU_IN },
     ...(recap ? [{ id: "prev", label: PREVIOUSLY_ON }] : []),
-    ...(isGm ? [{ id: "recording", label: RECORDING }] : []),
+    ...(isGm && ai ? [{ id: "recording", label: RECORDING }] : []),
     { id: "notes", label: NOTES },
   ];
 }
 
 /** Being played: the notes, and the GM's recording before them. */
-export const liveSections = ({ isGm }) => [
-  ...(isGm ? [{ id: "recording", label: RECORDING }] : []),
+export const liveSections = ({ isGm, ai = true }) => [
+  ...(isGm && ai ? [{ id: "recording", label: RECORDING }] : []),
   { id: "notes", label: NOTES },
 ];
 
@@ -315,6 +316,7 @@ export default function SessionPage({ tab = "read" }) {
   const { session, members, error, load } = useSessionData(id);
   const view = session ? viewOf(session) : null;
   const isGm = session?.my_role === "gm";
+  const ai = useCampaignAi(session?.campaign_id);
   const routed = useRouted();
   // `/sessions/:id/review` is a played session's, and the GM's.
   const reviewing = tab === "review" && view === "read" && isGm;
@@ -355,14 +357,14 @@ export default function SessionPage({ tab = "read" }) {
       : view === "pencilled"
         ? PENCILLED_SECTIONS
         : view === "confirmed"
-          ? confirmedSections({ isGm, recap: hasRecap(cold) })
+          ? confirmedSections({ isGm, recap: hasRecap(cold), ai: ai.on })
           : view === "live"
-            ? liveSections({ isGm })
+            ? liveSections({ isGm, ai: ai.on })
             : view === "cancelled"
               ? cancelledSections(session, hasTableNote)
               : view === "read"
                 ? reviewing
-                  ? reviewSections()
+                  ? reviewSections(session, { ai: ai.on })
                   : readSections(readData)
                 : null;
 
@@ -555,7 +557,7 @@ export default function SessionPage({ tab = "read" }) {
   const tabsFor = (active) =>
     view === "cancelled" ? null : (
       <SessionTabs
-        tabs={afterTabs(session, active, { isGm, talk: talkCount, played })}
+        tabs={afterTabs(session, active, { isGm, talk: talkCount, played, ai: ai.on })}
         active={active}
         routed={routed}
       />

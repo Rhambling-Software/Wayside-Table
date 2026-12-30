@@ -226,6 +226,12 @@ app asks `GET /api/addon` what to show:
   campaign it is shown in place of `read_only_reason`. One that fails or takes
   over 2 seconds is left out. On New campaign a notice can make the button wait;
   what refuses is still the add-on's `policy`.
+- **AI features that can't be used now.** On the page `campaign-ai` an add-on says
+  why a campaign can't use AI at the moment, with `blocks` (#1857). The app keeps the
+  features on their pages, grayed out, and shows the notice beside them. It leaves out
+  the parts a campaign does with its own models. A campaign that has turned AI features
+  off is never asked about: `ai_use` refuses before the add-on (`AiOff`), and the
+  features aren't drawn.
 - **A storage limit.** `storage_limit` answers how many bytes of files a campaign can
   store (`app/addons/storage.py`). The campaign's Files shows it with a bar, and says
   so when less than a tenth is left. What refuses a file is still `policy`.

@@ -137,10 +137,6 @@ async def _run_process_room_audio(
         try:
             whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
             asr_identity = resolve_asr_identity(whisper_cfg)
-            if whisper_cfg is None:
-                raise RuntimeError(
-                    "Whisper endpoint not configured. Set it in Admin → AI models."
-                )
             await ai_use.ask(
                 db,
                 session.campaign_id,
@@ -148,6 +144,10 @@ async def _run_process_room_audio(
                 whisper_cfg,
                 recording=session,
             )
+            if whisper_cfg is None:
+                raise RuntimeError(
+                    "Whisper endpoint not configured. Set it in Admin → AI models."
+                )
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
 
             # ── Join the parts into one WAV ─────────────────────────────────
@@ -595,10 +595,6 @@ async def _run_summarise_session(
             )
             whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
             llm_cfg = await get_llm_config(db, campaign_id=session.campaign_id)
-            if llm_cfg is None:
-                raise RuntimeError(
-                    "LLM endpoint not configured. Set it in Admin → AI models."
-                )
             await ai_use.ask(
                 db,
                 session.campaign_id,
@@ -606,6 +602,10 @@ async def _run_summarise_session(
                 llm_cfg,
                 recording=session,
             )
+            if llm_cfg is None:
+                raise RuntimeError(
+                    "LLM endpoint not configured. Set it in Admin → AI models."
+                )
             llm_identity = resolve_llm_identity(llm_cfg)
 
             voices = await rr.list_voices(db, session.id)

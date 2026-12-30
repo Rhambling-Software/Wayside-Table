@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Banner, Busy, Button, Chip, Fold, InlineError, Modal, useAsync } from "../../ui/index.js";
 import { applySheetConversion, draftSheetConversion, fetchSheetConvertOffer } from "../../api/sheets.js";
+import { reasonText } from "../../hooks/useCampaignAi.js";
 import "./ConvertSheet.css";
 import {
   ASKING_THE_AI,
@@ -71,10 +72,10 @@ export function useConvertOffer(campaignId, entryId, sheet) {
 }
 
 /** "This sheet is for D&D 5e": with Convert and Keep it as it is. */
-export function ConvertNotice({ sheet, offer, onConvert }) {
+export function ConvertNotice({ sheet, offer, onConvert, needs = null }) {
   const [kept, setKept] = useState(() => (sheet ? readKept(sheet.id) : false));
   if (!sheet || !offer || kept) return null;
-  const off = offer.ai_configured ? undefined : offer.detail;
+  const off = !offer.ai_configured ? offer.detail : needs ? reasonText(needs) : undefined;
   return (
     <Banner
       kind="warn"

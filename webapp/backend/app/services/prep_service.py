@@ -807,13 +807,13 @@ async def draft_plan(db: AsyncSession, session: Session, user_id: uuid.UUID) -> 
     )
 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=session.campaign_id)
+    await ai_use.ask(
+        db, session.campaign_id, "workbench.plan", llm_cfg, actor_id=user_id
+    )
     if llm_cfg is None:
         raise PlanUnavailable(
             "LLM endpoint not configured. Set it in Admin → AI models."
         )
-    await ai_use.ask(
-        db, session.campaign_id, "workbench.plan", llm_cfg, actor_id=user_id
-    )
     sheet = await _sheet_for_server_write(db, session)
     tool = generation_service.get_tool(PLAN_TOOL_ID)
     params = tool.input_model(session_id=str(session.id), direction=sheet.want)

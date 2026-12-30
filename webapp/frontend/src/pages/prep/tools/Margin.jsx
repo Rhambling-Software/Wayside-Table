@@ -10,6 +10,8 @@
 import { useEffect, useId, useState } from "react";
 import { Icon } from "../../../ui/index.js";
 import { fetchLoreEntriesPage } from "../../../api/campaigns.js";
+import AiNeeds from "../../../components/AiNeeds.jsx";
+import { useCampaignAi } from "../../../hooks/useCampaignAi.js";
 import { ArcsDrawer, QuestsDrawer, useOpen } from "./ArcsQuests.jsx";
 import { ImprovDrawer } from "./Improv.jsx";
 import { RulesDrawer, WikiDrawer } from "./Lookups.jsx";
@@ -17,15 +19,24 @@ import { NAME_KINDS, NamesDrawer } from "./Names.jsx";
 import { NpcsDrawer } from "./Npcs.jsx";
 import { usePrepTools } from "./PrepTools.jsx";
 
+/** `ai`: everything in it is written by AI, so it goes with the campaign's switch (#1857). */
 export const DRAWERS = [
   { id: "arcs", label: "Story arcs", icon: "storyline" },
   { id: "quests", label: "Quests", icon: "quests" },
-  { id: "npcs", label: "NPCs", icon: "people" },
+  { id: "npcs", label: "NPCs", icon: "people", ai: true },
   { id: "names", label: "Names", icon: "edit" },
-  { id: "improv", label: "Improv", icon: "highlights" },
+  { id: "improv", label: "Improv", icon: "highlights", ai: true },
   { id: "rules", label: "Rules & bestiary", icon: "rules" },
   { id: "wiki", label: "Wiki", icon: "wiki" },
 ];
+
+const USES_AI = new Set(DRAWERS.filter((d) => d.ai).map((d) => d.id));
+
+/** Whether a run can be opened again: its drawer has to be there (#1857). */
+export const canReopen = (toolId, ai) =>
+  Boolean(TOOL_HOME[toolId]) &&
+  toolId !== "next_beat" &&
+  (ai.on ? !ai.writing || !USES_AI.has(TOOL_HOME[toolId].drawer) : toolId === "names");
 
 /** Which drawer, and which tool in it, a tool id lives in (Re-open, `?tool=`). */
 export const TOOL_HOME = {
@@ -56,6 +67,7 @@ const openCount = ({ rows, failed }) => (rows ? `${rows.length} open` : failed ?
 
 export function Margin({ tools, onTools, onBeat, inSheet = false }) {
   const { campaignId } = usePrepTools();
+  const ai = useCampaignAi(campaignId);
   const arcs = useOpen(campaignId, "arcs");
   const quests = useOpen(campaignId, "quests");
   const articles = useArticleCount(campaignId);
@@ -98,14 +110,17 @@ export function Margin({ tools, onTools, onBeat, inSheet = false }) {
   return (
     <Tag className={inSheet ? "margin margin--sheet" : "margin"} aria-label={inSheet ? undefined : "Tools"}>
       {!inSheet && <span className="label">Tools</span>}
-      {DRAWERS.map((d) => {
-        const open = tools.drawer === d.id;
+      {inSheet && <AiNeeds reason={ai.writing} />}
+      {DRAWERS.filter((d) => ai.on || !d.ai).map((d) => {
+        const off = Boolean(d.ai && ai.writing);
+        const open = tools.drawer === d.id && !off;
         const panel = `${base}-${d.id}`;
         return (
           <div key={d.id} className="margin__item">
             <button
               type="button"
               className="btn tool"
+              disabled={off}
               aria-expanded={open}
               aria-controls={open ? panel : undefined}
               onClick={() => onTools({ drawer: open ? null : d.id, reopen: open ? null : tools.reopen })}

@@ -1525,8 +1525,11 @@ async def approve_session_content(
     # decided the summary is trustworthy, so it is also the moment to start
     # lore extraction — see this endpoint's docstring for why this only
     # fires when nothing has run for this session yet.
-    if session.lore_generation_status is None and (
-        session.summary or readable_transcript(session)
+    # Not while AI features are off (#1857): a GM who turns them on can ask.
+    if (
+        session.lore_generation_status is None
+        and (session.summary or readable_transcript(session))
+        and approval_campaign.ai_enabled
     ):
         from app.models.session import LoreGenerationStatus
         from app.tasks.wiki_tasks import generate_lore_proposals as lore_task

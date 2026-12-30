@@ -1025,6 +1025,8 @@ async def import_campaign(
             if campaign_data.get("line_of_the_night_mode") in LINE_OF_THE_NIGHT_MODES
             else "gm"
         ),
+        # As every new campaign starts (#1857), whatever the file's own campaign did.
+        ai_enabled=False,
         # The bot's chimes (#1502); an older file has no key, and chimes are on.
         recording_chime=bool(campaign_data.get("recording_chime", True)),
         recap_email_enabled=bool(campaign_data.get("recap_email_enabled", False)),

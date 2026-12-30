@@ -178,8 +178,10 @@ const sentence = (text) => {
  * bin, then deleted. "Ready" is an approved summary whose recording is still
  * kept, or was never there.
  */
-export function transcriptState(session, { isGm, members = [], now = Date.now() }) {
+export function transcriptState(session, { isGm, members = [], now = Date.now(), ai = true }) {
   const status = session.audio_processing_status;
+  // Nobody can try again while AI features are off (#1857).
+  if (!ai && status === "failed") return null;
   const gm = members.find((m) => m.role === "gm");
   const gmName = firstName(gm) ?? "The GM";
   const approver =

@@ -76,8 +76,8 @@ const LIVE = {
   here: { players_present: 3, players_total: 4 },
 };
 
-function renderPanel({ session = SESSION, onChanged = vi.fn(), routed } = {}) {
-  render(<RecordingPanel session={session} onChanged={onChanged} routed={routed} />);
+function renderPanel({ session = SESSION, onChanged = vi.fn(), routed, needs } = {}) {
+  render(<RecordingPanel session={session} onChanged={onChanged} routed={routed} needs={needs} />);
   return { onChanged };
 }
 
@@ -530,5 +530,23 @@ describe("the words (recording.js)", () => {
     expect(behindBy(200)).toBe("3 minutes");
     expect(tracksOf([{ display_name: "Marcus" }, { display_name: "Ines" }])).toBe("Marcus’s and Ines’s tracks");
     expect(startProblem(new TypeError("fetch failed")).text).toMatch(/This page couldn’t reach Wayside Table/);
+  });
+});
+
+describe("when recording can't be used now (#1857)", () => {
+  const needs = { title: "Recording needs something", text: "Ask Dana.", action: null };
+
+  it("grays out Start and always says why", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ status: "idle" });
+    renderPanel({ needs });
+    expect(await screen.findByText(/Recording needs something\. Ask Dana\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start recording" })).toBeDisabled();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("lets one that has begun go on and be stopped", async () => {
+    renderPanel({ needs });
+    expect(await screen.findByRole("button", { name: /Stop/ })).toBeEnabled();
+    expect(screen.queryByText(/Recording needs something/)).toBeNull();
   });
 });

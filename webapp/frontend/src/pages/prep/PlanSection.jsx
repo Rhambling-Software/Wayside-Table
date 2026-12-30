@@ -166,6 +166,7 @@ export function PlanSection({
   onShelve,
   onNewScene,
   notice,
+  ai = { on: true },
 }) {
   const [editing, setEditing] = useState(false);
   const run = sheet.plan_run;
@@ -174,8 +175,8 @@ export function PlanSection({
   const drafted = Boolean(plan);
   const drafting = busy === "draft";
 
-  const redraft = (
-    <Button size="sm" variant="ghost" busy={drafting} onClick={onDraft}>
+  const redraft = ai.on && (
+    <Button size="sm" variant="ghost" busy={drafting} disabled={Boolean(ai.writing)} onClick={onDraft}>
       Redraft
     </Button>
   );
@@ -193,12 +194,15 @@ export function PlanSection({
       </span>
     ) : null;
 
+  // AI writes it, so without AI there is only one made before (#1857).
+  if (!ai.on && !drafted) return null;
+
   return (
     <Section id="p-plan" title="The plan" head={head}>
       {notice}
       {pending && <Drafting since={run.created_at} />}
 
-      {!pending && failed && (
+      {!pending && failed && ai.on && (
         <Banner
           kind="warn"
           title="Wayside Table couldn’t draft the plan"
@@ -215,7 +219,7 @@ export function PlanSection({
       {!pending && !failed && !drafted && (
         <div className="plan__empty">
           <span>Nothing drafted yet.</span>
-          <Button variant="primary" busy={drafting} onClick={onDraft}>
+          <Button variant="primary" busy={drafting} disabled={Boolean(ai.writing)} onClick={onDraft}>
             <Icon name="prep" /> Draft the plan
           </Button>
         </div>

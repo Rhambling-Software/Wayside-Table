@@ -540,6 +540,9 @@ def fake_task_db(monkeypatch):
         async def get(self, model, pk):
             return row
 
+        async def scalar(self, *a, **k):
+            return None
+
         async def execute(self, *a, **k):
             return types.SimpleNamespace(all=lambda: [])
 

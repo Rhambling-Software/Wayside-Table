@@ -32,6 +32,8 @@ import { Block } from "./Blocks.jsx";
 import { NameForm } from "./ShelfSection.jsx";
 import { Arcs } from "./planning/Arcs.jsx";
 import { PrepToolsContext } from "./tools/PrepTools.jsx";
+import AiNeeds from "../../components/AiNeeds.jsx";
+import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { Margin, TOOL_HOME } from "./tools/Margin.jsx";
 import { ToolsSheet } from "./tools/ToolsSheet.jsx";
 import { cards, madeAt, numbered, spanWords, toolName, whenLine } from "./prepText.js";
@@ -114,6 +116,7 @@ const failedWords = (e) => plainError(e, `${whyNot(e, "do that")} Nothing change
 
 export default function Planning() {
   const { id: campaignId } = useParams();
+  const ai = useCampaignAi(campaignId);
   const routed = useRouted();
   const { hash } = useLocation();
   const [params] = useSearchParams();
@@ -287,6 +290,7 @@ export default function Planning() {
 
         <ToolsSheet open={sheetOpen} onClose={() => setSheetOpen(false)} tools={tools} onTools={onTools} />
 
+        <AiNeeds reason={ai.writing} />
         <div className="prep">
           <div className="prep__sheet">
             {/* ── Sessions ahead (IS-347) ── */}

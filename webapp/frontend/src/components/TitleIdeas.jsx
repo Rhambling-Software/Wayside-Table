@@ -39,6 +39,8 @@ import {
   fetchSessionTitleSuggestions,
   regenerateSessionTitleSuggestions,
 } from "../api/campaigns.js";
+import { useCampaignAi } from "../hooks/useCampaignAi.js";
+import AiNeeds from "./AiNeeds.jsx";
 import { whyNot } from "../utils/plainError.js";
 import "./TitleIdeas.css";
 
@@ -47,6 +49,7 @@ export const IDEAS_HINT = "From the last session’s recap.";
 
 export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   const auto = useId();
+  const ai = useCampaignAi(campaignId);
   const [ideas, setIdeas] = useState([]);
   const [shown, setShown] = useState(null);
   /* "The ask landed and the set is being rewritten" — not the same state as
@@ -88,6 +91,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
      offers the retry, the second draws nothing at all for someone who cannot
      ask for any. */
   const quiet = !read.failed && !rewriting;
+  if (!ai.on) return null;
   if (quiet && !kept && ideas.length === 0 && (!isGm || read.status !== "done")) return null;
 
   const said = read.failed
@@ -130,7 +134,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
           </Fragment>
         ))}
         {isGm && (
-          <Button variant="ghost" size="sm" busy={ask.busy} onClick={() => ask.run(campaignId)}>
+          <Button variant="ghost" size="sm" busy={ask.busy} disabled={Boolean(ai.writing)} onClick={() => ask.run(campaignId)}>
             {ask.busy ? "Requesting…" : "↻ Regenerate title ideas"}
           </Button>
         )}
@@ -153,6 +157,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
           </button>
         )}
       </p>
+      {isGm && <AiNeeds reason={ai.writing} />}
       {quiet && !said && ideas.length > 0 && <p className="form__hint qb-ideas__said">{IDEAS_HINT}</p>}
     </div>
   );

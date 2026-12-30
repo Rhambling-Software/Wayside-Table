@@ -23,6 +23,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
+import { useCampaignAi } from "../hooks/useCampaignAi.js";
 import CampaignSettingsRecording, {
   audioCutoff,
   capState,
@@ -44,6 +45,8 @@ const api = vi.hoisted(() => ({
   testCampaignAsr: vi.fn(),
   exportCampaign: vi.fn(),
   previewRetention: vi.fn(),
+  fetchAiFeatures: vi.fn(),
+  setAiFeatures: vi.fn(),
 }));
 const policiesApi = vi.hoisted(() => ({ fetchPublicPolicies: vi.fn() }));
 const recordingTestsApi = vi.hoisted(() => ({
@@ -104,6 +107,7 @@ const campaign = (over = {}) => ({
   owner: { id: "u-dana", display_name: "Dana Whitlock" },
   is_owner: true,
   journal_entry_enabled: true,
+  ai_enabled: true,
   recap_email_enabled: true,
   recap_in_reminder: true,
   players_can_add_loot: true,
@@ -1458,5 +1462,83 @@ describe("saving the recording settings (#1681, #1682)", () => {
     await act(async () => finish());
 
     expect(days).toHaveValue(500);
+  });
+});
+
+/* ── The campaign's switch for AI features (#1857) ────────────────────────── */
+
+const NEEDS = { title: "AI features need something", text: "Ask Dana.", action: null };
+
+describe("Recording · AI features on or off", () => {
+  afterEach(() => useCampaignAi.mockReset());
+  const theSwitch = () => screen.findByRole("switch", { name: "Use AI features" });
+
+  it("asks, turns them off, and leaves what works without AI", async () => {
+    api.setAiFeatures.mockResolvedValue({ on: false });
+    api.fetchAiFeatures.mockResolvedValue({ on: false, recordings: false });
+    renderPage();
+    await settled();
+    expect(await theSwitch()).toBeChecked();
+    await userEvent.click(await theSwitch());
+    const dialog = await screen.findByRole("dialog", { name: "Turn off AI features" });
+    expect(api.setAiFeatures).not.toHaveBeenCalled();
+    api.fetchCampaign.mockResolvedValue(campaign({ ai_enabled: false }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Turn off AI features" }));
+
+    await waitFor(async () => expect(await theSwitch()).not.toBeChecked());
+    expect(api.setAiFeatures).toHaveBeenCalledWith(CAMPAIGN, false);
+    expect(screen.queryByText("Starting a recording")).toBeNull();
+    expect(screen.queryByText("The models that do the work")).toBeNull();
+    expect(screen.queryByLabelText("Spoken at the table")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "How long recordings are kept" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Players can add loot and XP" })).toBeInTheDocument();
+    expect(screen.getByText(/nothing from this campaign goes to any AI/)).toBeInTheDocument();
+  });
+
+  it("keeps how long recordings are kept while there are any, and turns on again", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ ai_enabled: false }));
+    api.fetchAiFeatures.mockResolvedValue({ on: false, recordings: true });
+    api.setAiFeatures.mockResolvedValue({ on: true });
+    renderPage();
+    expect(await screen.findByRole("radiogroup", { name: "How long recordings are kept" })).toBeInTheDocument();
+    expect(api.fetchCampaignAiSettings).not.toHaveBeenCalled();
+    await userEvent.click(await theSwitch());
+    const dialog = await screen.findByRole("dialog", { name: "Turn on AI features" });
+    expect(dialog).toHaveTextContent("Wayside Table tells every member of The Amberwake Accord.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Turn on AI features" }));
+    await waitFor(() => expect(api.setAiFeatures).toHaveBeenCalledWith(CAMPAIGN, true));
+  });
+
+  it("waits for a recording that is running, and leads to it", async () => {
+    api.setAiFeatures.mockRejectedValue(
+      Object.assign(new Error("Session 14 is being recorded."), {
+        status: 409,
+        body: { session: { id: "s14", name: "Session 14" } },
+      }),
+    );
+    renderPage();
+    await settled();
+    await userEvent.click(await theSwitch());
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Turn off AI features" }),
+    );
+    expect(await screen.findByText("Session 14 is being recorded")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Session 14" })).toBeInTheDocument();
+    expect(await theSwitch()).toBeChecked();
+  });
+
+  it("gives an owner who plays the switch and nothing else", async () => {
+    api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "player" }]);
+    renderPage();
+    expect(await theSwitch()).toBeChecked();
+    expect(screen.queryByLabelText("Email everyone a recap")).toBeNull();
+    expect(api.fetchCampaignAiSettings).not.toHaveBeenCalled();
+  });
+
+  it("says under the switch why they can't be used now", async () => {
+    useCampaignAi.mockReturnValue({ on: true, known: true, writing: NEEDS, recording: NEEDS });
+    renderPage();
+    expect(await screen.findByText("AI features need something")).toBeInTheDocument();
+    expect(screen.getByText("Ask Dana.")).toBeInTheDocument();
   });
 });

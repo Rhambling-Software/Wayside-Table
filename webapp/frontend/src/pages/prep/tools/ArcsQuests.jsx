@@ -11,6 +11,7 @@
 import { useEffect, useId, useState } from "react";
 import { Button, InlineError } from "../../../ui/index.js";
 import { createArc, createQuestPage, fetchArcs, fetchQuestPages } from "../../../api/planning.js";
+import { useCampaignAi } from "../../../hooks/useCampaignAi.js";
 import { NextBeat } from "./NextBeat.jsx";
 import { RunState, TextField } from "./bits.jsx";
 import { Done, KeepIt } from "./ResultActions.jsx";
@@ -77,15 +78,17 @@ function Suggestion({ arc, onAccepted }) {
 
 export function ArcSuggester({ initialRun, onAccepted, heading = null }) {
   const { campaignId, sessionId } = usePrepTools();
+  const ai = useCampaignAi(campaignId);
   const [count, setCount] = useState(String(initialRun?.params?.count ?? 3));
   const run = useToolRun({ campaignId, sessionId, toolId: "arc_suggester", initialRun });
   const go = () => run.go({ count: Math.min(6, Math.max(1, Number(count) || 3)) });
   const arcs = run.output?.arcs ?? [];
+  if (!ai.on) return null;
   return (
     <>
       <span className="row-wrap tsuggest">
         <TextField label="How many" type="number" min={1} max={6} value={count} onChange={setCount} className="field tfield--num" />
-        <Button size="sm" variant={arcs.length ? "default" : "primary"} busy={run.status === "busy"} onClick={go}>
+        <Button size="sm" variant={arcs.length ? "default" : "primary"} busy={run.status === "busy"} disabled={Boolean(ai.writing)} onClick={go}>
           Suggest new arcs
         </Button>
       </span>

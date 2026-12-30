@@ -99,6 +99,7 @@ import {
   useLeaveGuard,
 } from "../ui/index.js";
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
+import AiSwitch from "../components/AiSwitch.jsx";
 import TestTheBot from "./recording-test/TestTheBot.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
 import { changedFields, landSave } from "../utils/landSave.js";
@@ -108,6 +109,7 @@ import { readNumber } from "../utils/readNumber.js";
 import {
   clearCampaignAiSettings,
   exportCampaign,
+  fetchAiFeatures,
   fetchCampaignAiSettings,
   fetchTranscriptionLanguages,
   previewRetention,
@@ -121,6 +123,8 @@ import { fetchPublicPolicies } from "../api/policies.js";
 const SECTION = settingsSection("recording");
 const LEAD =
   "What the bot records, what gets made from it afterward, and how long any of it is kept.";
+/** While AI features are off (#1857), what is left of the page. */
+const LEAD_OFF = "Whether this campaign uses AI, and what happens after a session.";
 
 const DAY_MS = 86_400_000;
 /** The app bar's `SEARCH_DEBOUNCE` (`shell/AppFrame.jsx`), for the same reason:
@@ -1372,7 +1376,8 @@ export function languageList(answer) {
  * section's boundary and took the whole route down. Drawn here, a throw fails
  * this section alone, and the retention and the models below it carry on.
  */
-function AfterSession({ form, set, languages }) {
+/** With AI features off, only what a session without a recording has too. */
+function AfterSession({ form, set, languages, ai }) {
   const langs = languages.status === "done" ? languageList(languages.result) : [];
   return (
     <Section title={<><Icon name="recap" /> After a session</>}>
@@ -1399,57 +1404,74 @@ function AfterSession({ form, set, languages }) {
           onChange={(loot) => set({ loot })}
         />
 
-        <div className="form__row">
-          <span className="form__lab">Who was there</span>
-          <Segmented
-            label="Who was there"
-            options={ATTENDANCE}
-            value={form.attendance}
-            onChange={(attendance) => set({ attendance })}
-          />
-          <p className="form__hint">
-            Wayside Table works it out from who spoke. “Fill it in” never overwrites attendance you set yourself.
-          </p>
-        </div>
+        {ai && (
+          <>
+            <div className="form__row">
+              <span className="form__lab">Who was there</span>
+              <Segmented
+                label="Who was there"
+                options={ATTENDANCE}
+                value={form.attendance}
+                onChange={(attendance) => set({ attendance })}
+              />
+              <p className="form__hint">
+                Wayside Table works it out from who spoke. “Fill it in” never overwrites attendance you set yourself.
+              </p>
+            </div>
 
-        <FormTwo>
-          <Select
-            label="Spoken at the table"
-            value={form.language}
-            onChange={(e) => set({ language: e.target.value })}
-            hint="Working it out goes wrong on short sessions. Say so if you know."
-          >
-            <option value="">Work it out</option>
-            {langs.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.name}
-              </option>
-            ))}
-          </Select>
-          <Field
-            label="Quotes kept per session"
-            type="number"
-            min="0"
-            max="20"
-            inputMode="numeric"
-            value={form.quotes}
-            onChange={(e) => set({ quotes: e.target.value })}
-            hint="Up to 20. 0 turns quotes off."
-          />
-        </FormTwo>
+            <FormTwo>
+              <Select
+                label="Spoken at the table"
+                value={form.language}
+                onChange={(e) => set({ language: e.target.value })}
+                hint="Working it out goes wrong on short sessions. Say so if you know."
+              >
+                <option value="">Work it out</option>
+                {langs.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.name}
+                  </option>
+                ))}
+              </Select>
+              <Field
+                label="Quotes kept per session"
+                type="number"
+                min="0"
+                max="20"
+                inputMode="numeric"
+                value={form.quotes}
+                onChange={(e) => set({ quotes: e.target.value })}
+                hint="Up to 20. 0 turns quotes off."
+              />
+            </FormTwo>
 
-        <Toggle
-          label="Put one in the Discord recap"
-          hint="The best-scoring quote from the session, posted alongside it."
-          checked={form.quoteInDiscord}
-          onChange={(quoteInDiscord) => set({ quoteInDiscord })}
-        />
+            <Toggle
+              label="Put one in the Discord recap"
+              hint="The best-scoring quote from the session, posted alongside it."
+              checked={form.quoteInDiscord}
+              onChange={(quoteInDiscord) => set({ quoteInDiscord })}
+            />
+          </>
+        )}
       </div>
     </Section>
   );
 }
 
 function RecordingForm({ campaignId, campaign, onSaved }) {
+  const ai = campaign.ai_enabled;
+  // How long recordings are kept still matters with AI off, if there are any.
+  const [kept, setKept] = useState(ai);
+  useEffect(() => {
+    if (ai) return undefined;
+    const stop = new AbortController();
+    fetchAiFeatures(campaignId, { signal: stop.signal })
+      .then((answer) => setKept(answer.recordings))
+      // Shown when it can't be told: these settings delete things.
+      .catch(() => !stop.signal.aborted && setKept(true));
+    return () => stop.abort();
+  }, [ai, campaignId]);
+
   const [start, setStart] = useState(() => seed(campaign));
   const [form, setForm] = useState(start);
   const [ask, setAsk] = useState(null);
@@ -1499,12 +1521,16 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     recording_chime: from.chime,
     ...retentionChanges(retentionProposal(start), retentionProposal(from)),
   });
-  const windowError = startWindowError(form.startWindow);
+  const windowError = ai ? startWindowError(form.startWindow) : null;
   // Said once Save has been pressed, not while the field is half-typed.
   const [showWindowError, setShowWindowError] = useState(false);
 
   const save = useAsync(async () => {
-    const updated = await updateCampaign(campaignId, changedFields(bodyOf(start), bodyOf(form)));
+    const updated = await updateCampaign(campaignId, changedFields(
+      bodyOf(start),
+      // A start window typed before AI was turned off is no longer on the page.
+      bodyOf(ai ? form : { ...form, startWindow: start.startWindow }),
+    ));
     const next = seed(updated);
     setStart(next);
     setForm((now) => landSave(now, form, next));
@@ -1603,37 +1629,41 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   return (
     <>
       <Form onSubmit={() => submit.run()}>
-        <SectionBoundary name="Starting a recording">
-          <StartWindow
-            form={form}
-            set={set}
-            error={showWindowError ? windowError : null}
-            campaignId={campaignId}
-            campaign={campaign}
-          />
-        </SectionBoundary>
+        {ai && (
+          <SectionBoundary name="Starting a recording">
+            <StartWindow
+              form={form}
+              set={set}
+              error={showWindowError ? windowError : null}
+              campaignId={campaignId}
+              campaign={campaign}
+            />
+          </SectionBoundary>
+        )}
 
         <SectionBoundary name="After a session">
-          <AfterSession form={form} set={set} languages={languages} />
+          <AfterSession form={form} set={set} languages={languages} ai={ai} />
         </SectionBoundary>
 
-        <SectionBoundary name="How long it’s kept">
-          <Section title={<><Icon name="clock" /> How long it’s kept</>}>
-            <div className="qb-set__rows">
-              <AudioRetention form={form} set={set} caps={caps} fallback={fallback} binDays={campaign.audio_bin_days} />
-              <TranscriptRetention form={form} set={set} caps={caps} fallback={fallback} />
-              {/* D24, before anyone saves: the preview answers an over-cap
-                  pair with the PATCH's own refusal, so it is said here while
-                  the value is still being typed. */}
-              {(numberError ?? refusal) && <InlineError>{numberError ?? refusal}</InlineError>}
-              {policies.failed && (
-                <p className="form__hint">
-                  <Icon name="warning" /> Wayside Table couldn’t read this server’s own retention, so the lines above name the limit but not what it keeps by default.
-                </p>
-              )}
-            </div>
-          </Section>
-        </SectionBoundary>
+        {(ai || kept) && (
+          <SectionBoundary name="How long it’s kept">
+            <Section title={<><Icon name="clock" /> How long it’s kept</>}>
+              <div className="qb-set__rows">
+                <AudioRetention form={form} set={set} caps={caps} fallback={fallback} binDays={campaign.audio_bin_days} />
+                <TranscriptRetention form={form} set={set} caps={caps} fallback={fallback} />
+                {/* D24, before anyone saves: the preview answers an over-cap
+                    pair with the PATCH's own refusal, so it is said here while
+                    the value is still being typed. */}
+                {(numberError ?? refusal) && <InlineError>{numberError ?? refusal}</InlineError>}
+                {policies.failed && (
+                  <p className="form__hint">
+                    <Icon name="warning" /> Wayside Table couldn’t read this server’s own retention, so the lines above name the limit but not what it keeps by default.
+                  </p>
+                )}
+              </div>
+            </Section>
+          </SectionBoundary>
+        )}
 
         {save.failed && !ask && (
           <InlineError>
@@ -1646,14 +1676,14 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
           </InlineError>
         )}
         {save.status === "done" && !dirty && (
-          <Banner kind="quiet" title="Wayside Table saved the recording settings">
-            {nothingWent ?? "The next session this campaign records uses these."}
+          <Banner kind="quiet" title={ai ? "Wayside Table saved the recording settings" : "Wayside Table saved the settings"}>
+            {nothingWent ?? (ai ? "The next session this campaign records uses these." : null)}
           </Banner>
         )}
 
         <FormActions>
           <Button type="submit" variant="primary" busy={submit.busy || save.busy}>
-            {submit.busy || save.busy ? "Saving…" : "Save recording settings"}
+            {submit.busy || save.busy ? "Saving…" : ai ? "Save recording settings" : "Save settings"}
           </Button>
           <Button disabled={submit.busy || save.busy} onClick={() => setForm(start)}>
             Cancel
@@ -1686,9 +1716,11 @@ export default function CampaignSettingsRecording() {
   // or inferred from a 403.
   const ai = useAsync(() => fetchCampaignAiSettings(campaignId));
   const { run: runAi } = ai;
+  const { gm, campaign } = access;
+  const on = Boolean(campaign?.ai_enabled);
   useEffect(() => {
-    runAi();
-  }, [runAi, campaignId]);
+    if (gm && on) runAi();
+  }, [runAi, campaignId, gm, on]);
 
   // IS-314: remember only that this browser saw the switch off, so the panel
   // can say "on again" once when it comes back. Nothing about the campaign's
@@ -1701,18 +1733,24 @@ export default function CampaignSettingsRecording() {
   }, [ai.status, ai.result, campaignId]);
 
   return (
-    <SettingsSection campaignId={campaignId} section={SECTION} lead={LEAD} access={access}>
-      <RecordingForm
-        key={access.campaign?.id}
-        campaignId={campaignId}
-        campaign={access.campaign}
-        onSaved={access.refresh}
-      />
-      <SectionBoundary name="The models that do the work">
-        <Section title={<><Icon name="settings" /> The models that do the work</>}>
-          <Models campaignId={campaignId} ai={ai} wasOff={wasOff} />
-        </Section>
-      </SectionBoundary>
+    <SettingsSection campaignId={campaignId} section={SECTION} lead={campaign && !on ? LEAD_OFF : LEAD} access={access}>
+      {campaign && <AiSwitch key={campaign.id} campaign={campaign} onChanged={access.refresh} />}
+      {/* The switch is the owner's too; the rest is the GMs' alone. */}
+      {gm && (
+        <RecordingForm
+          key={campaign?.id}
+          campaignId={campaignId}
+          campaign={campaign}
+          onSaved={access.refresh}
+        />
+      )}
+      {gm && on && (
+        <SectionBoundary name="The models that do the work">
+          <Section title={<><Icon name="settings" /> The models that do the work</>}>
+            <Models campaignId={campaignId} ai={ai} wasOff={wasOff} />
+          </Section>
+        </SectionBoundary>
+      )}
     </SettingsSection>
   );
 }
