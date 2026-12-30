@@ -44,6 +44,7 @@ from dataclasses import dataclass, replace
 import pytest
 
 from app.providers import (
+    AssemblyAiProvider,
     LocalWhisperProvider,
     OpenAiCompatibleAsrProvider,
     StubAsrProvider,
@@ -52,6 +53,7 @@ from app.providers.asr_openai import AsrModelNotConfigured
 from app.providers.llm import LLMConfig
 from app.providers.registry import resolve_asr_provider, resolve_llm_provider
 from tests.conformance.stubs import (
+    AssemblyAiFake,
     LlmFake,
     OpenAiTranscriptionFake,
     WhisperFake,
@@ -88,6 +90,7 @@ FAKE_WHISPER_URL = "http://whisper.conformance.invalid:9000"
 #: case's declaration depend on which ran first.
 FAKE_WHISPER_V1_URL = "http://whisper-v1.conformance.invalid:9000"
 FAKE_OPENAI_ASR_URL = "http://asr.conformance.invalid:9100/v1"
+FAKE_ASSEMBLYAI_URL = "http://assemblyai.conformance.invalid"
 FAKE_LLM_URL = "http://llm.conformance.invalid:8090"
 FAKE_OLLAMA_URL = "http://ollama.conformance.invalid:11434"
 FAKE_ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
@@ -273,6 +276,27 @@ class OpenAiAsrCase(AsrCase):
 
 
 @dataclass
+class AssemblyAiCase(AsrCase):
+    """Upload, then ask, then fetch: the one that answers later (#1150)."""
+
+    id: str = "assemblyai"
+
+    def provider(self):
+        return AssemblyAiProvider(FAKE_ASSEMBLYAI_URL, "conformance-key")
+
+    def install(self, monkeypatch, **script) -> AssemblyAiFake:
+        fake = AssemblyAiFake(**script)
+        install_transport(monkeypatch, fake.handler)
+        return fake
+
+    def sent_vocabulary(self, provider, fake) -> tuple[str, ...] | None:
+        requests = fake.transcribe_requests if fake else []
+        if not requests:
+            return None
+        return tuple(requests[-1].json_body.get("keyterms_prompt", ()))
+
+
+@dataclass
 class StubCase(AsrCase):
     id: str = "stub"
     speaks_http: bool = False
@@ -356,6 +380,7 @@ def asr_cases(live: bool) -> list[AsrCase]:
         # differently-named field. Every branch the contract allows is now
         # taken by something that talks to a network.
         OpenAiAsrCase(id="openai"),
+        AssemblyAiCase(),
         StubCase(id="stub"),
         # The same adapter in its asynchronous form. Without it nothing in CI
         # ever exercises a ``poll`` that returns ``None`` first, which is how

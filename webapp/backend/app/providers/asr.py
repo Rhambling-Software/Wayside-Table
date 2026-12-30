@@ -293,6 +293,9 @@ class AsrCapabilities:
     #: True when the server separates voices on request (``diarize=true``,
     #: ``/health`` ``capabilities.diarization``, ASR API v3; #1541).
     diarization: bool = False
+    #: True when a track's speech is best sent as one file and not clip by clip:
+    #: each request here has its own upload and wait (#1150).
+    joins_clips: bool = False
     #: False when the server was asked and did not answer, so the rest is the
     #: careful guess and not what the server said. A caller that would fail
     #: over a missing capability waits instead.

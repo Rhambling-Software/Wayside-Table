@@ -446,6 +446,99 @@ class OpenAiTranscriptionFake:
 
 
 @dataclass
+class AssemblyAiFake:
+    """Upload, ask, fetch, delete (#1150). Answers ``processing`` *pending*
+    times before the transcript is ready."""
+
+    #: ``(text, start, end)`` in milliseconds, as they send them.
+    words: list[tuple[str, int, int]] = field(
+        default_factory=lambda: [
+            ("The", 200, 400),
+            ("dragon", 400, 900),
+            ("sleeps.", 900, 1500),
+            ("Quietly,", 3000, 3600),
+            ("now.", 3600, 4000),
+        ]
+    )
+    #: Accepted so one script fits every adapter; only an empty one matters.
+    segments: list[dict] | None = None
+    language: str = "en_us"
+    pending: int = 1
+    upload_status: int = 200
+    status_code: int = 200
+    error_body: str = "the model is overloaded"
+    retry_after: str | None = None
+    #: What each question about a transcript answers before the scripted reply.
+    poll_answers: list[object] = field(default_factory=list)
+    failure: str | None = None
+    delete_status: int = 200
+    requests: list[CapturedRequest] = field(default_factory=list)
+    _asked: dict[str, int] = field(default_factory=dict)
+
+    def _named(self, method: str, ending: str) -> list[CapturedRequest]:
+        return [
+            r for r in self.requests if r.method == method and r.url.endswith(ending)
+        ]
+
+    @property
+    def uploads(self) -> list[CapturedRequest]:
+        return self._named("POST", "/v2/upload")
+
+    @property
+    def transcribe_requests(self) -> list[CapturedRequest]:
+        return self._named("POST", "/v2/transcript")
+
+    @property
+    def deleted(self) -> list[str]:
+        return [r.url.rsplit("/", 1)[1] for r in self.requests if r.method == "DELETE"]
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(_capture(request))
+        path = request.url.path
+        if request.method == "DELETE":
+            return httpx.Response(self.delete_status, json={})
+        if path == "/v2/upload":
+            return httpx.Response(
+                self.upload_status,
+                json={"upload_url": f"https://up.invalid/{len(self.uploads)}"},
+            )
+        if request.method == "POST":
+            if self.status_code != 200:
+                headers = {"retry-after": self.retry_after} if self.retry_after else {}
+                return httpx.Response(
+                    self.status_code, text=self.error_body, headers=headers
+                )
+            handle = f"t{len(self.transcribe_requests)}"
+            return httpx.Response(200, json={"id": handle, "status": "queued"})
+        handle = path.rsplit("/", 1)[1]
+        if self.poll_answers:
+            answer = self.poll_answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return httpx.Response(answer, text="busy")
+        self._asked[handle] = self._asked.get(handle, 0) + 1
+        if self._asked[handle] <= self.pending:
+            return httpx.Response(200, json={"id": handle, "status": "processing"})
+        if self.failure:
+            return httpx.Response(
+                200, json={"id": handle, "status": "error", "error": self.failure}
+            )
+        words = [] if self.segments == [] else self.words
+        return httpx.Response(
+            200,
+            json={
+                "id": handle,
+                "status": "completed",
+                "language_code": self.language,
+                "words": [
+                    {"text": t, "start": a, "end": b, "confidence": 0.9, "speaker": "A"}
+                    for t, a, b in words
+                ],
+            },
+        )
+
+
+@dataclass
 class ConcurrencyProbe:
     """Wraps a fake and records how many requests were in flight at once.
 

@@ -48,6 +48,7 @@ from app.providers.asr import (
     transcribe_to_completion,
     words_to_segments,
 )
+from app.providers.asr_assemblyai import AssemblyAiProvider
 from app.providers.asr_openai import OpenAiCompatibleAsrProvider
 from app.providers.errors import (
     ProviderError,
@@ -74,6 +75,7 @@ from app.providers.registry import (
 from app.providers.stub import StubAsrProvider
 
 __all__ = [
+    "AssemblyAiProvider",
     "ASR_PROVIDERS",
     "LLM_PROVIDERS",
     "AsrCapabilities",

@@ -225,16 +225,17 @@ After first sign-in:
 ## Choosing a transcription provider
 
 `Admin → AI models → Turning speech into text` picks what listens to your
-recordings. There are 2 options and the difference between them isn't
+recordings. There are 3 options and the difference between them isn't
 mainly about quality.
 
 | Provider | What it is | Model field |
 |---|---|---|
 | **Bundled WhisperX (local)** | The transcription server you run yourself, on your own hardware. The default, and what every deployment before v4.2.0 used. | Ignored: the server loads one model at startup. |
 | **OpenAI-compatible (OpenAI, Groq, …)** | Anything speaking `POST /v1/audio/transcriptions`: OpenAI, Groq, or a compatible server of your own (faster-whisper-server, speaches, LiteLLM, a gateway). | `whisper-1` on `api.openai.com`, `whisper-large-v3-turbo` on `api.groq.com`, **required** on any other host. |
+| **AssemblyAI** | AssemblyAI's own service, at `https://api.assemblyai.com` or `https://api.eu.assemblyai.com`. See "AssemblyAI" below. | `assemblyai-stt-3-7`. |
 
 The provider is detected from the endpoint's **host**, and only
-`api.openai.com` and `api.groq.com` are recognized: everything else is treated
+`api.openai.com`, `api.groq.com` and AssemblyAI's addresses are recognized: everything else is treated
 as the bundled server, which is what an unset provider has always meant, so
 **nothing changes for an existing deployment on upgrade**. If you run your own
 OpenAI-compatible transcription server on your own domain, select the provider
@@ -255,7 +256,7 @@ timings interpolated across each sentence (so jumping to a quote lands on the
 word), no GPU to own or keep running, and (on Groq's turbo model) a session
 transcribed in a fraction of the time. `Admin → AI models` will show the
 difference in the "What your AI can and can't do" panel: the
-bundled server lists two gaps there, the OpenAI-compatible one lists none.
+bundled server lists two gaps there, the other two list none.
 
 **The numbers behind that trade** (published list rates per hour of audio for
 every candidate transcription and summarization provider, what a 3.5-hour
@@ -269,6 +270,25 @@ transcript for up to 30 days by default, with the cheapest headline rate in the
 market conditional on letting that provider train on it. Wayside Table doesn't
 recommend or ship pointed at any managed provider, and the evaluation doesn't
 change that.
+
+### AssemblyAI
+
+- **Address:** `https://api.assemblyai.com`, or `https://api.eu.assemblyai.com`
+  to keep the audio in the EU. Paste the key from their dashboard.
+- **Before the first real recording,** turn on **Opt Out of Data Sharing for
+  Model Improvement Program** in their dashboard. Without it they may use what you
+  send to improve their models, and Wayside Table can't set it for you.
+- **What is left there:** nothing, in the normal case. Wayside Table deletes each
+  transcript, and the audio uploaded for it, as soon as it has read the words. If
+  a deletion fails 3 times, the worker log says so, and their own time limit
+  applies. On a paid account you can shorten that limit to an hour.
+- **How it is sent:** with silence trimming on, each player's speech is put
+  together into files of up to about 30 minutes with half a second between
+  clips, and every word is then put back at its own time. With trimming off they
+  are sent the silence as well, and charge for it.
+- **Price:** $0.26 for an hour of speech with the campaign's names, on 2026-12-30.
+- **Room recordings** can't be told apart by voice this way. That still needs the
+  bundled server.
 
 ### The 25 MB limit and what the pipeline does about it
 

@@ -55,11 +55,17 @@ class TranscriptionLosses:
     def heard(self) -> None:
         self._in_a_row = 0
 
-    def lost(self, label: str, start: float, end: float) -> None:
-        """A clip was given up on. Raises when the server looks to be down."""
+    def lost(
+        self, label: str, start: float, end: float, *, same_request: bool = False
+    ) -> None:
+        """A clip was given up on. Raises when the server looks to be down, which
+        is counted in requests: *same_request* is a clip that went with the last
+        one (#1150)."""
         self.skipped.append((start, end))
         if label not in self._labels:
             self._labels.append(label)
+        if same_request:
+            return
         self._in_a_row += 1
         if self._in_a_row >= FAILED_IN_A_ROW:
             raise self._refusal()

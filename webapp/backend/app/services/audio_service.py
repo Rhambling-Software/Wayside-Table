@@ -20,6 +20,7 @@ Never log transcript text or audio content: ids, counts and durations only.
 """
 
 import asyncio
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 import logging
@@ -27,11 +28,16 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import wave
 
 import httpx
 
 from app.config import BASE_ASR_TIMEOUT_SECONDS
-from app.providers.asr import audio_duration_seconds, transcribe_to_completion
+from app.providers.asr import (
+    _SEGMENT_GAP_SECONDS,
+    audio_duration_seconds,
+    transcribe_to_completion,
+)
 from app.providers.errors import ProviderInputTooLargeError, ProviderRateLimitError
 from app.providers.registry import resolve_asr_provider
 from app.services.guarded_http import AddressRefused
@@ -1027,6 +1033,7 @@ async def _transcribe_span_resiliently(
     asr_model: str = "",
     asr_campaign_address: bool = False,
     vocabulary: tuple[str, ...] = (),
+    on_language=None,
 ) -> list[dict] | None:
     """Transcribe one speech span, or return None if it cannot be transcribed.
 
@@ -1054,11 +1061,12 @@ async def _transcribe_span_resiliently(
     last_error: Exception | None = None
     for attempt in range(1, _SPAN_ATTEMPTS + 1):
         try:
-            return await transcribe_track(
+            answer = await transcribe_track(
                 span_track,
                 endpoint_url,
                 api_key,
                 language=language,
+                return_language=on_language is not None,
                 asr_provider=asr_provider,
                 asr_model=asr_model,
                 asr_campaign_address=asr_campaign_address,
@@ -1068,6 +1076,12 @@ async def _transcribe_span_resiliently(
                 # clip and leave the rest of the session exactly as it was.
                 vocabulary=vocabulary,
             )
+            if on_language is None:
+                return answer
+            segments, heard = answer
+            if heard:
+                on_language(heard)
+            return segments
         except ProviderInputTooLargeError as exc:
             # The one failure retrying cannot fix: the next attempt sends the
             # identical too-large file to the identical limit. Reached when the
@@ -1119,6 +1133,156 @@ async def _transcribe_span_resiliently(
         last_error,
     )
     return None
+
+
+# Speech sent as one file (#1150): the pause put between two clips, so that words
+# on either side of it are not run together, and the most speech in one file.
+_JOIN_PAUSE_SECONDS = 0.5
+_JOINED_MAX_SECONDS = 30 * 60.0
+
+
+def _joins_clips(
+    endpoint_url: str, provider: str | None, api_key: str, model: str
+) -> bool:
+    return resolve_asr_provider(
+        endpoint_url, provider=provider, api_key=api_key, model=model
+    ).capabilities.joins_clips
+
+
+def _join_groups(spans: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+    """*spans* in order, in groups that each fit one file. A span longer than a
+    file on its own is a group on its own."""
+    groups: list[list[tuple[float, float]]] = []
+    length = 0.0
+    for start, end in spans:
+        seconds = end - start + _JOIN_PAUSE_SECONDS
+        if not groups or length + seconds > _JOINED_MAX_SECONDS:
+            groups.append([])
+            length = 0.0
+        groups[-1].append((start, end))
+        length += seconds
+    return groups
+
+
+def _join_spans(src: Path, spans: list[tuple[float, float]], dst: Path) -> list[float]:
+    """Write *spans* of the 16 kHz mono *src* one after the other into *dst*.
+    Returns where each one starts there."""
+    starts: list[float] = []
+    with wave.open(str(src), "rb") as audio, wave.open(str(dst), "wb") as out:
+        rate, width = audio.getframerate(), audio.getsampwidth()
+        out.setnchannels(audio.getnchannels())
+        out.setsampwidth(width)
+        out.setframerate(rate)
+        pause = bytes(int(_JOIN_PAUSE_SECONDS * rate) * width * audio.getnchannels())
+        written = 0
+        for start, end in spans:
+            starts.append(written / rate)
+            first = min(int(start * rate), audio.getnframes())
+            audio.setpos(first)
+            speech = audio.readframes(int(end * rate) - first)
+            out.writeframesraw(speech + pause)
+            written += len(speech + pause) // (width * audio.getnchannels())
+    return starts
+
+
+def _unjoin(
+    segments: list[dict], spans: list[tuple[float, float]], starts: list[float]
+) -> list[dict]:
+    """Put each word of a joined file back at its place in the track.
+
+    By word and not by segment: a segment can run across a pause, over what was
+    minutes of silence. A word belongs to the clip its middle is in, and never
+    reaches outside it.
+    """
+    placed: dict[int, list[dict]] = {}
+    for segment in segments:
+        for word in segment["words"]:
+            middle = (word["start"] + word["end"]) / 2
+            clip = max(0, bisect_right(starts, middle) - 1)
+            start, end = spans[clip]
+            moved = start - starts[clip]
+            placed.setdefault(clip, []).append(
+                {
+                    **word,
+                    "start": min(max(word["start"] + moved, start), end),
+                    "end": min(max(word["end"] + moved, start), end),
+                }
+            )
+    out: list[dict] = []
+    owner = {k: segments[0][k] for k in ("speaker", "track_owner_id")} if placed else {}
+    for clip in sorted(placed):
+        words = placed[clip]
+        runs = [[words[0]]]
+        for word in words[1:]:
+            if word["start"] - runs[-1][-1]["end"] > _SEGMENT_GAP_SECONDS:
+                runs.append([])
+            runs[-1].append(word)
+        out.extend(
+            {
+                "start": run[0]["start"],
+                "end": run[-1]["end"],
+                "text": " ".join(w["word"] for w in run),
+                **owner,
+                "words": run,
+            }
+            for run in runs
+        )
+    return out
+
+
+async def _transcribe_joined(
+    track: Track,
+    endpoint_url: str,
+    api_key: str,
+    spans: list[tuple[float, float]],
+    *,
+    language: str | None,
+    language_probe_seconds: float,
+    on_language_detected,
+    losses: TranscriptionLosses,
+    asr_provider: str | None,
+    asr_model: str,
+    asr_campaign_address: bool,
+    vocabulary: tuple[str, ...],
+) -> list[dict]:
+    """A track's clips as one request, or a few for a long evening (#1150)."""
+    out: list[dict] = []
+    groups = _join_groups(spans)
+    with tempfile.TemporaryDirectory(prefix="qb-join-") as tmpdir:
+        joined = Path(tmpdir) / "speech.wav"
+        for index, group in enumerate(groups):
+            starts = _join_spans(track.path, group, joined)
+            speech = sum(end - start for start, end in group)
+            # As with single clips, the language comes from the most speech
+            # anybody has offered so far.
+            known = language if language_probe_seconds >= speech else None
+            found: list[str] = []
+            answer = await _transcribe_span_resiliently(
+                Track(path=joined, label=track.label, owner_id=track.owner_id),
+                endpoint_url,
+                api_key,
+                span=(group[0][0], group[-1][1]),
+                index=index,
+                total_spans=len(groups),
+                language=known,
+                asr_provider=asr_provider,
+                asr_model=asr_model,
+                asr_campaign_address=asr_campaign_address,
+                vocabulary=vocabulary,
+                on_language=found.append,
+            )
+            if answer is None:
+                for clip, (start, end) in enumerate(group):
+                    # One request failed, however many clips were in it.
+                    losses.lost(track.label, start, end, same_request=clip > 0)
+                continue
+            losses.heard()
+            if found and known is None:
+                language, language_probe_seconds = found[-1], speech
+                if on_language_detected is not None:
+                    on_language_detected(language, speech)
+            out.extend(_unjoin(answer, group, starts))
+    return out
 
 
 async def transcribe_track_vad(
@@ -1218,6 +1382,28 @@ async def transcribe_track_vad(
 
     all_segments: list[dict] = []
     losses.sending([(w.start, w.end) for w in windows])
+    # Windows that overlap are not joined: their doubled words are told apart by
+    # the window each came from.
+    if len(windows) == len(spans) and _joins_clips(
+        endpoint_url, asr_provider, api_key, asr_model
+    ):
+        all_segments = await _transcribe_joined(
+            track,
+            endpoint_url,
+            api_key,
+            spans,
+            language=language,
+            language_probe_seconds=language_probe_seconds,
+            on_language_detected=on_language_detected,
+            losses=losses,
+            asr_provider=asr_provider,
+            asr_model=asr_model,
+            asr_campaign_address=asr_campaign_address,
+            vocabulary=vocabulary,
+        )
+        if judged_here:
+            losses.judge()
+        return all_segments, total, kept
     with tempfile.TemporaryDirectory(prefix="qb-vad-") as tmpdir:
         tmp = Path(tmpdir)
         # Detect once, from the longest span, and reuse it for the rest — see

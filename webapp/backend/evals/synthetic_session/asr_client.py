@@ -134,7 +134,11 @@ def health(endpoint: str | None = None, timeout: float = 10.0) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def is_reachable(endpoint: str | None = None) -> bool:
+def is_reachable(endpoint: str | None = None, provider: str = "") -> bool:
+    """Only the bundled server says so at ``/health``. Another one is asked by
+    sending it the audio."""
+    if provider and provider != "local_whisper":
+        return True
     try:
         return bool(health(endpoint).get("model_loaded"))
     except Exception:

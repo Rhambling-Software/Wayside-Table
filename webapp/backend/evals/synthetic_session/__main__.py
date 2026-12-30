@@ -456,7 +456,7 @@ def _cmd_summary_leg(args: argparse.Namespace) -> int:
         source = f"file:{args.transcript.name}"
         stem = args.transcript.name.split(".")[0] or name
     else:
-        if not asr_client.is_reachable(args.endpoint):
+        if not asr_client.is_reachable(args.endpoint, args.asr_provider or ""):
             print(
                 f"the Whisper server at "
                 f"{args.endpoint or asr_client.endpoint_from_env()} is not reachable"
@@ -535,7 +535,7 @@ def _cmd_summary_leg(args: argparse.Namespace) -> int:
 def _cmd_asr_leg(args: argparse.Namespace) -> int:
     from evals.synthetic_session import asr_client, asr_leg, scorers
 
-    if not asr_client.is_reachable(args.endpoint):
+    if not asr_client.is_reachable(args.endpoint, args.asr_provider or ""):
         print(
             f"the Whisper server at "
             f"{args.endpoint or asr_client.endpoint_from_env()} is not reachable"

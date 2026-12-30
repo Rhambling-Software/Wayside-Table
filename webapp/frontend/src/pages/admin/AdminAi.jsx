@@ -61,13 +61,15 @@ import { CONTEXT_WINDOW_LIMITS, ContextWindowField } from "./ContextWindowField.
 const ASR_PROVIDER_LABELS = {
   local_whisper: "Bundled WhisperX (local)",
   openai: "OpenAI-compatible (OpenAI, Groq, …)",
+  assemblyai: "AssemblyAI",
 };
 
-// Mirrored from app/providers/asr_openai.py::DEFAULT_MODELS — a placeholder
+// Mirrored from the DEFAULT_MODEL(S) in app/providers/asr_*.py — a placeholder
 // only, so the worst a drift here can do is show a stale hint.
 const ASR_MODEL_DEFAULTS = [
   ["api.openai.com", "whisper-1"],
   ["api.groq.com", "whisper-large-v3-turbo"],
+  ["assemblyai.com", "assemblyai-stt-3-7"],
 ];
 
 function asrModelHint(endpointUrl) {

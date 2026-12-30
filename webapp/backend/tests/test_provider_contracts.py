@@ -628,5 +628,5 @@ def test_asr_resolves_to_the_bundled_server_by_default():
 
 
 def test_unknown_asr_provider_raises():
-    with pytest.raises(UnknownProvider, match="assemblyai"):
-        resolve_asr_provider("http://x", provider="assemblyai")
+    with pytest.raises(UnknownProvider, match="nobody-has-heard-of"):
+        resolve_asr_provider("http://x", provider="nobody-has-heard-of")

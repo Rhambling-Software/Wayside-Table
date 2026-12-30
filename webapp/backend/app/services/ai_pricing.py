@@ -229,6 +229,12 @@ TOKEN_RATES: dict[str, dict[str, TokenRates]] = {
 #: See the module docstring — getting this wrong is invisible in the output.
 PROMPT_TOKENS_INCLUDE_CACHED = {"openai": True, "anthropic": False}
 
+_ASSEMBLYAI_RATES = {
+    # Read 2026-12-30: $0.21, and $0.05 more with a list of names, which a
+    # session nearly always sends.
+    "assemblyai-stt-3-7": Decimal("0.26"),
+}
+
 #: Per-hour list rates for managed ASR, keyed on **host then model**.
 #:
 #: Not on the adapter name, which is what this used to be and could not work.
@@ -254,6 +260,8 @@ ASR_HOURLY_USD: dict[str, dict[str, Decimal]] = {
         # Half of it, and the reason the model matters as much as the host.
         "gpt-4o-mini-transcribe": Decimal("0.18"),
     },
+    "api.assemblyai.com": _ASSEMBLYAI_RATES,
+    "api.eu.assemblyai.com": _ASSEMBLYAI_RATES,
     "api.groq.com": {
         # Confirmed 2026-09-05, not at PRICING_AS_OF: Groq's page could not be
         # read when the rest of this file was last checked.

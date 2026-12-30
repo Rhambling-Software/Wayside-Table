@@ -2238,9 +2238,9 @@ async def test_provider_choices_come_from_the_registry(admin_client: AsyncClient
         "ollama",
         "openai",
     ]
-    # Two ASR adapters now: the bundled server, and the OpenAI wire shape that
+    # The bundled server, AssemblyAI (#1150), and the OpenAI wire shape that
     # OpenAI, Groq and any compatible server all select (#128).
-    assert data["asr_provider_choices"] == ["local_whisper", "openai"]
+    assert data["asr_provider_choices"] == ["assemblyai", "local_whisper", "openai"]
 
 
 async def test_an_unknown_asr_provider_is_rejected_too(admin_client: AsyncClient):
@@ -2248,11 +2248,11 @@ async def test_an_unknown_asr_provider_is_rejected_too(admin_client: AsyncClient
         "/api/admin/settings/bot",
         json={
             "whisper_endpoint_url": "https://whisper.example/v1",
-            "asr_provider": "assemblyai",
+            "asr_provider": "nobody-has-heard-of",
         },
     )
     assert resp.status_code == 400
-    assert "assemblyai" in resp.json()["detail"]
+    assert "nobody-has-heard-of" in resp.json()["detail"]
 
 
 # ── ASR provider and model (#128) ────────────────────────────────────────────

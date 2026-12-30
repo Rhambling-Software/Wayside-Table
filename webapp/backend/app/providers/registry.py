@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from app.providers.asr import AsrProvider, LocalWhisperProvider
+from app.providers.asr_assemblyai import AssemblyAiProvider
 from app.providers.asr_openai import OpenAiCompatibleAsrProvider
 from app.providers.llm import (
     AnthropicProvider,
@@ -72,6 +73,7 @@ ASR_PROVIDERS: dict[str, type] = {
     # pointing at the same class, which would imply differences that do not
     # exist and would need a fourth the next time somebody ships a clone.
     "openai": OpenAiCompatibleAsrProvider,
+    "assemblyai": AssemblyAiProvider,
 }
 
 #: Hosts known to speak the OpenAI transcription dialect. Matched on the parsed
@@ -82,6 +84,8 @@ ASR_PROVIDERS: dict[str, type] = {
 #: a small error.
 _OPENAI_API_HOST = "api.openai.com"
 _OPENAI_ASR_HOSTS = (_OPENAI_API_HOST, "api.groq.com")
+#: ``api.assemblyai.com`` and, for the EU, ``api.eu.assemblyai.com``.
+_ASSEMBLYAI_HOST = "assemblyai.com"
 
 #: The provider assumed when nothing is configured and nothing matches. Same
 #: choice the old ``else`` branch made, so upgrade behaviour is unchanged.
@@ -223,7 +227,7 @@ def llm_provider_for(target: LLMConfig) -> LlmProvider:
 def sniff_asr_provider(endpoint_url: str) -> str:
     """Guess an ASR provider name from *endpoint_url*.
 
-    Only the two hosts whose dialect is not in question are recognised;
+    Only the hosts whose dialect is not in question are recognised;
     everything else is the bundled server, which is what every existing
     deployment has and what an unset provider has always meant. So an upgrade
     changes nothing for anybody who was already working, and somebody who
@@ -237,6 +241,8 @@ def sniff_asr_provider(endpoint_url: str) -> str:
     """
     if _is_host(endpoint_url, *_OPENAI_ASR_HOSTS):
         return "openai"
+    if _is_host(endpoint_url, _ASSEMBLYAI_HOST):
+        return "assemblyai"
     return DEFAULT_ASR_PROVIDER
 
 
