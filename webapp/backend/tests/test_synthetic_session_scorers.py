@@ -911,7 +911,7 @@ def test_the_cli_passes_its_three_new_flags_through_to_the_leg(monkeypatch):
             vocabulary=tuple(kwargs.get("vocabulary") or ()),
         )
 
-    monkeypatch.setattr(asr_client, "is_reachable", lambda endpoint: True)
+    monkeypatch.setattr(asr_client, "is_reachable", lambda *_: True)
     monkeypatch.setattr(asr_leg, "run", fake_run)
     monkeypatch.setattr(scorers, "check", lambda score, kept=None: [])
     monkeypatch.delenv("QB_SYNTH_ASR_PROVIDER", raising=False)
@@ -968,7 +968,7 @@ def test_an_unreadable_vocabulary_file_stops_the_run_rather_than_biasing_nothing
     from evals.synthetic_session import __main__ as cli
     from evals.synthetic_session import asr_client, asr_leg
 
-    monkeypatch.setattr(asr_client, "is_reachable", lambda endpoint: True)
+    monkeypatch.setattr(asr_client, "is_reachable", lambda *_: True)
     monkeypatch.setattr(
         asr_leg, "run", lambda *a, **k: pytest.fail("the leg should not have run")
     )
