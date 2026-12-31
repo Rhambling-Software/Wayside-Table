@@ -114,6 +114,9 @@ async def _run_process_room_audio(
             )
             return
 
+        # Who is asked, and pays, also if the campaign changes hands meanwhile.
+        owner_id = await ai_use.owner_of(db, session.campaign_id)
+
         async def _usage(status: str) -> None:
             await record_session_usage(
                 db,
@@ -131,6 +134,7 @@ async def _run_process_room_audio(
                 asr_seconds=asr_seconds,
                 meter=UsageMeter(),
                 **own_keys(whisper_cfg),
+                owner_id=owner_id,
             )
 
         provider_slots.current_session_id.set(session_id_str)
@@ -574,6 +578,9 @@ async def _run_summarise_session(
             )
             return
 
+        # Who is asked, and pays, also if the campaign changes hands meanwhile.
+        owner_id = await ai_use.owner_of(db, session.campaign_id)
+
         async def _usage(status: str) -> None:
             await record_session_usage(
                 db,
@@ -588,6 +595,7 @@ async def _run_summarise_session(
                 llm_model=llm_identity[1],
                 llm_endpoint_host=llm_identity[2],
                 **own_keys(llm_cfg=llm_cfg),
+                owner_id=owner_id,
             )
 
         try:

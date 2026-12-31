@@ -473,3 +473,22 @@ async def test_run_twice_it_transcribes_once(
 
     assert len(provider.calls) == 1
     assert finished_session.transcript == saved
+
+
+async def test_who_owned_it_when_the_run_began_is_told(
+    db, finished_session, campaign, player_user, same_task_session, monkeypatch
+):
+    """An add-on asked about them, so a new owner doesn't pay for it."""
+    before = campaign.owner_id
+
+    class HandedOver(StubProvider):
+        async def submit(self, **asked):
+            campaign.owner_id = player_user.id
+            await db.flush()
+            return await super().submit(**asked)
+
+    used = AsyncMock()
+    monkeypatch.setattr("app.services.usage_service.record_session_usage", used)
+    await run(finished_session, HandedOver(), db, same_task_session)
+    assert campaign.owner_id == player_user.id
+    assert used.await_args.kwargs["owner_id"] == before
