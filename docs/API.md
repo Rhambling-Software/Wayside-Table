@@ -189,6 +189,7 @@ Emails a sign-in code, and marks this browser as the one that can use it (`qb_co
 | `signed_in` | The `qb_session` cookie is set. `redirect` is where to go, by the rules of `GET /auth/callback` |
 | `name` | No account has this address. `POST /auth/code/account` makes one, within 10 minutes |
 | `invite` | The same, and this server needs an invite for a new account |
+| `paused` | The same, and an administrator has paused new accounts (#1152). A campaign's invite link still lets its reader in |
 | `provider` | An account shows this address, but is signed in to through the identity provider. The two are never joined |
 
 **Errors:** `400` the code is wrong (5 tries in all); `404`; `410` it has expired, or its tries are used up; `503`.
@@ -732,7 +733,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting | erasure_finished | erasure_incomplete | vote_undecided",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting | erasure_finished | erasure_incomplete | vote_undecided | server_filling_up",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -12080,7 +12081,8 @@ bot.
   "audit_total": 812,
   "skipped_setup_steps": [ { "step": "backups", "section": "backup" } ],
   "bot_reachable": true,
-  "bot_key_ok": true
+  "bot_key_ok": true,
+  "sign_ups_paused": false
 }
 ```
 `bot_reachable`/`bot_key_ok` are `null` when no bot URL is configured at all;
@@ -12979,6 +12981,51 @@ Wayside Table works out each campaign's setting under the stored defaults and ca
 Sorted by `name`. `audio_sessions` and `transcript_sessions` count the sessions newly caught.
 
 - `422`: a count is under 1 (FastAPI's validation body), a mode doesn't exist, or a mode that counts days or months has no number.
+
+---
+
+### `GET /api/admin/settings/sign-ups`
+
+Whether new accounts are paused (#1152).
+
+**Auth:** `require_admin`. **Response `200`:** `{ "paused": false }`
+
+---
+
+### `PUT /api/admin/settings/sign-ups`
+
+Pauses new accounts, or takes them again. While they are paused, only a campaign's invite link, or the server's own `INVITE_CODE`, lets someone make one. Existing accounts are never affected.
+
+**Auth:** `require_admin`. **Request and response `200`:** `{ "paused": true }`. Audited as `admin.sign_ups.updated`.
+
+---
+
+### `GET /api/admin/server-load`
+
+How full the server is now (#1152). A part that can't be measured is left out, and so is `games` when `MAX_RECORDINGS_AT_ONCE` is 0.
+
+**Auth:** `require_admin`.
+
+**Response `200`:**
+```json
+{
+  "alert_at_percent": 70,
+  "rows": [
+    { "resource": "disk", "percent": 72, "used": 193273528320, "total": 268435456000 }
+  ]
+}
+```
+
+| `resource` | `used` of `total` |
+|---|---|
+| `disk` | bytes, on the fullest of the disks that hold the media, the recordings and the backups |
+| `memory` | bytes, of the whole machine |
+| `processor` | cores, averaged over the last 15 minutes |
+| `connections` | connections to the database |
+| `games` | games the bot is recording, of `MAX_RECORDINGS_AT_ONCE` |
+| `waiting` | minutes the oldest recording has waited to be transcribed, of 60 |
+
+`alert_at_percent` is `ALERT_AT_PERCENT`; `0` means nobody is told.
 
 ---
 

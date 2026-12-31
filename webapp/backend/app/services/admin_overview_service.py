@@ -106,6 +106,7 @@ class OverviewCounts:
     skipped_setup_steps: list[SkippedSetupStep] = field(default_factory=list)
     bot_reachable: bool | None = None
     bot_key_ok: bool | None = None
+    sign_ups_paused: bool = False
 
 
 async def _bot_status(db: AsyncSession) -> dict:
@@ -281,6 +282,7 @@ async def get_overview(db: AsyncSession) -> OverviewCounts:
 
     return OverviewCounts(
         user_count=user_count,
+        sign_ups_paused=await settings_service.sign_ups_are_paused(db),
         admin_count=admin_count,
         owner_name=owner.effective_display_name if owner else None,
         campaign_count=campaign_count,

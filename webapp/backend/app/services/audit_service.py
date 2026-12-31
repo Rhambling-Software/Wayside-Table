@@ -35,6 +35,7 @@ CATEGORY_EVENT_PREFIXES: dict[str, tuple[str, ...]] = {
     ),
     "settings": (
         "admin.settings.",
+        "admin.sign_ups.",
         "admin.about.",
         "admin.member_search_scope.",
         "admin.setup.",

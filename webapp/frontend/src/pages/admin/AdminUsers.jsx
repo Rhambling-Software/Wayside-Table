@@ -23,6 +23,7 @@ import {
   Modal,
   Section,
   Select,
+  Toggle,
   useAsync,
 } from "../../ui/index.js";
 import { adminDeleteUser, fetchAdministrators, fetchAdminUsers, fetchWays, setAdminStatus } from "../../api/auth.js";
@@ -32,7 +33,9 @@ import {
   cancelServerOwnershipOffer,
   fetchMemberSearchScope,
   fetchServerOwner,
+  fetchSignUps,
   offerServerOwnership,
+  pauseSignUps,
   saveMemberSearchScope,
 } from "../../api/admin.js";
 import ShowMore from "../../components/ShowMore.jsx";
@@ -274,6 +277,31 @@ function HandServerModal({ open, onClose, admins = [], loading, failed, onRetry,
       </p>
       {offer.failed && <InlineError>{whyNot(offer.error, "make the offer")}</InlineError>}
     </Modal>
+  );
+}
+
+/* ── Pausing new accounts (#1152) ────────────────────────────────────────── */
+
+function SignUps() {
+  const load = useAsync(fetchSignUps, { immediate: true });
+  const save = useAsync((paused) => pauseSignUps(paused));
+  if (load.status !== "done" && !load.failed) return null;
+  const paused = (save.status === "done" ? save.result : load.result)?.paused;
+  return (
+    <Section title={<><Icon name="invite" /> New accounts</>}>
+      {load.failed ? (
+        <InlineError onRetry={load.retry}>Wayside Table couldn’t load this setting.</InlineError>
+      ) : (
+        <Toggle
+          label="Pause new accounts"
+          hint="Only someone who opens a campaign’s invite link can make an account. Everyone who has one can still sign in."
+          checked={paused}
+          disabled={save.busy}
+          onChange={() => save.run(!paused)}
+        />
+      )}
+      {save.failed && <InlineError>{whyNot(save.error, "save it")}</InlineError>}
+    </Section>
   );
 }
 
@@ -565,6 +593,8 @@ export default function AdminUsers() {
           <ShowMore list={list} focusList={() => table.current} />
         </Section>
       )}
+
+      <SignUps />
 
       <SearchScope />
 

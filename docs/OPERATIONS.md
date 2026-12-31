@@ -2124,6 +2124,62 @@ repository root, with `db` running:
 > since, their foreign keys stop the older tables being dropped, and the result
 > is a mixture of both that the next `alembic upgrade head` fails on (#1671).
 
+### Moving to another server
+
+For a bigger server, or a new one. Practiced on 2026-12-31 with made-up data: the
+site was down for about a minute and a half, most of it the app starting. Large
+uploads and recordings add the time it takes to copy them.
+
+If your provider can make the server you have bigger, do that instead: stop the
+stack, resize it, and start it again.
+
+Do it when nobody is playing: a recording that is under way ends with the bot.
+Below, `quest-board` is the compose project's name, as `docker compose ls` shows it.
+
+1. **Get the new server ready** while the old one is still running. Clone the
+   repository, check out the **same release**, and copy `.env` across, with the
+   same `SECRET_KEY`. Then make the volumes and start the database:
+
+   ```bash
+   docker compose up --no-start && docker compose up -d db
+   ```
+
+2. **Stop the old server**, except its database, and take what it holds:
+
+   ```bash
+   docker compose stop frontend bot beat backend worker recordings redis
+   docker compose run --rm --no-deps -T worker python -m app.cli backup_now
+   mkdir -p carry
+   for v in media audio_temp redis_data; do
+     docker run --rm -v quest-board_$v:/v:ro -v "$PWD/carry":/out alpine tar cf /out/$v.tar -C /v .
+   done
+   ```
+
+   `redis_data` is the sign-ins and the jobs that are waiting. Without it,
+   everyone signs in again and waiting recordings have to be processed again.
+
+3. **Copy to the new server**: the newest `backups/questboard_manual_*.dump` into
+   its `backups/`, and the folder `carry/`.
+
+4. **On the new server**, put it all in place and start:
+
+   ```bash
+   make restore FILE=backups/questboard_manual_YYYYMMDDTHHMMSSZ.dump
+   docker compose stop redis
+   for v in media audio_temp redis_data; do
+     docker run --rm -v quest-board_$v:/v -v "$PWD/carry":/in:ro alpine sh -c "rm -rf /v/* && tar xf /in/$v.tar -C /v"
+   done
+   docker compose up -d
+   ```
+
+5. **Check it before anyone uses it**: `curl -s http://localhost:<port>/api/meta`
+   answers with the release, `docker compose logs backend | grep "settings audit"`
+   says `0 undecryptable`, and a page with a picture shows the picture.
+
+6. **Point the address at the new server.** Lower the DNS record's time to live
+   to 5 minutes the day before, so that everyone follows quickly. Keep the old
+   server stopped, not deleted, for a few days. Never run both bots at once.
+
 ### Off-host backup copies
 
 The `./backups` directory is on the **same host and disk** as `postgres18_data`, so
@@ -2236,10 +2292,12 @@ rsync -az --delete \
 `rclone` to an object store (S3/B2/etc.) works equally well: swap the `rsync`
 line for an `rclone sync`. Keep at least one copy in a different failure domain.
 
-### Backing up the `media` volume
+### Backing up the `media` volume by hand
 
-The DB dump does **not** include uploaded images. Snapshot the `media` volume
-alongside each DB backup and ship it off-host the same way. A dependency-free
+The scheduled backup already includes the uploaded files: each run writes a
+`questboard_media_<timestamp>.tar.gz` beside the dump and ships both. This is for
+`make backup-now`, which writes the database only, and for a server where you
+turned that off. A dependency-free
 `tar` via a throwaway container (find the exact volume name with
 `docker volume ls`: Compose prefixes it with the project name, e.g.
 `quest-board_media`):
@@ -2499,8 +2557,8 @@ This must return `t`.
 
 ## Alerting
 
-A failed scheduled backup notifies every administrator in Wayside Table. For the
-rest, and to be told somewhere else, `/metrics` exposes Prometheus metrics for
+A failed scheduled backup notifies every administrator in Wayside Table. So does a
+server that is filling up, if you set `ALERT_AT_PERCENT` (below). For the rest, and to be told somewhere else, `/metrics` exposes Prometheus metrics for
 background jobs:
 
 | Metric | Labels | What it says |
@@ -2513,6 +2571,39 @@ background jobs:
 
 The worker's counts are kept in Redis, so they survive a restart of either
 container.
+
+### When the server is filling up
+
+Admin → Instance health shows how full each part of the server is: the disk, the
+memory, the processor, the database's connections, how many games the bot is
+recording out of `MAX_RECORDINGS_AT_ONCE`, and how long the oldest recording has
+waited to be transcribed (an hour counts as 100%).
+
+Set `ALERT_AT_PERCENT` in `.env` and `docker compose up -d` to be told about them:
+
+```bash
+ALERT_AT_PERCENT=70
+```
+
+The `worker` measures every 5 minutes. It notifies every administrator once when
+a part reaches that share and once more at 90%, and again only after it has
+dropped 10 points below. The default, `0`, tells nobody.
+
+The notification is in the bell, and goes by email or Discord to whoever turned
+that on for GM tasks under Profile → Notifications. Email is off until you do.
+
+This runs on the server it watches, so it can't tell you that the server is down.
+For that, have a service somewhere else ask for `https://<your host>/api/meta`
+every few minutes.
+
+### Pausing new accounts
+
+**Admin → Users → Pause new accounts** takes effect at once, with no restart. Only
+someone who opens a campaign's invite link can then make an account, and everyone
+who has one can still sign in. A new person who tries is told that new accounts
+are paused. Use it when more people arrive than the server can carry.
+
+### Prometheus
 
 Example Prometheus alert rules (adjust `for:` and thresholds to taste):
 

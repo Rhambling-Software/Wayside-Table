@@ -13,6 +13,7 @@ import { useCampaignAi } from "../hooks/useCampaignAi.js";
 import { Banner, Button, InlineError, Modal, Toggle, useAsync } from "../ui/index.js";
 import { whyNot } from "../utils/plainError.js";
 import { isPath } from "./AddonNotices.jsx";
+import "./AiNeeds.css";
 
 export const AI_SWITCH = {
   label: "Use AI features",
@@ -29,6 +30,7 @@ function Reason({ campaignId }) {
   return (
     <Banner
       kind="warn"
+      className="ai-needs__box"
       title={reason.title}
       actions={
         action && isPath(action.href) ? (
@@ -71,6 +73,7 @@ export default function AiSwitch({ campaign, onChanged }) {
       {recording && (
         <Banner
           kind="warn"
+          className="ai-needs__box"
           title={`${recording.name} is being recorded`}
           actions={
             <Button size="sm" onClick={() => navigate(`/sessions/${recording.id}`)}>

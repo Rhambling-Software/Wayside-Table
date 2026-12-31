@@ -1283,7 +1283,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
             </SectionBoundary>
           )}
           <SectionBoundary name="The quick note">
-            <QuickNote session={session} recording={recording} refreshKey={refreshes} />
+            <QuickNote session={session} recording={recording} canRecord={ai.on} refreshKey={refreshes} />
           </SectionBoundary>
           {/* T4(a), lane 7: where the drawing had "Flag something quietly",
               at the aside's foot. Nothing at all when none wait. */}

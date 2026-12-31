@@ -1496,6 +1496,22 @@ async def _tell_admins_a_backup_failed(db, log_ids: list) -> None:
         await db.rollback()
 
 
+@celery_app.task(name="app.tasks.cleanup_tasks.check_server_load")
+def check_server_load() -> None:
+    """Tell the administrators when the server is filling up (#1152)."""
+    import asyncio
+
+    asyncio.run(_check_server_load_async())
+
+
+async def _check_server_load_async() -> None:
+    from app.database import task_session
+    from app.services import server_load
+
+    async with task_session() as db:
+        await server_load.check(db)
+
+
 # ── Stuck-task watchdog (#398) ────────────────────────────────────────────────
 #
 # Several independent pipelines share one failure shape: a row is flipped to an

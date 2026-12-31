@@ -1143,6 +1143,42 @@ async def admin_set_member_search_scope(
     return MemberSearchScopeResponse(scope=scope)
 
 
+# ── Pausing new accounts (#1152) ─────────────────────────────────────────────
+
+
+class SignUps(BaseModel):
+    paused: bool
+
+
+@router.get("/admin/settings/sign-ups", response_model=SignUps)
+async def admin_get_sign_ups(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SignUps:
+    """Whether new accounts are paused."""
+    return SignUps(paused=await settings_service.sign_ups_are_paused(db))
+
+
+@router.put("/admin/settings/sign-ups", response_model=SignUps)
+async def admin_pause_sign_ups(
+    body: SignUps,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SignUps:
+    """Pause new accounts, or take them again. People with an account, and
+    people a campaign's invite link lets in, are never affected."""
+    await settings_service.pause_sign_ups(db, body.paused)
+    await audit_service.log_event(
+        db,
+        event="admin.sign_ups.updated",
+        description="New accounts " + ("paused" if body.paused else "taken again"),
+        actor_id=current_user.id,
+        context={"paused": body.paused},
+    )
+    await db.commit()
+    return body
+
+
 # ── Audit log ──────────────────────────────────────────────────────────────────
 
 

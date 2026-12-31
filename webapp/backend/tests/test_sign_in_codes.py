@@ -370,6 +370,39 @@ async def test_a_server_that_needs_an_invite(db, client, posted, monkeypatch, ca
     assert done.json()["redirect"].endswith(f"/campaigns/{campaign.id}"), done.text
 
 
+async def test_while_new_accounts_are_paused(db, client, posted, campaign):
+    await settings_service.pause_sign_ups(db, True)
+    assert (await confirmed(client, posted)).json()["state"] == "paused"
+    assert (await make(client)).status_code == 410
+
+    invite = CampaignInvite(
+        campaign_id=campaign.id, code="abc123", created_by=campaign.owner_id
+    )
+    db.add(invite)
+    await db.flush()
+    asked = await confirmed(client, posted, next="/join/abc123")
+    assert asked.json()["state"] == "name"
+
+
+async def test_a_pause_that_begins_after_the_code_still_counts(db, client, posted):
+    assert (await confirmed(client, posted)).json()["state"] == "name"
+    await settings_service.pause_sign_ups(db, True)
+    refused = await make(client)
+    assert refused.status_code == 403
+    assert "isn't taking new accounts" in refused.json()["detail"]
+    assert await db.scalar(select(User).where(User.sign_in_email == ADDRESS)) is None
+
+
+async def test_the_servers_own_invite_still_works_while_paused(
+    db, client, posted, monkeypatch
+):
+    monkeypatch.setattr(settings, "invite_code", "sesame")
+    await settings_service.pause_sign_ups(db, True)
+    asked = await confirmed(client, posted, invite_code="sesame")
+    assert asked.json()["state"] == "name"
+    assert (await confirmed(client, posted)).json()["state"] == "paused"
+
+
 async def test_a_dead_invite_makes_no_account(db, client, posted, monkeypatch):
     monkeypatch.setattr(settings, "invite_code", "sesame")
     await confirmed(client, posted, next="/join/gone")

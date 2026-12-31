@@ -463,6 +463,43 @@ async def get_ai_queue(
 # ── Grace period configuration ─────────────────────────────────────────────────
 
 
+class ServerLoadRow(BaseModel):
+    """One part of the server, and how full it is (#1152)."""
+
+    resource: str  # disk | memory | processor | connections | games | waiting
+    percent: int
+    #: Bytes for the disk and memory, cores for the processor, minutes for the
+    #: longest wait, and a count for the rest.
+    used: float
+    total: float
+
+
+class ServerLoad(BaseModel):
+    #: When the administrators are told, in percent. 0: never.
+    alert_at_percent: int
+    rows: list[ServerLoadRow]
+
+
+@router.get("/admin/server-load", response_model=ServerLoad)
+async def get_server_load(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ServerLoad:
+    """How full the server is now. What can't be measured is left out."""
+    from app.config import settings
+    from app.services import server_load
+
+    return ServerLoad(
+        alert_at_percent=settings.alert_at_percent,
+        rows=[
+            ServerLoadRow(
+                resource=r.resource, percent=r.percent, used=r.used, total=r.total
+            )
+            for r in await server_load.readings(db)
+        ],
+    )
+
+
 class RetentionDaysRequest(BaseModel):
     days: int = Field(le=MAX_RETENTION_DAYS)
 
@@ -2166,6 +2203,7 @@ class AdminOverviewResponse(BaseModel):
     # means one is set and did not answer in time.
     bot_reachable: bool | None
     bot_key_ok: bool | None
+    sign_ups_paused: bool
 
 
 @router.get("/admin/overview", response_model=AdminOverviewResponse)
@@ -2207,4 +2245,5 @@ async def get_admin_overview(
         ],
         bot_reachable=counts.bot_reachable,
         bot_key_ok=counts.bot_key_ok,
+        sign_ups_paused=counts.sign_ups_paused,
     )

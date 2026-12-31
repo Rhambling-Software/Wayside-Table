@@ -197,6 +197,7 @@ an add-on answers yes to a question it doesn't know.
   - `campaigns`: by owner or by id. Names, states, GMs and when one was last played.
   - `stored_bytes`: what a campaign's files take up, without recorded audio.
   - `trash_campaign`: moves one to the trash, as its owner would.
+  - `address`: a page of this server in full, for another site to send people back to.
   - `send_email`: one plain email to one person, in the app's own template.
 - Backups and restores already cover the whole database, so they include it.
 

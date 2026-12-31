@@ -16,11 +16,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.addons import policy
 from app.config import settings
 from app.models.user import User
-from app.services import invite_service
+from app.services import invite_service, settings_service
 
 REGISTRATION_CLOSED = (
     "Signing up to this Wayside Table needs an invite. Ask your GM for an "
     "invite link, open it, and sign in from there."
+)
+#: An administrator has paused new accounts (#1152).
+SIGN_UPS_PAUSED = (
+    "This Wayside Table isn't taking new accounts right now. If a GM sent you "
+    "an invite link, open it and sign in from there. If not, try again later."
 )
 #: One sentence for revoked, expired, used up and archived, as everywhere else
 #: invites are refused (#643).
@@ -74,12 +79,21 @@ def passes_instance_gate(invite_code: str) -> bool:
     )
 
 
-def check_admitted(invite_code: str, campaign_invite_code: str) -> bool:
+async def check_admitted(
+    db: AsyncSession, invite_code: str, campaign_invite_code: str
+) -> bool:
     """Refuse a sign-up that nothing lets in. True if the server itself does,
-    False if it is up to the campaign invite."""
-    if passes_instance_gate(invite_code):
+    False if it is up to the campaign invite.
+
+    While sign-ups are paused, only a campaign's invite lets anyone in, or the
+    ``INVITE_CODE`` an administrator gave them.
+    """
+    paused = await settings_service.sign_ups_are_paused(db)
+    if passes_instance_gate(invite_code) and (settings.invite_code or not paused):
         return True
     if not campaign_invite_code:
+        if paused:
+            raise SignUpRefused(SIGN_UPS_PAUSED, "paused")
         raise SignUpRefused(REGISTRATION_CLOSED, "no_invite")
     return False
 
@@ -94,7 +108,7 @@ async def make_account(
     refused — revoked since the sign-in began, or its last use taken by someone
     else — leaves no account behind.
     """
-    admitted_by_instance = check_admitted(invite_code, campaign_invite_code)
+    admitted_by_instance = await check_admitted(db, invite_code, campaign_invite_code)
     is_first = await _is_first_user(db)
     redemption = None
     try:

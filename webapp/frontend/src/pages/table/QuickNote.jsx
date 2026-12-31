@@ -36,7 +36,7 @@ export function logLines(content, max = SHOWN) {
     });
 }
 
-export function QuickNote({ session, recording, refreshKey }) {
+export function QuickNote({ session, recording, canRecord = true, refreshKey }) {
   const sessionId = session.id;
   const [content, setContent] = useState(null);
   const [text, setText] = useState("");
@@ -110,7 +110,13 @@ export function QuickNote({ session, recording, refreshKey }) {
         aria-describedby={hintId}
         aria-invalid={error ? true : undefined}
         aria-busy={busy || undefined}
-        placeholder={recording ? "Stamped with the recording time" : "Not recording, so it has no time on it"}
+        placeholder={
+          recording
+            ? "Stamped with the recording time"
+            : canRecord
+              ? "Not recording, so it has no time on it"
+              : "Anything to remember"
+        }
         value={text}
         readOnly={busy}
         onChange={(e) => setText(e.target.value)}

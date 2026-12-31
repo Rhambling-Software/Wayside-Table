@@ -905,7 +905,7 @@ function Sheet({ sessionId }) {
               className="field want prep__want"
               rows={2}
               maxLength={2000}
-              placeholder="1 line steers the plan and the tools."
+              placeholder={ai.on ? "1 line steers the plan and the tools." : "1 line to keep in mind."}
               aria-label="What I want from this session"
               value={values.want}
               onChange={(e) => sheet.edit("want", e.target.value)}

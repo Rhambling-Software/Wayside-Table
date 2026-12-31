@@ -74,6 +74,17 @@ export const saveMemberSearchScope = (scope) =>
     errorMessage: "Could not save the search setting",
   });
 
+// ── Pausing new accounts (#1152) ─────────────────────────────────────────────
+
+export const fetchSignUps = (options = {}) =>
+  request("/api/admin/settings/sign-ups", { ...options, cache: false });
+
+export const pauseSignUps = (paused) =>
+  request("/api/admin/settings/sign-ups", { method: "PUT", body: JSON.stringify({ paused }) });
+
+/** `{ alert_at_percent, rows: [{ resource, percent, used, total }] }`. */
+export const fetchServerLoad = () => request("/api/admin/server-load", { cache: false });
+
 // ── The largest campaign import (#991 part 2, IS-486) ───────────────────────
 //
 // `{ mb, min_mb, max_mb, default_mb }`. The server holds a number outside the

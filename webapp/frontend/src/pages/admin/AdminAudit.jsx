@@ -51,6 +51,7 @@ const WHAT_HAPPENED = {
   "admin.server_owner.": "Server ownership changed",
   "admin.about.": "About this server changed",
   "admin.member_search_scope.": "Setting changed",
+  "admin.sign_ups.": "New accounts paused or allowed",
   "admin.settings.retention.": "Retention changed",
   "admin.settings.audio_retention.": "Retention changed",
   "admin.settings.backup.": "Backup settings changed",

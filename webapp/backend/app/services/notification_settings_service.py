@@ -96,6 +96,7 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.transcript_failed: NotificationCategory.gm_tasks,
     NotificationKind.voices_to_name: NotificationCategory.gm_tasks,
     NotificationKind.backup_failed: NotificationCategory.gm_tasks,
+    NotificationKind.server_filling_up: NotificationCategory.gm_tasks,
     NotificationKind.erasure_finished: NotificationCategory.gm_tasks,
     NotificationKind.erasure_incomplete: NotificationCategory.gm_tasks,
     NotificationKind.admin_processing_again: NotificationCategory.gm_tasks,

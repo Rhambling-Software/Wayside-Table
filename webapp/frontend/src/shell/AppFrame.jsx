@@ -168,6 +168,8 @@ export const NOTE_KIND = {
   campaign_invitation: "members",
   // A scheduled backup failed (#1602): the administrators' news.
   backup_failed: "backup",
+  // A part of the server passed the share they asked to hear about (#1152).
+  server_filling_up: "warning",
   // How an erasure of somebody's recordings ended (#1582).
   erasure_finished: "members",
   erasure_incomplete: "members",

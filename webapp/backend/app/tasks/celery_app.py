@@ -388,6 +388,12 @@ celery_app.conf.update(
             "task": "app.tasks.canary_tasks.provider_canary",
             "schedule": crontab(day_of_month=1, hour=5, minute=10),
         },
+        "check-server-load": {
+            # Tells the administrators before the server is full (#1152).
+            # Measures the machine and reads a few counts; no provider call.
+            "task": "app.tasks.cleanup_tasks.check_server_load",
+            "schedule": 300.0,  # every 5 minutes
+        },
         "expire-ownership-offers": {
             # Resolves campaign and server ownership offers past their expiry
             # and tells the owner (#1178). Reads treat a stale offer as gone in

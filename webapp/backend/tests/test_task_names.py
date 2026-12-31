@@ -12,6 +12,7 @@ from app.tasks.celery_app import celery_app
 REGISTERED = """
 addon_tasks.deliver_events
 canary_tasks.provider_canary
+cleanup_tasks.check_server_load
 content_pack_tasks.import_content_pack
 content_pack_tasks.refill_facets
 content_pack_tasks.sweep_stuck_imports

@@ -204,6 +204,11 @@ async def trash_campaign(db: AsyncSession, campaign_id: uuid.UUID) -> None:
         await campaign_service.delete_campaign(db, campaign)
 
 
+def address(path: str) -> str:
+    """*path* on this server in full, for another site to send people back to."""
+    return settings.app_url.rstrip("/") + path
+
+
 async def send_email(
     db: AsyncSession,
     account_id: uuid.UUID,
@@ -236,7 +241,7 @@ async def send_email(
         button=(
             EmailButton(
                 html.escape(button.label),
-                html.escape(settings.app_url.rstrip("/") + button.href),
+                html.escape(address(button.href)),
             )
             if button
             else None

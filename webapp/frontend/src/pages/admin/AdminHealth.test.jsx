@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   fetchSecretsHealth: vi.fn(),
 }));
 vi.mock("../../api/users.js", () => api);
+const admin = vi.hoisted(() => ({ fetchServerLoad: vi.fn() }));
+vi.mock("../../api/admin.js", () => admin);
 vi.mock("../../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
 }));
@@ -26,11 +28,41 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  admin.fetchServerLoad.mockResolvedValue({ alert_at_percent: 0, rows: [] });
   api.fetchSecretsHealth.mockResolvedValue({
     encrypted: ["whisper_config", "llm_config", "bot_api_key"],
     plaintext: [],
     undecryptable: [],
     needs_attention: false,
+  });
+});
+
+describe("how full the server is (#1152)", () => {
+  const GB = 1024 ** 3;
+  const rows = [
+    { resource: "disk", percent: 72, used: 180 * GB, total: 250 * GB },
+    { resource: "games", percent: 20, used: 2, total: 10 },
+    { resource: "waiting", percent: 0, used: 0, total: 60 },
+    { resource: "something-newer", percent: 5, used: 1, total: 20 },
+  ];
+  beforeEach(() => api.fetchAiQueue.mockResolvedValue([]));
+
+  it("lists each part, and marks what administrators are told about", async () => {
+    admin.fetchServerLoad.mockResolvedValue({ alert_at_percent: 70, rows });
+    renderPage();
+    expect(await screen.findByText("180 of 250 GB")).toBeInTheDocument();
+    expect(screen.getByText("72%")).toHaveClass("bad");
+    expect(screen.getByText("20%")).not.toHaveClass("bad");
+    expect(screen.getByText("Nothing is waiting")).toBeInTheDocument();
+    expect(screen.queryByText("5%")).toBeNull();
+    expect(screen.getByText(/tells every administrator when one of these reaches 70%/)).toBeInTheDocument();
+  });
+
+  it("says how to be told when nobody is", async () => {
+    admin.fetchServerLoad.mockResolvedValue({ alert_at_percent: 0, rows });
+    renderPage();
+    expect(await screen.findByText(/ALERT_AT_PERCENT/)).toBeInTheDocument();
+    expect(screen.getByText("72%")).not.toHaveClass("bad");
   });
 });
 

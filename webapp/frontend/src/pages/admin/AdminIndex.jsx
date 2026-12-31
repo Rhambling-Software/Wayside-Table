@@ -43,7 +43,12 @@ function statusFor(id, o) {
     case "about":
       return o.owner_name ? `Run by ${o.owner_name}` : "No contact yet";
     case "users":
-      return `${plural(o.user_count, "person", "people")} · ${plural(o.admin_count, "administrator")}`;
+      return (
+        <>
+          {plural(o.user_count, "person", "people")} · {plural(o.admin_count, "administrator")}
+          {o.sign_ups_paused && <span className="bad"> · New accounts are paused</span>}
+        </>
+      );
     case "campaigns":
       return (
         <>

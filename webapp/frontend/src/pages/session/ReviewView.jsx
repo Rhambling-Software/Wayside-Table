@@ -73,6 +73,7 @@ import ReviewRecording from "./ReviewRecording.jsx";
 import ReviewStory from "./ReviewStory.jsx";
 import ReviewSummary from "./ReviewSummary.jsx";
 import ReviewWho from "./ReviewWho.jsx";
+import AiNeeds from "../../components/AiNeeds.jsx";
 import StillToDo from "./StillToDo.jsx";
 import { POLL_MS, leadFor } from "./ReadView.jsx";
 import { approvalPlace, reviewSections, rewriteState } from "./review.js";
@@ -333,6 +334,9 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
     <>
       {head(lead)}
       {tabs}
+
+      {/* Once for the whole page; a button far below it says why again. */}
+      <AiNeeds reason={ai.recording ?? ai.writing} />
 
       <PendingBanner
         pending={pending}

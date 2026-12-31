@@ -13,7 +13,6 @@
 
 import { Banner, Button, Chip, useAsync } from "../../ui/index.js";
 import { generateLoreProposals } from "../../api/sessions.js";
-import AiNeeds from "../../components/AiNeeds.jsx";
 import { useCampaignAi } from "../../hooks/useCampaignAi.js";
 import { CHECK_WORDS } from "../../vocabulary.js";
 import { useMinute } from "../../utils/when.js";
@@ -76,8 +75,6 @@ export default function StillToDo({ session, shelf, routed, onChanged }) {
           </li>
         ))}
       </ul>
-
-      {rows.some((row) => row.action?.kind === "again") && <AiNeeds reason={ai.writing} />}
 
       {look.failed && (
         <Banner

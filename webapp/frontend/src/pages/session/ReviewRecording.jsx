@@ -29,7 +29,6 @@
 import { useState } from "react";
 import { Banner, Button, Icon, Modal, useAsync } from "../../ui/index.js";
 import { processAgain as startProcessAgain, restoreTranscript, retryAudio } from "../../api/sessions.js";
-import AiNeeds from "../../components/AiNeeds.jsx";
 import { useMinute } from "../../utils/when.js";
 import { slotDay } from "./sessionText.js";
 import ErasureNotes from "./ErasureNotes.jsx";
@@ -296,7 +295,6 @@ export default function ReviewRecording({
           )}
         </div>
       )}
-      {canProcessAgain && <AiNeeds reason={ai.recording} />}
       {asking && (
         <ProcessAgainQuestion
           open

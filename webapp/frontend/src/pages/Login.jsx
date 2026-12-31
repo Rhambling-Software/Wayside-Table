@@ -237,6 +237,22 @@ function InviteStep({ email, onOther }) {
   );
 }
 
+function PausedStep({ email, onOther }) {
+  return (
+    <>
+      <StepHeading>New accounts are paused</StepHeading>
+      <p className="pub__lead">
+        <b>{email}</b> doesn’t have an account, and this Wayside Table isn’t taking new ones right
+        now. If a GM sent you an invite link, open it and sign in from there. If not, try again
+        later.
+      </p>
+      <div className="row-wrap">
+        <Button onClick={onOther}>Use another address</Button>
+      </div>
+    </>
+  );
+}
+
 function ProviderStep({ email, ways, carry, onOther }) {
   const name = ways.provider_name;
   if (!ways.provider) {
@@ -314,7 +330,7 @@ export default function Login() {
   const [again, setAgain] = useState(false);
   const [landing, setLanding] = useState(null);
   const ways = useAsync(fetchWays, { immediate: true });
-  const head = step === "name" || step === "invite" ? NEW_ACCOUNT : SIGN_IN;
+  const head = ["name", "invite", "paused"].includes(step) ? NEW_ACCOUNT : SIGN_IN;
   useDocumentTitle(pageTitle(head));
 
   // Already signed in: there is nothing to draw, so it goes to Home.
@@ -398,6 +414,7 @@ export default function Login() {
       {step === "name" && <NameStep {...shared} />}
       {step === "offer" && <OfferStep redirect={landing} />}
       {step === "invite" && <InviteStep {...shared} />}
+      {step === "paused" && <PausedStep {...shared} />}
       {step === "provider" && <ProviderStep {...shared} />}
     </PublicPage>
   );

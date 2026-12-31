@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from app.addons import api
-
+from app.config import settings
 from app.models.session import SessionStatus
 from app.services import settings_service
 from app.services.settings_service import SmtpConfig
@@ -68,6 +68,11 @@ async def test_a_campaign_goes_to_the_trash_and_keeps_its_clock(db, campaign):
     assert campaign.deleted_at == since
     assert (await api.campaigns(db, ids=[campaign.id]))[0].is_trashed
     await api.trash_campaign(db, uuid.uuid4())  # gone already
+
+
+def test_a_page_has_its_whole_address(monkeypatch):
+    monkeypatch.setattr(settings, "app_url", "https://table.example/")
+    assert api.address("/addon/plan") == "https://table.example/addon/plan"
 
 
 async def _send(db, account_id, **changed):

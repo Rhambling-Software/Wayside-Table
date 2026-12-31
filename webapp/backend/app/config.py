@@ -221,6 +221,14 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = 8 * 3600  # 8 hours
     metrics_token: str = ""
 
+    # ── How full the server is (services/server_load.py) ──────────────────────
+    # Tell the administrators when the disk, memory, processor, database
+    # connections, recording places or the wait for a transcript passes this
+    # share. 0 never tells them.
+    alert_at_percent: int = Field(default=0, ge=0, le=100)
+    # The bot's limit, read here only to say how near it is. 0 is no limit.
+    max_recordings_at_once: int = 0
+
     # ── Bot event stream ──────────────────────────────────────────────────────
     # How many events the durable bot stream retains (#415). A bot that is down
     # long enough for its unread events to be trimmed loses them outright —

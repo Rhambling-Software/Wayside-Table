@@ -93,6 +93,7 @@ def test_the_lists_are_the_models():
         "admin_wiki_suggestions",
         "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
         "ai_turned_off",
+        "server_filling_up",  # ``a1152b2c3d4e`` (#1152)
     }
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
@@ -107,7 +108,7 @@ def test_the_lists_are_the_models():
     assert _values(module.SUBJECT_TYPES_SQL) == tuple(
         s
         for s in SUBJECT_TYPES
-        if s not in ("lore_entry", "campaign_invite", "backup_log")
+        if s not in ("lore_entry", "campaign_invite", "backup_log", "server_load")
     )
     assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(
         _load(BEFORE, "f1a3c5e7b9d2").SUBJECT_TYPES_SQL

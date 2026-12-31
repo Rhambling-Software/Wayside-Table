@@ -29,6 +29,7 @@ SCHEDULE = {
     "materialize-session-series": "reminder_tasks.materialize_session_series",
     "reconcile-audio-directories": "reminder_tasks.reconcile_audio_directories",
     "sweep-recording-tests": "reminder_tasks.sweep_recording_tests",
+    "check-server-load": "cleanup_tasks.check_server_load",
     "check-bot-event-stream": "reminder_tasks.check_bot_event_stream",
     "warn-before-audio-deletion": "reminder_tasks.warn_before_audio_deletion",
     "enforce-retention": "reminder_tasks.enforce_retention",

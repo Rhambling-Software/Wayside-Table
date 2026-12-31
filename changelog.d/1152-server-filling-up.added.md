@@ -1,0 +1,1 @@
+- **[webapp] How full the server is.** Admin → Instance health shows the disk, memory, processor, database connections, games being recorded and the wait for a transcript. Set `ALERT_AT_PERCENT` in `.env`, and every administrator is told when one of them passes that share, and again at 90%. The default tells nobody. There is a migration. (#1152)

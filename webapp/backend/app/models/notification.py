@@ -167,6 +167,11 @@ class NotificationKind(str, enum.Enum):
     # did it (``membership``). Widened into the CHECK by ``a1857b2c3d4e``.
     ai_turned_on = "ai_turned_on"
     ai_turned_off = "ai_turned_off"
+    # The disk, the memory or another part of the server passed a share the
+    # administrators asked to be told about (#1152). Its ``subject_id`` says
+    # which (``services/server_load.py``). Widened into the CHECK by
+    # ``a1152b2c3d4e``.
+    server_filling_up = "server_filling_up"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -207,8 +212,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
-#: and ``SUBJECT_TYPES`` ``f1602a1b2c3d``'s and ``NOTIFICATION_KINDS``
-#: ``a1857b2c3d4e``'s, the ones in force.
+#: and ``SUBJECT_TYPES`` and ``NOTIFICATION_KINDS`` ``a1152b2c3d4e``'s, the ones
+#: in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
@@ -234,6 +239,8 @@ SUBJECT_TYPES: tuple[str, ...] = (
     "campaign_invite",
     # A backup that failed (``f1602a1b2c3d``).
     "backup_log",
+    # A part of the server and a level (``a1152b2c3d4e``): no row of its own.
+    "server_load",
 )
 
 

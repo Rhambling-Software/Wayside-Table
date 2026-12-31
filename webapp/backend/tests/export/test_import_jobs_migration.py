@@ -68,7 +68,8 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a1857b2c3d4e"]
+    assert list(scripts.get_heads()) == ["a1152b2c3d4e"]
+    assert scripts.get_revision("a1152b2c3d4e").down_revision == "a1857b2c3d4e"
     assert scripts.get_revision("a1857b2c3d4e").down_revision == "a1150b2c3d4e"
     assert scripts.get_revision("a1150b2c3d4e").down_revision == "a1396b2c3d4e"
     assert scripts.get_revision("a1396b2c3d4e").down_revision == "a1435b2c3d4e"
@@ -419,12 +420,17 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
     undecided = load("f1636a1b2c3d")
     support = load("a1396b2c3d4e")
     switch = load("a1857b2c3d4e")
-    assert (*switch.KINDS_BEFORE, *switch.NEW_KINDS) == NOTIFICATION_KINDS
+    load_told = load("a1152b2c3d4e")
+    assert (*load_told.KINDS_BEFORE, "server_filling_up") == NOTIFICATION_KINDS
+    assert (*switch.KINDS_BEFORE, *switch.NEW_KINDS) == load_told.KINDS_BEFORE
     assert (*support.KINDS_BEFORE, *support.NEW_KINDS) == switch.KINDS_BEFORE
     assert (*undecided.KINDS_BEFORE, undecided.NEW_KIND) == support.KINDS_BEFORE
     assert (*erasure.KINDS_BEFORE, *erasure.ERASURE_KINDS) == undecided.KINDS_BEFORE
     assert (*backup.KINDS_BEFORE, "backup_failed") == erasure.KINDS_BEFORE
-    assert (*backup.SUBJECT_TYPES_BEFORE, "backup_log") == SUBJECT_TYPES
+    assert (*load_told.SUBJECT_TYPES_BEFORE, "server_load") == SUBJECT_TYPES
+    assert (*backup.SUBJECT_TYPES_BEFORE, "backup_log") == (
+        load_told.SUBJECT_TYPES_BEFORE
+    )
     assert values(room.KINDS_SQL) == backup.KINDS_BEFORE
     assert values(room.KINDS_SQL_BEFORE) == values(templates.KINDS_SQL)
     assert values(templates.KINDS_SQL) == tuple(
@@ -438,6 +444,7 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
             undecided.NEW_KIND,
             *support.NEW_KINDS,
             *switch.NEW_KINDS,
+            "server_filling_up",
         )
     )
     assert values(templates.SUBJECT_TYPES_SQL) == backup.SUBJECT_TYPES_BEFORE

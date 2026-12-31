@@ -3614,6 +3614,8 @@ _Today:_ WikiArticle version history
 | IS-580 | A line an add-on shows on one of the app’s pages, with a link (#1145) | the person it is written for | #1145; `AddonNotices.jsx`, `useAddonNotices.js` | at the top of Home and of a campaign (in place of its read-only line), above New campaign’s button, and in the dialog that deletes an account |
 | IS-581 | Use AI features (#1857, D444): the campaign’s switch, with a question each way, and a stop while a session is being recorded | GM and owner | #1857; `AiSwitch.jsx`; `routers/campaign_ai.py`; `services/ai_switch.py` | at the top of Settings → Recording, retention & AI, and as a line in the form for a new campaign · also: CAMP-13 |
 | IS-582 | AI features grayed out, with why and a link (#1857, D445) | whoever would use them | #1857; `AiNeeds.jsx`, `useCampaignAi.js` | once on each page with an AI feature, only when an add-on says they can’t be used now. With the switch off, the features are absent instead |
+| IS-583 | Pause new accounts (#1152): the switch, a reminder on Admin’s index while it is on, and what a new person reads at sign-in | administrator; public | #1152; `AdminUsers.jsx`, `Login.jsx` `PausedStep`; `auth/accounts.py` | in Admin → Users · also: ADMIN-1, PUB-1 |
+| IS-584 | How full this server is (#1152): each part and its share, and a notification to every administrator when one passes `ALERT_AT_PERCENT` | administrator | #1152; `AdminHealth.jsx`; `services/server_load.py` | in Admin → Instance health · also: ADMIN-14 |
 
 **Also shown or reached here** (3): API-005 (WIKI-18), API-006 (WIKI-18), IS-201 (WIKI-3)
 

@@ -108,6 +108,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and not k.startswith("admin_")
         # And again (``a1857b2c3d4e``, the switch for AI features, #1857).
         and k not in ("ai_turned_on", "ai_turned_off")
+        # And again (``a1152b2c3d4e``, how full the server is, #1152).
+        and k != "server_filling_up"
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS
@@ -129,7 +131,7 @@ def test_the_widened_subject_type_check_is_the_list_in_the_model():
         for s in SUBJECT_TYPES
         if s not in later.DISCUSSION_SUBJECTS
         # Widened again since (lane 8 PR 5's ``8a7b8c9d0e1f``, ``lore_entry``).
-        and s not in ("lore_entry", "campaign_invite", "backup_log")
+        and s not in ("lore_entry", "campaign_invite", "backup_log", "server_load")
     )
     assert _values(later.SUBJECT_TYPES_SQL_BEFORE) == _values(module.SUBJECT_TYPES_SQL)
     assert "server_ownership_offer" in SUBJECT_TYPES

@@ -1,0 +1,1 @@
+- **[webapp] Tidier pages without AI.** The note about why AI features are gray is said at the top of Review, no longer beside each part of it, and has room around it everywhere. With AI features off, Prep and the table no longer mention the tools or recording. (#1857)

@@ -90,6 +90,7 @@ def test_the_check_is_the_union_and_the_models_list():
             "admin_wiki_suggestions",
             "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
             "ai_turned_off",
+            "server_filling_up",  # ``a1152b2c3d4e`` (#1152)
         )
     )
     before = _load(VERSIONS / "8a7b8c9d0e1f_handouts_reveals.py", "m8a7b8c9d0e1f")

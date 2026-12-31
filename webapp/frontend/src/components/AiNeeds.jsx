@@ -6,13 +6,14 @@
 
 import { Link } from "react-router";
 import { Icon } from "../ui/index.js";
+import "./AiNeeds.css";
 import { reasonText } from "../hooks/useCampaignAi.js";
 import { isPath } from "./AddonNotices.jsx";
 
 export default function AiNeeds({ reason, className = "" }) {
   if (!reason) return null;
   return (
-    <p className={`form__hint ${className}`.trim()}>
+    <p className={`form__hint ai-needs ${className}`.trim()}>
       <Icon name="warning" /> {reasonText(reason)}
       {reason.action && isPath(reason.action.href) && (
         <>

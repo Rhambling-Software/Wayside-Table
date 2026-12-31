@@ -98,12 +98,15 @@ def test_the_checks_are_the_union_and_the_models_lists():
             "admin_wiki_suggestions",
             "ai_turned_on",  # ``a1857b2c3d4e`` (#1857)
             "ai_turned_off",
+            "server_filling_up",  # ``a1152b2c3d4e`` (#1152)
         )
     )
     assert _values(module.KINDS_SQL_BEFORE) == _values(_load("10b2c3d4e5f6").KINDS_SQL)
     # Widened again since (``a125c0b1e5e1``, ``campaign_invite``, #125).
     assert _values(module.SUBJECT_TYPES_SQL) == tuple(
-        s for s in SUBJECT_TYPES if s not in ("campaign_invite", "backup_log")
+        s
+        for s in SUBJECT_TYPES
+        if s not in ("campaign_invite", "backup_log", "server_load")
     )
     assert _values(module.SUBJECT_TYPES_SQL_BEFORE) == _values(
         _load("7f2d0c1a3b4e").SUBJECT_TYPES_SQL

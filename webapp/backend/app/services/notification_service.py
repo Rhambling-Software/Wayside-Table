@@ -51,6 +51,7 @@ from app.models.session import AudioProcessingStatus, Session
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.vote import Vote
+from app.services import server_load
 
 logger = logging.getLogger(__name__)
 
@@ -1089,6 +1090,9 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.backup_failed:
         return "A scheduled backup failed", "/admin/backup"
+
+    if kind is NotificationKind.server_filling_up:
+        return server_load.sentence(notification.subject_id), "/admin/health"
 
     if kind in (NotificationKind.erasure_finished, NotificationKind.erasure_incomplete):
         who = ctx.people.get(notification.subject_id, "Someone")

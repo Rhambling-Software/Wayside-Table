@@ -75,11 +75,12 @@ class NameIn(BaseModel):
 class SignInOut(BaseModel):
     """``signed_in`` says where to go. ``name``: there is no account, so ask
     for a name and make one. ``invite``: a new account here needs an invite.
+    ``paused``: an administrator has paused new accounts.
     ``provider``: an account shows this address from the identity provider,
     and is signed in to that way. ``offer_passkey``: the first time here with a
     code, so offer one (section 3)."""
 
-    state: Literal["signed_in", "name", "invite", "provider"]
+    state: Literal["signed_in", "name", "invite", "paused", "provider"]
     redirect: str | None = None
     offer_passkey: bool = False
 
@@ -303,9 +304,9 @@ async def check_code(
     if shown is not None:
         return SignInOut(state="provider")
     try:
-        accounts.check_admitted(asked.invite_code, asked.campaign_invite_code)
-    except accounts.SignUpRefused:
-        return SignInOut(state="invite")
+        await accounts.check_admitted(db, asked.invite_code, asked.campaign_invite_code)
+    except accounts.SignUpRefused as exc:
+        return SignInOut(state="paused" if exc.reason == "paused" else "invite")
     try:
         _set_code_cookie(response, await codes.confirm(asked))
     except RedisError:

@@ -1,0 +1,10 @@
+/* Between a button or a card above it and what follows, so it needs air. */
+.form__hint.ai-needs {
+  margin-block: var(--sp-3);
+}
+
+/* On the settings page it is a box, as wide as the switch above it. */
+.ai-needs__box {
+  max-width: var(--form);
+  margin-block: var(--sp-3) var(--sp-5);
+}

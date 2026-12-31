@@ -20,6 +20,7 @@
 import { Banner, Busy, Button, Icon, Section, useAsync } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { fetchAiQueue, fetchSecretsHealth } from "../../api/users.js";
+import { fetchServerLoad } from "../../api/admin.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const KIND_LABEL = { asr: "Turning speech into text", llm: "Summaries, recaps and drafts" };
@@ -119,6 +120,81 @@ function Queue() {
   );
 }
 
+const GB = 1024 ** 3;
+const whole = (n) => Math.round(n).toLocaleString();
+const gigabytes = (r) => `${whole(r.used / GB)} of ${whole(r.total / GB)} GB`;
+
+/** Each part: its name, and what its percentage is of. */
+const PARTS = {
+  disk: ["Disk", gigabytes],
+  memory: ["Memory", gigabytes],
+  processor: ["Processor", (r) => `${r.total === 1 ? "1 core" : `${whole(r.total)} cores`}, over the last 15 minutes`],
+  connections: ["Database connections", (r) => `${whole(r.used)} of ${whole(r.total)}`],
+  games: ["Games being recorded", (r) => `${whole(r.used)} of ${whole(r.total)}`],
+  waiting: [
+    "Longest wait for a transcript",
+    (r) => (r.used < 1 ? "Nothing is waiting" : `${whole(r.used)} of ${whole(r.total)} minutes`),
+  ],
+};
+
+function Load() {
+  const load = useAsync(fetchServerLoad, { immediate: true, keep: true });
+  usePoll(load.retry, 60000, { on: true });
+  const { rows = [], alert_at_percent: alertAt = 0 } = load.result ?? {};
+
+  return (
+    <Section title={<><Icon name="analytics" /> How full this server is</>}>
+      {load.failed && (
+        <Banner kind="warn" title="Wayside Table couldn’t measure the server" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+      )}
+      {!load.result ? (
+        !load.failed && <Busy>Loading…</Busy>
+      ) : (
+        <>
+          <div className="tscroll" role="region" aria-label="How full each part of the server is" tabIndex={0}>
+            <table className="atbl">
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  <th>In use</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.filter((r) => PARTS[r.resource]).map((r) => {
+                  const [name, of] = PARTS[r.resource];
+                  const high = r.percent >= (alertAt || 90);
+                  return (
+                    <tr key={r.resource}>
+                      <td>
+                        <b>{name}</b>
+                        <span className="atbl__sub2">{of(r)}</span>
+                      </td>
+                      <td>
+                        {high ? (
+                          <span className="bad">
+                            <Icon name="warning" /> {r.percent}%
+                          </span>
+                        ) : (
+                          `${r.percent}%`
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="form__hint">
+            {alertAt > 0
+              ? `Wayside Table tells every administrator when one of these reaches ${alertAt}%.`
+              : "Wayside Table tells nobody when these fill up. ALERT_AT_PERCENT in .env turns that on."}
+          </p>
+        </>
+      )}
+    </Section>
+  );
+}
+
 const SECRET_LABELS = {
   bot_api_key: "The bot’s key for Wayside Table",
   whisper_config: "The transcriber’s key",
@@ -199,9 +275,10 @@ export default function AdminHealth() {
   return (
     <AdminDoc
       section="Instance health"
-      lead="Is anything broken? 2 questions the rest of Admin can’t answer at a glance."
+      lead="Is anything broken? 3 questions the rest of Admin can’t answer at a glance."
     >
       <Queue />
+      <Load />
       <Secrets />
     </AdminDoc>
   );

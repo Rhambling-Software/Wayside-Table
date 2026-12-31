@@ -36,6 +36,8 @@ vi.mock("../../api/signIn.js", () => signIn);
 const admin = vi.hoisted(() => ({
   fetchServerOwner: vi.fn(),
   fetchMemberSearchScope: vi.fn(),
+  fetchSignUps: vi.fn(),
+  pauseSignUps: vi.fn(),
   offerServerOwnership: vi.fn(),
   cancelServerOwnershipOffer: vi.fn(),
   saveMemberSearchScope: vi.fn(),
@@ -78,6 +80,7 @@ beforeEach(() => {
   me.is_server_owner = false;
   admin.fetchServerOwner.mockResolvedValue({ owner_name: "Dana", open_offer: null });
   admin.fetchMemberSearchScope.mockResolvedValue({ scope: "anyone" });
+  admin.fetchSignUps.mockResolvedValue({ paused: false });
   api.fetchAdminUsers.mockResolvedValue([buildUser()]);
   api.fetchAdministrators.mockResolvedValue([]);
 });
@@ -143,6 +146,27 @@ describe("deleting an account", () => {
     const blocked = await screen.findByRole("dialog", { name: /owns a campaign/ });
     expect(blocked).toHaveTextContent("The Salt Crown");
     expect(await screen.findByRole("row", { name: /Alice/ })).toBeInTheDocument();
+  });
+});
+
+describe("pausing new accounts (#1152)", () => {
+  it("saves at once, and says so", async () => {
+    admin.pauseSignUps.mockResolvedValue({ paused: true });
+    renderPage();
+    const pause = await screen.findByRole("switch", { name: "Pause new accounts" });
+    expect(pause).not.toBeChecked();
+    await userEvent.click(pause);
+    await waitFor(() => expect(pause).toBeChecked());
+    expect(admin.pauseSignUps).toHaveBeenCalledWith(true);
+  });
+
+  it("stays as it was when it can't be saved", async () => {
+    admin.pauseSignUps.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderPage();
+    const pause = await screen.findByRole("switch", { name: "Pause new accounts" });
+    await userEvent.click(pause);
+    expect(await screen.findByText(/didn’t save it/)).toBeInTheDocument();
+    expect(pause).not.toBeChecked();
   });
 });
 
@@ -238,7 +262,7 @@ describe("when something fails", () => {
       owner_name: "Dana",
       open_offer: { id: "offer-1", to_user_id: "user-2" },
     });
-    admin.cancelServerOwnershipOffer.mockRejectedValue(down());
+    admin.cancelServerOwnershipOffer.mockRejectedValue(new TypeError("Failed to fetch"));
     const user = userEvent.setup();
     await renderPage();
 

@@ -350,6 +350,14 @@ describe("Signing in with a code (D421)", () => {
     expect(await screen.findByRole("heading", { name: "You need an invite" })).toHaveFocus();
   });
 
+  it("tells a new person that new accounts are paused", async () => {
+    auth.checkCode.mockResolvedValue({ state: "paused", redirect: null });
+    await askFor();
+    await enter();
+    expect(await screen.findByRole("heading", { name: "New accounts are paused" })).toHaveFocus();
+    expect(screen.getByText(/If a GM sent you an invite link/)).toBeInTheDocument();
+  });
+
   it("sends an account from the provider back to it", async () => {
     auth.checkCode.mockResolvedValue({ state: "provider", redirect: null });
     await askFor("/login?next=%2Fjoin%2FABC");

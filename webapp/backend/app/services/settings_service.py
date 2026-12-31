@@ -168,6 +168,7 @@ KEY_SETUP_STATE = "setup_state"
 # with nothing said. The admin control that writes this is lane 9 (ADMIN); this
 # module only needs the getter.
 KEY_MEMBER_SEARCH_SCOPE = "member_search_scope"
+KEY_SIGN_UPS = "sign_ups"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
@@ -1144,6 +1145,15 @@ async def set_member_search_scope(db: AsyncSession, scope: str) -> str:
         raise ValueError(f"Unknown member search scope: {scope!r}")
     await set_setting(db, KEY_MEMBER_SEARCH_SCOPE, {"scope": scope})
     return scope
+
+
+async def sign_ups_are_paused(db: AsyncSession) -> bool:
+    """Whether an administrator has paused new accounts (#1152)."""
+    return bool((await get_setting(db, KEY_SIGN_UPS) or {}).get("paused"))
+
+
+async def pause_sign_ups(db: AsyncSession, paused: bool) -> None:
+    await set_setting(db, KEY_SIGN_UPS, {"paused": paused})
 
 
 async def _campaign_override(db: AsyncSession, campaign_id, side: str):
