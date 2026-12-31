@@ -172,6 +172,11 @@ class NotificationKind(str, enum.Enum):
     # which (``services/server_load.py``). Widened into the CHECK by
     # ``a1152b2c3d4e``.
     server_filling_up = "server_filling_up"
+    # A GM or the owner added this person without an invitation (#1151), so they
+    # never saw the page that says sessions can be recorded. To them only. Its
+    # ``subject_id`` is who did it (``membership``). Widened into the CHECK by
+    # ``a1151b2c3d4e``.
+    added_to_campaign = "added_to_campaign"
 
 
 class NotificationCategory(str, enum.Enum):

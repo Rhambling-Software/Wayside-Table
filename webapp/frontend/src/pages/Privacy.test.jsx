@@ -81,7 +81,7 @@ describe("Privacy", () => {
       screen.getByRole("heading", { level: 1, name: "What this server keeps, and who can see it" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/one track per person/)).toHaveTextContent(
-      "Joining a campaign is agreeing to that, and the bot says in the channel when it starts.",
+      "When you join a campaign, you agree that its GMs can record you during its sessions. When the bot starts recording, it says so in Discord.",
     );
 
     await screen.findByRole("link", { name: "dana@amberwake.example" });

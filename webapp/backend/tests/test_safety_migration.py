@@ -113,6 +113,8 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
         and k not in ("ai_turned_on", "ai_turned_off")
         # And again (``a1152b2c3d4e``, how full the server is, #1152).
         and k != "server_filling_up"
+        # And again (``a1151b2c3d4e``, being added to a campaign, #1151).
+        and k != "added_to_campaign"
     )
     # And a downgrade narrows back to exactly what the migration before wrote.
     assert _values(module.KINDS_SQL_BEFORE) == _values(

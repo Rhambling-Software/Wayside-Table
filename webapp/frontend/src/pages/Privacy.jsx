@@ -266,7 +266,7 @@ export default function Privacy() {
       <h2>What is kept</h2>
       <ul>
         <li>
-          <b>Your account</b>: the name and email you or your sign-in provider gives us, your
+          <b>Your account</b>: the name and email that you or your sign-in provider gave, your
           pronouns if you choose to add them, the names of your passkeys, and which campaigns
           you are in. Your
           email is shown to the GMs and the owner of the campaigns you are in and to this
@@ -274,8 +274,8 @@ export default function Privacy() {
         </li>
         <li>
           <b>Recordings</b>: the audio of everyone at the table, one track per person, while
-          the GM is recording. Joining a campaign is agreeing to that, and the bot says in
-          the channel when it starts.
+          the GM is recording. When you join a campaign, you agree that its GMs can
+          record you during its sessions. When the bot starts recording, it says so in Discord.
         </li>
         <li>
           <b>Transcripts and summaries</b>: the words, and what was made from them.

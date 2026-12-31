@@ -200,15 +200,20 @@ async def test_a_gm_cannot_pause_new_accounts(gm_client):
 # ── The migration ─────────────────────────────────────────────────────────────
 
 
-def test_the_migration_leaves_the_lists_the_model_has():
+def _migration(name: str):
     import importlib.util
     from pathlib import Path
 
-    path = (
-        Path(__file__).parents[1] / "alembic/versions/a1152b2c3d4e_server_filling_up.py"
-    )
-    spec = importlib.util.spec_from_file_location("a1152b2c3d4e", path)
+    path = Path(__file__).parents[1] / f"alembic/versions/{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert (*module.KINDS_BEFORE, "server_filling_up") == NOTIFICATION_KINDS
+    return module
+
+
+def test_the_migrations_leave_the_lists_the_model_has():
+    module = _migration("a1152b2c3d4e_server_filling_up")
+    newest = _migration("a1151b2c3d4e_added_to_campaign")
+    assert (*module.KINDS_BEFORE, "server_filling_up") == newest.KINDS_BEFORE
+    assert (*newest.KINDS_BEFORE, "added_to_campaign") == NOTIFICATION_KINDS
     assert (*module.SUBJECT_TYPES_BEFORE, "server_load") == SUBJECT_TYPES

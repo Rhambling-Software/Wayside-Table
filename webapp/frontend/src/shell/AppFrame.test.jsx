@@ -1293,6 +1293,7 @@ describe("the bell", () => {
       "vote_undecided",
       "ai_turned_on",
       "ai_turned_off",
+      "added_to_campaign",
     ];
     for (const kind of SERVER_KINDS) {
       expect(NOTE_KIND[kind], kind).toBeDefined();

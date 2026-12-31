@@ -755,3 +755,30 @@ def test_the_outcome_check_matches_the_model():
     spec.loader.exec_module(module)
 
     assert module.OUTCOMES_SQL == ", ".join(f"'{o}'" for o in REDEMPTION_OUTCOMES)
+
+
+@pytest.mark.parametrize("ai", [True, False])
+async def test_someone_added_without_an_invitation_is_told(
+    gm_client, db, campaign, gm_user, player_user, ai
+):
+    """They never saw the page that says sessions can be recorded (#1151)."""
+    from sqlalchemy import select
+
+    from app.models.notification import Notification
+    from app.services import campaign_service, notification_service
+
+    campaign.ai_enabled = ai
+    await db.flush()
+    await campaign_service.add_member(
+        db, campaign.id, player_user.id, actor_id=gm_user.id
+    )
+    (told,) = (
+        await db.scalars(
+            select(Notification).where(Notification.user_id == player_user.id)
+        )
+    ).all()
+    assert told.kind == "added_to_campaign"
+    said = await notification_service.render(db, told, player_user)
+    recorded = ". Sessions can be recorded" if ai else ""
+    who = gm_user.effective_display_name
+    assert said.what == f"{who} added you to {campaign.name}{recorded}"

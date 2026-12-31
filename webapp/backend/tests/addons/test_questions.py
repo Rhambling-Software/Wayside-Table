@@ -347,6 +347,22 @@ async def test_a_recording_in_the_room_is_asked_about_once(
     resp = await gm_client.post(base, json=body)
     assert resp.status_code == 201, "a recording that has begun carries on"
     assert len(asked) == 3
+    assert all(q.live for q in asked)
+    for part in await db.scalars(select(RoomRecordingPart)):
+        part.bytes_received, part.closed_at = 0, datetime.now(timezone.utc)
+    await db.flush()
+    refused(
+        await gm_client.post(
+            base,
+            json={
+                "kind": "file",
+                "content_type": "audio/mpeg",
+                "filename": "a.mp3",
+                "size": 9,
+            },
+        )
+    )
+    assert asked[-1].live is False
 
 
 async def test_testing_the_bot(gm_client, campaign, db, asked):

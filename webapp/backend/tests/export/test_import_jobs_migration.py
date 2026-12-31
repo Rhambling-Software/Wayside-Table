@@ -35,7 +35,9 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``a1857b2c3d4e``, the switch for AI features, #1857, which revises
+    the head is now ``a1151b2c3d4e``, being added to a campaign, #1151, which revises
+    ``a1152b2c3d4e``, how full the server is, #1152, which revises
+    ``a1857b2c3d4e``, the switch for AI features, #1857, which revises
     ``a1150b2c3d4e``, recordings that wait, #1150, which revises
     ``a1396b2c3d4e``, support tools, #1396, which revises
     ``a1435b2c3d4e``, no plan prices, #1143, which revises ``a1434b2c3d4e``,
@@ -68,7 +70,8 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a1152b2c3d4e"]
+    assert list(scripts.get_heads()) == ["a1151b2c3d4e"]
+    assert scripts.get_revision("a1151b2c3d4e").down_revision == "a1152b2c3d4e"
     assert scripts.get_revision("a1152b2c3d4e").down_revision == "a1857b2c3d4e"
     assert scripts.get_revision("a1857b2c3d4e").down_revision == "a1150b2c3d4e"
     assert scripts.get_revision("a1150b2c3d4e").down_revision == "a1396b2c3d4e"
@@ -421,7 +424,9 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
     support = load("a1396b2c3d4e")
     switch = load("a1857b2c3d4e")
     load_told = load("a1152b2c3d4e")
-    assert (*load_told.KINDS_BEFORE, "server_filling_up") == NOTIFICATION_KINDS
+    added = load("a1151b2c3d4e")
+    assert (*added.KINDS_BEFORE, "added_to_campaign") == NOTIFICATION_KINDS
+    assert (*load_told.KINDS_BEFORE, "server_filling_up") == added.KINDS_BEFORE
     assert (*switch.KINDS_BEFORE, *switch.NEW_KINDS) == load_told.KINDS_BEFORE
     assert (*support.KINDS_BEFORE, *support.NEW_KINDS) == switch.KINDS_BEFORE
     assert (*undecided.KINDS_BEFORE, undecided.NEW_KIND) == support.KINDS_BEFORE
@@ -445,6 +450,7 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
             *support.NEW_KINDS,
             *switch.NEW_KINDS,
             "server_filling_up",
+            "added_to_campaign",
         )
     )
     assert values(templates.SUBJECT_TYPES_SQL) == backup.SUBJECT_TYPES_BEFORE

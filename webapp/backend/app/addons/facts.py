@@ -186,6 +186,14 @@ async def campaigns(
     ]
 
 
+async def being_recorded(db: AsyncSession, owner_id: uuid.UUID) -> set[uuid.UUID]:
+    """The sessions being recorded now in this owner's campaigns, in Discord or in
+    the room. One that has only just started in Discord can be missing."""
+    from app.services import ai_switch
+
+    return await ai_switch.being_recorded_for(db, owner_id)
+
+
 async def stored_bytes(db: AsyncSession, campaign_id: uuid.UUID) -> int:
     """What a campaign's files take up, as its Files page counts them. Recorded
     audio isn't among them."""

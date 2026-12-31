@@ -110,6 +110,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and k not in ("ai_turned_on", "ai_turned_off")
         # And again (``a1152b2c3d4e``, how full the server is, #1152).
         and k != "server_filling_up"
+        # And again (``a1151b2c3d4e``, being added to a campaign, #1151).
+        and k != "added_to_campaign"
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS

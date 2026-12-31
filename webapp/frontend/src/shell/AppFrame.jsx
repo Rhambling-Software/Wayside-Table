@@ -129,6 +129,7 @@ export const NOTE_KIND = {
   summary_ready: "transcript",
   wiki_suggestions: "suggestions",
   member_joined: "members",
+  added_to_campaign: "members",
   ownership_offer: "owner",
   ownership_answered: "owner",
   // The server's own owner (D68, D141), and a campaign an administrator

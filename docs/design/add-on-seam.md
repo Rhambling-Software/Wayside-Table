@@ -49,7 +49,8 @@ button for (a page's short summary, suggested facts) is left out on a no.
 
 **About a recording,** `recording.start` and `ai.run` also carry its session, and
 `ai.run` how long it is once that is known. `recording.start` also says
-whether the campaign's own AI keys pay for all of it. "Test the bot" has no
+whether the campaign's own AI keys pay for all of it, and with `live` whether it
+is recorded now or is an uploaded file. "Test the bot" has no
 session. `begun` says that it was recorded
 live, after `recording.start` was a yes, and has no summary yet. An add-on that
 says no then breaks a promise (D420). A recording with an uploaded file in it, and
@@ -196,6 +197,7 @@ an add-on answers yes to a question it doesn't know.
   - `campaign_owners`: the ids of everyone who owns a campaign.
   - `campaigns`: by owner or by id. Names, states, GMs and when one was last played.
   - `stored_bytes`: what a campaign's files take up, without recorded audio.
+  - `being_recorded`: the sessions being recorded now in one owner's campaigns.
   - `trash_campaign`: moves one to the trash, as its owner would.
   - `address`: a page of this server in full, for another site to send people back to.
   - `send_email`: one plain email to one person, in the app's own template.

@@ -24,7 +24,7 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from datetime import datetime, timezone
 
 import redis
@@ -340,6 +340,20 @@ async def get_cached_recording_status(guild_id: str) -> dict | None:
         return None
     await remember_recording_status(guild_id, payload)
     return payload
+
+
+async def cached_recording_sessions(guild_ids: Iterable[str]) -> set[uuid.UUID]:
+    """The sessions that the bot is recording in these Discord servers."""
+    keys = [recording_status_key(guild_id) for guild_id in guild_ids]
+    found = set()
+    for raw in await redis_pool.client().mget(keys) if keys else ():
+        try:
+            status = json.loads(raw) if raw else {}
+            if status.get("active"):
+                found.add(uuid.UUID(status["session_id"]))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue  # "Test the bot" has no session
+    return found
 
 
 async def get_cached_recording_status_with_age(

@@ -226,9 +226,11 @@ async def recording_start(
     *,
     actor_id: uuid.UUID | None = None,
     session_id: uuid.UUID | None = None,
+    live: bool = True,
 ) -> None:
     """Ask before a recording starts (``recording.start``). ``own_keys`` says
-    that none of its AI is this server's."""
+    that none of its AI is this server's, and *live* that it isn't an uploaded
+    file."""
     await refuse_if_off(db, campaign_id)
     if loader.current() is None:
         return
@@ -244,5 +246,6 @@ async def recording_start(
         campaign_id,
         actor_id=actor_id,
         session_id=session_id,
+        live=live,
         own_keys=all(model is None or model.campaign_address for model in models),
     )

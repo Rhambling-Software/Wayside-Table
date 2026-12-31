@@ -62,6 +62,9 @@ class Question:
     own_keys: bool | None = None
     #: ``recording.start``, and ``ai.run`` for a recording or its summary.
     session_id: uuid.UUID | None = None
+    #: ``recording.start``: it is recorded now. False for a file that was recorded
+    #: somewhere else.
+    live: bool = True
     #: ``ai.run`` for a recording: how long it is. None if that isn't known yet.
     audio_seconds: int | None = None
     #: ``ai.run`` for a recording: it was made live, after ``recording.start``

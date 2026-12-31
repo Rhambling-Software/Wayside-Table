@@ -733,7 +733,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting | erasure_finished | erasure_incomplete | vote_undecided | server_filling_up",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite | safety_waiting | thread_started | thread_reply | rumour_decided | thread_widened | session_reminder | session_at_risk | audio_deletion_pending | level_waiting | erasure_finished | erasure_incomplete | vote_undecided | server_filling_up | added_to_campaign",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -803,7 +803,7 @@ badge doesn't count.
 ```
 
 Kind → category: **sessions** = `session_*`, `vote_opened`, `rsvp_requested`,
-`calendar_invite`; **recaps** = `summary_ready`; **wiki** = `wiki_suggestions`;
+`calendar_invite`, `ai_turned_on`, `ai_turned_off`, `added_to_campaign`; **recaps** = `summary_ready`; **wiki** = `wiki_suggestions`;
 **gm_tasks** = `transcript_ready`, `transcript_failed`, `member_joined`,
 `ownership_*`, `safety_waiting`, `vote_undecided`; **discussions** = `thread_started`,
 `thread_reply`, `rumour_decided`, `thread_widened` (the settings row's "new

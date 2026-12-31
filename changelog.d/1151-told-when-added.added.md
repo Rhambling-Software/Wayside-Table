@@ -1,0 +1,1 @@
+- **[webapp] Someone you add to a campaign is told.** A GM or the owner can add a person without an invitation, and that person never saw the line saying that sessions can be recorded. They now get a notification that names who added them and says so, if the campaign has AI features on. Migration `a1151b2c3d4e`.

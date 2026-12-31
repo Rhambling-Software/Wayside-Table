@@ -199,9 +199,9 @@ The session page then shows a **Post-session processing** checklist covering the
 campaign storyline, the recap, the next session’s title ideas, and the
 recap email. Each says what happened to it, including “failed”, which reads differently from “hasn’t run yet” and from “deliberately skipped”.
 
-**Wayside Table shares nothing from a recording until you approve it.** The transcript stays “Ready for review” until you read it and press Approve. Wayside Table keeps the audio until then, so you can retry a bad transcription instead of losing it.
+**Wayside Table posts nothing from a recording to Discord until you approve it.** Your players can already read the summary on the session page. They never see the transcript. The transcript stays “Ready for review” until you read it and press Approve. How long Wayside Table keeps the audio is in the campaign’s recording settings, and the time can run out before you approve. Until then, you can retry a bad transcription.
 
-Players agree to be recorded by joining the campaign, and the invitation says so. The announcement in the channel when recording starts is a reminder, not a request for permission. There’s no per-session opt-in, so make sure your table knows that before you press start.
+When players join the campaign, they agree that its GMs can record its sessions. The invitation says so. If you add someone without an invitation, Wayside Table sends them a notification that says so. The announcement in the channel when recording starts is a reminder, not a request for permission. There’s no per-session opt-in, so make sure your table knows that before you press start.
 
 ## 8. Play at the table
 
@@ -257,4 +257,4 @@ If Foundry is connected, Foundry’s combat runs the order. See [Connecting Foun
 - **A command doesn’t appear in Discord.** The bot registers slash commands globally, and Discord can take up to 1 hour to add them to a server.
 - **Someone’s votes or notes aren’t counting.** They haven’t run `/link`, or they linked a different Wayside Table account.
 - **A transcript came out badly.** Retry it from **Transcript & Summary** on
-  the session page. Wayside Table keeps the audio until you approve the session.
+  the session page, while Wayside Table still has the audio. The campaign’s recording settings say how long that is.

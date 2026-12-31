@@ -87,6 +87,7 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     # Whether sessions can be recorded (#1857).
     NotificationKind.ai_turned_on: NotificationCategory.sessions,
     NotificationKind.ai_turned_off: NotificationCategory.sessions,
+    NotificationKind.added_to_campaign: NotificationCategory.sessions,
     NotificationKind.wiki_suggestions: NotificationCategory.wiki,
     # The write-up afterwards, on its own row since D48 — it was in ``wiki``
     # because summarising feeds the wiki, which is a fact about the pipeline

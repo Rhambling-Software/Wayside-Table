@@ -1,0 +1,1 @@
+- **[webapp] An add-on can ask which sessions are being recorded.** `being_recorded` gives them for one owner's campaigns, in Discord and in the room, and `recording.start` says with `live` if it is recorded now or is an uploaded file.

@@ -3,6 +3,7 @@ the campaign goes to any AI, whichever way somebody asks."""
 
 import ast
 import asyncio
+import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import select
 
-from app.addons import policy
+from app.addons import api, policy
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.generation_result import GenerationResult
@@ -21,10 +22,12 @@ from app.models.room_recording import RoomRecordingPart
 from app.models.session import (
     AudioProcessingStatus,
     LoreGenerationStatus,
+    SchedulingMode,
     Session,
     SessionStatus,
 )
 from app.services import ai_switch, ai_use, notification_service, settings_service
+from app.services.bot_pubsub import recording_status_key
 from app.tasks.llm_task import LlmPolicy, llm_task
 from tests.addons.test_ai_questions import APP, run_task
 
@@ -358,6 +361,51 @@ async def test_not_while_discord_is_recording_it(db, campaign, confirmed_session
     ):
         with patch(where, AsyncMock(return_value=other)):
             assert await ai_switch.being_recorded(db, campaign) is None
+
+
+async def test_what_is_recorded_now_in_all_of_an_owners_campaigns(
+    db, campaign, confirmed_session, gm_user, player_user
+):
+    """In the room or in Discord, and nobody else's (``api.being_recorded``)."""
+    campaign.guild_id = "g-owner"
+    second = Campaign(name="Second", owner_id=gm_user.id)
+    others = Campaign(name="Not theirs", owner_id=player_user.id, guild_id="g-owner")
+    db.add_all([second, others])
+    await db.flush()
+    made = {"scheduling_mode": SchedulingMode.direct, "created_by": gm_user.id}
+    in_the_room = Session(campaign_id=second.id, title="Room", **made)
+    not_theirs = Session(campaign_id=others.id, title="Other", **made)
+    db.add_all([in_the_room, not_theirs])
+    await db.flush()
+    part = RoomRecordingPart(
+        session_id=in_the_room.id,
+        seq=1,
+        kind="mic",
+        content_type="audio/webm",
+        created_by_id=gm_user.id,
+    )
+    db.add(part)
+    await db.flush()
+
+    async def now(**status):
+        client = AsyncMock()
+        client.mget.return_value = [json.dumps(status)]
+        with patch("app.services.bot_pubsub.redis_pool.client", lambda: client):
+            found = await api.being_recorded(db, gm_user.id)
+        client.mget.assert_awaited_once_with([recording_status_key("g-owner")])
+        return found
+
+    both = await now(active=True, session_id=str(confirmed_session.id))
+    assert both == {confirmed_session.id, in_the_room.id}
+    only = {in_the_room.id}
+    assert await now(active=False, session_id=str(confirmed_session.id)) == only
+    assert await now(active=True, test_id="t") == only
+    assert await now(active=True, session_id=str(not_theirs.id)) == only
+    # Redis is down: what the database knows still counts.
+    assert await api.being_recorded(db, gm_user.id) == only
+    part.closed_at = datetime.now(timezone.utc)
+    await db.flush()
+    assert await now(active=False) == set()
 
 
 async def test_turning_it_off_cancels_what_is_waiting(

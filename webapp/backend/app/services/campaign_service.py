@@ -1102,9 +1102,7 @@ async def add_member(
     await db.flush()
     from app.services import notification_service
 
-    await notification_service.notify_member_joined(
-        db, campaign_id, user_id, actor_id=actor_id
-    )
+    await notification_service.notify_added(db, campaign_id, user_id, actor_id=actor_id)
     await audit_service.log_event(
         db,
         event="campaign.member.added",
@@ -1549,9 +1547,7 @@ async def assign_unlinked_member(
     await invite_service.clear_join_request(db, campaign_id, user_id)
     await db.delete(stub)
     await db.flush()
-    await notification_service.notify_member_joined(
-        db, campaign_id, user_id, actor_id=actor_id
-    )
+    await notification_service.notify_added(db, campaign_id, user_id, actor_id=actor_id)
     await db.commit()
     await db.refresh(member)
     return member

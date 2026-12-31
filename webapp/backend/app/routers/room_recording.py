@@ -177,6 +177,7 @@ async def create_part(
             session.campaign_id,
             actor_id=user.id,
             session_id=session.id,
+            live=body.kind == "mic",
         )
     part = RoomRecordingPart(
         session_id=session.id,

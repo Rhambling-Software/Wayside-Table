@@ -80,7 +80,7 @@ On your **Profile** you can set:
 
 Each session has its own page with:
 
-- **Your private notes.** Only you can see them. `/note <text>` in Discord
+- **Your own notes.** Only you and your GMs can read them. `/note <text>` in Discord
   writes one against the next session, so you can write something without leaving the table.
 - **Notes your GM has shared** with the party.
 - **The table view**, if your GM is using the Session Reference Shelf. It shows the cards they’ve revealed to the party, such as a handout, an NPC portrait or a description, and nothing they haven’t. It refreshes on its own, so it’s worth keeping open on a phone or tablet.
@@ -94,9 +94,9 @@ transcript can attribute lines correctly.
 
 If your GM records the room with one microphone, or uploads a recording, your GM names each voice before Wayside Table writes the summary.
 
-By joining the campaign, you agreed to be recorded. The announcement is a reminder, not a request. If you aren’t comfortable with it, talk to your GM. Wayside Table has no setting for it.
+When you joined the campaign, you agreed that its GMs can record its sessions. The announcement is a reminder, not a request. If you aren’t comfortable with it, talk to your GM. Wayside Table has no setting for it.
 
-Wayside Table transcribes and summarizes each recording, and your GM reviews the result before Wayside Table shares any of it. Your GM sets how long Wayside Table keeps each campaign’s audio and transcripts.
+Wayside Table transcribes and summarizes each recording, and your GM checks the result. Your group can read the summary before that. Wayside Table posts it to Discord only after your GM approves it. Only GMs can read the transcript. Your GM sets how long Wayside Table keeps each campaign’s audio and transcripts.
 
 ## Finding out what happened
 

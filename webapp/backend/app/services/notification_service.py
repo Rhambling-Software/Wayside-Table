@@ -310,6 +310,28 @@ async def notify_member_joined(
     )
 
 
+async def notify_added(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID | None,
+) -> None:
+    """Somebody was made a member without an invitation: tell the GMs, and tell
+    them. The page behind an invitation says whether sessions can be recorded,
+    and they never saw it (#1151)."""
+    await notify_member_joined(db, campaign_id, user_id, actor_id=actor_id)
+    await notify(
+        db,
+        kind=NotificationKind.added_to_campaign,
+        campaign_id=campaign_id,
+        subject_type="membership",
+        subject_id=actor_id or user_id,
+        recipients=[user_id],
+        actor_id=actor_id,
+    )
+
+
 async def notify_reveal_taken_back(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -943,6 +965,14 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         who = ctx.people.get(notification.subject_id, "Someone")
         where = campaign.name if campaign else "this campaign"
         return f"{who} joined {where}", campaign_href
+
+    if kind is NotificationKind.added_to_campaign:
+        campaign = ctx.campaigns.get(notification.campaign_id)
+        who = ctx.people.get(notification.subject_id, "Someone")
+        said = f"{who} added you to {campaign.name if campaign else 'a campaign'}"
+        if campaign and campaign.ai_enabled:
+            said += ". Sessions can be recorded"
+        return said, campaign_href
 
     if kind in (NotificationKind.ai_turned_on, NotificationKind.ai_turned_off):
         campaign = ctx.campaigns.get(notification.campaign_id)

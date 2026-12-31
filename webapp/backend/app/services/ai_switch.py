@@ -69,6 +69,41 @@ async def being_recorded(db: AsyncSession, campaign: Campaign) -> Session | None
     return session if session and session.campaign_id == campaign.id else None
 
 
+async def being_recorded_for(db: AsyncSession, owner_id: uuid.UUID) -> set[uuid.UUID]:
+    """The sessions being recorded now in all of this owner's campaigns."""
+    from app.services.bot_pubsub import cached_recording_sessions
+
+    owned = Campaign.owner_id == owner_id
+    found = set(
+        await db.scalars(
+            select(Session.id)
+            .join(Campaign, Campaign.id == Session.campaign_id)
+            .join(RoomRecordingPart, RoomRecordingPart.session_id == Session.id)
+            .where(owned, *fed_microphones(datetime.now(timezone.utc)))
+        )
+    )
+    guilds = set(
+        await db.scalars(
+            select(Campaign.guild_id).where(owned, Campaign.guild_id.is_not(None))
+        )
+    )
+    try:
+        in_discord = await cached_recording_sessions(guilds)
+    except Exception as exc:  # noqa: BLE001 - Redis can be down
+        logger.info("No recording statuses: %s", type(exc).__name__)
+        return found
+    if in_discord:
+        # A server's one bot can be recording someone else's campaign.
+        found |= set(
+            await db.scalars(
+                select(Session.id)
+                .join(Campaign, Campaign.id == Session.campaign_id)
+                .where(owned, Session.id.in_(in_discord))
+            )
+        )
+    return found
+
+
 async def turn(
     db: AsyncSession, campaign: Campaign, on: bool, *, actor_id: uuid.UUID
 ) -> None:
