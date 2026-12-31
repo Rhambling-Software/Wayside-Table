@@ -10,7 +10,7 @@ import logging
 import re as _re
 
 from app.retention import AUDIO_DELETION_WARNING_LEAD_DAYS
-from app.services import campaign_service
+from app.services import campaign_service, deletion_record
 from app.services.bot_post_facts import session_facts
 from app.services.bot_pubsub import session_url_extra
 from app.tasks.celery_app import celery_app
@@ -1248,6 +1248,38 @@ async def _prune_generation_results_async() -> None:
 
 # ── Scheduled database backup ──────────────────────────────────────────────────
 
+
+@celery_app.task(
+    name="app.tasks.cleanup_tasks.ship_deletions",
+    autoretry_for=(Exception,),
+    max_retries=8,
+    retry_backoff=60,
+    retry_backoff_max=3600,
+)
+def ship_deletions() -> None:
+    """Send the list of what people deleted off-site now, if that is on (#1866).
+    The nightly backup sends it too."""
+    import asyncio
+
+    from app.config import settings
+    from app.database import task_session
+    from app.services.backup_offsite_service import ship_to_remote
+    from app.services.settings_service import get_backup_config
+
+    async def _remote() -> str:
+        async with task_session() as db:
+            return (await get_backup_config(db)).remote
+
+    remote = asyncio.run(_remote())
+    if remote and deletion_record.folder().is_dir():
+        ship_to_remote(
+            [deletion_record.folder()],
+            remote,
+            timeout=300,
+            config_path=settings.rclone_config_path or None,
+        )
+
+
 #: What retention may prune: a glob to find candidates and the exact name this
 #: task gives the files it writes (``%Y%m%dT%H%M%SZ``). Anything else in the
 #: directory — ``make backup-now``'s ``questboard_manual_*.dump`` above all —
@@ -1412,6 +1444,8 @@ async def _run_backup_async(*, force: bool = False) -> None:
                     old.unlink(missing_ok=True)
                 kept_files += [p for p in existing[-keep:] if p not in artefacts]
 
+            deletion_record.prune(datetime.now(timezone.utc))
+
             # Ship off-host. A failure here fails the whole backup, even though
             # pg_dump succeeded: a dump that exists only on the machine it is
             # backing up is exactly the state #414 exists to stop recording as
@@ -1428,8 +1462,9 @@ async def _run_backup_async(*, force: bool = False) -> None:
             if config.remote:
                 from app.services.backup_offsite_service import ship_to_remote
 
+                deleted = deletion_record.folder()
                 log.remote_destination = ship_to_remote(
-                    artefacts + kept_files,
+                    artefacts + kept_files + ([deleted] if deleted.is_dir() else []),
                     config.remote,
                     config_path=settings.rclone_config_path or None,
                 )

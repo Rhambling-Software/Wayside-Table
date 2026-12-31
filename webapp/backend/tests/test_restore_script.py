@@ -115,6 +115,15 @@ def test_the_database_that_was_live_is_kept_and_named(restore):
     assert f'dropdb -U "$POSTGRES_USER" {kept}' in result.stdout
 
 
+def test_it_says_how_to_delete_again_what_people_deleted(restore, tmp_path):
+    dump = tmp_path / "questboard_manual_20261230T021500Z.dump"
+    dump.write_bytes(b"PGDMP")
+    result, _ = restore(FILE=str(dump))
+
+    assert result.returncode == 0, result.stderr
+    assert "delete_again --since 20261230T021500Z\n" in result.stdout
+
+
 def test_an_empty_database_on_a_new_host_is_not_kept(restore):
     result, calls = restore(LIVE_TABLES="0")
 

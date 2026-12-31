@@ -8,6 +8,7 @@ Usage (from the project root):
     docker compose exec backend python -m app.cli sign_in_code --email user@example.com
     docker compose exec backend python -m app.cli db_preflight
     docker compose exec backend python -m app.cli backup_now
+    docker compose run --rm worker python -m app.cli delete_again --since 20261231T020000Z
     docker compose exec backend python -m app.cli refill_facets [--system pf2e]
 
 Or via make:
@@ -160,6 +161,43 @@ async def _backup_now(destination_subpath: str = "") -> None:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
     print(f"Backup written to {dest_path} ({size} bytes).")
+
+
+async def _delete_again(stamp: str) -> None:
+    """After a restore: delete again what people deleted since the backup (#1866)."""
+    from app.database import AsyncSessionLocal
+    from app.services import deletion_record
+
+    try:
+        moment = datetime.strptime(stamp, deletion_record.STAMP)
+    except ValueError:
+        print(
+            "ERROR: --since is the time in the backup's name, like 20261231T020000Z.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    folder = deletion_record.folder()
+    if not folder.is_dir():
+        print(
+            f"ERROR: there is no {folder}. Copy the deleted_*.json files from your "
+            "off-site backups into it, then run this again. If nobody has deleted "
+            "anything since this server had this release, there are none.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    try:
+        async with AsyncSessionLocal() as db:
+            done, left = await deletion_record.delete_again(
+                db, moment.replace(tzinfo=timezone.utc)
+            )
+    except ValueError as exc:
+        print(f"ERROR: {exc}. Nothing was deleted.", file=sys.stderr)
+        sys.exit(1)
+    print(f"Deleted again, or already gone: {done}.")
+    for problem in left:
+        print(f"NOT DELETED: {problem}", file=sys.stderr)
+    if left:
+        sys.exit(1)
 
 
 async def _audit_grant(db, user) -> None:
@@ -480,6 +518,13 @@ def main() -> None:
         "--system", default=None, help="Only this game system key (e.g. pf2e)"
     )
 
+    again_parser = subparsers.add_parser(
+        "delete_again",
+        help="After a restore: delete again what people deleted since the backup",
+    )
+    again_parser.add_argument(
+        "--since", required=True, help="The time in the backup's name"
+    )
     backup_parser = subparsers.add_parser(
         "backup_now",
         help="Write an immediate pg_dump snapshot under /app/backups",
@@ -520,6 +565,8 @@ def main() -> None:
         asyncio.run(_refill_facets(args.system))
     elif args.command == "backup_now":
         asyncio.run(_backup_now(args.destination_subpath))
+    elif args.command == "delete_again":
+        asyncio.run(_delete_again(args.since))
 
 
 if __name__ == "__main__":

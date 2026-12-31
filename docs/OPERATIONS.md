@@ -2097,7 +2097,27 @@ repository root, with `db` running:
    Use the release the backup came from, or a later one. An earlier release
    doesn't know the backup's schema and the script refuses.
 
-3. **Start back up:**
+3. **Delete again what people had asked to delete.** The backup still has every
+   account that was deleted, and every member's recordings that were erased, after
+   it was made. Wayside Table writes each of those to a file of its own in
+   `backups/deletions/`, with ids and no names, and sends it off-site at once if
+   off-site copies are on. On a **new host**, first copy the `deleted_*.json` files
+   from your off-site backups into `backups/deletions/`.
+
+   ```bash
+   docker compose up -d db redis migrate
+   docker compose run --rm worker python -m app.cli delete_again --since YYYYMMDDTHHMMSSZ
+   ```
+
+   The time is the one in the backup's name; `make restore` prints the whole
+   command. It says what it couldn't delete, such as an account that owns a
+   campaign in the backup, and can be run again. If you also restore the
+   recordings or the uploaded files, do that before this step.
+
+   It covers accounts and members' recordings. Campaigns and pages that someone
+   moved to the trash after the backup are back, and have to be deleted again by hand.
+
+4. **Start back up:**
 
    ```bash
    docker compose up -d          # db → redis → migrate → backend/worker/beat → bot
@@ -2106,7 +2126,7 @@ repository root, with `db` running:
    The one-shot `migrate` service runs `alembic upgrade head` before the app
    services start, so an older backup is brought up to this release.
 
-4. **Verify:**
+5. **Verify:**
 
    ```bash
    # Alembic revision matches the code's head (no pending/necessary migration):

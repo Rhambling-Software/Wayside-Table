@@ -13,6 +13,7 @@ REGISTERED = """
 addon_tasks.deliver_events
 canary_tasks.provider_canary
 cleanup_tasks.check_server_load
+cleanup_tasks.ship_deletions
 content_pack_tasks.import_content_pack
 content_pack_tasks.refill_facets
 content_pack_tasks.sweep_stuck_imports

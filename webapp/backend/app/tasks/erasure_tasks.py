@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import logging
 import re as _re
 
-from app.services import member_erasure
+from app.services import deletion_record, member_erasure
 from app.tasks.celery_app import celery_app
 
 
@@ -528,6 +528,11 @@ def erase_member_recordings(
                 foundry_user_ids=foundry_user_ids,
                 speaker_names=speaker_names,
                 discord_user_id=discord_user_id,
+            )
+            await deletion_record.note(
+                deletion_record.RECORDINGS,
+                campaign_id=_uuid.UUID(campaign_id),
+                user_id=_uuid.UUID(member_user_id),
             )
             await _tell(db, complete=not result["left_behind"])
 

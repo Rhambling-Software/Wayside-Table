@@ -142,7 +142,11 @@ main() {
         printf 'What was live is kept as the database %s. When you no longer need it:\n' "$kept"
         printf "  %s exec db sh -c 'dropdb -U \"\$POSTGRES_USER\" %s'\n" "$COMPOSE" "$kept"
     fi
-    printf 'Start the app with: %s up -d\n' "$COMPOSE"
+    made=$(basename "$FILE" | sed -n 's/.*_\([0-9]\{8\}T[0-9]\{6\}Z\)\.dump$/\1/p')
+    printf 'The backup still has what people deleted after it was made. Delete it again before anyone signs in:\n'
+    printf '  %s up -d db redis migrate\n' "$COMPOSE"
+    printf '  %s run --rm worker python -m app.cli delete_again --since %s\n' "$COMPOSE" "${made:-YYYYMMDDTHHMMSSZ}"
+    printf 'Then start the app with: %s up -d\n' "$COMPOSE"
     printf 'Rolling back a release? Check out the earlier one first.\n'
 }
 

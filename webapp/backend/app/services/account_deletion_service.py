@@ -69,7 +69,7 @@ from app.models.user import (
 from app.models.user_availability import UserAbsence, UserWeeklyAvailability
 from app.models.user_passkey import UserPasskey
 from app.models.vote import Vote
-from app.services import audit_service
+from app.services import audit_service, deletion_record
 
 
 class CampaignOwnerError(Exception):
@@ -268,9 +268,11 @@ async def _repoint_column(
 
 
 async def delete_user_account(
-    db: AsyncSession, user: User, *, actor_id: uuid.UUID
+    db: AsyncSession, user: User, *, actor_id: uuid.UUID, again: bool = False
 ) -> dict:
     """Delete ``user`` and its data in one transaction; return anonymization counts.
+
+    *again*: it was deleted before, and a restored backup brought it back (#1866).
 
     Raises:
         SystemUserDeletionError: if ``user`` is the reserved tombstone/system user.
@@ -567,4 +569,6 @@ async def delete_user_account(
     )
 
     await db.commit()
+    if not again:
+        await deletion_record.note(deletion_record.ACCOUNT, user_id=uid)
     return counts
