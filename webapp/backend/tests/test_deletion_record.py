@@ -22,6 +22,12 @@ def backups(tmp_path, monkeypatch):
         yield queued
 
 
+@pytest.fixture
+def no_rollback(db, monkeypatch):
+    """The test's session is one transaction: a rollback would undo its setup."""
+    monkeypatch.setattr(db, "rollback", AsyncMock())
+
+
 def written() -> list[dict]:
     return [json.loads(p.read_text()) for p in deletion_record.folder().iterdir()]
 
@@ -55,18 +61,20 @@ async def test_a_deleted_account_is_written_down_and_deleted_again(
 
 
 async def test_what_cant_be_deleted_is_said_and_the_rest_goes_on(
-    db, campaign, gm_user, player_user, backups
+    db, campaign, gm_user, player_user, backups, no_rollback
 ):
     await deletion_record.note("account", user_id=campaign.owner_id)
     await deletion_record.note("something", user_id=player_user.id)
     await deletion_record.note("account", user_id=player_user.id)
     gone, owner = player_user.id, campaign.owner_id
     await db.commit()
+    assert await db.get(User, gone) is not None
     done, left = await deletion_record.delete_again(db, LONG_AGO)
     assert done == 1
+    assert await db.get(User, owner) is not None
     assert await db.get(User, gone) is None
     assert len(left) == 2
-    assert f"account (user_id {owner}): " in left[0]
+    assert f"account (user_id {owner}): " in " ".join(left)
 
 
 async def test_erased_recordings_are_erased_again(db, campaign, player_user, backups):
@@ -86,6 +94,43 @@ async def test_erased_recordings_are_erased_again(db, campaign, player_user, bac
         erase.return_value = {"left_behind": True}
         done, [left] = await deletion_record.delete_again(db, LONG_AGO)
     assert done == 0 and "may be left" in left
+
+
+async def test_recordings_go_before_the_account_they_are_found_through(
+    db, campaign, player_user, backups, no_rollback
+):
+    """The account was deleted while the erasure was still running, so its entry
+    is the older one."""
+    gone = player_user.id
+    await deletion_record.note("account", user_id=gone)
+    await deletion_record.note(
+        "recordings", campaign_id=campaign.id, user_id=gone, discord_user_id="42"
+    )
+    await db.commit()
+    names = AsyncMock(return_value=(set(), None))
+    erase = AsyncMock(side_effect=RuntimeError("no disk"))
+    with (
+        patch.object(erasure_tasks, "member_speaker_identity", names),
+        patch.object(erasure_tasks, "run_member_erasure", erase),
+    ):
+        done, left = await deletion_record.delete_again(db, LONG_AGO)
+        assert done == 0 and len(left) == 2
+        assert "stays until their recordings are erased" in left[1]
+        assert await db.get(User, gone) is not None
+
+        erase.side_effect = None
+        erase.return_value = {"left_behind": False}
+        assert await deletion_record.delete_again(db, LONG_AGO) == (2, [])
+        assert erase.await_args.kwargs["discord_user_id"] == "42"
+    assert await db.get(User, gone) is None
+
+
+async def test_recordings_of_nobody_known_are_said(db, campaign, backups):
+    await deletion_record.note(
+        "recordings", campaign_id=campaign.id, user_id=uuid.uuid4()
+    )
+    done, [left] = await deletion_record.delete_again(db, LONG_AGO)
+    assert done == 0 and "can't tell which recordings" in left
 
 
 async def test_a_file_that_cant_be_read_stops_it_first(db, player_user, backups):

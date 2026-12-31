@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
@@ -36,11 +37,15 @@ def folder() -> Path:
     return get_backup_root() / "deletions"
 
 
-async def note(kind: str, **ids: uuid.UUID) -> None:
+async def note(kind: str, **ids: uuid.UUID | str | list[str] | None) -> None:
     """Write one down, after it is saved. Never raises: it has been deleted."""
     now = datetime.now(timezone.utc)
     entry = {"at": now.isoformat(), "kind": kind}
-    entry |= {key: str(value) for key, value in ids.items()}
+    entry |= {
+        key: value if isinstance(value, list) else str(value)
+        for key, value in ids.items()
+        if value
+    }
     try:
         folder().mkdir(parents=True, exist_ok=True)
         path = folder() / f"deleted_{now.strftime(STAMP)}_{uuid.uuid4().hex}.json"
@@ -78,25 +83,30 @@ def prune(now: datetime) -> None:
 
 async def delete_again(db: AsyncSession, moment: datetime) -> tuple[int, list[str]]:
     """Do each deletion after *moment* again. Returns how many are now done, and
-    a sentence for each that isn't."""
-    done, left = 0, []
-    for entry in since(moment):
+    a sentence for each that isn't.
+
+    Recordings first: whose they are is found through the account. An account
+    whose recordings failed stays, so that running this again can find them."""
+    done, left, failed = 0, [], set()
+    for entry in sorted(since(moment), key=lambda entry: entry["kind"] == ACCOUNT):
         again = {ACCOUNT: _account, RECORDINGS: _recordings}.get(entry["kind"])
         try:
-            problem = (
-                await again(db, entry)
-                if again
-                else f"This release doesn't know the kind {entry['kind']}."
-            )
+            if again is None:
+                problem = f"This release doesn't know the kind {entry['kind']}."
+            elif entry["kind"] == ACCOUNT and entry["user_id"] in failed:
+                problem = "It stays until their recordings are erased."
+            else:
+                problem = await again(db, entry)
         except Exception as exc:  # noqa: BLE001 - the others still have to go
             await db.rollback()
             logger.exception("Could not delete again")
             problem = f"{type(exc).__name__}. See the log above."
+            failed.add(entry.get("user_id"))
         if problem:
             ids = ", ".join(
                 f"{key} {value}"
                 for key, value in entry.items()
-                if key not in ("at", "kind")
+                if key in ("campaign_id", "user_id")
             )
             left.append(f"{entry['kind']} ({ids}): {problem}")
         else:
@@ -130,15 +140,39 @@ async def _account(db: AsyncSession, entry: dict) -> str | None:
 
 
 async def _recordings(db: AsyncSession, entry: dict) -> str | None:
+    from app.models.audit_log import AuditLog
+    from app.models.user import User
     from app.services.foundry_members import member_foundry_user_ids
     from app.tasks import erasure_tasks
 
     about = (db, uuid.UUID(entry["campaign_id"]), uuid.UUID(entry["user_id"]))
     names, discord_user_id = await erasure_tasks.member_speaker_identity(*about)
+    # A link made after the backup is only in the entry.
+    discord_user_id = discord_user_id or entry.get("discord_user_id")
+    if not discord_user_id and await db.get(User, about[2]) is None:
+        # Gone, by an earlier run of this or before the backup.
+        erased = await db.scalar(
+            select(AuditLog.id)
+            .where(
+                AuditLog.event == "member.recordings_erased",
+                AuditLog.campaign_id == about[1],
+                AuditLog.target_id == entry["user_id"],
+            )
+            .limit(1)
+        )
+        if erased is None:
+            return (
+                "Their account is gone, so Wayside Table can't tell which recordings "
+                "are theirs. Look through this campaign's sessions."
+            )
+        return None
+    actors = await erasure_tasks.member_foundry_actor_ids(*about)
+    users = await member_foundry_user_ids(*about)
     result = await erasure_tasks.run_member_erasure(
         *about,
-        foundry_actor_ids=await erasure_tasks.member_foundry_actor_ids(*about) or None,
-        foundry_user_ids=await member_foundry_user_ids(*about) or None,
+        foundry_actor_ids=sorted({*actors, *entry.get("foundry_actor_ids", ())})
+        or None,
+        foundry_user_ids=sorted({*users, *entry.get("foundry_user_ids", ())}) or None,
         speaker_names=sorted(names) or None,
         discord_user_id=discord_user_id,
     )

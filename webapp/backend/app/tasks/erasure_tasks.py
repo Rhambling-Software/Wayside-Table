@@ -533,6 +533,9 @@ def erase_member_recordings(
                 deletion_record.RECORDINGS,
                 campaign_id=_uuid.UUID(campaign_id),
                 user_id=_uuid.UUID(member_user_id),
+                foundry_actor_ids=foundry_actor_ids,
+                foundry_user_ids=foundry_user_ids,
+                discord_user_id=discord_user_id,
             )
             await _tell(db, complete=not result["left_behind"])
 
