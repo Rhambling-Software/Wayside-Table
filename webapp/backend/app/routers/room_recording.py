@@ -163,15 +163,16 @@ async def create_part(
     # A recording that has begun is always finished (D420): sound arrived within
     # the last day, and before the campaign became read-only if it is.
     begun = [
-        p.created_at
+        p
         for p in parts
         if p.bytes_received
         and p.created_at > datetime.now(timezone.utc) - timedelta(days=1)
     ]
     read_only = await campaign_access.read_only_since(db, session.campaign_id)
-    if read_only and not any(at < read_only for at in begun):
+    if read_only and not any(p.created_at < read_only for p in begun):
         await campaign_access.refuse(db, session.campaign_id)
-    if not begun:
+    # A file that was sent first says nothing about recording now.
+    if not any(p.kind == "mic" or body.kind == "file" for p in begun):
         await ai_use.recording_start(
             db,
             session.campaign_id,

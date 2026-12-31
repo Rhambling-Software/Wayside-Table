@@ -365,6 +365,37 @@ async def test_a_recording_in_the_room_is_asked_about_once(
     assert asked[-1].live is False
 
 
+async def test_a_file_sent_first_doesnt_let_the_microphone_in(
+    gm_client, confirmed_session, db, asked, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("app.config.settings.audio_temp_dir", str(tmp_path))
+    confirmed_session.status = SessionStatus.in_progress
+    db.add(
+        RoomRecordingPart(
+            session_id=confirmed_session.id,
+            seq=1,
+            kind="file",
+            content_type="audio/mpeg",
+            bytes_received=9,
+            closed_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+    base = f"/api/sessions/{confirmed_session.id}/room-recording/parts"
+    asked.answer = NO
+    mic = {"kind": "mic", "content_type": "audio/webm;codecs=opus"}
+    refused(await gm_client.post(base, json=mic))
+    assert [q.live for q in asked] == [True]
+    another = {
+        "kind": "file",
+        "content_type": "audio/mpeg",
+        "filename": "b.mp3",
+        "size": 9,
+    }
+    assert (await gm_client.post(base, json=another)).status_code == 201
+    assert len(asked) == 1
+
+
 async def test_testing_the_bot(gm_client, campaign, db, asked):
     await _bot_ready(db, campaign)
     bot = _bot_answers(200, {"started": True, "voice_channel": "Tavern"})
