@@ -34,6 +34,27 @@
       "added": "2026-11-11",
       "review_by": "2027-02-11",
       "reason": "Build-time tooling only (dev dependency, never in the shipped bundle; npm audit --omit=dev is clean). Used by eslint, eslint-plugin-jsx-a11y and workbox-build with glob patterns from our own config files only. The denial of service needs attacker-chosen patterns. npm audit fix reaches no fixed version without a breaking upgrade of the tools."
+    },
+    {
+      "id": "GHSA-c859-jr93-m5j4",
+      "package": "minimatch",
+      "added": "2026-12-31",
+      "review_by": "2027-03-31",
+      "reason": "Build-time tooling only (dev dependency, never in the shipped bundle; npm audit --omit=dev is clean). The copy left is glob's own, under workbox-build. The fault is in minimatch.escape(), given text an attacker chose; here glob only matches the patterns in our own vite config. npm audit fix reaches no fixed version: workbox-build, at its newest release, still asks for glob 11."
+    },
+    {
+      "id": "GHSA-ph72-6qx5-m2gq",
+      "package": "glob",
+      "added": "2026-12-31",
+      "review_by": "2027-03-31",
+      "reason": "Build-time tooling only (dev dependency, never in the shipped bundle; npm audit --omit=dev is clean). The fault needs includeChildMatches:false on a tree whose directory names an attacker chose. workbox-build does not set it, and the tree is our own build output. npm audit fix reaches no fixed version: workbox-build, at its newest release, still asks for glob 11."
+    },
+    {
+      "id": "GHSA-w4g8-mp59-hhc3",
+      "package": "glob",
+      "added": "2026-12-31",
+      "review_by": "2027-03-31",
+      "reason": "Build-time tooling only (dev dependency, never in the shipped bundle; npm audit --omit=dev is clean). The fault is a pattern getting past an ignore rule that was meant to keep files secret. workbox-build lists our own build output with our own patterns, and everything in it is published anyway. npm audit fix reaches no fixed version: workbox-build, at its newest release, still asks for glob 11."
     }
   ]
 }
