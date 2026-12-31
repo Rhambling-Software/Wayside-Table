@@ -22,7 +22,8 @@ from app.addons.loader import Addon
 from app.addons.notices import Notice, Place
 from app.addons.pages import Page, Pages
 from app.addons.policy import Action, Question, Refuse
-from app.database import task_session as session
+from app.addons.sessions import session
+from app.auth.limits import ADDON as limited
 from app.services.campaign_access import clear_read_only, set_read_only
 
 __all__ = [
@@ -44,6 +45,7 @@ __all__ = [
     "clear_read_only",
     "find_accounts",
     "send_email",
+    "limited",
     "session",
     "set_read_only",
     "stored_bytes",

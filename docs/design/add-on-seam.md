@@ -134,7 +134,7 @@ read-only ends, a GM is warned again before a recording that was due is deleted.
 | Event | When |
 |---|---|
 | `campaign.created`, `.archived`, `.unarchived`, `.trashed`, `.untrashed`, `.deleted`, `.owner_changed` | After each |
-| `usage.recorded` | A `session_usage` row was written. `recording_seconds` is how long the session ran; its audio figures add up every speaker. `by_administrator` says that an administrator started a recording's run |
+| `usage.recorded` | A `session_usage` row was written. `recording_seconds` is how long the session ran; its audio figures add up every speaker. `by_administrator` says that an administrator started a recording's run. `owner_id` is whose campaign it was when a recording's run began, so an owner who takes over during it doesn't pay for it. `transcript_saved` says that a run that failed kept its transcript |
 | `account.created`, `account.deleted` | After each |
 
 Events are written to an `addon_events` table in the same transaction as the

@@ -83,6 +83,7 @@ from typing import Protocol, runtime_checkable
 
 import httpx
 
+from app import ai_gate
 from app.services.guarded_http import AddressRefused, ai_client
 from app.providers.errors import (
     ProviderError,
@@ -1144,6 +1145,7 @@ async def transcribe_to_completion(
     # ``diarize`` is passed only when asked for, so an adapter that has no such
     # parameter is called exactly as before (#1541).
     extra = {"diarize": True} if diarize else {}
+    await ai_gate.check()
     job = await provider.submit(
         track_id=track_id,
         audio_path=audio_path,
@@ -1156,6 +1158,7 @@ async def transcribe_to_completion(
 
     try:
         for _ in range(max_polls):
+            await ai_gate.check()
             result = await provider.poll(job)
             if result is not None:
                 return result

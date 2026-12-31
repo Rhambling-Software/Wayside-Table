@@ -431,6 +431,7 @@ async def trigger_workbench_prefetch(
 @router.post(
     "/{campaign_id}/workbench/{tool_id}/draw",
     response_model=WorkbenchDrawResponse,
+    dependencies=[AI],
 )
 async def draw_workbench_item(
     campaign_id: uuid.UUID,

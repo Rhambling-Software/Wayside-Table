@@ -17,6 +17,7 @@ import uuid
 
 import httpx
 
+from app import ai_gate
 from app.services import ai_use, recording_runs
 from app.tasks.celery_app import celery_app
 
@@ -135,6 +136,7 @@ async def _run_process_room_audio(
         provider_slots.current_session_id.set(session_id_str)
         lease = None
         try:
+            ai_gate.working_for(session.campaign_id)
             whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
             asr_identity = resolve_asr_identity(whisper_cfg)
             await ai_use.ask(

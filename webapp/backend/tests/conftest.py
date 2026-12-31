@@ -1003,9 +1003,14 @@ class FakeRedis:
         self.ttls[key] = seconds
         return True
 
-    async def set(self, key, value):
+    async def set(self, key, value, ex=None):
         self.values[key] = value.encode() if isinstance(value, str) else value
+        if ex:
+            self.ttls[key] = ex
         return True
+
+    async def delete(self, key):
+        return self.values.pop(key, None) is not None
 
     async def get(self, key):
         return self.values.get(key)
@@ -1030,6 +1035,7 @@ def fake_redis(monkeypatch) -> FakeRedis:
     monkeypatch.setattr("app.routers.stored_files.redis_pool", pool)
     monkeypatch.setattr("app.services.poll_heartbeat.redis_pool", pool)
     monkeypatch.setattr("app.services.ask_limit.redis_pool", pool)
+    monkeypatch.setattr("app.ai_gate.redis_pool", pool)
     return fake
 
 

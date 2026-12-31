@@ -1,0 +1,1 @@
+- **[webapp] Administrators no longer see players’ names or session titles in recording problems.** An administrator also can’t restart AI work in a campaign that is in the trash.

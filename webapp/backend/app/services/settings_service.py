@@ -1307,6 +1307,7 @@ async def get_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig | None
     """
     if await ai_is_off(db, campaign_id):
         return None
+    whose = str(campaign_id) if campaign_id else None
     row = await _campaign_override(db, campaign_id, "llm")
     if row is not None:
         from app.services import campaign_ai_service
@@ -1328,6 +1329,7 @@ async def get_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig | None
             ),
             provider=str(row.llm_provider or ""),
             campaign_address=True,
+            campaign_id=whose,
         )
 
     value = await get_setting(db, KEY_LLM)
@@ -1345,6 +1347,7 @@ async def get_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig | None
         model=model,
         context_tokens=resolve_context_tokens(value.get("context_tokens"), model),
         provider=str(value.get("provider", "") or ""),
+        campaign_id=whose,
     )
 
 

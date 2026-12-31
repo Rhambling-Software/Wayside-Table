@@ -1,0 +1,1 @@
+- **[webapp] Turning AI off now also stops work that is already running.** Before, a recording that was being transcribed or summarized went on being sent to the AI until it was done, and only then was thrown away.

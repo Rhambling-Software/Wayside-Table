@@ -15,6 +15,7 @@ from sqlalchemy import select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_campaign_member, require_gm
+from app.auth.limits import AI
 from app.database import get_db
 from app.models.audience import AUDIENCE_TABLE
 from app.models.lore_entry import LoreEntry
@@ -1643,7 +1644,11 @@ async def restore_lore_entry(
     )
 
 
-@router.post("/{campaign_id}/lore/{entry_id}/approve", response_model=LoreEntryResponse)
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/approve",
+    response_model=LoreEntryResponse,
+    dependencies=[AI],
+)
 async def approve_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,

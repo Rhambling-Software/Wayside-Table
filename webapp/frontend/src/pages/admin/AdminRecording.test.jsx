@@ -39,7 +39,6 @@ const POLICY = {
 
 const RECORDING = (over = {}) => ({
   session_id: "s1",
-  session_title: "The duke’s secret",
   session_number: 8,
   campaign_id: "c1",
   campaign_name: "Hollow & Ash",

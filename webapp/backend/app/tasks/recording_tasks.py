@@ -8,6 +8,7 @@ import logging
 
 import httpx
 
+from app import ai_gate
 from app.services import ai_use
 from app.services import campaign_service, member_erasure, post_session_tasks as pst
 from app.services import recording_runs
@@ -375,6 +376,8 @@ def process_audio(
         usage_llm_model: str | None = None
         usage_llm_host: str | None = None
         usage_own_keys = {"asr_own_keys": False, "llm_own_keys": False}
+        usage_owner_id = None
+        usage_transcript_saved = False
 
         async def _record_usage(status: str) -> None:
             """Write this run's usage row. Never raises — see usage_service."""
@@ -409,6 +412,8 @@ def process_audio(
                 llm_model=usage_llm_model,
                 llm_endpoint_host=usage_llm_host,
                 **usage_own_keys,
+                owner_id=usage_owner_id,
+                transcript_saved=usage_transcript_saved,
             )
 
         async with task_session() as db:
@@ -634,6 +639,7 @@ def process_audio(
                 # Before it waits for a turn, and also for a run whose transcript is
                 # made: with AI features off, nothing more is sent (#1857).
                 await ai_use.refuse_if_off(db, session.campaign_id)
+                ai_gate.working_for(session.campaign_id)
                 whisper_cfg = await get_whisper_config(
                     db, campaign_id=session.campaign_id
                 )
@@ -657,6 +663,7 @@ def process_audio(
                     usage_llm_host,
                 ) = resolve_llm_identity(llm_cfg)
                 usage_own_keys.update(own_keys(whisper_cfg, llm_cfg))
+                usage_owner_id = await ai_use.owner_of(db, session.campaign_id)
 
                 # ── Wait for a turn on the transcriber (#356) ─────────────────────
                 #
@@ -1225,6 +1232,7 @@ def process_audio(
                         findings=findings,
                     )
                 await db.commit()
+                usage_transcript_saved = True
 
                 await _publish(
                     transcript=transcript,

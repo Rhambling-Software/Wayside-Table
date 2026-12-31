@@ -217,6 +217,7 @@ def worker(engine, monkeypatch, tmp_path):
     asyncio.run(_make())
     seam.update(
         id=str(ids["session"]),
+        owner_id=str(ids["user"]),
         notices=notices,
         task_session=_task_session,
         read=lambda: asyncio.run(_read()),
@@ -263,6 +264,23 @@ def test_an_llm_blip_does_not_transcribe_again_or_cry_failure(worker, monkeypatc
     process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
     assert len(runs) == 1
     assert worker["notices"] == [FAILED]
+
+
+def test_an_addon_hears_that_a_failed_run_kept_its_transcript(worker, monkeypatch):
+    """Its transcription was paid for, and the GMs have it."""
+    from app.services import summary_writer, usage_service
+    from app.tasks.recording_tasks import process_audio
+
+    used = AsyncMock()
+    monkeypatch.setattr(usage_service, "record_session_usage", used)
+    _count_asr(monkeypatch)
+    monkeypatch.setattr(
+        summary_writer, "summarise", AsyncMock(side_effect=RuntimeError("no memory"))
+    )
+    process_audio.apply(args=(worker["id"], "/audio/session", "", "", 300))
+    told = used.await_args.kwargs
+    assert told["status"] == "failed" and told["transcript_saved"]
+    assert str(told["owner_id"]) == worker["owner_id"]
 
 
 def test_a_retry_keeps_the_edit_a_gm_made_meanwhile(worker, monkeypatch):

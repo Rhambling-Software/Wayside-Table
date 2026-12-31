@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import ai_gate
 from app.models.campaign import Campaign
 from app.models.notification import NotificationKind
 from app.models.room_recording import RoomRecordingPart
@@ -105,6 +106,7 @@ async def turn(
         campaign_id=campaign.id,
     )
     await db.commit()
+    await ai_gate.mark(campaign.id, on)
     for session_id in stopped:
         try:
             await provider_slots.clear_session_wait(str(session_id))
@@ -113,8 +115,9 @@ async def turn(
 
 
 async def _stop_work(db: AsyncSession, campaign_id: uuid.UUID) -> list[uuid.UUID]:
-    """Cancel what is waiting. A recording's run finds out before it saves
-    anything (``recording_runs.check``); every other job asks before it starts.
+    """Cancel what is waiting. Every job asks before it starts, one at work can
+    send nothing more (``ai_gate``), and a recording's run saves nothing more
+    (``recording_runs.check``).
     The recording stays, so a GM can process it once AI is on again."""
     stopped = await db.scalars(
         update(Session)

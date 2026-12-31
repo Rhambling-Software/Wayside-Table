@@ -203,10 +203,19 @@ class AssemblyAiProvider:
             )
             self._raise_for_status(sent)
             body["audio_url"] = sent.json()["upload_url"]
-            asked = await client.post(
-                self._url("transcript"), headers=self._headers(), json=body
-            )
-        self._raise_for_status(asked)
+            try:
+                asked = await client.post(
+                    self._url("transcript"), headers=self._headers(), json=body
+                )
+                self._raise_for_status(asked)
+            except Exception:
+                # A file that no transcript was made from can't be deleted.
+                log.error(
+                    "AssemblyAI has a file of track %r that wasn't used, and it can't "
+                    "be deleted from here.",
+                    track_id,
+                )
+                raise
         return AsrJob(
             track_id=track_id,
             provider=self.capabilities.name,

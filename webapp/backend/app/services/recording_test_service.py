@@ -30,6 +30,7 @@ from pathlib import Path
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import ai_gate
 from app.addons import policy
 from app.services import ai_use
 from app.models.campaign import CampaignMember, MemberRole
@@ -595,6 +596,7 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
 
         try:
             await ai_use.refuse_if_off(db, campaign_id)
+            ai_gate.working_for(campaign_id)
         except ai_use.AiOff as exc:
             raise _Failed(TEST_TRANSCRIBING, str(exc)) from exc
         whisper_cfg = await get_whisper_config(db, campaign_id=campaign_id)

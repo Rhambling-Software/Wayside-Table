@@ -33,7 +33,6 @@ Usage: mount the router in main.py like any other router.
 
 import asyncio
 import logging
-import re
 import secrets
 import time
 from collections.abc import Iterator
@@ -225,14 +224,19 @@ async def _shared_metrics() -> bytes:
     return generate_latest(registry)
 
 
-_UUID = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
-)
-
-
-def _normalize_path(path: str) -> str:
-    """Replace UUID segments with {id} to keep cardinality low."""
-    return _UUID.sub("{id}", path)
+def _route_path(scope: Scope) -> str:
+    """The path with its route's names in place of what was asked for. An invite's
+    code, or anything else in it, would be a label of its own, kept for good."""
+    route = getattr(scope.get("route"), "path", None)
+    if route is None:
+        return "unmatched"
+    parts = scope["path"].split("/")
+    for name, value in reversed(scope.get("path_params", {}).items()):
+        at = next((n for n in reversed(range(len(parts))) if parts[n] == value), None)
+        if at is None:
+            return route  # without its router's prefix, but never a value
+        parts[at] = f"{{{name}}}"
+    return "/".join(parts)
 
 
 # ── Middleware ─────────────────────────────────────────────────────────────────
@@ -266,10 +270,7 @@ class PrometheusMiddleware:
     @staticmethod
     def _count(scope: Scope, status_code: int, duration: float) -> None:
         method = scope["method"]
-        path = _normalize_path(scope["path"])
-        # No route matched: the path is whatever the caller typed.
-        if status_code in (404, 405) and "endpoint" not in scope:
-            path = "unmatched"
+        path = _route_path(scope)
         http_requests_total.labels(
             method=method, path=path, status_code=str(status_code)
         ).inc()

@@ -226,6 +226,8 @@ async def record_session_usage(
     llm_endpoint_host: str | None = None,
     asr_own_keys: bool = False,
     llm_own_keys: bool = False,
+    owner_id: uuid.UUID | None = None,
+    transcript_saved: bool = False,
 ) -> SessionUsage | None:
     """Write one row describing what a processing run consumed.
 
@@ -260,6 +262,10 @@ async def record_session_usage(
     *status* is ``succeeded`` or ``failed``. Failures are recorded because they
     cost money — transcription is the expensive half and it completes long
     before most failures do.
+
+    *owner_id* and *transcript_saved* are for an add-on only: whose campaign it
+    was when the run began, for one that takes long, and whether a transcript was
+    kept although the run failed.
 
     Never raises. Returns the row, or ``None`` if it could not be written.
     """
@@ -298,6 +304,8 @@ async def record_session_usage(
         status=status,
         by_administrator=ai_use.by_administrator.get(),
     )
+    row.began_with_owner = owner_id
+    row.transcript_saved = transcript_saved
     asr_cost, llm_cost, is_estimate, as_of = estimate_costs(
         row,
         # A meter filled in by hand has totals and no requests behind them.

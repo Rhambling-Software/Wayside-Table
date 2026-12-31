@@ -11769,8 +11769,7 @@ retention sweep will trash the audio (#872):
 | `content_approved` | Whether a GM has approved the session's summary |
 | `session_number` | The session's number, or `null`. Admin names a session by it, never by its title |
 | `can_process_again`, `can_write_summary` | Whether the two actions below would be accepted, from the row alone (#1396) |
-
-These fields are additive; existing fields are unchanged.
+| `audio_processing_error` | Why it failed, without anything people wrote and without names, as in `GET /api/admin/problems` |
 
 ---
 

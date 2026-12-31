@@ -126,10 +126,22 @@ async def test_a_recording_that_failed(admin_client, db, campaign, gm_user):
         ("This recording's folder has no audio files in it.",) * 2,
         (f"unexpected token in '{SECRET}'", support_service.SEE_THE_LOG),
         (f'{{"summary": "{SECRET}"}}', support_service.SEE_THE_LOG),
+        # The app's own sentences for the GMs, which name people.
+        (
+            "Transcription returned nothing for 1 speaker(s) who were sent: 'Wes' "
+            "(80s of speech). Refusing to build a transcript.",
+            "Someone spoke in this recording, and the transcript has nothing they "
+            "said.",
+        ),
+        (
+            "Track for 'Wes' covers 20s of a 90s recording (22%). Check the bot.",
+            "Someone's part of this recording is shorter than the recording.",
+        ),
+        ("Wayside Table couldn't read 'Wes.wav'.", support_service.SEE_THE_LOG),
     ],
 )
 def test_a_reason_is_a_sentence_or_isnt_shown(stored, shown):
-    assert support_service._reason(stored) == shown
+    assert support_service.reason(stored) == shown
 
 
 async def test_only_a_quiet_recording_is_stuck(admin_client, db, campaign, gm_user):
@@ -233,6 +245,19 @@ async def test_a_prep_tool_that_worked_since(admin_client, db, campaign):
 
 
 # ── The buttons ──────────────────────────────────────────────────────────────
+
+
+async def test_nothing_is_done_in_a_campaign_in_the_trash(
+    admin_client, db, campaign, gm_user
+):
+    session = await _session(
+        db, campaign, gm_user, audio_processing_status=AudioProcessingStatus.failed
+    )
+    campaign.deleted_at = datetime.now(timezone.utc)
+    await db.commit()
+    for action in ("audio/reprocess", "summary/rewrite", "wiki-suggestions"):
+        r, sent = await _press(admin_client, session, action)
+        assert (r.status_code, sent) == (404, []), r.text
 
 
 @pytest.mark.parametrize("state", ["ready", "failed", "stuck"])

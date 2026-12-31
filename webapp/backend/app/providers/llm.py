@@ -47,7 +47,7 @@ trusting it. See :class:`SchemaEnforcement`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
@@ -121,6 +121,10 @@ class LLMConfig:
     """Whether a GM typed the address, for their own campaign. The connection
     is then checked (``app.services.guarded_http``); an administrator's is not.
     """
+
+    campaign_id: str | None = field(default=None, compare=False)
+    """Whose work it is for, so that it stops when they turn AI off
+    (``app.ai_gate``). None for the instance's own."""
 
 
 class SchemaEnforcement(Enum):

@@ -94,6 +94,12 @@ class SessionUsage(Base):
 
     __tablename__ = "session_usage"
 
+    #: Not saved, only told to an add-on (``app/addons/events.py``): who owned the
+    #: campaign when the run began, and whether a run that failed kept its
+    #: transcript.
+    began_with_owner = None
+    transcript_saved = False
+
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )

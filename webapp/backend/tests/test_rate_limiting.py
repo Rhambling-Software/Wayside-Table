@@ -158,4 +158,4 @@ def test_what_is_limited_for_each_person():
                     has[kinds[dependency]] += 1
 
     look(app.routes)
-    assert has == {"UPLOADS": 8, "FETCHES": 3, "AI": 20, "SEARCHES": 3}
+    assert has == {"UPLOADS": 8, "FETCHES": 3, "AI": 22, "SEARCHES": 3}

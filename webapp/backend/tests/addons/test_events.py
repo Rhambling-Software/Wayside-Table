@@ -144,7 +144,9 @@ async def test_usage(db, campaign, told):
     wanted = {
         "usage_id": str(row.id),
         "campaign_id": str(campaign.id),
+        "owner_id": str(campaign.owner_id),
         "session_id": None,
+        "transcript_saved": False,
         "purpose": "wiki.draft",
         "succeeded": True,
         "llm_own_keys": True,
@@ -155,6 +157,28 @@ async def test_usage(db, campaign, told):
     }
     assert wanted.items() <= event.data.items()
     assert Decimal(event.data["llm_cost_usd"]) == row.llm_cost_usd
+
+
+async def test_a_run_belongs_to_who_owned_it_when_it_began(
+    db, campaign, player_user, told
+):
+    now = datetime.now(timezone.utc)
+    before, campaign.owner_id = campaign.owner_id, player_user.id
+    for began_with in (before, None):
+        await usage_service.record_session_usage(
+            db,
+            purpose="wiki.draft",
+            campaign_id=campaign.id,
+            started_at=now,
+            finished_at=now,
+            status="succeeded",
+            owner_id=began_with,
+            transcript_saved=began_with is not None,
+        )
+    used = [row for row in await written(db) if row.name == "usage.recorded"]
+    owners = [row.data["owner_id"] for row in used]
+    assert owners == [str(before), str(player_user.id)]
+    assert [row.data["transcript_saved"] for row in used] == [True, False]
 
 
 async def test_a_recordings_length_isnt_its_speakers_added_up(

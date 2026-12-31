@@ -138,9 +138,18 @@ def _usage_recorded(_mapper, connection, row: SessionUsage) -> None:
     data = {
         "usage_id": str(row.id),
         "campaign_id": str(row.campaign_id),
+        # Who was asked about, also if the campaign has changed hands since.
+        "owner_id": str(
+            row.began_with_owner
+            or connection.scalar(
+                select(Campaign.owner_id).where(Campaign.id == row.campaign_id)
+            )
+        ),
         "session_id": str(row.session_id) if row.session_id else None,
         "purpose": row.purpose,
         "succeeded": row.status == "succeeded",
+        # A run whose summary failed keeps its transcript.
+        "transcript_saved": row.transcript_saved,
         # Started from Admin, to help a campaign that needn't be theirs.
         "by_administrator": bool(row.by_administrator),
         "started_at": row.started_at.isoformat(),

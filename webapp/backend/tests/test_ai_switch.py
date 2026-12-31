@@ -2,6 +2,7 @@
 the campaign goes to any AI, whichever way somebody asks."""
 
 import ast
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -397,3 +398,86 @@ async def test_only_members_read_it(player_client, db, campaign, player_user):
     body = (await player_client.get(f"/api/campaigns/{campaign.id}")).json()
     assert body["ai_enabled"] is True
     assert isinstance(await db.get(Campaign, campaign.id), Campaign)
+
+
+# ── What is already at work ──────────────────────────────────────────────────
+
+
+async def _send(target):
+    from app.providers.registry import llm_provider_for
+    from app.services import llm_transport
+
+    return await llm_transport.send(
+        "Hollow Ash", target, provider=llm_provider_for(target), timeout=1
+    )
+
+
+async def test_a_job_at_work_sends_nothing_more(
+    db, campaign, gm_user, models, tmp_path
+):
+    """Its model was picked while AI was on."""
+    from app import ai_gate
+    from app.providers.asr import transcribe_to_completion
+
+    target = await settings_service.get_llm_config(db, campaign.id)
+    speech = AsyncMock()
+    speech.submit.return_value.result = None
+    speech.poll.return_value = None
+
+    async def transcribe():
+        ai_gate.working_for(campaign.id)
+        await transcribe_to_completion(
+            speech, track_id="t", audio_path=tmp_path, poll_interval=0, max_polls=1
+        )
+
+    async def nothing_is_sent():
+        speech.submit.reset_mock()
+        with patch("app.services.llm_transport.ai_client") as client:
+            with pytest.raises(ai_gate.AiTurnedOff):
+                await _send(target)
+            with pytest.raises(ai_gate.AiTurnedOff):
+                await asyncio.create_task(transcribe())
+        client.assert_not_called()
+        speech.submit.assert_not_called()
+
+    await ai_switch.turn(db, campaign, False, actor_id=gm_user.id)
+    await nothing_is_sent()
+    # The server's own work, and another campaign's, goes on.
+    await ai_gate.check()
+    await ai_gate.check(uuid.uuid4())
+    await ai_switch.turn(db, campaign, True, actor_id=gm_user.id)
+    await ai_gate.check(campaign.id)
+    with pytest.raises(RuntimeError, match="did not complete"):
+        await asyncio.create_task(transcribe())
+    speech.submit.assert_awaited_once()
+
+
+async def test_what_a_speech_service_has_is_taken_back(db, campaign, gm_user, tmp_path):
+    from app import ai_gate
+    from app.providers.asr import transcribe_to_completion
+
+    speech = AsyncMock()
+    speech.submit.return_value.result = None
+
+    async def turned_off_meanwhile(_):
+        await ai_gate.mark(campaign.id, False)
+
+    speech.poll.side_effect = turned_off_meanwhile
+    ai_gate.working_for(campaign.id)
+    with pytest.raises(ai_gate.AiTurnedOff):
+        await transcribe_to_completion(
+            speech, track_id="t", audio_path=tmp_path, poll_interval=0
+        )
+    speech.poll.assert_awaited_once()
+    speech.discard.assert_awaited_once()
+
+
+async def test_redis_being_away_stops_nothing(campaign, monkeypatch):
+    from app import ai_gate
+
+    def down():
+        raise ConnectionError
+
+    monkeypatch.setattr(ai_gate.redis_pool, "client", down)
+    await ai_gate.mark(campaign.id, False)
+    await ai_gate.check(campaign.id)

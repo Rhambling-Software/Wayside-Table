@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from app import ai_gate
 from app.providers.errors import ProviderError
 from app.providers.llm import LLMConfig, LlmProvider
 from app.providers.registry import openai_model_fields, openai_output_cap
@@ -248,8 +249,10 @@ async def send(
 
     Raises :class:`ContextWindowExceededError` when the endpoint says the prompt
     is too long, ``ProviderRateLimitError`` when it is throttling us, and
-    :class:`ProviderError` for any other refusal.
+    :class:`ProviderError` for any other refusal. ``ai_gate.AiTurnedOff`` when the
+    campaign has turned AI off since this work began.
     """
+    await ai_gate.check(target.campaign_id)
     ask = _Ask(
         prompt=prompt,
         target=target,

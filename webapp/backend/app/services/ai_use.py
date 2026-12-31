@@ -118,6 +118,13 @@ async def ask(
     )
 
 
+async def owner_of(db: AsyncSession, campaign_id: uuid.UUID) -> uuid.UUID | None:
+    """Whose campaign it is as a long run begins, for ``record_session_usage``."""
+    from app.models.campaign import Campaign
+
+    return await db.scalar(select(Campaign.owner_id).where(Campaign.id == campaign_id))
+
+
 async def _about(db: AsyncSession, session: Session, seconds: int | None) -> dict:
     return {
         "session_id": session.id,

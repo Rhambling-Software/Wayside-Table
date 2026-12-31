@@ -90,9 +90,18 @@ _NO_ANSWER = re.compile(
 #: Written as a sentence, by the app or by a service. Anything else is an
 #: exception's own text, which can quote what it choked on.
 _SENTENCE = re.compile(r"[A-Z][^\n{}<>]{5,300}[.!?]")
+#: Two of the app's own name the people in the recording, for its GMs.
+_WITHOUT_NAMES = {
+    "Transcription returned nothing for ": (
+        "Someone spoke in this recording, and the transcript has nothing they said."
+    ),
+    "Track for ": "Someone's part of this recording is shorter than the recording.",
+}
+#: Something quoted, but not an apostrophe.
+_QUOTED = re.compile(r"(?<!\w)'[^']+'(?!\w)|\"[^\"]+\"|[“‘][^”’]+[”’]")
 
 
-def _reason(stored: str | None, silent: str | None = None) -> str | None:
+def reason(stored: str | None, silent: str | None = None) -> str | None:
     """What went wrong, for someone who isn't in the campaign. *silent* is what
     to say when a service didn't answer."""
     text = (stored or "").strip()
@@ -100,7 +109,11 @@ def _reason(stored: str | None, silent: str | None = None) -> str | None:
         return silent
     if not text:
         return None
-    return text if _SENTENCE.fullmatch(text) else SEE_THE_LOG
+    for start, instead in _WITHOUT_NAMES.items():
+        if text.startswith(start):
+            return instead
+    fit = _SENTENCE.fullmatch(text) and not _QUOTED.search(text)
+    return text if fit else SEE_THE_LOG
 
 
 # ── The list ─────────────────────────────────────────────────────────────────
@@ -178,7 +191,7 @@ async def _sessions(db: AsyncSession, now: datetime) -> AsyncIterator[Problem]:
             if entry.get("status") == post_session_tasks.FAILED:
                 yield Problem(
                     kind=kind,
-                    reason=_reason(entry.get("error")),
+                    reason=reason(entry.get("error")),
                     since=datetime.fromisoformat(entry["at"]),
                     **about,
                 )
@@ -215,7 +228,7 @@ async def _recording(
         stuck=stuck,
         reason=None
         if stuck
-        else _reason(
+        else reason(
             session.audio_processing_error,
             NO_ANSWER_LLM if summary_only else NO_ANSWER_ASR,
         ),
@@ -244,7 +257,7 @@ def _new_summary(session: Session, about: dict, now: datetime) -> Problem | None
         stuck=stuck,
         reason=None
         if stuck
-        else _reason(session.summary_recompose_error, NO_ANSWER_LLM),
+        else reason(session.summary_recompose_error, NO_ANSWER_LLM),
         since=since,
         actions=["summary"] if can else [],
         for_gm=None if can else "retry",
@@ -263,7 +276,7 @@ def _suggestions(session: Session, about: dict, now: datetime) -> Problem | None
     return Problem(
         kind="wiki_suggestions",
         stuck=stuck,
-        reason=None if stuck else _reason(session.lore_generation_error, NO_ANSWER_LLM),
+        reason=None if stuck else reason(session.lore_generation_error, NO_ANSWER_LLM),
         since=since,
         actions=["wiki_suggestions"],
         **about,
@@ -289,7 +302,7 @@ async def _drafts(db: AsyncSession, now: datetime) -> AsyncIterator[Problem]:
         yield Problem(
             kind="wiki_draft",
             stuck=stuck,
-            reason=None if stuck else _reason(draft.last_error, NO_ANSWER_LLM),
+            reason=None if stuck else reason(draft.last_error, NO_ANSWER_LLM),
             since=draft.updated_at,
             for_gm="retry",
             **_of(campaign, owner),
@@ -322,7 +335,7 @@ async def _prep(db: AsyncSession, now: datetime) -> AsyncIterator[Problem]:
     for result, campaign, owner in rows:
         yield Problem(
             kind="prep",
-            reason=_reason(result.error, NO_ANSWER_LLM),
+            reason=reason(result.error, NO_ANSWER_LLM),
             since=result.created_at,
             for_gm="retry",
             **_of(campaign, owner),
@@ -339,7 +352,7 @@ async def _maps(db: AsyncSession, now: datetime) -> AsyncIterator[Problem]:
     for map_, at, campaign, owner in rows:
         yield Problem(
             kind="map",
-            reason=_reason(map_.tiles_failure_reason),
+            reason=reason(map_.tiles_failure_reason),
             since=at,
             for_gm="upload",
             **_of(campaign, owner),

@@ -137,3 +137,11 @@ async def test_an_unrouted_path_is_not_a_label_of_its_own(anon_client):
     resp = await anon_client.get("/metrics")
     assert 'path="unmatched"' in resp.text
     assert "anything-a-scanner-likes" not in resp.text
+
+
+async def test_what_a_route_was_asked_for_is_not_a_label(anon_client):
+    """An outsider could otherwise make as many labels as they like."""
+    await anon_client.get("/api/invites/a-code-somebody-made-up")
+    text = (await anon_client.get("/metrics")).text
+    assert 'path="/api/invites/{code}"' in text
+    assert "a-code-somebody-made-up" not in text

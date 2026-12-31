@@ -39,5 +39,8 @@ UPLOADS = _limit("uploads", "60/minute;1000/hour")
 FETCHES = _limit("fetches", "30/minute;300/hour")
 #: Something is written or read by AI, or a generator is run.
 AI = _limit("ai", "60/minute;600/hour")
+#: An add-on's routes that ask another company, or change something. The add-on
+#: puts it on them.
+ADDON = _limit("addon", "30/minute")
 #: Looking through a whole campaign, or for a person.
 SEARCHES = _limit("searches", "120/minute")

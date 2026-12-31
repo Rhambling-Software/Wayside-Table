@@ -35,7 +35,6 @@ from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.schemas.campaign import AdminOwnerUpdate
 from app.services import support_service
-from app.services.session_label import display_title
 from app.services.settings_service import MAX_RETENTION_DAYS, MAX_RETENTION_MONTHS
 from app.services.audio_path_service import validate_audio_path
 from app.services.backup_path_service import (
@@ -53,7 +52,6 @@ router = APIRouter()
 
 class RecordingListItem(BaseModel):
     session_id: uuid.UUID
-    session_title: str | None
     campaign_id: uuid.UUID
     campaign_name: str
     audio_processing_status: str
@@ -191,11 +189,12 @@ async def list_recordings(
                 can_process_again=reprocess_service.refusal(session) is None,
                 can_write_summary=reprocess_service.summary_refusal(session) is None,
                 session_id=session.id,
-                session_title=display_title(session),
                 campaign_id=campaign.id,
                 campaign_name=campaign.name,
                 audio_processing_status=session.audio_processing_status.value,
-                audio_processing_error=session.audio_processing_error,
+                audio_processing_error=support_service.reason(
+                    session.audio_processing_error
+                ),
                 audio_trashed_at=session.audio_trashed_at,
                 audio_trashed_by_display_name=trasher_name,
                 permanent_deletion_at=deletion_at,
@@ -294,8 +293,13 @@ async def restore_audio(
 
 
 async def _session(db: AsyncSession, session_id: uuid.UUID) -> Session:
-    session = await db.get(Session, session_id)
-    if session is None:
+    """Held until the request is over, so that pressing twice does it once. Not one
+    of a campaign in the trash: nothing of it is sent to an AI any more."""
+    from app.services import trash_service
+
+    session = await trash_service.lock_row(db, Session, session_id)
+    campaign = session and await db.get(Campaign, session.campaign_id)
+    if campaign is None or campaign.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Wayside Table can't find that session. Check the link and try again.",
