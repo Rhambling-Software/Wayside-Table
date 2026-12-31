@@ -58,13 +58,19 @@ jobs:
       - name: Install pip-audit
         run: pip install pip-audit==2.10.0
 
+      # Reviewed, and not reachable here (same rule as npm-audit-allowlist.json).
+      # Delete the flag when the reason stops being true or a fix is out.
+      #
+      # CVE-2026-137940 (Pillow 13.0.0, added 2026-12-31, review by 2027-03-31):
+      # a crafted TIFF crashes ImageMath's integer divide and modulo. Nothing in
+      # the app imports ImageMath, and no fixed Pillow has been released.
       - name: Audit runtime dependencies
         working-directory: webapp/backend
-        run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" -r requirements.txt
+        run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" --ignore-vuln CVE-2026-137940 -r requirements.txt
 
       - name: Audit development dependencies
         working-directory: webapp/backend
-        run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" -r requirements-dev.txt
+        run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" --ignore-vuln CVE-2026-137940 -r requirements-dev.txt
 
   bot:
     name: Bot pip-audit
