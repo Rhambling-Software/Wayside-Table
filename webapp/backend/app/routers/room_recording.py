@@ -167,12 +167,13 @@ async def create_part(
         for p in parts
         if p.bytes_received
         and p.created_at > datetime.now(timezone.utc) - timedelta(days=1)
+        # A file that was sent first says nothing about recording now.
+        and (p.kind == "mic" or body.kind == "file")
     ]
     read_only = await campaign_access.read_only_since(db, session.campaign_id)
     if read_only and not any(p.created_at < read_only for p in begun):
         await campaign_access.refuse(db, session.campaign_id)
-    # A file that was sent first says nothing about recording now.
-    if not any(p.kind == "mic" or body.kind == "file" for p in begun):
+    if not begun:
         await ai_use.recording_start(
             db,
             session.campaign_id,

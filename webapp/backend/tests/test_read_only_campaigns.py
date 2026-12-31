@@ -430,6 +430,31 @@ async def test_the_bot_is_told_why(
     assert off.json() == {"withdrawn": False}
 
 
+async def test_a_file_sent_before_doesnt_let_the_microphone_in(
+    db, gm_client, campaign, confirmed_session, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("app.config.settings.audio_temp_dir", str(tmp_path))
+    confirmed_session.status = SessionStatus.in_progress
+    now = datetime.now(timezone.utc)
+    db.add(
+        RoomRecordingPart(
+            session_id=confirmed_session.id,
+            seq=1,
+            kind="file",
+            content_type="audio/mpeg",
+            bytes_received=9,
+            created_at=now - timedelta(hours=1),
+            closed_at=now,
+        )
+    )
+    await _read_only(db, campaign)
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/room-recording/parts",
+        json={"kind": "mic", "content_type": "audio/webm;codecs=opus"},
+    )
+    assert (resp.status_code, resp.json()["detail"]) == (403, REASON)
+
+
 async def test_no_recording_starts_and_one_that_has_begun_goes_on(
     db, bot_client, on_discord, confirmed_session
 ):
