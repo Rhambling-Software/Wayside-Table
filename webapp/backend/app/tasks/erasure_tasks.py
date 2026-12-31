@@ -37,6 +37,17 @@ _TRANSCRIPT_LINE_RE = _re.compile(
 )
 _ERASURE_MARKER = "[removed]"
 
+#: The counts of an erasure that say it isn't finished.
+LEFT_BEHIND = (
+    "wavs_not_deleted",
+    "nicknames_not_removed",
+    "quotes_withheld",
+    "sessions_to_review",
+    "foundry_chat_withheld",
+    "sessions_from_another_account",
+    "recordings_not_ready",
+)
+
 
 async def _ambiguous_labels(
     db, campaign_id, member_user_id, labels: set[str]
@@ -863,18 +874,7 @@ async def run_member_erasure(
     }
 
     def _left_behind() -> bool:
-        return any(
-            counts[key]
-            for key in (
-                "wavs_not_deleted",
-                "nicknames_not_removed",
-                "quotes_withheld",
-                "sessions_to_review",
-                "foundry_chat_withheld",
-                "sessions_from_another_account",
-                "recordings_not_ready",
-            )
-        )
+        return any(counts[key] for key in LEFT_BEHIND)
 
     # ── 7. One audit entry, when something changed or something is left ───────
     # Whoever asked is sent to the audit log for what is left (#1582).

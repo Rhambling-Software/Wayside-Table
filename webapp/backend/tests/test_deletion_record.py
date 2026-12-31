@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app import cli
+from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.services import account_deletion_service, deletion_record
 from app.tasks import cleanup_tasks, erasure_tasks
@@ -130,7 +131,51 @@ async def test_recordings_of_nobody_known_are_said(db, campaign, backups):
         "recordings", campaign_id=campaign.id, user_id=uuid.uuid4()
     )
     done, [left] = await deletion_record.delete_again(db, LONG_AGO)
-    assert done == 0 and "can't tell which recordings" in left
+    assert done == 0 and "Their account is gone" in left
+
+
+@pytest.mark.parametrize(
+    "hours, counts, finished",
+    [
+        (1, {"wavs_not_deleted": 0}, True),
+        (1, {"wavs_not_deleted": 2}, False),
+        (-1, {"wavs_not_deleted": 0}, False),  # another erasure, before this one
+    ],
+)
+async def test_an_earlier_run_counts_only_if_it_finished(
+    db, campaign, backups, hours, counts, finished
+):
+    gone = uuid.uuid4()
+    await deletion_record.note("recordings", campaign_id=campaign.id, user_id=gone)
+    db.add(
+        AuditLog(
+            event="member.recordings_erased",
+            description="Recordings scrubbed",
+            campaign_id=campaign.id,
+            target_type="user",
+            target_id=str(gone),
+            context=counts,
+            created_at=datetime.now(timezone.utc) + timedelta(hours=hours),
+        )
+    )
+    await db.flush()
+    done, _ = await deletion_record.delete_again(db, LONG_AGO)
+    assert done == finished
+
+
+async def test_another_discord_account_since_the_backup_is_said(
+    db, campaign, player_user, backups
+):
+    await deletion_record.note(
+        "recordings",
+        campaign_id=campaign.id,
+        user_id=player_user.id,
+        discord_user_id="43",
+    )
+    names = AsyncMock(return_value=(set(), "42"))
+    with patch.object(erasure_tasks, "member_speaker_identity", names):
+        done, [left] = await deletion_record.delete_again(db, LONG_AGO)
+    assert done == 0 and "another Discord account" in left
 
 
 async def test_a_file_that_cant_be_read_stops_it_first(db, player_user, backups):

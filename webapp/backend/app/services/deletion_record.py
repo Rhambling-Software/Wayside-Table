@@ -147,25 +147,24 @@ async def _recordings(db: AsyncSession, entry: dict) -> str | None:
 
     about = (db, uuid.UUID(entry["campaign_id"]), uuid.UUID(entry["user_id"]))
     names, discord_user_id = await erasure_tasks.member_speaker_identity(*about)
-    # A link made after the backup is only in the entry.
-    discord_user_id = discord_user_id or entry.get("discord_user_id")
-    if not discord_user_id and await db.get(User, about[2]) is None:
-        # Gone, by an earlier run of this or before the backup.
-        erased = await db.scalar(
-            select(AuditLog.id)
+    then = entry.get("discord_user_id")
+    gone = await db.get(User, about[2]) is None
+    if gone:
+        # By an earlier run of this, which says in the audit log how it went, or
+        # before the backup was made.
+        counts = await db.scalar(
+            select(AuditLog.context)
             .where(
                 AuditLog.event == "member.recordings_erased",
                 AuditLog.campaign_id == about[1],
                 AuditLog.target_id == entry["user_id"],
+                AuditLog.created_at >= entry["at"],
             )
+            .order_by(AuditLog.created_at.desc())
             .limit(1)
         )
-        if erased is None:
-            return (
-                "Their account is gone, so Wayside Table can't tell which recordings "
-                "are theirs. Look through this campaign's sessions."
-            )
-        return None
+        if counts and not any(counts.get(key) for key in erasure_tasks.LEFT_BEHIND):
+            return None
     actors = await erasure_tasks.member_foundry_actor_ids(*about)
     users = await member_foundry_user_ids(*about)
     result = await erasure_tasks.run_member_erasure(
@@ -174,8 +173,14 @@ async def _recordings(db: AsyncSession, entry: dict) -> str | None:
         or None,
         foundry_user_ids=sorted({*users, *entry.get("foundry_user_ids", ())}) or None,
         speaker_names=sorted(names) or None,
-        discord_user_id=discord_user_id,
+        discord_user_id=discord_user_id or then,
     )
+    look = "Look through this campaign's sessions."
+    if gone:
+        return f"Their account is gone, so some of it may not be found. {look}"
+    if discord_user_id and then and discord_user_id != then:
+        # The erase goes by the link in the backup, and so do its recordings.
+        return f"They had linked another Discord account since the backup. {look}"
     if result["left_behind"]:
         return "Something of theirs may be left. Admin → Audit log says what."
     return None
