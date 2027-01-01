@@ -155,13 +155,19 @@ async def test_only_a_gm_may(player_client, db, campaign_with_player, gm_user):
         (
             {
                 "summary_recompose_status": summary_recompose_service.STATUS_PENDING,
-                "summary_recompose_requested_at": NOW,
+                # The time is set in the test: after 30 minutes it counts as lost.
+                "summary_recompose_requested_at": None,
             },
             "being rewritten now",
         ),
     ],
 )
 async def test_when_it_is_refused(gm_client, db, campaign, gm_user, values, says):
+    if "summary_recompose_status" in values:
+        values = {
+            **values,
+            "summary_recompose_requested_at": datetime.now(timezone.utc),
+        }
     session = await _summarised(db, campaign, gm_user, **values)
     r, send = await _press(gm_client, _path(session))
     assert r.status_code == 409
