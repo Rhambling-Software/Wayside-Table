@@ -2342,6 +2342,68 @@ async def reprocess_audio(
     return {"detail": "Audio processing re-queued."}
 
 
+class NewSummaryResponse(BaseModel):
+    """``GET /sessions/{id}/summary/from-transcript``."""
+
+    allowed: bool
+    reason: str | None = None
+    """Why not, in a sentence the GM reads; null when allowed."""
+    transcript_edited: bool
+    """The transcript was changed after the events were found in it, so they
+    and the summary follow the earlier text."""
+
+
+@router.get("/sessions/{session_id}/summary/from-transcript")
+async def new_summary_state(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> NewSummaryResponse:
+    """Whether a new summary can be written from the transcript (GM only, #1868)."""
+    from app.services import reprocess_service
+
+    reason = reprocess_service.summary_refusal(session)
+    return NewSummaryResponse(
+        allowed=reason is None,
+        reason=reason,
+        transcript_edited=await reprocess_service.transcript_edited(db, session),
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/summary/from-transcript",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[AI],
+)
+async def new_summary(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Find the events again in the transcript as it is now, and write a new
+    summary from them (GM only, #1868). Nothing is transcribed.
+
+    A rewrite (``.../recompose``) writes from the events there are. The current
+    summary is kept as a version. Administrators use
+    ``POST /admin/sessions/{id}/summary/rewrite``.
+    """
+    from app.services import reprocess_service
+
+    try:
+        await reprocess_service.start(
+            db,
+            session,
+            actor_id=current_user.id,
+            event="session.summary_from_transcript_queued",
+            description="New summary from the transcript asked for by a GM",
+            summary_only=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return {"detail": "New summary queued."}
+
+
 # ── Calendar / ICS download ────────────────────────────────────────────────────
 
 

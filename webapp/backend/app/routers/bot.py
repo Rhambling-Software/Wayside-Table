@@ -1868,6 +1868,7 @@ async def bot_upload_audio(
     if session.audio_received_at is None:
         session.audio_received_at = session.audio_processing_started_at
     session.audio_processing_error = None
+    session.audio_processing_from_transcript = False
     # How long it ran (Q-14). The bot has always sent this; it was passed to
     # the task and never kept. Zero is what an older bot's default says, which
     # is "not reported", so it does not overwrite a length already stored.
@@ -1924,6 +1925,7 @@ async def bot_upload_audio(
             "The recording arrived, but Wayside Table couldn't start transcribing "
             "it. The recording is safe. Try again in a few minutes.",
             session.audio_processing_started_at,
+            False,
         )
     await reprocess_service.publish(
         db, session, previous, send, "start transcribing this recording"

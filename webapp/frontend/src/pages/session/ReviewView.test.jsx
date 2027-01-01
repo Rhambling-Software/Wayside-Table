@@ -61,6 +61,8 @@ vi.mock("../../api/sessions.js", () => ({
   putBackTranscriptVersion: vi.fn(),
   fetchProcessAgain: vi.fn(),
   processAgain: vi.fn(),
+  fetchNewSummary: vi.fn(),
+  summarizeAgain: vi.fn(),
   fetchSummaryRecomposeStatus: vi.fn(),
   recomposeSummary: vi.fn(),
   recomposeFromSaved: vi.fn(),
@@ -156,10 +158,12 @@ beforeEach(() => {
   sessionsApi.putBackTranscriptVersion.mockResolvedValue({ changed: true });
   sessionsApi.fetchProcessAgain.mockResolvedValue({
     allowed: false,
-    reason: "This session is approved. Withdraw the approval to process it again.",
+    reason: "This session is approved. Withdraw the approval first.",
     estimate_minutes: null,
   });
   sessionsApi.processAgain.mockResolvedValue({ detail: "Audio processing re-queued." });
+  sessionsApi.fetchNewSummary.mockResolvedValue({ allowed: false, reason: null, transcript_edited: false });
+  sessionsApi.summarizeAgain.mockResolvedValue({ detail: "New summary queued." });
   sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: null, stale: false });
   sessionsApi.fetchSpeakerStats.mockResolvedValue(SPEAKERS);
   sessionsApi.approveSessionContent.mockResolvedValue({ detail: "Session content approved." });
@@ -735,7 +739,7 @@ describe("versions", () => {
   });
 });
 
-/* ── Process the recording again and the transcript's versions (#1491) ───────────────────── */
+/* ── Transcribe the recording again and the transcript's versions (#1491) ───────────────────── */
 
 const TRANSCRIPT_VERSIONS = [
   {
@@ -772,7 +776,7 @@ describe("speech missing from the transcript (#1609)", () => {
     const rec = await section("The recording");
     expect(await within(rec).findByText("Some speech is missing from the transcript")).toBeInTheDocument();
     expect(rec).toHaveTextContent("Wayside Table couldn’t transcribe 3 clips of the recording, 1 m 35 s in all.");
-    await waitFor(() => expect(rec).toHaveTextContent("Process the recording again to try to recover the missing speech."));
+    await waitFor(() => expect(rec).toHaveTextContent("Transcribe the recording again to try to recover the missing speech."));
   });
 
   it("doesn’t suggest it when the recording can’t be processed again", async () => {
@@ -797,22 +801,22 @@ describe("process again", () => {
     renderReview();
     const rec = await section("The recording");
     await waitFor(() => expect(sessionsApi.fetchProcessAgain).toHaveBeenCalledWith("s-13"));
-    expect(within(rec).queryByRole("button", { name: "Process the recording again…" })).not.toBeInTheDocument();
+    expect(within(rec).queryByRole("button", { name: "Transcribe the recording again…" })).not.toBeInTheDocument();
   });
 
   it("asks first, saying what is replaced, what is kept and how long it takes", async () => {
     sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: true, reason: null, estimate_minutes: 40 });
     renderReview();
     const rec = await section("The recording");
-    await userEvent.click(await within(rec).findByRole("button", { name: "Process the recording again…" }));
+    await userEvent.click(await within(rec).findByRole("button", { name: "Transcribe the recording again…" }));
 
     const ask = await dialog();
-    expect(within(ask).getByRole("heading", { name: "Process the recording again?" })).toBeInTheDocument();
+    expect(within(ask).getByRole("heading", { name: "Transcribe the recording again?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent(
-      "It makes a new transcript and summary from the recording. The current transcript and summary are kept as versions you can restore.",
+      "It makes a new transcript and summary from the recording, and replaces any edits you made to the transcript. The current transcript and summary are kept as versions you can restore.",
     );
     expect(ask).toHaveTextContent("It takes about 40 minutes.");
-    await userEvent.click(within(ask).getByRole("button", { name: "Process the recording again" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Transcribe the recording again" }));
 
     expect(sessionsApi.processAgain).toHaveBeenCalledWith("s-13");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -822,7 +826,7 @@ describe("process again", () => {
     sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: true, reason: null, estimate_minutes: null });
     renderReview();
     const rec = await section("The recording");
-    await userEvent.click(await within(rec).findByRole("button", { name: "Process the recording again…" }));
+    await userEvent.click(await within(rec).findByRole("button", { name: "Transcribe the recording again…" }));
     expect(await dialog()).toHaveTextContent("It can take a while: about half as long as the recording.");
   });
 
@@ -833,11 +837,79 @@ describe("process again", () => {
     );
     renderReview();
     const rec = await section("The recording");
-    await userEvent.click(await within(rec).findByRole("button", { name: "Process the recording again…" }));
-    await userEvent.click(within(await dialog()).getByRole("button", { name: "Process the recording again" }));
+    await userEvent.click(await within(rec).findByRole("button", { name: "Transcribe the recording again…" }));
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Transcribe the recording again" }));
 
     const ask = await dialog();
-    expect(await within(ask).findByText("Wayside Table couldn’t start processing the recording")).toBeInTheDocument();
+    expect(await within(ask).findByText("Wayside Table couldn’t start transcribing the recording")).toBeInTheDocument();
+    expect(ask).toHaveTextContent("This recording is already being processed.");
+  });
+});
+
+describe("summarize the transcript again (#1868)", () => {
+  const AGAIN = "Summarize the transcript again…";
+  const EDITED = "The transcript was edited after this summary’s events were made";
+  const may = (more = {}) =>
+    sessionsApi.fetchNewSummary.mockResolvedValue({
+      allowed: true,
+      reason: null,
+      transcript_edited: false,
+      ...more,
+    });
+
+  it("sits beside transcribing again, and says what it replaces first", async () => {
+    may();
+    sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: true, reason: null, estimate_minutes: 40 });
+    renderReview();
+    const rec = await section("The recording");
+    expect(await within(rec).findByRole("button", { name: "Transcribe the recording again…" })).toBeInTheDocument();
+    await userEvent.click(await within(rec).findByRole("button", { name: AGAIN }));
+
+    const ask = await dialog();
+    expect(ask).toHaveTextContent("The transcript doesn’t change.");
+    expect(ask).toHaveTextContent("This replaces the events and every correction made to them.");
+    expect(sessionsApi.summarizeAgain).not.toHaveBeenCalled();
+    await userEvent.click(within(ask).getByRole("button", { name: "Summarize the transcript again" }));
+    expect(sessionsApi.summarizeAgain).toHaveBeenCalledWith("s-13");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("is offered by the summary when the transcript was edited since", async () => {
+    may({ transcript_edited: true });
+    renderReview();
+    const sum = await section("The summary");
+    expect(await within(sum).findByText(EDITED)).toBeInTheDocument();
+    await userEvent.click(within(sum).getByRole("button", { name: AGAIN }));
+    expect(within(await dialog()).getByRole("heading", { name: "Summarize the transcript again?" })).toBeInTheDocument();
+  });
+
+  it("says nothing about the transcript when nobody edited it", async () => {
+    may();
+    renderReview();
+    await within(await section("The recording")).findByRole("button", { name: AGAIN });
+    expect(screen.queryByText(EDITED)).not.toBeInTheDocument();
+  });
+
+  it("says why it can’t be done", async () => {
+    may({ allowed: false, reason: "The recording is no longer on this server.", transcript_edited: true });
+    renderReview();
+    const sum = await section("The summary");
+    await within(sum).findByText(EDITED);
+    expect(sum).toHaveTextContent("The recording is no longer on this server.");
+    expect(screen.queryByRole("button", { name: AGAIN })).not.toBeInTheDocument();
+  });
+
+  it("says why when it is refused", async () => {
+    may();
+    sessionsApi.summarizeAgain.mockRejectedValue(
+      new ApiError("This recording is already being processed.", 409),
+    );
+    renderReview();
+    const rec = await section("The recording");
+    await userEvent.click(await within(rec).findByRole("button", { name: AGAIN }));
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Summarize the transcript again" }));
+    const ask = await dialog();
+    expect(await within(ask).findByText("Wayside Table couldn’t start the new summary")).toBeInTheDocument();
     expect(ask).toHaveTextContent("This recording is already being processed.");
   });
 });

@@ -228,11 +228,11 @@ describe("AdminRecording", () => {
     ]);
     const user = userEvent.setup();
     renderPage();
-    expect(await screen.findByRole("button", { name: /^Process the recording again/ })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /^Write a new summary/ }));
-    const dialog = screen.getByRole("dialog", { name: "Write a new summary" });
+    expect(await screen.findByRole("button", { name: /^Transcribe the recording again/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Summarize the transcript again/ }));
+    const dialog = screen.getByRole("dialog", { name: "Summarize the transcript again" });
     expect(dialog).toHaveTextContent("A GM can restore the current one.");
-    await user.click(within(dialog).getByRole("button", { name: "Write a new summary" }));
+    await user.click(within(dialog).getByRole("button", { name: "Summarize the transcript again" }));
     await waitFor(() => expect(api.adminNewSummary).toHaveBeenCalledWith("s1"));
   });
 
@@ -242,7 +242,7 @@ describe("AdminRecording", () => {
     ]);
     renderPage();
     expect(await screen.findByText(/A GM needs to withdraw the approval/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^Process the recording again/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Transcribe|Process) the recording again/ })).toBeNull();
   });
 
   it("says why a recording failed, as a sentence", async () => {

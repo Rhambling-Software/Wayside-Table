@@ -1383,14 +1383,15 @@ async def transcript_saved_by_run(
     A run saves its transcript as a ``pipeline`` version before it writes the
     summary, so one dated since the run was queued is this run's own. The
     transcript's own date will not do: a GM's edit moves it. *from_transcript*
-    is the caller's word for it, for a Try again, which restarts the clock.
+    is the caller's word for it, for a Try again, which restarts the clock. The
+    session keeps it too, for the Try again after that one (#1868).
     """
     if (
         not (getattr(session, "transcript", None) or "").strip()
         or getattr(session, "transcript_trashed_at", None) is not None
     ):
         return False
-    if from_transcript:
+    if from_transcript or getattr(session, "audio_processing_from_transcript", False):
         return True
     started = getattr(session, "audio_processing_started_at", None)
     if started is None:

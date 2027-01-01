@@ -19,8 +19,16 @@ export const sessionOf = (number) => (number == null ? "a session" : `Session ${
 
 const TOLD = "Wayside Table tells its GMs that you did this.";
 
-/** `about` is `{session, campaign, replaces, summaryOnly}`. */
+/** `about` is `{session, campaign, replaces, summaryOnly}`. `process` is for one
+ *  that failed or is stuck, and goes on from where it got to. */
 export const ACTS = {
+  transcribe: {
+    label: "Transcribe the recording again",
+    what: "transcribe the recording again",
+    send: adminProcessAgain,
+    says: ({ session, campaign }) =>
+      `Wayside Table writes a new transcript and summary of ${session} of ${campaign}. A GM can restore the current ones.`,
+  },
   process: {
     label: "Process the recording again",
     what: "process the recording again",
@@ -32,8 +40,8 @@ export const ACTS = {
       (replaces ? ` A GM can restore the current ${summaryOnly ? "one" : "ones"}.` : ""),
   },
   summary: {
-    label: "Write a new summary",
-    what: "write a new summary",
+    label: "Summarize the transcript again",
+    what: "summarize the transcript again",
     send: adminNewSummary,
     says: ({ session, campaign }) =>
       `Wayside Table writes a new summary of ${session} of ${campaign} from its transcript. A GM can restore the current one.`,

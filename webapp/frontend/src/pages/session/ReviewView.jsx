@@ -41,7 +41,9 @@ import {
   fetchPendingCorrections,
   fetchSessionEventLog,
   fetchSpeakerStats,
+  fetchNewSummary,
   fetchSummaryRecomposeStatus,
+  summarizeAgain,
   fetchSummaryVersions,
   fetchTranscriptVersions,
   fetchProcessAgain,
@@ -77,7 +79,13 @@ import AiNeeds from "../../components/AiNeeds.jsx";
 import StillToDo from "./StillToDo.jsx";
 import { POLL_MS, leadFor } from "./ReadView.jsx";
 import { approvalPlace, reviewSections, rewriteState } from "./review.js";
-import { ApproveQuestion, DiscardQuestion, RewriteQuestion, WithdrawQuestion } from "./reviewForms.jsx";
+import {
+  ApproveQuestion,
+  DiscardQuestion,
+  RewriteQuestion,
+  SummarizeAgainQuestion,
+  WithdrawQuestion,
+} from "./reviewForms.jsx";
 import { usePoll } from "./usePoll.js";
 import { useRead } from "./useRead.js";
 import { stillWorking } from "./read.js";
@@ -102,6 +110,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
     session.transcript && !session.transcript_trashed_at ? id : null,
   );
   const processAgain = useRead(fetchProcessAgain, session.audio_processing_status ? id : null);
+  const newSummary = useRead(fetchNewSummary, session.summary ? id : null);
   const recompose = useRead(fetchSummaryRecomposeStatus, id);
   const log = useRead(fetchSessionEventLog, id);
   // The run behind the summary, for the events that did not check out. A
@@ -118,6 +127,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
   const { load: loadVersions } = versions;
   const { load: loadTranscriptVersions } = transcriptVersions;
   const { load: loadProcessAgain } = processAgain;
+  const { load: loadNewSummary } = newSummary;
   const { load: loadLog } = log;
   const { load: loadRun } = run;
 
@@ -136,8 +146,9 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
     if (lastFollowed.current === followed) return;
     lastFollowed.current = followed;
     loadProcessAgain();
+    loadNewSummary();
     loadTranscriptVersions();
-  }, [followed, loadProcessAgain, loadTranscriptVersions]);
+  }, [followed, loadProcessAgain, loadNewSummary, loadTranscriptVersions]);
 
   /** Read the session, and everything here that follows from it, again. */
   const refresh = useCallback(async () => {
@@ -146,10 +157,20 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
     loadVersions();
     loadTranscriptVersions();
     loadProcessAgain();
+    loadNewSummary();
     loadLog();
     loadRun();
     return fresh;
-  }, [onChanged, loadPending, loadVersions, loadTranscriptVersions, loadProcessAgain, loadLog, loadRun]);
+  }, [
+    onChanged,
+    loadPending,
+    loadVersions,
+    loadTranscriptVersions,
+    loadProcessAgain,
+    loadNewSummary,
+    loadLog,
+    loadRun,
+  ]);
 
   // While the recording is worked on, or wiki updates are looked for, read the
   // session again now and then, so the checklist and the state line move.
@@ -160,7 +181,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
   );
 
   /* ── What the page asks ────────────────────────────────────────────── */
-  // "approve" | "withdraw" | "rewrite" | "discard"
+  // "approve" | "withdraw" | "rewrite" | "summarize" | "discard"
   const [asking, setAsking] = useState(null);
 
   /* ── Unsaved edits (D22) ───────────────────────────────────────────── */
@@ -238,6 +259,39 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
       : !useSaved && log.status === "done" && !log.value?.run_id
         ? "There are no events to rewrite from."
         : undefined,
+  };
+
+  /* ── Summarize the transcript again (#1868) ─────────────────────────── */
+  const summarizing = useAsync(async () => {
+    try {
+      await summarizeAgain(id);
+    } catch (e) {
+      // Refused: what it was refused for is read again.
+      if (e?.status === 409) await refresh();
+      throw e;
+    }
+    setDoneHere(null);
+    setAsking(null);
+    await refresh();
+    return true;
+  });
+  const summarize = {
+    offered: ai.on && Boolean(newSummary.value?.allowed) && state !== "running",
+    // An approved session is finished: nothing is said about it.
+    edited: ai.on && Boolean(newSummary.value?.transcript_edited) && !session.content_approved_at,
+    reason: newSummary.value?.reason,
+    busy: summarizing.busy,
+    why: (ai.recording ?? ai.writing)
+      ? reasonText(ai.recording ?? ai.writing)
+      : transcriptDraft != null
+        ? "Save or cancel your edit to the transcript first."
+        : summaryDraft != null
+          ? "Save or cancel your edit to the summary first."
+          : undefined,
+    ask: () => {
+      summarizing.reset();
+      setAsking("summarize");
+    },
   };
 
   /* ── Correcting the events (D31) ───────────────────────────────────── */
@@ -368,6 +422,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           ai={ai}
           approve={approve}
           processAgain={processAgain}
+          summarize={summarize}
           losses={run.value?.transcription_losses}
           transcriptVersions={transcriptVersions}
           transcriptDraft={transcriptDraft}
@@ -388,6 +443,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           setDraft={setSummaryDraft}
           approve={approve}
           rewrite={rewrite}
+          summarize={summarize}
           versions={versions}
           onChanged={refresh}
           onPutBack={refresh}
@@ -463,6 +519,15 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
             setAsking(null);
           }}
           onRewrite={() => start.run(useSaved)}
+        />
+      )}
+      {asking === "summarize" && (
+        <SummarizeAgainQuestion
+          open
+          busy={summarizing.busy}
+          error={summarizing.failed ? summarizing.error : null}
+          onKeep={() => setAsking(null)}
+          onGo={() => summarizing.run()}
         />
       )}
       {asking === "discard" && (

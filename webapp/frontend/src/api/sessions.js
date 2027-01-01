@@ -258,6 +258,16 @@ export const fetchProcessAgain = (sessionId) =>
 export const processAgain = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/reprocess`, { method: "POST" });
 
+// Summarize the transcript again (#1868) — GM-only. `{ allowed, reason,
+// transcript_edited }`: the last is true when the events and the summary follow
+// the text from before a GM's edit. Uncached, like the one above.
+export const fetchNewSummary = (sessionId) =>
+  request(`/api/sessions/${sessionId}/summary/from-transcript`, { cache: false });
+
+// Find the events again in the transcript as it is, and write a new summary.
+export const summarizeAgain = (sessionId) =>
+  request(`/api/sessions/${sessionId}/summary/from-transcript`, { method: "POST" });
+
 // Take a transcript back out of the bin (#680) — the campaign's GMs. Answers
 // `{ returns_to_bin }`: true when the campaign still keeps transcripts for
 // less time than this one is old, so the nightly clean-up bins it again.

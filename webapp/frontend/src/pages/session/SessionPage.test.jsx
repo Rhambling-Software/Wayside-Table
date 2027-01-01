@@ -48,6 +48,7 @@ vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) 
 vi.mock("../../api/sessions.js", () => ({
   // A played session's reads (#730, SESS-3).
   fetchAttendance: vi.fn(),
+  fetchNewSummary: vi.fn(() => Promise.resolve({ allowed: false, reason: null, transcript_edited: false })),
   fetchSessionEventLog: vi.fn(),
   fetchSessionPlay: vi.fn(),
   setMyTranscriptFeedback: vi.fn(),
@@ -842,7 +843,7 @@ describe("AI features, on a session", () => {
     sessionsApi.fetchSession.mockResolvedValue(playedSession({ my_role: "gm" }));
     renderPage("/sessions/s-13/review");
     expect(await screen.findByRole("heading", { level: 2, name: "The recording" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Rewrite|Look again|Process again/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Rewrite|Look again|Transcribe the recording again|Summarize the transcript again/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Edit it yourself" })).toBeInTheDocument();
   });
 });

@@ -129,6 +129,38 @@ export function RewriteQuestion({ open, session, count, mine, busy, error, onKee
   );
 }
 
+/** "Summarize the transcript again"'s question (#1868). */
+export function SummarizeAgainQuestion({ open, busy, error, onKeep, onGo }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onKeep}
+      title="Summarize the transcript again?"
+      actions={
+        <>
+          <Button onClick={onKeep}>Cancel</Button>
+          <Button variant="primary" busy={busy} onClick={onGo}>
+            Summarize the transcript again
+          </Button>
+        </>
+      }
+    >
+      <p>
+        Wayside Table finds the events again in the transcript as it is now, with any edits, and writes a new summary
+        from them. The transcript doesn’t change.
+      </p>
+      <p>
+        This replaces the events and every correction made to them. The summary you have now is kept in Versions.
+      </p>
+      {error && (
+        <Failed title="Wayside Table couldn’t start the new summary">
+          {refusal(error, "Something went wrong on our side. The summary was not changed.")}
+        </Failed>
+      )}
+    </Modal>
+  );
+}
+
 export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard }) {
   const them = count === 1 ? "the change" : `the ${count} changes`;
   return (

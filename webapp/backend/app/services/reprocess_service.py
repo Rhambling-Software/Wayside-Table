@@ -34,20 +34,21 @@ from app.models.session import AudioProcessingStatus, Session
 
 logger = logging.getLogger(__name__)
 
-NO_RECORDING = "There is no recording to process again."
-DELETED = "The recording has been deleted, so it can't be processed again."
-IN_BIN = "The recording is in the trash. Restore it from the trash to process it again."
+NO_RECORDING = "There is no recording to transcribe again."
+DELETED = "The recording has been deleted, so it can't be transcribed again."
+IN_BIN = (
+    "The recording is in the trash. Restore it from the trash to transcribe it again."
+)
 PROCESSING = "This recording is already being processed."
-APPROVED = "This session is approved. Withdraw the approval to process it again."
+APPROVED = "This session is approved. Withdraw the approval first."
 ROOM = (
-    "A recording from one microphone can't be processed again. "
+    "A recording from one microphone can't be transcribed again. "
     "Name its voices again to write a new summary."
 )
-TRANSCRIPT_IN_BIN = (
-    "The transcript is in the trash. Restore it from the trash to process the "
-    "recording again."
+TRANSCRIPT_IN_BIN = "The transcript is in the trash. Restore it from the trash first."
+FILES_MISSING = (
+    "The recording's files can't be found, so it can't be transcribed again."
 )
-FILES_MISSING = "The recording's files can't be found, so it can't be processed again."
 
 NOT_FAILED = (
     "Wayside Table retries only audio that failed to process. Load the page again "
@@ -57,6 +58,14 @@ NOT_STUCK = "This recording isn't stuck, so there is nothing to stop."
 STOPPED = "An administrator stopped processing this recording."
 NO_SUMMARY = "This session has no summary yet."
 NO_TRANSCRIPT = "This session has no transcript to write a summary from."
+REWRITING = "The summary is being rewritten now. Wait until that is done."
+SUMMARY_FAILED = (
+    "The recording's last run failed. Choose Try again under The recording."
+)
+SUMMARY_NEEDS_RECORDING = (
+    "The recording is no longer on this server, and a new summary needs it to "
+    "know who was speaking."
+)
 
 #: How long processing takes against the recording's length, when this
 #: session has never been timed: session 17's 94 minutes took about 36.
@@ -93,8 +102,12 @@ def summary_refusal(session: Session) -> str | None:
     For a session that has a summary. One without is still being made: its
     recording is processed, or its voices are named, first.
     """
+    from app.services import summary_recompose_service
+
     if session.audio_processing_status == AudioProcessingStatus.processing:
         return PROCESSING
+    if summary_recompose_service.is_in_flight(session):
+        return REWRITING
     if session.content_approved_at is not None:
         return APPROVED
     if session.transcript_trashed_at is not None:
@@ -103,12 +116,61 @@ def summary_refusal(session: Session) -> str | None:
         return NO_TRANSCRIPT
     if not (session.summary or "").strip():
         return NO_SUMMARY
+    if session.audio_processing_status == AudioProcessingStatus.failed:
+        return SUMMARY_FAILED
     if (
         session.audio_processing_status != AudioProcessingStatus.ready
         or not session.audio_file_path
     ):
-        return NO_RECORDING
+        return SUMMARY_NEEDS_RECORDING
     return None
+
+
+async def transcript_edited(db: AsyncSession, session: Session) -> bool:
+    """Has a GM changed the transcript since the events were found in it (#1868)?
+
+    An edit moves neither the events nor the summary. A rewrite from the events
+    doesn't read the transcript, so the run that counts is the newest that did.
+    Put back to the text that run read, it is not edited.
+    """
+    from app.models.session_beat import SummarisationRun
+    from app.models.session_transcript_version import (
+        SOURCE_GM_EDIT,
+        SessionTranscriptVersion as Version,
+    )
+    from app.models.text_version import SOURCE_PUT_BACK
+
+    if not (session.transcript or "").strip() or session.transcript_trashed_at:
+        return False
+    read_at = await db.scalar(
+        select(SummarisationRun.created_at)
+        .where(
+            SummarisationRun.session_id == session.id,
+            SummarisationRun.recomposed_from_run_id.is_(None),
+        )
+        .order_by(SummarisationRun.created_at.desc())
+        .limit(1)
+    )
+    if read_at is None:
+        return False
+    changed = await db.scalar(
+        select(Version.id)
+        .where(
+            Version.session_id == session.id,
+            Version.source.in_((SOURCE_GM_EDIT, SOURCE_PUT_BACK)),
+            Version.created_at > read_at,
+        )
+        .limit(1)
+    )
+    if changed is None:
+        return False
+    was = await db.scalar(
+        select(Version.text)
+        .where(Version.session_id == session.id, Version.created_at <= read_at)
+        .order_by(Version.created_at.desc(), Version.id.desc())
+        .limit(1)
+    )
+    return was != session.transcript
 
 
 async def estimate_minutes(db: AsyncSession, session: Session) -> int | None:
@@ -162,7 +224,9 @@ async def start(
             session.audio_file_path, require_exists=True, require_directory=True
         )
     except ValueError:
-        raise ValueError(FILES_MISSING) from None
+        raise ValueError(
+            SUMMARY_NEEDS_RECORDING if summary_only else FILES_MISSING
+        ) from None
     duration_seconds = _recording_length(session, audio_path)
     await ai_use.recording_button(
         db,
@@ -176,6 +240,7 @@ async def start(
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
+    session.audio_processing_from_transcript = summary_only
     session.audio_file_path = str(audio_path)
     await audit_service.log_event(
         db,
@@ -204,7 +269,9 @@ async def start(
         session,
         previous,
         send,
-        "write a new summary" if summary_only else "process this recording again",
+        "summarize the transcript again"
+        if summary_only
+        else "transcribe the recording again",
     )
 
 
@@ -304,6 +371,7 @@ def snapshot(session: Session) -> tuple:
         session.audio_processing_status,
         session.audio_processing_error,
         session.audio_processing_started_at,
+        session.audio_processing_from_transcript,
     )
 
 
@@ -330,6 +398,7 @@ async def publish(
             session.audio_processing_status,
             session.audio_processing_error,
             session.audio_processing_started_at,
+            session.audio_processing_from_transcript,
         ) = previous
         await db.commit()
         raise HTTPException(
@@ -413,6 +482,7 @@ async def retry(
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
+    session.audio_processing_from_transcript = resume
     session.audio_file_path = str(audio_path)
     if before_commit is not None:
         await before_commit()

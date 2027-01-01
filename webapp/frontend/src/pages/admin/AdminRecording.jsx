@@ -409,7 +409,7 @@ function RetentionForm({ policy, trashDays }) {
 function actsFor(r) {
   if (r.audio_processing_status === "failed") return ["process"];
   if (r.audio_processing_status !== "ready") return [];
-  return [r.can_process_again && "process", r.can_write_summary && "summary"].filter(Boolean);
+  return [r.can_process_again && "transcribe", r.can_write_summary && "summary"].filter(Boolean);
 }
 
 /** Its reason, as a sentence. */

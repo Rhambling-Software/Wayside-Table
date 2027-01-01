@@ -68,6 +68,7 @@ const WHAT_HAPPENED = {
   "admin.audio.stopped": "Processing stopped",
   "admin.audio.suggestions_queued": "Wiki suggestions asked for",
   "session.audio.retry_queued": "Transcription retried",
+  "session.summary_from_transcript_queued": "New summary asked for",
   "admin.settings.lore_pipeline.": "Wiki pipeline changed",
   "admin.settings.summarisation.": "Summary mode changed",
   "admin.setup.": "Setup step recorded",

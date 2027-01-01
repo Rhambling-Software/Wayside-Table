@@ -144,7 +144,7 @@ export function MissingSpeech({ losses, canProcessAgain }) {
   return (
     <Banner kind="warn" className="sess-rev__failed" title="Some speech is missing from the transcript">
       Wayside Table couldn’t transcribe {clips} of the recording, {talkingFor(losses.seconds)} in all.
-      {canProcessAgain && " Process the recording again to try to recover the missing speech."}
+      {canProcessAgain && " Transcribe the recording again to try to recover the missing speech."}
     </Banner>
   );
 }
@@ -155,23 +155,23 @@ export function ProcessAgainQuestion({ open, minutes, busy, error, onKeep, onGo 
     <Modal
       open={open}
       onClose={onKeep}
-      title="Process the recording again?"
+      title="Transcribe the recording again?"
       actions={
         <>
           <Button onClick={onKeep}>Cancel</Button>
           <Button variant="primary" busy={busy} onClick={onGo}>
-            Process the recording again
+            Transcribe the recording again
           </Button>
         </>
       }
     >
       <p>
-        It makes a new transcript and summary from the recording. The current transcript and summary are kept as
-        versions you can restore.
+        It makes a new transcript and summary from the recording, and replaces any edits you made to the
+        transcript. The current transcript and summary are kept as versions you can restore.
       </p>
       <p>{processAgainTakes(minutes)}</p>
       {error && (
-        <Banner kind="warn" className="sess-rev__failed" title="Wayside Table couldn’t start processing the recording">
+        <Banner kind="warn" className="sess-rev__failed" title="Wayside Table couldn’t start transcribing the recording">
           {error.status === 409 && error.message ? error.message : "The recording is as it was. Try again."}
         </Banner>
       )}
@@ -187,6 +187,7 @@ export default function ReviewRecording({
   ai = { on: true },
   approve,
   processAgain,
+  summarize = {},
   losses,
   transcriptVersions,
   transcriptDraft,
@@ -271,7 +272,7 @@ export default function ReviewRecording({
         </Banner>
       )}
 
-      {(here || (ai.on && status === "failed") || canProcessAgain) && (
+      {(here || (ai.on && status === "failed") || canProcessAgain || summarize.offered) && (
         <div className="row-wrap sess-rev__acts">
           {here ? (
             <Button variant="primary" busy={approve.busy} why={approve.why} onClick={approve.ask}>
@@ -290,7 +291,12 @@ export default function ReviewRecording({
                 setAsking(true);
               }}
             >
-              Process the recording again…
+              Transcribe the recording again…
+            </Button>
+          )}
+          {summarize.offered && (
+            <Button why={summarize.why} busy={summarize.busy} onClick={summarize.ask}>
+              Summarize the transcript again…
             </Button>
           )}
         </div>

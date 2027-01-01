@@ -4049,14 +4049,51 @@ Processes the session's recording again. The current transcript and summary are 
 
 **Errors:**
 - `409`: the reason `GET` gives, as one of:
-  - `"A recording from one microphone can't be processed again. Name its voices again to write a new summary."`
-  - `"The recording has been deleted, so it can't be processed again."`
-  - `"The recording is in the trash. Restore it from the trash to process it again."`
-  - `"There is no recording to process again."`
+  - `"A recording from one microphone can't be transcribed again. Name its voices again to write a new summary."`
+  - `"The recording has been deleted, so it can't be transcribed again."`
+  - `"The recording is in the trash. Restore it from the trash to transcribe it again."`
+  - `"There is no recording to transcribe again."`
   - `"This recording is already being processed."`
-  - `"This session is approved. Withdraw the approval to process it again."`
-  - `"The transcript is in the trash. Restore it from the trash to process the recording again."`
-  - `"The recording's files can't be found, so it can't be processed again."`
+  - `"This session is approved. Withdraw the approval first."`
+  - `"The transcript is in the trash. Restore it from the trash first."`
+  - `"The recording's files can't be found, so it can't be transcribed again."`
+
+---
+
+### `GET /api/sessions/{session_id}/summary/from-transcript`
+
+Says whether a new summary can be written from the session's transcript, and whether the transcript was edited since the events were found in it.
+
+**Auth:** a GM of the session's campaign (`get_session_for_gm`). `404` `"Wayside Table can't find that session. Check the link and try again."` for a session that doesn't exist, `403` `"Only a GM of this campaign can do this."` for anyone else.
+
+**Response `200`:**
+```json
+{ "allowed": true, "reason": "string | null", "transcript_edited": false }
+```
+
+`reason` is the sentence a GM reads, and is `null` when `allowed` is `true`. `transcript_edited` is `true` when a GM changed the transcript after the events were made: the events and the summary then follow the earlier text.
+
+---
+
+### `POST /api/sessions/{session_id}/summary/from-transcript`
+
+Finds the events again in the transcript as it is now, with a GM's edits, and writes a new summary from them. Nothing is transcribed. `POST …/recompose` is the other rewrite: it writes from the events there are. The current summary is kept as a version. If the run fails, `POST …/audio/retry` also starts from the transcript.
+
+**Auth:** as `GET`.
+
+**Response `202`:** `{"detail": "New summary queued."}`
+
+**Errors:**
+- `409`: the reason `GET` gives, as one of:
+  - `"This recording is already being processed."`
+  - `"The summary is being rewritten now. Wait until that is done."`
+  - `"This session is approved. Withdraw the approval first."`
+  - `"The transcript is in the trash. Restore it from the trash first."`
+  - `"This session has no transcript to write a summary from."`
+  - `"This session has no summary yet."`
+  - `"The recording's last run failed. Choose Try again under The recording."`
+  - `"The recording is no longer on this server, and a new summary needs it to know who was speaking."`
+- `503`: `"Wayside Table couldn't summarize the transcript again just now. The recording is safe. Try again in a few minutes."`
 
 ---
 
@@ -12766,14 +12803,14 @@ The rules are the GM route's (`reprocess_service`). The transcript and summary i
 
 - `404`: `"Wayside Table can't find that session. Check the link and try again."`
 - `409`: the reason the session can't be processed again, one of:
-  - `"There is no recording to process again."`
-  - `"The recording has been deleted, so it can't be processed again."`
-  - `"The recording is in the trash. Restore it from the trash to process it again."`
+  - `"There is no recording to transcribe again."`
+  - `"The recording has been deleted, so it can't be transcribed again."`
+  - `"The recording is in the trash. Restore it from the trash to transcribe it again."`
   - `"This recording is already being processed."`
-  - `"This session is approved. Withdraw the approval to process it again."`
-  - `"A recording from one microphone can't be processed again. Name its voices again to write a new summary."`
-  - `"The transcript is in the trash. Restore it from the trash to process the recording again."`
-  - `"The recording's files can't be found, so it can't be processed again."`
+  - `"This session is approved. Withdraw the approval first."`
+  - `"A recording from one microphone can't be transcribed again. Name its voices again to write a new summary."`
+  - `"The transcript is in the trash. Restore it from the trash first."`
+  - `"The recording's files can't be found, so it can't be transcribed again."`
 
 ---
 

@@ -1,0 +1,1 @@
+- **[webapp] "Process the recording again" on a session's Review page is now "Transcribe the recording again",** beside the new "Summarize the transcript again". (#1868)

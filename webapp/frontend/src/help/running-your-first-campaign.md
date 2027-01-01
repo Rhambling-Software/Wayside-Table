@@ -256,5 +256,7 @@ If Foundry is connected, Foundry’s combat runs the order. See [Connecting Foun
   delivery banner, and use **Test channel** in the edit form. Usually it’s the channel ID.
 - **A command doesn’t appear in Discord.** The bot registers slash commands globally, and Discord can take up to 1 hour to add them to a server.
 - **Someone’s votes or notes aren’t counting.** They haven’t run `/link`, or they linked a different Wayside Table account.
-- **A transcript came out badly.** Retry it from **Transcript & Summary** on
-  the session page, while Wayside Table still has the audio. The campaign’s recording settings say how long that is.
+- **A transcript came out badly.** On the session’s **Review** page, choose **Transcribe the recording again**. It replaces the transcript, with any edits you made.
+- **You corrected the transcript, and the summary still has the old mistakes.** On the same page, choose **Summarize the transcript again**. It keeps your edits.
+
+Both work until you approve the session, and only while Wayside Table still has the audio. The campaign’s recording settings say how long that is.

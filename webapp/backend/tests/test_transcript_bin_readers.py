@@ -73,6 +73,9 @@ TRANSCRIPT_READS = {
     ("services/reprocess_service.py", "summary_refusal"): (
         "only whether there is any text; a binned one is refused before it"
     ),
+    ("services/reprocess_service.py", "transcript_edited"): (
+        "compares it with a kept version, and answers only yes or no; a binned one is no"
+    ),
     ("services/support_service.py", "_recording"): (
         "only whether there is a transcript that processing again would replace"
     ),

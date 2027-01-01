@@ -126,6 +126,7 @@ export default function ReviewSummary({
   setDraft,
   approve,
   rewrite,
+  summarize = {},
   versions,
   onChanged,
   onPutBack,
@@ -173,6 +174,24 @@ export default function ReviewSummary({
           }
         >
           {refusal(rewrite.startError, "Something went wrong on our side. The summary was not changed.")}
+        </Banner>
+      )}
+
+      {summarize.edited && !working && !running && !editing && (
+        <Banner
+          kind="quiet"
+          className="sess-rev__failed"
+          title="The transcript was edited after this summary’s events were made"
+          actions={
+            summarize.offered && (
+              <Button size="sm" why={summarize.why} busy={summarize.busy} onClick={summarize.ask}>
+                Summarize the transcript again…
+              </Button>
+            )
+          }
+        >
+          The summary and its events don’t include the edits.
+          {!summarize.offered && summarize.reason ? ` ${summarize.reason}` : ""}
         </Banner>
       )}
 

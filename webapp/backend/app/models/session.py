@@ -384,6 +384,11 @@ class Session(Base):
     audio_processing_waiting: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # The run writes only the summary, from the saved transcript (#1868). A Try
+    # again after it fails must not transcribe over a GM's edits.
+    audio_processing_from_transcript: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     # Set when GM moves status to trashed; used to calculate grace-period expiry.
     audio_trashed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
