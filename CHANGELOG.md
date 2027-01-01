@@ -10,6 +10,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [6.0.1] — 2027-01-01
+
+A recording now **waits while the transcription server is off**, for example
+during maintenance, and is processed when it is back. Wayside Table also says
+when the `recordings` service isn't running.
+
+No migrations and no new settings. `BOT_CONTRACT_VERSION` is unchanged (2). To
+upgrade from 6.0.0: `make backup-now`, then `git checkout v6.0.1`, `docker
+compose pull` and `docker compose up -d`. From an older version, read 6.0.0's
+notes first. Tried on the dev server as `6.0.1-rc1`.
+
+**Changed**
+
+- **[webapp] A recording waits while the transcription server is off.** It failed after about 25 minutes, and a GM had to start it again. It now keeps trying for 24 hours, and the session page says what it is waiting for. (#1877)
+
+**Fixed**
+
+- **[webapp] Wayside Table says when recordings aren’t being processed.** A bot test could pass while the `recordings` service wasn’t running, and a real recording then waited with no sign of why. The test’s result now says so, and Admin → Instance health shows whether the background work is running. (#1877)
+- **[webapp] A bot test says within seconds that the transcription server is off.** It took about 7 minutes. Its message now says that the server may be off or restarting, and no longer names the wrong model. (#1877)
+
 ## [6.0.0] — 2027-01-01
 
 Room to Grow. Each campaign has **a switch for its AI features**: while it is
