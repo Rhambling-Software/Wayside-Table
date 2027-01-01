@@ -710,29 +710,71 @@ describe("Your data and leaving", () => {
     }
   });
 
-  it("sends an owner to hand the campaign on, naming it", async () => {
-    // SH-148: the 409 from #644.
-    const conflict = new Error("You own one or more campaigns.");
-    conflict.status = 409;
-    conflict.body = { campaigns: [{ id: "c1", name: "The Amberwake Accord" }] };
-    api.deleteMe.mockRejectedValue(conflict);
-    const user = userEvent.setup();
-    await open();
+  describe("while they own campaigns (#644, #1872)", () => {
+    const conflict = (...campaigns) =>
+      Object.assign(new Error("You own one or more campaigns."), {
+        status: 409,
+        body: { campaigns, trash_days: 30 },
+      });
+    const AMBERWAKE = { id: "c1", name: "The Amberwake Accord", other_members: 4, in_trash: false };
+    const LOW_ROAD = { id: "c2", name: "The Low Road", other_members: 0, in_trash: true };
 
-    await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
-    let dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
-    await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
+    async function confirmOnce(user) {
+      await open();
+      await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
+      const dialog = await screen.findByRole("dialog");
+      await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
+      await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
+    }
 
-    dialog = await screen.findByRole("dialog");
-    expect(
-      await within(dialog).findByRole("heading", { name: "You still own a campaign" }),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByText("Settings › Ownership")).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("link", { name: "Open ownership settings for The Amberwake Accord" }),
-    ).toHaveAttribute("href", "/campaigns/c1");
-    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+    it("names each, who else loses it, and where to transfer it", async () => {
+      api.deleteMe.mockRejectedValue(conflict(AMBERWAKE, LOW_ROAD));
+      await confirmOnce(userEvent.setup());
+
+      await screen.findByRole("heading", { name: "Delete your campaigns too?" });
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveTextContent("deleted for good after 30 days");
+      expect(within(dialog).getByText("4 other members lose it too")).toBeInTheDocument();
+      expect(within(dialog).getByText("Already in the trash")).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("link", { name: "Open ownership settings for The Amberwake Accord" }),
+      ).toHaveAttribute("href", "/campaigns/c1");
+      expect(within(dialog).getAllByRole("link")).toHaveLength(1);
+    });
+
+    it("deletes them with the account, once the name is typed again", async () => {
+      api.deleteMe.mockRejectedValueOnce(conflict(AMBERWAKE, LOW_ROAD)).mockResolvedValueOnce(undefined);
+      const user = userEvent.setup();
+      await confirmOnce(user);
+
+      await screen.findByRole("heading", { name: "Delete your campaigns too?" });
+      const dialog = screen.getByRole("dialog");
+      const go = () => within(dialog).getByRole("button", { name: "Delete my account and campaigns" });
+      await user.click(go());
+      expect(api.deleteMe).toHaveBeenCalledOnce();
+      await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
+      await user.click(go());
+      await waitFor(() => expect(api.deleteMe).toHaveBeenLastCalledWith(["c1", "c2"]));
+      await waitFor(() => expect(api.signOutAndLeave).toHaveBeenCalledOnce());
+    });
+
+    it("shows the list again when there is another by then", async () => {
+      api.deleteMe
+        .mockRejectedValueOnce(conflict(AMBERWAKE))
+        .mockRejectedValueOnce(conflict(AMBERWAKE, { ...LOW_ROAD, in_trash: false }));
+      const user = userEvent.setup();
+      await confirmOnce(user);
+
+      await screen.findByRole("heading", { name: "Delete your campaign too?" });
+      const dialog = screen.getByRole("dialog");
+      await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
+      await user.click(within(dialog).getByRole("button", { name: "Delete my account and campaign" }));
+      expect(await screen.findByRole("heading", { name: "Delete your campaigns too?" })).toBeInTheDocument();
+      // And the name is asked for again: they agreed to one.
+      expect(screen.getByLabelText(/Type .*Dana.* to confirm/)).toHaveValue("");
+      expect(screen.getByText("No other members")).toBeInTheDocument();
+      expect(api.signOutAndLeave).not.toHaveBeenCalled();
+    });
   });
 
   it("says nothing has changed when it failed for another reason (SH-149)", async () => {

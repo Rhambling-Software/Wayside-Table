@@ -111,14 +111,15 @@ export const setAdminStatus = (userId, isAdmin) =>
  * Self-service account deletion (#117). Immediate and irreversible; local
  * only (the OIDC identity at the provider is untouched). 204 on success.
  *
- * 409 when the caller owns one or more campaigns (#644) — the backend
- * body is `{ detail, campaigns: [{id, name}] }`. The shared client attaches
+ * `campaigns` are the ids of the campaigns they own that go with it (#1872).
+ * 409 when they own one that isn't among them (#644) — the backend body is
+ * `{ detail, campaigns: [{id, name, other_members, in_trash}], trash_days }`. The shared client attaches
  * the full parsed body to the thrown `ApiError` as `.body`, so callers can
  * read `err.body?.campaigns` to list the blocking campaigns instead of
  * parsing `err.message`.
  */
-export const deleteMe = () =>
-  request("/api/me", {
+export const deleteMe = (campaigns = []) =>
+  request(`/api/me${campaigns.length ? `?${new URLSearchParams(campaigns.map((id) => ["delete_campaign", id]))}` : ""}`, {
     method: "DELETE",
     responseType: "none",
     errorMessage: "Failed to delete account",

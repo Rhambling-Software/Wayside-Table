@@ -122,7 +122,13 @@ async def _account(db: AsyncSession, entry: dict) -> str | None:
     if user is None:
         return None
     try:
-        await accounts.delete_user_account(db, user, actor_id=user.id, again=True)
+        await accounts.delete_user_account(
+            db,
+            user,
+            actor_id=user.id,
+            again=True,
+            delete_campaigns={uuid.UUID(c) for c in entry.get("campaign_ids", ())},
+        )
     except accounts.CampaignOwnerError:
         await db.rollback()
         return (

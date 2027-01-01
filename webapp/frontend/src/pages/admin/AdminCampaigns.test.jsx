@@ -199,6 +199,25 @@ describe("AdminCampaigns", () => {
     return screen.findByRole("dialog", { name: "Hand The Amberwake Accord on" });
   };
 
+  it("says the owner deleted their account, and who restores it (#1872)", async () => {
+    api.fetchAdminCampaigns.mockResolvedValue([
+      CAMPAIGN({
+        name: "Brinewatch",
+        owner: { id: "de1e7ed0-0000-0000-0000-000000000000", display_name: "Deleted user" },
+        owner_last_seen_at: null,
+        deleted_at: "2026-09-26T12:00:00Z",
+      }),
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Brinewatch");
+    await user.click(within(row("Brinewatch")).getByRole("button", { name: "Hand it on…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Its owner deleted their account.");
+    expect(dialog).toHaveTextContent("can restore it from their trash");
+    expect(dialog).not.toHaveTextContent("stays a member");
+  });
+
   it("hands it to the person chosen, not the first in the list (#1683)", async () => {
     api.fetchAdminCampaignMembers.mockResolvedValue(MEMBERS("u1", "u2", "u3"));
     const user = userEvent.setup();

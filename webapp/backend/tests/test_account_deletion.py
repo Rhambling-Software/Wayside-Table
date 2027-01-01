@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models.audit_log import AuditLog
-from app.models.campaign import CampaignMember, MemberRole
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.discussion import DiscussionPost, DiscussionThread
 from app.models.lore_entry import (
     LoreEntry,
@@ -40,6 +40,7 @@ from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.session_summary_version import SessionSummaryVersion
 from app.models.timeslot import TimeSlot
 from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+from app.models.notification import Notification
 from app.models.user import TOMBSTONE_USER_ID, User
 from app.models.user_availability import UserAbsence, UserWeeklyAvailability
 from app.models.vote import Availability, Vote
@@ -278,7 +279,15 @@ async def test_owner_block_endpoint_409(gm_client, db, campaign, gm_user):
     body = resp.json()
     # Same shape as the sole-GM 409 it replaced, so the frontend's list renders.
     assert "Transfer ownership" in body["detail"]
-    assert body["campaigns"] == [{"id": str(campaign.id), "name": campaign.name}]
+    assert body["campaigns"] == [
+        {
+            "id": str(campaign.id),
+            "name": campaign.name,
+            "other_members": 0,
+            "in_trash": False,
+        }
+    ]
+    assert body["trash_days"] >= 7
     # Still there.
     assert await db.get(User, gm_user.id) is not None
 
@@ -537,7 +546,7 @@ async def test_admin_delete_system_user_400(admin_client, db):
 async def test_admin_delete_owner_409(admin_client, db, campaign, gm_user):
     resp = await admin_client.delete(f"/api/admin/users/{gm_user.id}")
     assert resp.status_code == 409
-    assert resp.json()["campaigns"] == [{"id": str(campaign.id), "name": campaign.name}]
+    assert [c["id"] for c in resp.json()["campaigns"]] == [str(campaign.id)]
     assert await db.get(User, gm_user.id) is not None
 
 
@@ -705,3 +714,114 @@ async def test_every_authorship_column_passes_to_the_tombstone(
         left[f"{type(row).__name__}.{column}"] = getattr(row, column)
     assert len(left) == 18
     assert left == dict.fromkeys(left, TOMBSTONE_USER_ID)
+
+
+# ── Together with the campaigns they own (#1872) ─────────────────────────────
+
+
+async def test_a_campaign_can_go_with_its_owners_account(
+    gm_client, db, campaign_with_player, gm_user, player_user
+):
+    campaign = campaign_with_player
+    uid = gm_user.id
+    refused = await gm_client.delete("/api/me")
+    assert refused.json()["campaigns"][0]["other_members"] == 1
+
+    gone = await gm_client.delete(
+        "/api/me", params={"delete_campaign": [str(campaign.id)]}
+    )
+    assert gone.status_code == 204, gone.text
+    assert await db.get(User, uid) is None
+    await db.refresh(campaign)
+    assert campaign.deleted_at is not None
+    assert campaign.owner_id == TOMBSTONE_USER_ID
+    # Its group keeps its place, for an administrator who gives it to one of them.
+    left = await db.scalars(
+        select(CampaignMember.user_id).where(CampaignMember.campaign_id == campaign.id)
+    )
+    assert list(left) == [player_user.id]
+
+
+async def _owns(db, user, name="The Low Road", **fields) -> Campaign:
+    row = Campaign(name=name, game_system="D&D 5e", owner_id=user.id, **fields)
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def test_a_campaign_that_wasnt_named_refuses_all_of_it(
+    gm_client, db, campaign, gm_user
+):
+    """Another tab was given one after the list was read."""
+    newer = await _owns(db, gm_user)
+    refused = await gm_client.delete(
+        "/api/me", params={"delete_campaign": [str(campaign.id)]}
+    )
+    assert refused.status_code == 409
+    listed = {c["id"] for c in refused.json()["campaigns"]}
+    assert listed == {str(campaign.id), str(newer.id)}
+    assert campaign.deleted_at is None and campaign.owner_id == gm_user.id
+    assert await db.get(User, gm_user.id) is not None
+
+
+async def test_somebody_elses_campaign_cant_be_named(
+    gm_client, db, campaign, gm_user, player_user
+):
+    theirs = await _owns(db, player_user)
+    await gm_client.delete(
+        "/api/me", params={"delete_campaign": [str(campaign.id), str(theirs.id)]}
+    )
+    await db.refresh(theirs)
+    assert theirs.deleted_at is None and theirs.owner_id == player_user.id
+
+
+async def test_one_in_the_trash_keeps_its_day(db, campaign, gm_user):
+    since = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    campaign.deleted_at = since
+    campaign.deleted_by_id = gm_user.id
+    await db.flush()
+    await account_deletion_service.delete_user_account(
+        db, gm_user, actor_id=gm_user.id, delete_campaigns={campaign.id}
+    )
+    await db.refresh(campaign)
+    assert campaign.deleted_at == since
+    assert campaign.deleted_by_id is None
+
+
+async def test_an_administrator_restores_it_only_for_a_new_owner(
+    admin_client, db, campaign_with_player, gm_user, player_user
+):
+    campaign = campaign_with_player
+    await account_deletion_service.delete_user_account(
+        db, gm_user, actor_id=gm_user.id, delete_campaigns={campaign.id}
+    )
+    undelete = f"/api/campaigns/{campaign.id}/undelete"
+    refused = await admin_client.post(undelete)
+    assert refused.status_code == 409
+    assert "Choose a new owner" in refused.json()["detail"]
+
+    given = await admin_client.put(
+        f"/api/admin/campaigns/{campaign.id}/owner",
+        json={"user_id": str(player_user.id)},
+    )
+    assert given.status_code == 200, given.text
+    told = list(
+        await db.scalars(
+            select(Notification.user_id).where(
+                Notification.kind == "campaign_handed_on"
+            )
+        )
+    )
+    assert told == [player_user.id], "nobody is left to tell on the other side"
+    assert (await admin_client.post(undelete)).status_code == 200
+
+
+async def test_the_administrators_own_route_still_refuses(
+    admin_client, db, campaign, gm_user
+):
+    answer = await admin_client.delete(
+        f"/api/admin/users/{gm_user.id}",
+        params={"delete_campaign": [str(campaign.id)]},
+    )
+    assert answer.status_code == 409
+    assert campaign.deleted_at is None

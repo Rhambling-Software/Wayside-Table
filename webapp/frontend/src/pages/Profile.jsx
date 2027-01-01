@@ -74,6 +74,7 @@ import { browserZone } from "../utils/datetime.js";
 import { focusSoon } from "../utils/focusSoon.js";
 import { landSave, landWhole } from "../utils/landSave.js";
 import { whyNot } from "../utils/plainError.js";
+import { plural } from "../utils/when.js";
 import { DELETED, rememberSignInReason } from "../signInReason.js";
 import { PROFILE, YOU } from "../vocabulary.js";
 import {
@@ -782,6 +783,13 @@ export function countPhrase(n) {
   return `all ${n} of your campaigns`;
 }
 
+/** Who else loses a campaign that goes with its owner's account (#1872). */
+function whoLosesIt({ in_trash: inTrash, other_members: others }) {
+  if (inTrash) return "Already in the trash";
+  if (!others) return "No other members";
+  return others === 1 ? "1 other member loses it too" : `${others} other members lose it too`;
+}
+
 function DataSection({ displayName, load }) {
   const campaigns = load.result ?? [];
   const [open, setOpen] = useState(false);
@@ -790,11 +798,10 @@ function DataSection({ displayName, load }) {
   // Deleting the account signs out, which would end a recording here (#1726).
   const recording = holdsAudio(useRecorderStatus());
 
-  const run = useAsync(async () => {
-    setBlocked(null);
+  const run = useAsync(async (withCampaigns = []) => {
     setFailed(false);
     try {
-      await deleteMe();
+      await deleteMe(withCampaigns);
       // The session cookie is invalid from here — the account no longer
       // exists — so this goes through the server's own sign-out, which clears
       // it and lands on the login page (SH-152). That redirect is the
@@ -811,7 +818,7 @@ function DataSection({ displayName, load }) {
       }
     } catch (error) {
       if (error?.status === 409 && error.body?.campaigns?.length) {
-        setBlocked(error.body.campaigns);
+        setBlocked({ campaigns: error.body.campaigns, days: error.body.trash_days });
       } else {
         // They closed "Confirm it's you": nothing went wrong.
         setFailed(error?.body?.confirm ? error.message : true);
@@ -823,6 +830,20 @@ function DataSection({ displayName, load }) {
   const notices = useAddonNotices(open ? "delete-account" : null);
   const gm = campaigns.filter((c) => c.my_role === "gm");
   const phrase = countPhrase(campaigns.length);
+
+  const one = blocked?.campaigns.length === 1;
+  const trouble = failed && (
+    <Banner
+      kind="warn"
+      title={
+        failed === true
+          ? "Wayside Table couldn’t delete your account"
+          : "Your account isn’t deleted"
+      }
+    >
+      {failed === true ? "Something went wrong on our side. Nothing has changed." : failed}
+    </Banner>
+  );
 
   const close = () => {
     setOpen(false);
@@ -872,37 +893,45 @@ function DataSection({ displayName, load }) {
 
       {blocked ? (
         <Modal
+          // Its own typed name: the first one agreed to less.
+          key={blocked.campaigns.map((c) => c.id).join()}
           open={open}
           onClose={close}
-          title="You still own a campaign"
-          actions={<Button onClick={close}>Close</Button>}
+          tier="typed"
+          title={one ? "Delete your campaign too?" : "Delete your campaigns too?"}
+          consequence={`You own ${one ? "a campaign" : `${blocked.campaigns.length} campaigns`}. Deleting your account moves ${one ? "it" : "them"} to the trash, and ${one ? "it is" : "they are"} deleted for good after ${plural(blocked.days, "day")}. You can’t undo this.`}
+          typedName={displayName}
+          confirmLabel={one ? "Delete my account and campaign" : "Delete my account and campaigns"}
+          confirmVariant="danger"
+          busy={run.busy}
+          onConfirm={() => run.run(blocked.campaigns.map((c) => c.id))}
         >
-          <p>
-            Wayside Table can’t delete an account that owns a campaign, or the campaign would have no owner. Hand it on first:
-          </p>
           <List>
-            {blocked.map((c) => (
+            {blocked.campaigns.map((c) => (
               <ListRow
                 key={c.id}
                 title={c.name}
-                sub="Settings › Ownership"
+                sub={whoLosesIt(c)}
                 end={
                   // A real link, and routed: the frame only hands the chrome's
                   // anchors to the router, so a page's own link is a `Link`.
-                  <Link
-                    className="btn btn--sm"
-                    to={`/campaigns/${c.id}`}
-                    aria-label={`Open ownership settings for ${c.name}`}
-                  >
-                    Open ownership settings
-                  </Link>
+                  !c.in_trash && c.other_members > 0 && (
+                    <Link
+                      className="btn btn--sm"
+                      to={`/campaigns/${c.id}`}
+                      aria-label={`Open ownership settings for ${c.name}`}
+                    >
+                      Open ownership settings
+                    </Link>
+                  )
                 }
               />
             ))}
           </List>
-          <p className="form__hint">
-            Restore a campaign from the trash before you hand it on.
-          </p>
+          {blocked.campaigns.some((c) => !c.in_trash && c.other_members > 0) && (
+            <p className="form__hint">To keep a campaign going, transfer it to another member first, in Settings › Ownership.</p>
+          )}
+          {trouble}
         </Modal>
       ) : (
         <Modal
@@ -922,18 +951,7 @@ function DataSection({ displayName, load }) {
           onConfirm={() => run.run()}
         >
           <AddonNotices notices={notices} />
-          {failed && (
-            <Banner
-              kind="warn"
-              title={
-                failed === true
-                  ? "Wayside Table couldn’t delete your account"
-                  : "Your account isn’t deleted"
-              }
-            >
-              {failed === true ? "Something went wrong on our side. Nothing has changed." : failed}
-            </Banner>
-          )}
+          {trouble}
         </Modal>
       )}
     </>

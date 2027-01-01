@@ -11,7 +11,7 @@ from app.addons import Addon, events, loader
 from app.models.addon_event import AddonEvent
 from app.models.campaign import Campaign
 from app.models.session_usage import SessionUsage
-from app.models.user import User
+from app.models.user import TOMBSTONE_USER_ID, User
 from app.services import account_deletion_service, campaign_service, usage_service
 from app.services.usage_meter import UsageMeter
 from app.version import ADDON_API_VERSION
@@ -98,6 +98,22 @@ async def test_a_campaigns_life(db, gm_user, player_user, told):
     ids = {"campaign_id": str(campaign.id), "owner_id": str(gm_user.id)}
     assert rows[0].data == ids
     assert rows[-1].data == ids | {"owner_id": str(player_user.id)}
+
+
+async def test_a_campaign_that_goes_with_its_owners_account(
+    db, campaign, gm_user, told
+):
+    """#1872: trashed by its owner, then nobody's, then the account is gone."""
+    owner = str(gm_user.id)
+    await account_deletion_service.delete_user_account(
+        db, gm_user, actor_id=gm_user.id, delete_campaigns={campaign.id}
+    )
+    rows = await written(db)
+    assert [(row.name, row.data.get("owner_id")) for row in rows] == [
+        ("campaign.trashed", owner),
+        ("campaign.owner_changed", str(TOMBSTONE_USER_ID)),
+        ("account.deleted", None),
+    ]
 
 
 async def test_a_change_that_is_undone_tells_nothing(db, campaign, told):

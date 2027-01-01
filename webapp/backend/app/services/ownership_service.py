@@ -35,7 +35,7 @@ from app.addons import policy
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.server_ownership_offer import ServerOwnershipOffer
-from app.models.user import User
+from app.models.user import TOMBSTONE_USER_ID, User
 from app.services import audit_service
 
 #: How long a recipient has to answer. Long enough to span a week between
@@ -506,7 +506,10 @@ async def reassign_owner(
         kind=NotificationKind.campaign_handed_on,
         subject_type="campaign",
         subject_id=campaign.id,
-        recipients=[previous, new_owner_id],
+        # A campaign deleted with its owner's account (#1872) had nobody to tell.
+        recipients=[
+            who for who in (previous, new_owner_id) if who != TOMBSTONE_USER_ID
+        ],
         campaign_id=campaign.id,
         actor_id=admin.id,
     )

@@ -29,7 +29,7 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
-from app.models.user import User
+from app.models.user import TOMBSTONE_USER_ID, User
 from app.routers.campaign_common import _member_role
 from app.schemas.availability import AvailabilityGridResponse, MemberAvailability
 from app.schemas.campaign import (
@@ -1027,6 +1027,14 @@ async def undelete_campaign(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="That campaign isn't in the trash.",
+        )
+    if campaign.owner_id == TOMBSTONE_USER_ID:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This campaign's owner deleted their account. Choose a new owner "
+                "first, then restore it."
+            ),
         )
 
     restored = await campaign_service.restore_deleted_campaign(

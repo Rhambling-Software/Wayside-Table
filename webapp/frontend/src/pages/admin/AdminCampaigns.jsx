@@ -56,6 +56,10 @@ function keepsText(c) {
   return parts.length > 0 ? parts.join(" · ") : "Its own settings";
 }
 
+/** "Deleted user", who owns a campaign that went with its owner's account until
+ *  its days in the trash are over (#1872). The server's own constant. */
+const DELETED_USER = "de1e7ed0-0000-0000-0000-000000000000";
+
 function HandOnModal({ campaign, open, onClose, onDone }) {
   const members = useAsync(() => fetchAdminCampaignMembers(campaign.id), { immediate: open });
   const [to, setTo] = useState("");
@@ -88,8 +92,14 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
       onConfirm={() => reassign.run(to || pickable[0]?.user_id)}
     >
       <p style={{ margin: 0 }}>
-        {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it can’t be
-        offered: whoever you choose owns it straight away. {campaign.owner.display_name} stays a member.
+        {campaign.owner.id === DELETED_USER ? (
+          "Its owner deleted their account. Whoever you choose owns it straight away, and can restore it from their trash."
+        ) : (
+          <>
+            {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it can’t be
+            offered: whoever you choose owns it straight away. {campaign.owner.display_name} stays a member.
+          </>
+        )}
       </p>
       {members.failed ? (
         <InlineError onRetry={members.retry}>Wayside Table couldn’t load its members.</InlineError>
@@ -106,7 +116,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
           />
         )
       )}
-      <p className="form__hint">Only its members can be chosen. Both are told, and it goes in the audit log.</p>
+      <p className="form__hint">Only its members can be chosen. {campaign.owner.id === DELETED_USER ? "They are" : "Both are"} told, and it goes in the audit log.</p>
       {reassign.failed && <InlineError>{whyNot(reassign.error, "hand it on")}</InlineError>}
     </Modal>
   );

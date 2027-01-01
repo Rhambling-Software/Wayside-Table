@@ -209,3 +209,29 @@ async def test_the_command_wants_a_time_and_the_files(backups, capsys):
         with pytest.raises(SystemExit):
             await cli._delete_again(stamp)
         assert says in capsys.readouterr().err
+
+
+async def test_campaigns_that_went_with_the_account_go_again(
+    db, campaign, gm_user, backups, no_rollback
+):
+    """#1872: only the ones named then. One made since in this backup stops it."""
+    person = {
+        c.key: getattr(gm_user, c.key)
+        for c in User.__table__.columns
+        if c.key in ("id", "email", "display_name", "oidc_sub", "oidc_issuer")
+    }
+    await account_deletion_service.delete_user_account(
+        db, gm_user, actor_id=person["id"], delete_campaigns={campaign.id}
+    )
+    [entry] = written()
+    assert entry["campaign_ids"] == [str(campaign.id)]
+
+    # The restore brings both back.
+    db.add(User(**person))
+    await db.flush()
+    campaign.owner_id, campaign.deleted_at = person["id"], None
+    await db.flush()
+    assert await deletion_record.delete_again(db, LONG_AGO) == (1, [])
+    assert await db.get(User, person["id"]) is None
+    await db.refresh(campaign)
+    assert campaign.deleted_at is not None

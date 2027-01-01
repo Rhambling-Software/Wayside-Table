@@ -10,8 +10,10 @@ platform links, availability, private notes, transcript feedback, attendance
 proposals) are deleted.
 
 Deletion is refused (409) while the user **owns** any campaign (#644), trashed
-ones included: a campaign always has an owner, so the caller must transfer
-ownership first. The check runs before any mutation. Being a campaign's only GM
+ones included: a campaign always has an owner. Each is either transferred first
+or named in ``delete_campaigns`` (#1872): those go to the trash, if they aren't
+there already, and wait out its days owned by the tombstone. An administrator can
+still give one to a member and restore it. The check runs before any mutation. Being a campaign's only GM
 no longer blocks — the campaign is simply left with no GM, which is allowed.
 
 Table rules & safety (#121) needs nothing here. A line or veil is the table's,
@@ -29,13 +31,15 @@ again with the same (oidc_sub, oidc_issuer) creates a brand-new empty user.
 """
 
 import uuid
+from collections.abc import Collection
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.addons import events as addon_events
 from app.models.attendance_proposal import AttendanceProposal
-from app.models.campaign import CampaignMember
+from app.models.campaign import Campaign, CampaignMember
 from app.models.discussion import (
     DiscussionAudiencePerson,
     DiscussionFollow,
@@ -267,17 +271,44 @@ async def _repoint_column(
     return result.rowcount or 0
 
 
+async def _trash_owned(
+    db: AsyncSession, campaigns: list[Campaign], tombstone_id: uuid.UUID
+) -> None:
+    """Move *campaigns* to the trash and leave them to the tombstone (#1872).
+
+    Two flushes, so that an add-on hears that its owner trashed it, and then
+    that it changed hands."""
+    now = datetime.now(timezone.utc)
+    for campaign in campaigns:
+        if campaign.deleted_at is None:
+            campaign.deleted_at = now
+    await db.flush()
+    for campaign in campaigns:
+        campaign.deleted_by_id = None
+        campaign.owner_id = tombstone_id
+    await db.flush()
+
+
 async def delete_user_account(
-    db: AsyncSession, user: User, *, actor_id: uuid.UUID, again: bool = False
+    db: AsyncSession,
+    user: User,
+    *,
+    actor_id: uuid.UUID,
+    again: bool = False,
+    delete_campaigns: Collection[uuid.UUID] = (),
 ) -> dict:
     """Delete ``user`` and its data in one transaction; return anonymization counts.
 
     *again*: it was deleted before, and a restored backup brought it back (#1866).
+    *delete_campaigns*: the campaigns of theirs to delete with it (#1872). One
+    they own that isn't named still refuses the whole deletion, so nobody loses a
+    campaign they weren't shown.
 
     Raises:
         SystemUserDeletionError: if ``user`` is the reserved tombstone/system user.
         LastAdminError: if the user is the only administrator (#835).
-        CampaignOwnerError: if the user owns any campaign (nothing mutated).
+        CampaignOwnerError: if the user owns a campaign that isn't in
+            *delete_campaigns* (nothing mutated).
         ImportUnderWayError: if an import of theirs is waiting or being read.
     """
     from app.services import user_service
@@ -307,9 +338,18 @@ async def delete_user_account(
             )
 
     # ── Ownership gate (#644) — mutate nothing before this passes. ─────────────
-    blocking = await get_owned_campaigns(db, uid)
-    if blocking:
-        raise CampaignOwnerError(blocking)
+    # Locked: a transfer accepted meanwhile must not be undone by what follows.
+    owned = list(
+        await db.scalars(
+            select(Campaign)
+            .where(Campaign.owner_id == uid)
+            .order_by(Campaign.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    if any(campaign.id not in delete_campaigns for campaign in owned):
+        raise CampaignOwnerError(await get_owned_campaigns(db, uid))
 
     # ── Import gate (#1054) — still before any mutation. ───────────────────────
     from app.services import import_jobs
@@ -323,7 +363,8 @@ async def delete_user_account(
     tombstone = await _ensure_tombstone(db)
     tid = tombstone.id
 
-    counts: dict[str, int] = {}
+    counts: dict[str, int] = {"campaigns_deleted": len(owned)}
+    await _trash_owned(db, owned, tid)
 
     # ── 1. Delete genuinely personal rows ─────────────────────────────────────
     counts["platform_links"] = await _delete_where(
@@ -568,7 +609,25 @@ async def delete_user_account(
         context={k: v for k, v in counts.items()},
     )
 
+    for campaign in owned:
+        await audit_service.log_event(
+            db,
+            event="campaign.trashed",
+            description=(
+                f"Campaign {campaign.name!r} ({campaign.id}) moved to the trash "
+                "with its owner's account"
+            ),
+            actor_id=None if actor_id == uid else actor_id,
+            campaign_id=campaign.id,
+            target_type="campaign",
+            target_id=str(campaign.id),
+            context={"campaign_name": campaign.name},
+        )
+
+    gone = [str(campaign.id) for campaign in owned]
     await db.commit()
     if not again:
-        await deletion_record.note(deletion_record.ACCOUNT, user_id=uid)
+        await deletion_record.note(
+            deletion_record.ACCOUNT, user_id=uid, campaign_ids=gone
+        )
     return counts

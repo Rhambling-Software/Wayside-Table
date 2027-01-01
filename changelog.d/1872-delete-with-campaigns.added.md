@@ -1,0 +1,1 @@
+- **[webapp] Delete your account together with the campaigns you own.** Until now each had to be given to another member first. They move to the trash, where an administrator can still give one to another member, who can restore it. (#1872)

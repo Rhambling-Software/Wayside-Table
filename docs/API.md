@@ -452,7 +452,11 @@ cascade on someone else's account.
 
 Refused while the user **owns** any campaign, trashed ones included (#644):
 ownership has to move first, by transfer or by
-`PUT /api/admin/campaigns/{id}/owner`. Before #644 the block was being a
+`PUT /api/admin/campaigns/{id}/owner`. On `DELETE /api/me` they can go with the
+account instead (#1872): `?delete_campaign=<id>`, repeated for each. Every
+campaign they own has to be named. Each moves to the trash, owned by "Deleted
+user". An administrator can give it to one of its members with the same `PUT`, and
+the new owner can restore it. Before #644 the block was being a
 campaign's *only GM*; that no longer blocks, and the campaign is left
 with no GM. Also refused while the user is the only administrator (#835), or
 is the server's owner (D68): the owner has to hand the server on first (see
@@ -467,9 +471,11 @@ And refused while a campaign import the user started is waiting or being read
   ```json
   {
     "detail": "You own one or more campaigns. Transfer ownership of each to another member first.",
-    "campaigns": [{ "id": "uuid", "name": "string" }]
+    "campaigns": [{ "id": "uuid", "name": "string", "other_members": 4, "in_trash": false }],
+    "trash_days": 30
   }
   ```
+  `campaigns` lists all of them, also those that were named.
 - `409`: The user is the only administrator, is the server's owner, or has
   an import in progress (`"This account has a campaign import in progress.
   Wait for it to finish before deleting the account."`). Body:

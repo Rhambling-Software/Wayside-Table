@@ -3,7 +3,7 @@
 import logging
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import (
@@ -19,6 +19,7 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import PROOF_COOKIE, SESSION_COOKIE
@@ -30,6 +31,7 @@ from app.auth.dependencies import (
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
+from app.models.campaign import Campaign, CampaignMember
 from app.models.platform_link import PlatformType
 from app.models.user import User
 from app.providers.asr_openai import AsrModelNotConfigured
@@ -308,14 +310,32 @@ async def get_my_star_wish(
     return StarWishResponse(prompt=prompts[0] if prompts else None, prompts=prompts)
 
 
-def _campaign_owner_conflict_response(
-    exc: account_deletion_service.CampaignOwnerError,
+async def _campaign_owner_conflict_response(
+    db: AsyncSession, exc: account_deletion_service.CampaignOwnerError
 ) -> JSONResponse:
-    """Build the 409 body listing the campaigns blocking deletion.
-
-    Same shape as the sole-GM 409 it replaced (#644) — ``detail`` plus a
-    ``campaigns`` list — so a client that renders the list keeps working.
-    """
+    """The 409 body listing every campaign they own, and what the person needs to
+    decide about each: who else would lose it, and whether it is in the trash."""
+    ids = [cid for cid, _ in exc.campaigns]
+    members = dict(
+        (
+            await db.execute(
+                select(CampaignMember.campaign_id, func.count())
+                .join(Campaign, Campaign.id == CampaignMember.campaign_id)
+                .where(
+                    CampaignMember.campaign_id.in_(ids),
+                    CampaignMember.user_id != Campaign.owner_id,
+                )
+                .group_by(CampaignMember.campaign_id)
+            )
+        ).all()
+    )
+    trashed = set(
+        await db.scalars(
+            select(Campaign.id).where(
+                Campaign.id.in_(ids), Campaign.deleted_at.is_not(None)
+            )
+        )
+    )
     return JSONResponse(
         status_code=status.HTTP_409_CONFLICT,
         content={
@@ -324,14 +344,29 @@ def _campaign_owner_conflict_response(
                 "another member first."
             ),
             "campaigns": [
-                {"id": str(cid), "name": name} for cid, name in exc.campaigns
+                {
+                    "id": str(cid),
+                    "name": name,
+                    "other_members": members.get(cid, 0),
+                    "in_trash": cid in trashed,
+                }
+                for cid, name in exc.campaigns
             ],
+            "trash_days": await settings_service.get_trash_retention_days(db),
         },
     )
 
 
 @router.delete("/me")
 async def delete_my_account(
+    delete_campaign: Annotated[
+        list[uuid.UUID],
+        Query(
+            max_length=1000,
+            description="A campaign they own, to delete with the account. Repeat it "
+            "for each.",
+        ),
+    ] = [],
     current_user: User = Depends(require_recent_proof),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
@@ -339,16 +374,19 @@ async def delete_my_account(
 
     Personal data is removed and authored/historical contributions are
     anonymized to the reserved "Deleted user". Refused with 409 while the caller
-    owns any campaign (#644), is the only administrator (#835), is the
+    owns a campaign (#644) that isn't named in ``delete_campaign`` (#1872), is the only administrator (#835), is the
     server's owner (D68), or has a campaign import in progress (#1054). On success returns 204 — the session cookie is now
     invalid because the user no longer exists.
     """
     try:
         await account_deletion_service.delete_user_account(
-            db, current_user, actor_id=current_user.id
+            db,
+            current_user,
+            actor_id=current_user.id,
+            delete_campaigns=set(delete_campaign),
         )
     except account_deletion_service.CampaignOwnerError as exc:
-        return _campaign_owner_conflict_response(exc)
+        return await _campaign_owner_conflict_response(db, exc)
     except (
         account_deletion_service.LastAdminError,
         account_deletion_service.ServerOwnerError,
@@ -695,7 +733,7 @@ async def admin_delete_user(
             db, target, actor_id=current_user.id
         )
     except account_deletion_service.CampaignOwnerError as exc:
-        return _campaign_owner_conflict_response(exc)
+        return await _campaign_owner_conflict_response(db, exc)
     except (
         account_deletion_service.LastAdminError,
         account_deletion_service.ServerOwnerError,
