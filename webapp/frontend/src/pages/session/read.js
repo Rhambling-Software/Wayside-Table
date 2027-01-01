@@ -194,6 +194,15 @@ export function transcriptState(session, { isGm, members = [], now = Date.now(),
   const error = sentence(session.audio_processing_error);
 
   if (status === "processing") {
+    if (session.processing_wait?.unanswered) {
+      return {
+        key: "queued",
+        look: "processing",
+        icon: "spin",
+        title: "Waiting for the transcription server",
+        body: "It isn’t answering, so it may be off or restarting. The recording is safe, and Wayside Table keeps trying for a day. You don’t need to try again.",
+      };
+    }
     if (session.processing_wait) {
       return {
         key: "queued",

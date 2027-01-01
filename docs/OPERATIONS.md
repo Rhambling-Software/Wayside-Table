@@ -1104,7 +1104,10 @@ connection, so start lower: 10.
   Celery worker hands itself straight back to the pool and tries again in
   20-40 s. The wait never grows. One that finds the slot free lets a recording
   that was handed in earlier go first, for up to 2 minutes. The session stays in `processing`; nothing has
-  failed. After 24 hours it is marked failed, with a message saying so.
+  failed. After 24 hours it is marked failed, with a message saying so. A
+  recording waits as long for a transcription server that is off, and asks again
+  every 2 minutes. This needs a server with a `/health` address, which the
+  bundled one has.
 - **Summarization and the rest of the LLM work**: each call takes a slot and
   waits in place for up to 15 minutes if they are all busy. It waits rather than
   re-queueing because by then the transcription is already paid for.
@@ -3103,9 +3106,9 @@ so the container stays up rather than restart-looping.
 
 ### A room recording fails, or never reaches a transcript
 
-- "The transcription server didn't answer": Wayside Table asked it 3 times over a
-  few minutes. Check that the server is running and that the worker can reach
-  its `/health`, then use **Try again**
+- "Waiting for the transcription server": it is off, or `recordings` can't reach
+  its `/health`. The recording is tried again every 2 minutes for 24 hours, so
+  after maintenance there is nothing to do
 - "The transcription server can't separate voices": the server isn't at API
   version 3. AssemblyAI can do it too. `curl -s http://<your-asr-host>:8091/health` must show
   `"diarization": true` under `capabilities`. Update the server and give it its

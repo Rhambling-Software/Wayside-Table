@@ -74,13 +74,11 @@ describe("heardSentence", () => {
 });
 
 describe("failureSentence and failureTitle", () => {
-  it("names who can fix a stopped transcriber, a server matter", () => {
-    expect(failureSentence("transcribing", "It didn't answer.")).toMatch(/administrators/);
+  it("gives the server's own sentence, which says who can fix it, and adds nothing", () => {
+    const error = "The server's summary model didn't answer properly. The server's administrator can check it.";
+    expect(failureSentence("summarising", error)).toBe(error);
+    expect(failureSentence("transcribing", null)).toBe("Something went wrong.");
     expect(failureTitle("transcribing")).toBe("Stopped at transcription");
-  });
-
-  it("names the campaign's own summariser", () => {
-    expect(failureSentence("summarising", "That model isn't loaded.")).toMatch(/models that do the work/);
     expect(failureTitle("summarising")).toBe("Stopped at the summary");
   });
 
@@ -89,20 +87,7 @@ describe("failureSentence and failureTitle", () => {
   });
 });
 
-describe("D223: an administrator's own wording", () => {
-  it("replaces the transcriber failure's sentence for an administrator", () => {
-    expect(failureSentence("transcribing", "It didn't answer.", true)).toBe(
-      "It didn't answer. It's this server's transcriber, and you run this server.",
-    );
-    expect(failureSentence("transcribing", "It didn't answer.", false)).toMatch(/administrators can fix it/);
-  });
-
-  it("leaves the summariser failure as it is, admin or not — it's the campaign's own", () => {
-    expect(failureSentence("summarising", "Not loaded.", true)).toBe(
-      failureSentence("summarising", "Not loaded.", false),
-    );
-  });
-
+describe("D223: an administrator's way in", () => {
   it("links only the transcriber failure into Admin", () => {
     expect(failureAdminLink("transcribing")).toEqual({ href: "/admin/ai", label: "Admin → AI" });
     expect(failureAdminLink("summarising")).toBeNull();

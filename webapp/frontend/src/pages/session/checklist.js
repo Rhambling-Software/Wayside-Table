@@ -69,7 +69,12 @@ function summaryRow(session) {
   }
   if (status === "processing") {
     return session.processing_wait
-      ? { ...row, pill: "queued", note: "Waiting its turn", todo: true }
+      ? {
+          ...row,
+          pill: "queued",
+          note: session.processing_wait.unanswered ? "Waiting for the transcription server" : "Waiting its turn",
+          todo: true,
+        }
       : {
           ...row,
           pill: "running",

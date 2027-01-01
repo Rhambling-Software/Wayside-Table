@@ -127,6 +127,39 @@ def test_a_failed_summary_keeps_the_transcript(seam, monkeypatch):
     assert seam["session"].audio_processing_status == FAILED
 
 
+@pytest.mark.parametrize("again", [False, True])
+def test_a_recording_waits_for_a_server_that_is_off(seam, monkeypatch, again):
+    """It was transcribed in vain a few times, and then shown as failed."""
+    from app.services import provider_slots, recording_runs
+
+    runs = _count_asr(monkeypatch)
+    lease = object()
+    taken = AsyncMock(return_value=lease)
+    released = AsyncMock()
+    noted = AsyncMock()
+    monkeypatch.setattr(provider_slots, "acquire_now", taken)
+    monkeypatch.setattr(provider_slots, "release", released)
+    monkeypatch.setattr(provider_slots, "record_session_wait", noted)
+    monkeypatch.setattr(recording_runs, "server_is_off", AsyncMock(return_value=True))
+    monkeypatch.setattr(recording_runs, "was_off", AsyncMock(return_value=again))
+    asked: list = []
+
+    def waits(task, session_id, reason, countdown):
+        asked.append((reason, countdown))
+        return True
+
+    monkeypatch.setattr(recording_runs, "wait_turn", waits)
+    _run(seam)
+    assert asked == [(recording_runs.OFF, recording_runs.OFF_RETRY_SECONDS)]
+    assert runs == [] and seam["notices"] == []
+    assert seam["session"].audio_processing_status == PROCESSING
+    assert noted.await_args.kwargs["unanswered"] is True
+    # Asking again takes no turn, so the page's note stays.
+    assert taken.await_count == (0 if again else 1)
+    if not again:
+        assert released.await_args_list[0].args == (lease,)
+
+
 def test_a_database_error_is_not_quoted_to_the_gms():
     from sqlalchemy.exc import DataError
 

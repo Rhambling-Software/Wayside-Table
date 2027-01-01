@@ -798,9 +798,11 @@ async def record_session_wait(
     kind: str,
     position: int,
     estimated_seconds: int,
+    unanswered: bool = False,
     ttl: int = 3600,
 ) -> None:
-    """Note that this session's processing is waiting on a provider slot.
+    """Note that this session's processing is waiting on a provider slot, or,
+    with *unanswered*, for a server that is off.
 
     ``since`` is preserved across updates. Each ``process_audio`` retry is a
     fresh process, so re-stamping it would reset the clock on every poll and the
@@ -824,6 +826,8 @@ async def record_session_wait(
             "estimated_seconds": int(estimated_seconds),
             "since": since or datetime.now(timezone.utc).isoformat(),
         }
+        if unanswered:
+            payload["unanswered"] = True
         await client.set(key, json.dumps(payload), ex=ttl)
     except Exception as exc:  # noqa: BLE001
         log.debug("Could not record the queue position for %s: %s", session_id, exc)

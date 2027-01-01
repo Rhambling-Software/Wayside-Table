@@ -119,25 +119,9 @@ const FAILURE_PHRASES = {
 /** What the result box's own heading says for a failure. */
 export const failureTitle = (failedStage) => FAILURE_TITLES[failedStage] || "The test stopped";
 
-/** Who can fix a failure, per D146: the GM for the campaign's own models, the
- *  server's administrators for the server's own transcriber — or, per D223,
- *  "you run this server" when the reader is one of them. Only the transcriber
- *  failure is a server matter: the summariser one is already attributed to
- *  the campaign's own settings below, which stays the GM's to fix whether or
- *  not they also administer the server. */
-export function failureSentence(failedStage, error, isAdmin = false) {
-  if (!failedStage) return error || null;
-  const base = error || "Something went wrong.";
-  if (failedStage === "transcribing") {
-    return isAdmin
-      ? `${base} It's this server's transcriber, and you run this server.`
-      : `${base} It's this server's transcriber — its administrators can fix it.`;
-  }
-  if (failedStage === "summarising") {
-    return `${base} The summarizer is this campaign's own, set below in The models that do the work.`;
-  }
-  return base;
-}
+/** What went wrong and who can fix it, which the server's own sentence says. */
+export const failureSentence = (failedStage, error) =>
+  error || (failedStage ? "Something went wrong." : null);
 
 /** D223's link into Admin for a failure an administrator can act on, or null
  *  when the failure is the GM's own to fix (the campaign's own summariser) —

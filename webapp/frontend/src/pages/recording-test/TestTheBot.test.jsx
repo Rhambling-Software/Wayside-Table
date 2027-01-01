@@ -231,48 +231,31 @@ describe("the result", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "The test worked" })).not.toBeInTheDocument());
   });
 
-  it("names who can fix a stopped-at-transcription failure", async () => {
-    const failed = {
-      ...DONE,
-      status: "failed",
-      failed_stage: "transcribing",
-      error: "It didn't answer within 60 seconds.",
-      transcript: null,
-      summary: null,
-    };
-    await reachResult(failed);
-    expect(await screen.findByText(/its administrators can fix it/)).toBeInTheDocument();
+  const stoppedAt = (failed_stage) => ({
+    ...DONE,
+    status: "failed",
+    failed_stage,
+    error: "The server's model didn't answer properly. The server's administrator can check it.",
+    transcript: null,
+    summary: null,
+  });
+
+  it("says what stopped it in the server's own words, and nothing more", async () => {
+    await reachResult(stoppedAt("transcribing"));
+    expect(await screen.findByText(stoppedAt("transcribing").error)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Admin → AI" })).not.toBeInTheDocument();
   });
 
-  it("D223: an administrator reads a stopped-at-transcription failure as their own, with a way into Admin", async () => {
+  it("D223: an administrator gets a way into Admin from a stopped transcription", async () => {
     auth.user = { ...auth.user, is_admin: true };
-    const failed = {
-      ...DONE,
-      status: "failed",
-      failed_stage: "transcribing",
-      error: "It didn't answer within 60 seconds.",
-      transcript: null,
-      summary: null,
-    };
-    await reachResult(failed);
-    expect(await screen.findByText(/and you run this server/)).toBeInTheDocument();
-    expect(screen.queryByText(/its administrators can fix it/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Admin → AI" })).toHaveAttribute("href", "/admin/ai");
+    await reachResult(stoppedAt("transcribing"));
+    expect(await screen.findByRole("link", { name: "Admin → AI" })).toHaveAttribute("href", "/admin/ai");
   });
 
-  it("D223 doesn't apply to a summariser failure — it's the campaign's own, admin or not", async () => {
+  it("but not from a stopped summary", async () => {
     auth.user = { ...auth.user, is_admin: true };
-    const failed = {
-      ...DONE,
-      status: "failed",
-      failed_stage: "summarising",
-      error: "That model isn't loaded.",
-      transcript: null,
-      summary: null,
-    };
-    await reachResult(failed);
-    expect(await screen.findByText(/models that do the work/)).toBeInTheDocument();
+    await reachResult(stoppedAt("summarising"));
+    expect(await screen.findByText(stoppedAt("summarising").error)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Admin → AI" })).not.toBeInTheDocument();
   });
 });

@@ -366,13 +366,13 @@ async def did_not_answer(db: AsyncSession, campaign_id: uuid.UUID, side: str) ->
     what = "transcription" if side == "asr" else "summary"
     if await _campaigns_own(db, campaign_id, side):
         return (
-            f"This campaign's own {what} model didn't answer properly. You can "
-            "check it in Settings → Recording, retention & AI."
+            f"This campaign's own {what} model didn't answer properly. It may be "
+            "off or restarting. You can check it in Settings → Recording, retention & AI."
         )
     admin = await _administrator(db)
     return (
-        f"The server's {what} model didn't answer properly. Only {admin} can "
-        "look into it."
+        f"The server's {what} model didn't answer properly. It may be off or "
+        f"restarting. {admin[0].upper()}{admin[1:]} can check it."
     )
 
 
@@ -493,6 +493,8 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
         USAGE_STATUS_SUCCEEDED,
     )
     from app.providers.errors import ProviderRateLimitError
+    from app.providers.registry import asr_provider_for
+    from app.services import recording_runs
     from app.services.audio_path_service import validate_audio_path
     from app.services.audio_service import transcribe_with_optional_vad
     from app.services.recorded_tracks import (
@@ -642,6 +644,11 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
             db, campaign_id, whisper_cfg, context=context
         )
         _usage_asr_started = _usage_time.monotonic()
+        if await recording_runs.server_is_off(asr_provider_for(whisper_cfg)):
+            # Known in seconds. Sending the audio anyway takes minutes to fail.
+            raise _Failed(
+                TEST_TRANSCRIBING, await did_not_answer(db, campaign_id, "asr")
+            )
         try:
             segments, original_s, kept_s = await transcribe_with_optional_vad(
                 tracks,

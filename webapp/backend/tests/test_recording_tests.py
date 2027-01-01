@@ -1021,8 +1021,8 @@ async def test_a_failed_summary_keeps_the_transcript_and_says_who_can_fix_it(
     assert test.status == "failed"
     assert test.failed_stage == "summarising"
     assert test.error == (
-        "The server's summary model didn't answer properly. Only the server's "
-        "administrator can look into it."
+        "The server's summary model didn't answer properly. It may be off or "
+        "restarting. The server's administrator can check it."
     )
     assert "10.0.0.1" not in test.error
     assert "Hello there." in test.transcript
@@ -1044,6 +1044,25 @@ async def test_a_failed_transcription_fails_there_and_deletes_the_audio(
     assert "transcription model didn't answer" in test.error
     assert test.transcript is None
     llm.assert_not_awaited()
+    assert not folder.exists()
+
+
+async def test_a_server_that_is_off_is_known_before_anything_is_sent(
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    audio_root: Path,
+    monkeypatch,
+):
+    from app.services import recording_runs
+
+    monkeypatch.setattr(recording_runs, "server_is_off", AsyncMock(return_value=True))
+    test = await _test(db, campaign, gm_user, status="transcribing")
+    folder = _handed_over(audio_root, test, {"d-dana": "Dana"})
+    asr, *_ = await _run(db, test, transcribe={"return_value": ([], None, None)})
+    asr.assert_not_awaited()
+    assert test.failed_stage == "transcribing"
+    assert "may be off" in test.error
     assert not folder.exists()
 
 

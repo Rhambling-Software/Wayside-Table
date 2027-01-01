@@ -1,0 +1,1 @@
+- **[webapp] A recording waits while the transcription server is off.** It failed after about 25 minutes, and a GM had to start it again. It now keeps trying for 24 hours, and the session page says what it is waiting for. (#1877)

@@ -3298,7 +3298,9 @@ event log are unaffected.
 `processing_wait` is null except while this session's processing is queued
 behind a provider's concurrency cap (#356); the ordinary case is null. It is
 set only on the session **detail** endpoint, not in list responses. See
-docs/OPERATIONS.md → "AI Concurrency Caps".
+docs/OPERATIONS.md → "AI Concurrency Caps". With `"unanswered": true` the
+recording waits for a transcription server that is off, and its place in the
+queue means nothing (#1877).
 
 `at_risk` is `true` when this session is `confirmed` and its projected
 attendance (based on member availability and votes/absences) falls below the
@@ -13075,6 +13077,20 @@ How full the server is now (#1152). A part that can't be measured is left out, a
 | `waiting` | minutes the oldest recording has waited to be transcribed, of 60 |
 
 `alert_at_percent` is `ALERT_AT_PERCENT`; `0` means nobody is told.
+
+---
+
+### `GET /api/admin/workers`
+
+Whether the server's two workers are running (#1877). It takes up to 8 seconds when one isn't. Both are `null` when the workers couldn't be asked.
+
+**Auth:** `require_admin`.
+
+**Response `200`:**
+
+```json
+{"everyday": true, "recordings": true}
+```
 
 ---
 

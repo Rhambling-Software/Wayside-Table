@@ -688,6 +688,7 @@ def process_audio(
                 # and nothing at all on the wire.
                 provider_slots.current_session_id.set(session_id_str)
                 asr_caps = None
+                asr_server = None
                 if whisper_cfg is not None:
                     try:
                         # Read, deliberately not probed (#352). A session waiting
@@ -700,7 +701,8 @@ def process_audio(
                         # both the pre-#352 behaviour and what the bundled server
                         # reports anyway. Erring low over-queues; erring high would
                         # overload the GPU this cap exists to protect.
-                        asr_caps = asr_provider_for(whisper_cfg).capabilities
+                        asr_server = asr_provider_for(whisper_cfg)
+                        asr_caps = asr_server.capabilities
                     except Exception as exc:  # noqa: BLE001
                         # A provider name that does not resolve is a real
                         # misconfiguration, and the block below already reports it
@@ -714,6 +716,20 @@ def process_audio(
                             session_id_str,
                             exc,
                         )
+                server_off = _AsrShouldRequeue(
+                    recording_runs.OFF, countdown=recording_runs.OFF_RETRY_SECONDS
+                )
+                if (
+                    asr_server is not None
+                    and not resume
+                    and await recording_runs.was_off(session_id_str)
+                    and await recording_runs.waits_for_server(
+                        asr_server, session_id_str
+                    )
+                ):
+                    # Asked before taking a turn, which would clear the note on
+                    # the session's page each time.
+                    raise server_off
                 if asr_caps is not None and not resume:
                     asr_lease = await provider_slots.acquire_now(
                         provider_slots.KIND_ASR,
@@ -733,6 +749,14 @@ def process_audio(
                         raise _AsrShouldRequeue(
                             "every transcription slot is in use",
                         )
+                    if await recording_runs.waits_for_server(
+                        asr_server, session_id_str
+                    ):
+                        # Switched off for maintenance, say. Not a failure: it
+                        # used to become one after a few tries (#1877).
+                        await provider_slots.release(asr_lease, used=False)
+                        asr_lease = None
+                        raise server_off
 
                 if whisper_cfg is None:
                     raise RuntimeError(

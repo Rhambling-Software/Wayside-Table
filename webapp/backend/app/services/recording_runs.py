@@ -164,6 +164,47 @@ async def ahead_of(db: AsyncSession, session: Session, endpoint_url: str) -> int
     return ahead
 
 
+#: How long a recording leaves a server that is off before it asks again.
+OFF_RETRY_SECONDS = 120
+#: Why it waits, as the log and the message after a day of it say it.
+OFF = "the transcription server doesn't answer"
+
+
+async def server_is_off(provider) -> bool:
+    """Was *provider*'s transcription server asked, and did it stay silent?
+
+    Only a server that can be asked is ever off. The answer is not kept, so the
+    next one to ask gets a fresh one."""
+    from app.providers.asr import forget_capabilities
+
+    discover = getattr(provider, "discover_capabilities", None)
+    if discover is None or getattr(await discover(), "answered", True):
+        return False
+    forget_capabilities(provider.endpoint_url)
+    return True
+
+
+async def waits_for_server(provider, session_id: str) -> bool:
+    """True when this recording must wait because the server is off, which the
+    session's page then says. It waits as long as it would for a turn."""
+    if not await server_is_off(provider):
+        return False
+    await provider_slots.record_session_wait(
+        session_id,
+        kind=provider_slots.KIND_ASR,
+        position=1,
+        estimated_seconds=0,
+        unanswered=True,
+    )
+    return True
+
+
+async def was_off(session_id: str) -> bool:
+    """Was the server off when this recording last asked?"""
+    wait = await provider_slots.read_session_wait(session_id)
+    return bool(wait and wait.get("unanswered"))
+
+
 async def _back_in_line(session_id: str) -> bool:
     """Mark it as waiting again. False if it has waited too long."""
     from app.database import task_session

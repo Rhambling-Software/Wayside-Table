@@ -168,9 +168,7 @@ async def _run_process_room_audio(
             wav = rr.joined_path(session.id)
             await asyncio.to_thread(rr.join_parts, inputs, wav)
             from app.providers.asr import (
-                NO_ANSWER,
                 audio_duration_seconds,
-                forget_capabilities,
             )
 
             audio_seconds = float(audio_duration_seconds(wav) or 0.0)
@@ -179,11 +177,12 @@ async def _run_process_room_audio(
             provider = asr_provider_for(whisper_cfg)
             discover = getattr(provider, "discover_capabilities", None)
             caps = await discover() if discover else provider.capabilities
-            if not getattr(caps, "answered", True):
-                # Not known to be too old: only silent. The task tries again,
-                # and asks the server afresh when it does.
-                forget_capabilities(whisper_cfg.endpoint_url)
-                raise ConnectionError(NO_ANSWER)
+            if await recording_runs.waits_for_server(provider, session_id_str):
+                # Not known to be too old: only silent. It waits, and asks the
+                # server afresh.
+                raise _AsrShouldRequeue(
+                    recording_runs.OFF, countdown=recording_runs.OFF_RETRY_SECONDS
+                )
             if not getattr(caps, "diarization", False):
                 raise RuntimeError(NO_DIARIZATION)
 

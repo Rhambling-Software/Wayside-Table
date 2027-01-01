@@ -86,6 +86,8 @@ def diarized_result():
 
 
 class StubProvider:
+    endpoint_url = "http://whisper:9000"
+
     def __init__(self, diarization=True):
         self.capabilities = AsrCapabilities(
             name="stub", word_timestamps=True, diarization=diarization
@@ -335,29 +337,30 @@ async def test_a_server_that_cannot_separate_voices_fails_the_run_plainly(
     assert len(failed) == 1
 
 
-@pytest.mark.parametrize("retries, given_up", [(0, False), (2, True)])
-async def test_a_server_that_does_not_answer_is_tried_again(
+@pytest.mark.parametrize("retries", [0, 2])
+async def test_a_server_that_does_not_answer_is_waited_for(
     db,
     finished_session,
     same_task_session,
     rollback_to_the_start_of_the_run,
     retries,
-    given_up,
 ):
-    """It used to fail at once as too old to separate voices."""
+    """However many tries were used up, and the page says what it waits for."""
+    from app.services import recording_runs
+    from app.tasks.recording_tasks import _AsrShouldRequeue
+
     provider = StubProvider(diarization=False)
     provider.capabilities = replace(provider.capabilities, answered=False)
-    with pytest.raises(ConnectionError):
+    with (
+        patch("app.services.provider_slots.record_session_wait", AsyncMock()) as noted,
+        pytest.raises(_AsrShouldRequeue) as waits,
+    ):
         await run(finished_session, provider, db, same_task_session, retries=retries)
+    assert waits.value.countdown == recording_runs.OFF_RETRY_SECONDS
+    assert noted.await_args.kwargs["unanswered"] is True
     await db.refresh(finished_session)
-    if given_up:
-        assert finished_session.audio_processing_status == AudioProcessingStatus.failed
-        assert "didn't answer" in finished_session.audio_processing_error
-    else:
-        assert (
-            finished_session.audio_processing_status == AudioProcessingStatus.processing
-        )
-        assert finished_session.audio_processing_error is None
+    assert finished_session.audio_processing_status == AudioProcessingStatus.processing
+    assert finished_session.audio_processing_error is None
 
 
 def test_pick_clips_skips_short_lines():

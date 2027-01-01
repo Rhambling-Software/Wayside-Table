@@ -72,6 +72,16 @@ describe("is it ready? — the nine states", () => {
     );
   });
 
+  it("waits for a transcription server that is off, and says the recording is safe", () => {
+    const s = state({
+      audio_processing_status: "processing",
+      processing_wait: { kind: "asr", position: 1, estimated_seconds: 0, since: null, unanswered: true },
+    });
+    expect(s.title).toBe("Waiting for the transcription server");
+    expect(s.body).toMatch(/The recording is safe/);
+    expect(s.body).not.toMatch(/queue/);
+  });
+
   it("Wayside Table couldn’t transcribe the recording: the reason, and who can try again", () => {
     const failed = {
       audio_processing_status: "failed",

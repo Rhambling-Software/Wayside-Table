@@ -192,7 +192,7 @@ function TestOutcome({ test, isAdmin }) {
             ) : undefined
           }
         >
-          {failureSentence(test.failed_stage, test.error, isAdmin)}
+          {failureSentence(test.failed_stage, test.error)}
         </Banner>
       )}
       {test.status === "stopped" && (

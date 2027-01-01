@@ -1,0 +1,1 @@
+- **[webapp] A bot test says within seconds that the transcription server is off.** It took about 7 minutes. Its message now says that the server may be off or restarting, and no longer names the wrong model. (#1877)
