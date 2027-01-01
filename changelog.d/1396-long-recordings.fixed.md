@@ -1,1 +1,0 @@
-- **[webapp] A recording that takes more than 8 hours to process is no longer marked as failed while it is still being worked on.** (#1396)

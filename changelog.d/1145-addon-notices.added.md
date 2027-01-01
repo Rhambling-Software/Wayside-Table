@@ -1,1 +1,0 @@
-- **[webapp] An add-on can show a line on four of the app's pages, and read a few facts.** The pages are Home, a campaign, New campaign, and deleting an account. It can also list an owner's campaigns, look up a person's name and address, email one person, and move a campaign to the trash. A server without an add-on is unchanged. (#1145)

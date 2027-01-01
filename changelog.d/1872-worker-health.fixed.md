@@ -1,1 +1,0 @@
-- **[repo] A working worker no longer shows as unhealthy on a busy host.** Its health check has 30 seconds to answer instead of 10. (#1872)

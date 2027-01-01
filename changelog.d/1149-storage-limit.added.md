@@ -1,1 +1,0 @@
-- **[webapp] An add-on can set how much each campaign can store.** The campaign’s Files page shows the limit, and says so when less than a tenth is left. A server without an add-on has no limit, as before. (#1149)

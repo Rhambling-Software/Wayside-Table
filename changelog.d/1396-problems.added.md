@@ -1,1 +1,0 @@
-- **[webapp] Admin → Problems lists what failed in the last 30 days or is stuck, in every campaign,** with a button to start it again. It shows no session titles and nothing people wrote. A recording is stuck when nothing has happened to it for 2 hours, and an administrator can then stop it or process it again. (#1396)

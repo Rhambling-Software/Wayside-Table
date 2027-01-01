@@ -1,1 +1,0 @@
-- **[bot] Recording takes less than half the processor time it did.** The bot decodes Discord's audio directly to what the transcription uses, so one bot can record more games at the same time. Transcripts are as accurate as before. (#1152)

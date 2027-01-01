@@ -1,1 +1,0 @@
-- **[webapp] Transcribe recordings with AssemblyAI.** Choose it in Admin → AI models. It also separates the voices of a room recording. Each transcript and its audio are deleted there as soon as Wayside Table has read the words. OPERATIONS.md says what to switch off in your AssemblyAI account first. (#1150)

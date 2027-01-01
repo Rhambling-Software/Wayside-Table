@@ -1,1 +1,0 @@
-- **[webapp] Pause new accounts.** A switch in Admin → Users stops new accounts at once, without a restart. A campaign’s invite link still works, and a new person without one is told why. (#1152)

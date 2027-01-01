@@ -1,1 +1,0 @@
-- **[repo] Recordings have a worker of their own.** While two recordings were processed, reminders and emails waited for them. There is a new `recordings` service in `docker-compose.yml`, which starts with the others on `docker compose up -d` and uses about 250 MB when idle. A setup of your own that starts the worker without `-Q` needs no change. (#1150)

@@ -10,6 +10,73 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [6.0.0] — 2027-01-01
+
+Room to Grow. Each campaign has **a switch for its AI features**: while it is
+off, nothing from the campaign goes to any AI, and those features don't appear.
+A GM can have **a new summary written from an edited transcript**. Recordings
+have **a worker of their own**, wait their turn without failing, and can be
+transcribed with AssemblyAI. Administrators see what failed and how full the
+server is, without seeing what people wrote.
+
+**6 migrations** (up to `a1868b2c3d4e`). They run by themselves.
+`BOT_CONTRACT_VERSION` is unchanged (2). There is **a new `recordings` service**,
+which starts with the others; no new setting is needed in `.env`. To upgrade from
+5.6.0: `make backup-now`, then `git checkout v6.0.0`, `make migrate-safe` and
+`docker compose up -d`. If you start the services by name, add `recordings`, or
+no recording is transcribed. Campaigns you already have keep their AI features
+on. Tried on the dev server as `6.0.0-rc7`.
+
+**Added**
+
+- **[webapp] An add-on can show a line on four of the app's pages, and read a few facts.** The pages are Home, a campaign, New campaign, and deleting an account. It can also list an owner's campaigns, look up a person's name and address, email one person, and move a campaign to the trash. A server without an add-on is unchanged. (#1145)
+- **[webapp] An add-on can set how much each campaign can store.** The campaign’s Files page shows the limit, and says so when less than a tenth is left. A server without an add-on has no limit, as before. (#1149)
+- **[webapp] Transcribe recordings with AssemblyAI.** Choose it in Admin → AI models. It also separates the voices of a room recording. Each transcript and its audio are deleted there as soon as Wayside Table has read the words. OPERATIONS.md says what to switch off in your AssemblyAI account first. (#1150)
+- **[repo] Choose how many recordings are processed at once.** Set `RECORDINGS_AT_ONCE` in `.env`; it is 2 without it. OPERATIONS.md has the times measured with 2 and 3. (#1150)
+- **[webapp] Someone you add to a campaign is told.** A GM or the owner can add a person without an invitation, and that person never saw the line saying that sessions can be recorded. They now get a notification that names who added them and says so, if the campaign has AI features on. Migration `a1151b2c3d4e`.
+- **[webapp] An add-on can ask which sessions are being recorded.** `being_recorded` gives them for one owner's campaigns, in Discord and in the room, and `recording.start` says with `live` if it is recorded now or is an uploaded file.
+- **[webapp] Pause new accounts.** A switch in Admin → Users stops new accounts at once, without a restart. A campaign’s invite link still works, and a new person without one is told why. (#1152)
+- **[webapp] How full the server is.** Admin → Instance health shows the disk, memory, processor, database connections, games being recorded and the wait for a transcript. Set `ALERT_AT_PERCENT` in `.env`, and every administrator is told when one of them passes that share, and again at 90%. The default tells nobody. There is a migration. (#1152)
+- **[repo] A setting for how many processes answer web requests.** `WEB_PROCESSES` and `WEB_MEMORY_LIMIT` in `.env` let a bigger server handle more groups at once. The defaults are what they were. (#1152)
+- **[webapp] An administrator can ask for a new summary of a session, or process its recording again, in Admin → Recording & retention.** A session a GM has approved is left alone. The campaign’s GMs get a notification each time an administrator does something to a session. (#1396)
+- **[webapp] Admin → Problems lists what failed in the last 30 days or is stuck, in every campaign,** with a button to start it again. It shows no session titles and nothing people wrote. A recording is stuck when nothing has happened to it for 2 hours, and an administrator can then stop it or process it again. (#1396)
+- **[bot] A limit on how many games are recorded at once.** `MAX_RECORDINGS_AT_ONCE` counts every recording over all Discord servers, tests of the bot included. A GM who starts one more is asked to try again in a few minutes. Recordings that are running are never stopped by it. The default is no limit. (#1451)
+- **[webapp] Each campaign has a switch for AI features.** It is at the top of the campaign's Settings → Recording, retention & AI, for a GM or the owner. While it is off, nothing from the campaign goes to any AI, nobody can record, and features that need AI don't appear. Every member is told when it changes. Campaigns you already have keep AI features on; new and imported ones start with them off. (#1857)
+- **[webapp] An add-on can say why a campaign can't use AI features now.** They stay on their pages, grayed out, with the reason beside them. (#1857)
+- **[webapp] After a restore, delete again what people had asked to delete.** A backup brings back accounts that were deleted, and recordings that were erased, after it was made. Each of these is now written down beside the backups, with ids and no names, and sent off-site at once if off-site copies are on. `make restore` prints the command that deletes them again.
+- **[webapp] Summarize the transcript again.** A GM who has edited a transcript can have the events found again and a new summary written from it, without transcribing the recording again. The session's Review page says when the transcript was edited after its events were made. (#1868)
+- **[webapp] A server can link to its own terms and its own privacy policy.** Set their addresses in Admin → About this server. The terms are then at the bottom of every page and where people make an account, and the privacy page links to the policy. (#1871)
+- **[webapp] Delete your account together with the campaigns you own.** Until now each had to be given to another member first. They move to the trash, where an administrator can still give one to another member, who can restore it. (#1872)
+
+**Changed**
+
+- **[webapp] An add-on is told which recording a question is about.** It gets the session, how long it ran, whether the campaign pays for its own AI, and whether it was recorded live and has no summary yet, so a recording that was allowed to start always finishes. Drafting a session’s plan, and Prep ideas made ahead of time, now have names of their own, for an add-on and in Admin → AI usage & speed. It can also list who owns a campaign. A server without an add-on is unchanged. (#1147)
+- **[repo] Recordings have a worker of their own.** While two recordings were processed, reminders and emails waited for them. There is a new `recordings` service in `docker-compose.yml`, which starts with the others on `docker compose up -d` and uses about 250 MB when idle. A setup of your own that starts the worker without `-Q` needs no change. (#1150)
+- **[webapp] The join page says that joining means agreeing to be recorded.** It links to the Privacy page. It now also appears for a campaign with no Discord server when the GM can record the room or upload a recording. (#1151)
+- **[bot] Recording takes less than half the processor time it did.** The bot decodes Discord's audio directly to what the transcription uses, so one bot can record more games at the same time. Transcripts are as accurate as before. (#1152)
+- **[webapp]** The server does much less work for each request a page makes. An open character sheet, the table page and the discussion counts gain the most. The GM's session page also asks about recording less often while nothing is being recorded (#1152)
+- **[webapp] Admin → Recording & retention names a session by its number instead of its title,** and a recording that failed shows its reason as it is. (#1396)
+- **[webapp] Setting up a server now ends in Admin.** The last button opened a new campaign, while anything skipped was waiting in Admin. (#1848)
+- **[webapp] "Process the recording again" on a session's Review page is now "Transcribe the recording again",** beside the new "Summarize the transcript again". (#1868)
+
+**Fixed**
+
+- **[webapp] A recording no longer fails because many others were ahead of it.** It gave up after about 2 hours of waiting for the transcription server. Now it waits up to 24 hours, isn’t shown as stuck while it waits, and still has all its tries if the connection fails later. (#1150)
+- **[webapp] Recordings are processed in the order they came in.** When several waited for the transcription server, any of them could go next, and the first could be the last. The wait shown on the session page counts the ones ahead too. (#1150)
+- **[webapp] Help says correctly who can read what.** It said that only you can read your notes, but your GMs can too. It said that nothing from a recording is shared before a GM approves it, but players can already read the summary; approval is what sends it to Discord. It also said that the audio is kept until approval, but the recording settings decide that. The privacy page says more plainly that joining a campaign means its GMs can record you.
+- **[webapp] A recording that takes more than 8 hours to process is no longer marked as failed while it is still being worked on.** (#1396)
+- **[webapp] Administrators no longer see players’ names or session titles in recording problems.** An administrator also can’t restart AI work in a campaign that is in the trash.
+- **[repo] A server without the Discord bot can keep recordings and import content packs.** Their shared folder belonged to the wrong user unless the bot had started first. An empty folder is corrected when you update. (#1849)
+- **[webapp] Tidier pages without AI.** The note about why AI features are gray is said at the top of Review, no longer beside each part of it, and has room around it everywhere. With AI features off, Prep and the table no longer mention the tools or recording. (#1857)
+- **[webapp] Turning AI off now also stops work that is already running.** Before, a recording that was being transcribed or summarized went on being sent to the AI until it was done, and only then was thrown away.
+- **[webapp] Try again no longer transcribes over an edited transcript.** When a new summary failed, or an ordinary summary failed twice, Try again transcribed the recording again and replaced the transcript with its edits. It now goes on from the transcript. (#1868)
+- **[repo] A working worker no longer shows as unhealthy on a busy host.** Its health check has 30 seconds to answer instead of 10. (#1872)
+
+**Security**
+
+- **[webapp] One person can’t keep the server busy with uploads, searches or AI.** Each has a limit, counted for each person and far above what people do. Whoever reaches one is told when to try again. (#1149)
+- **[webapp] Asking for many made-up invite links no longer fills the server’s memory.** The server’s metrics kept every address asked for. They now count by route.
+
 ## [5.6.0] — 2026-12-29
 
 The Hosted Groundwork. People can **sign in with a code by email or a passkey**,

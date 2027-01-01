@@ -1,1 +1,0 @@
-- **[webapp] Summarize the transcript again.** A GM who has edited a transcript can have the events found again and a new summary written from it, without transcribing the recording again. The session's Review page says when the transcript was edited after its events were made. (#1868)

@@ -1,1 +1,0 @@
-- **[webapp] A recording no longer fails because many others were ahead of it.** It gave up after about 2 hours of waiting for the transcription server. Now it waits up to 24 hours, isn’t shown as stuck while it waits, and still has all its tries if the connection fails later. (#1150)

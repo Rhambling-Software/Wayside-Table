@@ -1,1 +1,0 @@
-- **[webapp] Recordings are processed in the order they came in.** When several waited for the transcription server, any of them could go next, and the first could be the last. The wait shown on the session page counts the ones ahead too. (#1150)

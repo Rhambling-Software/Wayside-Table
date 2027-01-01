@@ -1,1 +1,0 @@
-- **[webapp] Try again no longer transcribes over an edited transcript.** When a new summary failed, or an ordinary summary failed twice, Try again transcribed the recording again and replaced the transcript with its edits. It now goes on from the transcript. (#1868)

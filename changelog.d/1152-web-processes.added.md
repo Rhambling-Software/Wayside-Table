@@ -1,1 +1,0 @@
-- **[repo] A setting for how many processes answer web requests.** `WEB_PROCESSES` and `WEB_MEMORY_LIMIT` in `.env` let a bigger server handle more groups at once. The defaults are what they were. (#1152)

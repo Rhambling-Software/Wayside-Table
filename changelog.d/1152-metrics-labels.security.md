@@ -1,1 +1,0 @@
-- **[webapp] Asking for many made-up invite links no longer fills the server’s memory.** The server’s metrics kept every address asked for. They now count by route.

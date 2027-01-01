@@ -1,1 +1,0 @@
-- **[webapp] After a restore, delete again what people had asked to delete.** A backup brings back accounts that were deleted, and recordings that were erased, after it was made. Each of these is now written down beside the backups, with ids and no names, and sent off-site at once if off-site copies are on. `make restore` prints the command that deletes them again.

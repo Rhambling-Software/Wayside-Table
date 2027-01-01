@@ -1,1 +1,0 @@
-- **[webapp] Setting up a server now ends in Admin.** The last button opened a new campaign, while anything skipped was waiting in Admin. (#1848)
