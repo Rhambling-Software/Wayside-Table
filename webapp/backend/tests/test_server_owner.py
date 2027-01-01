@@ -330,6 +330,28 @@ async def test_about_this_server_round_trip(admin_client: AsyncClient):
     assert resp.json()["contact_url"] == "https://example.com/contact"
 
 
+@pytest.mark.parametrize("field", ["terms_url", "privacy_url"])
+async def test_about_takes_only_the_address_of_a_page(
+    admin_client: AsyncClient, field: str
+):
+    """Every visitor is sent there, so never a script or half an address (#1871)."""
+    url = "/api/admin/settings/about"
+    for bad in (
+        "javascript:alert(1)",
+        "example.com/terms",
+        "/terms",
+        "https://",
+        "https://[",
+        "https://example.com/a b",
+    ):
+        resp = await admin_client.put(url, json={field: bad})
+        assert resp.status_code == 400, bad
+        assert "must start with https://" in resp.json()["detail"]
+    good = await admin_client.put(url, json={field: " https://example.com/terms "})
+    assert good.json()[field] == "https://example.com/terms"
+    assert (await admin_client.put(url, json={})).json()[field] == ""
+
+
 # ── Campaigns: the list's new fields, members, and the hand-on notice ───────
 
 

@@ -46,6 +46,8 @@ function AboutForm({ about, ownerName }) {
     contact: a.contact_url || a.contact_email || "",
     blurb: a.blurb,
     privacy_words: a.privacy_words,
+    terms_url: a.terms_url ?? "",
+    privacy_url: a.privacy_url ?? "",
     show_numbers: a.show_numbers,
   });
   const [form, setForm] = useState(() => seed(about));
@@ -74,6 +76,8 @@ function AboutForm({ about, ownerName }) {
           contact: form.contact,
           blurb: form.blurb,
           privacy_words: form.privacy_words,
+          terms_url: form.terms_url,
+          privacy_url: form.privacy_url,
           show_numbers: form.show_numbers,
         })
       }
@@ -138,6 +142,25 @@ function AboutForm({ about, ownerName }) {
           onChange={set("privacy_words")}
           rows={4}
           hint={<>Optional. <Link to="/privacy">Read the page as a visitor sees it</Link>.</>}
+        />
+        <Field
+          label="The address of your own privacy policy"
+          type="url"
+          value={form.privacy_url}
+          onChange={set("privacy_url")}
+          placeholder="https://"
+          hint="Optional. The privacy page links to it."
+        />
+      </Section>
+
+      <Section title={<><Icon name="rules" /> The terms</>}>
+        <Field
+          label="The address of your terms"
+          type="url"
+          value={form.terms_url}
+          onChange={set("terms_url")}
+          placeholder="https://"
+          hint="Optional. Every page links to them at the bottom, and people agree to them when they make an account."
         />
       </Section>
 

@@ -49,28 +49,28 @@ import { AuthContext } from "../hooks/authContext.js";
 import { fetchMeta } from "../api/meta.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { useRouteFocus } from "./useRouteFocus.js";
-import { PUBLIC_LINKS } from "./publicLinks.js";
+import { publicLinks } from "./publicLinks.js";
 import "./PublicPage.css";
 
 /**
- * What this instance is running, for the footer.
+ * What this instance is running, and where its terms are, for the footer.
  *
  * Asked without the session and without the 401 handler: this is a page for
  * people who have no session, and a public page is never a reason to send
  * anybody to a sign-in screen. A failure means the footer has no version on
  * it, which is what `AppFrame` does with the same call.
  */
-function useVersion(on) {
-  const [version, setVersion] = useState(null);
+function useMeta(on) {
+  const [meta, setMeta] = useState(null);
   useEffect(() => {
     if (!on) return undefined;
     const ctrl = new AbortController();
     fetchMeta({ signal: ctrl.signal, auth: false, handleUnauthorized: false })
-      .then((d) => setVersion(d?.version ?? null))
+      .then(setMeta)
       .catch(() => {});
     return () => ctrl.abort();
   }, [on]);
-  return version;
+  return meta;
 }
 
 /**
@@ -135,7 +135,7 @@ export function PublicFrame({
   onThisPage = false,
   children,
 }) {
-  const version = useVersion(footer);
+  const meta = useMeta(footer);
   const own = useRef(null);
   // `PublicPage` passes its own so it can move focus into it on a navigation;
   // the crash page has no router to do that with and keeps this one.
@@ -157,7 +157,7 @@ export function PublicFrame({
             {children}
           </main>
         )}
-        {footer && <Footer className="pfoot" version={version} links={PUBLIC_LINKS} />}
+        {footer && <Footer className="pfoot" version={meta?.version} links={publicLinks(meta?.terms_url)} />}
       </div>
     </div>
   );

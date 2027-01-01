@@ -283,3 +283,44 @@ async def test_policies_strings_are_null_not_empty_when_unset(
     assert body["contact_email"] is None
     assert body["contact_url"] is None
     assert body["privacy_words"] is None
+
+
+# ── This server's own terms and privacy policy (#1871) ──────────────────────
+
+TERMS = "https://amberwake.example/terms"
+POLICY = "https://amberwake.example/privacy"
+
+
+async def test_its_own_terms_and_policy_are_linked_where_people_read_them(
+    anon_client: AsyncClient, db: AsyncSession
+):
+    await settings_service.set_site_about(
+        db, settings_service.SiteAbout(terms_url=TERMS, privacy_url=POLICY)
+    )
+    assert (await anon_client.get("/api/meta")).json()["terms_url"] == TERMS
+    ways = (await anon_client.get("/auth/ways")).json()
+    assert (ways["terms_url"], ways["privacy_url"]) == (TERMS, POLICY)
+    assert (await anon_client.get("/public/policies")).json()["privacy_url"] == POLICY
+
+
+async def test_without_them_nothing_is_linked(anon_client: AsyncClient):
+    assert (await anon_client.get("/api/meta")).json()["terms_url"] is None
+    ways = (await anon_client.get("/auth/ways")).json()
+    assert (ways["terms_url"], ways["privacy_url"]) == (None, None)
+    assert (await anon_client.get("/public/policies")).json()["privacy_url"] is None
+
+
+async def test_the_version_is_still_told_when_the_settings_cant_be_read(
+    anon_client: AsyncClient, monkeypatch
+):
+    from sqlalchemy.exc import OperationalError
+
+    from app.version import APP_VERSION
+
+    async def down(db):
+        raise OperationalError("select", {}, Exception("down"))
+
+    monkeypatch.setattr(settings_service, "get_site_about", down)
+    answer = await anon_client.get("/api/meta")
+    assert answer.status_code == 200
+    assert answer.json() == {"version": APP_VERSION, "terms_url": None}

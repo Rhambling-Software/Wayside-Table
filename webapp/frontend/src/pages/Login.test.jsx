@@ -332,6 +332,38 @@ describe("Signing in with a code (D421)", () => {
     expect(auth.makeAccount).toHaveBeenLastCalledWith("Priya");
   });
 
+  it("says what making an account agrees to, where the server has terms (#1871)", async () => {
+    const TERMS = "https://amberwake.example/terms";
+    auth.fetchWays.mockResolvedValue({ ...EMAIL, terms_url: TERMS, privacy_url: null });
+    auth.checkCode.mockResolvedValue({ state: "name", redirect: null });
+    await askFor();
+    await enter();
+    await screen.findByRole("heading", { name: "Make your account" });
+    expect(screen.getByText(/By making an account, you agree to this server’s/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "terms" })).toHaveAttribute("href", TERMS);
+    // No policy of its own: the page that says what this server keeps.
+    expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy");
+  });
+
+  it("says it beside the provider's button, which makes the account (#1871)", async () => {
+    auth.fetchWays.mockResolvedValue({
+      ...PROVIDER,
+      terms_url: "https://amberwake.example/terms",
+      privacy_url: "https://amberwake.example/privacy",
+    });
+    const { unmount } = await renderLogin();
+    expect(screen.getByText(/Signing in for the first time makes your account, and you agree/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute(
+      "href",
+      "https://amberwake.example/privacy",
+    );
+    unmount();
+
+    auth.fetchWays.mockResolvedValue(PROVIDER);
+    await renderLogin();
+    expect(screen.queryByText(/you agree to/)).not.toBeInTheDocument();
+  });
+
   it("starts again when the account can't be made any more", async () => {
     auth.checkCode.mockResolvedValue({ state: "name", redirect: null });
     auth.makeAccount.mockRejectedValue(refusal(410, "That code has expired. Ask for a new one."));

@@ -87,7 +87,7 @@ import { useScrollRestoration } from "./useScrollRestoration.js";
 import { ACCESSIBILITY, HELP, PROFILE, sessionLabel } from "../vocabulary.js";
 // The same doors the public pages' footer carries (lane 2, #728); one copy, so
 // the two footers cannot drift apart.
-import { PUBLIC_LINKS } from "./publicLinks.js";
+import { publicLinks } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
@@ -359,17 +359,17 @@ function useWikiWaiting(campaignId) {
   return campaignId && state.id === campaignId ? state.value : null;
 }
 
-/** What this instance is running, for the footer. */
-function useVersion() {
-  const [version, setVersion] = useState(null);
+/** What this instance is running, and where its terms are, for the footer. */
+function useMeta() {
+  const [meta, setMeta] = useState(null);
   useEffect(() => {
     const ctrl = new AbortController();
     fetchMeta({ signal: ctrl.signal })
-      .then((d) => setVersion(d?.version ?? null))
+      .then(setMeta)
       .catch(() => {});
     return () => ctrl.abort();
   }, []);
-  return version;
+  return meta;
 }
 
 /**
@@ -671,7 +671,7 @@ export default function AppFrame() {
   const campaigns = useCampaigns(pathname);
   const needs = useNeedsCount(pathname);
   const talk = useTalkCounts(campaignId, pathname);
-  const version = useVersion();
+  const served = useMeta();
   const { pages: addonPages, notices: addonSpeaks } = useAddon();
 
   const [sheet, setSheet] = useState(false);
@@ -951,7 +951,7 @@ export default function AppFrame() {
            top-level `contentinfo` with the page's landmark holding only the
            page. It sits under the page's column only — the Contents rail
            beside it keeps the window's whole height. */
-        foot={<Footer className="qb" version={version} links={PUBLIC_LINKS} />}
+        foot={<Footer className="qb" version={served?.version} links={publicLinks(served?.terms_url)} />}
         rail={
           <Contents
             className="qb"

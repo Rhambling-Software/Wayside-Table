@@ -1086,6 +1086,10 @@ class SiteAbout:
     # administrator's behalf (#728).
     blurb: str = ""
     privacy_words: str = ""
+    # A server whose terms and privacy policy are documents of their own links
+    # to them (#1871). Complete http(s) addresses; the admin route checks them.
+    terms_url: str = ""
+    privacy_url: str = ""
     show_numbers: bool = True
 
     def as_dict(self) -> dict:
@@ -1096,6 +1100,8 @@ class SiteAbout:
             "contact_url": self.contact_url,
             "blurb": self.blurb,
             "privacy_words": self.privacy_words,
+            "terms_url": self.terms_url,
+            "privacy_url": self.privacy_url,
             "show_numbers": self.show_numbers,
         }
 
@@ -1110,6 +1116,8 @@ async def get_site_about(db: AsyncSession) -> SiteAbout:
         contact_url=str(value.get("contact_url") or "").strip(),
         blurb=str(value.get("blurb") or "").strip(),
         privacy_words=str(value.get("privacy_words") or "").strip(),
+        terms_url=str(value.get("terms_url") or "").strip(),
+        privacy_url=str(value.get("privacy_url") or "").strip(),
         show_numbers=bool(value.get("show_numbers", True)),
     )
 

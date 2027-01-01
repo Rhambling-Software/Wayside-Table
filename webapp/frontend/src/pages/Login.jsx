@@ -53,6 +53,28 @@ function StepHeading({ children }) {
   );
 }
 
+/**
+ * What making an account agrees to, on a server with terms of its own (#1871).
+ * In a new tab: leaving this page would lose the step somebody is on.
+ */
+function Agreement({ ways, children }) {
+  if (!ways.terms_url) return null;
+  const away = { target: "_blank", rel: "noopener noreferrer" };
+  return (
+    <p className="pub__small">
+      {children} you agree to this server’s{" "}
+      <a href={ways.terms_url} {...away}>
+        terms
+      </a>
+      . Read its{" "}
+      <a href={ways.privacy_url || "/privacy"} {...away}>
+        privacy policy
+      </a>{" "}
+      too.
+    </p>
+  );
+}
+
 function ProviderButton({ ways, carry, primary }) {
   return (
     // The server's, not a route: it leaves for the provider.
@@ -163,6 +185,7 @@ function AskStep({ ways, carry, address, setAddress, ask, again, onState }) {
       )}
       {ways.provider && <ProviderButton ways={ways} carry={carry} primary={!ways.email} />}
       {ways.email && <p className="pub__small">To make an account, ask for a code.</p>}
+      {ways.provider && <Agreement ways={ways}>Signing in for the first time makes your account, and</Agreement>}
     </>
   );
 }
@@ -181,7 +204,7 @@ function CodeStep({ sent, ask, onState, onOther }) {
   );
 }
 
-function NameStep({ email, onState, onOther }) {
+function NameStep({ email, ways, onState, onOther }) {
   const [name, setName] = useState("");
   const make = useAsync(async (typed) => onState(await makeAccount(typed)));
   // Too late, already made, or no longer let in: another name won't help.
@@ -207,6 +230,7 @@ function NameStep({ email, onState, onOther }) {
         {make.failed && make.error.status !== 400 && (
           <InlineError>{said(make.error, "make your account")}</InlineError>
         )}
+        {!over && <Agreement ways={ways}>By making an account,</Agreement>}
         {!over && (
           <Button type="submit" variant="primary" busy={make.busy}>
             {make.busy ? "Making your account…" : "Make your account"}

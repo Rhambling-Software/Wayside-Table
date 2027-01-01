@@ -22,15 +22,17 @@ from fastapi.staticfiles import StaticFiles
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.addons import loader as addon_loader
 from app.auth.dependencies import ProofNeeded, proof_needed_handler
 from app.config import settings
+from app.database import get_db
 from app.limiter import limiter, too_many_tries
 from app.version import APP_VERSION
 from app.logging_config import configure_logging, install_unlogged_filters
-from app.services import campaign_access
+from app.services import campaign_access, settings_service
 from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.request_scope import RequestScopeMiddleware
@@ -425,15 +427,22 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 # ── Instance metadata ─────────────────────────────────────────────────────────
 @app.get("/api/meta", tags=["health"])
-async def instance_meta() -> dict:
-    """What the footer needs, and nothing else.
+async def instance_meta(db: AsyncSession = Depends(get_db, scope="function")) -> dict:
+    """What the footer needs, and nothing else: the version, and the address of
+    this server's terms when it has any (#1871).
 
     Unauthenticated on purpose: the footer renders on the login page too, and a
     version string is already in the OpenAPI schema and every response header a
-    reverse proxy adds. Keep it to the version — this is not a place to grow an
-    "instance info" endpoint that leaks configuration to anybody who asks.
+    reverse proxy adds. This is not a place to grow an "instance info" endpoint
+    that leaks configuration to anybody who asks.
     """
-    return {"version": APP_VERSION}
+    try:
+        terms_url = (await settings_service.get_site_about(db)).terms_url or None
+    except (SQLAlchemyError, OSError):
+        # The footer, and whoever checks which version runs, still get that.
+        logger.warning("Could not read the terms' address", exc_info=True)
+        terms_url = None
+    return {"version": APP_VERSION, "terms_url": terms_url}
 
 
 # ── Health / readiness ────────────────────────────────────────────────────────

@@ -4,7 +4,8 @@
  * WCAG 1.4.1).
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import AdminAbout from "./AdminAbout.jsx";
 
@@ -37,4 +38,38 @@ it("draws the link to Users as a link in a sentence", async () => {
   const link = await screen.findByRole("link", { name: "Users" });
   expect(link).toHaveAttribute("href", "/admin/users");
   expect(link).toHaveClass("textlink");
+});
+
+it("saves where this server's own terms and privacy policy are (#1871)", async () => {
+  const about = {
+    server_name: "Amberwake",
+    operator_name: "Dana",
+    contact_url: "",
+    contact_email: "dana@example.com",
+    blurb: "",
+    privacy_words: "",
+    terms_url: "",
+    privacy_url: "",
+    show_numbers: false,
+  };
+  adminApi.fetchSiteAbout.mockResolvedValue(about);
+  adminApi.fetchServerOwner.mockResolvedValue({ owner_name: "Dana Whitlock" });
+  adminApi.saveSiteAbout.mockImplementation(async (body) => ({ ...about, ...body }));
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <AdminAbout />
+    </MemoryRouter>,
+  );
+  await user.type(await screen.findByLabelText("The address of your terms"), "https://amberwake.example/terms");
+  await user.type(screen.getByLabelText("The address of your own privacy policy"), "https://amberwake.example/privacy");
+  await user.click(screen.getByRole("button", { name: /^Save/ }));
+  await waitFor(() =>
+    expect(adminApi.saveSiteAbout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        terms_url: "https://amberwake.example/terms",
+        privacy_url: "https://amberwake.example/privacy",
+      }),
+    ),
+  );
 });

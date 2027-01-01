@@ -50,6 +50,9 @@ class WaysOut(BaseModel):
     provider: bool
     provider_name: str
     passkeys: bool
+    #: This server's own, when it has them (#1871).
+    terms_url: str | None
+    privacy_url: str | None
 
 
 class AskIn(BaseModel):
@@ -129,12 +132,17 @@ def _too_many(exc: codes.TooMany) -> HTTPException:
 
 
 @router.get("/ways", response_model=WaysOut)
-async def ways_to_sign_in() -> WaysOut:
+async def ways_to_sign_in(
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> WaysOut:
+    about = await settings_service.get_site_about(db)
     return WaysOut(
         email=settings.signs_in_with_email,
         provider=settings.signs_in_with_provider,
         provider_name=settings.oidc_name.strip(),
         passkeys=passkeys.enabled(),
+        terms_url=about.terms_url or None,
+        privacy_url=about.privacy_url or None,
     )
 
 

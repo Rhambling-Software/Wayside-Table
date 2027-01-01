@@ -155,6 +155,7 @@ export const HELP = "Help";
 export const ACCESSIBILITY = "Accessibility";
 /** What this server keeps, for how long, and who can see it (PUB-12, D63). */
 export const PRIVACY = "Privacy";
+export const TERMS = "Terms";
 /** Where a rightsholder writes about content used here (PUB-6, D64). */
 export const LICENCES_AND_NOTICES = "Licenses & notices";
 

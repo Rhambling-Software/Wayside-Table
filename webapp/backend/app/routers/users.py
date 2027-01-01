@@ -4,6 +4,7 @@ import logging
 import uuid
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import (
     APIRouter,
@@ -1024,6 +1025,8 @@ class SiteAboutRequest(BaseModel):
     contact: str = ""
     blurb: str = ""
     privacy_words: str = ""
+    terms_url: str = ""
+    privacy_url: str = ""
     show_numbers: bool = True
 
 
@@ -1034,6 +1037,8 @@ class SiteAboutResponse(BaseModel):
     contact_url: str
     blurb: str
     privacy_words: str
+    terms_url: str
+    privacy_url: str
     show_numbers: bool
 
 
@@ -1049,6 +1054,24 @@ def _split_contact(contact: str) -> tuple[str, str]:
     if "://" in value:
         return "", value
     return value, ""
+
+
+def _page_address(typed: str, what: str) -> str:
+    """The address of a page every visitor can be sent to, or ``""``."""
+    value = typed.strip()
+    if not value:
+        return ""
+    try:
+        parts = urlsplit(value)
+        ok = parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        ok = False
+    if not ok or len(value) > 2000 or any(c.isspace() for c in value):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"The address of your {what} must start with https:// or http://.",
+        )
+    return value
 
 
 @router.get("/admin/settings/about", response_model=SiteAboutResponse)
@@ -1077,6 +1100,8 @@ async def admin_set_site_about(
         contact_url=contact_url,
         blurb=body.blurb.strip(),
         privacy_words=body.privacy_words.strip(),
+        terms_url=_page_address(body.terms_url, "terms"),
+        privacy_url=_page_address(body.privacy_url, "privacy policy"),
         show_numbers=body.show_numbers,
     )
     await settings_service.set_site_about(db, about)

@@ -1787,4 +1787,4 @@ async def test_the_footer_can_read_the_version_without_signing_in(
 
     response = await anon_client.get(path)
     assert response.status_code == 200
-    assert response.json() == {"version": APP_VERSION}
+    assert response.json() == {"version": APP_VERSION, "terms_url": None}

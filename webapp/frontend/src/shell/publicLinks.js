@@ -13,7 +13,7 @@
  * which is for you. That is the whole case for having a footer (`ui/Footer`).
  */
 
-import { ACCESSIBILITY, HELP, LICENCES_AND_NOTICES, PRIVACY } from "../vocabulary.js";
+import { ACCESSIBILITY, HELP, LICENCES_AND_NOTICES, PRIVACY, TERMS } from "../vocabulary.js";
 
 /** Where Wayside Table itself lives. The front door's "free software" too. */
 export const PROJECT_URL = "https://git.rhoving.com/rbrooks/Wayside-Table";
@@ -32,3 +32,18 @@ export const PUBLIC_LINKS = [
   { label: PRIVACY, href: "/privacy" },
   { label: LICENCES_AND_NOTICES, href: "/licences" },
 ];
+
+/**
+ * The same, and this server's own terms before Privacy when it has any
+ * (#1871). Their address comes with the version, from `GET /api/meta`. They
+ * are never a page of the app, so the router leaves the link alone.
+ */
+export function publicLinks(termsUrl) {
+  if (!termsUrl) return PUBLIC_LINKS;
+  const at = PUBLIC_LINKS.findIndex((l) => l.label === PRIVACY);
+  return [
+    ...PUBLIC_LINKS.slice(0, at),
+    { label: TERMS, href: termsUrl, rel: "external" },
+    ...PUBLIC_LINKS.slice(at),
+  ];
+}

@@ -126,6 +126,19 @@ describe("Privacy", () => {
     expect(screen.getByText(/one track per person/)).toBeInTheDocument();
   });
 
+  it("links to this server's own policy when it has one (#1871)", async () => {
+    api.fetchPublicPolicies.mockResolvedValue({
+      ...AMBERWAKE,
+      privacy_url: "https://amberwake.example/privacy",
+    });
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "its own privacy policy" })).toHaveAttribute(
+      "href",
+      "https://amberwake.example/privacy",
+    );
+  });
+
   it("says nothing extra when the administrator has written nothing", async () => {
     renderPage();
 

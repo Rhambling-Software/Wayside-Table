@@ -274,6 +274,8 @@ class PublicPoliciesResponse(BaseModel):
     contact_email: str | None
     contact_url: str | None
     privacy_words: str | None
+    privacy_url: str | None
+    """This server's own full privacy policy, when it has one (#1871)."""
     retention: RetentionResponse
     notice_contact: PublicNoticeContact | None
 
@@ -305,6 +307,7 @@ async def get_public_policies(
         contact_email=about.contact_email or None,
         contact_url=about.contact_url or None,
         privacy_words=about.privacy_words or None,
+        privacy_url=about.privacy_url or None,
         retention=RetentionResponse(
             audio_mode=retention.audio_mode,
             audio_days=retention.audio_days,

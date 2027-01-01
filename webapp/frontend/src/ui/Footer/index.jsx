@@ -42,10 +42,12 @@ export function Footer({ version, links = [], className, ...rest }) {
             <span className="foot__sep" aria-hidden="true">
               ·
             </span>
-            <a href={l.href}>{l.label}</a>
+            <a href={l.href} rel={l.rel}>
+              {l.label}
+            </a>
           </span>
         ) : (
-          <a key={l.label} href={l.href}>
+          <a key={l.label} href={l.href} rel={l.rel}>
             {l.label}
           </a>
         ),

@@ -263,6 +263,12 @@ export default function Privacy() {
         </blockquote>
       )}
 
+      {site?.privacy_url && (
+        <p>
+          This server also has <a href={site.privacy_url} rel="external">its own privacy policy</a>.
+        </p>
+      )}
+
       <h2>What is kept</h2>
       <ul>
         <li>

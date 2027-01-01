@@ -1,0 +1,1 @@
+- **[webapp] A server can link to its own terms and its own privacy policy.** Set their addresses in Admin → About this server. The terms are then at the bottom of every page and where people make an account, and the privacy page links to the policy. (#1871)

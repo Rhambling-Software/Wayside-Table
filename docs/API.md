@@ -155,8 +155,10 @@ How people sign in to this server. Needs no session.
 
 **Response `200`:**
 ```json
-{"email": true, "provider": true, "provider_name": "Amberwake ID", "passkeys": true}
+{"email": true, "provider": true, "provider_name": "Amberwake ID", "passkeys": true, "terms_url": null, "privacy_url": null}
 ```
+
+`terms_url` and `privacy_url` are this server's own, from Admin → About this server, or `null`.
 
 `provider_name` is `OIDC_NAME`, or empty. `passkeys` is `true` on a server that emails codes and whose `APP_URL` has a name, not an IP address.
 
@@ -12005,10 +12007,13 @@ administrator's own words above the standard privacy text.
   "contact": "an email address, or a link",
   "blurb": "string",
   "privacy_words": "string",
+  "terms_url": "string",
+  "privacy_url": "string",
   "show_numbers": true
 }
 ```
-`contact` is filed into `contact_email` unless it contains `://`, in which case
+`terms_url` and `privacy_url` are complete `http://` or `https://` addresses, or
+empty. Anything else answers `400`. `contact` is filed into `contact_email` unless it contains `://`, in which case
 it goes into `contact_url` instead; the drawing has one field; storage keeps
 the two apart. An empty string clears both.
 
@@ -12021,6 +12026,8 @@ the two apart. An empty string clears both.
   "contact_url": "string",
   "blurb": "string",
   "privacy_words": "string",
+  "terms_url": "string",
+  "privacy_url": "string",
   "show_numbers": true
 }
 ```
@@ -15119,6 +15126,7 @@ Returns the administrator's privacy words and contact, and what this server does
   "contact_email": "string | null",
   "contact_url": "string | null",
   "privacy_words": "string | null",
+  "privacy_url": "string | null",
   "retention": {
     "audio_mode": "trash_after_approval | retain_days | retain_indefinitely",
     "audio_days": 30,
@@ -15272,10 +15280,11 @@ footer renders on the login page too.
 
 **Response `200`:**
 ```json
-{ "version": "4.4.1" }
+{ "version": "4.4.1", "terms_url": "string | null" }
 ```
 
-Deliberately only the version. This isn't a place to grow an "instance info"
+`terms_url` is this server's own terms, or `null` when it has none or the
+database can't be reached. Deliberately nothing else: this isn't a place to grow an "instance info"
 endpoint that tells anybody who asks how the instance is configured.
 
 ---

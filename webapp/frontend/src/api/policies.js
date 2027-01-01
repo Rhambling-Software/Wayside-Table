@@ -3,7 +3,7 @@
  * (PUB-12, PUB-6; D63, `IS-387`, `IS-388`).
  *
  *   GET /public/policies → {
- *     operator_name, contact_email, contact_url, privacy_words,
+ *     operator_name, contact_email, contact_url, privacy_words, privacy_url,
  *     retention: {
  *       audio_mode, audio_days, transcript_mode, transcript_months,
  *       max_audio_mode, max_audio_days, max_transcript_mode, max_transcript_months

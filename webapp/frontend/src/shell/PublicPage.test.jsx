@@ -64,6 +64,18 @@ describe("PublicPage", () => {
     expect(await screen.findByText("The front page")).toBeInTheDocument();
   });
 
+  it("adds this server's own terms, before Privacy, and leaves the link to the browser (#1871)", async () => {
+    const terms = `${window.location.origin}/terms`; // its own, and still no page of the app
+    api.fetchMeta.mockResolvedValue({ version: "4.5.0", terms_url: terms });
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: "Terms" });
+    expect(link).toHaveAttribute("href", terms);
+    expect(link).toHaveAttribute("rel", "external");
+    const doors = within(screen.getByRole("contentinfo")).getAllByRole("link").map((a) => a.textContent);
+    expect(doors.slice(-3)).toEqual(["Terms", "Privacy", "Licenses & notices"]);
+  });
+
   it("carries the version and all six doors, in the drawing's order", async () => {
     renderPage();
 
