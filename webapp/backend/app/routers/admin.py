@@ -504,6 +504,24 @@ async def get_server_load(
     )
 
 
+class WorkersRunning(BaseModel):
+    """Both null when the workers couldn't be asked."""
+
+    everyday: bool | None = None
+    recordings: bool | None = None
+
+
+@router.get("/admin/workers", response_model=WorkersRunning)
+async def get_workers(_: User = Depends(require_admin)) -> WorkersRunning:
+    """Is the worker for recordings running, and the one for the rest (#1877)?"""
+    from app.services import workers
+
+    running = await workers.running()
+    if running is None:
+        return WorkersRunning()
+    return WorkersRunning(everyday=running.everyday, recordings=running.recordings)
+
+
 class RetentionDaysRequest(BaseModel):
     days: int = Field(le=MAX_RETENTION_DAYS)
 

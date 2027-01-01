@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
   fetchSecretsHealth: vi.fn(),
 }));
 vi.mock("../../api/users.js", () => api);
-const admin = vi.hoisted(() => ({ fetchServerLoad: vi.fn() }));
+const admin = vi.hoisted(() => ({ fetchServerLoad: vi.fn(), fetchWorkers: vi.fn() }));
 vi.mock("../../api/admin.js", () => admin);
 vi.mock("../../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
@@ -29,11 +29,36 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks();
   admin.fetchServerLoad.mockResolvedValue({ alert_at_percent: 0, rows: [] });
+  admin.fetchWorkers.mockResolvedValue({ everyday: true, recordings: true });
   api.fetchSecretsHealth.mockResolvedValue({
     encrypted: ["whisper_config", "llm_config", "bot_api_key"],
     plaintext: [],
     undecryptable: [],
     needs_attention: false,
+  });
+});
+
+describe("background work (#1877)", () => {
+  beforeEach(() => api.fetchAiQueue.mockResolvedValue([]));
+
+  it("says both are running", async () => {
+    renderPage();
+    expect(await screen.findAllByText("Running")).toHaveLength(2);
+    expect(screen.queryByText(/docker compose up/)).toBeNull();
+  });
+
+  it("says which one isn't, and how to start it", async () => {
+    admin.fetchWorkers.mockResolvedValue({ everyday: true, recordings: false });
+    renderPage();
+    expect(await screen.findByText("Not running")).toHaveClass("bad");
+    expect(screen.getByText("docker compose up -d recordings")).toBeInTheDocument();
+  });
+
+  it("claims nothing when it couldn't be checked", async () => {
+    admin.fetchWorkers.mockResolvedValue({ everyday: null, recordings: null });
+    renderPage();
+    expect(await screen.findByText("Wayside Table couldn’t check this")).toBeInTheDocument();
+    expect(screen.queryByText("Not running")).toBeNull();
   });
 });
 

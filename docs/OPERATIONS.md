@@ -1081,6 +1081,8 @@ a 26B model in llama.cpp started with `--parallel 3` (#1150):
 Transcribing took 8 to 10 minutes of each, and the summary 25 to 35. If your server runs only `worker`, start it without `-Q`
 and it does both; that is how it was before v6.0.0. A worker started with
 `-Q celery` and no `recordings` beside it leaves every recording waiting.
+Admin → Instance health shows whether both are running, and the result of
+"Test the bot" says when `recordings` isn't.
 
 ### How many games are recorded at once
 

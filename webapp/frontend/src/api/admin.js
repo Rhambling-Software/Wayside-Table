@@ -85,6 +85,9 @@ export const pauseSignUps = (paused) =>
 /** `{ alert_at_percent, rows: [{ resource, percent, used, total }] }`. */
 export const fetchServerLoad = () => request("/api/admin/server-load", { cache: false });
 
+/** `{ everyday, recordings }`, each true or false, or null when it can't be told. */
+export const fetchWorkers = () => request("/api/admin/workers", { cache: false });
+
 // ── The largest campaign import (#991 part 2, IS-486) ───────────────────────
 //
 // `{ mb, min_mb, max_mb, default_mb }`. The server holds a number outside the

@@ -957,6 +957,31 @@ async def test_a_run_transcribes_deletes_the_audio_summarises_and_tells_nobody(
     assert llm.await_args.kwargs["json_mode"] is False
 
 
+@pytest.mark.parametrize(
+    "queues, off",
+    [({"celery"}, True), ({"celery", "recordings"}, None), (None, None)],
+)
+async def test_it_says_when_no_worker_takes_real_recordings(
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    audio_root: Path,
+    monkeypatch,
+    queues,
+    off,
+):
+    """Also when the test itself fails: the two are fixed apart (#1877)."""
+    from app.services import workers
+
+    monkeypatch.setattr(workers, "_ask", lambda wait: queues)
+    test = await _test(db, campaign, gm_user, status="transcribing")
+    _handed_over(audio_root, test, {"d-dana": "Dana"})
+    await _run(db, test, transcribe={"side_effect": OSError("off")})
+    await db.refresh(test)
+    assert test.status == "failed"
+    assert (test.heard or {}).get("recordings_off") is off
+
+
 async def test_the_summary_prompt_carries_the_speakers_pronouns(
     db: AsyncSession, campaign: Campaign, gm_user: User, audio_root: Path
 ):

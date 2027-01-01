@@ -20,7 +20,7 @@
 import { Banner, Busy, Button, Icon, Section, useAsync } from "../../ui/index.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { fetchAiQueue, fetchSecretsHealth } from "../../api/users.js";
-import { fetchServerLoad } from "../../api/admin.js";
+import { fetchServerLoad, fetchWorkers } from "../../api/admin.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 const KIND_LABEL = { asr: "Turning speech into text", llm: "Summaries, recaps and drafts" };
@@ -115,6 +115,70 @@ function Queue() {
           </div>
           <p className="form__hint">Refreshes every 10 seconds.</p>
         </>
+      )}
+    </Section>
+  );
+}
+
+/** Each worker: what it does, and its name in docker-compose.yml. */
+const WORKERS = [
+  ["recordings", "Recordings", "Transcripts and summaries", "recordings"],
+  ["everyday", "Everything else", "Reminders, emails, wiki suggestions and backups", "worker"],
+];
+
+/** A worker that isn't running is otherwise silent: its work only waits (#1877). */
+function Workers() {
+  const load = useAsync(fetchWorkers, { immediate: true, keep: true });
+  usePoll(load.retry, 60000, { on: true });
+  const state = load.result;
+  const off = WORKERS.filter(([key]) => state?.[key] === false);
+  const unknown = load.failed || state?.recordings === null;
+
+  return (
+    <Section title={<><Icon name="settings" /> Background work</>}>
+      {!state && !load.failed && <Busy>Loading…</Busy>}
+      {unknown ? (
+        <Banner kind="warn" title="Wayside Table couldn’t check this" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+      ) : (
+        state && (
+          <>
+            <div className="tscroll" role="region" aria-label="Background work" tabIndex={0}>
+              <table className="atbl">
+                <thead>
+                  <tr>
+                    <th>Work</th>
+                    <th>State</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {WORKERS.map(([key, name, what]) => (
+                    <tr key={key}>
+                      <td>
+                        <b>{name}</b>
+                        <span className="atbl__sub2">{what}</span>
+                      </td>
+                      <td>
+                        {state[key] ? (
+                          "Running"
+                        ) : (
+                          <span className="bad">
+                            <Icon name="warning" /> Not running
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {off.length > 0 && (
+              <p className="form__hint">
+                This work waits until it runs again. To start it:{" "}
+                <code>docker compose up -d {off.map(([, , , service]) => service).join(" ")}</code>
+              </p>
+            )}
+          </>
+        )
       )}
     </Section>
   );
@@ -278,6 +342,7 @@ export default function AdminHealth() {
       lead="Is anything broken? 3 questions the rest of Admin can’t answer at a glance."
     >
       <Queue />
+      <Workers />
       <Load />
       <Secrets />
     </AdminDoc>

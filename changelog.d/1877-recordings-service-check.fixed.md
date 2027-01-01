@@ -1,0 +1,1 @@
+- **[webapp] Wayside Table says when recordings aren’t being processed.** A bot test could pass while the `recordings` service wasn’t running, and a real recording then waited with no sign of why. The test’s result now says so, and Admin → Instance health shows whether the background work is running. (#1877)

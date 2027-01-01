@@ -411,6 +411,7 @@ async def run(db: AsyncSession, test_id: uuid.UUID) -> None:
         )
         return
 
+    await _note_recordings_worker(db, test)
     progress = {"stage": TEST_TRANSCRIBING}
     try:
         await _run(db, test, progress)
@@ -428,6 +429,19 @@ async def run(db: AsyncSession, test_id: uuid.UUID) -> None:
         )
         await _settle(db, test_id, lambda t: fail(t, stage, AUDIO_PROBLEM))
         return
+
+
+async def _note_recordings_worker(db: AsyncSession, test: RecordingTest) -> None:
+    """Keep on ``heard`` that no worker takes real recordings (#1877).
+
+    A test runs in the everyday worker, so it can pass while a session's
+    recording would wait for ever. Said only when it is known."""
+    from app.services import workers
+
+    running = await workers.running()
+    if running is not None and not running.recordings:
+        test.heard = {**(test.heard or {}), "recordings_off": True}
+        await db.commit()
 
 
 class _Failed(Exception):

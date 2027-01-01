@@ -242,6 +242,8 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
   const garbled = over
     ? test.status === "done" && test.heard?.audio_damaged === true
     : test.live?.audio_damaged === true;
+  // The test runs in another worker than a session's recording does (#1877).
+  const recordingsOff = over && test.heard?.recordings_off === true;
 
   return (
     <Panel className="tbx">
@@ -253,7 +255,9 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
               ? "The test stopped"
               : garbled
                 ? "The test ran, but the audio was garbled"
-                : "The test worked"
+                : recordingsOff
+                  ? "The test worked, but a real recording would wait"
+                  : "The test worked"
             : "Testing the bot"}
         </h3>
         <Chip kind={test.keep ? "on" : "default"}>{test.keep ? "Kept" : "Deleted when closed"}</Chip>
@@ -276,6 +280,18 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
           {over
             ? "Much of what the bot received couldn’t be decoded, so a real session’s transcript would be poor. Try restarting the bot, then test again."
             : "Most of the last minute couldn’t be decoded. Let the test finish; the result will say how bad it was."}
+        </Banner>
+      )}
+
+      {recordingsOff && (
+        <Banner kind="warn" title="The server isn’t processing recordings">
+          A session can still be recorded, but it gets no transcript or summary until the server’s
+          recordings service is running.{" "}
+          {isAdmin ? (
+            <>To start it: <code>docker compose up -d recordings</code></>
+          ) : (
+            "Ask the server’s administrator to start it."
+          )}
         </Banner>
       )}
 

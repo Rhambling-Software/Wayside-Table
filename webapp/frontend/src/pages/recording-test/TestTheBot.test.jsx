@@ -183,6 +183,14 @@ describe("the result", () => {
     expect(screen.getByText("The audio isn’t coming through clearly")).toBeInTheDocument();
   });
 
+  it("says when the test worked but real recordings aren't processed (#1877)", async () => {
+    await reachResult({ ...DONE, heard: { ...DONE.heard, recordings_off: true } });
+    expect(
+      await screen.findByRole("heading", { name: "The test worked, but a real recording would wait" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The server isn’t processing recordings")).toBeInTheDocument();
+  });
+
   it("warns while it records when the audio isn't decoding (#1492)", async () => {
     api.startRecordingTest.mockResolvedValue({ id: "t-4", keep: false, status: "recording", stages: {} });
     api.fetchRecordingTest.mockResolvedValue({

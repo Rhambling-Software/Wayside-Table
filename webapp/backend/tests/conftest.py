@@ -261,6 +261,15 @@ def stub_asr_health_probe(request, monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _no_workers_to_ask(monkeypatch):
+    """No test has a broker, and asking one that isn't there takes seconds
+    (#1877). ``None`` is what the app gets when it can't ask."""
+    from app.services import workers
+
+    monkeypatch.setattr(workers, "_ask", lambda wait: None)
+
+
 def _is_ip_literal(name: str) -> bool:
     import ipaddress
 
