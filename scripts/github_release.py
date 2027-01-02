@@ -105,9 +105,10 @@ def _call(
     missing_ok: bool = False,
 ):
     headers = {"User-Agent": "release-script", "Content-Type": kind}
-    if auth:
-        headers["Authorization"] = auth
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    if auth:
+        # Unredirected: a redirect to another host must not carry the token.
+        request.add_unredirected_header("Authorization", auth)
     try:
         with urllib.request.urlopen(request, timeout=90) as answer:  # noqa: S310
             return answer.read()
@@ -150,7 +151,13 @@ def copy_release(
     for asset in source["assets"]:
         if asset["name"] in have:
             continue
-        data = call("GET", asset["browser_download_url"], auth=here)
+        # A release file can be a link to anywhere. Only this server's own
+        # files are copied, and only this server is sent its token.
+        url = asset["browser_download_url"]
+        if not url.startswith(f"{repo_url}/"):
+            print(f"{asset['name']} is a link to another place: not copied")
+            continue
+        data = call("GET", url, auth=here)
         answer = json.loads(
             call(
                 "POST",

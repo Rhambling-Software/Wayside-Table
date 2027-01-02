@@ -52,11 +52,14 @@ class _Servers:
         self.calls.append((method, url, auth))
         if url.startswith("https://forge.example/api"):
             files = [
-                {"name": n, "browser_download_url": f"https://forge.example/files/{n}"}
+                {"name": n, "browser_download_url": f"{HERE}/releases/{n}"}
                 for n in ("a.qbpack", "b.qbpack")
             ]
+            files += [
+                {"name": "x", "browser_download_url": "https://forge.example.evil/x"}
+            ]
             return json.dumps({"name": "v1.2.3", "body": "Notes.", "assets": files})
-        if url.startswith("https://forge.example/files"):
+        if url.startswith(f"{HERE}/releases/"):
             return b"pack"
         if "uploads" in url:
             return json.dumps({"size": len(data)})
@@ -85,7 +88,31 @@ def test_a_release_is_made_with_its_files(script, monkeypatch):
     assert servers.made["make_latest"] == "true"
     # Neither server is ever handed the other one's token.
     for _, url, auth in servers.calls:
-        assert auth == ("token fj" if "forge.example" in url else "Bearer gh")
+        assert auth == ("token fj" if "forge.example/" in url else "Bearer gh")
+    # A file that is only a link to another site is never asked for.
+    assert not [url for _, url, _ in servers.calls if "evil" in url]
+
+
+def test_a_redirect_does_not_carry_the_token(script, monkeypatch):
+    sent = []
+
+    class _Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def read(self):
+            return b""
+
+    monkeypatch.setattr(
+        script.urllib.request, "urlopen", lambda r, timeout: sent.append(r) or _Answer()
+    )
+    script._call("GET", f"{HERE}/x", auth="token fj")
+    # ``headers`` are what urllib repeats at a redirect's target.
+    assert "Authorization" not in sent[0].headers
+    assert sent[0].unredirected_hdrs["Authorization"] == "token fj"
 
 
 def test_running_it_again_only_adds_what_is_missing(script):
